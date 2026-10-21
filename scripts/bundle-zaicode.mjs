@@ -1,4 +1,5 @@
 import { closeSync, existsSync, openSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { withZaicodeEnv, assertZaicodeEnv } from "./zaicode-env.mjs";
@@ -77,6 +78,30 @@ const gate = runBootGate({
   env: zaicodeEnv,
 });
 if (!gate.ok) process.exit(1);
+
+// The boot gate answers "does it start". This answers "what audio does it
+// carry": it reads app.asar back and requires every audio entry, including the
+// base64 data URIs Vite inlines, to be byte-identical to the allowlisted source
+// tree. A staged build that cannot be inspected is rejected like a fatal one --
+// `sounds:verify` alone was green while 1258 third-party WAVs shipped.
+const artifactGate = spawnSync(
+  process.execPath,
+  [
+    resolve(repoRoot, "scripts/audio/audit-release-artifact.mjs"),
+    "--dist",
+    resolve(repoRoot, "packages/desktop", distName),
+    "--mode",
+    "acceptance",
+  ],
+  { cwd: repoRoot, env: zaicodeEnv, stdio: "inherit" },
+);
+if (artifactGate.status !== 0) {
+  console.error(
+    `[bundle:zaicode] artifact gate rejected the build (exit ${artifactGate.status ?? "signal"}). ` +
+      "The staged output must not be installed or published.",
+  );
+  process.exit(1);
+}
 // 打包命令退出 0 不等于产出了可运行的构建：目标目录没有 exe 时启动器会继续跑旧包，
 // 而操作者会以为源码改动已经生效。这里必须显式失败，不能只报告 "done"。
 if (isWin) {

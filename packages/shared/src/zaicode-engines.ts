@@ -126,7 +126,7 @@ function normalizeSharedLocator(value: string): string {
 
 /**
  * REQ-011: initials from a SAI plane displayName ("Ivan Petrov" -> "IP",
- * "Vac" -> "VA", "vac34@gmail.com" -> "VA"). One-word names take the first
+ * "Ana" -> "AN", "ana@example.com" -> "AN"). One-word names take the first
  * two alphanumerics; multi-word names take the first letters of the first
  * two words. "" = no usable name, the caller falls back to numbering.
  */
@@ -242,7 +242,7 @@ export function mergeZaicodeSharedAccounts(
     }
     // SRC-162: a home-less row that reads the running OS user's own credential store (local
     // Antigravity) IS the plane's `windows_user` record for that same user -- the plane names
-    // it by the user ("vac34"), never by the credential target, so without this alias the one
+    // it by the user (the OS account name), never by the credential target, so without this alias the one
     // subscription still showed twice: "Antigravity" and "Antigravity 1" with equal numbers.
     if (account.osUser) locators.set(at(account.vendor, account.osUser), index);
     // An account with no home directory has no directory to be identified by:

@@ -37,21 +37,21 @@ const account = (partial: Partial<ZaicodeEngineAccount> & Pick<ZaicodeEngineAcco
 
 const LOCAL: readonly ZaicodeEngineAccount[] = [
   account({
-    id: "claude:c:\\users\\vac34\\.claude",
+    id: "claude:c:\\users\\sample-user\\.claude",
     vendor: "claude",
     short: "A1",
     label: "Claude 1",
     source: "~/.claude",
-    home: "C:\\Users\\vac34\\.claude",
+    home: "C:\\Users\\sample-user\\.claude",
     cli: "claude.exe",
   }),
   account({
-    id: "codex:c:\\users\\vac34\\.codex",
+    id: "codex:c:\\users\\sample-user\\.codex",
     vendor: "codex",
     short: "C1",
     label: "Codex 1",
     source: "~/.codex",
-    home: "C:\\Users\\vac34\\.codex",
+    home: "C:\\Users\\sample-user\\.codex",
     cli: "codex.cmd",
   }),
   account({ id: "antigravity:default", vendor: "antigravity", short: "AG", label: "Antigravity", source: "gemini:antigravity", cli: "agy.exe" }),
@@ -70,9 +70,9 @@ test("STANDALONE: 没有控制面时，本地列表一个字节都不变", () =>
 });
 
 test("合并键只认 provider + 定位符；空定位符永远不是键", () => {
-  assert.equal(zaicodeSharedIdentityKey("Claude", "C:\\Users\\vac34\\.claude"), "claude|c:\\users\\vac34\\.claude");
+  assert.equal(zaicodeSharedIdentityKey("Claude", "C:\\Users\\sample-user\\.claude"), "claude|c:\\users\\sample-user\\.claude");
   assert.equal(zaicodeSharedIdentityKey("claude", "   "), "");
-  assert.equal(zaicodeSharedIdentityKey("", "C:\\Users\\vac34\\.claude"), "");
+  assert.equal(zaicodeSharedIdentityKey("", "C:\\Users\\sample-user\\.claude"), "");
 });
 
 test("空定位符的共享记录被丢弃：它证明不了身份", () => {
@@ -89,8 +89,8 @@ test("HYBRID: 定位符命中已发现的 home 就是同一个账号，只有一
       providerId: "claude",
       displayName: "Work",
       // 斜杠写法也要认出同一个目录：控制面和本机路径分隔符不总是同一种。
-      locator: "C:/Users/vac34/.claude",
-      home: "C:\\Users\\vac34\\.claude",
+      locator: "C:/Users/sample-user/.claude",
+      home: "C:\\Users\\sample-user\\.claude",
     }),
   ]);
   assert.equal(merged.length, LOCAL.length, "不能因为共享注册表多出一个身份就多出一行");
@@ -105,8 +105,8 @@ test("共享注册表多出的身份自己成行，用下一个空闲编号，�
       accountId: "sai-claude-2",
       providerId: "claude",
       displayName: "Personal",
-      locator: "C:\\Users\\vac34\\.claude-account2",
-      home: "C:\\Users\\vac34\\.claude-account2",
+      locator: "C:\\Users\\sample-user\\.claude-account2",
+      home: "C:\\Users\\sample-user\\.claude-account2",
     }),
   ]);
   assert.equal(merged.length, LOCAL.length + 1);
@@ -114,20 +114,20 @@ test("共享注册表多出的身份自己成行，用下一个空闲编号，�
   assert.equal(row.short, "A2", "不能和 A1 撞号——撞号会让两行看起来是一个账号");
   assert.equal(row.label, "Personal");
   assert.equal(row.cli, "claude.exe");
-  assert.equal(row.home, "C:\\Users\\vac34\\.claude-account2");
+  assert.equal(row.home, "C:\\Users\\sample-user\\.claude-account2");
   assert.equal(row.shared?.accountId, "sai-claude-2");
   assert.equal(isZaicodeMetricsOnlyAccount(row), false, "有本机 home 的 Claude 家账号是可以启动的");
 });
 
 test("控制面重复发同一条记录只算一次", () => {
-  const entry = shared({ accountId: "sai-claude-2", providerId: "claude", locator: "C:\\Users\\vac34\\.claude-account2", home: "C:\\Users\\vac34\\.claude-account2" });
+  const entry = shared({ accountId: "sai-claude-2", providerId: "claude", locator: "C:\\Users\\sample-user\\.claude-account2", home: "C:\\Users\\sample-user\\.claude-account2" });
   const merged = mergeZaicodeSharedAccounts(LOCAL, [entry, { ...entry }]);
   assert.equal(merged.length, LOCAL.length + 1);
 });
 
 test("只认 ZAICODE 认识的 provider：控制面里的陌生厂牌不进引擎列表", () => {
   const merged = mergeZaicodeSharedAccounts(LOCAL, [
-    shared({ accountId: "sai-x", providerId: "some-other-ide", locator: "C:\\Users\\vac34\\.x", home: "C:\\Users\\vac34\\.x" }),
+    shared({ accountId: "sai-x", providerId: "some-other-ide", locator: "C:\\Users\\sample-user\\.x", home: "C:\\Users\\sample-user\\.x" }),
   ]);
   assert.deepEqual(merged, LOCAL.map((entry) => ({ ...entry })));
 });
@@ -153,8 +153,8 @@ test("SRC-161:REQ-001: 没有 home 的账号按它自己的非私密来源认身
 test("SRC-161:REQ-001: 来源不同就是不同身份，绝不会被折叠成一行", () => {
   // 同一个厂家、同一个显示名，靠身份分家：Claude 1 / Claude 2 与真正的第二个谷歌账号。
   const merged = mergeZaicodeSharedAccounts(LOCAL, [
-    shared({ accountId: "sai-a2", providerId: "claude", displayName: "Claude 2", locator: "C:\\Users\\vac34\\.claude-account2", home: null }),
-    shared({ accountId: "sai-ag-2", providerId: "antigravity", displayName: "Google account 2", locator: "vac34", home: null }),
+    shared({ accountId: "sai-a2", providerId: "claude", displayName: "Claude 2", locator: "C:\\Users\\sample-user\\.claude-account2", home: null }),
+    shared({ accountId: "sai-ag-2", providerId: "antigravity", displayName: "Google account 2", locator: "sample-user", home: null }),
   ]);
   assert.equal(merged.length, LOCAL.length + 2, "身份不同就有各自的行");
   assert.deepEqual(merged.map((entry) => entry.id).slice(0, LOCAL.length), LOCAL.map((entry) => entry.id), "本机三行原样保留");
@@ -168,8 +168,8 @@ test("只有一家 CLI 的厂家：第二行可见、可计量，但绝不冒充
       accountId: "sai-google-2",
       providerId: "antigravity",
       displayName: "Google account 2",
-      locator: "C:\\Users\\vac34\\.antigravity2",
-      home: "C:\\Users\\vac34\\.antigravity2",
+      locator: "C:\\Users\\sample-user\\.antigravity2",
+      home: "C:\\Users\\sample-user\\.antigravity2",
     }),
   ]);
   assert.equal(merged.length, LOCAL.length + 1, "操作者在控制面里加的第二个谷歌账号必须看得见");
@@ -184,7 +184,7 @@ test("只有一家 CLI 的厂家：第二行可见、可计量，但绝不冒充
 
 test("windows_user 这种非路径定位符不会变成一个可以启动的目录", () => {
   const merged = mergeZaicodeSharedAccounts(LOCAL, [
-    shared({ accountId: "sai-codex-9", providerId: "codex", displayName: "Vac", locator: "vac34", home: null }),
+    shared({ accountId: "sai-codex-9", providerId: "codex", displayName: "Vac", locator: "sample-user", home: null }),
   ]);
   const row = merged[merged.length - 1]!;
   assert.equal(row.home, null);
@@ -301,9 +301,9 @@ test("E1: convergence is bounded polling, and on-demand refresh exists for the i
 });
 
 test("SRC-162: 本机 Antigravity 与控制面里同一 Windows 用户的记录合并成一行", () => {
-  const local = LOCAL.map((entry) => (entry.vendor === "antigravity" ? { ...entry, osUser: "vac34" } : entry));
+  const local = LOCAL.map((entry) => (entry.vendor === "antigravity" ? { ...entry, osUser: "sample-user" } : entry));
   const merged = mergeZaicodeSharedAccounts(local, [
-    shared({ accountId: "antigravity:windows-user:1", providerId: "antigravity", displayName: "Antigravity 1", locator: "vac34" }),
+    shared({ accountId: "antigravity:windows-user:1", providerId: "antigravity", displayName: "Antigravity 1", locator: "sample-user" }),
     shared({ accountId: "antigravity:windows-user:2", providerId: "antigravity", displayName: "Antigravity 2", locator: "antigravity_b" }),
   ]);
   const ag = merged.filter((entry) => entry.vendor === "antigravity");
@@ -314,9 +314,9 @@ test("SRC-162: 本机 Antigravity 与控制面里同一 Windows 用户的记录�
 });
 
 test("SRC-162: 定位符只在同一厂家内识别账号", () => {
-  const local = LOCAL.map((entry) => (entry.vendor === "antigravity" ? { ...entry, osUser: "vac34" } : entry));
+  const local = LOCAL.map((entry) => (entry.vendor === "antigravity" ? { ...entry, osUser: "sample-user" } : entry));
   const merged = mergeZaicodeSharedAccounts(local, [
-    shared({ accountId: "codex:windows-user:1", providerId: "codex", displayName: "Codex X", locator: "vac34" }),
+    shared({ accountId: "codex:windows-user:1", providerId: "codex", displayName: "Codex X", locator: "sample-user" }),
   ]);
   assert.equal(merged.find((entry) => entry.vendor === "antigravity")!.shared, undefined, "Codex 记录不能并进 Antigravity 行");
   assert.equal(merged.length, LOCAL.length + 1);
@@ -325,7 +325,7 @@ test("SRC-162: 定位符只在同一厂家内识别账号", () => {
 test("REQ-011: initials come from the plane displayName", () => {
   assert.equal(zaicodeAccountInitials("Ivan Petrov"), "IP");
   assert.equal(zaicodeAccountInitials("Vac"), "VA");
-  assert.equal(zaicodeAccountInitials("vac34@gmail.com"), "VA");
+  assert.equal(zaicodeAccountInitials("sample-user@gmail.com"), "SA");
   assert.equal(zaicodeAccountInitials("Google account 2"), "GA");
   assert.equal(zaicodeAccountInitials("  "), "");
   assert.equal(zaicodeAccountInitials("A"), "A");
@@ -348,7 +348,7 @@ test("REQ-011: same initials twice number on; multi-home vendors keep ordinals",
   const merged = mergeZaicodeSharedAccounts(LOCAL, [
     shared({ accountId: "sai-ag-1", providerId: "antigravity", displayName: "Ivan Petrov", locator: "user-one", home: null }),
     shared({ accountId: "sai-ag-2", providerId: "antigravity", displayName: "Igor Pavlov", locator: "user-two", home: null }),
-    shared({ accountId: "sai-codex-9", providerId: "codex", displayName: "Vac", locator: "vac34", home: null }),
+    shared({ accountId: "sai-codex-9", providerId: "codex", displayName: "Vac", locator: "sample-user", home: null }),
   ]);
   const shorts = merged.filter((entry) => entry.vendor === "antigravity").map((entry) => entry.short);
   assert.deepEqual(shorts, ["AG", "IP", "IP2"], "local row keeps AG; plane rows take initials, numbered on collision");

@@ -28,7 +28,7 @@ afterEach(() => {
 
 const bash = (mode: "build" | "edit" | "yolo" | "plan" | "auto") => ({
   toolName: "Bash",
-  input: { command: '"C:\\Users\\vac34\\AppData\\Local\\saipen\\scheduled-source\\bin\\saipen.cmd" continue --json' },
+  input: { command: '"C:\\Users\\sample-user\\AppData\\Local\\saipen\\scheduled-source\\bin\\saipen.cmd" continue --json' },
   riskLevel: "high" as const,
   mode,
 });
