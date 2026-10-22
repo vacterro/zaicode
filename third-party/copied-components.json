@@ -251,4 +251,17 @@
     "scope": "Vendored React/Next.js guidance and local adaptations; local README preserves Shu Ding / Vercel attribution.",
     "reviewRequired": "Pinned upstream README and skill declare MIT, but a complete original copyright/license notice has not been obtained."
   }
+,
+  {
+    "id": "optimaizr",
+    "referenceRevision": null,
+    "source": "https://github.com/blendbunjaku/optimaizr",
+    "file": "third-party/upstream/a6719cf363b782d316e9db1854424a2ec709209585b1cbb23ee03a101ded4703.txt",
+    "sha256": "a6719cf363b782d316e9db1854424a2ec709209585b1cbb23ee03a101ded4703",
+    "importRevision": null,
+    "provenance": "Copied into packages/services/src/zaicode/optimaizr by commit a71be526 as a bundled build (index.js starts from ../../packages/local/dist/ledger.js), not the published npm tarball. The upstream revision the bundle was cut from is not recorded anywhere in this checkout, so no revision is asserted; only the MIT licence text that shipped inside the vendored directory is pinned here.",
+    "roots": ["packages/services/src/zaicode/optimaizr"],
+    "scope": "Vendored build output and its bundled type declarations only. ZAICODE code that imports it is not attributed to the upstream project.",
+    "license": "MIT"
+  }
 ]
