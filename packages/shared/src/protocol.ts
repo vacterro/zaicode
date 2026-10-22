@@ -294,6 +294,12 @@ export interface AppSettings {
   /** 是否在消息流中展示模型思考过程 */
   messageStreamShowReasoning?: boolean;
   // TODO(settings-schema-version): 能证明所有受支持升级路径都已执行本次迁移后，改用统一 settings schema version，并一起删除此 marker、迁移函数和持久化判断。
+  // T-406: the marker stays, and the TODO premise does not hold. Every public build writes this
+  // marker into setting.json, so no supported upgrade path reaches the migration any more. But the
+  // guard binds to the ORIGIN of the settings file, not to the app version: a restored backup, a
+  // copied profile or a pre-marker build puts a marker-less file back at any version. A unified
+  // settings schema version would live in the same file and carry the same origin property, so it
+  // cannot retire this marker. Pinned by packages/services/test/zaicodeT406SettingsMigration.test.ts
   /** 显示模型思考过程的默认值是否已执行过一次性迁移；只用于设置迁移，不参与消息渲染判断。 */
   messageStreamShowReasoningMigrationInitialized?: boolean;
   /** 是否在消息流中展示 todo 工具渲染；不影响摘要面板的 todo */
