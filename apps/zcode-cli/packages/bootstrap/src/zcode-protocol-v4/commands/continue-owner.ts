@@ -26,7 +26,9 @@
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import type { ZaicodeOperatorIngressState } from "@zcode/shared/zaicode-operator-ingress";
 import { buildSaipenContinueChildEnv } from "./continue-carrier.js";
+import { attemptOperatorIngress, type OperatorIngressAttempt } from "./operator-ingress.js";
 
 /** The SAIPEN project memory directory: the cheap probe, never the authority. */
 export const SAIPEN_PROJECT_MEMORY_DIR = ".saipen";
@@ -71,6 +73,23 @@ export interface SaipenContinueAnswer {
   canonicalNextCommand: string | null;
   /** The child's exit status, preserved even on an accepted receipt. */
   exitStatus: number | null;
+  /**
+   * T-415: which ingress state this command crossed. `null` when the command
+   * never reached the ingress boundary (no operator text, no session).
+   */
+  ingressState: ZaicodeOperatorIngressState | null;
+  /** The ingress boundary's own words, verbatim, when it refused. */
+  ingressDetail: string | null;
+  /** The broker sealed an operator origin for this event. */
+  ingressSealed: boolean;
+  /**
+   * T-415: the ingress envelope was DELIVERED to SAIPEN. `false` means the
+   * trusted channel broke (no hook, no broker, stale runtime) and the command
+   * therefore ran WITHOUT operator provenance -- the distinction the operator
+   * needs, because a delivered-but-refused command and an undeliverable one
+   * fail for different reasons.
+   */
+  ingressDelivered: boolean;
 }
 
 /** The canonical boundary is not reachable (no launcher, timeout, bad answer). */
@@ -170,6 +189,7 @@ export function resolveSaipenLauncher(
 export function parseSaipenContinueAnswer(
   stdout: string,
   exitStatus: number | null = null,
+  ingress: OperatorIngressAttempt | null = null,
 ): SaipenContinueAnswer {
   let parsed: unknown;
   try {
@@ -223,6 +243,10 @@ export function parseSaipenContinueAnswer(
     safetyValveTripped: answer.safety_valve_tripped === true,
     canonicalNextCommand: text("canonical_next_command"),
     exitStatus,
+    ingressState: ingress ? ingress.state : null,
+    ingressDetail: ingress ? ingress.detail : null,
+    ingressSealed: ingress ? ingress.sealed : false,
+    ingressDelivered: ingress ? ingress.delivered : false,
   };
 }
 
@@ -318,6 +342,13 @@ function runLauncherProcess(
  * reaches the launcher untouched. Only a REAL operator submission supplies
  * `operatorText`, and it then declares its own exact bytes as the carrier -- a
  * model turn or an automatic continuation declares nothing.
+ *
+ * T-415: before the launcher runs, the operator's own bytes are handed to the
+ * ingress boundary. The launch carrier alone proves PAYLOAD FIDELITY; the
+ * engine grants OPERATOR AUTHORITY only for an envelope the broker sealed. The
+ * attempt is optional by design: with no installed hook the command still runs,
+ * it simply carries no operator authority, and the answer says which state the
+ * ingress is in. The launcher is never blocked by a missing broker.
  */
 export async function runSaipenContinueLauncher(
   projectPath: string,
@@ -326,6 +357,10 @@ export async function runSaipenContinueLauncher(
     timeoutMs?: number;
     /** The operator's verbatim submitted text; never model output. */
     operatorText?: string;
+    /** The delivering session's name; SAIPEN binds an envelope to it. */
+    sessionId?: string | null;
+    /** The operator's own submission id; the envelope's delivery identity. */
+    messageId?: string | null;
   } = {},
 ): Promise<SaipenContinueAnswer> {
   const env = options.env ?? process.env;
@@ -336,15 +371,28 @@ export async function runSaipenContinueLauncher(
       "SAIPEN_LAUNCHER_UNAVAILABLE",
     );
   }
+  const operatorText = typeof options.operatorText === "string" ? options.operatorText.trim() : "";
+  const sessionId = options.sessionId ?? null;
+  const ingress = operatorText
+    ? await attemptOperatorIngress({
+        text: operatorText,
+        messageId: options.messageId?.trim() || `zaicode-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        sessionId,
+        projectPath,
+        saipenRoot: resolveSaipenHome(projectPath, env),
+        env,
+        timeoutMs: options.timeoutMs ?? SAIPEN_CONTINUE_TIMEOUT_MS,
+      })
+    : null;
   const outcome = await runLauncherProcess(
     launcher,
     ["continue", "--json"],
     projectPath,
     options.timeoutMs ?? SAIPEN_CONTINUE_TIMEOUT_MS,
-    await buildSaipenContinueChildEnv(env, projectPath, options.operatorText),
+    await buildSaipenContinueChildEnv(env, projectPath, options.operatorText, sessionId),
   );
   try {
-    return parseSaipenContinueAnswer(outcome.stdout, outcome.exitCode);
+    return parseSaipenContinueAnswer(outcome.stdout, outcome.exitCode, ingress);
   } catch (error) {
     // A nonzero exit with no canonical receipt on stdout is a REAL launcher
     // failure (crash, missing interpreter, unparsable text): keep it

@@ -8,23 +8,35 @@ const OPERATOR_CARRIER_ROOT = "zaicode-saipen-operator-carrier";
 const OPERATOR_CARRIER_FILE = "operator-task.txt";
 const REQUEST_DIRECTORY_PREFIX = "request-";
 const PROJECT_SCOPE_HASH_LENGTH = 16;
+/** T-415: the host's name for the delivering session (SAIPEN's own env name). */
+const HOST_SESSION_ENV = "SAIPEN_HOST_SESSION";
 
 /**
  * Request-local transport only; admission already classified operatorText.
  * Existing declared carriers win and automatic/model calls declare nothing.
  * Files survive replies because canonical resume commands can reference them.
+ *
+ * T-415: the child also carries the delivering session's name. SAIPEN binds an
+ * ingress envelope to the session that delivered it, so an envelope without a
+ * named session can never be read back by this one -- the carrier would travel
+ * and the engine would refuse it as another turn's proof.
  */
 export async function buildSaipenContinueChildEnv(
   env: NodeJS.ProcessEnv,
   projectPath: string,
   operatorText: string | undefined,
+  sessionId?: string | null,
 ): Promise<NodeJS.ProcessEnv> {
   // 先保留 process.env 在 Windows 上的大小写查询语义，再冻结本次 child 的环境。
   const declared = env.SAIPEN_TASK_SHA256?.trim() || env[OPERATOR_CARRIER_ENV]?.trim();
   const inherited = { ...env };
-  if (declared) return inherited;
+  const session = typeof sessionId === "string" ? sessionId.trim() : "";
+  const withSession = session
+    ? { ...inherited, [HOST_SESSION_ENV]: session }
+    : inherited;
+  if (declared) return withSession;
   const text = typeof operatorText === "string" ? operatorText.trim() : "";
-  if (!text) return inherited;
+  if (!text) return withSession;
   try {
     const scope = createHash("sha256")
       .update(String(projectPath ?? ""))
@@ -36,9 +48,9 @@ export async function buildSaipenContinueChildEnv(
     const requestDirectory = await mkdtemp(join(directory, REQUEST_DIRECTORY_PREFIX));
     const file = join(requestDirectory, OPERATOR_CARRIER_FILE);
     await writeFile(file, text, { encoding: "utf8", flag: "wx" });
-    return { ...inherited, [OPERATOR_CARRIER_ENV]: file };
+    return { ...withSession, [OPERATOR_CARRIER_ENV]: file };
   } catch {
     // 创建失败不伪造 witness，保持原有的低权限环境，由 canonical 边界给出实际拒绝。
-    return inherited;
+    return withSession;
   }
 }

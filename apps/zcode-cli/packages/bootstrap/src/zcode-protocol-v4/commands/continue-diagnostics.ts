@@ -17,7 +17,13 @@ export class V4RecognizedContinueRejectedError extends Error {
       | "guard.recognizedContinueSaipenRefused"
       | "guard.recognizedContinueSaipenValve"
       | "guard.recognizedContinueSaipenOperator"
-      | "guard.recognizedContinueSaipenUnavailable",
+      | "guard.recognizedContinueSaipenUnavailable"
+      // T-415: the operator-ingress boundary states. Each one is a DISTINCT
+      // failure of TRUST, not a different wording of "refused".
+      | "guard.recognizedContinueOperatorAuthorizationRequired"
+      | "guard.recognizedContinueTrustedIngressUnavailable"
+      | "guard.recognizedContinueBrokerUnhealthy"
+      | "guard.recognizedContinueRuntimeStale",
     message: string,
   ) {
     super(message);
@@ -36,12 +42,30 @@ export class V4RecognizedContinueRejectedError extends Error {
  * / `remediation` (continue-owner.ts), so the discriminator travels as the guard
  * code itself and the message is decoration again.
  */
-export function saipenRefusalCode(answer: SaipenContinueAnswer): "guard.recognizedContinueSaipenValve" | "guard.recognizedContinueSaipenOperator" | "guard.recognizedContinueSaipenRefused" {
+export function saipenRefusalCode(answer: SaipenContinueAnswer): "guard.recognizedContinueSaipenValve" | "guard.recognizedContinueSaipenOperator" | "guard.recognizedContinueSaipenRefused" | "guard.recognizedContinueOperatorAuthorizationRequired" | "guard.recognizedContinueTrustedIngressUnavailable" | "guard.recognizedContinueBrokerUnhealthy" | "guard.recognizedContinueRuntimeStale" {
   if (answer.safetyValveTripped || answer.remediation === "SAFETY_VALVE_TRIPPED") {
     return "guard.recognizedContinueSaipenValve";
   }
   if (answer.operatorActionDue || answer.remediation === "OPERATOR_DECISION") {
     return "guard.recognizedContinueSaipenOperator";
+  }
+  // T-415: a REFUSED continuation whose trusted ingress never delivered tells
+  // the operator WHICH precondition is missing. The launcher's own verdict
+  // still travels inside the message, so the trust-side fact never replaces
+  // the launcher's reason -- it names it.
+  if (!answer.ingressDelivered && answer.ingressState) {
+    if (answer.ingressState === "runtime-stale") {
+      return "guard.recognizedContinueRuntimeStale";
+    }
+    if (answer.ingressState === "broker-unhealthy") {
+      return "guard.recognizedContinueBrokerUnhealthy";
+    }
+    if (answer.ingressState === "trusted-ingress-unavailable") {
+      return "guard.recognizedContinueTrustedIngressUnavailable";
+    }
+    if (answer.ingressState === "operator-authorization-required") {
+      return "guard.recognizedContinueOperatorAuthorizationRequired";
+    }
   }
   return "guard.recognizedContinueSaipenRefused";
 }
@@ -63,15 +87,22 @@ export function describeSaipenRefusal(answer: SaipenContinueAnswer): string {
   // The launcher's own diagnostic code travels verbatim beside the reason; the
   // code alone never replaces it, and the reason never hides the code either.
   const codeHint = answer.code ? ` (${answer.code})` : "";
+  // T-415: when the trusted ingress never delivered, the boundary's own words
+  // travel with the refusal. The operator is told BOTH what SAIPEN refused and
+  // which trust precondition was missing.
+  const ingressHint =
+    !answer.ingressDelivered && answer.ingressDetail
+      ? ` (trusted ingress: ${answer.ingressDetail})`
+      : "";
   if (answer.safetyValveTripped) {
-    return `the SAIPEN safety valve is reached: ${detail}${codeHint}`;
+    return `the SAIPEN safety valve is reached: ${detail}${codeHint}${ingressHint}`;
   }
   if (answer.operatorActionDue) {
     const command = answer.canonicalNextCommand;
-    return `SAIPEN refuses this continuation and only the operator can clear it: ${detail}${codeHint}` +
+    return `SAIPEN refuses this continuation and only the operator can clear it: ${detail}${codeHint}${ingressHint}` +
       (command ? ` (canonical next command: ${command})` : "");
   }
-  return `the SAIPEN launcher refused this continuation: ${detail}${codeHint}`;
+  return `the SAIPEN launcher refused this continuation: ${detail}${codeHint}${ingressHint}`;
 }
 
 

@@ -222,7 +222,14 @@ async function admitSaipenProjectContinue(
   }
   let answer: SaipenContinueAnswer;
   try {
-    answer = await host.continueSaipenProject(record, params.operatorText);
+    // T-415: the delivering session and the submission id travel with the
+    // command. SAIPEN binds a host-ingress envelope to the session that
+    // delivered it, so without them the engine cannot match the envelope to
+    // this turn and the operator's own submission stays unverifiable.
+    answer = await host.continueSaipenProject(record, params.operatorText, {
+      sessionId: record.app.sessionId,
+      messageId: params.inputId,
+    });
   } catch (error) {
     throw new V4RecognizedContinueRejectedError(
       "guard.recognizedContinueSaipenUnavailable",
@@ -245,6 +252,14 @@ async function admitSaipenProjectContinue(
       `Action: ${answer.action}`,
       ...(answer.ticket ? [`Ticket: ${answer.ticket}`] : []),
       ...(answer.loadPath ? [`Load path: ${answer.loadPath}`] : []),
+      // T-415: the operator's own provenance crossed the ingress boundary, or
+      // it did not. The turn says which, because a continuation that ran
+      // WITHOUT operator authority must not be read as an authorized one.
+      ...(answer.ingressDelivered
+        ? []
+        : [
+            `Operator ingress: ${answer.ingressState ?? "trusted-ingress-unavailable"} — this continuation carries no operator authority.`,
+          ]),
       "Read the current project memory and the returned load path, then execute the action in this turn. Routing alone is not completion. Respect canonical WAIT and actual refusals.",
     ].join("\n"),
     inputId: params.inputId,
@@ -261,6 +276,10 @@ async function admitSaipenProjectContinue(
     sessionId: record.app.sessionId,
     action: answer.action,
     ...(answer.ticket ? { ticket: answer.ticket } : {}),
+    // T-415: the ingress state travels with the routing, so the transcript can
+    // say whether the operator's own authority crossed the boundary.
+    ...(answer.ingressState ? { ingressState: answer.ingressState } : {}),
+    ...(answer.ingressDelivered ? { ingressDelivered: true } : {}),
   });
   // Core 已接受 turn；后续广播/队列钩子失败不能撤销 durable input 或把 ACK 变成未执行。
   try {

@@ -209,10 +209,16 @@ export interface V4CommandCoreHost {
    * must come from a real operator submission and never from model output.
    * Optional: a host without it refuses with `guard.recognizedContinueNoOwner`
    * rather than answering from model memory.
+   *
+   * T-415: `context` carries the delivering session's name and the operator's
+   * own submission id. SAIPEN binds an ingress envelope to the session that
+   * delivered it and identifies a delivery by its message id, so without them
+   * the engine cannot match the envelope to this turn.
    */
   continueSaipenProject?(
     record: V4SessionRecordView,
     operatorText?: string,
+    context?: { sessionId?: string | null; messageId?: string | null },
   ): Promise<SaipenContinueAnswer>;
   /**
    * turn 开跑前的模型就绪检查（凭据/catalog 解析）。

@@ -1065,7 +1065,10 @@ export function createConversationV4Gateway(
     // carrier when the session launched with none, which is what lets SAIPEN verify
     // the valve reset instead of accepting bare CLI spelling. The file sits at its
     // frozen inherited `max-lines` cap, so the delegation stays ONE counted line.
-    continueSaipenProject: (record, operatorText) => runSaipenContinueLauncher(record.workspace.workspacePath, { operatorText }),
+    // T-415: the delivering session's name and the operator's submission id travel
+    // with it, because SAIPEN binds an ingress envelope to the session that
+    // delivered it; without them the engine cannot match the envelope to this turn.
+    continueSaipenProject: (record, operatorText, context) => runSaipenContinueLauncher(record.workspace.workspacePath, { operatorText, sessionId: context?.sessionId ?? record.app.sessionId, messageId: context?.messageId ?? null }),
     ensureModelReady: (record) => ensureSessionModelAvailableForNextTurn(context, record as ZCodeProtocolSessionRecord),
     // 切模型前确认目标 Provider 已存在于当前 Environment Registry。普通模型命令只提交
     // Selection；Provider 事实始终由 Worker 自己的 Registry 解释。

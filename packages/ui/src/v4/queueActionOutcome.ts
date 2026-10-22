@@ -35,6 +35,9 @@ export type SaipenContinueOutcome =
   | "saipen-continuation-refused"
   | "operator-authorization-required"
   | "safety-valve-limit-reached"
+  | "trusted-ingress-unavailable"
+  | "broker-unhealthy"
+  | "runtime-stale"
   | "guard-refused";
 
 /** The operator-facing sentence for one of those outcomes. */
@@ -50,6 +53,15 @@ export function saipenContinueOutcomeLabel(outcome: SaipenContinueOutcome): stri
       return "operator authorization required";
     case "safety-valve-limit-reached":
       return "safety-valve limit reached";
+    // T-415: the three TRUST boundaries. One sentence each, because the
+    // operator's next step differs: install the ingress, repair the broker,
+    // refresh the runtime.
+    case "trusted-ingress-unavailable":
+      return "trusted operator ingress unavailable";
+    case "broker-unhealthy":
+      return "SAIPEN authority broker unhealthy";
+    case "runtime-stale":
+      return "SAIPEN runtime stale";
     default:
       return "refused";
   }
@@ -85,6 +97,16 @@ export function saipenContinueOutcome(
   if (code === "guard.recognizedContinueSaipenUnavailable") return "saipen-launcher-unavailable";
   if (code === "guard.recognizedContinueSaipenValve") return "safety-valve-limit-reached";
   if (code === "guard.recognizedContinueSaipenOperator") return "operator-authorization-required";
+  // T-415: the trust boundaries read from the host's own code, so a rewording
+  // of the message can never change which boundary the operator is told about.
+  if (code === "guard.recognizedContinueOperatorAuthorizationRequired") {
+    return "operator-authorization-required";
+  }
+  if (code === "guard.recognizedContinueTrustedIngressUnavailable") {
+    return "trusted-ingress-unavailable";
+  }
+  if (code === "guard.recognizedContinueBrokerUnhealthy") return "broker-unhealthy";
+  if (code === "guard.recognizedContinueRuntimeStale") return "runtime-stale";
   if (code !== "guard.recognizedContinueSaipenRefused") return "guard-refused";
   if (/\bsafety valve\b/i.test(message)) return "safety-valve-limit-reached";
   if (/\bonly the operator can clear it\b|\bOPERATOR_REQUIRED\b/i.test(message)) {
@@ -114,6 +136,13 @@ const QUEUE_AUTHORITY_REFUSALS: ReadonlySet<string> = new Set([
   "guard.recognizedContinueSaipenValve",
   "guard.recognizedContinueSaipenOperator",
   "guard.recognizedContinueSaipenUnavailable",
+  // T-415: the trust boundaries refuse the command for the same reason the
+  // project boundary did: the work stays queued until the operator's own
+  // command is authorized.
+  "guard.recognizedContinueOperatorAuthorizationRequired",
+  "guard.recognizedContinueTrustedIngressUnavailable",
+  "guard.recognizedContinueBrokerUnhealthy",
+  "guard.recognizedContinueRuntimeStale",
   "sendQueuedNowRequiresRunning",
 ]);
 
