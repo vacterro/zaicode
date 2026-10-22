@@ -52,7 +52,9 @@
     "architecture:context": "node scripts/architecture/architecture-check.mjs context",
     "sounds:manifest": "node scripts/zaicode-sound-manifest.mjs",
     "sounds:verify": "node scripts/audio/verify-fallback-sounds.mjs",
-    "sounds:audit-artifact": "node scripts/audio/audit-release-artifact.mjs --dist packages/desktop/dist"
+    "sounds:audit-artifact": "node scripts/audio/audit-release-artifact.mjs --dist packages/desktop/dist",
+    "privacy:verify": "node scripts/audio/verify-private-data.mjs --mode source",
+    "privacy:audit-artifact": "node scripts/audio/verify-private-data.mjs --dist packages/desktop/dist --mode both"
   },
   "dependencies": {
     "border-beam": "^1.0.1",

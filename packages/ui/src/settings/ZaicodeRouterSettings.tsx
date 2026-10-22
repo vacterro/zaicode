@@ -3,6 +3,7 @@ import { cn } from "@/components/lib/utils.js";
 import { Button } from "@/components/ui/button.js";
 import { toast } from "@/components/ui/toast.js";
 import { getZaicodeRouterBridge, useZaicodeRouter, type ZaicodeRouterStatus } from "@/zaicode/zaicodeRouter.js";
+import { usePlatform } from "@/hooks/usePlatform.js";
 import { ZaicodeRouterPools } from "./ZaicodeRouterPools.js";
 import { ZaicodeRouterQuickStart } from "./ZaicodeRouterQuickStart.js";
 import { ZaicodeRouterProviders } from "./ZaicodeRouterProviders.js";
@@ -48,6 +49,7 @@ function Overview() {
   const report = (result: { ok: boolean; message: string } | undefined) => {
     if (result) toast(result.message);
   };
+  const platform = usePlatform();
   return (
     <Block
       title="9router"
@@ -108,6 +110,24 @@ function Overview() {
               9router_extra update…
             </Button>
           )
+        ) : router.info && bridge?.setZaicodeRouterExtraUpdate ? (
+          <Button
+            size="sm"
+            variant="ghost"
+            title="Point ZAICODE at this machine's 9router_extra apply-update.ps1"
+            disabled={!platform.selectFile}
+            onClick={() => {
+              void (async () => {
+                const selected = await platform.selectFile?.();
+                if (!selected) return;
+                const result = await bridge?.setZaicodeRouterExtraUpdate?.(selected);
+                if (result) toast(result.message);
+                if (result?.ok) await router.refresh();
+              })();
+            }}
+          >
+            Choose 9router_extra script…
+          </Button>
         ) : null}
       </div>
       {router.status === "up" ? (

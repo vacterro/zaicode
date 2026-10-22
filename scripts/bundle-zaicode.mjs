@@ -102,6 +102,34 @@ if (artifactGate.status !== 0) {
   );
   process.exit(1);
 }
+
+// The same payload also has to be free of operator identity. `sounds:verify`
+// answers "what audio ships"; this answers "whose machine ships", reading the
+// same app.asar. The published 3.14.0 installer carried the developer's profile
+// name, avatar and absolute workspace paths; a source-only check missed it
+// because the renderer inlines that JSON into its chunks.
+//
+// Native addons carry this checkout's absolute paths too; the packaging config
+// rewrites those bytes in afterPack, before the installer archive exists. This
+// gate is what proves that step ran and worked.
+const privacyGate = spawnSync(
+  process.execPath,
+  [
+    resolve(repoRoot, "scripts/audio/verify-private-data.mjs"),
+    "--dist",
+    resolve(repoRoot, "packages/desktop", distName),
+    "--mode",
+    "both",
+  ],
+  { cwd: repoRoot, env: zaicodeEnv, stdio: "inherit" },
+);
+if (privacyGate.status !== 0) {
+  console.error(
+    `[bundle:zaicode] privacy gate rejected the build (exit ${privacyGate.status ?? "signal"}). ` +
+      "The staged output carries operator identity and must not be installed or published.",
+  );
+  process.exit(1);
+}
 // 打包命令退出 0 不等于产出了可运行的构建：目标目录没有 exe 时启动器会继续跑旧包，
 // 而操作者会以为源码改动已经生效。这里必须显式失败，不能只报告 "done"。
 if (isWin) {

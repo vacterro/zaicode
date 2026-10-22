@@ -34,5 +34,10 @@ async function run(cmd, cmdArgs, env2) {
 // game/GoldSrc library was removed once already and must not creep back.
 await run(pnpmExec, ["run", "sounds:verify"], zaicodeEnv);
 
+// Nor may it carry the operator's own machine. The tracked defaults document is
+// packaged, so it is checked here -- before compilation -- as well as inside the
+// assembled payload by `bundle:zaicode`.
+await run(pnpmExec, ["run", "privacy:verify"], zaicodeEnv);
+
 await run(pnpmExec, ["--filter", "@zcode/desktop", "build:no-runtime-assets", ...args], zaicodeEnv);
 console.log("[build:zaicode] renderer+host build ok, flavor=zaicode identity=dev.zaicode.app");

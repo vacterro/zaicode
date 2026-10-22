@@ -63,6 +63,8 @@ import {
   parseAsarListWithPackState,
 } from "./scripts/desktop-native-package-policy.mjs";
 import { replaceAppAsarFromStaging } from "./scripts/app-asar-repack.mjs";
+import { scrubNativeBuildPaths } from "../../scripts/audio/scrub-native-build-paths.mjs";
+import { scrubPackagedIdentity } from "../../scripts/audio/scrub-packaged-identity.mjs";
 import {
   patchNsisInstallSectionFile,
   restoreNsisInstallSectionFileSync,
@@ -239,6 +241,21 @@ if (
 const PACKAGING_PRUNE_PATTERNS = [
   "!**/*.map",
   "!**/*.pdb",
+  // 原生模块的 MSBuild 中间产物（.lib/.obj/.iobj/.tlog/.exp/.vcxproj*/.sln）记录构建机的
+  // 绝对路径，会把开发者用户名和目录结构带进安装包。运行时只需要编译好的 .node 文件。
+  "!**/build/**/*.lib",
+  "!**/build/**/*.obj",
+  "!**/build/**/*.iobj",
+  "!**/build/**/*.tlog",
+  "!**/build/**/*.exp",
+  "!**/build/**/*.vcxproj",
+  "!**/build/**/*.vcxproj.filters",
+  "!**/build/**/*.sln",
+  // node-gyp 写下的配置同样记录构建机的绝对路径。
+  "!**/build/**/config.gypi",
+  "!**/build/**/*.ipdb",
+  "!**/build/**/*.lastbuildstate",
+  "!**/build/**/*.recipe",
   "!**/__tests__/**",
   "!**/test/**",
   "!**/tests/**",
@@ -591,6 +608,30 @@ export default {
     runTimedSync("afterPack:assertPackagedNativeResourcePolicy", () =>
       assertPackagedNativeResourcePolicy(context),
     );
+    // 原生 .node 由本机编译，PE 调试记录和 __FILE__ 字符串里带本仓库的绝对路径。
+    // 必须在生成安装包之前就地改写，否则这些路径会进入分发包。
+    const scrubResult = await runTimedAsync("afterPack:scrubNativeBuildPaths", () =>
+      scrubNativeBuildPaths({
+        distDir: resolvePackagedResourcesDir(context),
+        root: workspaceRoot,
+        log: console.log,
+      }),
+    );
+    if (!scrubResult.ok) {
+      throw new Error(`afterPack: native build-path scrub failed: ${scrubResult.reason}`);
+    }
+    // `resources/` 里还有整棵树来自别处的产物（router 的 Next 构建、glm 的已安装技能）。
+    // 它们不进 app.asar，所以 asar 扫描看不到；这些字节里的本机账户名同样会进安装包。
+    const identityResult = await runTimedAsync("afterPack:scrubPackagedIdentity", () =>
+      scrubPackagedIdentity({
+        resourcesDir: resolvePackagedResourcesDir(context),
+        accountName: process.env.USERNAME ?? process.env.USER ?? null,
+        log: console.log,
+      }),
+    );
+    if (!identityResult.ok) {
+      throw new Error(`afterPack: packaged identity scrub failed: ${identityResult.reason}`);
+    }
     runTimedSync("afterPack:assertPackagedNodePtyPrebuild", () =>
       assertPackagedNodePtyPrebuild(context),
     );

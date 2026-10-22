@@ -297,9 +297,44 @@ test("the boot gate never clicks a Settings entry that leaves the app", () => {
   }
 });
 
-// T-129: "ProTrail is on at the start of the session, but I have to switch it off and on." Overlays that
-// exist and count as ready drew nothing, and no gate looked. The packaged boot now waits for one overlay
-// per monitor and feeds each a synthetic sweep through the channel real mouse events use.
+// T-4: the gate runs the packaged app from a disposable copy under APPDATA and deletes it afterwards.
+// Two modules wrote machine-wide state pointing at that copy: the Explorer menu (process.execPath) and
+// the bitmap-font installer (the throw-away profile). A gate run must leave neither behind.
+test("the boot gate forbids the app it starts from writing machine-wide state", () => {
+  const gate = readFileSync(
+    join(import.meta.dirname, "../scripts/verify-zaicode-boot.cjs"),
+    "utf8",
+  );
+  assert.match(
+    gate,
+    /ZCODE_DESKTOP_SKIP_MACHINE_STATE:\s*"1"/,
+    "the smoke runs the app with machine-wide writes disabled",
+  );
+  const writerCases: { file: string; writeMarker: string; what: string }[] = [
+    {
+      file: "../src/main/desktopWindowsOpenFolderContextMenu.ts",
+      writeMarker: "operations.map((operation) => runRegAdd(",
+      what: "the Explorer menu",
+    },
+    {
+      file: "../src/main/zaicodeCrispFonts.ts",
+      writeMarker: '["add", FONTS_KEY,',
+      what: "the font registration",
+    },
+  ];
+  for (const item of writerCases) {
+    const source = readFileSync(join(import.meta.dirname, item.file), "utf8");
+    const flagIndex = source.indexOf('ZCODE_DESKTOP_SKIP_MACHINE_STATE === "1"');
+    const firstWriteIndex = source.indexOf(item.writeMarker);
+    assert.notEqual(flagIndex, -1, `${item.what} honours the switch`);
+    assert.notEqual(firstWriteIndex, -1, `the test knows where ${item.what} writes`);
+    assert.ok(
+      flagIndex < firstWriteIndex,
+      `${item.what} returns before its first write, not after a partial one`,
+    );
+  }
+});
+
 test("the boot gate makes sure ProTrail comes up by itself on every monitor and really draws", () => {
   const scripts = join(import.meta.dirname, "../scripts");
   const gate = readFileSync(join(scripts, "verify-zaicode-boot.cjs"), "utf8");

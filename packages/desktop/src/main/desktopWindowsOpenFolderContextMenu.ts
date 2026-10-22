@@ -127,6 +127,11 @@ export async function installWindowsOpenFolderContextMenu(options: {
   if (options.platform !== "win32") {
     return;
   }
+  // 启动门禁从 AppData 的临时副本运行打包应用，随后删除该副本；注册表项是机器级持久项，
+  // 若在门禁里写入，Explorer 菜单会永远指向一个已不存在的 exe。门禁不写机器级状态。
+  if (process.env.ZCODE_DESKTOP_SKIP_MACHINE_STATE === "1") {
+    return;
+  }
 
   const appArgs =
     // 开发态 Windows 的 process.execPath 是 Electron 可执行文件。

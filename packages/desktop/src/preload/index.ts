@@ -31,7 +31,17 @@ contextBridge.exposeInMainWorld(
   "__ZAICODE_PRODUCT_MODE__",
   ["1", "true", "on", "yes"].includes((process.env.ZCODE_ZAICODE_MODE ?? "").trim().toLowerCase()),
 );
-
+// 本机私有设置文档：同步读取一次，让 renderer 首个渲染前就能解析偏好。
+// 该值来自 userData，永不进入仓库或安装包；缺失时 renderer 使用中性默认值。
+try {
+  const privateSettings = ipcRenderer.sendSync(InternalChannels.ZaicodePrivateSettings) as unknown;
+  contextBridge.exposeInMainWorld(
+    "__ZAICODE_PRIVATE_SETTINGS__",
+    typeof privateSettings === "string" && privateSettings ? JSON.parse(privateSettings) : null,
+  );
+} catch {
+  contextBridge.exposeInMainWorld("__ZAICODE_PRIVATE_SETTINGS__", null);
+}
 import type {
   AppSettings,
   ApplicationIconRequest,
@@ -881,6 +891,8 @@ contextBridge.exposeInMainWorld("zcode", {
   openZaicodeRouterDashboard: (page: string) =>
     ipcRenderer.invoke(PlatformChannels.OpenZaicodeRouterDashboard, page),
   runZaicodeRouterExtraUpdate: () => ipcRenderer.invoke(PlatformChannels.RunZaicodeRouterExtraUpdate),
+  setZaicodeRouterExtraUpdate: (path: string | null) =>
+    ipcRenderer.invoke(PlatformChannels.SetZaicodeRouterExtraUpdate, path),
   getZaicodeSaipenProjection: (projectPath: string) =>
     ipcRenderer.invoke(PlatformChannels.GetZaicodeSaipenProjection, projectPath),
   showZaicodeNotification: (input: { title: string; body?: string }): Promise<{ ok: boolean; message: string }> =>

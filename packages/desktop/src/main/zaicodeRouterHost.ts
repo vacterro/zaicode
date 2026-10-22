@@ -52,6 +52,8 @@ const ISOLATED_PORT = 20138;
 interface HostConfig {
   mode: ZaicodeRouterMode;
   port: number;
+  /** This machine's 9router_extra apply-update.ps1; operator configuration, never a product default. */
+  extraUpdateScript?: string;
 }
 
 let processHandle: ZaicodeRouterProcess | null = null;
@@ -171,10 +173,38 @@ export function readZaicodeRouterHostConfig(): HostConfig {
     const raw = JSON.parse(readFileSync(configPath(), "utf8")) as Partial<HostConfig>;
     const mode = raw.mode === "shared" || raw.mode === "isolated" ? raw.mode : "auto";
     const port = typeof raw.port === "number" && raw.port > 1024 && raw.port < 65535 ? Math.round(raw.port) : ISOLATED_PORT;
-    return { mode, port };
+    const extraUpdateScript = typeof raw.extraUpdateScript === "string" && raw.extraUpdateScript.trim()
+      ? raw.extraUpdateScript.trim()
+      : undefined;
+    return { mode, port, ...(extraUpdateScript ? { extraUpdateScript } : {}) };
   } catch {
     return { mode: "auto", port: ISOLATED_PORT };
   }
+}
+
+/** The configured 9router_extra upgrade script for this machine, or null when none was chosen. */
+export function readZaicodeRouterExtraUpdateScript(): string | null {
+  return readZaicodeRouterHostConfig().extraUpdateScript ?? null;
+}
+
+/**
+ * Point ZAICODE at this machine's 9router_extra checkout. Passing null clears it.
+ * The path is stored in userData beside the router mode: it must never become a
+ * build input, which is exactly what the old hardcoded constant did.
+ */
+export function setZaicodeRouterExtraUpdateScript(path: string | null): { ok: boolean; message: string } {
+  const value = path?.trim() ?? "";
+  if (value && !existsSync(value)) return { ok: false, message: `Not found: ${value}` };
+  const config = readZaicodeRouterHostConfig();
+  const next: HostConfig = { ...config };
+  if (value) next.extraUpdateScript = value;
+  else delete next.extraUpdateScript;
+  try {
+    writeFileSync(configPath(), JSON.stringify(next, null, 2));
+  } catch (error) {
+    return { ok: false, message: error instanceof Error ? error.message : String(error) };
+  }
+  return { ok: true, message: value ? `9router_extra update script set to ${value}` : "9router_extra update script cleared" };
 }
 
 function sharedDataDir(): string {

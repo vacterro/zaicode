@@ -33,6 +33,7 @@ interface RouterBridge {
   startZaicodeRouter?(): Promise<{ ok: boolean; message: string }>;
   openZaicodeRouterDashboard?(page: string): Promise<{ ok: boolean; message: string }>;
   runZaicodeRouterExtraUpdate?(): Promise<{ ok: boolean; message: string }>;
+  setZaicodeRouterExtraUpdate?(path: string | null): Promise<{ ok: boolean; message: string }>;
 }
 
 export function getZaicodeRouterBridge(): RouterBridge | undefined {

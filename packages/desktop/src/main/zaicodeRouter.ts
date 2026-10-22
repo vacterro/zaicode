@@ -2,12 +2,31 @@ import { shell } from "electron";
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { zaicodeRouterBaseUrl, zaicodeRouterCliToken, zaicodeRouterDataDir } from "./zaicodeRouterTransport.js";
+import { readZaicodeRouterExtraUpdateScript } from "./zaicodeRouterHost.js";
+import {
+  describeMissingZaicodeRouterExtraUpdateScript,
+  resolveZaicodeRouterExtraUpdateScript,
+} from "./zaicodeRouterExtraUpdate.js";
 
 export { callZaicodeRouter } from "./zaicodeRouterTransport.js";
 
-/** 9router_extra's upgrade script; ZAICODE_ROUTER_EXTRA_UPDATE overrides the operator's default location. */
-const EXTRA_UPDATE_SCRIPT =
-  process.env.ZAICODE_ROUTER_EXTRA_UPDATE || String.raw`V:\___VAC\__K\__CODE\_PY\_9router_extra\apply-update.ps1`;
+/**
+ * 9router_extra's upgrade script for this machine. Its location is operator
+ * configuration, not a product constant: a hardcoded value here shipped one
+ * developer's checkout in every installer. Unset means the button is absent,
+ * not broken -- the settings page offers to choose the script.
+ */
+function extraUpdateSources() {
+  return {
+    envValue: process.env.ZAICODE_ROUTER_EXTRA_UPDATE,
+    configured: readZaicodeRouterExtraUpdateScript(),
+    exists: existsSync,
+  };
+}
+
+function extraUpdateScript(): string | null {
+  return resolveZaicodeRouterExtraUpdateScript(extraUpdateSources());
+}
 
 /**
  * ZAICODE Router, main-process half: talks to the operator's local 9router
@@ -27,12 +46,13 @@ export interface ZaicodeRouterInfo {
 
 export function getZaicodeRouterInfo(): ZaicodeRouterInfo {
   const dataDir = zaicodeRouterDataDir();
+  const script = extraUpdateScript();
   return {
     url: zaicodeRouterBaseUrl(),
     dataDir,
     installed: existsSync(dataDir),
     credential: zaicodeRouterCliToken() !== null,
-    extraUpdateScript: existsSync(EXTRA_UPDATE_SCRIPT) ? EXTRA_UPDATE_SCRIPT : null,
+    extraUpdateScript: script,
   };
 }
 
@@ -63,11 +83,14 @@ export async function openZaicodeRouterDashboard(page: string): Promise<{ ok: bo
  * sees every step and its verdict. ZAICODE adds nothing to it.
  */
 export function runZaicodeRouterExtraUpdate(): { ok: boolean; message: string } {
-  if (!existsSync(EXTRA_UPDATE_SCRIPT)) return { ok: false, message: `Not found: ${EXTRA_UPDATE_SCRIPT}` };
+  const script = extraUpdateScript();
+  if (!script) {
+    return { ok: false, message: describeMissingZaicodeRouterExtraUpdateScript(extraUpdateSources()) };
+  }
   try {
     const child = spawn(
       "powershell.exe",
-      ["-NoLogo", "-NoExit", "-ExecutionPolicy", "Bypass", "-File", EXTRA_UPDATE_SCRIPT],
+      ["-NoLogo", "-NoExit", "-ExecutionPolicy", "Bypass", "-File", script],
       { detached: true, stdio: "ignore", windowsHide: false },
     );
     child.unref();

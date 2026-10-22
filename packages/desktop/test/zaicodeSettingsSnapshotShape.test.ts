@@ -89,10 +89,29 @@ test("F6: the bounds that keep a runaway renderer out of the shipped file", () =
 });
 
 test("F6 wiring: the writer consults the gate before it touches disk", () => {
+  // The writer no longer writes into a repository at all: it delegates to the
+  // private store, which owns the single destination (userData). The invariant
+  // worth pinning is unchanged -- validation happens before any write -- so this
+  // follows the delegation and checks the gate inside the module that writes.
   const writer = readFileSync(join(import.meta.dirname, "../src/main/zaicodeSettingsSnapshot.ts"), "utf8");
-  assert.match(writer, /validateZaicodeSettingsSnapshotShape\(parsed\)/);
-  const gateAt = writer.indexOf("validateZaicodeSettingsSnapshotShape(parsed)");
-  const buildAt = writer.indexOf("const content =");
-  assert.ok(gateAt > 0 && buildAt > gateAt, "the gate runs before the snapshot is serialized");
-  assert.doesNotMatch(writer, /if \(!parsed \|\| typeof parsed !== "object"\)/, "the old object-only check is gone");
+  assert.match(writer, /savePrivateZaicodeSettings/, "the writer delegates to the private store");
+  assert.doesNotMatch(writer, /from "node:fs"/, "the writer has no filesystem capability of its own");
+
+  const store = readFileSync(join(import.meta.dirname, "../src/main/zaicodePrivateSettings.ts"), "utf8");
+  // writeAtomic is declared above the save function, so ordering is only
+  // meaningful inside the save body itself.
+  const saveAt = store.indexOf("export function savePrivateZaicodeSettings");
+  assert.ok(saveAt > 0, "the private store exposes the save path");
+  const saveBody = store.slice(saveAt);
+  const gateAt = saveBody.indexOf("validateZaicodeSettingsSnapshotShape(parsed)");
+  const writeAt = saveBody.indexOf("writeAtomic(");
+  assert.ok(gateAt > 0, "the private store validates the snapshot");
+  assert.ok(writeAt > gateAt, "the gate runs before anything is written to disk");
+  // The store must not be able to name a repository location. Comments mention
+  // the defect's file to explain it, so check capability, not prose.
+  assert.doesNotMatch(
+    store,
+    /\bresolve\(|\bcwd\(|__dirname|import\.meta/,
+    "the store resolves no repository path; its only target is userData",
+  );
 });

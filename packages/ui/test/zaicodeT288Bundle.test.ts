@@ -122,7 +122,7 @@ test("T-288 R011: same-install plane records take plane initials, one row", () =
       source: "gemini:antigravity",
       home: null,
       isDefaultHome: true,
-      osUser: "vac34",
+      osUser: "sample-user",
       cli: "agy",
       status: "ready",
       statusDetail: "",
@@ -130,7 +130,7 @@ test("T-288 R011: same-install plane records take plane initials, one row", () =
     },
   ];
   const merged = mergeZaicodeSharedAccounts(local as never, [
-    { providerId: "antigravity", accountId: "a1", locator: "vac34", displayName: "VAC", home: null },
+    { providerId: "antigravity", accountId: "a1", locator: "sample-user", displayName: "VAC", home: null },
   ] as never);
   assert.equal(merged.length, 1);
   assert.notEqual(merged[0]!.short, "AG");

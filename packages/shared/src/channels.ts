@@ -512,6 +512,8 @@ export const PlatformChannels = {
   StartZaicodeRouter: "zaicode:start-router",
   OpenZaicodeRouterDashboard: "zaicode:open-router-dashboard",
   RunZaicodeRouterExtraUpdate: "zaicode:run-router-extra-update",
+  /** Renderer → Main: this machine's 9router_extra apply-update.ps1, or null to clear it. */
+  SetZaicodeRouterExtraUpdate: "zaicode:set-router-extra-update",
   /** ZAICODE read model: SAIPEN's own projection (`saipen status --json`) for one project. */
   GetZaicodeSaipenProjection: "zaicode:get-saipen-projection",
   /** ZAICODE: a native Windows notification (title + body); a click focuses the window. */
@@ -634,6 +636,11 @@ export const InternalChannels = {
   ScopedServicePortReady: "zcode:scoped-service-port-ready",
   /** preload → renderer：主进程已确认系统通知展示，renderer 可播放提示音 */
   TaskNotificationSound: "zcode:task-notification-sound",
+  /**
+   * preload → main（同步）：本机私有设置文档。preload 在 contextBridge 建立前读取一次，
+   * renderer 因此能在首个 React 渲染前解析偏好；私有值从不进入仓库或安装包。
+   */
+  ZaicodePrivateSettings: "zcode:zaicode-private-settings",
 } as const;
 
 /** @deprecated `/ws` 已忽略该头；保留常量仅供旧客户端兼容。 */

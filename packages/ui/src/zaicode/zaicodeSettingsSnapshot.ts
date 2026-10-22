@@ -75,7 +75,59 @@ type Snapshot = { version: 1; settings: Record<string, string>; cueAudio: Record
 
 const defaults = bundled as Snapshot;
 
-/** Current installation wins. Bundled values fill only missing preferences. */
+/**
+ * This machine's own settings document, read from userData by the preload
+ * bridge before the renderer's first render. It carries the operator's real
+ * preferences; it is never part of a build. Empty when the bridge is absent
+ * (web build, tests) or the installation has no private document yet.
+ */
+let privateSettings: Snapshot | null = null;
+
+function readPrivateBridge(): unknown {
+  if (typeof window === "undefined") return undefined;
+  return (window as unknown as Record<string, unknown>).__ZAICODE_PRIVATE_SETTINGS__;
+}
+
+function isSnapshot(value: unknown): value is Snapshot {
+  if (!value || typeof value !== "object") return false;
+  const candidate = value as Partial<Snapshot>;
+  return (
+    candidate.version === 1 &&
+    !!candidate.settings &&
+    typeof candidate.settings === "object" &&
+    !Array.isArray(candidate.settings)
+  );
+}
+
+/**
+ * Resolve the private document once. Values already in localStorage win; a
+ * private value is copied into localStorage only where storage has none, so
+ * the app keeps behaving exactly as before for an existing installation while
+ * a fresh one starts from the neutral defaults instead of someone else's.
+ */
+export function hydrateZaicodePrivateSettings(raw?: unknown): { seeded: number; total: number } {
+  const source = raw ?? readPrivateBridge();
+  if (isSnapshot(source)) privateSettings = source;
+  if (!privateSettings) return { seeded: 0, total: 0 };
+  let seeded = 0;
+  const entries = Object.entries(privateSettings.settings);
+  for (const [key, value] of entries) {
+    if (typeof value !== "string") continue;
+    try {
+      if (localStorage.getItem(key) !== null) continue;
+      localStorage.setItem(key, value);
+      seeded += 1;
+    } catch {
+      // Storage disabled: the private layer below still serves reads this session.
+    }
+  }
+  return { seeded, total: entries.length };
+}
+
+/**
+ * Precedence: this installation's own stored value, then this machine's
+ * private document, then the neutral defaults that ship in the build.
+ */
 export function readZaicodeSetting(key: string): string | null {
   // 存储被禁用时读取会抛异常；可选音效预热不能因此阻断工作区加载。
   try {
@@ -84,10 +136,22 @@ export function readZaicodeSetting(key: string): string | null {
   } catch {
     // Bundled defaults remain usable without browser storage.
   }
+  if (privateSettings && Object.prototype.hasOwnProperty.call(privateSettings.settings, key)) {
+    return privateSettings.settings[key] ?? null;
+  }
   return Object.prototype.hasOwnProperty.call(defaults.settings, key)
     ? (defaults.settings[key] ?? null)
     : null;
 }
+
+/** True when this session loaded a private settings document from userData. */
+export function hasPrivateZaicodeSettings(): boolean {
+  return privateSettings !== null;
+}
+
+// Read the private document as soon as this module loads: readers are used during
+// module initialisation (appearance, sounds), not only inside React effects.
+if (typeof window !== "undefined") hydrateZaicodePrivateSettings();
 
 export function readBundledZaicodeCueAudio(event: string): string | null {
   return defaults.cueAudio[event] ?? null;

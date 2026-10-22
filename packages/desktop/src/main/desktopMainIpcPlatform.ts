@@ -5,6 +5,7 @@ import {
   DesktopCommandIds,
   appSettingsPatchSchema,
   formatZodError,
+  InternalChannels,
   localeSchema,
   nonEmptyStringSchema,
   PlatformChannels,
@@ -35,7 +36,7 @@ import {
 } from "./zaicodeRouter.js";
 import { getZaicodeSaipenProjection } from "./zaicodeSaipenProjection.js";
 import { showZaicodeNotification } from "./zaicodeNotify.js";
-import { getZaicodeRouterHostStatus, setZaicodeRouterMode } from "./zaicodeRouterHost.js";
+import { getZaicodeRouterHostStatus, setZaicodeRouterMode, setZaicodeRouterExtraUpdateScript } from "./zaicodeRouterHost.js";
 import {
   addZaicodeFreeKey,
   bootstrapZaicodeRouter,
@@ -104,6 +105,10 @@ import {
 import { writeZaicodePromptFile } from "./zaicodePromptFiles.js";
 import { listZaicodeSystemFonts } from "./zaicodeSystemFonts.js";
 import { saveZaicodeSettingsSnapshot } from "./zaicodeSettingsSnapshot.js";
+import {
+  migrateLegacySettingsSnapshot,
+  readPrivateSettingsText,
+} from "./zaicodePrivateSettings.js";
 import { setZaicodeGlobalHotkeys } from "./zaicodeGlobalHotkeys.js";
 import { registerZaicodeProtrailGlobalIpc } from "./zaicodeProtrailGlobal.js";
 import { registerZaicodeCustomizationIpc } from "./zaicodeCustomizationHost.js";
@@ -469,6 +474,29 @@ export function registerPlatformIpcHandlers(options: {
     if (typeof json !== "string") throw new TypeError("Expected settings snapshot JSON");
     return saveZaicodeSettingsSnapshot(json);
   });
+  // The preload asks for this synchronously before the renderer's first render,
+  // so a preference resolves before React reads it. A missing or unreadable
+  // private document returns null and the renderer uses the neutral defaults.
+  ipcMain.on(InternalChannels.ZaicodePrivateSettings, (event) => {
+    let text: string | null = null;
+    try {
+      text = readPrivateSettingsText();
+    } catch {
+      text = null;
+    }
+    event.returnValue = text;
+  });
+  // A pre-repair installation kept its settings in the legacy file and in
+  // localStorage. Stored values still win at read time; this only makes sure the
+  // private document exists so a later reset cannot drop the operator's choices.
+  try {
+    const migration = migrateLegacySettingsSnapshot();
+    options.logger.info(`[settings] ${migration.detail}`);
+  } catch (error) {
+    options.logger.info(
+      `[settings] migration skipped: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
   ipcMain.handle(PlatformChannels.InitZaicodeSaimailWorkspace, (_event, workspace: unknown) => {
     if (typeof workspace !== "string" || !workspace.trim())
       throw new TypeError("Expected SAIMAIL workspace path");
@@ -629,6 +657,10 @@ export function registerPlatformIpcHandlers(options: {
     openZaicodeRouterDashboard(typeof page === "string" ? page : ""),
   );
   ipcMain.handle(PlatformChannels.RunZaicodeRouterExtraUpdate, () => runZaicodeRouterExtraUpdate());
+  ipcMain.handle(PlatformChannels.SetZaicodeRouterExtraUpdate, (_event, path: unknown) => {
+    if (path !== null && typeof path !== "string") throw new TypeError("Expected a path or null");
+    return setZaicodeRouterExtraUpdateScript(path);
+  });
   ipcMain.handle(PlatformChannels.GetZaicodeSaipenProjection, (_event, projectPath: unknown) =>
     typeof projectPath === "string" && projectPath ? getZaicodeSaipenProjection(projectPath) : null,
   );

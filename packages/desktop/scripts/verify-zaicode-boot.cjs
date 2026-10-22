@@ -95,6 +95,11 @@ async function main() {
     // The customization folder (T-126) inside the throw-away profile: a gate run must never create or list the operator's own.
     ZAICODE_CUSTOMIZATION_DIR: customizationDir,
     ZAICODE_UPDATES: "off",
+    // The gate tests a disposable copy under AppData and then deletes it. The app writes
+    // machine-wide state by design (Explorer menu entries, user font registrations) pointing at
+    // process.execPath and the profile paths it was given, so without this every gate run would
+    // leave the operator's machine referencing files the gate is about to delete.
+    ZCODE_DESKTOP_SKIP_MACHINE_STATE: "1",
   };
   delete env.TZ;
   // 从 Electron 宿主继承时 ZAICODE.exe 会以纯 Node 运行并立即退出，启动门禁误判为构建损坏。

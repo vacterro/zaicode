@@ -62,6 +62,9 @@ export interface ZaicodeCrispFontsResult {
 export function ensureZaicodeCrispFonts(): ZaicodeCrispFontsResult {
   const result: ZaicodeCrispFontsResult = { sourceDir: null, installed: [], present: [], failed: [] };
   if (process.platform !== "win32") return result;
+  // 启动门禁在临时配置目录里运行打包应用并随即删除它；字体注册是机器级持久项，
+  // 写进去就会永久指向一个被删掉的 ttf。门禁不写机器级状态。
+  if (process.env.ZCODE_DESKTOP_SKIP_MACHINE_STATE === "1") return result;
   const sourceDir = fontSourceDir();
   result.sourceDir = sourceDir;
   if (!sourceDir) return result;
