@@ -117,6 +117,8 @@ import { formatModelChangeLabel } from "@/v4/composer/modelTriggerDisplay.js";
 import { resolveAppFollowupMode } from "@/v4/composer/followupModeSettings.js";
 import {
   createComposerSubmissionConfig,
+  resolveComposerSubmissionBlock,
+  type ComposerSubmissionBlock,
   type ComposerSubmissionConfig,
 } from "@/v4/composer/composerSubmissionConfig.js";
 import { useDraftSessionPrewarm } from "@/v4/composer/useDraftSessionPrewarm.js";
@@ -1446,12 +1448,32 @@ export function SessionPane({
     () => createComposerSubmissionConfig(draftConfigRef.current, modelSelectionView),
     [draftConfigRef, modelSelectionView],
   );
-  const composerSubmissionReady = useMemo(() => {
+  // T-412: the pane and the composer must agree on WHY a submission is
+  // refused. A boolean cannot say which of the model-shaped reasons blocked
+  // it, and the composer answered all of them with one generic sentence.
+  const composerSubmissionBlock = useMemo<ComposerSubmissionBlock>(() => {
     if (sessionId !== null && (!sessionLeaseReady || state.status !== "live")) {
-      return false;
+      return { kind: "session_not_live" };
     }
-    return createComposerSubmissionConfig(draftConfig, modelSelectionView) !== null;
-  }, [draftConfig, modelSelectionView, sessionLeaseReady, sessionId, state.status]);
+    return resolveComposerSubmissionBlock(
+      draftConfig,
+      modelSelectionView,
+      modelSelectionRead.state.status === "ready"
+        ? "ready"
+        : modelSelectionRead.state.status === "loading"
+          ? "loading"
+          : modelSelectionRead.state.status === "error"
+            ? "error"
+            : "unavailable",
+    );
+  }, [
+    draftConfig,
+    modelSelectionRead.state.status,
+    modelSelectionView,
+    sessionLeaseReady,
+    sessionId,
+    state.status,
+  ]);
   const codingPlanUpgradeDialog = useOptionalCodingPlanUpgradeDialog();
   const openSettingsTab = useOptionalTabStore((state) => state.openSettingsTab);
   const promoteGroupedDraftTask = useZCodeSessionStore((state) => state.promoteGroupedDraftTask);
@@ -5192,7 +5214,7 @@ export function SessionPane({
       draftConfig={draftConfig}
       composerDraft={composerDraft}
       replaceComposerDraft={replaceComposerDraft}
-      submissionReady={composerSubmissionReady}
+      submissionBlock={composerSubmissionBlock}
       updateComposerContent={updateComposerContent}
       createSubmissionFromComposer={createSubmissionFromComposer}
       contextHeader={isDraft ? draftComposerHeader : undefined}

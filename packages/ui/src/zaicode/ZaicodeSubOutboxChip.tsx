@@ -32,7 +32,7 @@ export function ZaicodeSubOutboxChip({
   workspacePath: string;
   workspaceIdentity?: string;
   disabled: boolean;
-  onCommand: (command: string) => boolean | void;
+  onCommand: (command: string) => boolean | void | Promise<boolean | void>;
   className?: string;
 }) {
   const outbox = useZaicodeSubOutbox(workspacePath, workspaceIdentity);
@@ -44,7 +44,10 @@ export function ZaicodeSubOutboxChip({
   useEffect(() => {
     if (!auto || disabled || !outbox || outbox.readError) return;
     // 输入框暂时禁用不能清除已投递代；多个 composer 也共享同一工作区的保护。
-    zaicodeOutboxCollectGuard.collect(workspaceKey, outbox.packages, onCommand);
+    // T-412: the guard now waits for the host ACK; a refusal keeps the
+    // generation, so the next poll delivers it again.
+    const delivery = zaicodeOutboxCollectGuard.collect(workspaceKey, outbox.packages, onCommand);
+    void delivery.catch(() => undefined);
   }, [auto, disabled, onCommand, outbox, workspaceKey]);
 
   if (!outbox) return null;
@@ -94,14 +97,24 @@ export function ZaicodeSubOutboxChip({
           disabled={disabled}
           title={`Collect ${producers.join(", ")} -- the canonical saipen collect command; SAIPEN keeps admission and decides what becomes a ticket.`}
           onClick={() => {
-            const accepted = zaicodeOutboxCollectGuard.collect(
+            // T-412: the toast follows the host ACK, not the click.
+            const delivery = zaicodeOutboxCollectGuard.collect(
               workspaceKey,
               outbox.packages,
               onCommand,
               true,
             );
-            if (accepted.length > 0)
-              toast(`Collecting ${accepted.join(", ")}.`, { durationMs: 5000 });
+            void delivery
+              .then((accepted) => {
+                if (accepted.length > 0)
+                  toast(`Collecting ${accepted.join(", ")}.`, { durationMs: 5000 });
+              })
+              .catch((error: unknown) => {
+                toast(
+                  error instanceof Error ? error.message : "The collect command was refused.",
+                  { variant: "warning" },
+                );
+              });
           }}
           data-zaicode-sub-outbox-collect={producers.join(",")}
         >

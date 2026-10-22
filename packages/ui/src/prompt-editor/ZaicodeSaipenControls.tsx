@@ -1,6 +1,7 @@
 /* oxlint-disable eslint(max-lines) -- saipen controls bar wiring */
 import { openZaicodeSaipenView } from "@/zaicode/zaicodeActions.js";
 import { Button } from "@/components/ui/button.js";
+import { toast } from "@/components/ui/toast.js";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import {
   ZAICODE_SAIPEN_START_COMMAND,
@@ -66,7 +67,7 @@ export function ZaicodeSaipenControls({
   workspaceIdentity?: string;
   sessionId?: string | null;
   disabled: boolean;
-  onCommand: (command: string) => boolean | void;
+  onCommand: (command: string) => boolean | void | Promise<boolean | void>;
   onDirectCommand?: (command: string) => Promise<boolean | void> | boolean | void;
   queueCount?: number;
   endActions?: ReactNode;
@@ -119,7 +120,16 @@ export function ZaicodeSaipenControls({
       if (sessionId) setMain(mainKey, sessionId);
       else armMain(mainKey);
     }
-    onCommand(command);
+    // T-412: the acknowledgement may be asynchronous. The composer shows the
+    // host's refusal; here we only keep the promise from going unhandled.
+    const result = onCommand(command);
+    if (result instanceof Promise) {
+      void result.catch((error: unknown) => {
+        toast(error instanceof Error ? error.message : "The command was refused.", {
+          variant: "warning",
+        });
+      });
+    }
   };
   // T-318 Shift+START: the pane arms the goal once the in-place clear is
   // acknowledged; this composer is the one that submits it, like any command.

@@ -14,23 +14,24 @@ const ready = (id = "HUNT-001", head = "head-a", producer = "saihunt") =>
     `## ${id}: ready package\n- **status:** ready\n- **producer:** ${producer}\n- **source_head:** ${head}\n- **source_tree_fingerprint:** tree-a\n- **role_revision:** role-a`,
   );
 
-test("one ready generation is not redelivered across composer delivery attempts", () => {
+test("one ready generation is not redelivered across composer delivery attempts", async () => {
   const guard = new ZaicodeOutboxCollectGuard();
   const commands: string[] = [];
   const send = (command: string) => {
     commands.push(command);
     return true;
   };
-  for (let attempt = 0; attempt < 50; attempt++) guard.collect("workspace-a", ready(), send);
+  for (let attempt = 0; attempt < 50; attempt++)
+    await guard.collect("workspace-a", ready(), send);
   assert.deepEqual(commands, ["saipen collect saihunt"]);
-  guard.collect("workspace-a", ready("HUNT-002"), send);
-  guard.collect("workspace-a", ready("HUNT-002", "head-b"), send);
-  guard.collect("workspace-b", ready("HUNT-002", "head-b"), send);
-  guard.collect("workspace-a", ready("HUNT-001"), send);
+  await guard.collect("workspace-a", ready("HUNT-002"), send);
+  await guard.collect("workspace-a", ready("HUNT-002", "head-b"), send);
+  await guard.collect("workspace-b", ready("HUNT-002", "head-b"), send);
+  await guard.collect("workspace-a", ready("HUNT-001"), send);
   assert.equal(commands.length, 4);
 });
 
-test("new producers do not reset earlier producer admission, and order changes do not retrigger it", () => {
+test("new producers do not reset earlier producer admission, and order changes do not retrigger it", async () => {
   const guard = new ZaicodeOutboxCollectGuard();
   const commands: string[] = [];
   const send = (command: string) => {
@@ -38,19 +39,19 @@ test("new producers do not reset earlier producer admission, and order changes d
   };
   const hunt = ready();
   const wiki = ready("WIKI-001", "head-a", "saiwiki");
-  guard.collect("workspace", hunt, send);
-  guard.collect("workspace", [...wiki, ...hunt], send);
-  guard.collect("workspace", [...hunt, ...wiki], send);
+  await guard.collect("workspace", hunt, send);
+  await guard.collect("workspace", [...wiki, ...hunt], send);
+  await guard.collect("workspace", [...hunt, ...wiki], send);
   assert.deepEqual(commands, ["saipen collect saihunt", "saipen collect saiwiki"]);
 });
 
-test("rejected or throwing local submission does not consume admission; manual retry remains possible", () => {
+test("rejected or throwing local submission does not consume admission; manual retry remains possible", async () => {
   const guard = new ZaicodeOutboxCollectGuard();
   assert.deepEqual(
-    guard.collect("w", ready(), () => false),
+    await guard.collect("w", ready(), () => false),
     [],
   );
-  assert.throws(() =>
+  await assert.rejects(() =>
     guard.collect("w", ready(), () => {
       throw new Error("local rejection");
     }),
@@ -60,22 +61,44 @@ test("rejected or throwing local submission does not consume admission; manual r
     commands.push(command);
     return true;
   };
-  guard.collect("w", ready(), send);
-  guard.collect("w", ready(), send);
-  guard.collect("w", ready(), send, true);
+  await guard.collect("w", ready(), send);
+  await guard.collect("w", ready(), send);
+  await guard.collect("w", ready(), send, true);
   assert.equal(commands.length, 2);
 });
 
-test("a synchronous second composer cannot redeliver an admitted generation", () => {
+test("a synchronous second composer cannot redeliver an admitted generation", async () => {
   const guard = new ZaicodeOutboxCollectGuard();
   let sent = 0;
-  guard.collect("w", ready(), () => {
+  await guard.collect("w", ready(), () => {
     sent += 1;
-    guard.collect("w", ready(), () => {
+    void guard.collect("w", ready(), () => {
       sent += 1;
     });
   });
   assert.equal(sent, 1);
+});
+
+test("an asynchronous refusal does not consume admission; the generation is offered again", async () => {
+  const guard = new ZaicodeOutboxCollectGuard();
+  const commands: string[] = [];
+  const refused = (command: string) => {
+    commands.push(command);
+    return Promise.resolve(false);
+  };
+  assert.deepEqual(await guard.collect("w", ready(), refused), []);
+  assert.deepEqual(await guard.collect("w", ready(), refused), []);
+  assert.equal(commands.length, 2);
+  // A manual retry after an accepted command still sends once.
+  const guard2 = new ZaicodeOutboxCollectGuard();
+  const accepted: string[] = [];
+  const ok = (command: string) => {
+    accepted.push(command);
+    return Promise.resolve(true);
+  };
+  assert.deepEqual(await guard2.collect("w", ready(), ok), ["saihunt"]);
+  assert.deepEqual(await guard2.collect("w", ready(), ok), []);
+  assert.equal(accepted.length, 1);
 });
 
 const decision: ZaicodeAutostartDecision = {

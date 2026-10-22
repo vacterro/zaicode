@@ -52,7 +52,14 @@ export function shouldBareEnterFallThroughToNewline(effective: ComposerEffective
   return !effective.composerSend.includes("Enter");
 }
 
-/** Why the send button/Enter submission is unavailable right now. */
+/**
+ * Why the send button/Enter submission is unavailable right now.
+ *
+ * T-412: the generic `not_submittable` said only "no", and the model-shaped
+ * reasons it covered (the model list still loading, the selected model gone,
+ * the session not connected) each have their own next step. They are separate
+ * values now so the operator is told what to do, not that something is off.
+ */
 export type ComposerSendReadiness =
   | "ready"
   | "disabled"
@@ -61,7 +68,14 @@ export type ComposerSendReadiness =
   | "attachments_not_ready"
   | "routing_rejected"
   | "empty"
-  | "not_submittable";
+  | "not_submittable"
+  | "session_not_live"
+  | "model_list_loading"
+  | "model_list_unavailable"
+  | "model_list_error"
+  | "no_model_selected"
+  | "model_not_available"
+  | "model_options_unsupported";
 
 /**
  * Enter has two independent meanings that must not be conflated:
@@ -100,6 +114,20 @@ export function describeComposerSendBlocker(readiness?: ComposerSendReadiness): 
       return "Attachments are still being prepared.";
     case "routing_rejected":
       return "This session's routing does not accept messages right now.";
+    case "session_not_live":
+      return "This session is not connected yet. Wait for it to come back before sending.";
+    case "model_list_loading":
+      return "The model list for this session is still loading. Send again in a moment.";
+    case "model_list_unavailable":
+      return "The model list for this session is not available yet. Check the host connection.";
+    case "model_list_error":
+      return "The model list for this session could not be read. Reload the models and try again.";
+    case "no_model_selected":
+      return "No model is selected for this session. Pick a model before sending a message.";
+    case "model_not_available":
+      return "The selected model is not available any more. Pick another model before sending.";
+    case "model_options_unsupported":
+      return "The selected model does not support the chosen options. Change the options or the model.";
     case "not_submittable":
       return "The current message cannot be submitted yet.";
     case "submit_blocked":

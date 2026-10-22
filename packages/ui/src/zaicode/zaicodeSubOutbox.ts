@@ -122,12 +122,18 @@ export function zaicodeCollectCommand(producer: string): string {
 export class ZaicodeOutboxCollectGuard {
   private readonly sent = new Map<string, Map<string, Set<string>>>();
 
-  collect(
+  /**
+   * T-412: the send can be asynchronous, and the promise IS the host
+   * acknowledgement. A generation is only "sent" when the host accepted the
+   * command; a refusal puts the generation back, so the next attempt can
+   * deliver it again.
+   */
+  async collect(
     workspaceKey: string,
     packages: readonly ZaicodeOutboxPackage[],
-    send: (command: string) => boolean | void,
+    send: (command: string) => boolean | void | Promise<boolean | void>,
     manual = false,
-  ): string[] {
+  ): Promise<string[]> {
     let workspace = this.sent.get(workspaceKey);
     if (!workspace) {
       workspace = new Map();
@@ -148,7 +154,8 @@ export class ZaicodeOutboxCollectGuard {
       // 忙碌、草稿或组件重挂载不是新 OUTBOX；先占用本代，防止同步重入重复投递。
       for (const generation of fresh) previous.add(generation);
       try {
-        if (send(zaicodeCollectCommand(producer)) !== false) return [producer];
+        const result = await send(zaicodeCollectCommand(producer));
+        if (result !== false) return [producer];
       } catch (error) {
         for (const generation of fresh) previous.delete(generation);
         throw error;

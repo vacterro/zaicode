@@ -52,7 +52,7 @@ export function useZaicodeModeCommands(input: {
   mainKey: string;
   mainWorking: boolean;
   disabled: boolean;
-  onCommand: (command: string) => boolean | void;
+  onCommand: (command: string) => boolean | void | Promise<boolean | void>;
   onDirectCommand?: (command: string) => boolean | void | Promise<boolean | void>;
   queueCount?: number;
 }) {
@@ -95,7 +95,7 @@ export function useZaicodeModeCommands(input: {
             .sessions.some((item) => item.sessionId === currentMainId),
         },
         {
-          send: (command: string): boolean | void => {
+          send: (command: string): boolean | void | Promise<boolean | void> => {
             const sendFn = onDirectCommand ?? onCommand;
             const intent = useZaicodeActionIntents.getState().createIntent({
               workspacePath,
@@ -118,30 +118,35 @@ export function useZaicodeModeCommands(input: {
               throw err;
             }
             if (result instanceof Promise) {
-              result
-                .then((ok) => {
+              // T-412: the promise is the host acknowledgement. The intent is
+              // DISPATCHED only when the host accepted the command, and the
+              // promise carries that verdict to the caller (MAIN rollback).
+              return result.then(
+                (ok) => {
                   if (ok !== false) {
                     useZaicodeActionIntents.getState().transitionState(intent.id, "DISPATCHED");
-                  } else {
-                    const rejected = useZaicodeActionIntents.getState().transitionState(intent.id, "REJECTED", {
-                      rejectionReason: "Admission rejected",
-                    });
-                    if (rejected) toast(formatIntentFeedback(rejected), { variant: "warning" });
+                    return true;
                   }
-                })
-                .catch((err) => {
+                  const rejected = useZaicodeActionIntents.getState().transitionState(intent.id, "REJECTED", {
+                    rejectionReason: "The host refused this command.",
+                  });
+                  if (rejected) toast(formatIntentFeedback(rejected), { variant: "warning" });
+                  return false;
+                },
+                (err) => {
                   const reason = err instanceof Error ? err.message : String(err);
                   const rejected = useZaicodeActionIntents.getState().transitionState(intent.id, "REJECTED", {
                     rejectionReason: reason,
                   });
                   if (rejected) toast(formatIntentFeedback(rejected), { variant: "warning" });
-                });
-              return true;
+                  return false;
+                },
+              );
             } else if (result !== false) {
               useZaicodeActionIntents.getState().transitionState(intent.id, "DISPATCHED");
             } else {
               const rejected = useZaicodeActionIntents.getState().transitionState(intent.id, "REJECTED", {
-                rejectionReason: "Admission rejected",
+                rejectionReason: "The host refused this command.",
               });
               if (rejected) toast(formatIntentFeedback(rejected), { variant: "warning" });
             }
@@ -179,7 +184,7 @@ export function useZaicodeModeCommands(input: {
                       if (queued) toast(formatIntentFeedback(queued));
                     } else {
                       const rejected = useZaicodeActionIntents.getState().transitionState(intent.id, "REJECTED", {
-                        rejectionReason: "Admission rejected",
+                        rejectionReason: "The host refused this command.",
                       });
                       if (rejected) toast(formatIntentFeedback(rejected), { variant: "warning" });
                     }
@@ -196,7 +201,7 @@ export function useZaicodeModeCommands(input: {
                 if (queued) toast(formatIntentFeedback(queued));
               } else {
                 const rejected = useZaicodeActionIntents.getState().transitionState(intent.id, "REJECTED", {
-                  rejectionReason: "Admission rejected",
+                  rejectionReason: "The host refused this command.",
                 });
                 if (rejected) toast(formatIntentFeedback(rejected), { variant: "warning" });
               }

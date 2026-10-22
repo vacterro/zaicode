@@ -193,11 +193,23 @@ import type { AttachmentPutFn } from "@/v4/composer/attachmentUpload.js";
 import { ComposerPastedTextEditor } from "@/v4/composer/ComposerPastedTextEditor.js";
 import { useScopedConversationTelemetrySupervisor } from "@/v4/telemetry/ConversationTelemetryAttachment.js";
 import type { ConversationPromptTelemetrySeed } from "@/v4/telemetry/conversationTelemetrySupervisor.js";
-import type { ComposerSubmissionConfig } from "@/v4/composer/composerSubmissionConfig.js";
+import {
+  type ComposerSubmissionBlock,
+  type ComposerSubmissionConfig,
+} from "@/v4/composer/composerSubmissionConfig.js";
+import {
+  createDirectCommandGate,
+  describeCommandRefusal,
+  resolveComposerAdmission,
+  type DirectCommandGate,
+} from "@/v4/composer/composerCommandAdmission.js";
 import { buildV4ConversationPromptTelemetryExtraDetail } from "@/v4/telemetry/conversationPromptTelemetry.js";
 import { resolveAttachableShareContext } from "@/lib/conversationShareContext.js";
 
 const MODEL_SELECTION_LOADING_STATE: ModelSelectionState = { status: "loading" };
+
+/** No blocker reported: the composer may build a submission. */
+const READY_SUBMISSION_BLOCK: ComposerSubmissionBlock = { kind: "ready" };
 
 export interface ConversationComposerSendOptions {
   /** 点击发送时复制的配置；null 表示未完成选择，Host 不得从 Session 补齐。 */
@@ -351,8 +363,12 @@ interface ConversationComposerProps {
     content: Pick<V4ComposerDraft, "text" | "editorStateJson" | "mention">,
   ) => void;
   replaceComposerDraft: (draft: Omit<V4ComposerDraft, "updatedAt">) => void;
-  /** 当前 Composer 是否能构造完整 Submission；空模型或空 Reasoning 时为 false。 */
-  submissionReady?: boolean;
+  /**
+   * 当前 Composer 是否能构造完整 Submission；空模型或空 Reasoning 时为 false。
+   * T-412: replaced by `submissionBlock`, which keeps the reason. The boolean
+   * could not say whether the session or the model blocked the submission.
+   */
+  submissionBlock?: ComposerSubmissionBlock;
   createSubmissionFromComposer?: () => ComposerSubmissionConfig | null;
   /** 仅供发送埋点冻结模型维度；包含草稿初始化 config 与显式 intent 的合并值。 */
   telemetryDraftConfig?: Partial<SessionConfigState>;
@@ -471,7 +487,7 @@ function ConversationComposerImpl({
   composerDraft,
   updateComposerContent,
   replaceComposerDraft,
-  submissionReady = true,
+  submissionBlock = READY_SUBMISSION_BLOCK,
   createSubmissionFromComposer,
   telemetryDraftConfig,
   contextHeader,
@@ -1074,13 +1090,23 @@ function ConversationComposerImpl({
   // guide 是 CLI 已授权的 busy 输入路由，是否最终 steer 或回退 queue 由命令层裁决。
   const routingAllowsSend = draftMode || (snapshot !== null && mode !== "reject");
   const attachmentsReady = !attachmentsApi.hasUnreadyAttachments;
+  // T-412: the host admits a recognized continuation as a COMMAND, without a
+  // model. The composer must not refuse that same text with a model-shaped
+  // gate: the pane had already admitted it, so the operator saw "The current
+  // message cannot be submitted yet." while the agent was running the command.
+  const admission = resolveComposerAdmission({
+    block: submissionBlock,
+    draft: text,
+    hasAttachments,
+  });
+  const submissionBlocked = admission.blocked;
   const canSend =
     !disabled &&
     !pending &&
     hasDraftToSubmit &&
     routingAllowsSend &&
     attachmentsReady &&
-    submissionReady;
+    !submissionBlocked;
   const sendReadiness: LexicalSendReadiness =
     disabled
       ? "disabled"
@@ -1099,8 +1125,8 @@ function ConversationComposerImpl({
                 hasConversationSelectionReferences
               )
               ? "empty"
-              : !submissionReady
-                ? "not_submittable"
+              : submissionBlocked
+                ? admission.readiness
                 : "ready";
   // Enter 键位仍表示发送、但提交被挡住时：不插换行、不静默丢弃，报确切原因。
   const handleSubmitBlocked = useCallback((reason: string) => {
@@ -1140,6 +1166,16 @@ function ConversationComposerImpl({
       let cleanupRevision = contentRevisionRef.current;
       const submission = createSubmissionFromComposer?.() ?? null;
       const submittedAttachmentIds = attachmentsApi.attachments.map((item) => item.id);
+      // T-412: a recognized continuation is a command, not a prompt: the host
+      // admits it without a model, so the model-shaped gate must not drop it
+      // here either (the pane would have dispatched it).
+      const sendAdmission = resolveComposerAdmission({
+        block: submissionBlock,
+        draft: trimmed,
+        hasAttachments: hasPendingAttachments,
+      });
+      const mechanicalContinue = sendAdmission.isCommand;
+      const submissionBlockedNow = sendAdmission.blocked;
       if (
         (!trimmed &&
           !hasPendingAttachments &&
@@ -1149,8 +1185,8 @@ function ConversationComposerImpl({
           !hasPendingConversationSelections &&
           !submittedShareContext) ||
         pendingRef.current ||
-        !submissionReady ||
-        (createSubmissionFromComposer !== undefined && submission === null) ||
+        submissionBlockedNow ||
+        (createSubmissionFromComposer !== undefined && submission === null && !mechanicalContinue) ||
         attachmentsApi.hasUnreadyAttachments
       ) {
         return;
@@ -1432,7 +1468,7 @@ function ConversationComposerImpl({
       conversationTelemetry,
       draftConfig,
       createSubmissionFromComposer,
-      submissionReady,
+      submissionBlock,
       getCodeCommentContexts,
       telemetryDraftConfig,
       modelSelectionView,
@@ -2264,14 +2300,45 @@ function ConversationComposerImpl({
       workspacePath,
     ],
   );
+  // T-412: a direct command is one turn. A second dispatch inside the same
+  // acknowledgement window would open a second turn, so the duplicate is
+  // refused here, before it can reach the host.
+  const directCommandGateRef = useRef<DirectCommandGate | null>(null);
+  if (directCommandGateRef.current === null) {
+    directCommandGateRef.current = createDirectCommandGate();
+  }
   const handleDirectCommand = useCallback(
     async (command: string): Promise<boolean> => {
+      const gate = directCommandGateRef.current;
+      if (!gate || !gate.begin(command)) {
+        // A duplicate never reaches the host, so it must not be reported as a
+        // host refusal either: it is refused here, with its own reason.
+        const inFlight = gate?.pending ?? null;
+        logger.warn("[ConversationComposer] direct command already in flight", {
+          command,
+          inFlight,
+        });
+        throw new Error(
+          inFlight
+            ? `"${inFlight}" is already on its way. Wait for its acknowledgement.`
+            : "Another command is already on its way. Wait for its acknowledgement.",
+        );
+      }
       try {
         const sendResult = await onSendText(command);
         return sendResult === "sent";
       } catch (error) {
-        logger.warn("[ConversationComposer] direct command failed", error);
-        return false;
+        // The pane already shows the authoritative refusal (host message and
+        // reason code); the log keeps the same text for the transcript. The
+        // refusal is re-thrown, not flattened into "false": the caller that
+        // promised the operator a verdict needs the host's own reason.
+        logger.warn("[ConversationComposer] direct command refused", {
+          command,
+          reason: describeCommandRefusal(error),
+        });
+        throw error;
+      } finally {
+        gate.end();
       }
     },
     [onSendText],
@@ -2353,7 +2420,7 @@ function ConversationComposerImpl({
           placeholder={placeholder}
           disabled={disabled || mode === "reject"}
           submitting={pending}
-          submitDisabled={pending || !routingAllowsSend || !attachmentsReady || !submissionReady}
+          submitDisabled={pending || !routingAllowsSend || !attachmentsReady || submissionBlocked}
           sendReadiness={sendReadiness}
           onSubmitBlocked={handleSubmitBlocked}
           allowSubmitWhenEmpty={

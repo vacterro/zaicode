@@ -9,7 +9,7 @@ interface ModeContext {
 }
 
 interface ModePorts {
-  send: (command: string) => boolean | void;
+  send: (command: string) => boolean | void | Promise<boolean | void>;
   claimMain: () => void | (() => void);
   queueMain: (sessionId: string, command: string) => void;
   openMain: (sessionId: string) => void;
@@ -36,12 +36,27 @@ export function dispatchZaicodeModeAction(
     }
     if (disabled) return;
     const rollback = ports.claimMain();
-    let accepted = false;
+    let sent: boolean | void | Promise<boolean | void>;
     try {
-      accepted = ports.send(action.command) !== false;
-    } finally {
-      if (!accepted && typeof rollback === "function") rollback();
+      sent = ports.send(action.command);
+    } catch (error) {
+      if (typeof rollback === "function") rollback();
+      throw error;
     }
+    // T-412: an asynchronous send is not accepted until the host says so.
+    // The MAIN claim is rolled back when the command is refused.
+    if (sent instanceof Promise) {
+      void sent.then(
+        (ok) => {
+          if (ok === false && typeof rollback === "function") rollback();
+        },
+        () => {
+          if (typeof rollback === "function") rollback();
+        },
+      );
+      return;
+    }
+    if (sent === false && typeof rollback === "function") rollback();
   } else if (mainId === sessionId && !mainWorking && !disabled) {
     ports.send(action.command);
   } else {

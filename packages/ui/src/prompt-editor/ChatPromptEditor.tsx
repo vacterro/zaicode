@@ -286,16 +286,12 @@ export function ChatPromptEditor({
     [onSubmit, resolvedInputApiRef],
   );
 
+  // T-412: the direct-command path is asynchronous. The promise IS the
+  // acknowledgement; reporting "sent" before it settled told the operator a
+  // command was accepted while the host could still refuse it.
   const handleProjectCommand = useCallback(
-    (command: string): boolean | void => {
-      if (onDirectCommand) {
-        const res = onDirectCommand(command);
-        if (res instanceof Promise) {
-          void res;
-          return true;
-        }
-        return res;
-      }
+    (command: string): boolean | void | Promise<boolean | void> => {
+      if (onDirectCommand) return onDirectCommand(command);
       return sendProjectCommand(command);
     },
     [onDirectCommand, sendProjectCommand],
