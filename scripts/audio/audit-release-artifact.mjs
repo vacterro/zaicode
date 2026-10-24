@@ -40,8 +40,10 @@
  * produced, and defaults the receipt to `<dist>/boot-receipt.json`.
  */
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync, statSync, writeFileSync, mkdirSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 import process from "node:process";
 
 const SOUNDS_REL = "packages/ui/src/assets/fastprompter-sounds";
@@ -107,6 +109,7 @@ function parseArgs(argv) {
     else if (arg === "--receipt") out.receipt = argv[++i];
     else if (arg === "--json-out") out.jsonOut = argv[++i];
     else if (arg === "--root") out.root = argv[++i];
+    else if (arg === "--skip-installers") out.skipInstallers = true;
   }
   return out;
 }
@@ -319,6 +322,111 @@ function audit(root, asarPath) {
   };
 }
 
+/**
+ * Inspect every installer sitting in the output directory, not only the asar
+ * the build just produced.
+ *
+ * The asar is not the artifact people receive: electron-builder embeds a copy
+ * of it inside a 7z payload appended to the NSIS stub, and the dist directory
+ * accumulates installers from earlier builds. A stale installer is still a
+ * published artifact if someone picks it up, and it was: an unremoved 3.14.0
+ * installer in a staging directory carried the whole pre-remediation library
+ * inside its own embedded asar, while the current build audited clean.
+ *
+ * Each installer's own embedded `resources/app.asar` is extracted and audited
+ * with the same rules as the live asar. An installer that cannot be read is a
+ * finding: a gate that passes what it cannot see is worse than no gate.
+ */
+function auditInstallers(distDir, root) {
+  const findings = [];
+  const report = { inspected: [], skipped: [], findings };
+  let names;
+  try {
+    names = readdirSync(distDir);
+  } catch {
+    report.skipped.push("installer scan skipped: the output directory is unreadable");
+    return report;
+  }
+  const installers = names.filter((name) => /\.(exe|msi|dmg|AppImage|deb|rpm|zip)$/i.test(name));
+  for (const name of installers) {
+    const file = resolve(distDir, name);
+    let stat;
+    try {
+      stat = statSync(file);
+    } catch {
+      findings.push({ kind: "INSTALLER_UNREADABLE", installer: name });
+      continue;
+    }
+    if (!stat.isFile()) continue;
+    // A Windows installer is the only shape this host can unpack; the others
+    // are reported as not inspected rather than silently counted as clean.
+    if (!/\.exe$/i.test(name)) {
+      report.skipped.push(`${name}: not inspected on this host (no unpacker)`);
+      continue;
+    }
+    const extracted = extractInstallerAsar(file, name);
+    if (extracted.error) {
+      findings.push({ kind: "INSTALLER_NOT_INSPECTED", installer: name, error: extracted.error });
+      continue;
+    }
+    try {
+      const inner = auditPayload(resolve(root), extracted.asar, name);
+      report.inspected.push({ installer: name, audio_entries: inner.audio_entries });
+      for (const finding of inner.findings) {
+        findings.push({ ...finding, installer: name });
+      }
+    } finally {
+      extracted.cleanup();
+    }
+  }
+  return report;
+}
+
+/** Pull `resources/app.asar` out of an NSIS/7z installer into a temp directory. */
+function extractInstallerAsar(file, name) {
+  const outDir = mkdtempSync(join(tmpdir(), "zaicode-installer-"));
+  const result = spawnSync(
+    process.env.PYTHON ?? "python",
+    [
+      resolve("scripts/audio/extract-7z-entry.py"),
+      "--archive",
+      file,
+      "--entry",
+      "resources/app.asar",
+      "--out",
+      outDir,
+    ],
+    { encoding: "utf8" },
+  );
+  if (result.status !== 0) {
+    rmSync(outDir, { recursive: true, force: true });
+    return { error: (result.stderr || result.stdout || `exit ${result.status}`).trim().slice(0, 400) };
+  }
+  const asar = join(outDir, "resources", "app.asar");
+  try {
+    statSync(asar);
+  } catch {
+    rmSync(outDir, { recursive: true, force: true });
+    return { error: `${name}: extraction produced no resources/app.asar` };
+  }
+  return { asar, cleanup: () => rmSync(outDir, { recursive: true, force: true }) };
+}
+
+/**
+ * The per-payload rules, applied to one asar. Shared by the live artifact and
+ * every installer's embedded copy so the two cannot drift apart.
+ */
+function auditPayload(root, asarPath, label) {
+  try {
+    return audit(root, asarPath);
+  } catch (error) {
+    return {
+      audio_entries: 0,
+      findings: [{ kind: "UNREADABLE_ARTIFACT", error: String(error).slice(0, 300), label }],
+    };
+  }
+}
+
 function requireAcceptanceEvidence(receiptPath, asarSize) {
   const findings = [];
   let receipt;
@@ -368,6 +476,14 @@ function main() {
   if (args.mode === "acceptance") {
     report.mode = "acceptance";
     report.findings.push(...requireAcceptanceEvidence(receiptPath, report.artifact_size));
+    report.ok = report.findings.length === 0;
+  }
+
+  // The installers beside the asar are artifacts too. Only a real output
+  // directory has them; an explicit --asar has no neighbours to check.
+  if (args.dist && !args.skipInstallers) {
+    report.installers = auditInstallers(resolve(args.dist), root);
+    report.findings.push(...report.installers.findings);
     report.ok = report.findings.length === 0;
   }
 

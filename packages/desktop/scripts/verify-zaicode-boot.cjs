@@ -22,6 +22,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { _electron } = require("playwright-core");
+const { QUIET_LAUNCH_ARGS, installQuietWindows } = require("./quiet-electron.cjs");
 const { checkProtrail, readExpectedProtrail } = require("./verify-zaicode-protrail.cjs");
 const { checkProtrailProfiles } = require("./verify-zaicode-protrail-profiles.cjs");
 const { checkCustomization } = require("./verify-zaicode-customization.cjs");
@@ -128,14 +129,20 @@ async function main() {
   let child = null;
   let pid = 0;
   const checks = {};
+  let requiet = null;
   try {
     app = await _electron.launch({
       executablePath,
-      args: [`--user-data-dir=${profile}`],
+      args: [`--user-data-dir=${profile}`, ...QUIET_LAUNCH_ARGS],
       cwd: profile,
       env,
       timeout: 90_000,
     });
+    // T-414: the gate opens a real window on the operator's desktop. Keep it
+    // off-screen and unfocusable for its whole life; every check below drives
+    // the page over CDP, which needs no OS focus.
+    requiet = installQuietWindows(app);
+    checks.quietWindow = true;
     // Kept now: after close() the Playwright handle no longer answers process().
     child = app.process();
     pid = child.pid;
@@ -217,6 +224,9 @@ async function main() {
 
     // A narrow window must still hold the shell (the Wave 1 overlap class).
     await page.setViewportSize({ width: 640, height: 540 });
+    // setViewportSize resizes the real window, which can bring it back on screen
+    // on some Windows builds: re-hide it before it can flash.
+    await requiet();
     await sleep(500);
     assert.equal(
       await page.locator('[data-workspace-shell="true"]').count(),
@@ -231,6 +241,7 @@ async function main() {
 
     // Settings: every navigation entry that opens inside the app.
     await page.setViewportSize({ width: 1200, height: 800 });
+    await requiet();
     await sleep(300);
     await page.locator("button[aria-label='Settings']").first().click({ timeout: 10_000 });
     const nav = page.locator("nav").filter({ hasText: "Keyboard Shortcuts" }).first();
@@ -330,11 +341,13 @@ async function main() {
     await app.close();
     app = await _electron.launch({
       executablePath,
-      args: [`--user-data-dir=${profile}`],
+      args: [`--user-data-dir=${profile}`, ...QUIET_LAUNCH_ARGS],
       cwd: profile,
       env,
       timeout: 90_000,
     });
+    // A relaunch is a new app object: reinstall the quiet hook on it.
+    requiet = installQuietWindows(app);
     child = app.process();
     pid = child.pid;
     app.on("window", watch);

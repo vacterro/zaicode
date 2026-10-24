@@ -204,3 +204,43 @@ test("a base64 payload whose digest is unrelated to any source is not assumed sa
   assert.match(stderr, /PAYLOAD_DIFFERS_FROM_SOURCE/);
   assert.notEqual(createHash("sha256").update(sound).digest("hex"), undefined);
 });
+
+test("an installer beside the asar is inspected, and its own leaked audio is rejected", () => {
+  // The stale-installer case: the current build audits clean, but an older
+  // installer still sits in the output directory carrying the pre-remediation
+  // library inside its own embedded asar. Auditing only the live asar is what
+  // let that ship unnoticed.
+  const root = fixtureRoot();
+  const dist = join(root, "dist");
+  mkdirSync(join(dist, "win-unpacked/resources"), { recursive: true });
+  const clean = join(dist, "win-unpacked/resources/app.asar");
+  writeAsar(clean, [{ logicalPath: "out/renderer/assets/blip_b-abcdef12.wav", data: leakedWav(0) }]);
+  const built = spawnSync(
+    process.execPath,
+    [join(repoRoot, "scripts/audio/make-7z-fixture.mjs"), "--out", join(dist, "old-installer.exe"), "--leak"],
+    { encoding: "utf8" },
+  );
+  if (built.status !== 0) {
+    // The helper needs py7zr; skip rather than assert on a missing toolchain.
+    assert.match(built.stderr ?? "", /py7zr|python/i);
+    return;
+  }
+  const { status, stderr } = runGate(["--dist", dist, "--root", root]);
+  assert.equal(status, 1, stderr);
+  assert.match(stderr, /old-installer\.exe/);
+  assert.match(stderr, /AUDIO_NOT_IN_SOURCE_TREE/);
+});
+
+test("an installer that cannot be read is a finding, never a pass", () => {
+  const root = fixtureRoot();
+  const dist = join(root, "dist");
+  mkdirSync(join(dist, "win-unpacked/resources"), { recursive: true });
+  writeAsar(join(dist, "win-unpacked/resources/app.asar"), [
+    { logicalPath: "out/renderer/assets/blip_b-abcdef12.wav", data: leakedWav(0) },
+  ]);
+  writeFileSync(join(dist, "broken-installer.exe"), "not an installer");
+  const { status, stderr } = runGate(["--dist", dist, "--root", root]);
+  assert.equal(status, 1, stderr);
+  assert.match(stderr, /INSTALLER_NOT_INSPECTED/);
+  assert.match(stderr, /broken-installer\.exe/);
+});

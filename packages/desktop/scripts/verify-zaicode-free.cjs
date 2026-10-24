@@ -20,6 +20,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { _electron } = require("playwright-core");
+const { QUIET_LAUNCH_ARGS, installQuietWindows } = require("./quiet-electron.cjs");
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 function option(name) {
@@ -91,7 +92,13 @@ async function main() {
   let pid = 0;
   let page;
   try {
-    app = await _electron.launch({ executablePath, args: [`--user-data-dir=${profile}`], env, timeout: 90_000 });
+    app = await _electron.launch({
+      executablePath,
+      args: [`--user-data-dir=${profile}`, ...QUIET_LAUNCH_ARGS],
+      env,
+      timeout: 90_000,
+    });
+    installQuietWindows(app);
     child = app.process();
     pid = child.pid;
     // The folder picker answers with the throw-away project (a real person picks one in the dialog).

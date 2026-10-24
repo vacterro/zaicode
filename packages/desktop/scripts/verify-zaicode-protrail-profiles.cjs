@@ -5,6 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { execFileSync } = require("node:child_process");
 const { _electron } = require("playwright-core");
+const { QUIET_LAUNCH_ARGS, installQuietWindows } = require("./quiet-electron.cjs");
 const { checkProtrail, readExpectedProtrail } = require("./verify-zaicode-protrail.cjs");
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const KEY = "zaicode-protrail-v1";
@@ -103,11 +104,13 @@ async function checkProtrailProfiles({
     const launch = async () => {
       app = await _electron.launch({
         executablePath,
-        args: [`--user-data-dir=${profile}`],
+        args: [`--user-data-dir=${profile}`, ...QUIET_LAUNCH_ARGS],
         cwd: profile,
         env,
         timeout: 90_000,
       });
+      // Called per launch: each profile run is a separate app object.
+      installQuietWindows(app);
       app.on("window", watch);
       for (const page of app.windows()) watch(page);
       assert.equal(

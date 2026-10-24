@@ -33,7 +33,7 @@ const SKIP = new Set(["node_modules", ".git", "dist", "build", "out", ".turbo"])
  * written down here rather than left implicit.  Add a row only after the
  * rights question is answered; "it was already there" is not an answer.
  */
-const ALLOWED_ELSEWHERE = new Map([
+export const ALLOWED_ELSEWHERE = new Map([
   [
     "packages/ui/src/assets/notification-sounds/task-notification-pop.mp3",
     "upstream ZAICODE notification cue, present since the initial open-source commit",

@@ -22,6 +22,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { _electron } = require("playwright-core");
+const { QUIET_LAUNCH_ARGS, installQuietWindows } = require("./quiet-electron.cjs");
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -307,10 +308,14 @@ async function main() {
       args: [
         `--user-data-dir=${profile}`,
         ...(disposableWorkspace ? ["--open-workspace", disposableWorkspace] : []),
+        ...QUIET_LAUNCH_ARGS,
       ],
       env,
       timeout: 90_000,
     });
+    // Off-screen and unfocusable: this gate reads the app's log and drives the
+    // page over CDP, neither of which needs the operator's foreground.
+    installQuietWindows(app);
     pid = app.process().pid;
     const actualUserData = await app.evaluate(({ app: electronApp }) => electronApp.getPath("userData"));
     assert.equal(path.resolve(actualUserData), path.resolve(profile), "the run uses its own throw-away profile");

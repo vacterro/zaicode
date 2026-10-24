@@ -4,6 +4,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { _electron } = require("playwright-core");
+const { QUIET_LAUNCH_ARGS, installQuietWindows } = require("./quiet-electron.cjs");
 
 const root = path.resolve(__dirname, "../../..");
 const out = path.join(root, ".e2e-cache", "usage-t181");
@@ -43,7 +44,8 @@ async function main() {
   let page;
   const report = { profile, checks, errors, verdict: "FAIL" };
   try {
-    app = await _electron.launch({ executablePath, args: [...args, `--user-data-dir=${profile}`], env, timeout: 90_000 });
+    app = await _electron.launch({ executablePath, args: [...args, `--user-data-dir=${profile}`, ...QUIET_LAUNCH_ARGS], env, timeout: 90_000 });
+    installQuietWindows(app);
     page = await app.waitForEvent("window", { predicate: (window) => window.url().includes("renderer/index.html"), timeout: 60_000 })
       .catch(() => app.windows().find((window) => window.url().includes("renderer/index.html")));
     assert.ok(page, "main renderer opens");

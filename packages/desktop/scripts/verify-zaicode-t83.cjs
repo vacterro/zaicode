@@ -6,6 +6,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { _electron } = require("playwright-core");
+const { QUIET_LAUNCH_ARGS, installQuietWindows } = require("./quiet-electron.cjs");
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const executablePath =
@@ -31,10 +32,13 @@ async function main() {
   try {
     app = await _electron.launch({
       executablePath,
-      args: [`--user-data-dir=${profile}`],
+      args: [`--user-data-dir=${profile}`, ...QUIET_LAUNCH_ARGS],
       env,
       timeout: 90_000,
     });
+    // Off-screen and unfocusable for its whole life: the checks drive the page
+    // over CDP, which needs no OS focus.
+    installQuietWindows(app);
     const deadline = Date.now() + 60_000;
     let page;
     while (!page && Date.now() < deadline) {
