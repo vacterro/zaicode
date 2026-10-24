@@ -177,6 +177,13 @@ export interface ZaicodeAuditCampaign {
   batchAutoWaves?: boolean | null;
   /** Explicit post-audit behavior. REPORTS_ONLY keeps repair as an explicit operator action. */
   postAuditPolicy?: ZaicodeAuditPostAuditPolicy;
+  /**
+   * T-403: last reconcile failure for this campaign, if any. Set when a pass
+   * throws (e.g. jobService.get rejection) so the failure is observable instead
+   * of being swallowed by the poller. Cleared on a successful pass. Never a
+   * status change: the campaign keeps its last known status.
+   */
+  reconcileError?: string | null;
 }
 
 /**
