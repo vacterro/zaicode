@@ -111,8 +111,8 @@
   },
   {
     "path": "apps/zcode-cli/packages/adapters/src/storage/session-store/sqlite-session-store.ts",
-    "max": 914,
-    "blob": "1f413ad3e7c316efc4a429a9adf5a9aa0e7e1918"
+    "max": 922,
+    "blob": "dacb5ebaedde7037c13ae6c5ab67d248832bd1e7"
   },
   {
     "path": "apps/zcode-cli/packages/adapters/src/storage/session-target.ts",
@@ -221,8 +221,8 @@
   },
   {
     "path": "apps/zcode-cli/packages/bootstrap/src/zcode-protocol/v4-bridge.ts",
-    "max": 1704,
-    "blob": "08767fa4a5d5ded6f1eebea21ebd89ffa6fd6c94"
+    "max": 1760,
+    "blob": "6439d13dca09170f40d2b2c2c3bdcb91829f6b85"
   },
   {
     "path": "apps/zcode-cli/packages/cli/src/prompt-command.ts",
@@ -251,8 +251,8 @@
   },
   {
     "path": "apps/zcode-cli/packages/contracts/src/interfaces/session-store.port.ts",
-    "max": 1077,
-    "blob": "40155f30e74cb4527f17205ea46739f9b89f48ba"
+    "max": 1089,
+    "blob": "1edb073cdadc804244bdf762540f2fde988a63fe"
   },
   {
     "path": "apps/zcode-cli/packages/contracts/src/model/index.ts",
@@ -321,13 +321,13 @@
   },
   {
     "path": "apps/zcode-cli/packages/core/src/runtime/methods/compact.ts",
-    "max": 434,
-    "blob": "cfafb335b27f542455b9bb314fb39633b058a397"
+    "max": 435,
+    "blob": "9998df4e0c8bfeb809a24941500e753e2f4e1b7b"
   },
   {
     "path": "apps/zcode-cli/packages/core/src/runtime/methods/events.ts",
-    "max": 590,
-    "blob": "ab8752af1cc90442352a537af55533edac6578df"
+    "max": 604,
+    "blob": "55c3db1de29fe0fc93d5738cce7a954784923e2b"
   },
   {
     "path": "apps/zcode-cli/packages/core/src/runtime/methods/file-rewind.ts",
@@ -341,8 +341,8 @@
   },
   {
     "path": "apps/zcode-cli/packages/core/src/runtime/methods/resume.ts",
-    "max": 412,
-    "blob": "515d26e0cb98561855301c6616bb5ad6881827f0"
+    "max": 417,
+    "blob": "959d36f0c9fa79f14be212f58b9595fa5502e82a"
   },
   {
     "path": "apps/zcode-cli/packages/core/src/runtime/methods/runtime-command-queue.ts",
@@ -376,8 +376,8 @@
   },
   {
     "path": "apps/zcode-cli/packages/core/src/runtime/methods/turn.ts",
-    "max": 808,
-    "blob": "351cf9b5a229e0d6929cb90d7e9c370d61171722"
+    "max": 809,
+    "blob": "e68e50a360f518c0a96fc2775a97b31b9e9f4f96"
   },
   {
     "path": "apps/zcode-cli/packages/core/src/runtime/methods/usage-observability.ts",

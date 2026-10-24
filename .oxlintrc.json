@@ -49,6 +49,15 @@
       "rules": {
         "max-lines": ["error", { "max": 635, "skipBlankLines": true, "skipComments": true }]
       }
+    },
+    {
+      // T-419 acceptance harness: one script that has to hold the whole cold-restart
+      // story (stub provider, profile isolation, two restarts, ledger forensics) in a
+      // single readable flow. Splitting it would hide the sequence the check proves.
+      "files": ["packages/desktop/scripts/verify-t419-queue-cold-restart.cjs"],
+      "rules": {
+        "max-lines": ["error", { "max": 774, "skipBlankLines": true, "skipComments": true }]
+      }
     }
   ],
   "settings": {
