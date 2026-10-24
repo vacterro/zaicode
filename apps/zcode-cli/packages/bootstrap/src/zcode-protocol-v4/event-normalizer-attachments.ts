@@ -6,6 +6,8 @@ export interface CanonicalTurnAttachment {
   mime: string;
   bytes: number;
   previewRef?: string;
+  /** 发送方对内容做的 sha256 承诺；旧事件没有该字段。 */
+  sha256?: string;
 }
 
 // 附件投影保持纯函数；从事件归一化入口移出，避免突破已有文件行数约束。

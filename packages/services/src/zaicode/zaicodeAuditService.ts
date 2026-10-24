@@ -917,12 +917,36 @@ export class ZaicodeAuditService implements IZaicodeAuditService {
     for (const { campaignId } of this.loadCampaigns(true).filter(zaicodeAuditCampaignIsActive)) {
       // Re-read under the lock: the list was read before it, and a cancel() or
       // work() that held the lock meanwhile has written a newer state.
-      await this.withCampaign(campaignId, async () => {
+      try {
+        await this.withCampaign(campaignId, async () => {
+          const campaign = this.findCampaign(campaignId);
+          if (campaign) {
+            await this.reconcileCampaign(campaign);
+            // A successful pass clears any previously recorded reconcile failure.
+            if (campaign.reconcileError) {
+              campaign.reconcileError = null;
+              this.saveCampaign(campaign);
+            }
+          }
+        });
+      } catch (error) {
+        // T-403: never swallow a reconcile failure silently. Record it on the
+        // campaign so the UI/store can observe it, and log with the campaign id.
+        // The loop continues so sibling campaigns still reconcile this pass.
+        const message = error instanceof Error ? error.message : String(error);
+        this.deps.logger?.warn(
+          `ZAICODE audits: reconcile failed for campaign ${campaignId}: ${message}`,
+        );
         const campaign = this.findCampaign(campaignId);
         if (campaign) {
-          await this.reconcileCampaign(campaign);
+          campaign.reconcileError = message;
+          try {
+            this.saveCampaign(campaign);
+          } catch {
+            // best effort: the log line above is the durable evidence
+          }
         }
-      }).catch(() => undefined);
+      }
     }
   }
 

@@ -2494,12 +2494,16 @@ export class ConversationV4Gateway {
         typeof (error as { reasonCode?: unknown } | null)?.reasonCode === "string"
           ? String((error as { reasonCode: string }).reasonCode)
           : null;
+      // 附件 fault 用的是 `code`（share/预览的同一种契约）。队列项因附件不可用而
+      // 拒绝执行时必须把确定的 fault 码交给客户端，否则 UI 只能看到一个泛化的
+      // executionFailed，无法区分“缺附件”与真正的执行错误。
+      const attachmentFaultCode = readZCodeAttachmentFaultCode(error);
       const final = {
         status: "failed" as const,
         reasonCode:
           error instanceof V4CommandNotImplementedError
             ? "fault.command.notImplemented"
-            : (domainReasonCode ?? "fault.command.executionFailed"),
+            : (domainReasonCode ?? attachmentFaultCode ?? "fault.command.executionFailed"),
         message: error instanceof Error ? error.message : String(error),
       };
       await cancelDurableInput(final.reasonCode);

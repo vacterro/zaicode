@@ -4,6 +4,7 @@
 // 「queue 已消费但 transcript 无 user message」的孤儿窗口（旧 drain 跨 store 无事务）。
 import type { DatabaseSync } from "node:sqlite";
 import type {
+  DiscardedSessionInputFinding,
   MessageInfo,
   MessagePart,
   SessionId,
@@ -13,6 +14,7 @@ import type {
   TurnInputIntentMetadata,
 } from "@zcode/contracts";
 import { encodeJson } from "../json.js";
+import { SessionInputNotPromotableError } from "../errors.js";
 import { messages as readMessages, saveMessage, savePart } from "./messages.js";
 import * as sessionEntryRepository from "./session-entries.js";
 
@@ -188,6 +190,40 @@ export async function updateSessionInputs(
   }
 }
 
+/** 已存在的 promotion 事实；调用方据此复用原 message，而不是再造一条 user turn。 */
+export interface PromotedSessionInputFact {
+  messageID: string;
+  promotedSequence: number | null;
+}
+
+/**
+ * promotion 幂等守卫：同一账本行只允许被提升一次。
+ *
+ * 两个并发 resume、两个 UI 窗口或一次 lost-ACK 重试都可能在同一个 admitted 行上
+ * 再次调用 promotion。旧实现无条件 saveMessage，第二次调用会把同一输入写成第二个
+ * user turn（重复执行）。这里在 `begin immediate` 之后先读终态：已 promoted 就回滚
+ * 并交出原 message id，由调用方把它当作幂等结果，绝不写第二条消息。
+ */
+function readPromotedFact(
+  db: DatabaseSync,
+  id: string,
+  sessionID: SessionId,
+): PromotedSessionInputFact | null {
+  const row = db
+    .prepare(
+      `
+        select status, promoted_message_id, promoted_sequence
+        from session_input
+        where id = ? and session_id = ?
+        `,
+    )
+    .get(id, sessionID) as
+    | { promoted_message_id: string | null; promoted_sequence: number | null; status: string }
+    | undefined;
+  if (!row || row.status !== "promoted" || !row.promoted_message_id) return null;
+  return { messageID: row.promoted_message_id, promotedSequence: row.promoted_sequence };
+}
+
 export async function promoteSessionInput(
   db: DatabaseSync,
   input: {
@@ -196,10 +232,16 @@ export async function promoteSessionInput(
     message: MessageInfo;
     parts: MessagePart[];
   },
-): Promise<void> {
+): Promise<PromotedSessionInputFact> {
   const now = Date.now();
   db.exec("begin immediate");
   try {
+    const alreadyPromoted = readPromotedFact(db, input.id, input.sessionID);
+    if (alreadyPromoted) {
+      // 已提交过的 promotion 是终态；本次事务不写任何消息/part，直接幂等返回。
+      db.exec("rollback");
+      return alreadyPromoted;
+    }
     await saveMessage(db, input.message);
     for (const part of input.parts) {
       await savePart(db, part);
@@ -281,12 +323,30 @@ export async function promoteSessionInput(
               where session_id = ?
             ),
             time_updated = ?
-        where id = ? and session_id = ?
+        where id = ? and session_id = ? and status = 'admitted'
         `,
     ).run(String(input.message.id), input.sessionID, now, input.id, input.sessionID);
+    // 守卫与写入必须同事务：读到的 admitted 若在 commit 前被别的连接改掉，
+    // 这里的 changes=0 就是权威信号，回滚而不是留下一条无账本的 user turn。
+    const promoted = db.prepare("select changes() as n").get() as { n: number } | undefined;
+    if ((promoted?.n ?? 0) === 0) {
+      db.exec("rollback");
+      const fact = readPromotedFact(db, input.id, input.sessionID);
+      if (fact) return fact;
+      throw new SessionInputNotPromotableError(input.id);
+    }
+    const sequence = db
+      .prepare("select promoted_sequence from session_input where id = ? and session_id = ?")
+      .get(input.id, input.sessionID) as { promoted_sequence: number | null } | undefined;
     db.exec("commit");
+    return {
+      messageID: String(input.message.id),
+      promotedSequence: sequence?.promoted_sequence ?? null,
+    };
   } catch (error) {
-    db.exec("rollback");
+    // 上面两个分支已经 rollback；对已结束的事务再 rollback 会抛 "no transaction is
+    // active"，把真正的失败原因盖成语法噪音。只在事务仍活跃时回滚。
+    if (db.isTransaction) db.exec("rollback");
     throw error;
   }
 }
@@ -364,6 +424,57 @@ export async function getSessionInputById(
     | SessionInputRow
     | undefined;
   return row ? decodeSessionInputRow(row) : null;
+}
+
+/** 一次历史丢弃的只读事实；不含任何执行或写入能力。 */
+export type { DiscardedSessionInputFinding };
+
+/**
+ * T-419 Workstream F: 找出旧版本 resume 扫掉的队列输入（`discarded` +
+ * `session_resumed`）。这是**只读发现**：不恢复、不改状态、不派发。
+ *
+ * 旧版 `discardPersistedPendingSteerInputs` 把 admitted 行翻成 discarded，之后
+ * 这些输入既不在队列投影里、也不会被任何恢复路径看到，用户以为「排队的消息没发
+ * 出去就没了」。断言的顺序必须是先能看见，再由用户显式决定是否恢复。
+ *
+ * `sessionID` 缺省时跨全部 session 扫描；`limit` 只为 UI 分页，不影响判定。
+ */
+export async function findDiscardedSessionInputs(
+  db: DatabaseSync,
+  input: { sessionID?: SessionId; limit?: number } = {},
+): Promise<DiscardedSessionInputFinding[]> {
+  const rows = (
+    input.sessionID
+      ? db
+          .prepare(
+            `select * from session_input
+              where session_id = ? and status = 'discarded' and status_reason = 'session_resumed'
+              order by session_id, admitted_sequence
+              limit ?`,
+          )
+          .all(input.sessionID, input.limit ?? 500)
+      : db
+          .prepare(
+            `select * from session_input
+              where status = 'discarded' and status_reason = 'session_resumed'
+              order by session_id, admitted_sequence
+              limit ?`,
+          )
+          .all(input.limit ?? 500)
+  ) as unknown as SessionInputRow[];
+  return rows.map((row) => {
+    const record = decodeSessionInputRow(row);
+    // promotion 是否存在决定这条历史行是否真的「丢了」：已写进 transcript 的
+    // 输入不能当成待恢复队列项再跑一遍。
+    const promoted = db
+      .prepare(
+        `select 1 as present from session_input
+          where session_id = ? and status = 'promoted' and id = ?
+          limit 1`,
+      )
+      .get(record.sessionID, record.id) as { present: number } | undefined;
+    return { record, promotedMessageExists: Boolean(promoted) };
+  });
 }
 
 function decodeSessionInputRow(row: SessionInputRow): SessionInputRecord {

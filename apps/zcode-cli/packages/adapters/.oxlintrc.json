@@ -341,7 +341,7 @@
         "max-lines": [
           "error",
           {
-            "max": 914,
+            "max": 922,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -372,6 +372,21 @@
           "error",
           {
             "max": 472,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "src/storage/session-store/repositories/session-inputs.ts"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 450,
             "skipBlankLines": true,
             "skipComments": true
           }

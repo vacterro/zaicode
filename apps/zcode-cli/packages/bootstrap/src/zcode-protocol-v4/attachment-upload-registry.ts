@@ -106,6 +106,7 @@ export class AttachmentUploadRegistry {
         state: "committed",
         nextChunkIndex: committed.nextChunkIndex,
         ref: committed.ref,
+        sha256: committed.metadata.checksum,
       };
     }
     const existing = this.staged.get(key);
@@ -180,7 +181,7 @@ export class AttachmentUploadRegistry {
     this.pruneExpired();
     const key = uploadKey(params.connectionId, params.sessionId, params.uploadId);
     const committed = this.committed.get(key);
-    if (committed) return { ref: committed.ref };
+    if (committed) return { ref: committed.ref, sha256: committed.metadata.checksum };
     const upload = this.staged.get(key);
     if (!upload) throw new Error("fault.attachment.uploadNotFound");
     if (upload.commitPromise) return upload.commitPromise;
@@ -242,7 +243,10 @@ export class AttachmentUploadRegistry {
     }
     const hash = createHash("sha256");
     for (const chunk of upload.chunks) hash.update(chunk);
-    if (`sha256:${hash.digest("hex")}` !== upload.metadata.checksum) {
+    // 校验过的摘要不回传，调用方就永远拿不到守恒承诺：renderer 只能发出「ref + 大小」，
+    // 恢复时无法判断 artifact 还是不是同一份字节（T-419）。
+    const checksum = `sha256:${hash.digest("hex")}`;
+    if (checksum !== upload.metadata.checksum) {
       throw new Error("fault.attachment.checksumMismatch");
     }
     const bytes = new Uint8Array(upload.metadata.totalBytes);
@@ -266,7 +270,7 @@ export class AttachmentUploadRegistry {
       ref,
       expiresAt: this.options.now() + PROTOCOL_V4_LIMITS.attachmentUploadTtlMs,
     });
-    return { ref };
+    return { ref, sha256: checksum };
   }
 
   private deleteStaged(key: string): void {

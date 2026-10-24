@@ -788,6 +788,10 @@ export const v4AttachmentPutParamsSchema = z
 export type V4AttachmentPutParams = z.infer<typeof v4AttachmentPutParamsSchema>;
 export const v4AttachmentPutResultSchema = z.object({
   ref: z.string().min(1),
+  // 已提交内容的 `sha256:<hex>`。上行事务本来就算过这个摘要（begin 的 checksum），
+  // 但过去只用于服务端自校验、不回传给调用方，于是 renderer 发出去的 AttachmentRef
+  // 没有守恒承诺，恢复时无法判断 artifact 是否仍是同一份字节（T-419）。
+  sha256: z.string().regex(/^sha256:[0-9a-f]{64}$/).optional(),
 });
 export type V4AttachmentPutResult = z.infer<typeof v4AttachmentPutResultSchema>;
 
@@ -843,6 +847,8 @@ export const v4AttachmentBeginResultSchema = z.discriminatedUnion("state", [
       state: z.literal("committed"),
       nextChunkIndex: z.number().int().nonnegative(),
       ref: z.string().min(1),
+      // 重放 begin 时也带着同一个守恒承诺，调用方不需要再 commit 一次才知道摘要。
+      sha256: z.string().regex(/^sha256:[0-9a-f]{64}$/).optional(),
     })
     .strict(),
 ]);

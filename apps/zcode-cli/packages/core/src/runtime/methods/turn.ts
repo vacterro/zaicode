@@ -55,6 +55,7 @@ import type { RegularTurnLoopState } from "./turn-loop-state.js";
 import { finishOutputTokenRecovery } from "./turn-output-token-continuation.js";
 import { recordTurnUsageFact } from "./usage-observability.js";
 import { persistStableForkCompletionBoundary } from "./stable-fork-boundary.js";
+import { persistImplicitQueuePause } from "./queue-state-persistence.js";
 import {
   closeGoalStateChangeReminderDeferral,
   openGoalStateChangeReminderDeferral,
@@ -745,6 +746,7 @@ export async function executeTurnCommand(
           if (pendingInputs.length > 0) {
             this.queueAutoDrain = false;
             this.queueExternalDrainActive = false;
+            await persistImplicitQueuePause.call(this, turnTraceContext);
           }
         } else if (
           activeTurn &&
@@ -757,6 +759,7 @@ export async function executeTurnCommand(
           // 否则 held 期间新起的 turn 会把后续入队项 drain 掉，与投影语义分叉。
           this.queueAutoDrain = false;
           this.queueExternalDrainActive = false;
+          await persistImplicitQueuePause.call(this, turnTraceContext);
         }
 
         // background wake 可能在 loopState 初始化前取消；此时仍要保留已 dequeue 的结果事实。

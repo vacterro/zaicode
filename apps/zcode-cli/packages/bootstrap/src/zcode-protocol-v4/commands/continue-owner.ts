@@ -71,6 +71,10 @@ export interface SaipenContinueAnswer {
   safetyValveTripped: boolean;
   /** SAIPEN's own next command, e.g. `saipen start --file <carrier path>`. */
   canonicalNextCommand: string | null;
+  /** Terminal refusal with no automated repair command available. */
+  terminal?: boolean;
+  /** Repair status when emitted by the gate, e.g. REPAIR_AVAILABLE. */
+  repairStatus?: string | null;
   /** The child's exit status, preserved even on an accepted receipt. */
   exitStatus: number | null;
   /**
@@ -225,12 +229,18 @@ export function parseSaipenContinueAnswer(
   // admits. A refusal on exit 0 is as authoritative as one on exit 1.
   const ok = exitStatus === 0 && answer.ok === true;
   const detail = [code, rawDetail, nextAction].filter(Boolean).join(" — ");
+  // A nonzero exit with an ok:true receipt is a contradiction -- the process failed,
+  // so it authorized nothing.
+  const isContradiction = exitStatus !== 0 && answer.ok === true;
+  const rawAction = isContradiction ? null : (text("action") ?? text("canonical_next_command"));
+  const loadPath = isContradiction ? null : text("load_path");
+  const ticket = isContradiction ? null : text("ticket");
   return {
     ok,
     receipt: ok ? "accepted" : "refused",
-    action: ok ? text("action") : null,
-    loadPath: ok ? text("load_path") : null,
-    ticket: ok ? text("ticket") : null,
+    action: rawAction,
+    loadPath,
+    ticket,
     detail:
       detail || (ok ? "" : "the SAIPEN launcher refused without a reason"),
     code,
@@ -242,6 +252,8 @@ export function parseSaipenContinueAnswer(
     operatorActionDue: answer.operator_action_due === true,
     safetyValveTripped: answer.safety_valve_tripped === true,
     canonicalNextCommand: text("canonical_next_command"),
+    terminal: answer.terminal === true,
+    repairStatus: text("repair_status"),
     exitStatus,
     ingressState: ingress ? ingress.state : null,
     ingressDetail: ingress ? ingress.detail : null,

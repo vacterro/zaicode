@@ -234,6 +234,9 @@ async function sendQueuedNow(
     if (queueItem.kind === "sendGoalCommand" && !objective) {
       throw new V4GoalCompactRejectedError("emptyObjective", "Usage: /goal <objective>");
     }
+    // 附件缺失/损坏必须在 reserve 之后再判：先占位，才能保证“失败保留原项原位”。
+    // mapAttachmentRefsToTurnAttachments 对不可读 artifact 已改为抛结构化 fault，
+    // 因此这里不再需要额外的空洞占位分支——异常会让 finally 释放 reservation。
     const attachments =
       queueItem.kind === "compact"
         ? undefined

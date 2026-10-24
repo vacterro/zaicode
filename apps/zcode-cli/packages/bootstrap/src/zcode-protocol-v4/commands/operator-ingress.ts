@@ -130,10 +130,19 @@ export function buildOperatorIngressEvent(
 /** Where the installed ingress hook is, or null when it is not installed. */
 export function resolveOperatorIngressHook(env: NodeJS.ProcessEnv = process.env): string | null {
   const declared = env[OPERATOR_INGRESS_HOOK_ENV]?.trim();
-  if (declared) return existsSync(declared) ? declared : null;
-  const home = env.ZAICODE_HOME?.trim() || homedir();
-  const candidate = join(home, OPERATOR_INGRESS_HOOK_RELATIVE);
-  return existsSync(candidate) ? candidate : null;
+  if (declared && existsSync(declared)) return declared;
+  // The hook is installed into the host's real home (~/.zcode), not into
+  // ZAICODE's isolated profile home: ZAICODE_HOME names the product's own
+  // skills/instructions, while the running host reads its hooks from the
+  // operator's home (USERPROFILE/HOME).
+  // 旧环境变量或 HOME 可以指向已移走的独立 profile；依次检查真实用户目录，
+  // 不让一次过期声明把已安装的 hook 误判为缺失。
+  for (const home of [env.HOME?.trim(), env.USERPROFILE?.trim(), homedir()]) {
+    if (!home) continue;
+    const candidate = join(home, OPERATOR_INGRESS_HOOK_RELATIVE);
+    if (existsSync(candidate)) return candidate;
+  }
+  return null;
 }
 
 /** The outcome of one ingress attempt. */
@@ -156,13 +165,49 @@ export interface OperatorIngressAttempt {
  * The codes are the taxonomy's (`host_taxonomy.py`): a stale runtime is a
  * different fact from a broker that cannot be reached, and the operator
  * cannot act on both with the same sentence.
+ *
+ * A REFUSAL that proves something about the event -- a replayed or expired
+ * capability, a session or project binding that contradicts this delivery --
+ * is NOT an unhealthy broker: the broker answered, and its answer was no.
+ * Telling the operator "the broker is unhealthy" would send them to restart a
+ * service that is working, so those answers land on the state whose sentence
+ * is true: this event carries no operator authority.
  */
+/** The ingress refusals that prove something about THIS event, not the service. */
+const EVENT_REFUSAL_CODES: ReadonlySet<string> = new Set([
+  "HOST_PROVENANCE_UNAVAILABLE",
+  "CAPABILITY_REPLAYED",
+  "CAPABILITY_EXPIRED",
+  "CAPABILITY_FORGED",
+  "CAPABILITY_BINDING_MISMATCH",
+  "BROKER_CAPABILITY_INVALID",
+  "BROKER_CAPABILITY_REPLAY",
+  "BROKER_CAPABILITY_EXPIRED",
+  "BROKER_BINDING_MISMATCH",
+  "BROKER_CLIENT_NOT_AUTHENTICATED",
+  "BROKER_NOT_A_HOST_CLIENT",
+  "BROKER_GENERATION_STALE",
+  "HOST_UNREGISTERED",
+  "HOST_UNIDENTIFIED",
+  "INGRESS_TASK_MISMATCH",
+  "INGRESS_TASK_CARRIER_INVALID",
+]);
+
+/** Refusals that mean no trusted boundary exists for this event at all. */
+const BOUNDARY_MISSING_CODES: ReadonlySet<string> = new Set([
+  "PROJECT_UNBOUND",
+  "HOOK_UNOBSERVABLE",
+  "HOST_AUTHORITY_UNAVAILABLE",
+]);
+
 export function operatorIngressStateForCode(
   code: string | null | undefined,
 ): ZaicodeOperatorIngressState {
   const normalized = (code ?? "").trim().toUpperCase();
   if (normalized.includes("RUNTIME_STALE")) return "runtime-stale";
   if (normalized.includes("HOOK_STALE")) return "trusted-ingress-unavailable";
+  if (BOUNDARY_MISSING_CODES.has(normalized)) return "trusted-ingress-unavailable";
+  if (EVENT_REFUSAL_CODES.has(normalized)) return "operator-authorization-required";
   return "broker-unhealthy";
 }
 
@@ -258,12 +303,31 @@ export async function attemptOperatorIngress(input: {
       sealed: false,
     };
   }
+  // The hook answers `ok` for two different outcomes: the broker sealed an
+  // operator origin, or it did not and only the envelope was written. The
+  // second is the shell-origin case -- the installer's hook ran, but inside a
+  // process tree the broker cannot prove is the host's own hook invocation --
+  // and it grants NO operator authority. Reporting it as admitted would tell
+  // the operator their command crossed the boundary when it did not, so the
+  // missing seal is named as the boundary that failed.
+  const sealed = answer.sealed === true || answer.operator_origin !== undefined;
+  if (!sealed) {
+    return {
+      delivered: true,
+      state: "operator-authorization-required",
+      detail:
+        answer.detail ??
+        "the SAIPEN ingress hook wrote the envelope but the authority broker did not seal an operator origin for this event, so the request travels without operator authority",
+      ingressId: answer.ingress_id ?? null,
+      sealed: false,
+    };
+  }
   return {
     delivered: true,
     state: "command-admitted",
     detail: answer.detail ?? null,
     ingressId: answer.ingress_id ?? null,
-    sealed: answer.sealed === true || answer.operator_origin !== undefined,
+    sealed: true,
   };
 }
 

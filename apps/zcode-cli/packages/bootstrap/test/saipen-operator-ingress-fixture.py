@@ -6,10 +6,9 @@ digested and bound to the delivering session). The engine then decides whether
 the operator's AUTHORITY is proven -- and it can only be proven by a broker
 sealed `operator_origin`.
 
-The host hook that mints that origin does not exist yet (SAIPEN-side
-obligation, see the T-415 handoff), so this fixture plays the hook's part with
-the REAL broker kernel and the REAL `admit_host_ingress`. Nothing here is a
-mock of the engine: the verdict the fixture prints is the engine's own.
+The installed host hook is not invoked by a test fixture. This fixture supplies
+a disposable native identity to the REAL broker kernel and the REAL
+`admit_host_ingress`; the verdict it prints is the engine's own.
 
 It is a test-only dependency on the SAIPEN installation (`SAIPEN_HOME`); the
 Node test skips the case when no installation is present.

@@ -99,6 +99,7 @@ import { collectDisabledPaths } from "../skill-command-overrides.js";
 import { loadPluginAgentProfiles, loadZCodeAgentProfiles } from "../subagents.js";
 import { createRuntimeAiSdkModelExecutionConfig } from "../model-config.js";
 import { ApiProviderModelRuntime } from "./provider-registry-model-runtime.js";
+import { decodePromptAttachmentDataUrl } from "./prompt-attachment-data-url.js";
 import {
   completeAppStartup,
   debugRuntimeConfigResolved,
@@ -109,39 +110,6 @@ import {
   resolveStartupPlugins,
   startAppStartup,
 } from "./startup-marks.js";
-
-function decodePromptAttachmentDataUrl(
-  content: string,
-  fallbackMime: string,
-  maxBytes: number,
-): { bytes: Uint8Array; mediaType: string } {
-  const commaIndex = content.indexOf(",");
-  const headerParts =
-    content.slice(0, "data:".length).toLowerCase() === "data:" && commaIndex >= 0
-      ? content.slice("data:".length, commaIndex).split(";")
-      : [];
-  const mediaType = (headerParts.shift()?.trim() || fallbackMime).split(";", 1)[0]!.toLowerCase();
-  const payload = commaIndex >= 0 ? content.slice(commaIndex + 1) : "";
-  if (
-    headerParts.at(-1)?.trim().toLowerCase() !== "base64" ||
-    !/^[A-Za-z0-9+/]*={0,2}$/u.test(payload) ||
-    payload.length % 4 !== 0
-  ) {
-    throw new Error("fault.attachment.previewArtifactInvalid");
-  }
-  if (
-    !mediaType.startsWith("image/") &&
-    !mediaType.startsWith("video/") &&
-    mediaType !== "application/pdf"
-  ) {
-    throw new Error("fault.attachment.previewNotMedia");
-  }
-  const bytes = Buffer.from(payload, "base64");
-  if (bytes.byteLength > maxBytes) {
-    throw new Error("fault.attachment.previewTooLarge");
-  }
-  return { bytes, mediaType };
-}
 
 export async function createZCodeApp(options: ZCodeAppOptions): Promise<ZCodeApp> {
   if (!options?.providerRegistry) {

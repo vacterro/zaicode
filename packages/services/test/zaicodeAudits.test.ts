@@ -975,6 +975,39 @@ test("T-244: a rejected cancel inside retry never launches a replacement wave", 
   }
 });
 
+test("T-403: a reconcile failure is logged and marked, siblings still reconcile", async () => {
+  const warns: string[] = [];
+  const logger = { warn: (m: string) => { warns.push(m); } };
+  const h = await createHarness(allValid(), logger);
+  try {
+    const peer = { workspaceKey: "ws-2", workspacePath: "C:\\\\proj\\\\peer", projectName: "peer" };
+    const a = await h.audits.start(WS);
+    const b = await h.audits.start(peer);
+    assert.ok(a && b, "both campaigns started");
+    const aJobId = a!.waves[0]!.jobId!;
+    assert.ok(aJobId, "campaign A has a wave job id");
+
+    const originalGet = h.jobService.get.bind(h.jobService);
+    h.jobService.get = async (jobId: string) => {
+      if (jobId === aJobId) throw new Error("boom-get");
+      return originalGet(jobId);
+    };
+
+    await h.audits.getState();
+
+    assert.ok(
+      warns.some((m) => m.includes(a!.campaignId) && m.includes("boom-get")),
+      `expected a warn naming campaign A and the error; got ${JSON.stringify(warns)}`,
+    );
+    const afterA = await h.audits.getCampaign(a!.campaignId);
+    assert.equal(afterA!.reconcileError, "boom-get", "campaign A carries the reconcile marker");
+    const afterB = await h.audits.getCampaign(b!.campaignId);
+    assert.ok(!afterB!.reconcileError, "campaign B has no reconcile marker");
+  } finally {
+    await h.dispose();
+  }
+});
+
 test("T-67: the campaign history is capped; every active campaign always reconciles", async () => {
   const h = await createHarness(allValid());
   try {

@@ -351,6 +351,23 @@ async function persistDurableSessionEvent(
         pendingInputId: payload.pendingInputId,
         status: "failed",
       });
+      // fail-closed：账本写失败时不能留下“内存里有、重启就没了”的排队项。
+      // 先把刚入队的投影事实撤掉，再把错误抛给 admission，让用户看到失败并可重试；
+      // 旧实现只 warn，等于向用户 ACK 了一条无法在重启后存活的队列项。
+      await this.appendEvent(
+        createSessionEvent(
+          SessionEventType.TurnSteerDiscarded,
+          event.sessionId,
+          {
+            pendingInputIds: [payload.pendingInputId],
+            reason: "admission_persist_failed",
+            targetTurnId: (event.payload as { targetTurnId?: string }).targetTurnId,
+          },
+          { traceId: traceContext.traceId, turnId: event.turnId },
+        ),
+        traceContext,
+      );
+      throw error;
     }
     return;
   }
@@ -390,8 +407,8 @@ async function persistDurableSessionEvent(
     };
     // sendQueuedNow 只是在执行权已保留后把项从 queue 投影摘除；此时若把 ledger
     // 标成 cancelled，会制造 remove→后台 user message promotion 之间的崩溃丢失窗口。
-    // 保持 admitted，随后由 persistUserPrompt 原子置 promoted；若进程先退出，恢复清扫
-    // 会把它明确置 discarded/session_resumed。
+    // 保持 admitted：随后由 persistUserPrompt 原子置 promoted；若进程在 promotion
+    // 之前退出，resume 会把这条仍 admitted 的输入当未执行输入重新入队，而不是丢弃。
     if (payload.reason === "promoted") return;
     // session_resumed=重启不保留队列（裁决，留痕不静默）；其余用户动作归 cancelled。
     const status = payload.reason === "session_resumed" ? "discarded" : "cancelled";

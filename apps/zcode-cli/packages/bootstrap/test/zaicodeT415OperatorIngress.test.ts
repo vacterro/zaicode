@@ -7,23 +7,24 @@
 // refusal classification) and then let the REAL engine answer.
 //
 // The positive case runs against the installed SAIPEN engine through a
-// test-only fixture that plays the part of the host hook (the hook that mints
-// the broker seal does not exist yet -- SAIPEN-side obligation). It is skipped
+// test-only fixture with a disposable native host identity. It is skipped
 // when no SAIPEN installation is present.
 import assert from "node:assert/strict";
 import test from "node:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   OPERATOR_INGRESS_HOST_ID,
+  attemptOperatorIngress,
   buildOperatorIngressEnvelope,
   buildOperatorIngressEvent,
   isOperatorIngressSubmission,
   operatorIngressDigest,
   operatorIngressStateForCode,
+  resolveOperatorIngressHook,
 } from "../src/zcode-protocol-v4/commands/operator-ingress.js";
 import { buildSaipenContinueChildEnv } from "../src/zcode-protocol-v4/commands/continue-carrier.js";
 import { saipenRefusalCode } from "../src/zcode-protocol-v4/commands/continue-diagnostics.js";
@@ -55,6 +56,35 @@ function resolveSaipenHome(): string | null {
 
 const SAIPEN_HOME = resolveSaipenHome();
 const SKIP = SAIPEN_HOME ? false : "no SAIPEN installation (SAIPEN_HOME) for the engine cases";
+
+test("T-415: hook lookup uses the real user home after a ZAICODE restart", (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), "zaicode-ingress-home-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const userHome = path.join(root, "user");
+  const isolatedHome = path.join(root, "isolated");
+  const hook = path.join(userHome, ".zcode", "hooks", "saipen-guard.py");
+  mkdirSync(path.dirname(hook), { recursive: true });
+  mkdirSync(isolatedHome);
+  writeFileSync(hook, "# installed hook\n", "utf8");
+
+  assert.equal(
+    resolveOperatorIngressHook({ ZAICODE_HOME: isolatedHome, USERPROFILE: userHome, HOME: "" }),
+    hook,
+  );
+  assert.equal(
+    resolveOperatorIngressHook({ ZAICODE_HOME: isolatedHome, USERPROFILE: userHome, HOME: isolatedHome }),
+    hook,
+  );
+  assert.equal(
+    resolveOperatorIngressHook({
+      SAIPEN_INGRESS_HOOK: path.join(root, "stale-hook.py"),
+      ZAICODE_HOME: isolatedHome,
+      USERPROFILE: userHome,
+      HOME: "",
+    }),
+    hook,
+  );
+});
 
 function makeProject(): string {
   const root = mkdtempSync(path.join(tmpdir(), "zaicode-t415-"));
@@ -93,7 +123,7 @@ function makeProject(): string {
 interface EngineAnswer {
   admit: { ok?: boolean; code?: string | null; detail?: string | null };
   provenance: { witness?: string; code?: string; detail?: string };
-  authority: { witness?: string; user_explicit?: boolean; reset_bounded_authority?: boolean };
+  authority: { witness?: string; user_explicit?: boolean; preempt_active_work?: boolean; reset_bounded_authority?: boolean };
   fresh: { witness?: string } | null;
   engine_digest: string;
 }
@@ -105,6 +135,7 @@ function askEngine(input: {
   envelope: Record<string, unknown>;
   env: Record<string, string>;
   origin: "real" | "forged" | "none";
+  action?: "continue" | "start";
   deliveringSession?: string;
 }): EngineAnswer {
   const payload = {
@@ -112,7 +143,7 @@ function askEngine(input: {
     root: input.root,
     session: input.session,
     text: input.text,
-    action: "continue",
+    action: input.action ?? "continue",
     envelope: input.envelope,
     env: input.env,
     origin: input.origin,
@@ -197,6 +228,78 @@ test("T-415: a failed ingress names the boundary that failed", () => {
   assert.equal(operatorIngressStateForCode("BROKER_UNAVAILABLE"), "broker-unhealthy");
 });
 
+test("T-417: a refusal that proves something about the event is not a sick broker", () => {
+  // These answers come FROM a working broker. Reporting them as an unhealthy
+  // service would send the operator to restart something that just spoke.
+  for (const code of [
+    "BROKER_CAPABILITY_REPLAY",
+    "BROKER_CAPABILITY_EXPIRED",
+    "BROKER_BINDING_MISMATCH",
+    "CAPABILITY_FORGED",
+    "BROKER_CLIENT_NOT_AUTHENTICATED",
+    "HOST_PROVENANCE_UNAVAILABLE",
+    "HOST_UNREGISTERED",
+  ]) {
+    assert.equal(operatorIngressStateForCode(code), "operator-authorization-required", code);
+  }
+  // A missing boundary is not a refusal either: nothing is installed to ask.
+  for (const code of ["PROJECT_UNBOUND", "HOOK_UNOBSERVABLE"]) {
+    assert.equal(operatorIngressStateForCode(code), "trusted-ingress-unavailable", code);
+  }
+  // An unreachable or faulty broker keeps its own state.
+  for (const code of ["BROKER_UNREACHABLE", "BROKER_BAD_REQUEST", "ENGINE_UNREACHABLE"]) {
+    assert.equal(operatorIngressStateForCode(code), "broker-unhealthy", code);
+  }
+});
+
+test("T-417: a hook that writes an envelope without a seal is not an admitted ingress", async (t) => {
+  // The installer's hook answers `ok` in two shapes: the broker sealed an
+  // operator origin, or it did not and only the envelope was written. Only the
+  // first is operator authority. A script standing in for the hook lets this
+  // case prove the product's own classification without a live broker.
+  const root = mkdtempSync(path.join(tmpdir(), "zaicode-t417-unsealed-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const hook = path.join(root, "hook.py");
+  const answer = '{"ok": true, "ingress_id": "ing-unsealed", "destination_op": "continue", "sealed": false}';
+  writeFileSync(
+    hook,
+    `import sys\nsys.stdin.read()\nprint(${JSON.stringify(answer)})\n`,
+    "utf8",
+  );
+  const attempt = await attemptOperatorIngress({
+    text: "cc",
+    messageId: "m-unsealed",
+    sessionId: "session-A",
+    projectPath: root,
+    env: { SAIPEN_INGRESS_HOOK: hook, USERPROFILE: root, HOME: "" },
+    timeoutMs: 15_000,
+  });
+  assert.equal(attempt.delivered, true, "the envelope reached the hook");
+  assert.equal(attempt.sealed, false);
+  assert.equal(attempt.state, "operator-authorization-required");
+  assert.match(attempt.detail ?? "", /did not seal an operator origin/);
+});
+
+test("T-417: a hook that seals an origin reports the admitted state", async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), "zaicode-t417-sealed-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const hook = path.join(root, "hook.py");
+  const answer = '{"ok": true, "ingress_id": "ing-sealed", "sealed": true, "operator_origin": {"kind": "operator-origin"}}';
+  writeFileSync(hook, `import sys\nsys.stdin.read()\nprint(${JSON.stringify(answer)})\n`, "utf8");
+  const attempt = await attemptOperatorIngress({
+    text: "cc",
+    messageId: "m-sealed",
+    sessionId: "session-A",
+    projectPath: root,
+    env: { SAIPEN_INGRESS_HOOK: hook, USERPROFILE: root, HOME: "" },
+    timeoutMs: 15_000,
+  });
+  assert.equal(attempt.delivered, true);
+  assert.equal(attempt.sealed, true);
+  assert.equal(attempt.state, "command-admitted");
+  assert.equal(attempt.ingressId, "ing-sealed");
+});
+
 test("T-415: a refused continuation names the trust boundary that failed", () => {
   const base: SaipenContinueAnswer = {
     ok: false,
@@ -238,6 +341,29 @@ test("T-415: a refused continuation names the trust boundary that failed", () =>
     }),
     "guard.recognizedContinueSaipenOperator",
   );
+  // T-417: an envelope the hook WROTE but the broker did NOT seal is not
+  // delivered operator authority. The operator must be told which boundary
+  // failed, not merely that bytes arrived.
+  assert.equal(
+    saipenRefusalCode({
+      ...base,
+      ingressState: "operator-authorization-required",
+      ingressDelivered: true,
+      ingressSealed: false,
+    }),
+    "guard.recognizedContinueOperatorAuthorizationRequired",
+  );
+  // A sealed, delivered ingress adds no trust-side refusal: the launcher's own
+  // verdict remains the answer.
+  assert.equal(
+    saipenRefusalCode({
+      ...base,
+      ingressState: "command-admitted",
+      ingressDelivered: true,
+      ingressSealed: true,
+    }),
+    "guard.recognizedContinueSaipenRefused",
+  );
 });
 
 test("T-415: the operator's own cc reaches SAIPEN with verified provenance", { skip: SKIP }, async () => {
@@ -267,6 +393,28 @@ test("T-415: the operator's own cc reaches SAIPEN with verified provenance", { s
   // A fresh operator cc reauthorizes the bounded continuation.
   assert.equal(answer.authority.reset_bounded_authority, true);
   assert.equal(answer.fresh?.witness, "operator_carrier");
+});
+
+test("T-415: an ordinary operator task has start authority without a synthetic cc", { skip: SKIP }, async () => {
+  const root = makeProject();
+  const text = "P1 durable queue and attachment recovery across application restarts";
+  const session = "session-A";
+  const env = await buildSaipenContinueChildEnv({}, root, text, session);
+  const envelope = buildOperatorIngressEnvelope({ text, messageId: "m-task", sessionId: session });
+  const answer = askEngine({
+    root,
+    session,
+    text,
+    envelope: { ...envelope },
+    env: { SAIPEN_TASK_FILE: env.SAIPEN_TASK_FILE, SAIPEN_HOST_SESSION: session },
+    origin: "real",
+    action: "start",
+  });
+  assert.equal(answer.provenance.witness, "operator_carrier");
+  assert.equal(answer.authority.user_explicit, true);
+  assert.equal(answer.authority.preempt_active_work, true);
+  assert.equal(answer.authority.reset_bounded_authority, false);
+  assert.equal(answer.fresh, null);
 });
 
 test("T-415: a model-issued envelope never carries operator authority", { skip: SKIP }, async () => {

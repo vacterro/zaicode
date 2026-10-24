@@ -870,6 +870,23 @@ export interface SessionInputRecord {
   time: { created: number; updated: number };
 }
 
+/** 已提交的 promotion 事实：幂等重试据此复用原 message，不再写第二条 user turn。 */
+export interface PromotedSessionInputFact {
+  messageID: string;
+  promotedSequence: number | null;
+}
+
+/**
+ * 一次历史丢弃的只读事实。
+ *
+ * `promotedMessageExists` 是恢复前的硬检查：为 true 说明这条输入其实已经进入了
+ * transcript，把它当成「待恢复队列项」再执行就是重复用户回合。
+ */
+export interface DiscardedSessionInputFinding {
+  readonly record: SessionInputRecord;
+  readonly promotedMessageExists: boolean;
+}
+
 export type UsageQuerySource =
   | "main_turn"
   | "compact"
@@ -1166,13 +1183,14 @@ export interface SessionStorePort {
   /**
    * promotion（原子性硬要求）：账本置 promoted + user message/parts
    * 持久化在同一事务——杜绝「queue 已消费但 transcript 无 user message」的孤儿窗口。
+   * 幂等：已 promoted 的账本行返回既有 message 事实，不写第二条 user turn。
    */
   promoteSessionInput?(input: {
     id: string;
     sessionID: SessionId;
     message: MessageInfo;
     parts: MessagePart[];
-  }): Promise<void>;
+  }): Promise<PromotedSessionInputFact | void>;
   /**
    * 非原子 promotion 标记：message 持久化已在别处完成的路径（background wake 的
    * synthetic notice）只补账本状态。新路径应优先用 promoteSessionInput（原子）。
@@ -1193,6 +1211,15 @@ export interface SessionStorePort {
     sessionID: SessionId;
     status?: SessionInputStatus;
   }): Promise<SessionInputRecord[]>;
+  /**
+   * T-419 Workstream F：只读发现旧版 resume 扫掉的队列输入（discarded +
+   * session_resumed）。发现本身不恢复、不派发、不改状态——恢复必须是一次显式的
+   * 用户操作，且先通过 promotion 缺席检查。
+   */
+  findDiscardedSessionInputs?(input?: {
+    sessionID?: SessionId;
+    limit?: number;
+  }): Promise<DiscardedSessionInputFinding[]>;
   /** global createSession.firstInput 查重：由 queue_<sourceCommandId> 找回真实 session。 */
   getSessionInputById?(id: string): Promise<SessionInputRecord | null>;
   readTodos(input: { sessionID: SessionId }): Promise<TodoItem[]>;

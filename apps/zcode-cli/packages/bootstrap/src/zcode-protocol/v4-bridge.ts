@@ -1,5 +1,6 @@
 import { readSessionExecutionLiveness, normalizeStoredTitleSource, sessionUsageSeedFromRuntimeContextUsage } from "./session-observation.js";
 import { readBackgroundBashOutputFromOwner } from "./background-work-owner.js";
+import { decideQueueDrainAfterResume } from "./queue-drain-after-resume.js";
 // v4 网关 binder。
 // 定位：ConversationV4Gateway 是域无关的通道运行时，本文件把它绑到协议服务器上下文：
 // - 帧出口 = context.notify（stdio NDJSON notification，与旧 session/event 同一条管道并存）；
@@ -15,6 +16,10 @@ import {
   parseRemoteWorkspaceIdentity,
   type ZCodeWorkspaceRef,
 } from "@zcode/shared";
+import {
+  ZCODE_ATTACHMENT_FAULT_CODES,
+  ZCodeAttachmentFaultError,
+} from "@zcode/shared/zcode-protocol-v4";
 import { createExternalTurnFaultError } from "@zcode/core";
 import {
   V4_NOTIFICATIONS,
@@ -26,6 +31,7 @@ import {
   type V4ConversationFileRewindPreviewResult,
 } from "@zcode/shared/zcode-protocol-v4";
 import { V4CommandExecutor } from "../zcode-protocol-v4/commands/executor.js";
+import { materializeAttachmentRefsForQueue } from "../zcode-protocol-v4/commands/attachment-materialization.js";
 import { runSaipenContinueLauncher } from "../zcode-protocol-v4/commands/continue-owner.js";
 import { V4QueuePromotionLeaseUnavailableError } from "../zcode-protocol-v4/commands/handlers/queue.js";
 import { V4RecognizedContinueRejectedError } from "../zcode-protocol-v4/commands/continue-command.js";
@@ -264,6 +270,7 @@ function admissionAttachmentRefs(
               mime: attachment.mime,
               bytes: attachment.bytes,
               ...(attachment.previewRef ? { previewRef: attachment.previewRef } : {}),
+              ...(attachment.sha256 ? { sha256: attachment.sha256 } : {}),
             },
           ]
         : [],
@@ -377,6 +384,27 @@ function isConversationInputAdmissionCommand(type: CommandEnvelope["type"]): boo
     type === "editUserQuery" ||
     type === "retryTurn"
   );
+}
+
+/**
+ * 把耐久化后的附件 ref 原地写回 envelope。
+ *
+ * gateway 在 admission 之后把同一个 envelope 交给 executeCommand，handler 从
+ * payload 重新读 attachments；不写回就会“账本存的是 artifact URI、执行读的仍是
+ * 本地路径”，冷热两套内容来源。
+ */
+function replaceEnvelopeAttachmentRefs(
+  envelope: CommandEnvelope,
+  refs: readonly AttachmentRef[],
+): void {
+  const payload = envelope.payload as {
+    attachments?: readonly AttachmentRef[];
+    firstInput?: { attachments?: readonly AttachmentRef[] };
+  };
+  if (payload.attachments) payload.attachments = refs;
+  if (payload.firstInput) {
+    payload.firstInput = { ...payload.firstInput, attachments: refs };
+  }
 }
 
 function buildForkInitialInput(
@@ -750,13 +778,32 @@ export function createConversationV4Gateway(
           : requestedDelivery === "auto"
             ? "startNow"
             : requestedDelivery);
+      // 队列语义的输入必须在 ACK 前拥有不可变字节副本：ledger 与 queue 只存 ref，
+      // 源文件是用户的、随时会消失。startNow 在当前进程内立即执行，不进入待恢复
+      // 队列，沿用既有读取链，不在这里复制。
+      let durableAttachmentRefs = attachmentRefs;
+      if (admittedDelivery !== "startNow" && attachmentRefs.length > 0) {
+        if (!record) {
+          // 没有 runtime 承担不了复制；宁可拒绝 admission，也不能写一条
+          // “路径在、字节无主”的可恢复记录。
+          throw new ZCodeAttachmentFaultError(
+            ZCODE_ATTACHMENT_FAULT_CODES.sourceUnreadable,
+            { message: `fault.attachment.sourceUnreadable: ${sessionId} has no runtime` },
+          );
+        }
+        durableAttachmentRefs = await materializeAttachmentRefsForQueue(record.app, attachmentRefs);
+        (input as { attachments: readonly AttachmentRef[] }).attachments = durableAttachmentRefs;
+        // 同一 envelope 稍后交给 executeCommand；不更新它，队列项仍会持有本地
+        // 路径 ref，恢复后依旧读不到字节。
+        replaceEnvelopeAttachmentRefs(envelope, durableAttachmentRefs);
+      }
       const conversationInputIntent = conversationInputIntentSchema.parse({
         sourceCommandId: envelope.commandId,
         queueItemId: admission.queueItemId,
         clientId: envelope.clientId || "cli",
         kind,
         text: input.text ?? "",
-        attachments: attachmentRefs,
+        attachments: durableAttachmentRefs,
         ...(input.sharedContextRefs ? { sharedContextRefs: input.sharedContextRefs } : {}),
         delivery: {
           requested: requestedDelivery,
@@ -790,13 +837,13 @@ export function createConversationV4Gateway(
             requestedDelivery: conversationInputIntent.delivery.requested,
             admittedDelivery: conversationInputIntent.delivery.admitted,
             ...(fallbackReasonCode ? { fallbackReasonCode } : {}),
-            attachmentRefs,
+            attachmentRefs: durableAttachmentRefs,
             ...(conversationInputIntent.sharedContextRefs
               ? { sharedContextRefs: conversationInputIntent.sharedContextRefs }
               : {}),
           },
           conversationInputIntent,
-          attachments: attachmentRefs,
+          attachments: durableAttachmentRefs,
           ...(conversationInputIntent.sharedContextRefs
             ? { sharedContextRefs: conversationInputIntent.sharedContextRefs }
             : {}),
@@ -1475,6 +1522,46 @@ export function createConversationV4Gateway(
         },
         { reusePersistedMessages: true },
       );
+      // 冷恢复把 durable admitted 输入重放回队列后，没有任何 mutation 会再触发
+      // auto-drain：恢复项会永远停在 queued。这里在恢复完成后主动过一次既有闸门。
+      // 投影由订阅惰性 hydrate，恢复此刻可能还没有 queue head，因此短暂重试而不是
+      // 假定一次就绪。这里只是一次重评，不授予任何权限——被 goal / authority 拒绝
+      // 的项仍由 canonical admission 拒绝并留在队列里。
+      const resumedRecord = context.sessions.get(sessionId);
+      if (resumedRecord) {
+        // The projection hydrates lazily on subscribe, so right after resume the
+        // recovered queue head may still be invisible. Wait for it (bounded), then
+        // run the existing gate exactly once: this is a re-evaluation, never new
+        // authority, and a refused item stays queued through canonical admission.
+        let remainingChecks = 20;
+        const evaluate = async (): Promise<void> => {
+          const decision = decideQueueDrainAfterResume({
+            recordStillCurrent: context.sessions.get(sessionId) === resumedRecord,
+            headVisible: (context.v4Gateway?.getQueueHead(sessionId) ?? null) !== null,
+            remainingChecks,
+          });
+          if (decision === "giveUp") return;
+          if (decision === "evaluate") {
+            await autoDrainV4QueueIfReady(resumedRecord);
+            return;
+          }
+          remainingChecks -= 1;
+          setTimeout(() => {
+            void evaluate().catch((error: unknown) => {
+              context.logger?.warn("v4 auto-drain reevaluation after cold resume failed", {
+                error: error instanceof Error ? error.message : String(error),
+                sessionId,
+              });
+            });
+          }, 250).unref?.();
+        };
+        void evaluate().catch((error: unknown) => {
+          context.logger?.warn("v4 auto-drain reevaluation after cold resume failed", {
+            error: error instanceof Error ? error.message : String(error),
+            sessionId,
+          });
+        });
+      }
       return {
         status: "resumed",
         persistedMessages: activated.persistedMessages,

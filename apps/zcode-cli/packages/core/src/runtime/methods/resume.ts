@@ -230,8 +230,14 @@ export async function resumeFromStore(
     session,
     traceContext,
   });
-  await this.discardPersistedPendingSteerInputs(traceContext);
-  const recoveredSteerInputCount = 0;
+  // 队列授权位是会话级 durable 裁决：用户手动暂停的队列必须在重启后仍然是暂停，
+  // 否则冷启动会把「已暂停」跑成「自动执行」。先于恢复重放执行，让重放出的 queued
+  // 项落在正确的 autoDrain 之下。
+  const queueRestoredPaused = await this.restorePersistedQueueAutoDrain(traceContext);
+  // 冷恢复把 durable admitted 输入还原成可执行队列；不再把用户已 ACK 的待办
+  // 一律标成 discarded/session_resumed（那是数据丢失，不是“清扫”）。
+  const recoveredPending = await this.recoverPersistedPendingSteerInputs(traceContext);
+  const recoveredSteerInputCount = recoveredPending.recovered;
   const resumedTodos = await this.readSessionTodosForContext(traceContext);
   const resumedTarget = await this.readSessionTargetForContext(traceContext);
   this.injectTargetStateIntoMessageHistory(resumedTarget);
@@ -245,6 +251,12 @@ export async function resumeFromStore(
       partCount: hydration.partCount,
       recoveredCompactTimelineCount,
       recoveredSteerInputCount,
+      // 分类计数必须留在观测面：已提升/后台死亡通知/失败各自可查，
+      // 不能把“没恢复”统一显示成“没有队列”。
+      recoveredSteerInputAlreadyPromotedCount: recoveredPending.alreadyPromoted,
+      recoveredSteerInputBackgroundNotificationCount: recoveredPending.backgroundNotifications,
+      recoveredSteerInputFailedCount: recoveredPending.failed,
+      queueRestoredPaused,
       resumedTodoCount: resumedTodos.length,
       resumedTarget: resumedTarget?.status,
     },

@@ -36,6 +36,7 @@ import type {
 } from "./deps.js";
 import type { BackgroundResultOriginMeta, ContextUsageBreakdownItem } from "@zcode/contracts";
 import type { RuntimeCommand, RuntimeCommandId } from "./command-queue.js";
+import type { RecoveredPendingInputs } from "./methods/pending-input-recovery.js";
 import type { RuntimeMessageEntry } from "../agent/message-history.js";
 import type {
   ActiveTurnInfo,
@@ -240,7 +241,16 @@ export interface AgentRuntimeCoreMethods {
     previousMode: CollaborationMode;
     traceContext: TraceContext;
   }): Promise<void>;
-  discardPersistedPendingSteerInputs(traceContext: TraceContext): Promise<number>;
+  /**
+   * 冷恢复：把 durable admitted 输入重放成 queued。
+   * 返回分类计数；永不静默丢弃（旧 discardPersistedPendingSteerInputs 的替代）。
+   */
+  recoverPersistedPendingSteerInputs(traceContext: TraceContext): Promise<RecoveredPendingInputs>;
+  /**
+   * 冷恢复：读回 durable autoDrain 授权位并同步 runtime/事件投影。
+   * 返回 true = 队列处于暂停态（用户手动 Stop/pause 跨重启保留）。
+   */
+  restorePersistedQueueAutoDrain(traceContext: TraceContext): Promise<boolean>;
   /** held 项按 id 丢弃（held 回落）：active turn 结束后经投影定位补 TurnSteerDiscarded。 */
   discardHeldPendingInputById(
     pendingInputId: string,

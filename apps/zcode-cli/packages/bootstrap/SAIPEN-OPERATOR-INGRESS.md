@@ -8,8 +8,8 @@ write a file, a transcript or an envelope — it can produce a matching digest �
 but it cannot produce a sealed origin, because the broker mints one only for an
 event it proved came from the registered host application.
 
-This file is the cross-repository contract: what the product does, what SAIPEN
-still has to ship, and how the two are proven to fit.
+This file is the cross-repository contract: what the product does, what the
+installed SAIPEN host provides, and how the two are proven to fit.
 
 ## What the product does (this repository)
 
@@ -34,24 +34,21 @@ still has to ship, and how the two are proven to fit.
    `trusted-ingress-unavailable`, `broker-unhealthy`, `runtime-stale`,
    `command-accepted`, `command-admitted`, `command-executed`.
 
-## What SAIPEN still has to ship (the blocking obligations)
+## Installed SAIPEN boundary and remaining work
 
-- **S1 — a ZAICODE ingress hook artifact.** The adapter registry entry for
-  `zaicode` declares `hook_install_surface: null` and `hook_artifact: null`, so
-  no hook can be installed or proven. The artifact must accept
-  `--host zaicode --saipen-root <install root>`, read the event JSON on stdin,
-  ask the broker to seal an operator origin for the event, call
-  `operator_task.admit_host_ingress(event["host_ingress"], root,
-  event_session=event["session_id"])` — the project root is the event's own
-  `cwd` — and answer
-  `{"ok":true,"ingress_id":…,"sealed":true}` (or `{"ok":false,"code":…,"detail":…}`).
-- **S2 — a ZAICODE host image and a signer policy.** `protocol_admission.host_authority`
-  lists `host_images` for claude only and `local_minting: UNAVAILABLE`. The
-  ZAICODE host image must be registered, with a signer that can sign it, so
-  `host_authority_identity.prove_hook_invocation` can prove the installed hook.
-- **S3 — a native mint path.** `issue_operator_origin` + `register_operator_worker`
-  must be reachable from the installed hook for host `zaicode`. Today only the
-  test harness calls them.
+- The SAIPEN adapter registry now declares
+  `extensions/adapters/zaicode/saipen-guard.py` at
+  `~/.zcode/hooks/saipen-guard.py`. The hook calls the authority broker and
+  `operator_task.admit_host_ingress`; `saipen host doctor` reports the hook
+  current on the measured host. Its installed runtime can separately be stale.
+- The current hook hardcodes broker action `continue` for every message. It
+  must classify an ordinary task as `start` from the operator's exact text.
+  A real new `start` must be able to renew a bounded goal in the same
+  authenticated admission; a model command and queued replay must not.
+- The product currently delivers an envelope for recognized continuation.
+  Ordinary `sendText` lacks that hook call, so `saipen start` sees
+  `model_supplied` even when the person typed the task. The native admission
+  owner must deliver the event before the model's first work command.
 
 ## The answer the hook must give the product
 
@@ -68,12 +65,29 @@ The product reads `code` into the state vocabulary
 `trusted-ingress-unavailable` — the command still runs, it simply carries no
 operator authority, and the operator is told so.
 
+`ok: true` alone is NOT an admission. The hook answers `ok` both when the
+broker sealed an operator origin and when it only wrote the envelope, so the
+product requires `sealed: true` (or a present `operator_origin`) before it
+reports `command-admitted`; an unsealed answer is
+`operator-authorization-required`, and the follow-up turn states that the
+continuation carries no operator authority.
+
+Codes are read by CLASS, not by sentence. A refusal that proves something
+about the event — replay, expiry, binding mismatch, forgery, unregistered
+host, digest or session mismatch — is the broker answering "no", and maps to
+`operator-authorization-required`. A code saying no trusted boundary exists
+(`PROJECT_UNBOUND`, `HOOK_UNOBSERVABLE`, `HOST_AUTHORITY_UNAVAILABLE`) maps to
+`trusted-ingress-unavailable`. Only an unreachable or faulty service
+(`BROKER_UNREACHABLE`, `BROKER_BAD_REQUEST`, `ENGINE_UNREACHABLE`) is
+`broker-unhealthy`. Telling the operator to restart a service that just
+answered with a refusal is the regression this rule prevents.
+
 ## How the two are proven to fit
 
 `apps/zcode-cli/packages/bootstrap/test/zaicodeT415OperatorIngress.test.ts`
 builds the envelope and the carrier with the product's own code and lets the
 REAL engine answer through `test/saipen-operator-ingress-fixture.py` (the
-fixture plays the part of the missing hook, with the real broker kernel):
+fixture supplies a disposable native identity to the real broker kernel):
 
 - the operator's own `cc` → `operator_carrier`, `user_explicit: true`,
   `reset_bounded_authority: true`, and `fresh_cc_provenance` finds it;
@@ -83,7 +97,47 @@ fixture plays the part of the missing hook, with the real broker kernel):
 
 ## The deployment gate
 
-Nothing in this repository is deployed to an active host by this work. The
-integration may be deployed only after SAIPEN's authority service is healthy
-(`saipen host doctor` reports it on a stale generation today) and the
-integration has been independently validated on that infrastructure.
+The TypeScript source patch is not the running CLI bundle. Build and validate
+the bundle, then use native host acceptance on that exact artifact. The
+installed SAIPEN runtime generation must be current; a current hook file alone
+does not prove that.
+
+## Restart and ordinary-task recovery contract
+
+The operator must not have to type `cc` solely to repair a lost ingress hook.
+The source of the installed hook is the host user's `.zcode/hooks` directory:
+an existing `SAIPEN_INGRESS_HOOK` path wins, otherwise the resolver checks the
+real user home (`HOME`, then `USERPROFILE`, then `homedir()`). `ZAICODE_HOME`
+is the isolated product profile and is not a hook installation root. A source
+edit without the same change in the running CLI bundle is not a deployed fix.
+
+An ordinary task submission needs the same authenticated origin as a recognized
+continuation. The native input admission owner classifies `real_user`; the
+host carries its exact text, command id and delivering session to the SAIPEN
+hook before the model can invoke `saipen start`. The broker alone seals origin;
+the model, a restored transcript and an automatic continuation cannot do so.
+The host never changes the text or calls `cc` on the operator's behalf.
+
+```text
+user send → native input admission → SAIPEN hook → broker-sealed origin
+          → one Core turn/queue owner → model start → Source receipt
+restart  → restore queue owner and original proof → resume the same input
+```
+
+The Core `CommandInbox` owns accepted and queued input. The SAIPEN broker owns
+the ingress record; the host does not keep a second accepted queue. Delivery
+identity is `(message id, session id, request digest)`. Duplicate delivery in
+one session is idempotent. A queued input restored into another session must
+retain proof of its original operator event through a verified replay path; it
+must not mint a fresh operator event or reset the safety valve merely because
+the app restarted. A genuinely new, broker-sealed operator task may authorize
+the bounded goal to continue as part of that same admission; a model task or
+restored queued task may not. Desktop live delivery and mobile replayable delivery use
+the same input owner and preserve their distinct stream behavior.
+
+If the hook or broker is unavailable, the host must report that exact boundary
+and retry a supported local repair before allowing a SAIPEN-governed turn to
+claim operator authority. It may keep the task durably pending; it must not
+quietly downgrade a real user task to `model_supplied` and then ask the user
+for a manual command. A bounded legacy goal without authenticated original
+authority cannot be upgraded by a replayed or model-issued `cc`.

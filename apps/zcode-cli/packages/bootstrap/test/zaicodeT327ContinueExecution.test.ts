@@ -131,3 +131,55 @@ test("T-327: a transport replay cannot route or execute the accepted cc twice", 
     assert.equal(s.calls.length, 1);
   } finally { s.dispose(); }
 });
+
+test("T-327: machine remediation command on non-ok launcher answer starts a remediation turn instead of refusing", async () => {
+  const project = mkdtempSync(join(tmpdir(), "zaicode-t327-remedy-"));
+  mkdirSync(join(project, ".saipen"));
+  const calls: { text: string; options: any }[] = [];
+  const answer = parseSaipenContinueAnswer(
+    JSON.stringify({
+      ok: false,
+      code: "CONFORMANCE_UNHEALTHY",
+      action: "saipen work reverify T-104",
+      canonical_next_command: "saipen work reverify T-104",
+      detail: "idle continuation is owned by the unaccepted conformance red gate",
+      repair_status: "REPAIR_AVAILABLE",
+      terminal: false,
+    }),
+    1,
+  );
+  const record: any = {
+    workspace: { workspacePath: project },
+    persistence: "immediate",
+    app: {
+      sessionId: "session-t327-remedy",
+      getMode: () => "build",
+      readTarget: async () => null,
+      runtime: { getPlanEnabled: () => false },
+      sendInput: async (input: { text: string }, opts: any) => {
+        calls.push({ text: input.text, options: opts });
+        return { kind: "started_turn", completion: Promise.resolve() };
+      },
+    },
+  };
+  const host: any = {
+    continueSaipenProject: async () => answer,
+    ensureModelReady: async () => {},
+    afterLegacyStateMutation: async () => undefined,
+  };
+  const intent: any = {
+    kind: "sendText",
+    text: "cc",
+    requestedDelivery: "startNow",
+    provenance: { origin: "real_user", source: "operator_submission", originalUserIntentId: "orig-remedy" },
+  };
+  try {
+    await admitRecognizedContinue(host, record, { inputId: "orig-remedy", intent, operatorText: "cc" });
+    assert.equal(calls.length, 1, "machine remediation must start an execution turn");
+    assert.ok(calls[0]!.text.includes("Remediation action: saipen work reverify T-104"), "remediation command is passed to model");
+    assert.ok(calls[0]!.text.includes("Gate Code: CONFORMANCE_UNHEALTHY"), "gate code is included");
+    assert.ok(calls[0]!.text.includes("Execute the remediation action in this turn"), "execution instruction is present");
+  } finally {
+    rmSync(project, { recursive: true, force: true });
+  }
+});

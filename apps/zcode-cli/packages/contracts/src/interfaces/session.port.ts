@@ -368,6 +368,8 @@ export interface TurnInputIntentMetadata {
     mime: string;
     bytes: number;
     previewRef?: string;
+    /** 已提交内容的 `sha256:<hex>`；admission 时算出并随账本持久化，执行前可复核。 */
+    sha256?: string;
   }>;
   sharedContextRefs?: Array<{
     kind: "shared_context_import";

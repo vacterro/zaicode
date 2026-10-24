@@ -5,6 +5,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { _electron } = require("playwright-core");
+const { QUIET_LAUNCH_ARGS, installQuietWindows } = require("./quiet-electron.cjs");
 
 function getChildren(parentPid) {
   try {
@@ -110,9 +111,12 @@ async function runNormalCloseTest(executablePath) {
   const env = createTestEnv(profile);
   const app = await _electron.launch({
     executablePath,
-    args: [`--user-data-dir=${profile}`, "--no-sandbox"],
+    args: [`--user-data-dir=${profile}`, "--no-sandbox", ...QUIET_LAUNCH_ARGS],
     env,
   });
+  // Clicked, not looked at: the close-button checks read process state and need
+  // no foreground window.
+  installQuietWindows(app);
 
   const mainPid = app.process().pid;
   console.log(`[acceptance] Session 1 Main Electron PID: ${mainPid}`);
@@ -155,9 +159,10 @@ async function runShiftCloseTest(executablePath) {
   const env = createTestEnv(profile);
   const app = await _electron.launch({
     executablePath,
-    args: [`--user-data-dir=${profile}`, "--no-sandbox"],
+    args: [`--user-data-dir=${profile}`, "--no-sandbox", ...QUIET_LAUNCH_ARGS],
     env,
   });
+  installQuietWindows(app);
 
   const mainPid = app.process().pid;
   console.log(`[acceptance] Session 2 Main Electron PID: ${mainPid}`);

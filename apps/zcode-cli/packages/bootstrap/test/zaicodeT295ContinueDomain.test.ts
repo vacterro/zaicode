@@ -968,3 +968,25 @@ test(
     rmSync(root, { recursive: true, force: true });
   },
 );
+
+test("T-295.R6: a non-ok launcher answer preserves an actionable machine remediation command", () => {
+  const answer = parseSaipenContinueAnswer(
+    JSON.stringify({
+      ok: false,
+      code: "CONFORMANCE_UNHEALTHY",
+      action: "saipen work reverify T-104",
+      canonical_next_command: "saipen work reverify T-104",
+      detail: "idle continuation is owned by the unaccepted conformance red gate",
+      repair_status: "REPAIR_AVAILABLE",
+      terminal: false,
+    }),
+    1,
+  );
+  assert.equal(answer.ok, false);
+  assert.equal(answer.receipt, "refused");
+  assert.equal(answer.action, "saipen work reverify T-104");
+  assert.equal(answer.code, "CONFORMANCE_UNHEALTHY");
+  assert.equal(answer.operatorActionDue, false);
+  assert.equal(answer.safetyValveTripped, false);
+  assert.equal(answer.terminal, false);
+});

@@ -53,7 +53,14 @@ export function saipenRefusalCode(answer: SaipenContinueAnswer): "guard.recogniz
   // the operator WHICH precondition is missing. The launcher's own verdict
   // still travels inside the message, so the trust-side fact never replaces
   // the launcher's reason -- it names it.
-  if (!answer.ingressDelivered && answer.ingressState) {
+  //
+  // A delivered envelope WITHOUT a broker seal is the same kind of fact: the
+  // hook ran and bytes reached SAIPEN, but no operator authority crossed, so
+  // this submission cannot have authorized the command. Counting only delivery
+  // would hide the boundary that actually failed.
+  const ingressUnproven =
+    !answer.ingressDelivered || (answer.ingressState !== null && !answer.ingressSealed);
+  if (ingressUnproven && answer.ingressState) {
     if (answer.ingressState === "runtime-stale") {
       return "guard.recognizedContinueRuntimeStale";
     }
@@ -89,9 +96,10 @@ export function describeSaipenRefusal(answer: SaipenContinueAnswer): string {
   const codeHint = answer.code ? ` (${answer.code})` : "";
   // T-415: when the trusted ingress never delivered, the boundary's own words
   // travel with the refusal. The operator is told BOTH what SAIPEN refused and
-  // which trust precondition was missing.
+  // which trust precondition was missing. An envelope written WITHOUT a broker
+  // seal carries the same warning: SAIPEN saw bytes, not operator authority.
   const ingressHint =
-    !answer.ingressDelivered && answer.ingressDetail
+    (!answer.ingressDelivered || !answer.ingressSealed) && answer.ingressDetail
       ? ` (trusted ingress: ${answer.ingressDetail})`
       : "";
   if (answer.safetyValveTripped) {

@@ -35,12 +35,14 @@ import type {
   ScriptWorkflowDefinitionRecord,
   ScriptWorkflowEventRecord,
   ScriptWorkflowRunRecord,
+  PromotedSessionInputFact,
   ScriptWorkflowRunStatus,
   ScriptWorkflowStorePort,
   SessionGoal,
   SessionId,
   SessionInfo,
   SessionInputDelivery,
+  DiscardedSessionInputFinding,
   SessionInputRecord,
   SessionInputStatus,
   SessionTaskLinkRecord,
@@ -691,7 +693,7 @@ export class SqliteSessionStore
     sessionID: SessionId;
     message: MessageInfo;
     parts: MessagePart[];
-  }): Promise<void> {
+  }): Promise<PromotedSessionInputFact> {
     this.throwBeforeWrite();
     return sessionInputRepository.promoteSessionInput(this.db, input);
   }
@@ -724,6 +726,13 @@ export class SqliteSessionStore
 
   async getSessionInputById(id: string): Promise<SessionInputRecord | null> {
     return sessionInputRepository.getSessionInputById(this.db, id);
+  }
+
+  async findDiscardedSessionInputs(input: {
+    sessionID?: SessionId;
+    limit?: number;
+  } = {}): Promise<DiscardedSessionInputFinding[]> {
+    return sessionInputRepository.findDiscardedSessionInputs(this.db, input);
   }
 
   async readTodos(input: { sessionID: SessionId }): Promise<TodoItem[]> {

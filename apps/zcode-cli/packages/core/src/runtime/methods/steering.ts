@@ -49,6 +49,7 @@ import {
   type RuntimeMessageEntry,
 } from "../../agent/message-history.js";
 import type { AgentRuntimeInternal } from "../internal.js";
+import { persistQueueAutoDrainFact } from "./queue-state-persistence.js";
 
 function hasSteerInput(request: Pick<TurnSteerInput, "attachments" | "input">): boolean {
   return request.input.trim().length > 0 || Boolean(request.attachments?.length);
@@ -1012,8 +1013,12 @@ export async function reorderPendingInput(
 
 /**
  * （v4 setAutoDrain）：翻转 queue autoDrain 授权位（会话级配置，与 active turn 无关）。
- * 仅追加 QueueAutoDrainChanged 事件供 v4 投影消费；held 派生（completed+queue>0+autoDrain=false
+ * 追加 QueueAutoDrainChanged 事件供 v4 投影消费；held 派生（completed+queue>0+autoDrain=false
  * → choice 路由）与后续 heldQueueDisposition 命令闭合发送语义。
+ *
+ * durable：事件日志是内存的，冷启动后投影会把 autoDrain 落回默认 true，手动暂停的
+ * 队列会自己跑起来。授权位在返回（=ACK）之前必须已经写进 session_entry；写失败
+ * 直接抛出，让命令 ACK 失败，而不是让用户以为队列停了。
  */
 export async function setQueueAutoDrain(
   this: AgentRuntimeInternal,
@@ -1025,6 +1030,16 @@ export async function setQueueAutoDrain(
     pauseReasonCode?: string;
   },
 ): Promise<void> {
+  await persistQueueAutoDrainFact.call(
+    this,
+    {
+      autoDrain: options.autoDrain,
+      ...(options.pauseReason ? { pauseReason: options.pauseReason } : {}),
+      ...(options.pauseOrigin ? { pauseOrigin: options.pauseOrigin } : {}),
+      ...(options.pauseReasonCode ? { pauseReasonCode: options.pauseReasonCode } : {}),
+    },
+    options.traceContext,
+  );
   // false -> true 表示用户从暂停队列恢复。旧暂停项只存在于事件投影，不在新
   // activeTurn.pendingInputs 中；恢复期间改由 CLI 外层按完整投影 FIFO 逐项提升。
   if (options.autoDrain && !this.queueAutoDrain) {
@@ -1337,78 +1352,4 @@ export async function discardPendingInput(
     status: "completed",
     targetTurnId: options.activeTurn.turnId,
   });
-}
-
-export async function discardPersistedPendingSteerInputs(
-  this: AgentRuntimeInternal,
-  traceContext: TraceContext,
-): Promise<number> {
-  // （重启不保留队列）：先清扫账本残留 admitted——事件日志是
-  // 内存的，崩溃后投影里什么都没有，账本是唯一痕迹（含 background wake：后台
-  // 子进程随 CLI 重启已死，其未消费通知不可恢复）。留痕（discarded/session_resumed）
-  // 不静默，用户/诊断可查「这条输入去哪了」。
-  try {
-    const admitted =
-      (await this.sessionStore?.listSessionInputs?.({
-        sessionID: this.sessionId,
-        status: "admitted",
-      })) ?? [];
-    for (const record of admitted) {
-      await this.sessionStore?.settleSessionInput?.({
-        id: record.id,
-        sessionID: this.sessionId,
-        status: "discarded",
-        reason: "session_resumed",
-      });
-    }
-  } catch (error) {
-    this.logger?.warn("Failed to sweep admitted session inputs on resume", {
-      ...traceContextToLogContext(traceContext),
-      errorMessage: error instanceof Error ? error.message : String(error),
-      event: "session_input.resume_sweep_failed",
-      module: "core.runtime",
-      status: "failed",
-    });
-  }
-
-  const projection = await this.rebuildProjection();
-  const pendingInputs = projection.pendingSteerInputs;
-  if (pendingInputs.length === 0) return 0;
-
-  const pendingByTurn = new Map<TurnId, PendingSteerInputInfo[]>();
-  for (const pendingInput of pendingInputs) {
-    const group = pendingByTurn.get(pendingInput.targetTurnId) ?? [];
-    group.push(pendingInput);
-    pendingByTurn.set(pendingInput.targetTurnId, group);
-  }
-
-  for (const [targetTurnId, group] of pendingByTurn) {
-    const pendingInputIds = group.map((item) => item.pendingInputId);
-    const event = createSessionEvent(
-      SessionEventType.TurnSteerDiscarded,
-      this.sessionId,
-      {
-        pendingInputIds,
-        reason: "session_resumed",
-        targetTurnId,
-      },
-      {
-        traceId: traceContext.traceId,
-        turnId: targetTurnId,
-      },
-    );
-    await this.appendEvent(event, traceContext);
-    this.logger?.debug("Turn steer discarded", {
-      ...traceContextToLogContext(traceContext),
-      discardedCount: group.length,
-      event: "turn.steer.discarded",
-      module: "core.runtime",
-      pendingInputIds,
-      reason: "session_resumed",
-      status: "completed",
-      targetTurnId,
-    });
-  }
-
-  return pendingInputs.length;
 }

@@ -192,6 +192,14 @@ export interface SessionResumedPayload {
   partCount: number;
   recoveredCompactTimelineCount?: number;
   recoveredSteerInputCount?: number;
+  /** 已由 transcript 证明执行过、只收口账本、未重投的条数。 */
+  recoveredSteerInputAlreadyPromotedCount?: number;
+  /** 属于已死后台进程的 wake 通知条数：单独分类，不伪装成仍在工作。 */
+  recoveredSteerInputBackgroundNotificationCount?: number;
+  /** 账本存在但本次无法恢复的条数；非零表示必须让用户看到，而不是静默丢队列。 */
+  recoveredSteerInputFailedCount?: number;
+  /** true = durable autoDrain=false 已还原：队列仍是暂停态，等用户显式恢复。 */
+  queueRestoredPaused?: boolean;
   resumedTodoCount?: number;
 }
 
@@ -564,7 +572,14 @@ export interface TurnSteerDiscardedPayload {
   // user_removed（v4 queue 单项删除）：用户显式从 queue 移除某项，区别于 turn 生命周期丢弃。
   // promoted：sendQueuedNow 已取得执行权，只从 queue 投影摘除；session_input 必须继续
   // 保持 admitted，直到 user message 原子 promotion（或重启后 discarded）。
-  reason: "turn_cancelled" | "turn_failed" | "session_resumed" | "user_removed" | "promoted";
+  // admission_persist_failed：账本 admission 写失败，队列项必须立即撤回而不是静默保留。
+  reason:
+    | "turn_cancelled"
+    | "turn_failed"
+    | "session_resumed"
+    | "user_removed"
+    | "promoted"
+    | "admission_persist_failed";
 }
 
 export interface SessionInputPromotedPayload {

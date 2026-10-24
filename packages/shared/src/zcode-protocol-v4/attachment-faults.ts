@@ -31,6 +31,14 @@ export const ZCODE_ATTACHMENT_FAULT_CODES = {
   previewTooLarge: "fault.attachment.previewTooLarge",
   /** 读取结果不是可预览媒体类型。 */
   previewNotMedia: "fault.attachment.previewNotMedia",
+  /** admission 前源文件已不可读（被移动/删除/权限变化），拒绝入队。 */
+  sourceUnreadable: "fault.attachment.sourceUnreadable",
+  /** 源文件大于耐久化上限，无法承诺可恢复副本。 */
+  sourceTooLarge: "fault.attachment.sourceTooLarge",
+  /** 已提交 ref 读不回来（artifact 缺失或存储不可用）。 */
+  refUnreadable: "fault.attachment.refUnreadable",
+  /** 读回的字节与声明的长度/sha256 不一致。 */
+  contentMismatch: "fault.attachment.contentMismatch",
 } as const;
 
 export type ZCodeAttachmentFaultCode =

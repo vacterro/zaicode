@@ -36,17 +36,22 @@ export async function loadPersistentCommandFacts(
   sessionId: SessionId,
   options: { discardAdmittedOnLoad?: boolean } = {},
 ): Promise<Partial<Record<PersistentCommandFactSource, CommandAck[]>>> {
-  const [messages, entries, discardedInputs] = await Promise.all([
+  // admitted 行不是“已丢弃”事实，而是仍在队列里的待执行输入。
+  // 旧实现（discardAdmittedOnLoad=!live）会把冷会话的每条 admitted 直接改写成
+  // discarded/session_resumed，再以 fault.command.inputDiscardedOnRestart 上报——
+  // 既销毁了恢复所需的账本状态，又对调用方谎称输入已被丢弃。恢复路径现在会把
+  // admitted 重放成 queued 并重新 pin live input，因此重复命令由 live pin 兜住，
+  // 这里只读取真正的终态事实。
+  void options.discardAdmittedOnLoad;
+  const [messages, entries, terminalInputs] = await Promise.all([
     store.messages({ sessionID: sessionId }),
     store.sessionEntries?.({ sessionID: sessionId, type: V4_COMMAND_FACT_SESSION_ENTRY }) ?? [],
-    options.discardAdmittedOnLoad
-      ? (store.listSessionInputs?.({ sessionID: sessionId }) ?? [])
-      : Promise.all([
-          store.listSessionInputs?.({ sessionID: sessionId, status: "discarded" }) ?? [],
-          // cancelled 也是 durable terminal input fact：若这里只读 discarded，用户主动删除
-          // 的 queue item 在 512 LRU 淘汰后会退成 unknown，并可能以同 commandId 再执行。
-          store.listSessionInputs?.({ sessionID: sessionId, status: "cancelled" }) ?? [],
-        ]).then(([discarded, cancelled]) => [...discarded, ...cancelled]),
+    Promise.all([
+      store.listSessionInputs?.({ sessionID: sessionId, status: "discarded" }) ?? [],
+      // cancelled 也是 durable terminal input fact：若这里只读 discarded，用户主动删除
+      // 的 queue item 在 512 LRU 淘汰后会退成 unknown，并可能以同 commandId 再执行。
+      store.listSessionInputs?.({ sessionID: sessionId, status: "cancelled" }) ?? [],
+    ]).then(([discarded, cancelled]) => [...discarded, ...cancelled]),
   ]);
   const facts: Record<PersistentCommandFactSource, Map<string, CommandAck>> = {
     transcript: new Map(),
@@ -85,24 +90,17 @@ export async function loadPersistentCommandFacts(
     }
   }
 
-  for (const record of discardedInputs) {
-    let terminalStatus = record.status;
-    let terminalReason = record.statusReason;
-    if (record.status === "admitted" && options.discardAdmittedOnLoad) {
-      await store.settleSessionInput?.({
-        id: record.id,
-        sessionID: sessionId,
-        status: "discarded",
-        reason: "session_resumed",
-      });
-      terminalStatus = "discarded";
-      terminalReason = "session_resumed";
-    }
+  for (const record of terminalInputs) {
+    const terminalStatus = record.status;
+    const terminalReason = record.statusReason;
     if (terminalStatus !== "discarded" && terminalStatus !== "cancelled") {
       continue;
     }
     const sourceCommandId = discardedSourceCommandId(record);
     if (!sourceCommandId) continue;
+    // session_resumed 只对**旧版本已经写过**的历史行是终态；新代码不再产生它。
+    // 仍照实上报 inputDiscardedOnRestart，让历史丢队列可被用户选择性恢复，
+    // 但绝不把它当成“本次重启又丢了一次”。
     const discardedOnRestart =
       terminalStatus === "discarded" && terminalReason === "session_resumed";
     const cancelledReasonCode =

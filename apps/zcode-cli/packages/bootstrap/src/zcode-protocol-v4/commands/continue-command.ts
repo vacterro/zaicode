@@ -236,7 +236,24 @@ async function admitSaipenProjectContinue(
       error instanceof Error ? error.message : String(error),
     );
   }
-  if (!answer.ok || !answer.action || answer.operatorActionDue || answer.safetyValveTripped || /^WAIT\b/i.test(answer.action)) {
+  // A mechanical remediation route: the gate refused the primary route, but named an
+  // executable machine command to resolve the condition, without requiring human/operator intervention.
+  const isActionableRemediation =
+    !answer.ok &&
+    typeof answer.action === "string" &&
+    answer.action.trim().length > 0 &&
+    !answer.operatorActionDue &&
+    !answer.safetyValveTripped &&
+    !answer.terminal &&
+    !/^WAIT\b/i.test(answer.action);
+
+  if (
+    (!answer.ok && !isActionableRemediation) ||
+    !answer.action ||
+    answer.operatorActionDue ||
+    answer.safetyValveTripped ||
+    /^WAIT\b/i.test(answer.action)
+  ) {
     throw new V4RecognizedContinueRejectedError(
       saipenRefusalCode(answer),
       describeSaipenRefusal(answer),
@@ -244,24 +261,46 @@ async function admitSaipenProjectContinue(
   }
   // 路由成功只说明选中了工作；旧路径在这里返回 ACK，实际没有启动任何执行。
   // 复用 Core admission，保持原命令身份并用 requireIdle 拒绝路由期间出现的并发执行。
+  const promptLines = isActionableRemediation
+    ? [
+        "saipen continue",
+        "",
+        "The canonical router reported a gate condition requiring machine remediation:",
+        `Remediation action: ${answer.action}`,
+        ...(answer.code ? [`Gate Code: ${answer.code}`] : []),
+        ...(answer.ticket ? [`Ticket: ${answer.ticket}`] : []),
+        ...(answer.detail ? [`Detail: ${answer.detail}`] : []),
+        ...(answer.loadPath ? [`Load path: ${answer.loadPath}`] : []),
+        ...(answer.ingressDelivered && answer.ingressSealed
+          ? []
+          : [
+              `Operator ingress: ${answer.ingressState ?? "trusted-ingress-unavailable"} — this continuation carries no operator authority.`,
+            ]),
+        "",
+        "Execute the remediation action in this turn to restore conformance and project health. Routing alone is not completion. Respect canonical WAIT and actual refusals.",
+      ]
+    : [
+        "saipen continue",
+        "",
+        "The canonical router already selected this work for the current project:",
+        `Action: ${answer.action}`,
+        ...(answer.ticket ? [`Ticket: ${answer.ticket}`] : []),
+        ...(answer.loadPath ? [`Load path: ${answer.loadPath}`] : []),
+        // T-415: the operator's own provenance crossed the ingress boundary, or
+        // it did not. The turn says which, because a continuation that ran
+        // WITHOUT operator authority must not be read as an authorized one. A
+        // hook that wrote the envelope but never earned a broker seal delivered
+        // bytes without authority, so it is named here too.
+        ...(answer.ingressDelivered && answer.ingressSealed
+          ? []
+          : [
+              `Operator ingress: ${answer.ingressState ?? "trusted-ingress-unavailable"} — this continuation carries no operator authority.`,
+            ]),
+        "Read the current project memory and the returned load path, then execute the action in this turn. Routing alone is not completion. Respect canonical WAIT and actual refusals.",
+      ];
+
   const started = await startPromptTurn(host, record, {
-    content: [
-      "saipen continue",
-      "",
-      "The canonical router already selected this work for the current project:",
-      `Action: ${answer.action}`,
-      ...(answer.ticket ? [`Ticket: ${answer.ticket}`] : []),
-      ...(answer.loadPath ? [`Load path: ${answer.loadPath}`] : []),
-      // T-415: the operator's own provenance crossed the ingress boundary, or
-      // it did not. The turn says which, because a continuation that ran
-      // WITHOUT operator authority must not be read as an authorized one.
-      ...(answer.ingressDelivered
-        ? []
-        : [
-            `Operator ingress: ${answer.ingressState ?? "trusted-ingress-unavailable"} — this continuation carries no operator authority.`,
-          ]),
-      "Read the current project memory and the returned load path, then execute the action in this turn. Routing alone is not completion. Respect canonical WAIT and actual refusals.",
-    ].join("\n"),
+    content: promptLines.join("\n"),
     inputId: params.inputId,
     intent: params.intent,
     requireIdle: true,
@@ -272,15 +311,21 @@ async function admitSaipenProjectContinue(
       "the routed SAIPEN work could not start in this session",
     );
   }
-  host.logger?.info?.("recognized continue routed to the SAIPEN project boundary", {
-    sessionId: record.app.sessionId,
-    action: answer.action,
-    ...(answer.ticket ? { ticket: answer.ticket } : {}),
-    // T-415: the ingress state travels with the routing, so the transcript can
-    // say whether the operator's own authority crossed the boundary.
-    ...(answer.ingressState ? { ingressState: answer.ingressState } : {}),
-    ...(answer.ingressDelivered ? { ingressDelivered: true } : {}),
-  });
+  host.logger?.info?.(
+    isActionableRemediation
+      ? "recognized continue routed to SAIPEN machine remediation"
+      : "recognized continue routed to the SAIPEN project boundary",
+    {
+      sessionId: record.app.sessionId,
+      action: answer.action,
+      ...(answer.code ? { code: answer.code } : {}),
+      ...(answer.ticket ? { ticket: answer.ticket } : {}),
+      // T-415: the ingress state travels with the routing, so the transcript can
+      // say whether the operator's own authority crossed the boundary.
+      ...(answer.ingressState ? { ingressState: answer.ingressState } : {}),
+      ...(answer.ingressDelivered ? { ingressDelivered: true } : {}),
+    },
+  );
   // Core 已接受 turn；后续广播/队列钩子失败不能撤销 durable input 或把 ACK 变成未执行。
   try {
     await host.afterLegacyStateMutation?.(record, "saipen_project_continue");

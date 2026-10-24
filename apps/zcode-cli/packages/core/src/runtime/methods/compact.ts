@@ -31,6 +31,7 @@ import type { TurnResult, RunModelTextRequestOptions } from "../types.js";
 import type { Model } from "../deps.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import { autoCompactDecisionLogContext } from "./compact-log-context.js";
+import { persistImplicitQueuePause } from "./queue-state-persistence.js";
 import { resolveNormalRequestMaxOutputTokens } from "./model-token-limits.js";
 import type {
   AutoCompactLoopContext,
@@ -151,6 +152,7 @@ export async function executeManualCompact(
         // Stop compact 与普通 Stop 语义一致：队列重新暂停，外层 FIFO 恢复窗口同时关闭。
         this.queueAutoDrain = false;
         this.queueExternalDrainActive = false;
+        await persistImplicitQueuePause.call(this, turnTraceContext);
       }
       await appendTurnOutcomeEvent(this, {
         coreError,

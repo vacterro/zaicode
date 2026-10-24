@@ -11,8 +11,13 @@
 // 2. 本地路径 ref（desktop 直传绝对路径）——按旧 mapProtocolPromptAttachment 的
 //    localPath 分支映射为 path 引用，core 已有读取阈值与降级策略。
 import type { TurnAttachment } from "@zcode/core";
-import type { AttachmentRef } from "@zcode/shared/zcode-protocol-v4";
+import {
+  ZCODE_ATTACHMENT_FAULT_CODES,
+  ZCodeAttachmentFaultError,
+  type AttachmentRef,
+} from "@zcode/shared/zcode-protocol-v4";
 import type { ZCodeApp } from "../../app/types.js";
+import { verifyAttachmentRefIntegrity } from "./attachment-materialization.js";
 
 const URI_REF_PATTERN = /^[a-zA-Z][a-zA-Z\d+.-]*:\/\//;
 const INLINE_TEXT_ATTACHMENT_MAX_BYTES = 64 * 1024;
@@ -60,6 +65,9 @@ function decodeDataUrlText(content: string): string | undefined {
 
 async function mapAttachmentRef(app: ZCodeApp, ref: AttachmentRef): Promise<TurnAttachment> {
   const displayMeta = displayMetaOf(ref);
+  // 执行前复核：账本在 admission 时记下了 sha256，执行时就必须证明还是同一份字节。
+  // 只在 ref 带承诺时读（legacy/startNow 无承诺，不额外读一遍）。
+  await verifyAttachmentRefIntegrity(app, ref);
   if (!isUriAttachmentRef(ref.ref)) {
     // 本地路径引用：交给 core 的文件/图片读取链路（阈值与降级已内建）。
     if (isVideoRef(ref)) {
@@ -86,18 +94,37 @@ async function mapAttachmentRef(app: ZCodeApp, ref: AttachmentRef): Promise<Turn
   }
   // 非图片 URI ref：按旧 decodeTextProtocolAttachment 语义还原 ≤64KiB 文本内容。
   if (ref.bytes > INLINE_TEXT_ATTACHMENT_MAX_BYTES) {
+    // 超过内联预算的普通文件仍要证明副本存在：否则模型拿到一个只有名字的
+    // 占位附件，看起来发送成功、实际没有内容。只读 stat，不加载正文。
+    try {
+      await app.readToolResultArtifact(ref.ref);
+    } catch (error) {
+      throw new ZCodeAttachmentFaultError(ZCODE_ATTACHMENT_FAULT_CODES.refUnreadable, {
+        cause: error,
+        message: `fault.attachment.refUnreadable: ${ref.fileName}`,
+      });
+    }
     return { type: "file", ...displayMeta };
   }
+  let artifact: Awaited<ReturnType<ZCodeApp["readToolResultArtifact"]>>;
   try {
-    const artifact = await app.readToolResultArtifact(ref.ref);
-    const text = decodeDataUrlText(artifact.content);
-    return text !== undefined
-      ? { content: text, path: ref.fileName, type: "file", ...displayMeta }
-      : { type: "file", ...displayMeta };
-  } catch {
-    // 引用失效（TTL 回收/写失败）：保留展示元信息，不让整次发送失败。
-    return { type: "file", ...displayMeta };
+    artifact = await app.readToolResultArtifact(ref.ref);
+  } catch (error) {
+    // 队列项的附件已在 admission 前耐久化，读不回来说明副本真的没了。
+    // 旧行为返回 metadata-only 的普通 file，等于让模型对着空内容继续跑；
+    // 这里必须显式失败，把“附件不可用”交给命令层保留队列项并提示重挂。
+    throw new ZCodeAttachmentFaultError(ZCODE_ATTACHMENT_FAULT_CODES.refUnreadable, {
+      cause: error,
+      message: `fault.attachment.refUnreadable: ${ref.fileName}`,
+    });
   }
+  const text = decodeDataUrlText(artifact.content);
+  if (text === undefined) {
+    throw new ZCodeAttachmentFaultError(ZCODE_ATTACHMENT_FAULT_CODES.refUnreadable, {
+      message: `fault.attachment.refUnreadable: ${ref.fileName}`,
+    });
+  }
+  return { content: text, path: ref.fileName, type: "file", ...displayMeta };
 }
 
 /**
