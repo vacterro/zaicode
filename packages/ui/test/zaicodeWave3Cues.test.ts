@@ -231,7 +231,7 @@ test("Wave 3 B: the row really offers single and pool, with live shares", () => 
   assert.match(source, /setZaicodeSoundSelectionMode\(event\.id, pool \? "single" : "pool"\)/, "the row still offers both single and pool");
   // T-127 moved the member list, without its audio, into ZaicodePoolMembers so it renders on its own.
   const members = readFileSync(join(import.meta.dirname, "..", "src", "settings", "ZaicodePoolMembers.tsx"), "utf8");
-  assert.match(members, /normalizeZaicodePool\(row\.pool\)/, "the shown shares come from the same normalizer the pick uses");
+  assert.match(members, /normalizeZaicodePool\(zaicodePoolForSelection\(row\.pool\)\)/, "the shown shares come from the same corrected normalizer the pick uses");
   assert.match(members, /share\.percent\.toFixed\(2\)\}/, "the effective probability is displayed, not the raw weight");
   assert.match(members, /missing/, "a file that cannot be found is marked");
   assert.match(members, /locked/, "an entry can be pinned against redistribution");

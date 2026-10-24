@@ -16,10 +16,12 @@ import { openZaicodeCustomizationFolder, useZaicodeCustomSounds } from "./zaicod
 import { playZaicodeSoundFile, stopZaicodeSoundChannel } from "./zaicodeSoundEvents.js";
 import {
   dragZaicodeSoundTabs,
+  countZaicodeMineSounds,
   nextZaicodeSoundTabs,
   zaicodeSoundInTabs,
   type ZaicodeSoundTab,
 } from "./zaicodeSoundTabs.js";
+import { zaicodeSameSoundId } from "./zaicodeSoundResolution.js";
 
 /**
  * Sound picker: the library sorted by kind and length instead of one
@@ -175,7 +177,8 @@ export function ZaicodeSoundPicker(props: ZaicodeSoundPickerProps) {
     const kind = current?.kind ?? preferKind ?? "alert";
     const list = catalog.filter((entry) => entry.kind === kind);
     if (list.length === 0) return;
-    const index = list.findIndex((entry) => entry.id === value);
+    // A stored id whose file the disk spells differently is still this row, not a spot before the first one.
+    const index = list.findIndex((entry) => zaicodeSameSoundId(entry.id, value));
     const next = list[(index + direction + list.length) % list.length]!;
     onChange(next.id);
     previewSound(next.id, props);
@@ -257,7 +260,9 @@ function PickerBody(
 ) {
   const { value, current, onPick, allowDefault, onImportOwn, preferKind, multi } = props;
   const members = new Set(multi?.members ?? []);
-  const picked = (id: string) => (multi ? members.has(id) : id === value);
+  // A stored id is never rewritten to match the disk's casing, so "is this row the chosen one" compares the
+  // sound, not the string (T-416).
+  const picked = (id: string) => (multi ? members.has(id) : zaicodeSameSoundId(id, value));
   const prefs = usePickerPrefs();
   const custom = useZaicodeCustomSounds();
   const { catalog } = custom;
@@ -306,7 +311,7 @@ function PickerBody(
   const ids = [...(defaultRow ? ["default"] : []), ...shown.map((entry) => entry.id)];
 
   useEffect(() => {
-    const index = ids.indexOf(value);
+    const index = ids.findIndex((id) => zaicodeSameSoundId(id, value));
     scrollToCursor.current = true;
     setCursor(index >= 0 ? index : 0);
     // only when the list itself changes
@@ -352,11 +357,12 @@ function PickerBody(
     if (document.activeElement === searchRef.current) event.preventDefault();
   };
 
+  const mineCount = countZaicodeMineSounds(catalog);
   const tabList: { id: Tab; label: string; hint: string; count: number }[] = [
     { id: "all", label: "All", hint: "Every sound", count: catalog.length },
     { id: "favorites", label: "★", hint: "Your favourites (click the star on a row)", count: prefs.favorites.length },
     ...(custom.available
-      ? [{ id: "mine" as const, label: "Mine", hint: "Files you dropped into the customization folder (the list updates by itself)", count: custom.mine.length }]
+      ? [{ id: "mine" as const, label: "Mine", hint: "Files you dropped into the customization folder (the list updates by itself)", count: mineCount }]
       : []),
     ...ZAICODE_SOUND_KINDS.map((kind) => ({ ...kind, count: counts.get(kind.id) ?? 0 })),
   ];
@@ -486,7 +492,7 @@ function PickerBody(
       >
         {ids.length === 0 ? (
           <div className="px-2 py-1 text-foreground-subtlest">
-            {tabs.includes("mine") && !filter.trim() && custom.mine.length === 0
+            {tabs.includes("mine") && !filter.trim() && mineCount === 0
               ? "Nothing here yet. Drop WAV, MP3 or OGG files into your sounds folder (button below): they appear here at once."
               : "Nothing matches."}
           </div>
@@ -516,6 +522,11 @@ function PickerBody(
             >
               <span className="w-3 shrink-0 text-center">{picked(id) ? "✓" : ""}</span>
               <span className="min-w-0 flex-1 truncate">{entry ? entry.name : "(notification pop)"}</span>
+              {entry?.source === "personal" ? (
+                <span className="shrink-0 text-[10px] text-foreground-subtlest" title="Your own file plays; the stored id is unchanged">
+                  personal
+                </span>
+              ) : null}
               {entry?.folder ? (
                 <span className="shrink-0 text-[10px] text-foreground-subtlest">{entry.folder.replace(/^_vault\//, "")}</span>
               ) : null}

@@ -98,6 +98,7 @@ import { useWorkbenchGroupStore } from "@/v4/workbenchGroupStore.js";
 import type { AssistantPreviewCardsAutoOpenRequest } from "@/lib/assistantPreviewCards.js";
 import { startMemoryDiagnosticsLogger } from "@/lib/memoryDiagnostics.js";
 import { readRuntimeHealthSnapshot } from "@/lib/runtimeHealthSnapshot.js";
+import { installZaicodeSoundAuditProbe } from "@/zaicode/zaicodeSoundAudit.js";
 import { mirrorZaicodeSplashBoot } from "@/zaicode/zaicodeSplashMirror.js";
 
 const EMPTY_RECONNECTING_REMOTE_WORKSPACE_LOGS_BY_WORKSPACE_KEY: NonNullable<
@@ -168,6 +169,8 @@ export function App({
     if (new URLSearchParams(window.location.search).has("zaicodeSoak")) {
       (window as unknown as Record<string, unknown>).__ZAICODE_RUNTIME_HEALTH__ =
         readRuntimeHealthSnapshot;
+      // T-416: the same gated harness asks what the app would actually play, byte for byte.
+      installZaicodeSoundAuditProbe();
     }
     return () => memoryDiagnosticsLogger.stop();
   }, [reportRendererHeapSample]);

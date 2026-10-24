@@ -1,4 +1,5 @@
 import manifest from "./zaicodeSoundManifest.json" with { type: "json" };
+import { zaicodeLegacySoundPath, zaicodeSameSoundId, zaicodeSoundPathKey } from "./zaicodeSoundResolution.js";
 
 /**
  * The bundled sound library as a picker sees it: every file with its length
@@ -41,7 +42,7 @@ export function formatZaicodeSoundLength(seconds: number): string {
 }
 
 export interface ZaicodeSoundEntry {
-  /** Stored sound id, `fastprompter:<relative path>`. */
+  /** Stored sound id, `fastprompter:<relative path>` or `customization:<path>`. */
   id: string;
   /** File name without folders or extension. */
   name: string;
@@ -49,30 +50,120 @@ export interface ZaicodeSoundEntry {
   folder: string;
   seconds: number;
   kind: ZaicodeSoundKind;
+  /**
+   * Which layer answers this id right now (T-416): the operator's own file or
+   * the packaged fallback. Shown only as a label; picking a row never changes
+   * the stored id.
+   */
+  source?: "personal" | "bundled";
 }
 
 const lengths = manifest as Record<string, number>;
 
-let catalog: ZaicodeSoundEntry[] | null = null;
+/** The packaged fallback entries, built once: the folder they describe cannot change while the app runs. */
+let bundled: readonly ZaicodeSoundEntry[] | null = null;
+let bundledByKey: ReadonlyMap<string, ZaicodeSoundEntry> = new Map();
 
+function listBundledSoundCatalog(): readonly ZaicodeSoundEntry[] {
+  if (!bundled) {
+    bundled = Object.entries(lengths)
+      // The vault keeps a duplicate of the cs_style pack; the root copy is the one to pick.
+      .filter(([path]) => !path.startsWith("_vault/cs_style/"))
+      .map(([path, seconds]) => {
+        const slash = path.lastIndexOf("/");
+        const file = path.slice(slash + 1);
+        return {
+          id: `fastprompter:${path}`,
+          name: file.replace(/(\.wav)?\.(wav|mp3|ogg)$/i, ""),
+          folder: slash < 0 ? "" : path.slice(0, slash),
+          seconds,
+          kind: categorizeZaicodeSound(path, seconds),
+          source: "bundled" as const,
+        };
+      });
+    // A stored id may spell the file differently than the manifest (`fastprompter:NEWDAY.wav` for
+    // `newday.wav`); on the file systems this app runs on that is the same file, so the lookup is keyed on
+    // the case-folded path and the manifest's own spelling stays the one the picker shows.
+    bundledByKey = new Map(bundled.map((entry) => [zaicodeSoundPathKey(entry.id.slice("fastprompter:".length)), entry]));
+  }
+  return bundled;
+}
+
+/**
+ * The operator's own files, published here by zaicodeCustomSounds.ts (T-416).
+ *
+ * A legacy `fastprompter:<path>` id whose path is in `personalByPath` plays that file, so the picker shows one
+ * row for it -- the personal file, under the legacy id the settings already store -- instead of a bundled row
+ * plus a second `customization:` row for the same file.
+ */
+let personalByPath: ReadonlyMap<string, ZaicodeSoundEntry> = new Map();
+
+export function setZaicodePersonalSoundEntries(entries: readonly ZaicodeSoundEntry[]): void {
+  const next = new Map<string, ZaicodeSoundEntry>();
+  for (const entry of entries) {
+    const key = zaicodeSoundPathKey(entry.id.slice("customization:".length));
+    const known = next.get(key);
+    // Two personal paths that differ only by case: prefer the shallower, then the lexically first.
+    if (known === undefined || entry.folder.split("/").length < known.folder.split("/").length) next.set(key, entry);
+  }
+  const changed =
+    next.size !== personalByPath.size ||
+    [...next].some(([key, entry]) => personalByPath.get(key)?.id !== entry.id);
+  if (!changed) return;
+  personalByPath = next;
+  catalog = null;
+}
+
+/** The personal file standing in for a legacy id, or null. */
+export function zaicodePersonalSoundEntryFor(id: string): ZaicodeSoundEntry | null {
+  const path = zaicodeLegacySoundPath(id);
+  return path === null ? null : (personalByPath.get(zaicodeSoundPathKey(path)) ?? null);
+}
+
+let catalog: ZaicodeSoundEntry[] | null = null;
+/** Personal ids the library already shows through a bundled row, so the picker does not list them twice. */
+let shadowedPersonal: ReadonlySet<string> = new Set();
+
+/**
+ * The picker's library. One row per file: a bundled path the operator also keeps in their folder becomes one
+ * "Personal" row under its legacy id, so the row already selected in their settings is the one they see.
+ */
 export function listZaicodeSoundCatalog(): readonly ZaicodeSoundEntry[] {
   if (catalog) return catalog;
-  catalog = Object.entries(lengths)
-    // The vault keeps a duplicate of the cs_style pack; the root copy is the one to pick.
-    .filter(([path]) => !path.startsWith("_vault/cs_style/"))
-    .map(([path, seconds]) => {
-      const slash = path.lastIndexOf("/");
-      const file = path.slice(slash + 1);
-      return {
-        id: `fastprompter:${path}`,
-        name: file.replace(/(\.wav)?\.(wav|mp3|ogg)$/i, ""),
-        folder: slash < 0 ? "" : path.slice(0, slash),
-        seconds,
-        kind: categorizeZaicodeSound(path, seconds),
-      };
-    })
-    .sort((left, right) => left.name.localeCompare(right.name, undefined, { sensitivity: "base" }));
+  const shadowed = new Set<string>();
+  const rows = listBundledSoundCatalog().map((entry): ZaicodeSoundEntry => {
+    const personal = personalByPath.get(zaicodeSoundPathKey(entry.id.slice("fastprompter:".length)));
+    if (!personal) return entry;
+    shadowed.add(personal.id);
+    return { ...personal, id: entry.id, source: "personal" };
+  });
+  shadowedPersonal = shadowed;
+  catalog = rows.sort((left, right) => left.name.localeCompare(right.name, undefined, { sensitivity: "base" }));
   return catalog;
+}
+
+/** A personal file the library already shows as a bundled row's personal version. */
+export function isZaicodeShadowedPersonalId(id: string): boolean {
+  ensureCatalog();
+  return shadowedPersonal.has(id);
+}
+
+/**
+ * Every file the app can play, one row each: the packaged set and the operator's folder, the personal
+ * version of a packaged path taking that path's row. Pickers that list the whole library (ambience) read
+ * this, so their list and their playback agree on what "the file" is.
+ */
+export function listZaicodeAllSoundEntries(): readonly ZaicodeSoundEntry[] {
+  const bundledRows = listZaicodeSoundCatalog();
+  const shown = new Set(bundledRows.map((entry) => entry.id));
+  const own = [...personalByPath.values()].filter((entry) => !shown.has(entry.id) && !shadowedPersonal.has(entry.id));
+  return [...bundledRows, ...own.map((entry) => ({ ...entry, source: "personal" as const }))].sort((left, right) =>
+    left.name.localeCompare(right.name, undefined, { sensitivity: "base" }),
+  );
+}
+
+function ensureCatalog(): void {
+  if (!catalog) listZaicodeSoundCatalog();
 }
 
 /**
@@ -90,8 +181,18 @@ export function isZaicodeCustomizationSoundId(id: string): boolean {
   return id.startsWith("customization:");
 }
 
+/**
+ * The entry for a stored id, whatever its casing. A legacy id answered by the operator's own file gets that
+ * file's length and kind under the stored id, so a row never says "missing" while the personal copy plays.
+ */
 export function zaicodeSoundEntry(id: string): ZaicodeSoundEntry | undefined {
-  return extraEntries.get(id) ?? listZaicodeSoundCatalog().find((entry) => entry.id === id);
+  const exact = extraEntries.get(id);
+  if (exact) return exact;
+  const personal = zaicodePersonalSoundEntryFor(id);
+  if (personal) return { ...personal, id, source: "personal" };
+  const path = zaicodeLegacySoundPath(id);
+  if (path !== null) return bundledByKey.get(zaicodeSoundPathKey(path));
+  return listZaicodeSoundCatalog().find((entry) => zaicodeSameSoundId(entry.id, id));
 }
 
 /** Human label of any stored sound id. */

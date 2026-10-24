@@ -28,7 +28,7 @@ export function dragZaicodeSoundTabs(current: readonly ZaicodeSoundTab[], tab: Z
 
 /** Whether a library entry passes the selected tabs. */
 export function zaicodeSoundInTabs(
-  entry: Pick<ZaicodeSoundEntry, "id" | "kind">,
+  entry: Pick<ZaicodeSoundEntry, "id" | "kind" | "source">,
   tabs: readonly ZaicodeSoundTab[],
   favorites: ReadonlySet<string>,
 ): boolean {
@@ -36,7 +36,13 @@ export function zaicodeSoundInTabs(
   return (
     tabs.includes(entry.kind) ||
     (tabs.includes("favorites") && favorites.has(entry.id)) ||
-    // "Mine": the files of the customization folder, whatever their kind.
-    (tabs.includes("mine") && isZaicodeCustomizationSoundId(entry.id))
+    // "Mine": the files of the customization folder, whatever their kind. A personal file that stands in
+    // for a legacy id is one of them, though the row keeps the legacy id the settings already store.
+    (tabs.includes("mine") && (isZaicodeCustomizationSoundId(entry.id) || entry.source === "personal"))
   );
+}
+
+/** How many rows the "Mine" tab holds: the folder's files, each counted once. */
+export function countZaicodeMineSounds(entries: readonly Pick<ZaicodeSoundEntry, "id" | "source">[]): number {
+  return entries.filter((entry) => isZaicodeCustomizationSoundId(entry.id) || entry.source === "personal").length;
 }

@@ -27,6 +27,10 @@ import { cn } from "@/components/lib/utils.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { runUserAction, runUserActionAsync } from "@/lib/userActionTelemetry.js";
 import { resolveV4QueueReorderAnchor, restrictQueueDragToPanel } from "./queueDragOrder.js";
+import {
+  countUnprovenQueueAttachments,
+  isDurableQueueAttachment,
+} from "./queueAttachmentDurability.js";
 
 interface ConversationQueuePanelProps {
   queue: QueueState;
@@ -103,13 +107,28 @@ export function QueueAttachmentBadge({
   label: string;
 }) {
   if (attachments.length === 0) return null;
+  // T-419: a queued item can outlive the file it points at. An item admitted before
+  // durability (or one whose copy was never taken) carries a bare local path or a
+  // URI with no `sha256`, so nothing can prove the bytes will still be there when it
+  // runs. Mark that here instead of letting the row look as safe as a durable copy;
+  // the promotion path is what refuses it, and this is the operator's warning.
+  const unproven = countUnprovenQueueAttachments(attachments);
   return (
     <span
       data-v4-queue-item-attachments="true"
       data-attachment-count={attachments.length}
-      title={attachments.map((attachment) => attachment.fileName).join(", ")}
+      data-attachment-unproven={unproven > 0 ? String(unproven) : undefined}
+      title={attachments
+        .map(
+          (attachment) =>
+            `${attachment.fileName}${isDurableQueueAttachment(attachment) ? "" : " (copy unverified)"}`,
+        )
+        .join(", ")}
       aria-label={label}
-      className="flex shrink-0 items-center gap-1 text-ui-sm text-foreground-subtlest"
+      className={cn(
+        "flex shrink-0 items-center gap-1 text-ui-sm text-foreground-subtlest",
+        unproven > 0 ? "text-warning" : null,
+      )}
     >
       <PaperclipIcon aria-hidden="true" className="size-3.5 shrink-0" />
       <span className="tabular-nums">{attachments.length}</span>

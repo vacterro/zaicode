@@ -280,6 +280,11 @@ function getSshWorkspaceTooltipDetails(tab: WorkspaceTabState): SshWorkspaceTool
   };
 }
 
+// Decision note (T-405): floating the workspace row while dragging was considered
+// via `sticky top-0 z-10`, but it conflicts with the sortable container's own
+// positioning and was never wired. The row already signals dragging through
+// `bg-selected shadow-xl`; no sticky/floating behaviour is implemented. Revisit
+// only if a concrete drag-affordance defect is reported.
 export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
   tab,
   activateTab,
@@ -1815,7 +1820,6 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
                 : isDisconnectedRemoteWorkspace
                   ? "bg-warning/8"
                   : null,
-              // "sticky top-0 z-10", // TODO: 拖拽时让 workspace 项悬浮 不要抹掉
               isDragging && "bg-selected shadow-xl",
             )}
           >

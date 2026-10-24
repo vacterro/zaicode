@@ -23,6 +23,7 @@ import {
   zaicodeRng,
   type ZaicodePoolEntry,
 } from "./zaicodeSoundPools.js";
+import { zaicodeSoundEntry } from "./zaicodeSoundCatalog.js";
 
 /**
  * ZAICODE sound events, FastPrompter-style: every action has its own row —
@@ -204,25 +205,35 @@ export function zaicodeEffectiveGainDb(row: Pick<ZaicodeSoundEventSetting, "gain
   return row.gainDb + row.normalizeDb;
 }
 
+/**
+ * A pool member's stored `missing` flag, corrected by what the folder and the pack hold right now (T-416).
+ * The flag was written when a file was gone; when the same path is playable again a member must not stay
+ * hidden. Entries no layer here can see keep their flag, so real absence is still reported.
+ */
+export function zaicodePoolForSelection(pool: readonly ZaicodePoolEntry[]): ZaicodePoolEntry[] {
+  if (!pool.some((entry) => entry.missing && zaicodeSoundEntry(entry.id) !== undefined)) return [...pool];
+  return pool.map((entry) => (entry.missing && zaicodeSoundEntry(entry.id) !== undefined ? { ...entry, missing: false } : entry));
+}
+
 /** What this event will play right now: a pool draw, or the single sound. */
 export function zaicodeSoundForEvent(id: string, seed = "default"): string | null {
   const row = readZaicodeSoundSettings().events[id];
   if (!row) return null;
   if (row.soundMode !== "pool" || row.pool.length === 0) return row.sound;
-  return pickZaicodePoolSound(row.pool, zaicodeRng(`${id}:${seed}`)) ?? row.sound;
+  return pickZaicodePoolSound(zaicodePoolForSelection(row.pool), zaicodeRng(`${id}:${seed}`)) ?? row.sound;
 }
 
 /** Every sound an event can reach: its single sound and every usable pool member. */
 export function zaicodeSoundsForEvent(id: string): string[] {
   const row = readZaicodeSoundSettings().events[id];
   if (!row) return [];
-  return [...new Set([row.sound, ...row.pool.filter((entry) => !entry.missing).map((entry) => entry.id)])];
+  return [...new Set([row.sound, ...zaicodePoolForSelection(row.pool).filter((entry) => !entry.missing).map((entry) => entry.id)])];
 }
 
-/** The effective probabilities of a pool, exactly as the settings screen shows them. */
+/** The effective probabilities of a pool, exactly as the settings screen shows it. */
 export function zaicodePoolSharesForEvent(id: string) {
   const row = readZaicodeSoundSettings().events[id];
-  return row ? normalizeZaicodePool(row.pool) : { shares: [], selectable: 0, totalBps: 0 };
+  return row ? normalizeZaicodePool(zaicodePoolForSelection(row.pool)) : { shares: [], selectable: 0, totalBps: 0 };
 }
 
 /** Move one pool entry's weight; the rest of the pool is redistributed around it. */

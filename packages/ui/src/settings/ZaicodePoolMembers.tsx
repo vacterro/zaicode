@@ -1,9 +1,9 @@
 import { Play } from "lucide-react";
 import type { ReactNode } from "react";
-import { formatZaicodeSoundLength, isZaicodeCustomizationSoundId, zaicodeSoundDisplayName, zaicodeSoundEntry } from "@/zaicode/zaicodeSoundCatalog.js";
+import { formatZaicodeSoundLength, zaicodeSoundDisplayName, zaicodeSoundEntry } from "@/zaicode/zaicodeSoundCatalog.js";
 import { useZaicodeCustomSounds } from "@/zaicode/zaicodeCustomSounds.js";
 import { removeZaicodePoolMember, toggleZaicodePoolPin } from "@/zaicode/zaicodeSoundPoolActions.js";
-import { zaicodeSetPoolWeight, type ZaicodeSoundEventDef, type ZaicodeSoundEventSetting } from "@/zaicode/zaicodeSoundSettingsModel.js";
+import { zaicodePoolForSelection, zaicodeSetPoolWeight, type ZaicodeSoundEventDef, type ZaicodeSoundEventSetting } from "@/zaicode/zaicodeSoundSettingsModel.js";
 import { normalizeZaicodePool } from "@/zaicode/zaicodeSoundPools.js";
 
 /**
@@ -44,9 +44,21 @@ export function ZaicodePoolMembers({
   onListen: (soundId: string) => void;
 }) {
   const folder = useZaicodeCustomSounds();
-  const plan = normalizeZaicodePool(row.pool);
+  // A stored `missing` flag is re-read against the layers, so a member whose file came back (a restored
+  // personal library) is selectable again instead of reading "file not found" (T-416). `folder.version` is
+  // read so a file dropped in or removed while the panel is open redraws the verdicts.
+  void folder.version;
+  const plan = normalizeZaicodePool(zaicodePoolForSelection(row.pool));
   const many = row.pool.length > 1;
-  const gone = (id: string, flagged: boolean) => flagged || (folder.available && folder.loaded && isZaicodeCustomizationSoundId(id) && !zaicodeSoundEntry(id));
+  /**
+   * Nothing can answer this id: the stored flag says so and no layer has the file now, or it is a file of the
+   * customization folder that the last scan did not list. An id the personal layer answers is never "gone".
+   */
+  const gone = (id: string, flagged: boolean) => {
+    const known = zaicodeSoundEntry(id) !== undefined;
+    if (flagged) return !known;
+    return folder.available && folder.loaded && id.startsWith("customization:") && !known;
+  };
   return (
     <div className="col-span-full flex flex-col gap-1 pl-6" data-zaicode-pool={event.id}>
       <div className="flex flex-wrap items-center gap-2">

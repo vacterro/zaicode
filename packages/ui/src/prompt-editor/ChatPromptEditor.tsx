@@ -30,6 +30,7 @@ import { appendWorkspaceFileMentionToComposer } from "@/lib/workspaceFileCompose
 import { usePromptEditorDragState } from "@/prompt-editor/usePromptEditorDragState.js";
 import { ChatPromptActionMenu } from "@/prompt-editor/ChatPromptActionMenu.js";
 import { useComposerToolbarFit } from "@/prompt-editor/useComposerToolbarFit.js";
+import { useComposerDensity } from "@/prompt-editor/useComposerDensity.js";
 import { ZaicodeSaipenControls } from "@/prompt-editor/ZaicodeSaipenControls.js";
 import { ZaicodeSubOutboxChip } from "@/zaicode/ZaicodeSubOutboxChip.js";
 import { readZaicodeActiveEngine, readZaicodeEnginesState } from "@/zaicode/zaicodeEngines.js";
@@ -179,6 +180,10 @@ export function ChatPromptEditor({
 }) {
   const { intl } = useZCodeIntl();
   const toolbarRef = useComposerToolbarFit();
+  // T-414: one owner for the row budget of the WHOLE control surface (strip +
+  // toolbar). It writes density attributes here; the CSS states what each level
+  // shortens. The fit ladder above keeps its own axis (overflow inside one row).
+  const densityRef = useComposerDensity();
   const internalInputApiRef = useRef<LexicalChatInputHandle | null>(null);
   const resolvedInputApiRef = inputApiRef ?? internalInputApiRef;
   const [internalTriggerPanelContainer, setInternalTriggerPanelContainer] =
@@ -421,6 +426,7 @@ export function ChatPromptEditor({
         />
       )}
       <div
+        ref={densityRef}
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}

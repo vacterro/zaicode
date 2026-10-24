@@ -16,8 +16,11 @@ import {
 } from "@zcode/shared";
 import {
   categorizeZaicodeSound,
+  isZaicodeShadowedPersonalId,
   listZaicodeSoundCatalog,
   setZaicodeExtraSoundEntries,
+  setZaicodePersonalSoundEntries,
+  zaicodePersonalSoundEntryFor,
   type ZaicodeSoundEntry,
 } from "./zaicodeSoundCatalog.js";
 import { soundMime, toArrayBuffer, type OwnSound, type PresetSoundSource } from "./zaicodePresetAssets.js";
@@ -78,6 +81,35 @@ let state: ZaicodeCustomSoundsState = {
 let signature = "";
 const mtimes = new Map<string, number>();
 const listeners = new Set<() => void>();
+const readyWaiters = new Set<() => void>();
+
+/**
+ * Resolves on the folder's first answer, or after `timeoutMs` when it is slow or absent: a cue asked for in
+ * the first moments after startup waits a bounded moment instead of racing the scan. Without the wait the
+ * packaged fallback can play once before the operator's own file is known (T-416).
+ */
+export function whenZaicodeCustomSoundsReady(timeoutMs = 400): Promise<void> {
+  if (state.loaded || !getZaicodeCustomizationBridge()) return Promise.resolve();
+  return new Promise((resolve) => {
+    let timer = 0;
+    const done = () => {
+      readyWaiters.delete(done);
+      clearTimeout(timer);
+      resolve();
+    };
+    timer = setTimeout(done, timeoutMs) as unknown as number;
+    readyWaiters.add(done);
+  });
+}
+
+function settleReady(): void {
+  for (const waiter of [...readyWaiters]) waiter();
+}
+
+/** Whether a personal file's bytes are still being read: the difference between "not yet" and "not there". */
+export function isZaicodeCustomSoundPending(id: string): boolean {
+  return reads.has(id) || (cachedZaicodeCustomSoundUrl(id) === null && failedAt.get(id) !== state.version);
+}
 
 export function getZaicodeCustomSounds(): ZaicodeCustomSoundsState {
   return state;
@@ -114,8 +146,14 @@ function publish(next: Omit<ZaicodeCustomSoundsState, "catalog" | "version">, li
   const changed = listSignature !== signature || next.available !== state.available || next.loaded !== state.loaded || next.info?.root !== state.info?.root;
   signature = listSignature;
   if (!changed) return;
+  // The legacy-id override map is what makes a stored `fastprompter:` id play the operator's own file
+  // (T-416); it is published before the rows, so both see the same folder.
+  setZaicodePersonalSoundEntries(next.mine);
   setZaicodeExtraSoundEntries(next.mine);
-  state = { ...next, catalog: [...listZaicodeSoundCatalog(), ...next.mine].sort(byName), version: state.version + 1 };
+  // A personal file that shadows a bundled path is already in the library as that path's "Personal" row.
+  const own = next.mine.filter((entry) => !isZaicodeShadowedPersonalId(entry.id));
+  state = { ...next, catalog: [...listZaicodeSoundCatalog(), ...own].sort(byName), version: state.version + 1 };
+  if (state.loaded) settleReady();
   for (const listener of listeners) listener();
 }
 
@@ -194,6 +232,17 @@ export function requestZaicodeCustomSoundUrl(id: string, ready: () => void): str
     else failedAt.set(id, state.version);
   });
   return null;
+}
+
+// ---------------------------------------------------------------- legacy ids
+
+/**
+ * A legacy `fastprompter:<path>` id answered by the operator's own file of the same relative path, as a
+ * `customization:` id; null when the folder holds nothing for it. Never rewrites the stored id (T-416).
+ */
+export function personalOverrideIdFor(id: string): string | null {
+  const entry = zaicodePersonalSoundEntryFor(id);
+  return entry === null ? null : entry.id;
 }
 
 // ---------------------------------------------------------------- the live list

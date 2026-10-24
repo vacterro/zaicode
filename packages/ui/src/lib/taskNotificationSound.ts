@@ -37,6 +37,9 @@ const fastPrompterSounds = Object.entries(fastPrompterFiles)
   .sort((left, right) => left.label.localeCompare(right.label, undefined, { sensitivity: "base" }));
 
 const fastPrompterUrls = new Map(fastPrompterSounds.map(({ id, url }) => [id, url]));
+// A stored id may differ from the shipped file's casing (`fastprompter:newday.wav` for `NEWDAY.wav`); on the
+// file systems this app runs on those are the same file, so the fallback lookup is case-insensitive.
+const fastPrompterUrlsByKey = new Map(fastPrompterSounds.map(({ id, url }) => [id.toLowerCase(), url]));
 let audio: HTMLAudioElement | null = null;
 let audioUrl = "";
 let customObjectUrl: string | null = null;
@@ -47,7 +50,7 @@ export function listTaskNotificationSounds(): readonly { id: string; label: stri
 
 /** URL of a bundled FastPrompter sound id (`fastprompter:<file>`), or null. */
 export function getTaskNotificationSoundUrl(id: string): string | null {
-  return fastPrompterUrls.get(id) ?? null;
+  return fastPrompterUrls.get(id) ?? fastPrompterUrlsByKey.get(id.toLowerCase()) ?? null;
 }
 
 export function getTaskNotificationSoundSelection(): string {
@@ -133,7 +136,7 @@ async function selectedSoundUrl(): Promise<string | null> {
     }
     return customObjectUrl;
   }
-  return fastPrompterUrls.get(selection) ?? taskNotificationPopUrl;
+  return getTaskNotificationSoundUrl(selection) ?? taskNotificationPopUrl;
 }
 
 async function play(preview: boolean): Promise<boolean> {

@@ -71,6 +71,99 @@
   overflow: visible;
 }
 
+/*
+ * T-414: the composer density policy's projection.
+ *
+ * useComposerDensity.ts measures how many control rows the surface needs at each
+ * level and writes these attributes on the composer shell. Nothing here decides
+ * anything — each rule only states what its level shortens, and the level order
+ * lives in composerDensityPolicy.ts.
+ *
+ * Both forms of every shortened label are always in the DOM, so changing level
+ * never remounts a control, never moves focus, and never loses a tooltip or an
+ * aria-label. The selector that shows the short form carries one attribute more
+ * than the selector that hides it, so the outcome does not depend on rule order.
+ *
+ * Nothing here sets `flex-wrap: nowrap`: a level that runs out of width still
+ * wraps (it just wraps fewer things), which is why the policy can promise that
+ * no control is ever clipped or overlapped.
+ */
+.zaicode-product [data-zaicode-slot-short],
+.zaicode-product [data-zaicode-mode-short],
+.zaicode-product [data-zaicode-action-short] {
+  display: none;
+}
+
+/* Level 1 — mode words become their two-letter squares; the MODES label goes,
+   because every square keeps its full meaning in title + aria-label. */
+.zaicode-product [data-composer-density-modes] [data-zaicode-modes-label],
+.zaicode-product [data-composer-density-modes] [data-zaicode-mode-word] {
+  display: none;
+}
+.zaicode-product [data-composer-density-modes] [data-zaicode-mode-short] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.zaicode-product [data-composer-density-modes] [data-zaicode-saipen-modes] > button {
+  width: 1.5rem;
+  padding-left: 0;
+  padding-right: 0;
+  justify-content: center;
+}
+
+/* Level 2 — START / STEP / CLEAR become icon squares and the slot keeps its
+   glyph. 1.5rem is the same hit box the compact strip already uses. */
+.zaicode-product [data-composer-density-actions] [data-zaicode-action-word],
+.zaicode-product [data-composer-density-actions] [data-zaicode-slot-word] {
+  display: none;
+}
+.zaicode-product [data-composer-density-actions] [data-zaicode-action-short],
+.zaicode-product [data-composer-density-actions] [data-zaicode-slot-short] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.zaicode-product [data-composer-density-actions] [data-composer-saipen-action] {
+  width: 1.5rem;
+  padding-left: 0;
+  padding-right: 0;
+  justify-content: center;
+  gap: 0;
+}
+.zaicode-product [data-composer-density-actions] [data-zaicode-slot-short] {
+  display: inline;
+}
+
+/* Level 3 — the phase chip keeps the phase; the ticket id stays in its title. */
+.zaicode-product [data-composer-density-phase] [data-zaicode-phase-task] {
+  display: none;
+}
+
+/* The compact strip already hides NEXT / THEN / LAST behind its own pref and
+   puts the phase in a chip, so its remaining savings are the ticket id in that
+   chip and the board count. At the narrowest widths those two are what strands
+   the toggle and the OUTBOX chip on a row of their own. */
+.zaicode-product [data-zaicode-compact] [data-zaicode-saipen-notes] {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.5rem;
+  overflow: hidden;
+}
+
+/* Level 1 also stops the three note lines from reserving three rows: they share
+   one row, each still truncating its own text. */
+.zaicode-product [data-composer-density-notes] [data-zaicode-saipen-notes] {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.5rem;
+  overflow: hidden;
+}
+.zaicode-product [data-composer-density-notes] [data-zaicode-saipen-notes] > * {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
 /* 磨砂玻璃效果：html/body 需要透明背景，让 Electron vibrancy 透出来 */
 html,
 body,

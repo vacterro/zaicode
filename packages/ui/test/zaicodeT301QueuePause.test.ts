@@ -143,7 +143,8 @@ test("I: a refusal keeps the queued item, its attachments and its order", () => 
   // Reported, never removed: the classifier's answer to a refusal is information.
   assert.equal(queueActionNeedsReport(classifyQueueActionAck({ status: "rejected", reasonCode: "fault.command.queuePromotionCommitFailed" })), true);
   assert.ok(panel.includes("data-v4-queue-item-attachments"), "the attachment badge stays on the row");
-  assert.ok(panel.includes("attachments.map((attachment) => attachment.fileName)"), "attachment names survive a refusal");
+  // T-419 之后 title 是逐项 map（耐久副本不带后缀），文件名仍在 title 里可读。
+  assert.ok(panel.includes("attachment.fileName"), "attachment names survive a refusal");
 });
 
 test("J: a project switch keeps the paused facts of the session it switches to", () => {

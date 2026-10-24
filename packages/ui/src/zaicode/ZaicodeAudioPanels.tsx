@@ -26,6 +26,7 @@ import {
 } from "./zaicodeAudio.js";
 import { playZaicodeCue } from "./zaicodeCues.js";
 import { ZaicodeSoundPicker } from "./ZaicodeSoundPicker.js";
+import { useZaicodeCustomSounds } from "./zaicodeCustomSounds.js";
 import {
   ZAICODE_SOUND_EVENTS,
   setZaicodeSoundSettings,
@@ -256,7 +257,10 @@ function soundLabel(id: string): string {
 export function ZaicodeAmbiencePanel() {
   const { ambience } = useZaicodeAudio();
   const status = useZaicodeAmbienceStatus();
-  const sounds = useMemo(() => listAmbienceSounds(), []);
+  // The folder updates live, so the list is rebuilt when it changes (T-416): a personal file of the selected
+  // path is the row that plays, and a file dropped in while the panel is open joins the list.
+  const folder = useZaicodeCustomSounds();
+  const sounds = useMemo(() => listAmbienceSounds(ambience.sound), [ambience.sound, folder.version]);
   const [search, setSearch] = useState("");
   const [previewing, setPreviewing] = useState(isZaicodeAmbiencePreviewing);
   const selectedRef = useRef<HTMLButtonElement | null>(null);
@@ -351,6 +355,7 @@ export function ZaicodeAmbiencePanel() {
                   onClick={() => setZaicodeAmbience({ sound: sound.id })}
                 >
                   {sound.label}
+                  {sound.source === "personal" ? <span className="ml-1 text-[10px] text-foreground-subtlest">personal</span> : null}
                   {selected ? "  ◀" : ""}
                 </button>
               </div>

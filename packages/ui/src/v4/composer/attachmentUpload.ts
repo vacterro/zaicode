@@ -70,11 +70,12 @@ export async function uploadComposerAttachment(
     );
     return null;
   }
-  const { ref } = await put({ sessionId, fileName, mime, dataBase64 }, options);
+  const { ref, sha256 } = await put({ sessionId, fileName, mime, dataBase64 }, options);
   return {
     ref,
     fileName,
     mime,
     bytes: sizeBytes ?? base64ByteLength(dataBase64),
+    ...(sha256 ? { sha256 } : {}),
   };
 }

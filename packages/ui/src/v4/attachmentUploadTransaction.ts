@@ -156,7 +156,9 @@ export async function uploadAttachmentTransaction(
         uploadedBytes: bytes.byteLength,
         totalBytes: bytes.byteLength,
       });
-      return { ref: begin.ref };
+      // 摘要一路带回 AttachmentRef：没有它，admission 只能记「引用 + 大小」，
+      // 重启恢复时无从判断 artifact 是否还是同一份字节（T-419）。
+      return { ref: begin.ref, sha256: begin.sha256 ?? beginParams.checksum };
     }
     if (begin.nextChunkIndex > totalChunks) {
       throw new Error("fault.attachment.invalidServerProgress");
@@ -198,7 +200,8 @@ export async function uploadAttachmentTransaction(
     });
     const terminal = common satisfies ZCodeAgentAttachmentTerminalParams;
     assertAttachmentChannelRequest("attachmentCommitV4", terminal);
-    return await agent.attachmentCommitV4(terminal);
+    const committed = await agent.attachmentCommitV4(terminal);
+    return { ...committed, sha256: committed.sha256 ?? beginParams.checksum };
   } catch (error) {
     if (began) {
       try {

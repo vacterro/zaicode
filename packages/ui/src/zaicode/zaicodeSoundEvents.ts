@@ -13,7 +13,8 @@ import { addZaicodePoolMember } from "./zaicodeSoundPoolActions.js";
 import { isZaicodeRepeatableSound, playZaicodeSound, registerZaicodeSoundAudible, registerZaicodeSoundPlayer, zaicodeDirectSoundPlayedSince } from "./zaicodeSoundBus.js";
 import { isZaicodeSoundQuietNow } from "./zaicodeNotifications.js";
 import { zaicodeSoundConditionsAllow } from "./zaicodeSoundConditions.js";
-import { cachedZaicodeCustomSoundUrl, onZaicodeCustomSoundUrlRevoked, resolveZaicodeCustomSoundUrl } from "./zaicodeCustomSounds.js";
+import { cachedZaicodeCustomSoundUrl, onZaicodeCustomSoundUrlRevoked, personalOverrideIdFor, resolveZaicodeCustomSoundUrl, subscribeZaicodeCustomSounds, whenZaicodeCustomSoundsReady } from "./zaicodeCustomSounds.js";
+import { expandZaicodeAdpcmWav } from "./zaicodeAdpcm.js";
 import { ZAICODE_CLICKABLE, zaicodeChangeSoundFor, zaicodeClickSoundFor } from "./zaicodeSoundVoices.js";
 import { decideZaicodeSound, type ZaicodeSoundRequest } from "./zaicodeSoundPolicy.js";
 import {
@@ -35,11 +36,22 @@ export function listZaicodeSoundFiles(): readonly { id: string; label: string }[
   return [{ id: "default", label: "(notification pop)" }, ...listTaskNotificationSounds()];
 }
 
+/**
+ * One id, one answer (T-416). Every surface that plays a sound goes through this pair, so a preview and the
+ * event it belongs to can never play different files.
+ *
+ * A legacy `fastprompter:<path>` id first asks the customization folder for the same relative path: the
+ * operator's own library answers it while it is there, the packaged fallback answers it when it is not, and
+ * the stored id never changes. `custom:` (IndexedDB) and `customization:` (a file picked by hand) keep their
+ * explicit meaning -- an imported file is never overridden by a same-named bundled one.
+ */
 export function zaicodeSoundUrl(sound: string): string | null {
   if (sound === "default") return taskNotificationPopUrl;
   if (sound.startsWith("custom:")) return customUrls.get(sound) ?? readBundledZaicodeCustomSound(sound);
   // A file of the customization folder plays once it was read (resolveSoundUrl reads it); null until then.
   if (sound.startsWith("customization:")) return cachedZaicodeCustomSoundUrl(sound);
+  const personal = personalOverrideIdFor(sound);
+  if (personal !== null) return cachedZaicodeCustomSoundUrl(personal);
   return getTaskNotificationSoundUrl(sound);
 }
 
@@ -60,7 +72,20 @@ function openCustomDb(): Promise<IDBDatabase> {
 
 export async function resolveSoundUrl(sound: string): Promise<string | null> {
   if (sound.startsWith("customization:")) return resolveZaicodeCustomSoundUrl(sound);
-  if (!sound.startsWith("custom:")) return zaicodeSoundUrl(sound);
+  if (!sound.startsWith("custom:")) {
+    // The very first cue can fire before the folder's first scan lands; waiting for it (bounded) is what keeps
+    // that one cue from playing the packaged fallback while the operator's own file is about to be known.
+    if (!sound.startsWith("fastprompter:")) return zaicodeSoundUrl(sound);
+    await whenZaicodeCustomSoundsReady();
+    // A legacy id the operator's own library answers: read that file; a missing read fails open to the
+    // packaged fallback below, never to silence and never to a different sound.
+    const personal = personalOverrideIdFor(sound);
+    if (personal !== null) {
+      const url = await resolveZaicodeCustomSoundUrl(personal);
+      if (url) return url;
+    }
+    return zaicodeSoundUrl(sound);
+  }
   const known = customUrls.get(sound);
   if (known) return known;
   const blob = await readZaicodeCustomSoundBlob(sound).catch(() => null);
@@ -286,6 +311,10 @@ function audioContext(): AudioContext | null {
  * SRC-051: decode every enabled cue up front. The first play used to eat a
  * fetch + decodeAudioData round trip (hundreds of ms on a cold start), which
  * read as "the switch sound lags or does not play at all".
+ *
+ * T-416: the list of the customization folder arrives after the first render, and which file a legacy id
+ * answers is only known then. The settings' own cue set is warmed again when that list lands, so the first
+ * event after startup decodes the operator's file, not the fallback it might have warmed a moment earlier.
  */
 export function preheatZaicodeSounds(): void {
   const settings = readZaicodeSoundSettings();
@@ -301,6 +330,10 @@ export function preheatZaicodeSounds(): void {
   }
 }
 
+if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+  subscribeZaicodeCustomSounds(preheatZaicodeSounds);
+}
+
 function loadBuffer(url: string): Promise<AudioBuffer | null> {
   const known = buffers.get(url);
   if (known) return known;
@@ -308,7 +341,18 @@ function loadBuffer(url: string): Promise<AudioBuffer | null> {
   if (!ctx) return Promise.resolve(null);
   const promise = fetch(url)
     .then((response) => response.arrayBuffer())
-    .then((data) => ctx.decodeAudioData(data))
+    .then(async (data) => {
+      try {
+        return await ctx.decodeAudioData(data);
+      } catch (error) {
+        // Chromium's decoder refuses IMA ADPCM WAVs (format 0x0011), which is what several of the operator's
+        // own library files are. Those are still the file they picked, so they are expanded to PCM here rather
+        // than silently dropped -- a cue that never sounds is exactly the failure this restore must not leave.
+        const pcm = expandZaicodeAdpcmWav(data);
+        if (!pcm) throw error;
+        return await ctx.decodeAudioData(pcm);
+      }
+    })
     .catch(() => null);
   buffers.set(url, promise);
   return promise;
@@ -528,9 +572,17 @@ export function zaicodeSoundDiagnostics(): string {
   const lines = [
     `master=${settings.masterVolume}% muted=${settings.muted} whenFocused=${settings.whenFocused} interfaceOneAtATime=${settings.interfaceOneAtATime} overlap=${settings.overlap}/${settings.overlapLimit} ringing=${voices.length} waiting=${waiting.length}`,
     ...ZAICODE_SOUND_EVENTS.map((event) => {
-      const row = settings.events[event.id]!;
-      const ok = zaicodeSoundUrl(row.sound) || (row.sound.startsWith("customization:") && zaicodeSoundEntry(row.sound)) ? "ok" : "MISSING";
-      return `${event.id.padEnd(18)} ${row.enabled ? "on " : "off"} ${String(row.gainDb).padStart(5)} dB ${row.mode.padEnd(7)} ${row.sound} [${ok}]`;
+      const setting = settings.events[event.id]!;
+      // A legacy id the operator's own file answers is not missing, and the line names the layer that answers it.
+      const personal = personalOverrideIdFor(setting.sound);
+      const resolved =
+        setting.sound === "default" ||
+        setting.sound.startsWith("custom:") ||
+        getTaskNotificationSoundUrl(setting.sound) !== null ||
+        (personal !== null && zaicodeSoundEntry(personal) !== undefined) ||
+        (setting.sound.startsWith("customization:") && zaicodeSoundEntry(setting.sound) !== undefined);
+      const layer = personal !== null ? " personal" : "";
+      return `${event.id.padEnd(18)} ${setting.enabled ? "on " : "off"} ${String(setting.gainDb).padStart(5)} dB ${setting.mode.padEnd(7)} ${setting.sound} [${resolved ? `ok${layer}` : "MISSING"}]`;
     }),
   ];
   return lines.join("\n");

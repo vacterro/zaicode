@@ -191,7 +191,13 @@ export function ZaicodeSaipenCompactRow(props: ZaicodeSaipenCompactRowProps) {
           data-zaicode-readiness={chip.state}
           title={chip.title}
         >
-          {chip.text}
+          {/* T-414: the phase and the ticket id are separate nodes so the density
+              policy can shed the id at its narrowest level without changing what
+              the chip does or losing the id from its title. */}
+          <span data-zaicode-phase-word>{chip.text.split(" · ")[0]}</span>
+          {chip.text.includes(" · ") ? (
+            <span data-zaicode-phase-task> · {chip.text.split(" · ").slice(1).join(" · ")}</span>
+          ) : null}
           {chip.board ? <span className="ml-1 text-foreground-subtlest">{chip.board}</span> : null}
         </button>
       ) : null}
@@ -290,6 +296,7 @@ export function ZaicodeSaipenModesRow({
           "mr-1",
           parallelHint && "text-[var(--zaicode-highlight,var(--color-warning))]",
         )}
+        data-zaicode-modes-label
         title={
           parallelHint
             ? "MAIN is working. Click sends Core work to MAIN; Shift+Click opens a supported read-only helper."
@@ -306,7 +313,7 @@ export function ZaicodeSaipenModesRow({
             key={mode.label}
             type="button"
             className={cn(
-              "border px-1.5 leading-4 hover:bg-hover hover:text-foreground",
+              "flex shrink-0 items-center justify-center border px-1.5 leading-4 hover:bg-hover hover:text-foreground",
               highlighted
                 ? "border-[var(--zaicode-highlight,var(--color-warning))] text-foreground"
                 : "border-border text-foreground-subtle",
@@ -320,7 +327,8 @@ export function ZaicodeSaipenModesRow({
             }}
             data-zaicode-sound="saipen.mode"
           >
-            {mode.label}
+            <span data-zaicode-mode-word>{mode.label}</span>
+            <span data-zaicode-mode-short>{mode.label.slice(0, 2)}</span>
           </button>
         );
       })}
@@ -337,7 +345,8 @@ export function ZaicodeSaipenSlotBadge({ isMain, isSideSlot, mainWorking, onOpen
       title="MAIN session of this project: the work starts and is planned here. Side sessions run helpers in parallel."
       data-zaicode-slot="main"
     >
-      ◆ MAIN
+      <span data-zaicode-slot-word>◆ MAIN</span>
+      <span data-zaicode-slot-short>◆</span>
     </span>
   ) : isSideSlot ? (
     <button
@@ -347,7 +356,8 @@ export function ZaicodeSaipenSlotBadge({ isMain, isSideSlot, mainWorking, onOpen
       onClick={onOpenMain}
       data-zaicode-slot="side"
     >
-      {mainWorking ? "SIDE · MAIN working →" : "SIDE · → MAIN"}
+      <span data-zaicode-slot-word>{mainWorking ? "SIDE · MAIN working →" : "SIDE · → MAIN"}</span>
+      <span data-zaicode-slot-short>◇</span>
     </button>
   ) : (
     <span
@@ -355,7 +365,8 @@ export function ZaicodeSaipenSlotBadge({ isMain, isSideSlot, mainWorking, onOpen
       title="This project has no MAIN session yet. START (or the first STEP) makes this session MAIN."
       data-zaicode-slot="none"
     >
-      ◇ MAIN?
+      <span data-zaicode-slot-word>◇ MAIN?</span>
+      <span data-zaicode-slot-short>◇</span>
     </span>
   );
 

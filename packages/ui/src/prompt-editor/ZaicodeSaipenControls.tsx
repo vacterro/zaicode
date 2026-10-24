@@ -2,6 +2,7 @@
 import { openZaicodeSaipenView } from "@/zaicode/zaicodeActions.js";
 import { Button } from "@/components/ui/button.js";
 import { toast } from "@/components/ui/toast.js";
+import { Eraser, Play, StepForward } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import {
   ZAICODE_SAIPEN_START_COMMAND,
@@ -185,6 +186,7 @@ export function ZaicodeSaipenControls({
       disabled={!sessionId}
       onClick={clear}
       data-zaicode-sound="saipen.clear"
+      data-composer-saipen-action
       aria-label={
         clearMode === "new"
           ? "Clear: start over in a new empty session"
@@ -193,7 +195,8 @@ export function ZaicodeSaipenControls({
       title={clearTitle}
       className={buttonClass}
     >
-      CLEAR
+      <span data-zaicode-action-word>CLEAR</span>
+      <Eraser data-zaicode-action-short className="size-3.5" />
     </Button>
   );
 
@@ -350,7 +353,12 @@ export function ZaicodeSaipenControls({
       className="flex min-w-0 flex-col gap-1.5 border-t border-border pt-2 text-ui-xs"
       data-zaicode-saipen-strip
     >
-      <div className="flex min-w-0 flex-wrap items-center gap-1">
+      {/* T-414: ONE control band. The modes used to start their own row below
+          this one, so the action row could stop at 58% of the width while a
+          second row began under it. They are now flex items of the same band:
+          when they fit, they share the row; when the surface is narrow, the
+          density policy shortens labels before any extra row is accepted. */}
+      <div className="flex min-w-0 flex-wrap items-center gap-1" data-zaicode-saipen-band>
         {composer.showSlot ? slotBadge : null}
         <Button
           type="button"
@@ -359,16 +367,20 @@ export function ZaicodeSaipenControls({
           disabled={sessionId ? false : disabled}
           onClick={start}
           data-zaicode-sound="saipen.start"
+          data-composer-saipen-action
           aria-label={startCopy.aria}
           title={startCopy.title}
           className={buttonClass}
         >
-          START
-          {engineAccount ? (
-            <span className="ml-1 text-[var(--zaicode-highlight,var(--color-warning))]">
-              ▸{engineAccount.short}
-            </span>
-          ) : null}
+          <span data-zaicode-action-word>
+            START
+            {engineAccount ? (
+              <span className="ml-1 text-[var(--zaicode-highlight,var(--color-warning))]">
+                ▸{engineAccount.short}
+              </span>
+            ) : null}
+          </span>
+          <Play data-zaicode-action-short className="size-3.5" />
         </Button>
         <Button
           type="button"
@@ -377,11 +389,13 @@ export function ZaicodeSaipenControls({
           disabled={disabled}
           onClick={() => sendWork("cc")}
           data-zaicode-sound="saipen.step"
+          data-composer-saipen-action
           aria-label="Send cc — one SAIPEN continuation step"
           title="cc — one saipen continue step in this session"
           className={buttonClass}
         >
-          STEP
+          <span data-zaicode-action-word>STEP</span>
+          <StepForward data-zaicode-action-short className="size-3.5" />
         </Button>
         {clearButton}
         {composer.showPhase ? (
@@ -402,7 +416,10 @@ export function ZaicodeSaipenControls({
               .filter(Boolean)
               .join(" — ")}
           >
-            {where}
+            <span data-zaicode-phase-word>{headline.phase}</span>
+            {headline.task ? (
+              <span data-zaicode-phase-task> · {headline.task}</span>
+            ) : null}
           </button>
         ) : null}
         {composer.showBoard && ticketTotal > 0 ? (
@@ -415,8 +432,8 @@ export function ZaicodeSaipenControls({
         ) : null}
         <ZaicodeComposerCompactToggle />
         {endActions}
+        {composer.showModes ? modesRow : null}
       </div>
-      {composer.showModes ? modesRow : null}
 
       {composer.showEngineRoute && engineAccount && !sessionId ? (
         <span
@@ -434,7 +451,10 @@ export function ZaicodeSaipenControls({
       ) : null}
 
       {composer.showNext || composer.showThen || composer.showLast ? (
-        <div className="flex min-w-0 flex-col gap-0.5 border-t border-border/40 pt-1 text-foreground-subtlest">
+        <div
+          className="flex min-w-0 flex-col gap-0.5 border-t border-border/40 pt-1 text-foreground-subtlest"
+          data-zaicode-saipen-notes
+        >
           {composer.showNext ? nextLine : null}
           {composer.showThen && headline.nextTicket ? (
             <ZaicodeSaipenLine

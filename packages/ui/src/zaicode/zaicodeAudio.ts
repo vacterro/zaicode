@@ -2,9 +2,9 @@
 import { notifyZaicode } from "./zaicodeNotifications.js";
 import { useSyncExternalStore } from "react";
 import { readZaicodeSetting } from "./zaicodeSettingsSnapshot.js";
-import { listTaskNotificationSounds } from "@/lib/taskNotificationSound.js";
+import { listZaicodeAllSoundEntries, zaicodeSoundDisplayName } from "./zaicodeSoundCatalog.js";
 import { playZaicodeSound } from "./zaicodeSoundBus.js";
-import { requestZaicodeCustomSoundUrl, subscribeZaicodeCustomSounds } from "./zaicodeCustomSounds.js";
+import { isZaicodeCustomSoundPending, requestZaicodeCustomSoundUrl, personalOverrideIdFor, resolveZaicodeCustomSoundUrl, subscribeZaicodeCustomSounds } from "./zaicodeCustomSounds.js";
 
 /**
  * ZAICODE audio, ported from FastPrompter:
@@ -32,8 +32,18 @@ const problipFiles = import.meta.glob("../assets/fastprompter-sounds/problip/*.w
 }) as Record<string, string>;
 
 function problipUrl(file: string): string | null {
-  const entry = Object.entries(problipFiles).find(([path]) => path.endsWith(`/${file}`));
+  const entry = Object.entries(problipFiles).find(([path]) => path.toLowerCase().endsWith(`/${file.toLowerCase()}`));
   return entry?.[1] ?? null;
+}
+
+/** The Problip cue's file: the operator's own copy of the same path answers first (T-416), the pack after it. */
+async function problipSoundUrl(file: string): Promise<string | null> {
+  const personal = personalOverrideIdFor(`fastprompter:problip/${file}`);
+  if (personal !== null) {
+    const url = await resolveZaicodeCustomSoundUrl(personal);
+    if (url) return url;
+  }
+  return problipUrl(file);
 }
 
 export const PROBLIP_SOUNDS = [
@@ -66,9 +76,21 @@ export const PROBLIP_INTERVALS: readonly { id: ProblipIntervalMode; label: strin
   { id: "MANUAL", label: "Manual range" },
 ];
 
-/** Ambience candidates: the whole ported FastPrompter collection. */
-export function listAmbienceSounds(): readonly { id: string; label: string }[] {
-  return listTaskNotificationSounds();
+/**
+ * Ambience candidates: the whole library -- the packaged fallback pack and the operator's own folder -- one
+ * row per file, with the layer that answers it (T-416). `current` is listed even when its file is gone, so the
+ * panel can show what is selected and say it is missing instead of silently dropping the row.
+ */
+export function listAmbienceSounds(current?: string): readonly { id: string; label: string; source?: "personal" | "bundled" }[] {
+  const rows = listZaicodeAllSoundEntries().map((entry) => ({
+    id: entry.id,
+    label: entry.folder ? `${entry.name} · ${entry.folder.replace(/^_vault\//, "")}` : entry.name,
+    ...(entry.source ? { source: entry.source } : {}),
+  }));
+  if (current && !rows.some((row) => row.id === current)) {
+    rows.push({ id: current, label: zaicodeSoundDisplayName(current) });
+  }
+  return rows;
 }
 
 const ambienceFiles = import.meta.glob("../assets/fastprompter-sounds/**/*.{wav,mp3,ogg}", {
@@ -80,11 +102,20 @@ const ambienceFiles = import.meta.glob("../assets/fastprompter-sounds/**/*.{wav,
 function ambienceUrl(id: string): string | null {
   // A file of the customization folder is read through main; the layer starts when the read lands.
   if (id.startsWith("customization:")) return requestZaicodeCustomSoundUrl(id, reconcileAmbience);
+  // The operator's own file answers a legacy id first (T-416), the packaged fallback only without one.
+  const personal = personalOverrideIdFor(id);
+  if (personal !== null) return requestZaicodeCustomSoundUrl(personal, reconcileAmbience);
   const rel = id.replace(/^fastprompter:/, "");
   const entry = Object.entries(ambienceFiles).find(([path]) =>
-    path.endsWith(`/fastprompter-sounds/${rel}`),
+    path.toLowerCase().endsWith(`/fastprompter-sounds/${rel.toLowerCase()}`),
   );
   return entry?.[1] ?? null;
+}
+
+/** The layer's file is being read (the operator's own): not missing, just not ready yet. */
+function ambiencePending(id: string): boolean {
+  const personal = id.startsWith("customization:") ? id : personalOverrideIdFor(id);
+  return personal !== null && isZaicodeCustomSoundPending(personal);
 }
 
 // ---------------------------------------------------------------------------
@@ -408,6 +439,8 @@ export function reconcileAmbience(): void {
       ? "working"
       : null;
   const url = ambienceUrl(ambience.sound);
+  // The operator's own file is being read: that is "not ready yet", never "missing".
+  const pending = !url && ambiencePending(ambience.sound);
   const idleState: ZaicodeAmbienceState = ambience.enabled ? "silent" : "off";
 
   if (!reason || !url || ambience.volume <= 0) {
@@ -417,9 +450,10 @@ export function reconcileAmbience(): void {
       ambienceSrc = "";
       ambienceTarget = 0;
     }
+    const missing = Boolean(reason) && !url && !pending;
     publishAmbienceStatus({
-      state: reason && !url ? "missing" : idleState,
-      reason: reason && !url ? reason : null,
+      state: missing ? "missing" : idleState,
+      reason: missing ? reason : null,
       sound: ambience.sound,
       volume: ambience.volume,
     });
@@ -504,7 +538,7 @@ export async function playProblipCue(options: { test?: boolean } = {}): Promise<
   if (!options.test && problip.skipWhileBusy && transientPlaying > 0) return false;
   const pool = PROBLIP_SOUNDS.filter((sound) => problip.sounds.includes(sound.id));
   const choice = pool[Math.floor(Math.random() * pool.length)] ?? PROBLIP_SOUNDS[0];
-  const url = problipUrl(choice.file);
+  const url = await problipSoundUrl(choice.file);
   if (!url) return false;
   const audio = new Audio(url);
   audio.volume = problip.volume / 100;
