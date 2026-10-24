@@ -34,6 +34,7 @@ import { useConfirmDialogStore } from "@/store/confirmDialogStore.js";
 import { readZaicodeKnownProjects } from "./zaicodeScheduler.js";
 import { playZaicodeSound } from "./zaicodeSoundBus.js";
 import { ZaicodeAutoSettingsPanel } from "./ZaicodeAutoSettings.js";
+import { ZaicodeAuditAutopilotPanel } from "./ZaicodeAuditAutopilotPanel.js";
 import { ZaicodeAuditCampaignCard } from "./ZaicodeAuditCampaignCard.js";
 import { openZaicodeSession } from "./zaicodeSessionNav.js";
 import { useOptionalBaseWorkspaceServices } from "@/hooks/useWorkspaceServices.js";
@@ -312,6 +313,20 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
   };
 
   const active = store.campaigns.filter(zaicodeAuditCampaignIsActive);
+
+  /**
+   * Run one campaign action and report a refusal where the operator can see it.
+   * `fixWithSaipen` refuses on purpose once SAIPEN owns a published audit, and a
+   * refusal nobody sees is indistinguishable from a button that does nothing.
+   */
+  const runCampaignAction = async (label: string, action: () => Promise<unknown>) => {
+    try {
+      await action();
+    } catch (err) {
+      toast(`${label} failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+
   const history = store.campaigns
     .filter((campaign) => !zaicodeAuditCampaignIsActive(campaign))
     .slice(0, HISTORY_LIMIT);
@@ -1369,7 +1384,7 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
                     now={now}
                     onWork={(campaignId) => void store.work(audits, campaignId)}
                     onRetry={(campaignId) => void store.retry(audits, campaignId)}
-                    onFix={(campaignId) => void store.fixWithSaipen(audits, campaignId)}
+                    onFix={(campaignId) => void runCampaignAction("Fix with SAIPEN", () => store.fixWithSaipen(audits, campaignId))}
                     onCancel={(campaignId) => void store.cancel(audits, campaignId)}
                     onArchive={(campaignId) => void store.archive(audits, campaignId)}
                   />
@@ -1393,7 +1408,7 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
                     now={now}
                     onWork={(campaignId) => void store.work(audits, campaignId)}
                     onRetry={(campaignId) => void store.retry(audits, campaignId)}
-                    onFix={(campaignId) => void store.fixWithSaipen(audits, campaignId)}
+                    onFix={(campaignId) => void runCampaignAction("Fix with SAIPEN", () => store.fixWithSaipen(audits, campaignId))}
                     onCancel={(campaignId) => void store.cancel(audits, campaignId)}
                     onArchive={(campaignId) => void store.archive(audits, campaignId)}
                   />
@@ -1420,6 +1435,11 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
               />
             </div>
           </div>
+
+          {/* T-427: the durable parent ABOVE a single Quick3. Same tab on
+              purpose -- it drives the campaigns listed above rather than
+              introducing a second audit workflow. */}
+          <ZaicodeAuditAutopilotPanel services={services} workspace={workspace} />
         </section>
       </div>
     </div>

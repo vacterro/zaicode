@@ -75,6 +75,12 @@ export function ZaicodeAuditCampaignCard({
   const currentWave = campaign.waves[campaign.currentWaveIndex];
   const stopped = campaign.status === "blocked";
   const complete = campaign.status === "complete" && campaign.combined !== null && campaign.combined !== undefined;
+  const delivery = campaign.delivery ?? null;
+  // Once SAIPEN owns the findings, "Fix with SAIPEN" would have to refuse: the
+  // repair belongs to the Work SAIPEN admits, not to a second queue job here.
+  // Offering the button anyway would teach the operator that pressing it does
+  // nothing, so it is replaced by the statement of where the work lives.
+  const delegated = campaign.remediationOwner === "SAIPEN_OWNED" && delivery?.state === "delivered";
 
   const showCurrentReport = async () => {
     if (!currentWave?.reportFile) return;
@@ -170,7 +176,7 @@ export function ZaicodeAuditCampaignCard({
               <RotateCcw className="size-3" /> Retry wave {(currentWave?.attempt ?? 0) + 1}
             </button>
           ) : null}
-          {complete ? (
+          {complete && !delegated ? (
             <button
               type="button"
               className="flex items-center gap-1 border border-[var(--zaicode-highlight,var(--color-border-hover))] bg-selected px-1.5 py-px font-medium hover:bg-hover"
@@ -260,6 +266,45 @@ export function ZaicodeAuditCampaignCard({
             ? ` · source moved since the audit (${campaign.sourceDrift.audited} → ${campaign.sourceDrift.atFix})`
             : ""}
           {campaign.fixJobId ? ` · fix task ${campaign.remediationStatus ?? "queued"}` : ""}
+        </p>
+      ) : null}
+      {/*
+        Whether the audit reached the project's own SAIPEN inbox is the fact that
+        decides who may act on it, so it is stated rather than implied by a
+        button label. A failed delivery shows its class, because "the audit is
+        finished but SAIPEN never got it" is actionable and must not look like
+        "still working".
+      */}
+      {delivery ? (
+        <p
+          className={cn(
+            "text-[11px]",
+            delivery.state === "failed" ? "text-red-300" : "text-foreground-subtle",
+          )}
+          title={
+            delivery.state === "delivered"
+              ? `Published to the project's canonical SAIPEN inbox as ${delivery.rel} (sha256 ${delivery.bodySha256})`
+              : delivery.failure ?? "The handoff has not been published to the project's SAIPEN inbox yet"
+          }
+        >
+          {delivery.state === "delivered" ? (
+            <>
+              Published to SAIPEN <span className="font-mono">{delivery.rel ?? `audit/${delivery.layer}.md`}</span>
+              {" "}· sha256 <span className="font-mono">{delivery.bodySha256.slice(0, 12)}</span>
+              {campaign.remediationOwner === "SAIPEN_OWNED"
+                ? " · SAIPEN owns the findings; continue in the project's SAIPEN workflow"
+                : " · reports only"}
+              {delivery.idempotent ? " · already committed" : ""}
+            </>
+          ) : delivery.state === "failed" ? (
+            <>
+              Not delivered to SAIPEN ({delivery.failureClass ?? "unknown"})
+              {delivery.nextAttemptAt ? ` · retrying after ${delivery.nextAttemptAt}` : " · will not retry"}
+              {delivery.failure ? ` — ${delivery.failure}` : ""}
+            </>
+          ) : (
+            <>Publishing to the project's SAIPEN inbox…</>
+          )}
         </p>
       ) : null}
       {campaign.smartRunId && !campaign.combined && campaign.findings !== undefined ? (
