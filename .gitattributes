@@ -13,3 +13,13 @@ third-party/inventory.json linguist-generated=true
 # 生成的启动页由 zaicodeSplashPage() 以 LF 产出，检出后不应被 autocrlf 转换，
 # 否则“与模板输出一致”的校验会在每个 Windows 克隆上失败。
 packages/desktop/build/zaicode-splash/*.html text eol=lf
+
+# SAIPEN byte-bound evidence (digest-verified; never convert line endings) -- T-1508.
+.saipen/intake/** -text
+.saipen/archive/source/** -text
+.saipen/archive/retired/** -text
+.saipen/recovery/log-detail/** -text
+.saipen/recovery/board-compaction/** -text
+.saipen/recovery/log-normalize/** -text
+.saipen/recovery/log-foreign-tail/** -text
+.saipen/recovery/board-scrub/** -text

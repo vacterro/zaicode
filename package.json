@@ -21,7 +21,7 @@
     "dep:graph": "node scripts/dependency-graph.mjs",
     "dep:refs": "node scripts/dep-refs.mjs",
     "test": "node --test \"scripts/*.test.mjs\" && pnpm --filter @zcode/ui exec node --import tsx --test \"test/*.test.ts\" && pnpm --filter @zcode/services exec node --import tsx --test --test-concurrency=4 \"test/*.test.ts\" && pnpm --filter @zcode/desktop exec node --import tsx --test \"test/*.test.ts\" && pnpm --dir apps/zcode-cli/packages/core exec node --import tsx --test \"test/*.test.ts\" && pnpm --dir apps/zcode-cli/packages/adapters exec node --import tsx --test \"test/*.test.ts\" && pnpm --dir apps/zcode-cli/packages/bootstrap exec node --import tsx --test \"test/*.test.ts\"",
-    "verify:pre-push": "pnpm run lint && pnpm run architecture:check -- --changed && pnpm run test",
+    "verify:pre-push": "pnpm run sounds:verify-published && pnpm run lint && pnpm run architecture:check -- --changed && pnpm run test",
     "build": "pnpm -r build",
     "build:desktop-agent:bytecode": "node scripts/build-desktop-agent-bytecode.mjs",
     "build:zcode": "node scripts/build-zcode.mjs",
@@ -52,6 +52,7 @@
     "architecture:context": "node scripts/architecture/architecture-check.mjs context",
     "sounds:manifest": "node scripts/zaicode-sound-manifest.mjs",
     "sounds:verify": "node scripts/audio/verify-fallback-sounds.mjs",
+    "sounds:verify-published": "node scripts/audio/verify-published-audio.mjs --ref HEAD",
     "sounds:audit-artifact": "node scripts/audio/audit-release-artifact.mjs --dist packages/desktop/dist",
     "privacy:verify": "node scripts/audio/verify-private-data.mjs --mode source",
     "privacy:audit-artifact": "node scripts/audio/verify-private-data.mjs --dist packages/desktop/dist --mode both"
