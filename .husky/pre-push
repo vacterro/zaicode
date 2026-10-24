@@ -1,0 +1,15 @@
+#!/usr/bin/env sh
+# Refuse to publish the operator's audio library or this machine's paths.
+#
+# The push is the publication boundary: `sounds:verify` reads the working tree,
+# `sounds:audit-artifact` reads a built installer, and neither of them looks at
+# the commit being pushed. Six published tips of this repository carried 1312
+# game and GoldSrc recordings that way.
+#
+# The gate reads commits and writes nothing, so it cannot mutate a tree after
+# the commit exists. Enable it once per clone:
+#   git config core.hooksPath .husky
+#
+# `--desired` makes it read the pre-push ref list from stdin and judge only the
+# commits the push would publish.
+exec node scripts/audio/verify-published-audio.mjs --desired
