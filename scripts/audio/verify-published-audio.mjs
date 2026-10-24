@@ -178,7 +178,7 @@ export function profileAccount(value) {
  * Paths whose whole purpose is to contain example paths. The artifact gate
  * already reasons this way about vendored code ("they contain example paths by
  * design and say nothing about this build"), and the same is true of a test
- * fixture: `C:\Users\op\.zcode\...` is a shape being exercised, not a machine
+ * fixture: a `Users/example` path is a shape being exercised, not a machine
  * being named. The operator's OWN values are still refused everywhere, so this
  * exclusion cannot hide a real leak.
  */
@@ -256,9 +256,12 @@ export function identityFiles(ref, cwd = process.cwd()) {
   }
 
   // A `file:///` URL to a local drive, unless it illustrates the form of a path.
+  // The example-surface exemption matches the profile-path rule above: a test
+  // fixture has to spell the shape it refuses, and this rule would otherwise
+  // refuse the gate's own tests for containing what they prove.
   for (const line of hits(["-E", "file:///[A-Za-z]:/"])) {
     const hit = splitHit(line);
-    if (!hit) continue;
+    if (!hit || isExampleSurface(hit.path)) continue;
     const match = /file:\/\/\/[A-Za-z]:\/([^\s"'`)<>]*)/.exec(hit.content);
     if (!match || placeholderPath(match[1])) continue;
     found.add(hit.path);
