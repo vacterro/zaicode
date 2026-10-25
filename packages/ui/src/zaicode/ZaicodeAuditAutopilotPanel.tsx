@@ -12,6 +12,7 @@ import {
   type ZaicodeAuditAutopilotRow,
 } from "./zaicodeAuditAutopilotView.js";
 import { readZaicodeKnownProjects } from "./zaicodeScheduler.js";
+import { useZaicodeAuditStore } from "./zaicodeAuditStore.js";
 
 /**
  * A3 Quick3 autopilot in the existing Audits tab (T-427, SRC-318).
@@ -50,6 +51,12 @@ export function ZaicodeAuditAutopilotPanel({
   workspace: { workspaceKey: string; workspacePath: string };
 }) {
   const autopilots = services.autopilots;
+  /**
+   * The audit campaigns the autopilot's iterations point at. Read through the
+   * existing audit store rather than a new fetch: it already polls, and showing
+   * a model or worker from a second source would be a second truth.
+   */
+  const auditCampaigns = useZaicodeAuditStore((state) => state.campaigns);
   const [campaigns, setCampaigns] = useState<ZaicodeAuditAutopilotCampaign[]>([]);
   const [mode, setMode] = useState<ZaicodeAuditAutopilotMode>("UNTIL_CLEAN");
   const [maxIterations, setMaxIterations] = useState("3");
@@ -294,7 +301,7 @@ export function ZaicodeAuditAutopilotPanel({
 
       <div className="mt-2 flex flex-col gap-2">
         {[...live, ...finished].map((campaign) => {
-          const rows = zaicodeAuditAutopilotRows(campaign);
+          const rows = zaicodeAuditAutopilotRows(campaign, auditCampaigns);
           const covered = zaicodeAuditAutopilotGrantSummary(campaign);
           const busyHere = busy?.startsWith(`${campaign.autopilotId}:`) ?? false;
           return (
@@ -375,7 +382,11 @@ export function ZaicodeAuditAutopilotPanel({
                     <th className="font-normal">Project</th>
                     <th className="font-normal">State</th>
                     <th className="font-normal">Progress</th>
+                    <th className="font-normal">Elapsed</th>
+                    <th className="font-normal">Model</th>
+                    <th className="font-normal">Worker</th>
                     <th className="font-normal">Open findings</th>
+                    <th className="font-normal">Latest artifact</th>
                     <th className="font-normal">Why it stopped</th>
                   </tr>
                 </thead>
@@ -391,7 +402,15 @@ export function ZaicodeAuditAutopilotPanel({
                       <td className="pr-2 text-foreground-subtle">
                         {row.iteration} · {row.cleanStreak}
                       </td>
+                      <td className="pr-2 text-foreground-subtle">{row.elapsed ?? "—"}</td>
+                      <td className="pr-2 text-foreground-subtle">{row.model ?? "not dispatched"}</td>
+                      <td className="pr-2 font-mono text-[10px] text-foreground-subtle">
+                        {row.worker ?? "—"}
+                      </td>
                       <td className="pr-2 text-foreground-subtle">{row.openFindings}</td>
+                      <td className="pr-2 font-mono text-[10px] text-foreground-subtle">
+                        {row.latestArtifact ?? "—"}
+                      </td>
                       <td className="text-foreground-subtle">
                         {row.stopReason ??
                           row.waitingOn ??

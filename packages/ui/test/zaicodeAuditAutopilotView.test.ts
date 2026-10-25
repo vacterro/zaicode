@@ -97,7 +97,97 @@ test("a project row states progress in the parent's own terms", () => {
 });
 
 test("a project that never opened an iteration says so instead of claiming one", () => {
-  assert.equal(zaicodeAuditAutopilotRow(project(), 2).iteration, "no iteration yet");
+  const row = zaicodeAuditAutopilotRow(project(), 2);
+  assert.equal(row.iteration, "no iteration yet");
+  // With no iteration and no joined campaign there is no elapsed time, model,
+  // worker or artifact. Each must be null so the panel can say "not dispatched"
+  // instead of printing a zero or a dash that reads like a real measurement.
+  assert.equal(row.elapsed, null);
+  assert.equal(row.model, null);
+  assert.equal(row.worker, null);
+  assert.equal(row.latestArtifact, null);
+});
+
+test("a row joins the live Quick3 facts the operator asked to see", () => {
+  const at = Date.parse("2026-10-24T02:00:00.000Z");
+  const row = zaicodeAuditAutopilotRow(
+    project({
+      iteration: 1,
+      campaignId: "camp-1",
+      iterations: [
+        {
+          iteration: 1,
+          campaignId: "camp-1",
+          runId: "run-1",
+          sourceIdentity: "git:aaa:1111",
+          completedSourceIdentity: null,
+          startedAt: "2026-10-24T00:00:00.000Z",
+          completedAt: null,
+          waveArtifacts: {},
+          combinedSha256: null,
+          findingIds: [],
+          remediationJobIds: [],
+          remediationApplied: false,
+          outcome: "open",
+          outcomeCode: null,
+          failure: null,
+        },
+      ],
+    }),
+    2,
+    {
+      campaignId: "camp-1",
+      modelIdentity: "t427-stub / SAIFREN",
+      combined: null,
+      delivery: null,
+      waves: [{ reportFile: null, status: "pending" }],
+      live: { jobId: "zaicode-job:abc" },
+    },
+    at,
+  );
+  assert.equal(row.elapsed, "2h 0m", "four minutes short of two hours would be wrong");
+  assert.equal(row.model, "t427-stub / SAIFREN");
+  assert.equal(row.worker, "zaicode-job:abc");
+  assert.equal(row.latestArtifact, null, "no wave has written a report yet");
+});
+
+test("a published layer is the artifact a reader is looking for, above the combined file", () => {
+  const row = zaicodeAuditAutopilotRow(
+    project({
+      iteration: 1,
+      campaignId: "camp-1",
+      iterations: [
+        {
+          iteration: 1,
+          campaignId: "camp-1",
+          runId: "run-1",
+          sourceIdentity: "git:aaa:1111",
+          completedSourceIdentity: "git:aaa:1111",
+          startedAt: "2026-10-24T00:00:00.000Z",
+          completedAt: "2026-10-24T00:00:30.000Z",
+          waveArtifacts: {},
+          combinedSha256: "c".repeat(64),
+          findingIds: [],
+          remediationJobIds: [],
+          remediationApplied: false,
+          outcome: "findings",
+          outcomeCode: "REMEDIATION_DELEGATED",
+          failure: null,
+        },
+      ],
+    }),
+    2,
+    {
+      campaignId: "camp-1",
+      modelIdentity: null,
+      combined: { file: "combined.md" },
+      delivery: { rel: "audit/1.md" },
+      waves: [{ reportFile: "wave-3.md", status: "complete" }],
+    },
+    Date.parse("2026-10-24T09:00:00.000Z"),
+  );
+  assert.equal(row.latestArtifact, "audit/1.md");
+  assert.equal(row.elapsed, "30s", "a finished iteration reports the time it took, not time since");
 });
 
 test("the states that will not move on their own need the operator; RUNNING and CLEAN_VERIFIED do not", () => {

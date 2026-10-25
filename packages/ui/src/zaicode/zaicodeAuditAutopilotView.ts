@@ -1,6 +1,7 @@
 import {
   zaicodeAuditAutopilotOpenFindings,
   type ZaicodeAuditAutopilotCampaign,
+  type ZaicodeAuditAutopilotIteration,
   type ZaicodeAuditAutopilotMode,
   type ZaicodeAuditAutopilotProject,
   type ZaicodeAuditAutopilotState,
@@ -56,13 +57,79 @@ export interface ZaicodeAuditAutopilotRow {
   waitingOn: string | null;
   /** True when the operator's next action is the only way forward. */
   needsOperator: boolean;
+  /**
+   * What this project is doing right now, read from the Quick3 campaign the
+   * parent points at. Each is null when that campaign does not carry it, and the
+   * panel says "not dispatched yet" rather than showing a plausible zero.
+   */
+  elapsed: string | null;
+  /** `provider / model` as the audit campaign recorded it. */
+  model: string | null;
+  /** The queue job currently doing a wave, or the last one that did. */
+  worker: string | null;
+  /** The published layer, else the combined handoff, else the newest wave file. */
+  latestArtifact: string | null;
+}
+
+/** The subset of a Quick3 campaign the autopilot row reads. */
+export interface ZaicodeAuditAutopilotAuditDetail {
+  campaignId: string;
+  modelIdentity?: string | null;
+  combined?: { file: string } | null;
+  delivery?: { rel: string | null } | null;
+  waves?: readonly { reportFile: string | null; status: string }[];
+  live?: { jobId: string } | null;
+}
+
+/**
+ * `3h 12m` / `48s` from the parent's own timestamps.
+ *
+ * A finished iteration reports the duration it actually took, so the number
+ * does not keep growing after the work stopped. An open one grows to `at`.
+ */
+export function zaicodeAuditAutopilotElapsed(
+  iteration: Pick<ZaicodeAuditAutopilotIteration, "startedAt" | "completedAt">,
+  at: number = Date.now(),
+): string {
+  const start = Date.parse(iteration.startedAt);
+  if (!Number.isFinite(start)) return "unknown";
+  const end = iteration.completedAt ? Date.parse(iteration.completedAt) : at;
+  const ms = Number.isFinite(end) ? Math.max(0, end - start) : 0;
+  const totalSeconds = Math.floor(ms / 1000);
+  if (totalSeconds < 60) return `${totalSeconds}s`;
+  const minutes = Math.floor(totalSeconds / 60);
+  if (minutes < 60) return `${minutes}m ${totalSeconds % 60}s`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ${minutes % 60}m`;
+  return `${Math.floor(hours / 24)}d ${hours % 24}h`;
+}
+
+/**
+ * The last artifact this project produced, in the order that matters to a
+ * reader: what was published, then the combined handoff the gate accepted,
+ * then the newest wave report that exists. A path is only ever one of those
+ * three recorded values -- never assembled here.
+ */
+function zaicodeAuditAutopilotArtifact(detail: ZaicodeAuditAutopilotAuditDetail | null): string | null {
+  if (!detail) return null;
+  if (detail.delivery?.rel) return detail.delivery.rel;
+  if (detail.combined?.file) return detail.combined.file;
+  const waves = detail.waves ?? [];
+  for (let index = waves.length - 1; index >= 0; index -= 1) {
+    const file = waves[index]?.reportFile;
+    if (file) return file;
+  }
+  return null;
 }
 
 export function zaicodeAuditAutopilotRow(
   project: ZaicodeAuditAutopilotProject,
   required: number,
+  detail: ZaicodeAuditAutopilotAuditDetail | null = null,
+  at: number = Date.now(),
 ): ZaicodeAuditAutopilotRow {
   const wait = project.state === "WAITING_EXECUTOR" ? project.executorWait : null;
+  const newest = project.iterations[project.iterations.length - 1];
   return {
     workspaceKey: project.workspaceKey,
     projectName: project.projectName,
@@ -76,12 +143,33 @@ export function zaicodeAuditAutopilotRow(
       ? `${wait.layerRel}${wait.workRef ? ` (${wait.workRef})` : ""}, checked ${wait.checks} time(s)`
       : null,
     needsOperator: zaicodeAuditAutopilotNeedsOperator(project.state),
+    elapsed: newest ? zaicodeAuditAutopilotElapsed(newest, at) : null,
+    model: detail?.modelIdentity ?? null,
+    worker: detail?.live?.jobId ?? null,
+    latestArtifact: zaicodeAuditAutopilotArtifact(detail),
   };
 }
 
-export function zaicodeAuditAutopilotRows(campaign: ZaicodeAuditAutopilotCampaign): ZaicodeAuditAutopilotRow[] {
+/**
+ * Rows for one campaign, with each project's live Quick3 detail joined in.
+ *
+ * The audit campaigns are the source of model, worker and artifact, and they
+ * already exist as a list the panel loads. Joining by campaign id means the
+ * autopilot shows those facts without a second poller or a second truth.
+ */
+export function zaicodeAuditAutopilotRows(
+  campaign: ZaicodeAuditAutopilotCampaign,
+  details: readonly ZaicodeAuditAutopilotAuditDetail[] = [],
+  at: number = Date.now(),
+): ZaicodeAuditAutopilotRow[] {
+  const byId = new Map(details.map((detail) => [detail.campaignId, detail]));
   return campaign.projects.map((project) =>
-    zaicodeAuditAutopilotRow(project, campaign.cleanIterationsRequired),
+    zaicodeAuditAutopilotRow(
+      project,
+      campaign.cleanIterationsRequired,
+      project.campaignId ? (byId.get(project.campaignId) ?? null) : null,
+      at,
+    ),
   );
 }
 
