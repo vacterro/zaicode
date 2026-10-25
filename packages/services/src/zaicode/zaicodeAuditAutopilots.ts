@@ -1,0 +1,56 @@
+import { ServiceChannels } from "@zcode/shared";
+import type { ZaicodeAuditAutopilotCampaign } from "@zcode/shared";
+import { createServiceDescriptor } from "../descriptors.js";
+import type { ZaicodeAuditAutopilotStepResult } from "./zaicodeAuditAutopilotService.js";
+
+/**
+ * The A3 Quick3 autopilot service (T-427, SRC-318).
+ *
+ * One durable parent campaign per operator Start. The audit it drives is
+ * read-only; a repair is dispatched only under a grant SAIPEN itself verifies,
+ * and only after the campaign's own gate re-proved the finding. This surface is
+ * the whole control plane: start, look, pause, resume, stop, tick.
+ */
+export interface IZaicodeAuditAutopilotService {
+  /**
+   * Start a campaign. One operator action creates exactly one campaign: a
+   * repeat with the same `operatorActionId` returns the existing record instead
+   * of dispatching more work.
+   *
+   * No authority field here on purpose. A request that could carry a grant
+   * would let the caller authenticate itself; the campaign starts unprivileged
+   * and gains coverage only through `refreshGrant`, which asks SAIPEN.
+   */
+  start(input: {
+    operatorActionId: string;
+    mode: "UNTIL_CLEAN" | "BOUNDED";
+    maxIterations?: number | null;
+    projects: { workspaceKey: string; workspacePath: string; projectName: string }[];
+  }): Promise<ZaicodeAuditAutopilotCampaign>;
+  load(autopilotId: string): Promise<ZaicodeAuditAutopilotCampaign | null>;
+  /**
+   * Asynchronous because this crosses a channel: a synchronous signature here
+   * would hand the caller a Promise typed as an array, and the first loop over
+   * it would silently iterate nothing.
+   */
+  list(): Promise<ZaicodeAuditAutopilotCampaign[]>;
+  /**
+   * Ask SAIPEN for ONE project's standing grant and record it there. There is
+   * deliberately no way to supply a grant: a caller that could state its own
+   * authority would be granting it to itself. Per project, because SAIPEN
+   * answers about a directory and that answer says nothing about another one.
+   */
+  refreshGrant(
+    autopilotId: string,
+    workspaceKey: string,
+    workspacePath: string,
+  ): Promise<{ granted: boolean; detail: string } | null>;
+  pause(autopilotId: string): Promise<ZaicodeAuditAutopilotCampaign | null>;
+  resume(autopilotId: string): Promise<ZaicodeAuditAutopilotCampaign | null>;
+  stop(autopilotId: string, reason?: string): Promise<ZaicodeAuditAutopilotCampaign | null>;
+  /** Advance every running project by one safe step. The caller owns the clock. */
+  step(autopilotId: string): Promise<ZaicodeAuditAutopilotStepResult | null>;
+}
+
+export const IZaicodeAuditAutopilotService =
+  createServiceDescriptor<IZaicodeAuditAutopilotService>(ServiceChannels.ZaicodeAuditAutopilots);

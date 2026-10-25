@@ -25,6 +25,7 @@ import {
   zaicodeChildInstructions,
   zaicodeDelegationInstructions,
   zaicodeJobTaskText,
+  withZaicodAuditToolPolicy,
 } from "@zcode/shared";
 import type { ZaicodeDelegationSpool } from "./zaicodeDelegationSpool.js";
 import { watchProviderQuotaCircuit } from "./hostProviderQuotaCircuit.js";
@@ -199,10 +200,14 @@ export function createZaicodeJobExecutor(deps: ZaicodeRunDispatchDeps): ZaicodeJ
       (toolName) => !disallowedSet.has(toolName),
     );
     const toolAllowlist = allowedTools.length > 0 ? allowedTools : undefined;
+    // 审计 wave 作业按队列元数据再减一个会话确认工具：auditor 不得把「已经授权、
+    // 接下来就该做」的流程决定退回给操作员。判定只看 job.auditMetadata，不看 prompt。
+    const auditDisallowed = withZaicodAuditToolPolicy({
+      auditMetadata: job.auditMetadata,
+      disallowedTools: agent.toolPolicy.disallowedTools,
+    });
     const toolDenylist =
-      agent.toolPolicy.disallowedTools && agent.toolPolicy.disallowedTools.length > 0
-        ? agent.toolPolicy.disallowedTools
-        : undefined;
+      auditDisallowed && auditDisallowed.length > 0 ? [...auditDisallowed] : undefined;
     // 工具面限制只在真实运行首轮生效：createTask/createSession 不建模 tool allow/deny，
     // 真正落到 runtime 的是下面 sendPrompt -> sendConversationCommandV4 的 toolAllowlist/toolDenylist。
     // 因此这里绝不把 allow/deny 塞进 createTask（那是无效透传，会假装成一道执行边界）。

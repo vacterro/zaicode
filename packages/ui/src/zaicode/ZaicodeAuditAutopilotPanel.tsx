@@ -1,0 +1,410 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Play, Pause, ShieldCheck, Square, Zap } from "lucide-react";
+import type { ZaicodeAuditAutopilotCampaign, ZaicodeAuditAutopilotMode } from "@zcode/shared";
+import { cn } from "@/components/lib/utils.js";
+import { toast } from "@/components/ui/toast.js";
+import type { ZaicodeServices } from "./zaicodeServices.js";
+import {
+  zaicodeAuditAutopilotGrantSummary,
+  zaicodeAuditAutopilotIsLive,
+  zaicodeAuditAutopilotRows,
+  zaicodeAuditAutopilotStartPlan,
+  type ZaicodeAuditAutopilotRow,
+} from "./zaicodeAuditAutopilotView.js";
+import { readZaicodeKnownProjects } from "./zaicodeScheduler.js";
+
+/**
+ * A3 Quick3 autopilot in the existing Audits tab (T-427, SRC-318).
+ *
+ * This panel is a control plane, not a driver: it starts one campaign per
+ * operator Start, shows what the parent recorded, and can pause, resume, stop
+ * or re-ask SAIPEN for the grant. It deliberately never calls `step()`. The
+ * clocks that advance a campaign are the host's authoritative terminal outcome
+ * and, for a wait on another harness, the host heartbeat -- both call the same
+ * locked `step()`. Polling below only MIRRORS the durable record for display.
+ */
+
+const POLL_MS = 4000;
+
+const STATE_CLASS: Record<ZaicodeAuditAutopilotRow["state"], string> = {
+  RUNNING: "border-blue-600/70 text-blue-300",
+  WAITING_EXECUTOR: "border-cyan-700/60 text-cyan-300",
+  PAUSED: "border-yellow-700/60 text-yellow-300",
+  STOPPED: "border-zinc-700 text-zinc-400",
+  CLEAN_VERIFIED: "border-green-700/70 text-green-300",
+  NO_PROGRESS: "border-red-700/70 text-red-300",
+  BLOCKED: "border-red-700/70 text-red-300",
+};
+
+function newOperationId(): string {
+  const cryptoApi = globalThis.crypto;
+  if (typeof cryptoApi?.randomUUID === "function") return `autopilot-${cryptoApi.randomUUID()}`;
+  return `autopilot-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
+export function ZaicodeAuditAutopilotPanel({
+  services,
+  workspace,
+}: {
+  services: ZaicodeServices;
+  workspace: { workspaceKey: string; workspacePath: string };
+}) {
+  const autopilots = services.autopilots;
+  const [campaigns, setCampaigns] = useState<ZaicodeAuditAutopilotCampaign[]>([]);
+  const [mode, setMode] = useState<ZaicodeAuditAutopilotMode>("UNTIL_CLEAN");
+  const [maxIterations, setMaxIterations] = useState("3");
+  const [starting, setStarting] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  const projects = useMemo(
+    () =>
+      readZaicodeKnownProjects().map((project) => ({
+        workspaceKey: project.key,
+        workspacePath: project.path,
+        projectName: project.name || (project.path.split(/[\\/]/).filter(Boolean).pop() ?? project.path),
+      })),
+    [],
+  );
+
+  // The active project is always offered, even before it is a known queue project.
+  const projectChoices = useMemo(() => {
+    if (projects.some((project) => project.workspacePath === workspace.workspacePath)) return projects;
+    return [
+      {
+        workspaceKey: workspace.workspaceKey,
+        workspacePath: workspace.workspacePath,
+        projectName: workspace.workspacePath.split(/[\\/]/).filter(Boolean).pop() ?? workspace.workspacePath,
+      },
+      ...projects,
+    ];
+  }, [projects, workspace.workspaceKey, workspace.workspacePath]);
+
+  const [selected, setSelected] = useState<ReadonlySet<string>>(
+    () => new Set([workspace.workspacePath]),
+  );
+
+  const refresh = useCallback(async () => {
+    if (!autopilots) return;
+    try {
+      setCampaigns(await autopilots.list());
+      setLoadError(null);
+    } catch (error) {
+      setLoadError(error instanceof Error ? error.message : String(error));
+    }
+  }, [autopilots]);
+
+  useEffect(() => {
+    void refresh();
+    if (!autopilots) return;
+    const timer = window.setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      void refresh();
+    }, POLL_MS);
+    return () => window.clearInterval(timer);
+  }, [autopilots, refresh]);
+
+  if (!autopilots) {
+    return (
+      <div className="mt-4 border-t border-border pt-3">
+        <div className="flex items-center gap-1.5 font-medium text-foreground">
+          <Zap className="size-3 text-foreground-subtle" />
+          <span>A3 Autopilot</span>
+        </div>
+        <p className="mt-1 text-foreground-subtlest">
+          This host predates the autopilot service. Single Quick3 campaigns above still work.
+        </p>
+      </div>
+    );
+  }
+
+  const toggle = (path: string) =>
+    setSelected((current) => {
+      const next = new Set(current);
+      if (next.has(path)) next.delete(path);
+      else next.add(path);
+      return next;
+    });
+
+  const start = async () => {
+    const plan = zaicodeAuditAutopilotStartPlan({
+      mode,
+      maxIterations,
+      projects: projectChoices.filter((project) => selected.has(project.workspacePath)),
+    });
+    if (!plan.ok) {
+      toast(plan.reason);
+      return;
+    }
+    setStarting(true);
+    try {
+      const campaign = await autopilots.start({
+        // One operator action, one campaign: the id is minted here, once per
+        // click, and the service refuses to create a second campaign for a
+        // repeat of the same id.
+        operatorActionId: newOperationId(),
+        mode: plan.mode,
+        maxIterations: plan.maxIterations,
+        projects: plan.projects,
+      });
+      await refresh();
+      toast(
+        `${campaign.mode === "UNTIL_CLEAN" ? "Until-clean" : `Bounded (${campaign.maxIterations})`} autopilot started for ${campaign.projects.map((project) => project.projectName).join(", ")}.`,
+      );
+    } catch (error) {
+      toast(`Could not start the autopilot: ${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      setStarting(false);
+    }
+  };
+
+  const control = async (
+    campaign: ZaicodeAuditAutopilotCampaign,
+    action: "pause" | "resume" | "stop",
+  ) => {
+    setBusy(`${campaign.autopilotId}:${action}`);
+    try {
+      const updated =
+        action === "pause"
+          ? await autopilots.pause(campaign.autopilotId)
+          : action === "resume"
+            ? await autopilots.resume(campaign.autopilotId)
+            : await autopilots.stop(campaign.autopilotId);
+      await refresh();
+      if (updated?.stop && action === "stop") toast(`Autopilot stopped: ${updated.stop.reason}`);
+    } catch (error) {
+      toast(`${action} failed: ${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const refreshGrant = async (campaign: ZaicodeAuditAutopilotCampaign) => {
+    setBusy(`${campaign.autopilotId}:grant`);
+    try {
+      // Each project's authority is asked for separately, with that project's
+      // own path: SAIPEN is asked about a directory, and its answer for one
+      // directory must never be filed under another.
+      const answers = await Promise.all(
+        campaign.projects.map(async (project) => {
+          const answer = await autopilots.refreshGrant(
+            campaign.autopilotId,
+            project.workspaceKey,
+            project.workspacePath,
+          );
+          return { project, answer };
+        }),
+      );
+      await refresh();
+      for (const { project, answer } of answers) {
+        toast(
+          answer
+            ? `${project.projectName}: ${answer.detail}`
+            : `${project.projectName}: campaign not found`,
+        );
+      }
+    } catch (error) {
+      toast(`Grant refresh failed: ${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const live = campaigns.filter(zaicodeAuditAutopilotIsLive);
+  const finished = campaigns.filter((campaign) => !zaicodeAuditAutopilotIsLive(campaign));
+
+  return (
+    <div className="mt-4 border-t border-border pt-3" data-zaicode-audit-autopilot>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 font-medium text-foreground">
+          <Zap className="size-3 text-foreground-subtle" />
+          <span>A3 Autopilot — audit → fix → verify → re-audit</span>
+        </div>
+        <span className="text-[10px] text-foreground-subtlest">
+          Repairs need a persistent SAIPEN grant; audits never write to the project.
+        </span>
+      </div>
+
+      {loadError ? (
+        <div role="alert" className="mt-2 border border-error/50 bg-error/10 px-2 py-1 text-error">
+          Autopilot state unavailable: {loadError}
+        </div>
+      ) : null}
+
+      {/* Start: one operator action, one durable campaign per project. */}
+      <div className="mt-2 rounded border border-border bg-surface/30 p-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="flex items-center gap-1">
+            <span className="text-foreground-subtle">Mode</span>
+            <select
+              className="border border-border bg-surface px-1 py-0.5"
+              value={mode}
+              disabled={starting}
+              onChange={(event) => setMode(event.target.value as ZaicodeAuditAutopilotMode)}
+            >
+              <option value="UNTIL_CLEAN">Until clean (no cycle cap)</option>
+              <option value="BOUNDED">Bounded</option>
+            </select>
+          </label>
+          {mode === "BOUNDED" ? (
+            <label className="flex items-center gap-1">
+              <span className="text-foreground-subtle">Max iterations</span>
+              <input
+                className="w-14 border border-border bg-surface px-1 py-0.5"
+                value={maxIterations}
+                disabled={starting}
+                onChange={(event) => setMaxIterations(event.target.value)}
+              />
+            </label>
+          ) : null}
+          <button
+            type="button"
+            className="border border-border bg-surface px-2 py-0.5 hover:bg-hover disabled:opacity-50"
+            disabled={starting || selected.size === 0}
+            onClick={() => void start()}
+          >
+            {starting ? "Starting…" : `Start autopilot (${selected.size})`}
+          </button>
+        </div>
+        <div className="mt-1.5 grid grid-cols-1 gap-x-4 gap-y-0.5 md:grid-cols-2">
+          {projectChoices.map((project) => (
+            <label key={project.workspacePath} className="flex items-center gap-1">
+              <input
+                type="checkbox"
+                checked={selected.has(project.workspacePath)}
+                disabled={starting}
+                onChange={() => toggle(project.workspacePath)}
+              />
+              <span className="truncate text-foreground-subtle">{project.projectName}</span>
+            </label>
+          ))}
+        </div>
+        <p className="mt-1 text-[10px] text-foreground-subtlest">
+          Clean means two consecutive full Quick3 audits on distinct run identities; findings are
+          repaired only under a grant SAIPEN itself verifies.
+        </p>
+      </div>
+
+      {live.length === 0 && finished.length === 0 ? (
+        <p className="mt-2 border border-dashed border-border p-3 text-center text-foreground-subtlest">
+          No autopilot campaign yet. Pick projects above and start one; it keeps running across
+          audits instead of stopping after one Quick3.
+        </p>
+      ) : null}
+
+      <div className="mt-2 flex flex-col gap-2">
+        {[...live, ...finished].map((campaign) => {
+          const rows = zaicodeAuditAutopilotRows(campaign);
+          const covered = zaicodeAuditAutopilotGrantSummary(campaign);
+          const busyHere = busy?.startsWith(`${campaign.autopilotId}:`) ?? false;
+          return (
+            <div
+              key={campaign.autopilotId}
+              className="rounded border border-border bg-surface/20 p-2"
+              data-zaicode-autopilot-campaign={campaign.state}
+              data-zaicode-autopilot-campaign-id={campaign.autopilotId}
+            >
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span className="font-medium text-foreground">
+                  {campaign.mode === "UNTIL_CLEAN" ? "Until clean" : `Bounded ×${campaign.maxIterations}`}
+                </span>
+                <span
+                  className={cn(
+                    "rounded border px-1.5 py-0.5 text-[10px] font-semibold uppercase",
+                    STATE_CLASS[campaign.state],
+                  )}
+                >
+                  {campaign.state}
+                </span>
+                <span className="text-foreground-subtlest">
+                  {covered
+                    ? covered.projects
+                        .map((project) => `${project.projectName} ${project.authoritySource}`)
+                        .join(" · ")
+                    : "no persistent grant recorded"}
+                </span>
+                {covered?.checkpointDue ? (
+                  <span className="rounded border border-yellow-700/60 px-1 text-[10px] text-yellow-300">
+                    checkpoint due — grant still covers continuation
+                  </span>
+                ) : null}
+                <div className="ml-auto flex items-center gap-1">
+                  {campaign.state === "RUNNING" || campaign.state === "WAITING_EXECUTOR" ? (
+                    <button
+                      type="button"
+                      className="flex items-center gap-1 border border-border bg-surface px-1.5 py-0.5 hover:bg-hover disabled:opacity-50"
+                      disabled={busyHere}
+                      onClick={() => void control(campaign, "pause")}
+                    >
+                      <Pause className="size-3" /> Pause
+                    </button>
+                  ) : null}
+                  {campaign.state === "PAUSED" ? (
+                    <button
+                      type="button"
+                      className="flex items-center gap-1 border border-border bg-surface px-1.5 py-0.5 hover:bg-hover disabled:opacity-50"
+                      disabled={busyHere}
+                      onClick={() => void control(campaign, "resume")}
+                    >
+                      <Play className="size-3" /> Resume
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    className="flex items-center gap-1 border border-border bg-surface px-1.5 py-0.5 hover:bg-hover disabled:opacity-50"
+                    disabled={busyHere || campaign.state === "STOPPED"}
+                    title="Ask SAIPEN again whether a persistent grant still covers this project."
+                    onClick={() => void refreshGrant(campaign)}
+                  >
+                    <ShieldCheck className="size-3" /> Refresh grant
+                  </button>
+                  <button
+                    type="button"
+                    className="flex items-center gap-1 border border-error/50 bg-surface px-1.5 py-0.5 text-error hover:bg-hover disabled:opacity-50"
+                    disabled={busyHere || campaign.state === "STOPPED"}
+                    onClick={() => void control(campaign, "stop")}
+                  >
+                    <Square className="size-3" /> Stop
+                  </button>
+                </div>
+              </div>
+
+              <table className="mt-1.5 w-full text-left">
+                <thead className="text-[10px] uppercase text-foreground-subtlest">
+                  <tr>
+                    <th className="font-normal">Project</th>
+                    <th className="font-normal">State</th>
+                    <th className="font-normal">Progress</th>
+                    <th className="font-normal">Open findings</th>
+                    <th className="font-normal">Why it stopped</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((row) => (
+                    <tr key={row.workspaceKey} className="align-top">
+                      <td className="pr-2 text-foreground">{row.projectName}</td>
+                      <td className="pr-2">
+                        <span className={cn("rounded border px-1 text-[10px]", STATE_CLASS[row.state])}>
+                          {row.stateLabel}
+                        </span>
+                      </td>
+                      <td className="pr-2 text-foreground-subtle">
+                        {row.iteration} · {row.cleanStreak}
+                      </td>
+                      <td className="pr-2 text-foreground-subtle">{row.openFindings}</td>
+                      <td className="text-foreground-subtle">
+                        {row.stopReason ??
+                          row.waitingOn ??
+                          (row.needsOperator ? "needs an operator decision" : "—")}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}

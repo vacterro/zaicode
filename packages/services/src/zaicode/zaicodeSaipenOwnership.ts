@@ -122,12 +122,22 @@ export function resolveSaipenLauncher(home: string): string | null {
 
 /**
  * Default production launcher runner invoking `saipen status --json`.
+ *
+ * `env` lets a caller that names its target explicitly
+ * (`--project-root <path>`) drop an inherited `SAIPEN_PROJECT_ROOT` /
+ * `SAIPEN_PROJECT_LINEAGE` pair before spawning. That is not an admission
+ * bypass: the explicit root is still proved to be a real SAIPEN project by the
+ * launcher itself, and the ambient pair exists to stop a *guessed* root, not a
+ * named one. Left in place, a desktop launched from project A could not
+ * publish into project B's inbox, which is exactly the multi-project case this
+ * API serves.
  */
 export function runLauncherDefault(
   launcher: string,
   args: string[],
   projectPath: string,
   timeoutMs = SAIPEN_STATUS_TIMEOUT_MS,
+  env?: NodeJS.ProcessEnv,
 ): Promise<string> {
   return new Promise((resolve, reject) => {
     if (/["%\r\n]/.test(launcher) || /["%\r\n]/.test(projectPath)) {
@@ -142,12 +152,14 @@ export function runLauncherDefault(
     const child = isWindows
       ? spawn(process.env.ComSpec || "cmd.exe", ["/d", "/s", "/c", command], {
           cwd: projectPath,
+          ...(env ? { env } : {}),
           windowsHide: true,
           windowsVerbatimArguments: true,
           stdio: ["ignore", "pipe", "pipe"],
         })
       : spawn(launcher, args, {
           cwd: projectPath,
+          ...(env ? { env } : {}),
           stdio: ["ignore", "pipe", "pipe"],
         });
 

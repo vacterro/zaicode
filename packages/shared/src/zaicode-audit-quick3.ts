@@ -17,6 +17,23 @@
 export const ZAICODE_AUDIT_QUICK3_ID = "quick3";
 export const ZAICODE_AUDIT_QUICK3_VERSION = "1.0.0";
 
+/**
+ * How many times one wave may be re-dispatched for the SAME inspected work
+ * before the campaign stops and reports the real reason.
+ *
+ * The defect this bounds: a wave's job can end `completed` while its report file
+ * was never written (the auditor answered in chat instead of writing the
+ * artifact). The artifact gate then blocks the campaign, and until now the only
+ * way forward was an operator pressing Retry. One bounded re-dispatch of the
+ * SAME wave keeps the campaign unattended; a model that keeps failing to produce
+ * the file must not be retried forever, because every attempt spends quota and
+ * no attempt can succeed if the cause is not "it did not write the file".
+ *
+ * Three is the same shape the rest of this codebase uses for a bounded retry:
+ * the first attempt, one recovery, and one final try before a typed failure.
+ */
+export const ZAICODE_AUDIT_WAVE_ATTEMPT_LIMIT = 3;
+
 export type ZaicodeAuditFieldName = "EVIDENCE" | "DEFECT" | "REPAIR" | "VERIFY" | "ISSUE" | "OPTIMIZE" | "GUARDRAIL";
 
 export interface ZaicodeAuditQuick3Wave {
@@ -52,6 +69,12 @@ export const ZAICODE_AUDIT_ROLE_CONTRACT = [
   "You may run tests or commands to gather evidence when it is safe to do so, and you must report their results truthfully, including failures.",
   "Speculative cleanup is not a finding. If it is not wrong today, it is not a defect today.",
   "Return a repair handoff for a SEPARATE implementation agent, naming file and line, the smallest safe fix, and how to verify it.",
+  // The wave is already authorized. Asking whether to proceed hands an orchestration
+  // decision back to the operator and stalls an unattended campaign for nothing.
+  "This wave is already authorized and unattended: never ask the operator whether to proceed, to finish the inspection, to save findings, to write the report, or to move to the next stage. Completing the audit and writing its artifact IS your answer.",
+  "The orchestration service decides whether the next wave may start -- not you, and not an operator reply. Do not use AskUserQuestion for routine progress confirmation; it is not part of this job's tool set.",
+  "If a fact you need is missing, investigate the available source and make bounded, documented assumptions. If essential evidence is unavailable, record that exact limitation inside the report instead of asking.",
+  "A genuine permission or security boundary is still enforced by the runtime. Never claim or imply human approval you did not receive.",
 ] as const;
 
 export const ZAICODE_AUDIT_QUICK3_PROFILE = {
@@ -201,6 +224,13 @@ export function buildZaicodeQuick3WavePrompt(input: {
   reportFile?: string;
   predecessorArtifactName?: string;
   predecessorSha256?: string;
+  /**
+   * Which dispatch of this wave this is, starting at 1. Above 1 the wave is
+   * being re-dispatched because an earlier attempt ended without writing its
+   * report, so the prompt says which job it is and what is missing. The scope
+   * and the gate do not change: this is the same wave, not a lighter one.
+   */
+  attempt?: number;
 }): string {
   const wave = zaicodeAuditQuick3Wave(input.waveId);
   if (!wave) throw new Error(`unknown audit wave ${input.waveId}`);
@@ -255,6 +285,17 @@ export function buildZaicodeQuick3WavePrompt(input: {
       `Write the report to this exact file, creating it, as markdown:`,
       input.reportFile,
       "Nothing else counts as this wave's output -- the file is what is read.",
+    );
+  }
+  if (input.attempt !== undefined && input.attempt > 1) {
+    // A re-dispatch exists because an earlier attempt ended with no file. The
+    // point of saying so is to stop the model from re-deriving an audit it has
+    // already done and then, again, describing it instead of saving it.
+    lines.push(
+      "",
+      `## This is dispatch ${input.attempt} of this wave`,
+      `A previous dispatch of ${wave.title} ended without the report above existing. The inspection may already be done; what is still missing is the file.`,
+      `If you already hold the evidence, write the report now. If you do not, inspect again and then write it. Do not answer with a summary of what you would do.`,
     );
   }
   return lines.join("\n");

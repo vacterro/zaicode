@@ -44,6 +44,7 @@ import {
   IZaicodeStatsService,
   IZaicodeOptimizationService,
   IZaicodeAuditService,
+  IZaicodeAuditAutopilotService,
   type IServiceAccessor,
 } from "@zcode/services";
 
@@ -101,6 +102,7 @@ export class RemoteServiceAccess implements IServiceAccessor {
   readonly zaicodeStatsService?: IZaicodeStatsService;
   readonly zaicodeOptimizationService?: IZaicodeOptimizationService;
   readonly zaicodeAuditService?: IZaicodeAuditService;
+  readonly zaicodeAuditAutopilotService?: IZaicodeAuditAutopilotService;
 
   constructor(channelClient: IChannelClient) {
     this.fileService = ProxyChannel.toService<IFileService>(
@@ -239,6 +241,9 @@ export class RemoteServiceAccess implements IServiceAccessor {
     );
     this.zaicodeAuditService = ProxyChannel.toService<IZaicodeAuditService>(
       channelClient.getChannel(IZaicodeAuditService.channelName),
+    );
+    this.zaicodeAuditAutopilotService = ProxyChannel.toService<IZaicodeAuditAutopilotService>(
+      channelClient.getChannel(IZaicodeAuditAutopilotService.channelName),
     );
   }
 }

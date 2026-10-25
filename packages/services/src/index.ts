@@ -256,6 +256,7 @@ export { IZaicodeAuditService } from "./zaicode/zaicodeAudits.js";
 // 一旦从这里 value 导出，模块初始化就抛错并让整个应用黑屏。
 // 实现、常量与工厂由 host 侧从 @zcode/services/node 引入（见 node.ts）。
 export { IZaicodeAuditLoopService } from "./zaicode/zaicodeAuditLoops.js";
+export { IZaicodeAuditAutopilotService } from "./zaicode/zaicodeAuditAutopilots.js";
 export type {
   ZaicodeSaipenOwnershipDeps,
   ParsedBoardDoingTicket,

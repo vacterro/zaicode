@@ -381,6 +381,14 @@ test("full A3: three valid reports chain to complete AND write the combined hand
     assert.ok(state.waves.every((wave) => wave.resultSha256 && wave.resultSha256.length === 64));
     assert.equal(state.waves[1]!.findings, 1, "the gate counted the finding it validated");
 
+    // T-429 / TEST-01: no stage of this chain consulted a human. All three
+    // waves were produced by the executor's own terminal report, and the audit
+    // service has no interaction channel to consult -- there is nothing here for
+    // a model to ask and nothing for an operator to answer. Advance is decided
+    // by the validated artifact alone.
+    assert.deepEqual(h.writes, [SLUGS.core, SLUGS.second, SLUGS.performance], "each wave wrote its report once, without a prompt in between");
+    assert.equal(h.jobService.list && (await h.jobService.list({})).jobs.length, 3, "exactly one job per wave: the chain added no confirmation round");
+
     // The combined file is the deliverable, and it is what makes the campaign
     // complete -- not the third wave on its own.
     assert.ok(state.combined, "the campaign records the combined artifact");

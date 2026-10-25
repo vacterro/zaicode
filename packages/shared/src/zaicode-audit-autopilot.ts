@@ -18,7 +18,9 @@
  * is data here -- nothing in this module grants authority or widens a scope.
  */
 
-export const ZAICODE_AUDIT_AUTOPILOT_SCHEMA_VERSION = 1;
+import type { ZaicodeAuditAutopilotAwait } from "./zaicode-audit-autopilot-executor.js";
+
+export const ZAICODE_AUDIT_AUTOPILOT_SCHEMA_VERSION = 2;
 
 /**
  * How many consecutive full clean iterations prove convergence. This is the
@@ -32,6 +34,15 @@ export type ZaicodeAuditAutopilotMode = "UNTIL_CLEAN" | "BOUNDED";
 
 export type ZaicodeAuditAutopilotState =
   | "RUNNING"
+  /**
+   * The iteration's findings were published into the project's SAIPEN inbox, so
+   * an admitted SAIPEN executor owns the repair. This is a WAIT, not a block:
+   * the campaign keeps its workspace claim and dispatches nothing, and it
+   * resumes on its own once the owner reports the layer closed. Parking here
+   * instead would end every governed campaign after its first audit, which is
+   * precisely the babysitting the operator asked to remove.
+   */
+  | "WAITING_EXECUTOR"
   | "PAUSED"
   | "STOPPED"
   | "CLEAN_VERIFIED"
@@ -48,6 +59,17 @@ export function zaicodeAuditAutopilotIsParked(state: ZaicodeAuditAutopilotState)
   return state === "PAUSED" || state === "BLOCKED";
 }
 
+/**
+ * A project state that still owns its workspace and may advance by itself.
+ *
+ * `WAITING_EXECUTOR` belongs here on purpose: another executor is holding the
+ * tree, so a second campaign must not start editing it, and this campaign must
+ * be woken again. Only a project that neither runs nor waits releases its claim.
+ */
+export function zaicodeAuditAutopilotHoldsWorkspace(state: ZaicodeAuditAutopilotState): boolean {
+  return state === "RUNNING" || state === "WAITING_EXECUTOR" || state === "PAUSED";
+}
+
 /** Closed vocabulary: why the parent is where it is. Never free prose. */
 export type ZaicodeAuditAutopilotCode =
   | "ITERATION_STARTED"
@@ -60,11 +82,15 @@ export type ZaicodeAuditAutopilotCode =
   /**
    * The audit found real defects and its complete handoff went to the project's
    * SAIPEN inbox, so SAIPEN owns the findings and its admitted executor does the
-   * repair. The iteration closes as `findings` -- that is what it produced -- but
-   * the autopilot parks instead of dispatching a second implementer it could
-   * neither coordinate with nor verify. Not a failure: the audit succeeded.
+   * repair. The iteration closes as `findings` -- that is what it produced -- and
+   * the project WAITS for that executor. It is not a block and not a failure:
+   * nothing is wrong, the campaign is simply not the one doing the repair.
    */
   | "REMEDIATION_DELEGATED"
+  | "EXECUTOR_WORKING"
+  | "EXECUTOR_UNREACHABLE"
+  | "EXECUTOR_CLOSED"
+  | "EXECUTOR_NO_SOURCE_CHANGE"
   | "CLEAN_ITERATION"
   | "DEFECTS_REPAIRED"
   | "CONVERGED"
@@ -176,6 +202,12 @@ export interface ZaicodeAuditAutopilotProject {
   runId: string | null;
   /** The open iteration's audited revision, or null between iterations. */
   sourceIdentity: string | null;
+  /**
+   * The published layer this project is waiting on, or null when it is not
+   * waiting. Recorded rather than re-derived: a restart must resume observing
+   * the SAME publication, never guess which layer was its own.
+   */
+  executorWait: ZaicodeAuditAutopilotAwait | null;
   /** Trailing consecutive full clean iterations. Any finding resets it. */
   consecutiveClean: number;
   /** Open-finding fingerprint after the last closed iteration. */
@@ -289,6 +321,7 @@ export function zaicodeAuditAutopilotNewCampaign(
       campaignId: null,
       runId: null,
       sourceIdentity: null,
+      executorWait: null,
       consecutiveClean: 0,
       lastOpenFindingFingerprint: null,
       repeatedFindingStreak: 0,
@@ -337,12 +370,12 @@ export function zaicodeAuditAutopilotWorkspaceConflict(
 ): ZaicodeAuditAutopilotCampaign | null {
   for (const other of others) {
     if (other.autopilotId === campaign.autopilotId) continue;
-    if (other.state !== "RUNNING" && other.state !== "PAUSED") continue;
+    if (other.state !== "RUNNING" && other.state !== "PAUSED" && other.state !== "WAITING_EXECUTOR") continue;
     const rival = zaicodeAuditAutopilotProject(other, workspaceKey);
     if (!rival) continue;
-    // The project's own state is what decides: a project already converged or
-    // blocked inside a live campaign is not holding anything.
-    if (rival.state !== "RUNNING" && rival.state !== "PAUSED") continue;
+    // The project's own state is what decides: a project already converged,
+    // blocked or stopped inside a live campaign is not holding anything.
+    if (!zaicodeAuditAutopilotHoldsWorkspace(rival.state)) continue;
     return other;
   }
   return null;
@@ -442,6 +475,11 @@ export function zaicodeAuditAutopilotRollUp(
   else if (states.every((state) => state === "CLEAN_VERIFIED")) next = "CLEAN_VERIFIED";
   else if (states.some((state) => state === "NO_PROGRESS")) next = "NO_PROGRESS";
   else if (states.some((state) => state === "BLOCKED")) next = "BLOCKED";
+  // A wait is live work: the campaign still owns its projects and something
+  // outside it is expected to move them. Calling that "RUNNING" would be a lie
+  // about this campaign's own activity, so it keeps its own campaign-level
+  // state and still counts as unfinished.
+  else if (states.some((state) => state === "WAITING_EXECUTOR")) next = "WAITING_EXECUTOR";
   else if (states.every((state) => state === "STOPPED" || state === "CLEAN_VERIFIED")) next = "STOPPED";
   else next = "RUNNING";
   campaign.state = next;
@@ -457,9 +495,34 @@ export function zaicodeAuditAutopilotRunnable(
   return campaign.projects.filter((project) => project.state === "RUNNING" && project.campaignId === null);
 }
 
-/** Pause the whole campaign. A paused campaign dispatches nothing. */
+/**
+ * Projects a tick must look at.
+ *
+ * Both halves matter: a RUNNING project needs either a fresh iteration opened or
+ * its open one observed, and a WAITING_EXECUTOR project needs the published
+ * layer read. This is the single declaration of that set -- a driver that grew
+ * its own list would be a second source of truth about who is still live.
+ */
+export function zaicodeAuditAutopilotWatchable(
+  campaign: ZaicodeAuditAutopilotCampaign,
+): ZaicodeAuditAutopilotProject[] {
+  if (campaign.state === "STOPPED" || campaign.state === "PAUSED") return [];
+  return campaign.projects.filter(
+    (project) =>
+      project.state === "RUNNING" ||
+      (project.state === "WAITING_EXECUTOR" && project.executorWait !== null),
+  );
+}
+
+/**
+ * Pause the whole campaign. A paused campaign dispatches nothing.
+ *
+ * A campaign waiting on an executor is pausable too: the operator must be able
+ * to park a campaign whose repairs somebody else is running, without first
+ * waiting for that executor to finish.
+ */
 export function zaicodeAuditAutopilotPause(campaign: ZaicodeAuditAutopilotCampaign, at: string): boolean {
-  if (campaign.state !== "RUNNING") return false;
+  if (campaign.state !== "RUNNING" && campaign.state !== "WAITING_EXECUTOR") return false;
   campaign.state = "PAUSED";
   campaign.updatedAt = at;
   return true;
@@ -476,7 +539,13 @@ export function zaicodeAuditAutopilotResume(campaign: ZaicodeAuditAutopilotCampa
   return true;
 }
 
-/** Stop the whole campaign for good. Individual project states are preserved. */
+/**
+ * Stop the whole campaign for good. Individual project states are preserved.
+ *
+ * A project waiting on an executor is stopped as well. Its wait record stays on
+ * the project -- it names what was published -- but the campaign is over, and
+ * the heartbeat skips stopped campaigns, so the layer is never observed again.
+ */
 export function zaicodeAuditAutopilotStop(
   campaign: ZaicodeAuditAutopilotCampaign,
   at: string,
@@ -486,7 +555,7 @@ export function zaicodeAuditAutopilotStop(
   campaign.state = "STOPPED";
   campaign.stop = { by: "operator", code: null, reason, at };
   for (const project of campaign.projects) {
-    if (project.state === "RUNNING" || project.state === "PAUSED") {
+    if (project.state === "RUNNING" || project.state === "PAUSED" || project.state === "WAITING_EXECUTOR") {
       project.state = "STOPPED";
       project.stop = { by: "operator", code: null, reason, at };
     }

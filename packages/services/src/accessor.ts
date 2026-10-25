@@ -43,6 +43,7 @@ import type { IZaicodeJobService } from "./zaicode/zaicodeJobs.js";
 import type { IZaicodeStatsService } from "./zaicode/zaicodeStats.js";
 import type { IZaicodeOptimizationService } from "./zaicode/zaicodeOptimization.js";
 import type { IZaicodeAuditService } from "./zaicode/zaicodeAudits.js";
+import type { IZaicodeAuditAutopilotService } from "./zaicode/zaicodeAuditAutopilots.js";
 
 /** UI 层消费的统一服务接口 */
 export interface IServiceAccessor {
@@ -101,4 +102,6 @@ export interface IServiceAccessor {
   readonly zaicodeOptimizationService?: IZaicodeOptimizationService;
   /** ZAICODE A3 audit campaigns (local host only). */
   readonly zaicodeAuditService?: IZaicodeAuditService;
+  /** ZAICODE A3 Quick3 autopilot (local host only). */
+  readonly zaicodeAuditAutopilotService?: IZaicodeAuditAutopilotService;
 }

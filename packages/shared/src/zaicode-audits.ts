@@ -9,6 +9,9 @@
  */
 
 import { ZAICODE_AUDIT_QUICK3_PROFILE, zaicodeAuditQuick3Wave } from "./zaicode-audit-quick3.js";
+// Type-only, so the delivery module may keep importing this file's policy type
+// without a runtime cycle between the two modules.
+import type { ZaicodeAuditDeliveryReceipt, ZaicodeAuditRemediationOwner } from "./zaicode-audit-delivery.js";
 
 /**
  * The one profile a campaign is bound to. The legacy hand-written A3 profile is
@@ -184,6 +187,16 @@ export interface ZaicodeAuditCampaign {
    * status change: the campaign keeps its last known status.
    */
   reconcileError?: string | null;
+  /**
+   * T-430: publication of the combined handoff into the project's canonical
+   * SAIPEN `audit/` inbox. Written as `pending` BEFORE the producer call, so a
+   * crash leaves the exact operation identity behind and a retry returns the
+   * same layer instead of publishing a second audit. Only `delivered` means a
+   * committed, digest-verified layer; see `zaicode-audit-delivery.ts`.
+   */
+  delivery?: ZaicodeAuditDeliveryReceipt | null;
+  /** T-430: who owns remediation after publication, frozen with the delivery. */
+  remediationOwner?: ZaicodeAuditRemediationOwner | null;
 }
 
 /**

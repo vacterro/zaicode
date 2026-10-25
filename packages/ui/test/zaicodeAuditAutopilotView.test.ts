@@ -1,0 +1,240 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  ZAICODE_AUDIT_AUTOPILOT_SCHEMA_VERSION,
+  type ZaicodeAuditAutopilotCampaign,
+  type ZaicodeAuditAutopilotGrant,
+  type ZaicodeAuditAutopilotProject,
+  type ZaicodeAuditAutopilotState,
+} from "@zcode/shared";
+import {
+  zaicodeAuditAutopilotGrantSummary,
+  zaicodeAuditAutopilotIsLive,
+  zaicodeAuditAutopilotNeedsOperator,
+  zaicodeAuditAutopilotRow,
+  zaicodeAuditAutopilotRows,
+  zaicodeAuditAutopilotStartPlan,
+} from "../src/zaicode/zaicodeAuditAutopilotView.js";
+
+/**
+ * The A3 autopilot panel's own decisions (T-427, SRC-318), as pure functions.
+ *
+ * The panel is a control plane over state the parent already recorded, so what
+ * is worth testing is exactly the translation: which state needs the operator,
+ * whether a Start request is one the service would accept, and which projects
+ * really hold verified authority. None of this may invent a verdict.
+ */
+
+const NOW = "2026-10-24T00:00:00.000Z";
+
+function grant(over: Partial<ZaicodeAuditAutopilotGrant> = {}): ZaicodeAuditAutopilotGrant {
+  return {
+    authoritySource: "E-6774",
+    scope: "continuous_maintenance",
+    goalIngress: "goal-0123456789abcdef",
+    issuedAt: NOW,
+    ...over,
+  };
+}
+
+function project(over: Partial<ZaicodeAuditAutopilotProject> = {}): ZaicodeAuditAutopilotProject {
+  return {
+    workspaceKey: "wk",
+    workspacePath: "/repo",
+    projectName: "Repo",
+    state: "RUNNING",
+    iteration: 0,
+    campaignId: null,
+    runId: null,
+    sourceIdentity: null,
+    executorWait: null,
+    consecutiveClean: 0,
+    lastOpenFindingFingerprint: null,
+    repeatedFindingStreak: 0,
+    iterations: [],
+    findings: [],
+    stop: null,
+    ...over,
+  };
+}
+
+function campaign(over: Partial<ZaicodeAuditAutopilotCampaign> = {}): ZaicodeAuditAutopilotCampaign {
+  return {
+    schemaVersion: ZAICODE_AUDIT_AUTOPILOT_SCHEMA_VERSION,
+    autopilotId: "ap-1",
+    operatorActionId: "op-1",
+    mode: "UNTIL_CLEAN",
+    maxIterations: null,
+    cleanIterationsRequired: 2,
+    state: "RUNNING",
+    projects: [project()],
+    grants: {},
+    createdAt: NOW,
+    updatedAt: NOW,
+    stop: null,
+    ...over,
+  };
+}
+
+test("a project row states progress in the parent's own terms", () => {
+  const row = zaicodeAuditAutopilotRow(
+    project({
+      iteration: 3,
+      consecutiveClean: 1,
+      findings: [
+        { id: "core:CORE-1", waveId: "core", ticket: "CORE-1 x", firstIteration: 1, lastIteration: 2, attempts: 1, resolution: null, resolved: false },
+        { id: "core:CORE-2", waveId: "core", ticket: "CORE-2 y", firstIteration: 1, lastIteration: 1, attempts: 0, resolution: "not reproduced", resolved: true },
+      ],
+    }),
+    2,
+  );
+  assert.equal(row.iteration, "iteration 3");
+  assert.equal(row.cleanStreak, "1 of 2 clean");
+  assert.equal(row.openFindings, 1, "a resolved finding is not open");
+  assert.equal(row.stateLabel, "running");
+  assert.equal(row.stopReason, null);
+  assert.equal(row.needsOperator, false);
+});
+
+test("a project that never opened an iteration says so instead of claiming one", () => {
+  assert.equal(zaicodeAuditAutopilotRow(project(), 2).iteration, "no iteration yet");
+});
+
+test("the states that will not move on their own need the operator; RUNNING and CLEAN_VERIFIED do not", () => {
+  // CLEAN_VERIFIED is an outcome the operator does not have to act on: the
+  // campaign converged, which is what they asked for.
+  const needs = (state: ZaicodeAuditAutopilotState) => zaicodeAuditAutopilotNeedsOperator(state);
+  assert.equal(needs("BLOCKED"), true);
+  assert.equal(needs("NO_PROGRESS"), true);
+  assert.equal(needs("STOPPED"), true);
+  assert.equal(needs("RUNNING"), false);
+  assert.equal(needs("PAUSED"), false, "a paused campaign waits for the operator but is not stuck");
+  assert.equal(needs("CLEAN_VERIFIED"), false);
+});
+
+test("only a running or paused campaign is offered as live", () => {
+  const live = (state: ZaicodeAuditAutopilotState) => zaicodeAuditAutopilotIsLive(campaign({ state }));
+  assert.equal(live("RUNNING"), true);
+  assert.equal(live("PAUSED"), true);
+  assert.equal(live("CLEAN_VERIFIED"), false);
+  assert.equal(live("NO_PROGRESS"), false);
+  assert.equal(live("STOPPED"), false);
+  assert.equal(live("BLOCKED"), false);
+});
+
+test("an until-clean start carries no cap, whatever the leftover bound field says", () => {
+  const plan = zaicodeAuditAutopilotStartPlan({
+    mode: "UNTIL_CLEAN",
+    maxIterations: "99",
+    projects: [{ workspaceKey: "wk", workspacePath: "/repo", projectName: "Repo" }],
+  });
+  assert.equal(plan.ok, true);
+  assert.equal(plan.ok && plan.maxIterations, null, "until-clean must not inherit a bound");
+});
+
+test("a bounded start requires a whole positive number", () => {
+  const at = (maxIterations: string) =>
+    zaicodeAuditAutopilotStartPlan({
+      mode: "BOUNDED",
+      maxIterations,
+      projects: [{ workspaceKey: "wk", workspacePath: "/repo", projectName: "Repo" }],
+    });
+  for (const bad of ["", "0", "-1", "2.5", "many", "   "]) {
+    const plan = at(bad);
+    assert.equal(plan.ok, false, `${JSON.stringify(bad)} must not be accepted`);
+  }
+  const good = at(" 4 ");
+  assert.equal(good.ok, true);
+  assert.equal(good.ok && good.maxIterations, 4);
+});
+
+test("a start with no projects is refused before it reaches the service", () => {
+  const plan = zaicodeAuditAutopilotStartPlan({ mode: "UNTIL_CLEAN", maxIterations: "", projects: [] });
+  assert.equal(plan.ok, false);
+  assert.match(plan.ok === false ? plan.reason : "", /at least one project/);
+});
+
+test("the grant summary lists only projects that really hold authority", () => {
+  const state = campaign({
+    projects: [project({ workspaceKey: "a", projectName: "A" }), project({ workspaceKey: "b", projectName: "B" })],
+    grants: { a: grant() },
+  });
+  const summary = zaicodeAuditAutopilotGrantSummary(state);
+  assert.deepEqual(
+    summary?.projects.map((entry) => entry.projectName),
+    ["A"],
+    "a half-covered campaign must not read as authorized",
+  );
+  assert.equal(summary?.checkpointDue, false);
+});
+
+test("a campaign with no verified grant has no summary at all", () => {
+  assert.equal(zaicodeAuditAutopilotGrantSummary(campaign()), null);
+});
+
+test("a checkpoint due is surfaced but does not hide the coverage", () => {
+  const summary = zaicodeAuditAutopilotGrantSummary(
+    campaign({ grants: { wk: grant({ checkpointDue: true }) } }),
+  );
+  assert.equal(summary?.projects.length, 1);
+  assert.equal(summary?.checkpointDue, true);
+});
+
+test("every project of a campaign gets its own row, in order", () => {
+  const rows = zaicodeAuditAutopilotRows(
+    campaign({
+      projects: [
+        project({ workspaceKey: "a", projectName: "A" }),
+        project({ workspaceKey: "b", projectName: "B", state: "CLEAN_VERIFIED" }),
+      ],
+    }),
+  );
+  assert.deepEqual(
+    rows.map((row) => [row.projectName, row.state]),
+    [
+      ["A", "RUNNING"],
+      ["B", "CLEAN_VERIFIED"],
+    ],
+  );
+});
+
+test("a stopped project surfaces the parent's reason verbatim", () => {
+  const row = zaicodeAuditAutopilotRow(
+    project({
+      state: "NO_PROGRESS",
+      stop: { by: "no_progress", code: "NO_PROGRESS", reason: "2 consecutive iterations left exactly the same open findings", at: NOW },
+    }),
+    2,
+  );
+  assert.equal(row.stopReason, "2 consecutive iterations left exactly the same open findings");
+  assert.equal(row.needsOperator, true);
+});
+
+test("a waiting project shows the layer it waits on, and is not an operator decision", () => {
+  const row = zaicodeAuditAutopilotRow(
+    project({
+      state: "WAITING_EXECUTOR",
+      iteration: 2,
+      executorWait: {
+        iteration: 2,
+        layerRel: "audit/1.md",
+        layerSha256: "d".repeat(64),
+        workRef: "T-900",
+        auditedSourceIdentity: "git:aaa:1111",
+        since: NOW,
+        lastCheckAt: NOW,
+        checks: 3,
+        unanswered: 0,
+      },
+    }),
+    2,
+  );
+  assert.equal(row.stateLabel, "waiting for the SAIPEN executor");
+  assert.equal(row.waitingOn, "audit/1.md (T-900), checked 3 time(s)");
+  assert.equal(row.needsOperator, false, "the executor moves this, not the operator");
+});
+
+test("a waiting campaign is live: the operator may still pause or stop it", () => {
+  assert.equal(zaicodeAuditAutopilotIsLive(campaign({ state: "WAITING_EXECUTOR" })), true);
+  assert.equal(zaicodeAuditAutopilotNeedsOperator("WAITING_EXECUTOR"), false);
+});

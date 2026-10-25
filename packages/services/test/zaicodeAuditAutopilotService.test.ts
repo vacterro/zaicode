@@ -78,6 +78,14 @@ interface FakeState {
   failGenerate?: boolean;
   refuseCancel?: boolean;
   grantAnswer?: { granted: boolean; detail: string; grant?: { authoritySource: string; scope: "goal_complete" | "continuous_maintenance"; goalIngress: string; checkpointDue: boolean; detail: string } };
+  /**
+   * What SAIPEN's inbox answers for a published layer. Defaults to `unknown`,
+   * which is what a launcher that did not answer looks like -- and the reason
+   * every test has to state its phase explicitly rather than inherit "closed".
+   */
+  layerPhase?: "pending" | "working" | "closed" | "unknown";
+  layerWorkRef?: string | null;
+  layerReads: { layerRel: string; sourceIdentity: string }[];
 }
 
 function fakeAudit(state: FakeState): ZaicodeAuditAutopilotAuditPort {
@@ -224,6 +232,9 @@ function harness(): Harness {
     workCalls: [],
     settleCalls: 0,
     identity: "git:aaa:1111",
+    layerPhase: "unknown",
+    layerWorkRef: null,
+    layerReads: [],
   };
   const deps: ZaicodeAuditAutopilotDeps = {
     store: createZaicodeAuditAutopilotStore({ rootDir: () => root }),
@@ -235,6 +246,18 @@ function harness(): Harness {
       },
     },
     readGrant: async () => state.grantAnswer ?? { granted: false, detail: "no grant" },
+    // The real reader is a read-only launcher call; its OBSERVABLE behaviour for
+    // this driver is the phase it reports, so the fake answers in the same
+    // vocabulary and the driver's own rules stay under test.
+    readLayer: async (_path, layerRel, sourceIdentity) => {
+      state.layerReads.push({ layerRel, sourceIdentity });
+      return {
+        phase: state.layerPhase ?? "unknown",
+        sourceIdentity,
+        detail: `fake layer ${state.layerPhase ?? "unknown"}`,
+        at: NOW,
+      };
+    },
     now: () => new Date(NOW),
   };
   return { service: new ZaicodeAuditAutopilotService(deps), state, deps, root };
@@ -840,21 +863,151 @@ test("Y. authority verified for one project never covers another in the same cam
   assert.match(projects[1]!.stop!.reason, /no persistent grant/);
 });
 
-test("Z. a published SAIPEN handoff parks the iteration as delegated, with no second implementer", async (t) => {
+test("Z. a published SAIPEN handoff enters a durable wait on the layer it published", async (t) => {
   const h = harness();
   t.after(() => rmSync(h.root, { recursive: true, force: true }));
   const campaign = await started(h);
   await h.service.step(campaign.autopilotId);
   finishCampaign(h.state, "camp-1", { core: ["CORE-1"] });
-  // The audit service reports the publication, exactly as the real one does
-  // after `publishCombined` proves a committed layer.
-  const audited = h.state.campaigns.get("camp-1")!;
+  publish(h.state, "camp-1");
+
+  const result = await h.service.step(campaign.autopilotId);
+  assert.ok(result);
+  assert.deepEqual(h.state.fixes, [], "ZAICODE must not become a second implementer of SAIPEN's findings");
+  assert.equal(h.state.layerReads.length, 0, "the publishing tick records the wait; it does not observe it yet");
+
+  const loaded = (await h.service.load(campaign.autopilotId))!;
+  const project = loaded.projects[0]!;
+  const open = project.iterations.at(-1)!;
+  assert.equal(open.outcome, "findings", "the audit found real defects");
+  assert.equal(open.outcomeCode, "REMEDIATION_DELEGATED");
+  assert.equal(open.failure, null, "a successful audit is not recorded as a failure");
+  // The whole point of T-431: a governed project keeps looping instead of
+  // parking after its first audit.
+  assert.equal(project.state, "WAITING_EXECUTOR");
+  assert.equal(project.stop, null, "a wait is not a stop");
+  assert.equal(project.executorWait?.layerRel, "audit/1.md");
+  assert.equal(project.executorWait?.auditedSourceIdentity, "git:aaa:1111");
+  assert.equal(loaded.state, "WAITING_EXECUTOR");
+  assert.match(result.actions.join(" | "), /waiting for the SAIPEN executor/);
+});
+
+test("Z2. a working executor is observed, and an unreachable one is never read as closed", async (t) => {
+  const h = harness();
+  t.after(() => rmSync(h.root, { recursive: true, force: true }));
+  const campaign = await waiting(h);
+
+  h.state.layerPhase = "working";
+  await h.service.step(campaign.autopilotId);
+  let project = (await h.service.load(campaign.autopilotId))!.projects[0]!;
+  assert.equal(project.state, "WAITING_EXECUTOR");
+  assert.equal(project.executorWait?.checks, 1, "every pass is recorded as evidence of life");
+
+  // A launcher that does not answer has said NOTHING. Reading that as closure
+  // would end the campaign on an unanswered question.
+  h.state.layerPhase = "unknown";
+  await h.service.step(campaign.autopilotId);
+  project = (await h.service.load(campaign.autopilotId))!.projects[0]!;
+  assert.equal(project.state, "WAITING_EXECUTOR", "unknown is a wait, never a closure");
+  assert.equal(project.executorWait?.checks, 2);
+  assert.equal(h.state.generated.length, 1, "no new audit is dispatched while the outcome is unknown");
+});
+
+test("Z3. a closed layer whose bytes did not move blocks instead of re-auditing identical source", async (t) => {
+  const h = harness();
+  t.after(() => rmSync(h.root, { recursive: true, force: true }));
+  const campaign = await waiting(h);
+
+  h.state.layerPhase = "closed";
+  // The tree is byte-identical to the revision the audit already judged.
+  await h.service.step(campaign.autopilotId);
+
+  const project = (await h.service.load(campaign.autopilotId))!.projects[0]!;
+  assert.equal(project.state, "BLOCKED");
+  assert.equal(project.stop?.code, "EXECUTOR_NO_SOURCE_CHANGE");
+  assert.equal(h.state.generated.length, 1, "re-auditing unchanged bytes would prove nothing");
+});
+
+test("Z4. a closed layer on moved bytes opens a fresh full Quick3 iteration", async (t) => {
+  const h = harness();
+  t.after(() => rmSync(h.root, { recursive: true, force: true }));
+  const campaign = await waiting(h);
+
+  h.state.layerPhase = "closed";
+  h.state.identity = "git:bbb:2222";
+  await h.service.step(campaign.autopilotId);
+
+  assert.deepEqual(h.state.generated.map((entry) => entry.campaignId), ["camp-1", "camp-2"]);
+  const project = (await h.service.load(campaign.autopilotId))!.projects[0]!;
+  assert.equal(project.state, "RUNNING");
+  assert.equal(project.executorWait, null, "the wait is over");
+  assert.equal(project.iterations.length, 2, "the repaired revision gets its own iteration");
+  assert.equal(project.iterations[1]!.sourceIdentity, "git:bbb:2222");
+  assert.equal(project.iterations[1]!.campaignId, "camp-2");
+  assert.equal(project.iterations[1]!.outcome, "open");
+});
+
+test("Z5. the wait is durable: a restart in the waiting state keeps observing the same layer", async (t) => {
+  const h = harness();
+  t.after(() => rmSync(h.root, { recursive: true, force: true }));
+  const campaign = await waiting(h);
+
+  // A fresh service over the same store is what a host restart looks like.
+  const restarted = new ZaicodeAuditAutopilotService(h.deps);
+  const reloaded = (await restarted.load(campaign.autopilotId))!;
+  assert.equal(reloaded.projects[0]!.state, "WAITING_EXECUTOR");
+  assert.equal(reloaded.projects[0]!.executorWait?.layerRel, "audit/1.md");
+
+  h.state.layerPhase = "closed";
+  h.state.identity = "git:bbb:2222";
+  await restarted.step(campaign.autopilotId);
+
+  const project = (await restarted.load(campaign.autopilotId))!.projects[0]!;
+  assert.equal(project.iterations.length, 2, "the resumed campaign opens the next iteration itself");
+  assert.equal(h.state.generated.length, 2);
+});
+
+test("Z6. a waiting campaign still holds its workspace claim", async (t) => {
+  const h = harness();
+  t.after(() => rmSync(h.root, { recursive: true, force: true }));
+  await waiting(h);
+
+  const rival = await h.service.start({
+    operatorActionId: "op-2",
+    mode: "UNTIL_CLEAN",
+    projects: [{ workspaceKey: "wk", workspacePath: "/repo", projectName: PROJECT }],
+  });
+  await h.service.step(rival.autopilotId);
+  assert.equal(h.state.generated.length, 1, "a rival must not audit a tree another campaign is repairing");
+  const rivalProject = (await h.service.load(rival.autopilotId))!.projects[0]!;
+  assert.equal(rivalProject.state, "RUNNING", "the rival waits rather than failing");
+  assert.equal(rivalProject.campaignId, null);
+});
+
+test("Z7. pausing a waiting campaign stops observation, and resume continues it", async (t) => {
+  const h = harness();
+  t.after(() => rmSync(h.root, { recursive: true, force: true }));
+  const campaign = await waiting(h);
+
+  await h.service.pause(campaign.autopilotId);
+  h.state.layerPhase = "closed";
+  h.state.identity = "git:bbb:2222";
+  await h.service.step(campaign.autopilotId);
+  assert.equal(h.state.generated.length, 1, "a paused campaign observes nothing");
+
+  await h.service.resume(campaign.autopilotId);
+  await h.service.step(campaign.autopilotId);
+  assert.equal(h.state.generated.length, 2, "resuming hands the wait back to the observer");
+});
+
+function publish(state: FakeState, campaignId: string): void {
+  const audited = state.campaigns.get(campaignId)!;
   audited.postAuditPolicy = "FIX_WITH_SAIPEN";
   audited.remediationOwner = "SAIPEN_OWNED";
   audited.delivery = {
     state: "delivered",
-    producerOperationId: "a3-camp-1-run-1",
-    producerItemId: "a3-item-1",
+    producerOperationId: `a3-${campaignId}-run-1`,
+    producerItemId: `a3-item-${campaignId}`,
     producer: "zaicode_a3",
     bodySha256: "d".repeat(64),
     layer: 1,
@@ -871,19 +1024,15 @@ test("Z. a published SAIPEN handoff parks the iteration as delegated, with no se
     combinedSha256: "c".repeat(64),
     sourceIdentity: "git:aaa:1111",
   };
+}
 
-  const result = await h.service.step(campaign.autopilotId);
-  assert.ok(result);
-  assert.deepEqual(h.state.fixes, [], "ZAICODE must not become a second implementer of SAIPEN's findings");
+/** A campaign parked in the wait a published audit produces. */
+async function waiting(h: Harness): Promise<ZaicodeAuditAutopilotCampaign> {
+  const campaign = await started(h);
+  await h.service.step(campaign.autopilotId);
+  finishCampaign(h.state, "camp-1", { core: ["CORE-1"] });
+  publish(h.state, "camp-1");
+  await h.service.step(campaign.autopilotId);
+  return campaign;
+}
 
-  const loaded = (await h.service.load(campaign.autopilotId))!;
-  const project = loaded.projects[0]!;
-  const open = project.iterations.at(-1)!;
-  assert.equal(open.outcome, "findings", "the audit found real defects");
-  assert.equal(open.outcomeCode, "REMEDIATION_DELEGATED");
-  assert.equal(open.failure, null, "a successful audit is not recorded as a failure");
-  assert.equal(project.state, "BLOCKED");
-  assert.equal(project.stop?.code, "REMEDIATION_DELEGATED");
-  assert.match(project.stop!.reason, /SAIPEN owns these findings/);
-  assert.match(result.actions.join(" | "), /handed to SAIPEN \(audit\/1\.md\)/);
-});

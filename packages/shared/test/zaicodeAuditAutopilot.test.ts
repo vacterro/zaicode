@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   ZAICODE_AUDIT_AUTOPILOT_CLEAN_ITERATIONS,
   zaicodeAuditAutopilotGrantCovers,
+  zaicodeAuditAutopilotHoldsWorkspace,
   zaicodeAuditAutopilotNewCampaign,
   zaicodeAuditAutopilotOpenFindings,
   zaicodeAuditAutopilotPause,
@@ -21,9 +22,12 @@ import {
 import {
   zaicodeAuditAutopilotAdmitIteration,
   zaicodeAuditAutopilotClosesOnReaudit,
-  zaicodeAuditAutopilotRecordDelegation,
   zaicodeAuditAutopilotRecordIteration,
 } from "../src/zaicode-audit-autopilot-transitions.js";
+import {
+  zaicodeAuditAutopilotDeferToExecutor,
+  zaicodeAuditAutopilotObserveExecutor,
+} from "../src/zaicode-audit-autopilot-wait.js";
 import { ZAICODE_AUDIT_QUICK3_PROFILE } from "../src/zaicode-audit-quick3.js";
 
 const NOW = "2026-10-24T00:00:00.000Z";
@@ -747,19 +751,22 @@ test("34. an unrelated campaign in the list does not mask a real claim behind it
 });
 
 /**
- * T-430: when the audit's complete handoff is published to SAIPEN, the repair
+ * T-431: when the audit's complete handoff is published to SAIPEN, the repair
  * belongs to SAIPEN's Work. The iteration still produced real findings, so it
- * closes as `findings` with an explicit delegated code -- and the project parks
- * on the operator instead of dispatching a second implementer. Recording this
- * as a FAILED iteration would misreport a successful audit.
+ * closes as `findings` with an explicit delegated code -- and the project enters
+ * a DURABLE WAIT rather than parking. Parking was the T-430 behaviour and it
+ * ended every governed campaign after its first audit, which is the babysitting
+ * the operator asked to remove. Recording this as a FAILED iteration would
+ * misreport a successful audit.
  */
-test("35. a published audit closes as delegated findings, never as a failed iteration", () => {
+test("35. a published audit closes as delegated findings and enters a durable wait", () => {
   const state = campaign();
   admit(state);
-  const decision = zaicodeAuditAutopilotRecordDelegation(
+  const decision = zaicodeAuditAutopilotDeferToExecutor(
     state,
     complete({ findings: [finding("CORE-1")] }),
-    "the audit is published to SAIPEN as audit/1.md",
+    { rel: "audit/1.md", sha256: "d".repeat(64) },
+    null,
   );
   assert.equal(decision.recorded, true, decision.reason);
   assert.equal(decision.code, "REMEDIATION_DELEGATED");
@@ -771,18 +778,23 @@ test("35. a published audit closes as delegated findings, never as a failed iter
   assert.equal(open.outcomeCode, "REMEDIATION_DELEGATED");
   assert.equal(open.failure, null, "a delegated repair is not a failure");
   assert.equal(open.combinedSha256, "sha256:combined", "the combined handoff is recorded");
-  assert.equal(project.state, "BLOCKED", "the project waits on SAIPEN, not on itself");
-  assert.equal(project.stop?.code, "REMEDIATION_DELEGATED");
+  assert.equal(project.state, "WAITING_EXECUTOR", "the project waits on SAIPEN, not on itself");
+  assert.equal(project.stop, null, "a wait is not a stop");
+  assert.equal(project.executorWait?.layerRel, "audit/1.md");
+  assert.equal(project.executorWait?.auditedSourceIdentity, "src-1");
   assert.equal(project.campaignId, null, "the closed audit is no longer claimed");
+  assert.equal(state.state, "WAITING_EXECUTOR", "the campaign rolls up to the wait");
+  assert.equal(zaicodeAuditAutopilotHoldsWorkspace(project.state), true, "a wait still owns its tree");
 });
 
 test("36. a delegated iteration keeps every finding open: delegation is not proof of repair", () => {
   const state = campaign();
   admit(state);
-  zaicodeAuditAutopilotRecordDelegation(
+  zaicodeAuditAutopilotDeferToExecutor(
     state,
     complete({ findings: [finding("CORE-1"), finding("W2-1", "second")] }),
-    "delegated",
+    { rel: "audit/1.md", sha256: "d".repeat(64) },
+    null,
   );
   const openFindings = zaicodeAuditAutopilotOpenFindings(zaicodeAuditAutopilotProject(state, "wk")!);
   assert.equal(openFindings.length, 2);
@@ -792,11 +804,83 @@ test("36. a delegated iteration keeps every finding open: delegation is not proo
 test("37. a delegation for a campaign that is not the open iteration is refused", () => {
   const state = campaign();
   admit(state);
-  const decision = zaicodeAuditAutopilotRecordDelegation(
+  const decision = zaicodeAuditAutopilotDeferToExecutor(
     state,
     complete({ campaignId: "someone-else" }),
-    "delegated",
+    { rel: "audit/1.md", sha256: "d".repeat(64) },
+    null,
   );
   assert.equal(decision.recorded, false);
   assert.equal(decision.code, "ITERATION_UNKNOWN");
 });
+
+test("38. a live executor keeps the campaign waiting and only the counters move", () => {
+  const state = waiting();
+  const before = { ...zaicodeAuditAutopilotProject(state, "wk")!.executorWait! };
+  for (const phase of ["pending", "working", "unknown"] as const) {
+    const decision = zaicodeAuditAutopilotObserveExecutor(state, "wk", {
+      phase,
+      sourceIdentity: "src-1",
+      detail: `executor says ${phase}`,
+      at: LATER,
+    });
+    assert.equal(decision.recorded, true);
+    assert.equal(decision.dispatchNext, false, `${phase} must never dispatch a fresh audit`);
+    assert.equal(decision.code === "EXECUTOR_WORKING" || decision.code === "EXECUTOR_UNREACHABLE", true);
+  }
+  const project = zaicodeAuditAutopilotProject(state, "wk")!;
+  assert.equal(project.state, "WAITING_EXECUTOR");
+  assert.equal(project.executorWait?.checks, 3, "every pass is persisted as evidence of life");
+  assert.equal(project.executorWait?.unanswered, 1, "only the unanswered pass counts as unanswered");
+  assert.equal(project.executorWait?.layerRel, before.layerRel, "the wait still names the same layer");
+  assert.equal(project.executorWait?.since, before.since, "the wait started once and stays started");
+});
+
+test("39. a closed layer on unchanged bytes blocks instead of re-auditing the same revision", () => {
+  const state = waiting();
+  const decision = zaicodeAuditAutopilotObserveExecutor(state, "wk", {
+    phase: "closed",
+    sourceIdentity: "src-1",
+    detail: "closed, nothing moved",
+    at: LATER,
+  });
+  assert.equal(decision.code, "EXECUTOR_NO_SOURCE_CHANGE");
+  assert.equal(decision.dispatchNext, false);
+  const project = zaicodeAuditAutopilotProject(state, "wk")!;
+  assert.equal(project.state, "BLOCKED");
+  assert.equal(project.stop?.code, "EXECUTOR_NO_SOURCE_CHANGE");
+  assert.equal(project.executorWait, null, "a blocked wait is over, not still pending");
+});
+
+test("40. a closed layer on moved bytes returns the project to RUNNING for a fresh audit", () => {
+  const state = waiting();
+  const decision = zaicodeAuditAutopilotObserveExecutor(state, "wk", {
+    phase: "closed",
+    sourceIdentity: "src-2",
+    detail: "closed after a real repair",
+    at: LATER,
+  });
+  assert.equal(decision.code, "EXECUTOR_CLOSED");
+  assert.equal(decision.dispatchNext, true, "the new revision needs a full audit");
+  const project = zaicodeAuditAutopilotProject(state, "wk")!;
+  assert.equal(project.state, "RUNNING");
+  assert.equal(project.executorWait, null);
+  assert.equal(state.state, "RUNNING");
+  // The findings were attempted, never resolved: only a fresh audit can prove
+  // them gone.
+  assert.ok(project.findings.every((entry) => entry.resolved === false));
+  assert.ok(project.findings.every((entry) => entry.attempts === 1));
+});
+
+/** A campaign parked in the wait a published audit produces. */
+function waiting() {
+  const state = campaign();
+  admit(state);
+  zaicodeAuditAutopilotDeferToExecutor(
+    state,
+    complete({ findings: [finding("CORE-1")] }),
+    { rel: "audit/1.md", sha256: "d".repeat(64) },
+    null,
+  );
+  return state;
+}

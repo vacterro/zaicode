@@ -58,6 +58,16 @@
       "rules": {
         "max-lines": ["error", { "max": 774, "skipBlankLines": true, "skipComments": true }]
       }
+    },
+    {
+      // T-431 acceptance harness: the packaged proof that one A3 autopilot start
+      // runs audit -> publish -> wait -> re-audit -> clean convergence with no
+      // operator turn in between. The stub provider, the disposable project, the
+      // three stages and the negative control only mean something read in order.
+      "files": ["packages/desktop/scripts/verify-t427-audit-autopilot.cjs"],
+      "rules": {
+        "max-lines": ["error", { "max": 809, "skipBlankLines": true, "skipComments": true }]
+      }
     }
   ],
   "settings": {

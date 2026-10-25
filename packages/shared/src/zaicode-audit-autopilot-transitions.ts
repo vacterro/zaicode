@@ -19,6 +19,7 @@ import {
   type ZaicodeAuditAutopilotObservation,
   type ZaicodeAuditAutopilotProject,
 } from "./zaicode-audit-autopilot.js";
+import { zaicodeAuditAutopilotMergeFindings } from "./zaicode-audit-autopilot-executor.js";
 
 /**
  * The parent campaign s transitions: admitting an iteration and recording its
@@ -277,6 +278,7 @@ export function zaicodeAuditAutopilotRecordIteration(
   project.campaignId = null;
   project.runId = null;
   project.sourceIdentity = null;
+  project.executorWait = null;
   project.repeatedFindingStreak = 0;
   project.lastOpenFindingFingerprint = zaicodeAuditAutopilotFindingsFingerprint([]);
   project.consecutiveClean += 1;
@@ -332,6 +334,7 @@ function closeAsFindings(
   project.campaignId = null;
   project.runId = null;
   project.sourceIdentity = null;
+  project.executorWait = null;
   // Defects were found: whatever the streak was, the tree did not stay clean.
   project.consecutiveClean = 0;
   const fingerprint = zaicodeAuditAutopilotFindingsFingerprint(unresolved);
@@ -405,32 +408,7 @@ function mergeFindings(
   iteration: number,
   incoming: readonly ZaicodeAuditAutopilotFoundFinding[],
 ): void {
-  const byId = new Map(project.findings.map((entry) => [entry.id, entry]));
-  for (const finding of incoming) {
-    const id = zaicodeAuditAutopilotFindingId(finding.waveId, finding.ticket);
-    const existing = byId.get(id);
-    if (!existing) {
-      const entry: ZaicodeAuditAutopilotFinding = {
-        id,
-        waveId: finding.waveId,
-        ticket: finding.ticket,
-        firstIteration: iteration,
-        lastIteration: iteration,
-        attempts: 0,
-        resolution: null,
-        resolved: false,
-      };
-      project.findings.push(entry);
-      byId.set(id, entry);
-      continue;
-    }
-    // The same defect seen again is the newer sighting; it is still unresolved
-    // unless a verification explicitly closed it. The title is refreshed
-    // because the latest phrasing is the one a reader is looking at, while the
-    // identity stays keyed on the ticket number.
-    existing.ticket = finding.ticket;
-    existing.lastIteration = iteration;
-  }
+  zaicodeAuditAutopilotMergeFindings(project, iteration, incoming);
 }
 
 function park(
@@ -446,72 +424,11 @@ function park(
   project.campaignId = null;
   project.runId = null;
   project.sourceIdentity = null;
+  project.executorWait = null;
   project.stop = { by: "blocked", code, reason, at };
   campaign.updatedAt = at;
   zaicodeAuditAutopilotRollUp(campaign, at);
   return { recorded: true, state: project.state, campaignState: campaign.state, code, reason, dispatchNext: false };
-}
-
-/**
- * Close an iteration whose complete audit was published to SAIPEN.
- *
- * The audit itself succeeded: all three waves validated and the combined
- * handoff is in the project's inbox, so the iteration's OWN result is
- * `findings` -- not `failed`. Parked on the operator, because the repair is now
- * SAIPEN's Work and this campaign must wait for that Work to move rather than
- * dispatch a parallel implementer. The finding ledger keeps every finding open:
- * only a re-audit (or SAIPEN's own closure evidence) can prove one gone, and a
- * delegated repair is not proof of anything.
- */
-export function zaicodeAuditAutopilotRecordDelegation(
-  campaign: ZaicodeAuditAutopilotCampaign,
-  observation: ZaicodeAuditAutopilotObservation,
-  detail: string,
-): ZaicodeAuditAutopilotDecision {
-  const project = zaicodeAuditAutopilotProject(campaign, observation.workspaceKey);
-  if (!project) return refusal(campaign, project, "PROJECT_UNKNOWN", "no such project in this campaign");
-  if (project.state !== "RUNNING") {
-    return refusal(campaign, project, "CAMPAIGN_NOT_RUNNING", `this project's campaign is ${project.state}`);
-  }
-  const open = project.iterations.at(-1);
-  if (!open || open.outcome !== "open") {
-    return refusal(campaign, project, "ALREADY_RECORDED", "this project has no open iteration to record");
-  }
-  if (open.campaignId !== observation.campaignId || open.runId !== observation.runId) {
-    return refusal(campaign, project, "ITERATION_UNKNOWN", "the observation does not belong to the open iteration");
-  }
-
-  open.waveArtifacts = { ...observation.waveArtifacts };
-  open.combinedSha256 = observation.combinedSha256;
-  open.completedSourceIdentity = observation.sourceIdentity;
-  for (const finding of observation.findings) {
-    const id = zaicodeAuditAutopilotFindingId(finding.waveId, finding.ticket);
-    if (!open.findingIds.includes(id)) open.findingIds.push(id);
-  }
-  mergeFindings(project, open.iteration, observation.findings);
-
-  open.outcome = "findings";
-  open.outcomeCode = "REMEDIATION_DELEGATED";
-  open.completedAt = observation.at;
-  project.campaignId = null;
-  project.runId = null;
-  project.sourceIdentity = null;
-  // Defects were found, so the tree did not stay clean. The no-progress streak
-  // is untouched: another executor is working, so an unchanged open set from
-  // this iteration says nothing about whether repair is converging.
-  project.consecutiveClean = 0;
-  project.state = "BLOCKED";
-  project.stop = { by: "blocked", code: "REMEDIATION_DELEGATED", reason: detail, at: observation.at };
-  campaign.updatedAt = observation.at;
-  zaicodeAuditAutopilotRollUp(campaign, observation.at);
-  return {
-    recorded: true,
-    state: project.state,
-    campaignState: campaign.state,
-    code: "REMEDIATION_DELEGATED",
-    reason: detail,
-    dispatchNext: false,
-  };
 }
 
 function refusal(

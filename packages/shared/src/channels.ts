@@ -182,6 +182,8 @@ export const ServiceChannels = {
   ZaicodeAudits: "zaicode-audits",
   /** ZAICODE Audit Loop (T-289): one durable review/fix cycle chain per finished job. */
   ZaicodeAuditLoops: "zaicode-audit-loops",
+  /** ZAICODE A3 Quick3 autopilot (T-427): the durable parent across audit iterations. */
+  ZaicodeAuditAutopilots: "zaicode-audit-autopilots",
   /** ZAICODE Optimization subsystem (SRC-206): local-first efficiency & analytics. */
   ZaicodeOptimization: "zaicode-optimization",
 } as const;

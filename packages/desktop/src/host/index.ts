@@ -71,6 +71,7 @@ import {
 import { createHostResourceUsageResponder } from "./hostResourceUsage.js";
 import { createZaicodeJobExecutor } from "./zaicodeRunDispatch.js";
 import { createZaicodeAuditLoopAdmission } from "./zaicodeAuditLoopAdmission.js";
+import { createZaicodeAuditAutopilotHeartbeat } from "./zaicodeAuditAutopilotHeartbeat.js";
 import { ZaicodeDelegationSpool } from "./zaicodeDelegationSpool.js";
 import {
   assertBoundSessionDispatchable,
@@ -1573,6 +1574,14 @@ const pendingStartupAttachments = new Map<string, () => void>();
 let activeServices: ServiceCollection | null = null;
 /** T-10 runtime delegation channel; recreated with the services, disposed with them. */
 let zaicodeDelegationSpool: ZaicodeDelegationSpool | null = null;
+/**
+ * The A3 autopilot's one clock (T-431). Its only job is to wake a campaign that
+ * is waiting on an executor in another harness, which produces no local event.
+ */
+const zaicodeAuditAutopilotHeartbeat = createZaicodeAuditAutopilotHeartbeat({
+  services: () => activeServices,
+  logWarn: (message, error) => logger.warn(message, error),
+});
 let activeHostApiNetworkTransport: HostApiNetworkTransport | null = null;
 /** 本地 host services 的资源遥测订阅；远端连接的订阅由各自的 connection handle 持有。 */
 let activeLocalResourceTelemetry: IDisposable | null = null;
@@ -2150,6 +2159,7 @@ async function disposeHostResources(reason: string): Promise<HostShutdownResult>
 
     stopHostNetworkTelemetry();
     hostSelfResourceTelemetry.stop();
+    zaicodeAuditAutopilotHeartbeat.stop();
     disposeLocalResourceTelemetry();
     disposeAttachedServicePorts();
     windowHostControllerRuntime.dispose();
@@ -2926,6 +2936,10 @@ parentPort.on("message", async (e: Electron.MessageEvent) => {
                 logWarn: (message, error) => logger.warn(message, error),
               }),
             );
+            // The autopilot clock starts with the services it reads. It is
+            // idempotent (`start` is a no-op while running), so a rebuild of the
+            // service collection does not stack timers.
+            zaicodeAuditAutopilotHeartbeat.start();
             return initializedServices;
           },
         });

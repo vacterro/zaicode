@@ -471,6 +471,9 @@ import { IZaicodeAuditService } from "./zaicode/zaicodeAudits.js";
 import { ZaicodeAuditService } from "./zaicode/zaicodeAuditService.js";
 import { IZaicodeAuditLoopService } from "./zaicode/zaicodeAuditLoops.js";
 import { ZaicodeAuditLoopService } from "./zaicode/zaicodeAuditLoopService.js";
+import { IZaicodeAuditAutopilotService } from "./zaicode/zaicodeAuditAutopilots.js";
+import { createZaicodeAuditAutopilot } from "./zaicode/zaicodeAuditAutopilotRuntime.js";
+import { createZaicodeAuditAutopilotStore } from "./zaicode/zaicodeAuditAutopilotStore.js";
 import { createZaicodeAuditGateRunner } from "./zaicode/zaicodeAuditGates.js";
 import { createZaicodeSaipenOwnershipQuery } from "./zaicode/zaicodeSaipenOwnership.js";
 import {
@@ -2552,6 +2555,21 @@ export function createLocalServices(options: {
       info: (message) => zaicodeLogger.info(message),
     },
   });
+  // A3 Quick3 autopilot (T-427 / SRC-318): the durable parent across audit
+  // iterations. It drives the audit service above rather than replacing it, and
+  // it reaches repair authority only through the SAIPEN grant reader.
+  const zaicodeAuditAutopilotService = createZaicodeAuditAutopilot({
+    audits: zaicodeAuditService,
+    jobs: zaicodeJobService,
+    store: createZaicodeAuditAutopilotStore({
+      rootDir: () => join(resolveAppConfigDir(), "zaicode-audit-autopilots"),
+    }),
+    sourceIdentityOf: (workspacePath) => zaicodeAuditService.sourceIdentityOf(workspacePath),
+    logger: {
+      warn: (message, error) => zaicodeLogger.warn(message, error),
+      info: (message) => zaicodeLogger.info(message),
+    },
+  });
   const services = new ServiceCollection()
     .register(IFileService, fileService)
     .register(IMediaPreviewService, mediaPreviewService)
@@ -2691,6 +2709,7 @@ export function createLocalServices(options: {
     .register(IZaicodeOptimizationService, zaicodeOptimizationService)
     .register(IZaicodeAuditService, zaicodeAuditService)
     .register(IZaicodeAuditLoopService, zaicodeAuditLoopService)
+    .register(IZaicodeAuditAutopilotService, zaicodeAuditAutopilotService)
     .register(ICommandsService, createCommandsService({ isDesktopRuntime: true }))
     .register(
       IHooksService,

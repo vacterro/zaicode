@@ -1,30 +1,37 @@
 import { randomUUID } from "node:crypto";
 import {
   zaicodeAuditAutopilotAdmitIteration,
+  zaicodeAuditAutopilotDeferToExecutor,
   zaicodeAuditAutopilotGrantCovers,
   zaicodeAuditAutopilotNewCampaign,
   zaicodeAuditAutopilotNoteFindings,
+  zaicodeAuditAutopilotObserveExecutor,
   zaicodeAuditAutopilotPause,
-  zaicodeAuditAutopilotRecordDelegation,
-  zaicodeAuditAutopilotRecordIteration,
   zaicodeAuditAutopilotResume,
   zaicodeAuditAutopilotRollUp,
   zaicodeAuditAutopilotStop,
+  zaicodeAuditAutopilotWatchable,
   zaicodeAuditAutopilotWorkspaceConflict,
   ZAICODE_AUDIT_WAVE_ATTEMPT_LIMIT,
   type ZaicodeAuditAutopilotCampaign,
-  type ZaicodeAuditAutopilotCode,
-  type ZaicodeAuditAutopilotMode,
   type ZaicodeAuditAutopilotObservation,
   type ZaicodeAuditAutopilotProject,
-  type ZaicodeAuditCampaign,
 } from "@zcode/shared";
-import type { ZaicodeAuditAutopilotStore } from "./zaicodeAuditAutopilotStore.js";
 import type { IZaicodeAuditAutopilotService } from "./zaicodeAuditAutopilots.js";
+import { readAuditAutopilotEvidence } from "./zaicodeAuditAutopilotEvidence.js";
 import {
-  readAuditAutopilotEvidence,
-  type AuditAutopilotEvidence,
-} from "./zaicodeAuditAutopilotEvidence.js";
+  autopilotCompletedObservation,
+  autopilotFailedObservation,
+  autopilotRecordResult,
+  errorText,
+} from "./zaicodeAuditAutopilotObservation.js";
+import type {
+  Audited,
+  ZaicodeAuditAutopilotDeps,
+  ZaicodeAuditAutopilotGrantAnswer,
+  ZaicodeAuditAutopilotStartInput,
+  ZaicodeAuditAutopilotStepResult,
+} from "./zaicodeAuditAutopilotPorts.js";
 
 /**
  * The A3 Quick3 autopilot: the parent that carries one operator Start across
@@ -51,73 +58,15 @@ import {
  */
 
 /** The audit service surface this driver needs; the real service satisfies it. */
-export interface ZaicodeAuditAutopilotAuditPort {
-  /** Reconcile every active campaign with its jobs, so the read below is fresh. */
-  settle(): Promise<void>;
-  /** Generate a campaign into the review queue. It must not auto-repair. */
-  generate(project: {
-    workspaceKey: string;
-    workspacePath: string;
-    projectName: string;
-  }): Promise<ZaicodeAuditCampaign | null>;
-  work(campaignId: string): Promise<ZaicodeAuditCampaign | null>;
-  getCampaign(campaignId: string): Promise<ZaicodeAuditCampaign | null>;
-  /** Stop a campaign's in-flight wave. Refuses (returns it unchanged) if the worker will not stop. */
-  cancel(campaignId: string): Promise<ZaicodeAuditCampaign | null>;
-  /**
-   * Re-dispatch the wave a blocked campaign is stopped at, preserving the wave
-   * identity and its already-inspected context. Only the output-finalization
-   * step is repeated; the audit is not restarted from scratch.
-   */
-  retry(campaignId: string): Promise<ZaicodeAuditCampaign | null>;
-  fixWithSaipen(campaignId: string): Promise<ZaicodeAuditCampaign | null>;
-  readReport(campaignId: string, waveId: string): Promise<string | null>;
-  /** Content identity of a project's sources, from the helper the audit freezes. */
-  sourceIdentityOf(workspacePath: string): Promise<string>;
-}
-
-export interface ZaicodeAuditAutopilotJobsPort {
-  get(jobId: string): Promise<{ status: string } | null>;
-}
-
-export interface ZaicodeAuditAutopilotDeps {
-  store: ZaicodeAuditAutopilotStore;
-  audit: ZaicodeAuditAutopilotAuditPort;
-  jobs: ZaicodeAuditAutopilotJobsPort;
-  /** Ask SAIPEN what standing authority this workspace has. Read-only. */
-  readGrant: (workspacePath: string) => Promise<ZaicodeAuditAutopilotGrantAnswer>;
-  now?: () => Date;
-  logger?: { warn(message: string, error?: unknown): void; info?(message: string): void };
-}
-
-/** What asking SAIPEN produced. A refusal is an answer, not an error. */
-export interface ZaicodeAuditAutopilotGrantAnswer {
-  granted: boolean;
-  grant?: {
-    authoritySource: string;
-    scope: "goal_complete" | "continuous_maintenance";
-    goalIngress: string;
-    checkpointDue: boolean;
-    detail: string;
-  };
-  detail: string;
-}
-
-export interface ZaicodeAuditAutopilotStartInput {
-  operatorActionId: string;
-  mode: ZaicodeAuditAutopilotMode;
-  maxIterations?: number | null;
-  projects: readonly { workspaceKey: string; workspacePath: string; projectName: string }[];
-}
-
-export interface ZaicodeAuditAutopilotStepResult {
-  autopilotId: string;
-  state: ZaicodeAuditAutopilotCampaign["state"];
-  actions: string[];
-  decisions: { workspaceKey: string; code: ZaicodeAuditAutopilotCode; reason: string }[];
-}
-
-type Audited = Extract<AuditAutopilotEvidence, { kind: "audited" }>;
+export type {
+  Audited,
+  ZaicodeAuditAutopilotAuditPort,
+  ZaicodeAuditAutopilotDeps,
+  ZaicodeAuditAutopilotGrantAnswer,
+  ZaicodeAuditAutopilotJobsPort,
+  ZaicodeAuditAutopilotStartInput,
+  ZaicodeAuditAutopilotStepResult,
+} from "./zaicodeAuditAutopilotPorts.js";
 
 const TERMINAL_JOB_FAILURES = ["failed", "cancelled", "blocked"];
 
@@ -269,11 +218,14 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
   }
 
   /**
-   * One tick: advance every running project by exactly one safe step.
+   * One tick: advance every live project by exactly one safe step.
    *
    * Safe means the step follows from durable state alone. A project whose audit
    * is still running gets no new dispatch, so a restart resumes observation
-   * instead of duplicating work that already exists.
+   * instead of duplicating work that already exists. A project waiting on an
+   * executor is OBSERVED, not dispatched: the tick reads the published layer's
+   * own lifecycle and only opens a new audit once that layer is closed and the
+   * tree moved.
    */
   async step(autopilotId: string): Promise<ZaicodeAuditAutopilotStepResult | null> {
     return this.deps.store.withCampaign(autopilotId, async () => {
@@ -282,20 +234,25 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
       const actions: string[] = [];
       const decisions: ZaicodeAuditAutopilotStepResult["decisions"] = [];
       const at = this.now();
-      // A paused, stopped, blocked or converged campaign dispatches nothing.
-      // Project states are left as they were: pausing is not a project outcome.
-      if (campaign.state !== "RUNNING") {
+      // A paused or stopped campaign dispatches nothing. Project states are left
+      // as they were: pausing is not a project outcome.
+      if (campaign.state === "PAUSED" || campaign.state === "STOPPED") {
         return { autopilotId, state: campaign.state, actions, decisions };
       }
       const running = campaign.projects.filter((project) => project.state === "RUNNING");
+      const waiting = campaign.projects.filter(
+        (project) => project.state === "WAITING_EXECUTOR" && project.executorWait !== null,
+      );
       if (running.length > 0) {
         // Reconcile once for the whole tick: the audit service owns wave
         // progression, so reading it before this would judge stale state.
         await this.deps.audit.settle();
       }
-      // Every RUNNING project is visited, open iteration or not: one with an
-      // open campaign must be observed, one without must be dispatched.
-      for (const project of running) {
+      // `zaicodeAuditAutopilotWatchable` is the single declaration of which
+      // projects a tick must look at; this loop must not grow a second one.
+      const watched = new Set(zaicodeAuditAutopilotWatchable(campaign).map((project) => project.workspaceKey));
+      for (const project of [...running, ...waiting]) {
+        if (!watched.has(project.workspaceKey)) continue;
         // Two campaigns repairing one tree would interleave their edits, and
         // each would read the other's half-finished revision as drift. The
         // later campaign waits rather than failing: the claim is temporary.
@@ -310,6 +267,10 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
           continue;
         }
         try {
+          if (project.state === "WAITING_EXECUTOR") {
+            await this.observeExecutor(campaign, project, decisions, actions, at);
+            continue;
+          }
           const advanced = await this.advance(campaign, project, decisions, at);
           if (advanced.action) actions.push(advanced.action);
           // The transition decided a NEW audit is now required (a clean
@@ -329,6 +290,39 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
       this.deps.store.save(campaign);
       return { autopilotId, state: campaign.state, actions, decisions };
     });
+  }
+
+  /**
+   * Observe a published layer the owning executor is responsible for.
+   *
+   * The source identity is read BEFORE the layer's state, and that order is
+   * deliberate: if the executor is still editing, the revision observed here is
+   * older than the one a closed layer would describe, which makes the drift
+   * check conservative instead of optimistic. Reading it after could see a
+   * half-finished edit and conclude the repair moved the tree.
+   */
+  private async observeExecutor(
+    campaign: ZaicodeAuditAutopilotCampaign,
+    project: ZaicodeAuditAutopilotProject,
+    decisions: ZaicodeAuditAutopilotStepResult["decisions"],
+    actions: string[],
+    at: string,
+  ): Promise<void> {
+    const wait = project.executorWait!;
+    const sourceIdentity = await this.deps.audit.sourceIdentityOf(project.workspacePath);
+    const observation = await this.deps.readLayer(project.workspacePath, wait.layerRel, sourceIdentity, at);
+    const decision = zaicodeAuditAutopilotObserveExecutor(campaign, project.workspaceKey, observation);
+    decisions.push({ workspaceKey: project.workspaceKey, code: decision.code, reason: decision.reason });
+    if (decision.dispatchNext) {
+      // The owner is done and the bytes moved: a fresh full Quick3 iteration on
+      // the new revision is the only thing that can prove the repair worked.
+      actions.push(`${project.projectName}: ${decision.reason}`);
+      actions.push(await this.openIteration(campaign, project, at));
+      return;
+    }
+    // A continuing wait is still worth recording: `checks`, `unanswered` and
+    // `lastCheckAt` are the evidence that the campaign is alive, not wedged.
+    if (decision.code !== "EXECUTOR_WORKING") actions.push(`${project.projectName}: ${decision.reason}`);
   }
 
   /**
@@ -393,10 +387,10 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
   ): Promise<{ action: string | null; dispatchNext: boolean }> {
     const audit = await this.deps.audit.getCampaign(project.campaignId!);
     if (!audit) {
-      return this.record(
+      return autopilotRecordResult(
         campaign,
         project,
-        this.failed(project, "the audit campaign this iteration was running no longer exists", at),
+        autopilotFailedObservation(project, "the audit campaign this iteration was running no longer exists", at),
         decisions,
         `${project.projectName}: audit record lost`,
       );
@@ -433,10 +427,10 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
         }
         // Budget spent: the failure is real and named, and it says what was
         // tried. The iteration closes as failed exactly once.
-        return this.record(
+        return autopilotRecordResult(
           campaign,
           project,
-          this.failed(
+          autopilotFailedObservation(
             project,
             `wave ${waveId} completed ${attempt} dispatch(es) without writing its report (limit ${ZAICODE_AUDIT_WAVE_ATTEMPT_LIMIT}); ${evidence.reason}`,
             at,
@@ -445,19 +439,19 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
           `${project.projectName}: wave ${waveId} never produced an artifact after ${attempt} attempts`,
         );
       }
-      return this.record(
+      return autopilotRecordResult(
         campaign,
         project,
-        this.failed(project, evidence.reason, at),
+        autopilotFailedObservation(project, evidence.reason, at),
         decisions,
         `${project.projectName}: audit blocked (${evidence.reason})`,
       );
     }
     if (evidence.findings.length === 0) {
-      return this.record(
+      return autopilotRecordResult(
         campaign,
         project,
-        this.completed(project, evidence, at),
+        autopilotCompletedObservation(project, evidence, at),
         decisions,
         `${project.projectName}: audit produced no findings`,
       );
@@ -482,10 +476,10 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
       // Repair is the one step that needs authority, and the audit engine may
       // not grant it to itself. The findings stay recorded; nothing dispatches.
       const reason = `repair needs authority, and ${granted.reason}`;
-      return this.record(
+      return autopilotRecordResult(
         campaign,
         project,
-        this.failed(project, reason, at),
+        autopilotFailedObservation(project, reason, at),
         decisions,
         `${project.projectName}: ${reason}`,
       );
@@ -503,28 +497,36 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
 
     // T-430: a published audit belongs to SAIPEN. Its findings are SAIPEN Work
     // now, and whoever executes them must be that Work's admitted executor. This
-    // driver cannot observe another harness's Work, so dispatching its own
-    // implementer would be a second, uncoordinated editor of the same findings --
-    // and it cannot even verify the outcome, which is the other half of the same
-    // rule. The iteration therefore closes as DELEGATED with the evidence it
-    // really produced, and the project parks on the operator. It is deliberately
-    // NOT recorded as a failure: all three waves validated and the combined
-    // handoff is in the project's inbox, so calling this iteration failed would
-    // misreport a successful audit.
+    // driver cannot observe another harness's Work through the job queue, so
+    // instead of parking (which would end every governed campaign after its
+    // first audit) it enters a durable WAIT on the published layer itself. The
+    // inbox is then the observation channel, and the next audit happens only
+    // once that layer is closed AND the bytes moved.
     const audit = await this.deps.audit.getCampaign(project.campaignId!);
     if (audit?.remediationOwner === "SAIPEN_OWNED" && audit.delivery?.state === "delivered") {
-      const where = audit.delivery.rel ?? "the project's SAIPEN audit inbox";
-      const reason =
-        `the audit is published to SAIPEN as ${where}, so SAIPEN owns these findings; ` +
-        "this autopilot does not dispatch a second implementer and cannot verify another executor's repair";
-      const decision = zaicodeAuditAutopilotRecordDelegation(
+      const where = audit.delivery.rel;
+      if (!where) {
+        // A delivered receipt without a layer path cannot be observed: the
+        // whole wait depends on naming the publication. Parking keeps the
+        // findings and the campaign intact and states the real defect instead
+        // of guessing a layer name and watching the wrong file.
+        return autopilotRecordResult(
+          campaign,
+          project,
+          autopilotFailedObservation(project, "the published audit has no layer path to observe", at),
+          decisions,
+          `${project.projectName}: published audit records no layer path`,
+        );
+      }
+      const decision = zaicodeAuditAutopilotDeferToExecutor(
         campaign,
-        this.completed(project, evidence, at),
-        reason,
+        autopilotCompletedObservation(project, evidence, at),
+        { rel: where, sha256: audit.delivery.bodySha256 },
+        null,
       );
       decisions.push({ workspaceKey: project.workspaceKey, code: decision.code, reason: decision.reason });
       return {
-        action: `${project.projectName}: ${evidence.findings.length} finding(s) handed to SAIPEN (${where})`,
+        action: `${project.projectName}: ${evidence.findings.length} finding(s) published as ${where}; waiting for the SAIPEN executor that owns them`,
         dispatchNext: decision.dispatchNext,
       };
     }
@@ -541,11 +543,11 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
       // The report was produced on the admitted revision, so the artifact
       // evidence is the admitted one; the revision named here is the tree the
       // observation is made against, which is what the drift check compares.
-      ...this.completed(project, evidence, at),
+      ...autopilotCompletedObservation(project, evidence, at),
       sourceIdentity: sourceNow,
       remediation: { jobIds: [jobId], applied: finished },
     };
-    return this.record(
+    return autopilotRecordResult(
       campaign,
       project,
       observation,
@@ -553,68 +555,4 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
       `${project.projectName}: ${evidence.findings.length} finding(s), remediation ${finished ? "finished" : "did not finish"}`,
     );
   }
-
-
-  private completed(
-    project: ZaicodeAuditAutopilotProject,
-    evidence: Audited,
-    at: string,
-  ): ZaicodeAuditAutopilotObservation {
-    return {
-      workspaceKey: project.workspaceKey,
-      campaignId: project.campaignId!,
-      runId: project.runId!,
-      waveArtifacts: evidence.waveArtifacts,
-      combinedSha256: evidence.combinedSha256,
-      sourceIdentity: project.sourceIdentity ?? "",
-      findings: evidence.findings,
-      remediation: null,
-      at,
-    };
-  }
-
-  private failed(
-    project: ZaicodeAuditAutopilotProject,
-    reason: string,
-    at: string,
-  ): ZaicodeAuditAutopilotObservation {
-    return {
-      workspaceKey: project.workspaceKey,
-      campaignId: project.campaignId!,
-      runId: project.runId!,
-      waveArtifacts: {},
-      combinedSha256: null,
-      sourceIdentity: project.sourceIdentity ?? "",
-      findings: [],
-      remediation: null,
-      failure: reason,
-      at,
-    };
-  }
-
-  /**
-   * The single write path for an iteration result.
-   *
-   * Returns the transition's own `dispatchNext` rather than only a log line:
-   * the transition decides that another audit is now safe and MUST happen
-   * (a clean iteration that is not yet the second one, or a verified repair
-   * that needs re-auditing). Nobody else can act on that decision -- the next
-   * audit has to be created before any job exists to fire a later tick.
-   */
-  private record(
-    campaign: ZaicodeAuditAutopilotCampaign,
-    project: ZaicodeAuditAutopilotProject,
-    observation: ZaicodeAuditAutopilotObservation,
-    decisions: ZaicodeAuditAutopilotStepResult["decisions"],
-    action: string,
-  ): { action: string; dispatchNext: boolean } {
-    const decision = zaicodeAuditAutopilotRecordIteration(campaign, observation);
-    decisions.push({ workspaceKey: project.workspaceKey, code: decision.code, reason: decision.reason });
-    return { action, dispatchNext: decision.dispatchNext };
-  }
 }
-
-function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-

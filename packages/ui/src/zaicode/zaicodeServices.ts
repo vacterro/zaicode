@@ -2,6 +2,7 @@ import type {
   IModelSelectionService,
   IServiceAccessor,
   IZaicodeAgentService,
+  IZaicodeAuditAutopilotService,
   IZaicodeAuditService,
   IZaicodeJobService,
 } from "@zcode/services";
@@ -12,6 +13,8 @@ export interface ZaicodeServices {
   jobs: IZaicodeJobService;
   /** A3 audit campaigns (T-66); absent when the host predates the audit service. */
   audits: IZaicodeAuditService | null;
+  /** The A3 Quick3 autopilot (T-427); absent until the host registers it. */
+  autopilots: IZaicodeAuditAutopilotService | null;
   /** The machine's available provider/model view; the store validates a seeded default against it. */
   modelSelection: IModelSelectionService;
 }
@@ -36,10 +39,19 @@ export function resolveZaicodeServices(accessor: IServiceAccessor): ZaicodeServi
   const jobs = accessor.zaicodeJobService;
   if (!agents || !jobs) return null;
   const audits = accessor.zaicodeAuditService ?? null;
+  const autopilots = accessor.zaicodeAuditAutopilotService ?? null;
   const modelSelection = accessor.modelSelectionService;
   const known = bundles.get(agents);
-  if (known && known.jobs === jobs && known.audits === audits && known.modelSelection === modelSelection) return known;
-  const bundle: ZaicodeServices = { agents, jobs, audits, modelSelection };
+  if (
+    known &&
+    known.jobs === jobs &&
+    known.audits === audits &&
+    known.autopilots === autopilots &&
+    known.modelSelection === modelSelection
+  ) {
+    return known;
+  }
+  const bundle: ZaicodeServices = { agents, jobs, audits, autopilots, modelSelection };
   bundles.set(agents, bundle);
   return bundle;
 }

@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { IZaicodeAuditLoopService, IZaicodeAuditService, type ServiceCollection } from "@zcode/services";
+import {
+  IZaicodeAuditAutopilotService,
+  IZaicodeAuditLoopService,
+  IZaicodeAuditService,
+  type ServiceCollection,
+} from "@zcode/services";
 import { createZaicodeAuditLoopAdmission } from "../src/host/zaicodeAuditLoopAdmission.js";
 import type { ZaicodeTerminalOutcomeEvent } from "../src/host/zaicodeRunDispatch.js";
 
@@ -24,11 +29,19 @@ interface AdmittedInput {
   executor: { jobId: string };
 }
 
-function harness(options: { autoAudits?: boolean; admitFails?: { code: string; reason: string }; resumeThrows?: boolean } = {}) {
+function harness(options: {
+  autoAudits?: boolean;
+  admitFails?: { code: string; reason: string };
+  resumeThrows?: boolean;
+  campaigns?: { autopilotId: string; state: string; workspaceKey: string }[];
+  autopilotStepThrows?: boolean;
+  withoutAutopilot?: boolean;
+} = {}) {
   const admitted: AdmittedInput[] = [];
   const advanced: string[] = [];
   const resumed: { workspaceKey: string; jobId: string; terminalDisposition: string }[] = [];
   const warnings: string[] = [];
+  const autopilotSteps: string[] = [];
   const loops = {
     admit: async (input: AdmittedInput) => {
       if (options.admitFails) return { ok: false as const, ...options.admitFails };
@@ -45,11 +58,27 @@ function harness(options: { autoAudits?: boolean; admitFails?: { code: string; r
       return null;
     },
   };
+  const campaigns = (options.campaigns ?? []).map((entry) => ({
+    autopilotId: entry.autopilotId,
+    state: entry.state,
+    projects: [{ workspaceKey: entry.workspaceKey }],
+  }));
+  const autopilots = {
+    list: async () => campaigns,
+    step: async (autopilotId: string) => {
+      autopilotSteps.push(autopilotId);
+      if (options.autopilotStepThrows) throw new Error("step failed");
+      return null;
+    },
+  };
   const audits = { getState: async () => ({ autoAudits: options.autoAudits !== false }) };
   const services = {
     getOptional: (descriptor: { channelName: string }) => {
       if (descriptor.channelName === IZaicodeAuditLoopService.channelName) return loops;
       if (descriptor.channelName === IZaicodeAuditService.channelName) return audits;
+      if (descriptor.channelName === IZaicodeAuditAutopilotService.channelName) {
+        return options.withoutAutopilot ? null : autopilots;
+      }
       return null;
     },
   } as unknown as ServiceCollection;
@@ -57,7 +86,7 @@ function harness(options: { autoAudits?: boolean; admitFails?: { code: string; r
     resolveServices: () => services,
     logWarn: (message) => warnings.push(message),
   });
-  return { admit, admitted, advanced, resumed, warnings };
+  return { admit, admitted, advanced, resumed, warnings, autopilotSteps };
 }
 
 function event(overrides: Partial<ZaicodeTerminalOutcomeEvent> = {}): ZaicodeTerminalOutcomeEvent {
@@ -180,4 +209,65 @@ test("a workspace without the loop service is silently skipped", async () => {
   admit(event());
   await tick();
   assert.equal(warnings.length, 0);
+});
+
+test("a running autopilot is ticked by the completion it is waiting on", async () => {
+  const h = harness({ campaigns: [{ autopilotId: "auto-1", state: "RUNNING", workspaceKey: "ws-1" }] });
+  h.admit(event());
+  await tick();
+  assert.deepEqual(h.autopilotSteps, ["auto-1"]);
+});
+
+test("a paused, stopped or converged autopilot is never ticked", async () => {
+  const h = harness({
+    campaigns: [
+      { autopilotId: "paused", state: "PAUSED", workspaceKey: "ws-1" },
+      { autopilotId: "stopped", state: "STOPPED", workspaceKey: "ws-1" },
+      { autopilotId: "clean", state: "CLEAN_VERIFIED", workspaceKey: "ws-1" },
+    ],
+  });
+  h.admit(event());
+  await tick();
+  assert.deepEqual(h.autopilotSteps, []);
+});
+
+test("a completion in another workspace never spends this campaign's authority", async () => {
+  const h = harness({ campaigns: [{ autopilotId: "auto-1", state: "RUNNING", workspaceKey: "somewhere-else" }] });
+  h.admit(event());
+  await tick();
+  assert.deepEqual(h.autopilotSteps, [], "the campaign does not list this workspace");
+});
+
+test("a failed job still ticks the autopilot but admits no new audit", async () => {
+  const h = harness({ campaigns: [{ autopilotId: "auto-1", state: "RUNNING", workspaceKey: "ws-1" }] });
+  h.admit(event({ outcome: "failed" }));
+  await tick();
+  assert.deepEqual(h.autopilotSteps, ["auto-1"], "a failed repair is the event the autopilot waits on");
+  assert.deepEqual(h.admitted, [], "a failure never admits a new audit");
+});
+
+test("a throwing autopilot tick is reported and does not break loop admission", async () => {
+  const h = harness({
+    campaigns: [{ autopilotId: "auto-1", state: "RUNNING", workspaceKey: "ws-1" }],
+    autopilotStepThrows: true,
+  });
+  h.admit(event());
+  await tick();
+  assert.equal(h.admitted.length, 1, "the loop admission must still happen");
+  assert.ok(h.warnings.some((message) => /autopilot/.test(message)), "the failure must be visible");
+});
+
+test("a host with no autopilot service simply runs none", async () => {
+  const h = harness({ withoutAutopilot: true });
+  h.admit(event());
+  await tick();
+  assert.equal(h.admitted.length, 1, "the loop must still work without the autopilot");
+  assert.deepEqual(h.autopilotSteps, []);
+});
+
+test("a campaign waiting on another harness's executor is observed, not skipped", async () => {
+  const h = harness({ campaigns: [{ autopilotId: "auto-1", state: "WAITING_EXECUTOR", workspaceKey: "ws-1" }] });
+  h.admit(event());
+  await tick();
+  assert.deepEqual(h.autopilotSteps, ["auto-1"], "the wait must not be stranded by the event path either");
 });
