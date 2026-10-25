@@ -1,0 +1,216 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import {
+  AUDIT_REPORT_PREAPPROVED_RULE_ID,
+  isAuditReportWrite,
+  resolveZaicodAuditStoreRoot,
+} from "../src/permission/audit-report-path.js";
+import { PermissionService } from "../src/permission/service.js";
+import { isZaicodeProductMode } from "@zcode/shared";
+
+// 2026-10-24 的真实故障：审计 agent 跑在 plan 模式里，每个 wave 的产出（报告文件）
+// 被 mode.plan.nonReadOnly 拒掉，job 却报 completed，campaign 永远卡在
+// "the core artifact file is not on disk"。42 个 campaign、0 个完成的 wave。
+
+const ROOT = "C:\\Users\\op\\.zaicode\\v2\\zaicode-audits";
+const CAMPAIGN = "c0a0fe40-6b79-429b-9e8e-748b3aba6530";
+
+function write(filePath: string) {
+  return { toolName: "Write", input: { file_path: filePath, content: "# report" } };
+}
+
+test("the audit store root uses the data base dir and the product-mode root name", () => {
+  const env = { ZCODE_DATA_BASE_DIR: "D:\\data" } as NodeJS.ProcessEnv;
+  // 产品身份由 `isZaicodeProductMode()` 决定（打包版 main 进程注入 ZCODE_ZAICODE_MODE），
+  // 它读的是本进程的真实状态，不是参数里那个 env；因此这里只断言根名与之一致，
+  // 而不是假设测试进程处于哪种身份。
+  const expectedRootName = isZaicodeProductMode() ? ".zaicode" : ".zcode";
+  assert.equal(resolveZaicodAuditStoreRoot(env), `D:\\data\\${expectedRootName}\\v2\\zaicode-audits`);
+
+  // 数据根缺省时回落到 HOME，与 services 的 getDataBaseDir() 同一优先级。
+  assert.equal(
+    resolveZaicodAuditStoreRoot({ HOME: "E:\\home" } as NodeJS.ProcessEnv),
+    `E:\\home\\${expectedRootName}\\v2\\zaicode-audits`,
+  );
+});
+
+test("a wave report inside the audit store is allowed", () => {
+  assert.equal(
+    isAuditReportWrite({
+      ...write(`${ROOT}\\${CAMPAIGN}\\_ZCode__01_AUDIT_CORE.md`),
+      auditRoot: ROOT,
+      workingDirectory: "V:\\repo",
+    }),
+    true,
+  );
+});
+
+test("the combined handoff and every wave name are all allowed", () => {
+  for (const name of [
+    "_ZCode__01_AUDIT_CORE.md",
+    "_ZCode__02_AUDIT_SECOND_WAVE.md",
+    "_ZCode__03_AUDIT_PERFORMANCE.md",
+    "_ZCode__00_AUDIT_ALL_3.md",
+  ]) {
+    assert.equal(
+      isAuditReportWrite({ ...write(`${ROOT}\\${CAMPAIGN}\\${name}`), auditRoot: ROOT, workingDirectory: "V:\\repo" }),
+      true,
+      name,
+    );
+  }
+});
+
+test("a relative report path resolves against the working directory", () => {
+  assert.equal(
+    isAuditReportWrite({
+      ...write(`.zaicode/v2/zaicode-audits/${CAMPAIGN}/_ZCode__01_AUDIT_CORE.md`),
+      auditRoot: "C:\\Users\\op\\.zaicode\\v2\\zaicode-audits",
+      workingDirectory: "C:\\Users\\op",
+    }),
+    true,
+  );
+});
+
+test("anything else in the store is not a report", () => {
+  for (const name of ["campaign.json", "batches\\batch-1.json", "notes.md", "_ZCode__01_AUDIT_CORE.md.bak"]) {
+    assert.equal(
+      isAuditReportWrite({ ...write(`${ROOT}\\${CAMPAIGN}\\${name}`), auditRoot: ROOT, workingDirectory: "V:\\repo" }),
+      false,
+      name,
+    );
+  }
+});
+
+test("a report-shaped name outside the audit store is not allowed", () => {
+  assert.equal(
+    isAuditReportWrite({
+      ...write("V:\\repo\\_ZCode__01_AUDIT_CORE.md"),
+      auditRoot: ROOT,
+      workingDirectory: "V:\\repo",
+    }),
+    false,
+  );
+});
+
+test("traversal out of the store and cross-drive targets are rejected", () => {
+  // 这一条是 `..` 守卫的独立证据：目标只有两段（`..` 和报告名），文件名检查会放行，
+  // 只有"必须落在审计库之内"把它挡住。少了那个判断，审计 agent 就能写到库外去。
+  assert.equal(
+    isAuditReportWrite({
+      ...write(`${ROOT}\\..\\_ZCode__01_AUDIT_CORE.md`),
+      auditRoot: ROOT,
+      workingDirectory: "V:\\repo",
+    }),
+    false,
+  );
+  assert.equal(
+    isAuditReportWrite({
+      ...write(`${ROOT}\\${CAMPAIGN}\\..\\..\\..\\Windows\\_ZCode__01_AUDIT_CORE.md`),
+      auditRoot: ROOT,
+      workingDirectory: "V:\\repo",
+    }),
+    false,
+  );
+  assert.equal(
+    isAuditReportWrite({
+      ...write("D:\\evil\\_ZCode__01_AUDIT_CORE.md"),
+      auditRoot: ROOT,
+      workingDirectory: "V:\\repo",
+    }),
+    false,
+  );
+});
+
+test("only Write qualifies, and a missing working directory fails closed", () => {
+  const target = `${ROOT}\\${CAMPAIGN}\\_ZCode__01_AUDIT_CORE.md`;
+  assert.equal(
+    isAuditReportWrite({ toolName: "Edit", input: { file_path: target }, auditRoot: ROOT, workingDirectory: "V:\\repo" }),
+    false,
+  );
+  assert.equal(
+    isAuditReportWrite({ toolName: "ApplyPatch", input: { file_path: target }, auditRoot: ROOT, workingDirectory: "V:\\repo" }),
+    false,
+  );
+  assert.equal(
+    isAuditReportWrite({ toolName: "Write", input: { file_path: target }, auditRoot: ROOT }),
+    false,
+  );
+  assert.equal(
+    isAuditReportWrite({ ...write(target), auditRoot: "", workingDirectory: "V:\\repo" }),
+    false,
+  );
+});
+
+test("plan mode still denies every other write", () => {
+  const service = new PermissionService({
+    allowedTools: new Set(),
+    disallowedTools: new Set(),
+    autoApproveHighRisk: false,
+    allowMediumRiskInAutoMode: false,
+    auditStoreRoot: () => ROOT,
+  });
+  const context = {
+    mode: "plan" as const,
+    workingDirectory: "V:\\repo",
+    riskLevel: "medium" as const,
+  };
+  const denied = service.checkPermission(
+    { ...context, ...write("V:\\repo\\src\\index.ts") },
+    { readOnly: false },
+  );
+  assert.equal(denied.decision, "deny");
+  assert.equal(denied.ruleId, "mode.plan.nonReadOnly");
+
+  const bash = service.checkPermission(
+    { ...context, toolName: "Bash", input: { command: "echo hi" } },
+    { readOnly: false, destructive: true },
+  );
+  assert.equal(bash.decision, "deny");
+});
+
+test("plan mode lets an audit wave write its own report and names the rule", () => {
+  const service = new PermissionService({
+    allowedTools: new Set(),
+    disallowedTools: new Set(),
+    autoApproveHighRisk: false,
+    allowMediumRiskInAutoMode: false,
+    auditStoreRoot: () => ROOT,
+  });
+  const decision = service.checkPermission(
+    {
+      mode: "plan",
+      workingDirectory: "V:\\repo",
+      riskLevel: "medium",
+      ...write(`${ROOT}\\${CAMPAIGN}\\_ZCode__01_AUDIT_CORE.md`),
+    },
+    { readOnly: false },
+  );
+  assert.equal(decision.decision, "allow");
+  assert.equal(decision.ruleId, AUDIT_REPORT_PREAPPROVED_RULE_ID);
+});
+
+test("a project deny rule still wins over the audit report allowance", () => {
+  const service = new PermissionService({
+    allowedTools: new Set(),
+    disallowedTools: new Set(),
+    autoApproveHighRisk: false,
+    allowMediumRiskInAutoMode: false,
+    auditStoreRoot: () => ROOT,
+  });
+  const decision = service.checkPermission(
+    {
+      mode: "plan",
+      workingDirectory: "V:\\repo",
+      riskLevel: "medium",
+      ...write(`${ROOT}\\${CAMPAIGN}\\_ZCode__01_AUDIT_CORE.md`),
+    },
+    { readOnly: false },
+    {
+      version: 1,
+      deny: [{ toolName: "Write", ruleContent: "*" }],
+    } as never,
+  );
+  assert.equal(decision.decision, "deny");
+  assert.equal(decision.ruleId, "rule.project.deny");
+});

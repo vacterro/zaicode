@@ -24,6 +24,11 @@ import {
 } from "./zaicode-full-access.js";
 import { webFetchRuleSubjects, wildcardToRegExp } from "./rule-matching.js";
 import { isPreapprovedWorkflowDraftWrite } from "./workflow-draft-path.js";
+import {
+  AUDIT_REPORT_PREAPPROVED_RULE_ID,
+  isAuditReportWrite,
+  resolveZaicodAuditStoreRoot,
+} from "./audit-report-path.js";
 import { applyPermissionUpdates } from "../tool/executor/permission-rules.js";
 import { isWebFetchPreapprovedUrl } from "../tool/webfetch-preapproved.js";
 import type { ToolPermissionRulePolicy } from "../tool/types.js";
@@ -469,6 +474,28 @@ export class PermissionService {
       );
     }
 
+    // A3 审计 wave：审计 agent 是只读的，所以它跑在 plan 模式里；但每个 wave 的产出就是
+    // 它自己那份报告文件。不放行这一条写入，wave 的 job 会「成功」结束而报告不存在，
+    // campaign 永远卡在 "the artifact file is not on disk"（2026-10-24 真实库：42 个
+    // campaign、0 个完成的 wave）。放行范围只有审计库内 `<campaignId>/<报告名>` 这一种
+    // 写入，见 audit-report-path.ts；项目 deny/ask、disallowedTools 和 alwaysAsk 都在
+    // 这个分支之前，别的一切写入照旧被 plan 模式拒掉。
+    if (
+      isAuditReportWrite({
+        toolName: context.toolName,
+        input: context.input,
+        auditRoot: (this.config.auditStoreRoot ?? resolveZaicodAuditStoreRoot)(),
+        workingDirectory: context.workingDirectory,
+      })
+    ) {
+      return this.allow(
+        context,
+        capability,
+        AUDIT_REPORT_PREAPPROVED_RULE_ID,
+        "Plan mode allows an audit wave to write its own report",
+      );
+    }
+
     return this.deny(
       context,
       capability,
@@ -712,6 +739,12 @@ export interface PermissionConfig {
   disallowedTools: Set<string>;
   autoApproveHighRisk: boolean;
   allowMediumRiskInAutoMode: boolean;
+  /**
+   * A3 审计库根目录，plan 模式据此放行 wave 写自己的报告。
+   * 默认在判定时按宿主环境算（见 audit-report-path.ts）；测试和别的宿主可显式注入，
+   * 免得放行与否取决于跑测试那台机器的 HOME。
+   */
+  auditStoreRoot?: () => string;
 }
 
 export const defaultPermissionConfig: PermissionConfig = {
