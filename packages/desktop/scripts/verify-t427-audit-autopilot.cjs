@@ -30,7 +30,6 @@
 // own workspace, and it kills only the process tree it started (by PID).
 const assert = require("node:assert/strict");
 const { execFileSync } = require("node:child_process");
-const crypto = require("node:crypto");
 const fs = require("node:fs");
 const http = require("node:http");
 const os = require("node:os");
