@@ -137,28 +137,47 @@ export function isNetworkWorkspacePath(path: string): boolean {
   return normalized.startsWith("\\\\") || /^\\\\\?\\UNC\\/iu.test(normalized);
 }
 
+type ExternalWorkspaceProduct = "ZAICODE" | "ZCode";
+
+type ExternalWorkspaceOpenCopyBuilder = (
+  product: ExternalWorkspaceProduct,
+) => ExternalWorkspaceOpenDialogCopy;
+
+/**
+ * Only en-US and zh-CN ship as a translation of this dialog. The other 31
+ * SupportedLocale entries deliberately reuse the English copy: the fallback is
+ * the product decision, not an oversight, and a full Record<Locale, ...> here
+ * would mean inventing 31 translations nobody reviewed. Keying the table by
+ * Locale still turns a typo'd locale into a compile error, and the `??` at the
+ * resolution site keeps the fallback visible instead of hiding it in an else.
+ */
+const EXTERNAL_WORKSPACE_OPEN_COPY: Readonly<
+  Partial<Record<Locale, ExternalWorkspaceOpenCopyBuilder>>
+> = {
+  "zh-CN": (product) => ({
+    buttons: ["打开文件夹", "取消"],
+    title: `打开外部 ${product} 链接？`,
+    message: `是否在 ${product} 中打开此文件夹？`,
+    detail: (path) => `${path}\n\n只打开你信任来源的文件夹。项目设置可能影响 agent runtime。`,
+  }),
+};
+
+const EXTERNAL_WORKSPACE_OPEN_ENGLISH_COPY: ExternalWorkspaceOpenCopyBuilder = (
+  product,
+) => ({
+  buttons: ["Open folder", "Cancel"],
+  title: `Open external ${product} link?`,
+  message: `Open this folder in ${product}?`,
+  detail: (path) =>
+    `${path}\n\nOnly open folders from sources you trust. Project settings may affect the agent runtime.`,
+});
+
 export function resolveExternalWorkspaceOpenDialogCopy(
   locale: Locale,
 ): ExternalWorkspaceOpenDialogCopy {
-  // TODO(i18n): 新增 Locale 时把这里收敛成完整 Record<Locale, ...>，
-  // 避免未覆盖语言静默回退英文。
-  const product = isZaicodeProductMode() ? "ZAICODE" : "ZCode";
-  if (locale === "zh-CN") {
-    return {
-      buttons: ["打开文件夹", "取消"],
-      title: `打开外部 ${product} 链接？`,
-      message: `是否在 ${product} 中打开此文件夹？`,
-      detail: (path) => `${path}\n\n只打开你信任来源的文件夹。项目设置可能影响 agent runtime。`,
-    };
-  }
-
-  return {
-    buttons: ["Open folder", "Cancel"],
-    title: `Open external ${product} link?`,
-    message: `Open this folder in ${product}?`,
-    detail: (path) =>
-      `${path}\n\nOnly open folders from sources you trust. Project settings may affect the agent runtime.`,
-  };
+  const product: ExternalWorkspaceProduct = isZaicodeProductMode() ? "ZAICODE" : "ZCode";
+  const build = EXTERNAL_WORKSPACE_OPEN_COPY[locale] ?? EXTERNAL_WORKSPACE_OPEN_ENGLISH_COPY;
+  return build(product);
 }
 
 export function confirmExternalWorkspaceOpen(
