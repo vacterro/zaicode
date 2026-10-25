@@ -478,3 +478,36 @@ test("§12 real inbox: the layer reader maps a live SAIPEN answer, never guessin
     }
   }
 });
+
+test("§13 real grant boundary: a freshly governed project grants nothing, and the reader says so", { skip }, async () => {
+  // The authority boundary, exercised against the engine that actually owns it.
+  // A project SAIPEN governs but has never been granted persistent authority
+  // reports `inactive`, and the reader must refuse to repair there -- no repair
+  // authority is the documented reason, not an unreadable state.
+  //
+  // Deliberately NOT creating a grant: minting one would be inventing an
+  // operator decision, and a test that grants itself authority proves nothing
+  // about the boundary it is supposed to check.
+  const dir = await mkdtemp(join(tmpdir(), "t431-grant-"));
+  const ws = join(dir, "proj");
+  await mkdir(ws, { recursive: true });
+  try {
+    const init = await saipen(ws, ["init"]);
+    assert.equal(init.ok, true, `init failed: ${JSON.stringify(init)}`);
+
+    const { readSaipenPersistentGrant } = await import("../src/zaicode/zaicodeSaipenGrant.js");
+    const answer = await readSaipenPersistentGrant(ws);
+    assert.equal(answer.granted, false, `a fresh project must cover nothing: ${answer.detail}`);
+    assert.equal(answer.grant, undefined, "no grant record, not a blank one");
+    assert.match(answer.detail, /inactive|No persistent grant|persistent_verified/i, answer.detail);
+  } finally {
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      try {
+        await rm(dir, { recursive: true, force: true });
+        break;
+      } catch {
+        await new Promise((resolve) => setTimeout(resolve, 40));
+      }
+    }
+  }
+});
