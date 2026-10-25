@@ -9,6 +9,7 @@ import type {
   CommandResult,
 } from "@zcode/shared/zcode-protocol-v4";
 import { mapAttachmentRefsToTurnAttachments } from "../attachment-refs.js";
+import { materializeAttachmentRefsForQueue } from "../attachment-materialization.js";
 import { admitRecognizedContinue, isRecognizedContinueCommand } from "../continue-command.js";
 import { inputIntentMetadataFromQueueItem } from "../input-intent.js";
 import { startPromptTurn } from "../prompt-turn.js";
@@ -123,6 +124,20 @@ async function editQueueItem(
     // reserved/promoting：该项已经归属一次 dispatch，改文本会与那次提升竞态。
     throw new V4QueueItemEditReservedError(payload.queueItemId);
   }
+  // T-425: attachments (when present) replace the item's whole file set, and
+  // the bytes must be materialised BEFORE the ledger moves: a ref that is still
+  // a bare local path would silently downgrade an item T-419 made recoverable.
+  // `[]` is a real instruction ("this item now carries none"), so presence --
+  // never length -- decides whether this is a replace.
+  const replacement =
+    payload.attachments === undefined
+      ? undefined
+      : await (async () => {
+          const refs = await materializeAttachmentRefsForQueue(record.app, payload.attachments);
+          // core requires one mapping per ref; an empty set maps to undefined,
+          // so normalise it back to [] rather than dropping the instruction.
+          return { refs, attachments: (await mapAttachmentRefsToTurnAttachments(record.app, refs)) ?? [] };
+        })();
   // core reducer 同 id 原地更新（保位）；Core 拒绝 = 权威没改，必须如实上报。
   const edited = await record.app.editQueueItem(payload.queueItemId, payload.newText);
   if (!edited) {
@@ -131,6 +146,23 @@ async function editQueueItem(
       sessionId: record.app.sessionId,
     });
     throw new V4QueueItemNotEditableError(payload.queueItemId);
+  }
+  if (replacement !== undefined) {
+    // Two writes, one accepted edit: if the text landed, a refused attachment
+    // write must not report the whole command as saved. The files did not move.
+    const replaced = await record.app.replaceQueueItemAttachments(
+      payload.queueItemId,
+      replacement.refs,
+      replacement.attachments,
+      { traceContext: record.traceContext },
+    );
+    if (!replaced) {
+      host.logger?.warn?.("v4 editQueueItem attachment replace refused", {
+        queueItemId: payload.queueItemId,
+        sessionId: record.app.sessionId,
+      });
+      throw new V4QueueItemNotEditableError(payload.queueItemId);
+    }
   }
   return undefined;
 }

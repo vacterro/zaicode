@@ -23,6 +23,7 @@ import type {
   TraceContext,
   TurnSteerInput,
   TurnInputIntentMetadata,
+  TurnAttachment,
   TurnSteerRejectReason,
   TurnSteerResult,
   TurnId,
@@ -211,6 +212,12 @@ export interface AgentRuntimeCoreMethods {
   editPendingInputById(options: {
     pendingInputId: string;
     newText: string;
+    traceContext: TraceContext;
+  }): Promise<boolean>;
+  replaceQueueItemAttachments(options: {
+    pendingInputId: string;
+    attachmentRefs: NonNullable<TurnInputIntentMetadata["attachmentRefs"]>;
+    attachments: TurnAttachment[];
     traceContext: TraceContext;
   }): Promise<boolean>;
   reorderPendingInput(options: {

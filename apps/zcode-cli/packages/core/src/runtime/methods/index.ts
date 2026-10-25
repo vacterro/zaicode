@@ -73,6 +73,7 @@ import {
   setFollowupMode,
   setQueueAutoDrain,
 } from "./steering.js";
+import { replaceQueueItemAttachments } from "./queue-attachment-replace.js";
 import { recoverPersistedPendingSteerInputs } from "./pending-input-recovery.js";
 import { restorePersistedQueueAutoDrain } from "./queue-state-restore.js";
 import { createDefaultSubagentPort } from "./subagent.js";
@@ -268,6 +269,7 @@ export function installAgentRuntimeMethods(ctor: AgentRuntimeConstructor): void 
   proto.releasePendingInputReservation = releasePendingInputReservation;
   proto.editPendingInputById = editPendingInputById;
   proto.reorderPendingInput = reorderPendingInput;
+  proto.replaceQueueItemAttachments = replaceQueueItemAttachments;
   proto.setQueueAutoDrain = setQueueAutoDrain;
   proto.completeExternalQueueDrain = completeExternalQueueDrain;
   proto.setFollowupMode = setFollowupMode;

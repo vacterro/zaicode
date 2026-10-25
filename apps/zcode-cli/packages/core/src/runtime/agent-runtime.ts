@@ -51,6 +51,7 @@ import type {
   TraceContext,
   TurnSteerInput,
   TurnInputIntentMetadata,
+  TurnAttachment,
   TurnSteerResult,
   ToolCall,
   TurnState,
@@ -448,6 +449,17 @@ export interface AgentRuntime {
   editPendingInputById(options: {
     pendingInputId: string;
     newText: string;
+    traceContext?: TraceContext;
+  }): Promise<boolean>;
+  /**
+   * v4 queue 单项附件替换：改写已排队项的 durable 附件引用（保位）。refs 必须已是
+   * durable 形态；`attachments` 是同一批 ref 经协议边界映射后的结果，两处必须一起
+   * 移动——只改账本会让 live guide 继续读旧字节。
+   */
+  replaceQueueItemAttachments(options: {
+    pendingInputId: string;
+    attachmentRefs: NonNullable<TurnInputIntentMetadata["attachmentRefs"]>;
+    attachments: TurnAttachment[];
     traceContext?: TraceContext;
   }): Promise<boolean>;
   /** v4 queue 重排：移动 pendingInputId 到 beforePendingInputId 之前（null=队尾）。 */

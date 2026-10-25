@@ -209,7 +209,16 @@ export const commandPayloadSchemas = {
     feedback: z.enum(["like", "dislike"]).nullable(),
   }),
   sendQueuedNow: z.object({ queueItemId: z.string() }),
-  editQueueItem: z.object({ queueItemId: z.string(), newText: z.string() }),
+  editQueueItem: z.object({
+    queueItemId: z.string(),
+    newText: z.string(),
+    // T-425: replacing a queued item's files. Absent = leave the current set
+    // alone, so an existing text-only client keeps its exact behaviour; `[]`
+    // means the item now carries none. Present refs are materialised into the
+    // artifact store before the ledger moves, so a replace can never downgrade
+    // a recoverable item back to a bare local path.
+    attachments: z.array(attachmentRefSchema).optional(),
+  }),
   // beforeQueueItemId = null → 移到队尾。
   reorderQueueItem: z.object({
     queueItemId: z.string(),

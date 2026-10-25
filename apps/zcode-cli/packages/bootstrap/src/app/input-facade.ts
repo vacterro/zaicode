@@ -24,6 +24,7 @@ type InputFacade = Pick<
   | "enqueueDeferredInput"
   | "recordInputHistory"
   | "editQueueItem"
+  | "replaceQueueItemAttachments"
   | "recallPreviousInputHistory"
   | "removeQueueItem"
   | "reserveQueueItem"
@@ -334,6 +335,16 @@ export function createInputFacade(deps: CreateInputFacadeDeps): InputFacade {
       return deps.runtime.editPendingInputById({
         pendingInputId,
         newText,
+        traceContext: options?.traceContext ?? deps.traceContext,
+      });
+    },
+    replaceQueueItemAttachments: async (pendingInputId, attachmentRefs, attachments, options) => {
+      // v4 queue 附件替换：refs 已 durable，runtime 同时改写账本引用与 live drain
+      // 实际读的那份映射结果（保位）。只改其一就是“报告成功、继续用旧字节”。
+      return deps.runtime.replaceQueueItemAttachments({
+        pendingInputId,
+        attachmentRefs,
+        attachments,
         traceContext: options?.traceContext ?? deps.traceContext,
       });
     },

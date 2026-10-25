@@ -1178,6 +1178,12 @@ export interface SessionStorePort {
       intent?: import("./session.port.js").TurnInputIntentMetadata;
       text?: string;
       queuePosition?: number;
+      /**
+       * T-425: replacement attachment refs. Absent preserves; `[]` clears.
+       * The caller has already materialised the bytes, so this only rewrites
+       * the reference a cold recovery reads.
+       */
+      attachments?: import("./session.port.js").TurnInputIntentMetadata["attachmentRefs"];
     }>;
   }): Promise<void>;
   /**

@@ -46,6 +46,18 @@ export async function saveSessionInput(
   const now = Date.now();
   // admitted_sequence 按 session 内账本单调分配；同 id 重入会用 runtime 的实际
   // kind/delivery/payload 修正执行前预 admission，同时保留原序与状态（幂等）。
+  //
+  // T-425：重入的 payload 只由 TurnSteerQueued 事件重建（admission、每次
+  // 附件替换、冷恢复重放都会走到这里），因此它看不见 admission 单独写下的键。
+  // 整段替换会把这些事实静默删掉：`sourceCommandType` 是 createSession ACK
+  // 丢失后查重所依赖的键（create-session-command-fact.ts:16），顶层
+  // `attachments`/`sharedContextRefs` 则是 admission 的另两份镜像。这里按
+  // 「写入方拥有」划分：text/intent/conversationInputIntent 以新 payload 为准
+  // （缺省即删除，避免陈旧值残留），其余键从旧行带过来。
+  //
+  // 不用裸 json_patch：它永远不会删除键，旧 intent 会在新 payload 没有 intent
+  // 时继续存活，正是冷热分叉。这里的两个输入键集不相交，patch 只承担“保留 +
+  // 追加”，删除语义由上面那句 not in 保证。
   db.prepare(
     `
       insert into session_input (
@@ -64,7 +76,21 @@ export async function saveSessionInput(
       on conflict(id) do update set
         kind = excluded.kind,
         delivery = excluded.delivery,
-        payload = excluded.payload,
+        payload = case
+          -- 历史行可能是非 JSON 文本；json_each 会整条报错，此时只能整段替换。
+          when not json_valid(session_input.payload) then excluded.payload
+          else json_patch(
+            coalesce(
+              (
+                select json_group_object(key, value)
+                from json_each(session_input.payload)
+                where key not in ('text', 'intent', 'conversationInputIntent')
+              ),
+              '{}'
+            ),
+            excluded.payload
+          )
+        end,
         time_updated = excluded.time_updated
       `,
   ).run(
@@ -99,6 +125,15 @@ interface SessionInputPatch {
   intent?: TurnInputIntentMetadata;
   text?: string;
   queuePosition?: number;
+  /**
+   * T-425: the replacement attachment refs of a still-queued item.
+   *
+   * Absent means "leave them alone" -- an empty array is the real instruction
+   * "this item now carries none", so presence, never length, decides. The
+   * caller has already materialised the bytes; this layer only rewrites the
+   * reference the recovery path will read.
+   */
+  attachments?: TurnInputIntentMetadata["attachmentRefs"];
 }
 
 function patchObject(value: unknown, patch: SessionInputPatch): unknown {
@@ -109,6 +144,10 @@ function patchObject(value: unknown, patch: SessionInputPatch): unknown {
   return {
     ...current,
     ...(patch.text !== undefined ? { text: patch.text } : {}),
+    // T-425: presence decides, so `[]` clears and absence preserves. Written in
+    // the same object literal as the rest of the patch, which is what makes a
+    // replace atomic with the text/order/delivery rewrite it travels with.
+    ...(patch.attachments !== undefined ? { attachments: patch.attachments } : {}),
     ...(patch.queuePosition !== undefined || intent?.queuePosition !== undefined
       ? {
           order:
@@ -163,15 +202,30 @@ export async function updateSessionInputs(
       if ("conversationInputIntent" in payload) {
         payload.conversationInputIntent = patchObject(payload.conversationInputIntent, update);
       }
+      // T-425: admission writes this top-level copy alongside the two intent
+      // records. The patch re-states it rather than only refreshing it when
+      // present: a queue replace re-emits TurnSteerQueued, whose ledger upsert
+      // arrives with no top-level attachments key, so "present" is not a safe
+      // test for whether a reader still has a value to compare.
+      if (update.attachments !== undefined) {
+        payload.attachments = update.attachments;
+      }
       // 兼容当前 runtime metadata；新写入权威格式仍是 conversationInputIntent。
       if (update.intent) {
         payload.intent = update.intent;
-      } else if ("intent" in payload && update.queuePosition !== undefined) {
+      } else if (
+        "intent" in payload &&
+        (update.queuePosition !== undefined || update.attachments !== undefined)
+      ) {
+        // T-425: the legacy shape carries no conversationInputIntent, so a
+        // replace that only touched that object would be a silent no-op here
+        // and the recovery path would keep reading the old bytes.
         const intent = payload.intent;
         if (intent && typeof intent === "object" && !Array.isArray(intent)) {
           payload.intent = {
             ...(intent as Record<string, unknown>),
-            queuePosition: update.queuePosition,
+            ...(update.queuePosition !== undefined ? { queuePosition: update.queuePosition } : {}),
+            ...(update.attachments !== undefined ? { attachmentRefs: update.attachments } : {}),
           };
         }
       }

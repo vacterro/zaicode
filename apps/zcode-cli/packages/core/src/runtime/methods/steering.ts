@@ -28,6 +28,7 @@ import type {
   TurnSteerResult,
   TurnSteerSource,
   TurnId,
+  TurnInputIntentMetadata,
 } from "../deps.js";
 import { cloneModelSelection } from "../model-selection.js";
 import { createRuntimeModel } from "./runtime-model.js";
@@ -578,9 +579,14 @@ async function settleRemovedSessionInput(
   });
 }
 
-async function persistSessionInputUpdates(
+export async function persistSessionInputUpdates(
   runtime: AgentRuntimeInternal,
-  updates: Array<{ id: string; text?: string; queuePosition?: number }>,
+  updates: Array<{
+    id: string;
+    text?: string;
+    queuePosition?: number;
+    attachments?: TurnInputIntentMetadata["attachmentRefs"];
+  }>,
 ): Promise<void> {
   await runtime.sessionStore?.updateSessionInputs?.({
     sessionID: runtime.sessionId,

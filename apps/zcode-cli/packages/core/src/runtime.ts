@@ -1,4 +1,5 @@
 export { AgentRuntime } from "./runtime/agent-runtime.js";
+export { replaceQueueItemAttachments } from "./runtime/methods/queue-attachment-replace.js";
 export type {
   WorkspaceGenerateTextInput,
   WorkspaceGenerateTextResult,

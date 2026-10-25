@@ -693,6 +693,18 @@ export interface ZCodeApp {
     newText: string,
     options?: { traceContext?: TraceContext },
   ): Promise<boolean>;
+  /**
+   * v4 queue 附件替换：按 pendingInputId 改写排队项的 durable 附件引用（保位）。
+   * refs 必须已 durable（调用方先落盘字节）；`attachments` 是同一批 ref 经协议
+   * 边界映射后的结果，两处必须一起移动，否则 live guide 仍读旧字节。
+   * 未命中或不可替换 → false。
+   */
+  replaceQueueItemAttachments(
+    pendingInputId: string,
+    attachmentRefs: NonNullable<TurnInputIntentMetadata["attachmentRefs"]>,
+    attachments: TurnAttachment[],
+    options?: { traceContext?: TraceContext },
+  ): Promise<boolean>;
   /** v4 queue 重排：移动 pendingInputId 到 beforePendingInputId 之前（null=队尾）。 */
   reorderQueueItem(
     pendingInputId: string,
