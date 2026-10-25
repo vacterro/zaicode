@@ -19,7 +19,8 @@ export interface IZaicodeAuditAutopilotService {
    *
    * No authority field here on purpose. A request that could carry a grant
    * would let the caller authenticate itself; the campaign starts unprivileged
-   * and gains coverage only through `refreshGrant`, which asks SAIPEN.
+   * and gains coverage only from an answer SAIPEN itself gives -- either this
+   * explicit refresh or the live check made at every repair decision.
    */
   start(input: {
     operatorActionId: string;
@@ -39,6 +40,10 @@ export interface IZaicodeAuditAutopilotService {
    * deliberately no way to supply a grant: a caller that could state its own
    * authority would be granting it to itself. Per project, because SAIPEN
    * answers about a directory and that answer says nothing about another one.
+   *
+   * This is the operator's explicit refresh, not a prerequisite: the scheduler
+   * verifies the same authority with the same engine when it decides a repair,
+   * so an authorized campaign needs no click to keep working.
    */
   refreshGrant(
     autopilotId: string,

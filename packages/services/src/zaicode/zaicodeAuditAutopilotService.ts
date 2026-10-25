@@ -85,7 +85,8 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
     if (existing) return existing;
     // Born unprivileged: `start` is the published entry point and therefore the
     // one an untrusted caller reaches. Authority is attached only by
-    // refreshGrant, which reads SAIPEN and takes no grant argument.
+    // refreshGrant and the per-repair check, which read SAIPEN and take no
+    // grant argument.
     const campaign = zaicodeAuditAutopilotNewCampaign({
       autopilotId: randomUUID(),
       operatorActionId: input.operatorActionId,
@@ -113,13 +114,47 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
   }
 
   /**
+   * File ONE project's SAIPEN answer into the campaign record.
+   *
+   * Both the operator's explicit refresh and the scheduler's per-repair check
+   * come through here, so authority has a single write path and can never mean
+   * two different things depending on which one ran. A refusal deletes the
+   * entry: a record SAIPEN no longer backs must not survive as permission.
+   */
+  private recordGrantAnswer(
+    campaign: ZaicodeAuditAutopilotCampaign,
+    workspaceKey: string,
+    answer: ZaicodeAuditAutopilotGrantAnswer,
+    at: string,
+  ): void {
+    // The record comes from disk; a file written before authority became
+    // per-project has no map, and writing into `undefined` would throw.
+    campaign.grants ??= {};
+    if (!answer.grant) {
+      delete campaign.grants[workspaceKey];
+      return;
+    }
+    campaign.grants[workspaceKey] = {
+      authoritySource: answer.grant.authoritySource,
+      scope: answer.grant.scope,
+      goalIngress: answer.grant.goalIngress,
+      issuedAt: at,
+      checkpointDue: answer.grant.checkpointDue,
+    };
+  }
+
+  /**
    * Re-read the standing grant from SAIPEN for ONE project and record it there.
    *
-   * This is the only way a campaign's authority changes after `start`. It takes
-   * no grant argument on purpose: the caller can ask the engine, but it cannot
-   * tell the engine what to answer. It is also per workspace: SAIPEN answers
-   * about a directory, so the answer is filed under that directory's key and
-   * never spread across the campaign's other projects.
+   * This is the operator's explicit refresh. It takes no grant argument on
+   * purpose: the caller can ask the engine, but it cannot tell the engine what
+   * to answer. It is also per workspace: SAIPEN answers about a directory, so
+   * the answer is filed under that directory's key and never spread across the
+   * campaign's other projects.
+   *
+   * It is NOT the only way authority arrives -- `verifyGrantForRepair` asks the
+   * same engine at every repair decision, so an authorized campaign never waits
+   * for this call to be made by hand.
    */
   async refreshGrant(
     autopilotId: string,
@@ -127,24 +162,9 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
     workspacePath: string,
   ): Promise<{ granted: boolean; detail: string } | null> {
     const answer = await this.deps.readGrant(workspacePath);
+    const at = this.now();
     const campaign = await this.mutate(autopilotId, (entry) => {
-      // The record comes from disk; a file written before authority became
-      // per-project has no map, and writing into `undefined` would throw.
-      entry.grants ??= {};
-      if (!answer.grant) {
-        // Withdrawing authority must also withdraw the stored grant: a stale
-        // record would otherwise keep authorizing repairs SAIPEN no longer
-        // backs.
-        delete entry.grants[workspaceKey];
-        return;
-      }
-      entry.grants[workspaceKey] = {
-        authoritySource: answer.grant.authoritySource,
-        scope: answer.grant.scope,
-        goalIngress: answer.grant.goalIngress,
-        issuedAt: this.now(),
-        checkpointDue: answer.grant.checkpointDue,
-      };
+      this.recordGrantAnswer(entry, workspaceKey, answer, at);
     });
     return campaign ? { granted: answer.granted, detail: answer.detail } : null;
   }
@@ -460,6 +480,55 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
   }
 
   /**
+   * Ask SAIPEN for this project's authority at the moment repair is decided.
+   *
+   * The recorded grant is a snapshot of an earlier answer, and an operator can
+   * revoke authority at any time. Dispatching an edit on a stale record would
+   * let withdrawn authority keep changing source, so the check that actually
+   * decides the dispatch is made against the engine NOW. This reads SAIPEN and
+   * takes no grant argument, so it can only confirm or withdraw what the
+   * operator already granted -- never widen it.
+   *
+   * An answer that cannot be obtained withdraws as well: unverifiable authority
+   * is not permission.
+   *
+   * This runs once per repair decision, not on every tick: the cost is one
+   * launcher call (bounded by SAIPEN_STATUS_TIMEOUT_MS) inside the campaign
+   * lock, and a wave that produced no findings never reaches it.
+   */
+  private async verifyGrantForRepair(
+    campaign: ZaicodeAuditAutopilotCampaign,
+    project: ZaicodeAuditAutopilotProject,
+    at: string,
+  ): Promise<{ covered: boolean; reason: string; detail: string; checkpointDue: boolean }> {
+    let answer: ZaicodeAuditAutopilotGrantAnswer;
+    try {
+      answer = await this.deps.readGrant(project.workspacePath);
+    } catch (error) {
+      // Fail closed and forget the record: a query that throws is not evidence
+      // that the grant still exists.
+      this.recordGrantAnswer(campaign, project.workspaceKey, { granted: false, detail: "query failed" }, at);
+      return {
+        covered: false,
+        reason: `repair needs authority, and the SAIPEN query failed (${errorText(error)})`,
+        detail: "the authority query failed",
+        checkpointDue: false,
+      };
+    }
+    // The record follows the live answer in both directions. Keeping a grant
+    // SAIPEN no longer reports is exactly how a revoked permission would survive
+    // in a durable file.
+    this.recordGrantAnswer(campaign, project.workspaceKey, answer, at);
+    const covers = zaicodeAuditAutopilotGrantCovers(campaign, project.workspaceKey);
+    return {
+      covered: covers.covered,
+      reason: `repair needs authority, and ${covers.reason}`,
+      detail: answer.detail,
+      checkpointDue: answer.grant?.checkpointDue === true,
+    };
+  }
+
+  /**
    * Findings exist, so this iteration cannot close until a repair has been
    * attempted. The audit service is idempotent on its own fix title, so a
    * restart cannot create a second job for the same campaign.
@@ -471,17 +540,19 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
     decisions: ZaicodeAuditAutopilotStepResult["decisions"],
     at: string,
   ): Promise<{ action: string | null; dispatchNext: boolean }> {
-    const granted = zaicodeAuditAutopilotGrantCovers(campaign, project.workspaceKey);
+    // Repair is the one step that needs authority, and the audit engine may not
+    // grant it to itself. It is verified against SAIPEN on every repair decision
+    // rather than trusting the campaign's memory, so an authorized campaign
+    // continues with no operator interaction and a revoked one stops here.
+    const granted = await this.verifyGrantForRepair(campaign, project, at);
     if (!granted.covered) {
-      // Repair is the one step that needs authority, and the audit engine may
-      // not grant it to itself. The findings stay recorded; nothing dispatches.
-      const reason = `repair needs authority, and ${granted.reason}`;
+      // The findings stay recorded; nothing dispatches.
       return autopilotRecordResult(
         campaign,
         project,
-        autopilotFailedObservation(project, reason, at),
+        autopilotFailedObservation(project, granted.reason, at),
         decisions,
-        `${project.projectName}: ${reason}`,
+        `${project.projectName}: ${granted.reason}`,
       );
     }
 

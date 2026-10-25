@@ -64,6 +64,18 @@ function reportFor(
   return `${body.join("\n")}\n`;
 }
 
+interface GrantAnswer {
+  granted: boolean;
+  detail: string;
+  grant?: {
+    authoritySource: string;
+    scope: "goal_complete" | "continuous_maintenance";
+    goalIngress: string;
+    checkpointDue: boolean;
+    detail: string;
+  };
+}
+
 interface FakeState {
   campaigns: Map<string, ZaicodeAuditCampaign>;
   /** waveId -> report text, per campaign */
@@ -77,7 +89,15 @@ interface FakeState {
   identity: string;
   failGenerate?: boolean;
   refuseCancel?: boolean;
-  grantAnswer?: { granted: boolean; detail: string; grant?: { authoritySource: string; scope: "goal_complete" | "continuous_maintenance"; goalIngress: string; checkpointDue: boolean; detail: string } };
+  grantAnswer?: GrantAnswer;
+  /**
+   * A per-directory answer, exactly what the real launcher produces: SAIPEN is
+   * asked about a path and its answer covers that path only. When set, it wins
+   * over `grantAnswer` so a test can model one project being granted while
+   * another in the same campaign is not.
+   */
+  grantAnswers?: Record<string, GrantAnswer>;
+  grantReads: string[];
   /**
    * What SAIPEN's inbox answers for a published layer. Defaults to `unknown`,
    * which is what a launcher that did not answer looks like -- and the reason
@@ -235,6 +255,7 @@ function harness(): Harness {
     layerPhase: "unknown",
     layerWorkRef: null,
     layerReads: [],
+    grantReads: [],
   };
   const deps: ZaicodeAuditAutopilotDeps = {
     store: createZaicodeAuditAutopilotStore({ rootDir: () => root }),
@@ -245,7 +266,12 @@ function harness(): Harness {
         return status ? { status } : null;
       },
     },
-    readGrant: async () => state.grantAnswer ?? { granted: false, detail: "no grant" },
+    readGrant: async (workspacePath: string) => {
+      state.grantReads.push(workspacePath);
+      const perPath = state.grantAnswers?.[workspacePath];
+      if (perPath) return perPath;
+      return state.grantAnswer ?? { granted: false, detail: "no grant" };
+    },
     // The real reader is a read-only launcher call; its OBSERVABLE behaviour for
     // this driver is the phase it reports, so the fake answers in the same
     // vocabulary and the driver's own rules stay under test.
@@ -762,6 +788,59 @@ test("U. a granted campaign may repair, and the grant survives a checkpoint", as
   assert.deepEqual(h.state.fixes, ["camp-1"], "a checkpoint being due must not block an authorized repair");
 });
 
+test("U2. a repair verifies authority with SAIPEN itself, not with the campaign's memory", async (t) => {
+  const h = harness();
+  t.after(() => rmSync(h.root, { recursive: true, force: true }));
+  const campaign = await h.service.start({
+    operatorActionId: "op-live-grant",
+    mode: "UNTIL_CLEAN",
+    projects: [{ workspaceKey: "wk", workspacePath: "/repo", projectName: PROJECT }],
+  });
+  h.state.grantAnswer = {
+    granted: true,
+    detail: "verified",
+    grant: {
+      authoritySource: "E-6774",
+      scope: "continuous_maintenance",
+      goalIngress: "goal-0123456789abcdef",
+      checkpointDue: false,
+      detail: "verified",
+    },
+  };
+  // Deliberately NO refreshGrant: an authorized campaign must not depend on the
+  // operator pressing a button. The engine is asked when the repair is decided.
+  await h.service.step(campaign.autopilotId);
+  finishCampaign(h.state, "camp-1", { core: ["CORE-1"] });
+  await h.service.step(campaign.autopilotId);
+
+  assert.deepEqual(h.state.fixes, ["camp-1"], "a standing grant authorizes the repair with no UI step");
+  assert.ok(
+    h.state.grantReads.includes("/repo"),
+    "the repair decision asked SAIPEN about this project's own directory",
+  );
+  const stored = (await h.service.load(campaign.autopilotId))!.grants.wk;
+  assert.equal(stored?.authoritySource, "E-6774", "the live answer is what the campaign records");
+});
+
+test("U3. authority revoked in SAIPEN stops a repair the campaign had already recorded", async (t) => {
+  const h = harness();
+  t.after(() => rmSync(h.root, { recursive: true, force: true }));
+  const campaign = await started(h);
+  assert.equal((await h.service.load(campaign.autopilotId))!.grants.wk?.authoritySource, "E-6774");
+
+  // The operator revokes authority after the campaign recorded it. The next
+  // repair decision must see the revocation, not the durable record.
+  h.state.grantAnswer = { granted: false, detail: "SAIPEN goal authority is invalid: revoked" };
+  await h.service.step(campaign.autopilotId);
+  finishCampaign(h.state, "camp-1", { core: ["CORE-1"] });
+  await h.service.step(campaign.autopilotId);
+
+  assert.deepEqual(h.state.fixes, [], "a revoked grant must not dispatch an edit");
+  const after = (await h.service.load(campaign.autopilotId))!;
+  assert.equal(after.grants.wk, undefined, "the revoked record is withdrawn, not merely ignored");
+  assert.match(after.projects[0]!.stop!.reason, /authority/);
+});
+
 test("V. a second campaign over a workspace another one is working dispatches nothing", async (t) => {
   const h = harness();
   t.after(() => rmSync(h.root, { recursive: true, force: true }));
@@ -834,15 +913,17 @@ test("Y. authority verified for one project never covers another in the same cam
       { workspaceKey: "wk2", workspacePath: "/repo2", projectName: "Other" },
     ],
   });
-  h.state.grantAnswer = {
-    granted: true,
-    detail: "verified for the first project only",
-    grant: {
-      authoritySource: "E-6774",
-      scope: "continuous_maintenance",
-      goalIngress: "goal-0123456789abcdef",
-      checkpointDue: false,
+  h.state.grantAnswers = {
+    "/repo": {
+      granted: true,
       detail: "verified for the first project only",
+      grant: {
+        authoritySource: "E-6774",
+        scope: "continuous_maintenance",
+        goalIngress: "goal-0123456789abcdef",
+        checkpointDue: false,
+        detail: "verified for the first project only",
+      },
     },
   };
   await h.service.refreshGrant(campaign.autopilotId, "wk", "/repo");
