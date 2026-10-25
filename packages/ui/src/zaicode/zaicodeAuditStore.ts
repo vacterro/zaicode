@@ -5,6 +5,7 @@ import type {
   ZaicodeAuditBatchAdmissionResult,
   ZaicodeAuditBatchModelPolicy,
   ZaicodeAuditCampaign,
+  ZaicodeAuditPostAuditPolicy,
   ZaicodeAuditWorker,
   ZaicodeAuditorView,
   ZaicodeAutoPolicy,
@@ -69,6 +70,12 @@ interface ZaicodeAuditStoreState {
       autoWaves?: boolean;
       workerCapacity?: number;
       modelPolicy?: ZaicodeAuditBatchModelPolicy;
+      /**
+       * The operator's explicit post-audit choice. Omitted means REPORTS_ONLY:
+       * the safe default is that a finished audit is a report, not permission to
+       * start editing the project.
+       */
+      postAuditPolicy?: ZaicodeAuditPostAuditPolicy;
     },
   ) => Promise<ZaicodeAuditBatchAdmissionResult | null>;
   pauseBatch: (audits: IZaicodeAuditService, batchId: string) => Promise<ZaicodeAuditBatch | null>;

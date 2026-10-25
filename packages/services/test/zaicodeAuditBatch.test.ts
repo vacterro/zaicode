@@ -301,6 +301,45 @@ test("Quick3 Batch: policy isolation between batches and global settings", async
   }
 });
 
+test("Quick3 Batch: the post-audit choice is recorded on the batch and reaches every campaign", async () => {
+  const h = await createBatchHarness();
+  try {
+    const plain = { workspaceKey: "ws-r1", workspacePath: "C:\\pr1", projectName: "PR1" };
+    const fixing = { workspaceKey: "ws-r2", workspacePath: "C:\\pr2", projectName: "PR2" };
+
+    // Omitting the choice must record REPORTS_ONLY, not an empty field a later
+    // reader could resolve in either direction. The default is the whole point:
+    // a finished audit is evidence, and nothing about it grants repair rights.
+    const byDefault = await h.audits.createBatch({
+      projects: [plain],
+      planOnly: true,
+      workerCapacity: 2,
+    });
+    assert.equal(byDefault.batch.postAuditPolicy, "REPORTS_ONLY", "an unasked batch is reports-only");
+    const defaultCampaign = await h.audits.getCampaign(byDefault.batch.campaignIds[0]!);
+    assert.equal(defaultCampaign?.postAuditPolicy, "REPORTS_ONLY");
+
+    // The explicit AUDIT_AND_FIX choice travels with the batch and with each
+    // member campaign, so a resumed or recovered batch keeps the operator's
+    // decision instead of falling back to the safe default halfway through.
+    const explicit = await h.audits.createBatch({
+      projects: [fixing],
+      planOnly: true,
+      workerCapacity: 2,
+      postAuditPolicy: "FIX_WITH_SAIPEN",
+    });
+    assert.equal(explicit.batch.postAuditPolicy, "FIX_WITH_SAIPEN");
+    const explicitCampaign = await h.audits.getCampaign(explicit.batch.campaignIds[0]!);
+    assert.equal(explicitCampaign?.postAuditPolicy, "FIX_WITH_SAIPEN");
+
+    const reloaded = await h.audits.listBatches();
+    const stored = reloaded.find((batch) => batch.batchId === explicit.batch.batchId);
+    assert.equal(stored?.postAuditPolicy, "FIX_WITH_SAIPEN", "the choice survives a reload");
+  } finally {
+    await h.dispose();
+  }
+});
+
 test("Quick3 Batch: request idempotency and write-ahead admission recovery", async () => {
   const h = await createBatchHarness();
   try {

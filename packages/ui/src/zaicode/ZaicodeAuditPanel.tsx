@@ -22,6 +22,7 @@ import {
   zaicodeAuditProjectState,
   zaicodeAuditStage,
   zaicodeAuditTotalMs,
+  type ZaicodeAuditPostAuditPolicy,
   type ZaicodeAuditProjectState,
 } from "@zcode/shared";
 import { Switch } from "@/components/ui/switch.js";
@@ -109,6 +110,15 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
   const [exportingDrift, setExportingDrift] = useState(false);
   const [pendingBatchAction, setPendingBatchAction] = useState<string | null>(null);
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set([workspace.workspacePath]));
+  /**
+   * What happens after the three waves finish and the combined handoff is
+   * validated. REPORTS_ONLY is the default on purpose: a finished audit is
+   * evidence, not permission to edit the project. AUDIT_AND_FIX reuses the same
+   * REPORTS_ONLY generation and hands the validated findings to the project's
+   * own SAIPEN inbox, where an admitted executor owns the repair -- the batch
+   * never becomes a second implementer itself.
+   */
+  const [postAuditPolicy, setPostAuditPolicy] = useState<ZaicodeAuditPostAuditPolicy>("REPORTS_ONLY");
 
   const projects: ZaicodeAuditProject[] = useMemo(() => {
     const known = readZaicodeKnownProjects().map((project) => ({
@@ -189,13 +199,19 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
         planOnly,
         workerCapacity: store.globalConcurrency,
         autoWaves: store.autoWaves,
+        postAuditPolicy,
       });
       playZaicodeSound(planOnly ? "audit.plan" : "audit.start");
       if (result) {
+        const repairNote =
+          postAuditPolicy === "FIX_WITH_SAIPEN" && !planOnly
+            ? " Validated findings will be published to each project's SAIPEN inbox for its own executor."
+            : "";
         toast(
-          planOnly
+          (planOnly
             ? `Planned Quick3 batch for ${result.admittedCount} projects (${result.skippedCount} skipped, ${result.duplicateCount} duplicates).`
-            : `Started Quick3 batch for ${result.admittedCount} projects with capacity ${store.globalConcurrency}.`,
+            : `Started Quick3 batch for ${result.admittedCount} projects with capacity ${store.globalConcurrency}.`) +
+            repairNote,
         );
       }
     } finally {
@@ -716,6 +732,30 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
                     aria-label="Sequential wave auto-advance"
                     onCheckedChange={(enabled) => void store.setAutoWaves(audits, enabled)}
                   />
+                </div>
+
+                {/* After the audit: report, or hand the findings to SAIPEN */}
+                <div className="mt-2 flex items-center justify-between border-b border-border/50 pb-2">
+                  <div className="min-w-0">
+                    <span className="font-medium text-foreground">After the audit</span>
+                    <p className="text-[10px] text-foreground-subtlest">
+                      {postAuditPolicy === "REPORTS_ONLY"
+                        ? "Reports only: the combined handoff is the result and nothing edits the project."
+                        : "Audit + fix: validated findings are published to each project's SAIPEN inbox, whose admitted executor repairs them."}
+                    </p>
+                  </div>
+                  <select
+                    aria-label="After the audit"
+                    className="border border-border bg-surface px-1 py-0.5"
+                    value={postAuditPolicy}
+                    disabled={startingBatch}
+                    onChange={(event) =>
+                      setPostAuditPolicy(event.target.value as ZaicodeAuditPostAuditPolicy)
+                    }
+                  >
+                    <option value="REPORTS_ONLY">Reports only (default)</option>
+                    <option value="FIX_WITH_SAIPEN">Audit + fix (SAIPEN executor)</option>
+                  </select>
                 </div>
 
                 {/* Expected Workload */}
