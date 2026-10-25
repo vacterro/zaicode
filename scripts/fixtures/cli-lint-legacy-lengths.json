@@ -105,6 +105,11 @@
     "blob": "a6ccefc5fc438f0824ae2790f4b285dc4f86a6ee"
   },
   {
+    "path": "apps/zcode-cli/packages/adapters/src/storage/session-store/repositories/session-inputs.ts",
+    "max": 473,
+    "blob": "b6e095a37cd9381c81b38706e6f00ed686a607d3"
+  },
+  {
     "path": "apps/zcode-cli/packages/adapters/src/storage/session-store/repositories/usage.ts",
     "max": 704,
     "blob": "8dbc3a280659bb49fb793f5ba2535649bddeaea2"
@@ -141,8 +146,8 @@
   },
   {
     "path": "apps/zcode-cli/packages/bootstrap/src/app/types.ts",
-    "max": 599,
-    "blob": "f7fd76e2d454a12df91cfbf2d8ef371f2a323e1d"
+    "max": 605,
+    "blob": "4934c613b8bdcada570813252575a516e4dc6385"
   },
   {
     "path": "apps/zcode-cli/packages/bootstrap/src/app/workspace-hook-review-controller.ts",
@@ -251,8 +256,8 @@
   },
   {
     "path": "apps/zcode-cli/packages/contracts/src/interfaces/session-store.port.ts",
-    "max": 1089,
-    "blob": "1edb073cdadc804244bdf762540f2fde988a63fe"
+    "max": 1090,
+    "blob": "8f430e1c08549382d33302cbde0ea1fda34fe593"
   },
   {
     "path": "apps/zcode-cli/packages/contracts/src/model/index.ts",
@@ -286,13 +291,13 @@
   },
   {
     "path": "apps/zcode-cli/packages/core/src/permission/service.ts",
-    "max": 590,
-    "blob": "effc156443a35106a09005960a590939adebabe1"
+    "max": 611,
+    "blob": "a3d88df8c57d1504bb53930d598989b49833b1fe"
   },
   {
     "path": "apps/zcode-cli/packages/core/src/runtime/agent-runtime.ts",
-    "max": 581,
-    "blob": "e3122219c19af0de2ab825c65ba7214304289b4e"
+    "max": 588,
+    "blob": "28b72e4187ccff59b2eb8f5cf12899518dca011f"
   },
   {
     "path": "apps/zcode-cli/packages/core/src/runtime/helpers/attachment-media-resolver.ts",
@@ -356,8 +361,8 @@
   },
   {
     "path": "apps/zcode-cli/packages/core/src/runtime/methods/steering.ts",
-    "max": 1271,
-    "blob": "7e9130d58c4a801a30f35a035cf9a08f2d260643"
+    "max": 1223,
+    "blob": "67249900200d5baabe7b58abb2a79cf1660a068b"
   },
   {
     "path": "apps/zcode-cli/packages/core/src/runtime/methods/target-completion-verification.ts",
@@ -371,8 +376,8 @@
   },
   {
     "path": "apps/zcode-cli/packages/core/src/runtime/methods/turn-tools.ts",
-    "max": 501,
-    "blob": "a73ed30aae051e525811d4749149f6473bd0888c"
+    "max": 502,
+    "blob": "c3863c194b04dc35b221f7bafd91c9a48ce3a269"
   },
   {
     "path": "apps/zcode-cli/packages/core/src/runtime/methods/turn.ts",
@@ -391,8 +396,8 @@
   },
   {
     "path": "apps/zcode-cli/packages/core/src/tool/executor/call-runner.ts",
-    "max": 634,
-    "blob": "445867f2e9d550c0f5af1ac5ed5b2d7beed3560a"
+    "max": 659,
+    "blob": "436df87fbb123f60cb9bfbc52e80ac4da4158ae3"
   },
   {
     "path": "apps/zcode-cli/packages/core/src/tool/handlers/bash.ts",

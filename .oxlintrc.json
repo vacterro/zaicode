@@ -39,6 +39,23 @@
       }
     },
     {
+      // T-431: the A3 autopilot panel carries the campaign row, its wave progress,
+      // the admission choice and the delivery state in one projection; splitting it
+      // would scatter one screen's rule across files that only ever render together.
+      "files": ["packages/ui/src/zaicode/ZaicodeAuditAutopilotPanel.tsx"],
+      "rules": {
+        "max-lines": ["error", { "max": 422, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      // T-427/T-431: one service owns the campaign lifecycle -- admission, wave
+      // dispatch, delivery handoff, remediation owner and the durable receipt.
+      "files": ["packages/services/src/zaicode/zaicodeAuditAutopilotService.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 425, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
       "files": ["packages/shared/src/zaicodeSessionHealth.ts"],
       "rules": {
         "max-lines": ["error", { "max": 435, "skipBlankLines": true, "skipComments": true }]
