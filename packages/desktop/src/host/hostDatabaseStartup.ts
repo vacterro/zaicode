@@ -102,6 +102,9 @@ export function createHostDatabaseStartup(options: {
   return {
     coordinator,
     dispose: () => {
+      // 先停协调器再中止准备：待执行的自动重试若还活着，会在宿主退出时再发起一次
+      // SQL（SRC-317:T-426）。只 abort 不取消，等于把自动恢复留在关机之后。
+      coordinator.dispose();
       abort.abort();
       sampler?.stop();
     },

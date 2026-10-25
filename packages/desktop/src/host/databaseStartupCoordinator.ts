@@ -15,20 +15,67 @@ type Report = (
   details?: { databaseId: string; migration?: DatabaseMigrationFacts; finalDatabase?: boolean },
 ) => void;
 
-/** 每窗口一个启动所有者。失败只由显式 retry 推进，刷新和重复请求不重新执行 SQL。 */
+/**
+ * 自动恢复的边界。只决定「同一份已判定可重试的失败」能再试几次、隔多久；
+ * 什么错误可重试仍由 `canRetryDatabaseStartup` 单独判定，这里不复制那份清单。
+ */
+export interface DatabaseStartupAutoRetry {
+  /** 首次失败之后还能自动重试的总次数。耗尽后回到纯手动重试。 */
+  maxAttempts: number;
+  /** 第 n 次自动重试（从 1 开始）之前的等待毫秒数。 */
+  delayMs: (attempt: number) => number;
+}
+
+/** 定时器可注入：生产用 setTimeout，测试用可控的假调度，避免用真实睡眠证明恢复。 */
+export interface DatabaseStartupAutoRetryScheduler {
+  schedule: (callback: () => void, delayMs: number) => unknown;
+  cancel: (handle: unknown) => void;
+}
+
+const DEFAULT_AUTO_RETRY: DatabaseStartupAutoRetry = {
+  maxAttempts: 3,
+  delayMs: (attempt) => Math.min(5_000, 750 * 2 ** (attempt - 1)),
+};
+
+/**
+ * 每窗口一个启动所有者。失败由显式 retry 或**有界的**自动恢复推进，
+ * 刷新和重复请求不重新执行 SQL。
+ *
+ * SRC-317:T-426：此前唯一的推进者是操作员控制消息，于是一次瞬时的、已被分类为
+ * 可安全重试的失败（锁超时、I/O、磁盘满……）会把整个应用停在失败页，直到人来点
+ * 重试 —— 这正是「普通可恢复故障不应要求人工诊断」。自动恢复复用同一个 retry
+ * 路径（同样的状态重置、attemptId 轮换和 canRetryDatabaseStartup 判据），所以它
+ * 不会凭空造出成功，也不会重试本不该重试的错误。
+ */
 export class DatabaseStartupCoordinator {
   private readonly baselines = new Map<string, string | null | undefined>();
   private readonly migrations = new Map<string, DatabaseMigrationFacts>();
+  private readonly autoRetry: DatabaseStartupAutoRetry | null;
+  private readonly scheduler: DatabaseStartupAutoRetryScheduler;
   private running = false;
   private started = false;
+  private disposed = false;
+  private autoAttempts = 0;
+  private pendingAutoRetry: unknown = null;
   private state: DatabaseStartupState;
   constructor(
     private readonly options: {
       startupId?: string;
       prepare: (report: Report) => Promise<void>;
       publish: (state: DatabaseStartupState) => void;
+      autoRetry?: DatabaseStartupAutoRetry | null;
+      scheduler?: DatabaseStartupAutoRetryScheduler;
     },
   ) {
+    this.autoRetry = options.autoRetry === undefined ? DEFAULT_AUTO_RETRY : options.autoRetry;
+    this.scheduler = options.scheduler ?? {
+      schedule: (callback, delayMs) => {
+        const timer = setTimeout(callback, delayMs);
+        timer.unref?.();
+        return timer;
+      },
+      cancel: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+    };
     const now = Date.now();
     this.state = {
       schemaVersion: 1,
@@ -61,8 +108,16 @@ export class DatabaseStartupCoordinator {
     await this.run();
   }
   async retry(attemptId: string): Promise<void> {
-    if (this.running || !canRetryDatabaseStartup(this.state) || attemptId !== this.state.attemptId)
-      return;
+    // 先认身份再动状态：携带过期 attemptId 的迟到消息必须整体无效。若先取消排程
+    // 再比对，一条陈旧消息就会取消掉仍有效的自动恢复，把应用留在失败页——那正是
+    // 这条自动恢复路径要消除的「等人来救」。
+    if (attemptId !== this.state.attemptId) return;
+    this.cancelAutoRetry();
+    await this.retryNow();
+  }
+  /** 操作员显式重试：无限次，只要 canRetryDatabaseStartup 仍允许。 */
+  private async retryNow(): Promise<void> {
+    if (this.running || this.disposed || !canRetryDatabaseStartup(this.state)) return;
     this.migrations.clear();
     this.baselines.clear();
     this.state = {
@@ -83,6 +138,36 @@ export class DatabaseStartupCoordinator {
       disk: [],
     };
     await this.run();
+  }
+  /**
+   * 失败之后：能自动救就排一次有界重试，否则安静地留在手动重试。
+   * 判据与手动路径完全相同，所以这里不会把不可重试的错误变成重试循环。
+   */
+  private scheduleAutoRetry(): void {
+    if (this.disposed || !this.autoRetry || !canRetryDatabaseStartup(this.state)) return;
+    // 预算耗尽：停止自动推进。失败状态已由 report("failed") 发布，手动重试和它的
+    // 诊断 attemptId 都还在，所以这里什么都不用再做。
+    if (this.autoAttempts >= this.autoRetry.maxAttempts) return;
+    this.autoAttempts += 1;
+    // 排程绑定「这一次失败」的 attemptId。手动重试或下一轮失败都会轮换它，所以一个
+    // 已经被取代/取消的计时器（clearTimeout 收不回已派发的回调）在这里自然失效。
+    const forAttemptId = this.state.attemptId;
+    this.pendingAutoRetry = this.scheduler.schedule(() => {
+      this.pendingAutoRetry = null;
+      if (this.disposed || this.state.attemptId !== forAttemptId) return;
+      void this.retryNow();
+    }, this.autoRetry.delayMs(this.autoAttempts));
+  }
+  private cancelAutoRetry(): void {
+    if (this.pendingAutoRetry !== null) {
+      this.scheduler.cancel(this.pendingAutoRetry);
+      this.pendingAutoRetry = null;
+    }
+  }
+  /** 宿主退出：取消待执行的自动重试，不再发起新的 SQL。 */
+  dispose(): void {
+    this.disposed = true;
+    this.cancelAutoRetry();
   }
   private async run(): Promise<void> {
     this.running = true;
@@ -141,10 +226,13 @@ export class DatabaseStartupCoordinator {
       this.publish();
     };
     report("starting");
+    let failed = false;
     try {
       await this.options.prepare(report);
       report("ready");
+      this.autoAttempts = 0;
     } catch (error) {
+      failed = true;
       this.state = {
         ...this.state,
         failedPhase: this.state.phase,
@@ -164,6 +252,8 @@ export class DatabaseStartupCoordinator {
       );
     } finally {
       this.running = false;
+      // 排在 running 清零之后：重试本身也要通过 running 守卫，否则会被自己挡掉。
+      if (failed) this.scheduleAutoRetry();
     }
   }
 }
