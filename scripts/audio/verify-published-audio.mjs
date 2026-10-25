@@ -183,6 +183,10 @@ export function profileAccount(value) {
  * exclusion cannot hide a real leak.
  */
 const EXAMPLE_PATH_SURFACE = [
+  // This gate has to quote the shape it refuses. Its own docstrings illustrate a
+  // fixture path and a POSIX home path; without this entry the gate refuses the
+  // file that implements it and therefore refuses every push carrying the gate.
+  "/scripts/audio/verify-published-audio.mjs",
   "/test/",
   "/tests/",
   ".test.",
