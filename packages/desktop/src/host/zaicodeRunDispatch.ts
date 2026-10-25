@@ -29,6 +29,7 @@ import {
 } from "@zcode/shared";
 import type { ZaicodeDelegationSpool } from "./zaicodeDelegationSpool.js";
 import { watchProviderQuotaCircuit } from "./hostProviderQuotaCircuit.js";
+import { watchAuditInteractions } from "./zaicodeAuditInteractionGuard.js";
 
 /**
  * What the host knows when a job really ends. It is produced only from the
@@ -55,6 +56,8 @@ interface ZaicodeRunDispatchDeps {
     workspaceIdentity?: string;
   }) => ServiceCollection;
   logWarn: (message: string, error?: unknown) => void;
+  /** 非失败事实（例如由流程策略收口的交互）。缺席即不记录，派发照常。 */
+  logInfo?: (message: string) => void;
   /** Runtime delegation channel (T-10); absent = no agent-initiated delegation. */
   delegationSpool?: ZaicodeDelegationSpool;
   /**
@@ -263,11 +266,44 @@ export function createZaicodeJobExecutor(deps: ZaicodeRunDispatchDeps): ZaicodeJ
         })
       : null;
 
+    // A3 审计作业的交互守卫：工具面收窄让 auditor 看不到 AskUserQuestion，但恢复旧会话
+    // 或宿主版本错配仍可能让它问出来。问的是流程自身的下一步就不弹框、不等人，按
+    // 「无人类回答」收口；安全/范围的提问照旧留给操作员。判定只信 job.auditMetadata。
+    const auditInteractionGuard = agentService
+      ? (() => {
+          try {
+            return watchAuditInteractions({
+              agentService,
+              taskService,
+              workspace: {
+                workspacePath: job.workspacePath,
+                ...(job.workspaceIdentity ? { workspaceIdentity: job.workspaceIdentity } : {}),
+              },
+              sessionId: taskId,
+              auditMetadata: job.auditMetadata,
+              jobId: job.id,
+              nextTransition: "await the wave artifact; the scheduler decides the next wave",
+              onResolved: (record) => {
+                deps.logInfo?.(
+                  `ZAICODE: audit interaction ${record.interactionId} resolved by workflow policy (${record.classification}, job=${record.jobId}, wave=${record.waveId})`,
+                );
+              },
+              logWarn: (message, error) => deps.logWarn(`ZAICODE: ${message} (job=${job.id})`, error),
+            });
+          } catch (error) {
+            // 守卫是增强，派发本身不能因为它开不起来。
+            deps.logWarn(`ZAICODE: audit interaction guard unavailable (job=${job.id})`, error);
+            return null;
+          }
+        })()
+      : null;
+
     if (jobService) {
       const disposable = taskService.onDynamicTaskTerminalOutcome(taskId)((result) => {
         if (result.inputId !== traceId) return;
         disposable.dispose();
         quotaCircuitWatch?.dispose();
+        auditInteractionGuard?.dispose();
         deps.delegationSpool?.close(job.id);
         void jobService
           .reportRunOutcome({
@@ -316,6 +352,7 @@ export function createZaicodeJobExecutor(deps: ZaicodeRunDispatchDeps): ZaicodeJ
     } catch (error) {
       // 派发失败不会有终态回写来收口这条订阅，必须在这里放掉，否则每次失败都漏一个监听器。
       quotaCircuitWatch?.dispose();
+      auditInteractionGuard?.dispose();
       throw error;
     }
 

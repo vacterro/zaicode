@@ -123,6 +123,7 @@ export * from "./zaicode-audit-autopilot-executor.js";
 export * from "./zaicode-audit-autopilot-transitions.js";
 export * from "./zaicode-audit-autopilot-wait.js";
 export * from "./zaicode-audit-interaction-policy.js";
+export * from "./zaicode-audit-interaction-decision.js";
 export * from "./zaicode-audit-evidence.js";
 export * from "./zaicode-audit-delivery.js";
 export * from "./zaicode-delegation.js";

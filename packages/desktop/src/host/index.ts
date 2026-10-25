@@ -2934,6 +2934,10 @@ parentPort.on("message", async (e: Electron.MessageEvent) => {
                       : {}),
                   }),
                 logWarn: (message, error) => logger.warn(message, error),
+                // A procedural audit interaction resolved by policy is a normal
+                // fact, not a warning: it says the campaign kept moving without
+                // a human, which is what an unattended run should be able to read.
+                logInfo: (message) => logger.info(message),
               }),
             );
             // The autopilot clock starts with the services it reads. It is
