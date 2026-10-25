@@ -61,6 +61,7 @@ import { validateInitialModelToolInput, validateInput, validateOutput } from "./
 import type { ExecutableToolCall } from "../types.js";
 import { resolveEmbeddedSearchBranchCapability } from "../../embedded-search/capability.js";
 import { resolveToolEntryModelContract } from "../model-contract.js";
+import { isToolNameDisallowed } from "../tool-visibility.js";
 
 export async function executeToolCall(
   deps: ToolExecutorDeps,
@@ -117,6 +118,36 @@ async function executeToolCallImpl(
   });
   const traceId = traceContext.traceId;
   const turnId = traceContext.turnId ?? deps.turnId;
+
+  // 本轮工具面禁用的名字在这里也要拦一次。provider 面裁剪只是让模型看不见它，
+  // 不阻止模型凭上下文、被截断的历史或直接照抄旧调用发出这个名字；那种调用若继续
+  // 往下走就会进入权限流程，变成一次等着真人回答的确认——恰恰是本轮明确不该发生的事。
+  // 复用 registry-miss 的生命周期（ToolNotFound + tool.call.not_found），因为对模型而言
+  // 事实相同：这个工具不可用。
+  if (entry && isToolNameDisallowed(canonicalToolCall.name, options?.disallowedTools)) {
+    const result = createErrorResult(
+      toolCall,
+      createCoreError(
+        CoreErrorType.ToolNotFound,
+        `Tool not available this turn: ${toolCall.name}`,
+        {
+          context: { toolCallId: toolCall.id, toolName: toolCall.name },
+          recoverable: false,
+        },
+      ),
+    );
+    await emitToolCallError(deps, toolCall.id, traceContext, turnId, result.error);
+    deps.logger?.warn("Tool call rejected because the turn's tool surface excludes it", {
+      ...traceContextToLogContext(traceContext),
+      event: "tool.call.not_found",
+      module: "core.tool.executor",
+      status: "failed",
+      toolCallId: toolCall.id,
+      toolName: toolCall.name,
+    });
+    telemetry?.finishFailed("lookup", "configuration", result.error);
+    return result;
+  }
 
   if (!entry) {
     const result = createErrorResult(

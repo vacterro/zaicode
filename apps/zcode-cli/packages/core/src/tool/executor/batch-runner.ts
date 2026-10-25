@@ -45,6 +45,7 @@ export async function executeToolBatch(
           traceContext: options?.traceContext,
           subagentModelOverride: options?.subagentModelOverride,
           model: options?.model,
+          ...(options?.disallowedTools ? { disallowedTools: options.disallowedTools } : {}),
         }),
       ),
     );
@@ -79,10 +80,12 @@ export async function* executeToolSchedule(
 
     const groupResults = await executeBatch(groupTools, {
       automationTurn: options?.automationTurn,
+      offPeakTurn: options?.offPeakTurn,
       signal: options?.signal,
       traceContext: options?.traceContext,
       subagentModelOverride: options?.subagentModelOverride,
       model: options?.model,
+      ...(options?.disallowedTools ? { disallowedTools: options.disallowedTools } : {}),
       maxConcurrency,
     });
     allResults.push(...groupResults);

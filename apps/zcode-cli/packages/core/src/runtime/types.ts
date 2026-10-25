@@ -733,6 +733,8 @@ export interface ExecuteToolsOptions {
   /** 仅透传给当前 turn 同步等待的 Agent child。 */
   subagentModelOverride?: import("@zcode/contracts").SubagentRunOptions["modelOverride"];
   model?: Model;
+  /** 本 turn provider 面已隐藏的工具；执行边界据此再拒一次直接点名调用。 */
+  toolDisallowlist?: readonly string[];
   onBatchStart?: (toolCallIds: string[]) => Promise<void>;
 }
 

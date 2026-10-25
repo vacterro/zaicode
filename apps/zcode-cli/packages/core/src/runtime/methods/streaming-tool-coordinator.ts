@@ -287,6 +287,7 @@ async function executeDuringStream(
   const execution = await runtime.executeTools([toolCall], schedule, {
     subagentModelOverride: state.subagentModelOverride,
     model: state.model,
+    ...(state.toolDisallowlist ? { toolDisallowlist: state.toolDisallowlist } : {}),
     automationTurn: isAutomationMutationRestrictedTurn(state),
     offPeakTurn: isOffPeakCreateRestrictedTurn(state),
     signal: options.abortSignal,

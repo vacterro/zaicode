@@ -86,6 +86,7 @@ export async function executeTools(
     traceContext,
     subagentModelOverride: options?.subagentModelOverride,
     model: options?.model,
+    ...(options?.toolDisallowlist ? { disallowedTools: options.toolDisallowlist } : {}),
   });
   let results: ToolExecutionResult[] = [];
 

@@ -173,6 +173,12 @@ export interface ToolExecuteOptions {
   traceContext?: TraceContext;
   subagentModelOverride?: SubagentRunOptions["modelOverride"];
   model?: Model;
+  /**
+   * 本轮禁止执行的工具。provider 面已经按同一份名单裁剪，但裁剪只影响模型**看见**什么：
+   * 模型仍可能凭上下文或被截断的历史直接发出这个名字。到这里再判一次，调用才会真的
+   * 被拒；只靠隐藏会让调用落进权限流程，变成一次没人回答的真人确认。
+   */
+  disallowedTools?: readonly string[];
 }
 
 export interface ToolBatchExecuteOptions extends ToolExecuteOptions {
