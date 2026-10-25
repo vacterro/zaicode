@@ -270,6 +270,8 @@ export { ZaicodeOptimizationService } from "./zaicode/zaicodeOptimizationService
 export { adaptStatsEventsToOptimizationDataset } from "./zaicode/zaicodeOptimizationAdapter.js";
 export { IZaicodeAuditService } from "./zaicode/zaicodeAudits.js";
 export { ZaicodeAuditService } from "./zaicode/zaicodeAuditService.js";
+export { IZaicodeAuditInteractionJournal } from "./zaicode/zaicodeAuditInteractions.js";
+export { createZaicodAuditInteractionJournal } from "./zaicode/zaicodeAuditInteractionJournal.js";
 export { AUDIT_LOOP_JOB_PREFIX, ZaicodeAuditLoopService } from "./zaicode/zaicodeAuditLoopService.js";
 export { createZaicodeAuditGateRunner } from "./zaicode/zaicodeAuditGates.js";
 export { createZaicodeSaipenOwnershipQuery } from "./zaicode/zaicodeSaipenOwnership.js";
@@ -472,8 +474,10 @@ import { ZaicodeAuditService } from "./zaicode/zaicodeAuditService.js";
 import { IZaicodeAuditLoopService } from "./zaicode/zaicodeAuditLoops.js";
 import { ZaicodeAuditLoopService } from "./zaicode/zaicodeAuditLoopService.js";
 import { IZaicodeAuditAutopilotService } from "./zaicode/zaicodeAuditAutopilots.js";
+import { IZaicodeAuditInteractionJournal } from "./zaicode/zaicodeAuditInteractions.js";
 import { createZaicodeAuditAutopilot } from "./zaicode/zaicodeAuditAutopilotRuntime.js";
 import { createZaicodeAuditAutopilotStore } from "./zaicode/zaicodeAuditAutopilotStore.js";
+import { createZaicodAuditInteractionJournal } from "./zaicode/zaicodeAuditInteractionJournal.js";
 import { createZaicodeAuditGateRunner } from "./zaicode/zaicodeAuditGates.js";
 import { createZaicodeSaipenOwnershipQuery } from "./zaicode/zaicodeSaipenOwnership.js";
 import {
@@ -2558,11 +2562,18 @@ export function createLocalServices(options: {
   // A3 Quick3 autopilot (T-427 / SRC-318): the durable parent across audit
   // iterations. It drives the audit service above rather than replacing it, and
   // it reaches repair authority only through the SAIPEN grant reader.
+  //
+  // The interaction journal sits beside the campaign store on purpose: both are
+  // the durable half of one unattended campaign, and both are read by the panel.
+  const zaicodeAuditAutopilotRoot = () => join(resolveAppConfigDir(), "zaicode-audit-autopilots");
+  const zaicodeAuditInteractions = createZaicodAuditInteractionJournal({
+    rootDir: zaicodeAuditAutopilotRoot,
+  });
   const zaicodeAuditAutopilotService = createZaicodeAuditAutopilot({
     audits: zaicodeAuditService,
     jobs: zaicodeJobService,
     store: createZaicodeAuditAutopilotStore({
-      rootDir: () => join(resolveAppConfigDir(), "zaicode-audit-autopilots"),
+      rootDir: zaicodeAuditAutopilotRoot,
     }),
     sourceIdentityOf: (workspacePath) => zaicodeAuditService.sourceIdentityOf(workspacePath),
     logger: {
@@ -2710,6 +2721,7 @@ export function createLocalServices(options: {
     .register(IZaicodeAuditService, zaicodeAuditService)
     .register(IZaicodeAuditLoopService, zaicodeAuditLoopService)
     .register(IZaicodeAuditAutopilotService, zaicodeAuditAutopilotService)
+    .register(IZaicodeAuditInteractionJournal, zaicodeAuditInteractions)
     .register(ICommandsService, createCommandsService({ isDesktopRuntime: true }))
     .register(
       IHooksService,

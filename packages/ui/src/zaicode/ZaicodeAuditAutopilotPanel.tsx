@@ -1,10 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Play, Pause, ShieldCheck, Square, Zap } from "lucide-react";
-import type { ZaicodeAuditAutopilotCampaign, ZaicodeAuditAutopilotMode } from "@zcode/shared";
+import type {
+  ZaicodeAuditAutopilotCampaign,
+  ZaicodeAuditAutopilotMode,
+  ZaicodeAuditInteractionRecord,
+} from "@zcode/shared";
 import { cn } from "@/components/lib/utils.js";
 import { toast } from "@/components/ui/toast.js";
 import type { ZaicodeServices } from "./zaicodeServices.js";
 import {
+  zaicodeAuditAutopilotEventHistory,
   zaicodeAuditAutopilotGrantSummary,
   zaicodeAuditAutopilotIsLive,
   zaicodeAuditAutopilotRows,
@@ -90,6 +95,13 @@ export function ZaicodeAuditAutopilotPanel({
   const [selected, setSelected] = useState<ReadonlySet<string>>(
     () => new Set([workspace.workspacePath]),
   );
+  /**
+   * Decisions the workflow policy took by itself, read from the same durable
+   * journal the host guard writes. Shown as history, never as approvals: the
+   * whole point of the record is that no human answered.
+   */
+  const interactions = services.auditInteractions;
+  const [events, setEvents] = useState<ZaicodeAuditInteractionRecord[]>([]);
 
   const refresh = useCallback(async () => {
     if (!autopilots) return;
@@ -99,7 +111,15 @@ export function ZaicodeAuditAutopilotPanel({
     } catch (error) {
       setLoadError(error instanceof Error ? error.message : String(error));
     }
-  }, [autopilots]);
+    if (!interactions) return;
+    try {
+      setEvents(await interactions.read());
+    } catch {
+      // History is supplementary: a host too old to answer leaves it empty
+      // rather than replacing the campaign view with an error.
+      setEvents([]);
+    }
+  }, [autopilots, interactions]);
 
   useEffect(() => {
     void refresh();
@@ -304,6 +324,7 @@ export function ZaicodeAuditAutopilotPanel({
           const rows = zaicodeAuditAutopilotRows(campaign, auditCampaigns);
           const covered = zaicodeAuditAutopilotGrantSummary(campaign);
           const busyHere = busy?.startsWith(`${campaign.autopilotId}:`) ?? false;
+          const history = zaicodeAuditAutopilotEventHistory(campaign, events);
           return (
             <div
               key={campaign.autopilotId}
@@ -420,6 +441,30 @@ export function ZaicodeAuditAutopilotPanel({
                   ))}
                 </tbody>
               </table>
+
+              {/* Automatic continuation decisions. Labelled as policy, never as
+                  an approval: nobody answered these questions. */}
+              {history.length > 0 ? (
+                <div className="mt-1.5 border-t border-border/60 pt-1.5" data-zaicode-autopilot-history>
+                  <div className="text-[10px] uppercase text-foreground-subtlest">
+                    Automatic continuation decisions ({history.length})
+                  </div>
+                  <ul className="mt-0.5 flex flex-col gap-0.5">
+                    {history.slice(-6).map((event, index) => (
+                      <li
+                        key={`${event.at}:${event.wave}:${index}`}
+                        className="flex flex-wrap items-baseline gap-x-2 text-[10px] text-foreground-subtle"
+                      >
+                        <span className="font-mono text-foreground-subtlest">{event.at}</span>
+                        <span className="rounded border border-border px-1">{event.wave}</span>
+                        <span>{event.classification}</span>
+                        <span className="text-foreground-subtlest">→ {event.transition}</span>
+                        <span className="text-foreground-subtlest">· {event.decidedBy}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
             </div>
           );
         })}

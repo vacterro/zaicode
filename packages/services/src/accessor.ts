@@ -44,6 +44,7 @@ import type { IZaicodeStatsService } from "./zaicode/zaicodeStats.js";
 import type { IZaicodeOptimizationService } from "./zaicode/zaicodeOptimization.js";
 import type { IZaicodeAuditService } from "./zaicode/zaicodeAudits.js";
 import type { IZaicodeAuditAutopilotService } from "./zaicode/zaicodeAuditAutopilots.js";
+import type { IZaicodeAuditInteractionJournal } from "./zaicode/zaicodeAuditInteractions.js";
 
 /** UI 层消费的统一服务接口 */
 export interface IServiceAccessor {
@@ -104,4 +105,10 @@ export interface IServiceAccessor {
   readonly zaicodeAuditService?: IZaicodeAuditService;
   /** ZAICODE A3 Quick3 autopilot (local host only). */
   readonly zaicodeAuditAutopilotService?: IZaicodeAuditAutopilotService;
+  /**
+   * Durable record of audit interactions a workflow policy resolved (T-432).
+   * Read-only for the UI: it exists so an operator can see which decisions were
+   * taken by policy rather than by them.
+   */
+  readonly zaicodeAuditInteractionJournal?: IZaicodeAuditInteractionJournal;
 }

@@ -28,21 +28,13 @@ import {
   shouldResolveZaicodeAuditInteractionWithPolicy,
   type ZaicodeJobAuditMetadata,
   type ZaicodeAuditInteractionClass,
+  type ZaicodeAuditInteractionRecord,
 } from "@zcode/shared";
 
-/** 一条已经由策略收口的审计交互，用于持久化与事后审计。 */
-export interface ZaicodeAuditInteractionRecord {
-  readonly interactionId: string;
-  readonly jobId: string;
-  readonly campaignId: string;
-  readonly waveId: string;
-  readonly classification: ZaicodeAuditInteractionClass;
-  /** 决定者是流程策略，不是人；记录里写清楚，免得日后被读成人批准。 */
-  readonly decisionSource: "workflow_policy";
-  readonly resolution: "continued_without_human_answer";
-  readonly timestamp: string;
-  readonly nextTransition: string;
-}
+// The record shape lives in @zcode/shared so the durable journal and the panel
+// can name it without importing a host module. Re-exported here because the
+// guard is where it is produced.
+export type { ZaicodeAuditInteractionRecord };
 
 interface AuditQuestionLike {
   question?: unknown;
@@ -120,6 +112,15 @@ export function watchAuditInteractions(options: {
   jobId: string;
   /** 下一跳的描述（例如「等待 wave 产物校验」），只用于记录。 */
   nextTransition: string;
+  /**
+   * Durable memory of resolutions from earlier runs.
+   *
+   * The in-memory set below only knows one dispatch. A cold restart can
+   * re-announce an interaction the previous process already answered; without
+   * this the new process would answer it a second time, and it could not tell a
+   * replay from a question a live wave is actually asking.
+   */
+  wasResolvedBefore?(interactionId: string): boolean;
   onResolved?(record: ZaicodeAuditInteractionRecord): void;
   now?(): number;
   logWarn?(message: string, error?: unknown): void;
@@ -141,6 +142,9 @@ export function watchAuditInteractions(options: {
         // 同一 requestId 会因恢复丢失的 protocol id 而重发；策略只收口一次，
         // 否则每次重发都会再投一次应答。
         if (responded.has(interactionId)) return;
+        // 冷启动后运行时会重播上一进程已经收口过的提问。磁盘上的记录是同一条
+        // 判定的事实来源：已经答过就不再答，也不把它当成新问题重新分类。
+        if (options.wasResolvedBefore?.(interactionId)) return;
 
         const decision = decideZaicodeAuditInteraction({
           auditMetadata: options.auditMetadata,

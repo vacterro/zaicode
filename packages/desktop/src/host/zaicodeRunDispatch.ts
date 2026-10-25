@@ -30,6 +30,7 @@ import {
 import type { ZaicodeDelegationSpool } from "./zaicodeDelegationSpool.js";
 import { watchProviderQuotaCircuit } from "./hostProviderQuotaCircuit.js";
 import { watchAuditInteractions } from "./zaicodeAuditInteractionGuard.js";
+import type { IZaicodeAuditInteractionJournal } from "@zcode/services/node";
 
 /**
  * What the host knows when a job really ends. It is produced only from the
@@ -60,6 +61,12 @@ interface ZaicodeRunDispatchDeps {
   logInfo?: (message: string) => void;
   /** Runtime delegation channel (T-10); absent = no agent-initiated delegation. */
   delegationSpool?: ZaicodeDelegationSpool;
+  /**
+   * Durable record of interactions a workflow policy resolved. Absent = the
+   * guard still works for one run, but a resolved question could be answered
+   * again after a restart.
+   */
+  auditInteractions?: IZaicodeAuditInteractionJournal;
   /**
    * Called once, after a terminal outcome was durably written. The audit loop
    * admits from this and nothing else; a host that omits it simply runs no
@@ -283,7 +290,19 @@ export function createZaicodeJobExecutor(deps: ZaicodeRunDispatchDeps): ZaicodeJ
               auditMetadata: job.auditMetadata,
               jobId: job.id,
               nextTransition: "await the wave artifact; the scheduler decides the next wave",
+              // The journal outlives this process: a restart must not answer a
+              // question the previous run already resolved.
+              ...(deps.auditInteractions
+                ? { wasResolvedBefore: (id: string) => deps.auditInteractions!.wasResolved(id) }
+                : {}),
               onResolved: (record) => {
+                // Persist before logging: a crash between the two must not lose
+                // the resolution while the log says it happened.
+                try {
+                  deps.auditInteractions?.record(record);
+                } catch (error) {
+                  deps.logWarn(`ZAICODE: audit interaction record could not be written (job=${job.id})`, error);
+                }
                 deps.logInfo?.(
                   `ZAICODE: audit interaction ${record.interactionId} resolved by workflow policy (${record.classification}, job=${record.jobId}, wave=${record.waveId})`,
                 );

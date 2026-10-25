@@ -257,6 +257,8 @@ export { IZaicodeAuditService } from "./zaicode/zaicodeAudits.js";
 // 实现、常量与工厂由 host 侧从 @zcode/services/node 引入（见 node.ts）。
 export { IZaicodeAuditLoopService } from "./zaicode/zaicodeAuditLoops.js";
 export { IZaicodeAuditAutopilotService } from "./zaicode/zaicodeAuditAutopilots.js";
+// 同为 descriptor + 类型：实现（JSONL 追加写）留在 node.ts，renderer 只需频道名与形状。
+export { IZaicodeAuditInteractionJournal } from "./zaicode/zaicodeAuditInteractions.js";
 export type {
   ZaicodeSaipenOwnershipDeps,
   ParsedBoardDoingTicket,

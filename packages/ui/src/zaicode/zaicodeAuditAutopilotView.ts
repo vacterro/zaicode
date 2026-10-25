@@ -5,6 +5,7 @@ import {
   type ZaicodeAuditAutopilotMode,
   type ZaicodeAuditAutopilotProject,
   type ZaicodeAuditAutopilotState,
+  type ZaicodeAuditInteractionRecord,
 } from "@zcode/shared";
 
 /**
@@ -259,4 +260,52 @@ export function zaicodeAuditAutopilotIsLive(campaign: ZaicodeAuditAutopilotCampa
     campaign.state === "WAITING_EXECUTOR" ||
     campaign.state === "PAUSED"
   );
+}
+
+export interface ZaicodeAuditAutopilotEvent {
+  /** What happened, in the campaign's own vocabulary. */
+  transition: string;
+  /** Who decided. Policy is spelled out; this panel never says "approved". */
+  decidedBy: string;
+  /** The wave this belongs to, when the record carries one. */
+  wave: string;
+  at: string;
+  /** The classification the policy applied, verbatim. */
+  classification: string;
+}
+
+/**
+ * The campaign's event history from the durable interaction journal.
+ *
+ * The journal records the QUICK3 campaign id, because that is the identity the
+ * host guard gets from trusted job metadata. An autopilot campaign covers many
+ * Quick3 campaigns (one per iteration), so the history is every record whose
+ * campaign id belongs to one of this campaign's projects -- current or a past
+ * iteration. Filtering on the autopilot id alone would show nothing.
+ *
+ * Ordered oldest first so the newest transition reads last, which is how the
+ * other campaign facts are laid out.
+ *
+ * `decidedBy` never says the human approved anything. A record exists precisely
+ * because no human answered, and calling that an approval would be a false
+ * claim about the operator.
+ */
+export function zaicodeAuditAutopilotEventHistory(
+  campaign: ZaicodeAuditAutopilotCampaign,
+  records: readonly ZaicodeAuditInteractionRecord[],
+): ZaicodeAuditAutopilotEvent[] {
+  const campaignIds = new Set<string>();
+  for (const project of campaign.projects) {
+    if (project.campaignId) campaignIds.add(project.campaignId);
+    for (const iteration of project.iterations) campaignIds.add(iteration.campaignId);
+  }
+  return records
+    .filter((record) => campaignIds.has(record.campaignId))
+    .map((record) => ({
+      transition: record.nextTransition,
+      decidedBy: "workflow policy — no human answered",
+      wave: record.waveId || "—",
+      at: record.timestamp,
+      classification: record.classification,
+    }));
 }

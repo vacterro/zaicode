@@ -8,6 +8,7 @@ import {
   type ZaicodeAuditAutopilotState,
 } from "@zcode/shared";
 import {
+  zaicodeAuditAutopilotEventHistory,
   zaicodeAuditAutopilotGrantSummary,
   zaicodeAuditAutopilotIsLive,
   zaicodeAuditAutopilotNeedsOperator,
@@ -327,4 +328,81 @@ test("a waiting project shows the layer it waits on, and is not an operator deci
 test("a waiting campaign is live: the operator may still pause or stop it", () => {
   assert.equal(zaicodeAuditAutopilotIsLive(campaign({ state: "WAITING_EXECUTOR" })), true);
   assert.equal(zaicodeAuditAutopilotNeedsOperator("WAITING_EXECUTOR"), false);
+});
+
+test("an iteration's resolved interactions show as policy events, never as approvals", () => {
+  const events = zaicodeAuditAutopilotEventHistory(
+    campaign({
+      projects: [
+        project({
+          campaignId: "quick3-current",
+          iterations: [
+            {
+              iteration: 1,
+              campaignId: "quick3-earlier",
+              runId: "run-1",
+              sourceIdentity: "git:aaa:1111",
+              completedSourceIdentity: "git:bbb:2222",
+              startedAt: NOW,
+              completedAt: NOW,
+              waveArtifacts: {},
+              combinedSha256: null,
+              findingIds: [],
+              remediationJobIds: [],
+              remediationApplied: false,
+              outcome: "clean",
+              outcomeCode: null,
+              failure: null,
+            },
+          ],
+        }),
+      ],
+    }),
+    [
+      {
+        interactionId: "perm_1",
+        jobId: "job-1",
+        campaignId: "quick3-earlier",
+        waveId: "core",
+        classification: "ROUTINE_WORKFLOW_CONFIRMATION",
+        decisionSource: "workflow_policy",
+        resolution: "continued_without_human_answer",
+        timestamp: NOW,
+        nextTransition: "await the wave artifact",
+      },
+      {
+        interactionId: "perm_2",
+        jobId: "job-2",
+        campaignId: "quick3-current",
+        waveId: "second",
+        classification: "RESOLVABLE_TECHNICAL_CHOICE",
+        decisionSource: "workflow_policy",
+        resolution: "continued_without_human_answer",
+        timestamp: NOW,
+        nextTransition: "start the performance wave",
+      },
+      {
+        interactionId: "perm_3",
+        jobId: "job-9",
+        campaignId: "someone-elses-campaign",
+        waveId: "core",
+        classification: "ROUTINE_WORKFLOW_CONFIRMATION",
+        decisionSource: "workflow_policy",
+        resolution: "continued_without_human_answer",
+        timestamp: NOW,
+        nextTransition: "not this campaign",
+      },
+    ],
+  );
+
+  // Both the open campaign and the closed iteration belong to this autopilot;
+  // another campaign's decisions must not appear under it.
+  assert.deepEqual(
+    events.map((event) => event.wave),
+    ["core", "second"],
+  );
+  for (const event of events) {
+    assert.match(event.decidedBy, /workflow policy/u);
+    assert.doesNotMatch(event.decidedBy, /approv/u, "policy is not a human approval");
+  }
 });

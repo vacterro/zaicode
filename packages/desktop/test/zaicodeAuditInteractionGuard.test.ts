@@ -135,6 +135,47 @@ test("a repeated announcement of the same interaction is answered once", async (
   disposable.dispose();
 });
 
+test("an interaction resolved by the previous process is not resolved again after a restart", async () => {
+  // P1-09. A cold restart builds a new guard with no memory, and the runtime
+  // replays the question the earlier process already answered. Answering it a
+  // second time would push a resolution for an interaction nobody is waiting
+  // on, and would report a decision that had already been taken.
+  const bus = emitter();
+  let answers = 0;
+  const records: ZaicodeAuditInteractionRecord[] = [];
+  const durable = new Set(["perm_1"]);
+
+  const disposable = watchAuditInteractions({
+    agentService: { onDynamicSessionEvent: bus.subscribe as never },
+    taskService: {
+      respondElicitation: async () => {
+        answers += 1;
+        return true;
+      },
+    },
+    workspace: { workspacePath: "/repo" },
+    sessionId: "sess-test",
+    auditMetadata: AUDIT,
+    jobId: "zaicode-job:abc",
+    nextTransition: "await the wave artifact",
+    wasResolvedBefore: (id) => durable.has(id),
+    onResolved: (record) => records.push(record),
+  });
+
+  bus.fire(userInputRequest("perm_1", SCREENSHOT_QUESTIONS));
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.equal(answers, 0, "a question the journal already holds is not answered twice");
+  assert.deepEqual(records, [], "and no second decision is recorded");
+
+  // A genuinely new interaction is still resolved normally in that same run.
+  bus.fire(userInputRequest("perm_2", SCREENSHOT_QUESTIONS));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(answers, 1);
+  assert.equal(records.length, 1);
+  disposable.dispose();
+});
+
 test("a security question in an audit job is left to the operator", async () => {
   const bus = emitter();
   let answers = 0;

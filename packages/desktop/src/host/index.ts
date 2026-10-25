@@ -67,6 +67,7 @@ import {
   OffPeakPermanentDispatchError,
   type HostApiNetworkTransport,
   type OffPeakRequestAuthBuilder,
+  IZaicodeAuditInteractionJournal,
 } from "@zcode/services/node";
 import { createHostResourceUsageResponder } from "./hostResourceUsage.js";
 import { createZaicodeJobExecutor } from "./zaicodeRunDispatch.js";
@@ -1582,6 +1583,16 @@ const zaicodeAuditAutopilotHeartbeat = createZaicodeAuditAutopilotHeartbeat({
   services: () => activeServices,
   logWarn: (message, error) => logger.warn(message, error),
 });
+/**
+ * The durable interaction journal, taken from the service collection.
+ *
+ * Resolved lazily because the collection is built after this module body runs.
+ * The instance must be the registered one: a second journal over the same file
+ * would keep its own index and could disagree about what was already resolved.
+ */
+function auditInteractionJournal(): IZaicodeAuditInteractionJournal | null {
+  return activeServices?.getOptional(IZaicodeAuditInteractionJournal) ?? null;
+}
 let activeHostApiNetworkTransport: HostApiNetworkTransport | null = null;
 /** 本地 host services 的资源遥测订阅；远端连接的订阅由各自的 connection handle 持有。 */
 let activeLocalResourceTelemetry: IDisposable | null = null;
@@ -2925,6 +2936,7 @@ parentPort.on("message", async (e: Electron.MessageEvent) => {
             setZaicodeJobExecutor(
               createZaicodeJobExecutor({
                 delegationSpool,
+                auditInteractions: auditInteractionJournal() ?? undefined,
                 onTerminalOutcome: admitAuditLoop,
                 resolveServices: (request) =>
                   resolveAutomationTargetServices({

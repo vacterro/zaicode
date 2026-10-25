@@ -184,6 +184,12 @@ export const ServiceChannels = {
   ZaicodeAuditLoops: "zaicode-audit-loops",
   /** ZAICODE A3 Quick3 autopilot (T-427): the durable parent across audit iterations. */
   ZaicodeAuditAutopilots: "zaicode-audit-autopilots",
+  /**
+   * ZAICODE audit interaction journal (T-432): the durable record of questions a
+   * workflow policy resolved without a human. The host guard asks it whether an
+   * interaction was already answered, and the panel shows it as event history.
+   */
+  ZaicodeAuditInteractions: "zaicode-audit-interactions",
   /** ZAICODE Optimization subsystem (SRC-206): local-first efficiency & analytics. */
   ZaicodeOptimization: "zaicode-optimization",
 } as const;

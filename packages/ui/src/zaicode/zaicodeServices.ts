@@ -3,6 +3,7 @@ import type {
   IServiceAccessor,
   IZaicodeAgentService,
   IZaicodeAuditAutopilotService,
+  IZaicodeAuditInteractionJournal,
   IZaicodeAuditService,
   IZaicodeJobService,
 } from "@zcode/services";
@@ -15,6 +16,12 @@ export interface ZaicodeServices {
   audits: IZaicodeAuditService | null;
   /** The A3 Quick3 autopilot (T-427); absent until the host registers it. */
   autopilots: IZaicodeAuditAutopilotService | null;
+  /**
+   * Durable record of interactions the audit workflow policy resolved
+   * (T-432). Read-only here: the panel shows them as the campaign's event
+   * history so a policy decision is never mistaken for a human approval.
+   */
+  auditInteractions: IZaicodeAuditInteractionJournal | null;
   /** The machine's available provider/model view; the store validates a seeded default against it. */
   modelSelection: IModelSelectionService;
 }
@@ -40,6 +47,7 @@ export function resolveZaicodeServices(accessor: IServiceAccessor): ZaicodeServi
   if (!agents || !jobs) return null;
   const audits = accessor.zaicodeAuditService ?? null;
   const autopilots = accessor.zaicodeAuditAutopilotService ?? null;
+  const auditInteractions = accessor.zaicodeAuditInteractionJournal ?? null;
   const modelSelection = accessor.modelSelectionService;
   const known = bundles.get(agents);
   if (
@@ -47,11 +55,19 @@ export function resolveZaicodeServices(accessor: IServiceAccessor): ZaicodeServi
     known.jobs === jobs &&
     known.audits === audits &&
     known.autopilots === autopilots &&
+    known.auditInteractions === auditInteractions &&
     known.modelSelection === modelSelection
   ) {
     return known;
   }
-  const bundle: ZaicodeServices = { agents, jobs, audits, autopilots, modelSelection };
+  const bundle: ZaicodeServices = {
+    agents,
+    jobs,
+    audits,
+    autopilots,
+    auditInteractions,
+    modelSelection,
+  };
   bundles.set(agents, bundle);
   return bundle;
 }
