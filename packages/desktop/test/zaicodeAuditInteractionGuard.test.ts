@@ -285,6 +285,42 @@ test("a failed delivery is retried on the next announcement, not swallowed", asy
   disposable.dispose();
 });
 
+test("a delivery the runtime does not accept is retried and never recorded", async () => {
+  // `respondElicitation` resolves a boolean. `false` means the runtime did not
+  // take the answer, so the question is still open: a record written here would
+  // claim a continuation that never happened, and the replay check would then
+  // suppress the retry that could still resolve it.
+  const bus = emitter();
+  const records: ZaicodeAuditInteractionRecord[] = [];
+  let attempts = 0;
+  const disposable = watchAuditInteractions({
+    agentService: { onDynamicSessionEvent: bus.subscribe as never },
+    taskService: {
+      respondElicitation: async () => {
+        attempts += 1;
+        return attempts > 1;
+      },
+    },
+    workspace: { workspacePath: "/repo" },
+    sessionId: "sess-test",
+    auditMetadata: AUDIT,
+    jobId: "zaicode-job:abc",
+    nextTransition: "await the wave artifact",
+    onResolved: (record) => records.push(record),
+  });
+
+  bus.fire(userInputRequest("perm_6", SCREENSHOT_QUESTIONS));
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(records.length, 0, "a refused delivery is not a resolution");
+
+  bus.fire(userInputRequest("perm_6", SCREENSHOT_QUESTIONS));
+  await new Promise((resolve) => setTimeout(resolve, 10));
+
+  assert.equal(attempts, 2, "a refused delivery must be retried on the next announcement");
+  assert.equal(records.length, 1, "the accepted delivery is what gets recorded");
+  disposable.dispose();
+});
+
 test("disposing the guard stops all resolution", async () => {
   const bus = emitter();
   let answers = 0;

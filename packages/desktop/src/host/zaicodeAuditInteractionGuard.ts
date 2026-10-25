@@ -166,7 +166,18 @@ export function watchAuditInteractions(options: {
             // 既不是挑选项，也不是声称被批准。
             content: { answers: {} },
           })
-          .then(() => {
+          .then((accepted) => {
+            // A resolved `false` is a delivery the runtime did NOT take. Treating it
+            // as success would leave the question open while a durable record claims
+            // it continued, and the replay check would then suppress every retry.
+            // Same handling as a thrown error: the id stays unanswered.
+            if (accepted === false) {
+              responded.delete(interactionId);
+              options.logWarn?.(
+                `ZAICODE: audit interaction ${interactionId} was not accepted by the runtime`,
+              );
+              return;
+            }
             options.onResolved?.({
               interactionId,
               jobId: options.jobId,
