@@ -502,8 +502,17 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
     // first audit) it enters a durable WAIT on the published layer itself. The
     // inbox is then the observation channel, and the next audit happens only
     // once that layer is closed AND the bytes moved.
+    //
+    // The condition is DELIVERY, not the recorded post-audit policy. Delivery is
+    // the fact that the findings are physically in SAIPEN's inbox, and from that
+    // moment SAIPEN's maintainer will read them there; the policy field only says
+    // what the audit campaign itself intended to do afterwards. Keying on the
+    // policy would miss every audit generated under REPORTS_ONLY -- which is
+    // exactly what this parent generates -- and would then fall through to
+    // `fixWithSaipen`, starting a SECOND implementer on a tree whose findings
+    // another harness has already been handed. One audit, one implementer.
     const audit = await this.deps.audit.getCampaign(project.campaignId!);
-    if (audit?.remediationOwner === "SAIPEN_OWNED" && audit.delivery?.state === "delivered") {
+    if (audit?.delivery?.state === "delivered") {
       const where = audit.delivery.rel;
       if (!where) {
         // A delivered receipt without a layer path cannot be observed: the

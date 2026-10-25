@@ -13,6 +13,7 @@ import { ZaicodeJobRepo } from "../src/zaicode/zaicodeJobRepo.js";
 import { ZaicodeJobService } from "../src/zaicode/zaicodeJobService.js";
 import { ZaicodeAuditService } from "../src/zaicode/zaicodeAuditService.js";
 import { resolveSaipenHome, resolveSaipenLauncher, runLauncherDefault } from "../src/zaicode/zaicodeSaipenOwnership.js";
+import { readSaipenAuditLayer } from "../src/zaicode/zaicodeSaipenAuditLayer.js";
 import type { ZaicodeJobExecutor } from "../src/zaicode/zaicodeJobs.js";
 
 /**
@@ -414,6 +415,59 @@ test("§11 cross-harness: ZAICODE publishes into a real SAIPEN project, and SAIP
     try { agentRepo.close(); } catch { /* already closed */ }
     try { jobRepo.close(); } catch { /* already closed */ }
     await new Promise((resolve) => setTimeout(resolve, 30));
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      try {
+        await rm(dir, { recursive: true, force: true });
+        break;
+      } catch {
+        await new Promise((resolve) => setTimeout(resolve, 40));
+      }
+    }
+  }
+});
+
+test("§12 real inbox: the layer reader maps a live SAIPEN answer, never guessing closure", { skip }, async () => {
+  // The autopilot decides whether to start another audit from this reader, so the
+  // shape of SAIPEN's REAL answer -- not a hand-written fixture -- is what has to
+  // be understood. A freshly enqueued layer is nobody's Work yet: it must read as
+  // `pending`. Treating it as closed would re-audit unchanged bytes and let the
+  // campaign "converge" on a repair no executor ever made.
+  const dir = await mkdtemp(join(tmpdir(), "t431-layer-"));
+  const ws = join(dir, "proj");
+  await mkdir(ws, { recursive: true });
+  try {
+    const init = await saipen(ws, ["init"]);
+    assert.equal(init.ok, true, `init failed: ${JSON.stringify(init)}`);
+    const goal = await saipen(ws, ["goal", "probe the audit layer reader"]);
+    assert.equal(goal.ok, true, `goal failed: ${JSON.stringify(goal)}`);
+
+    const bodyPath = join(dir, "audit-body.md");
+    await writeFile(bodyPath, "# Real layer\n\nNO VERIFIED CORE DEFECTS.\n", "utf8");
+    const enqueued = await saipen(ws, [
+      "audit", "enqueue",
+      "--producer", "zaicode_a3",
+      "--operation-id", "a3-t431-layer-probe",
+      "--file", bodyPath,
+    ]);
+    assert.equal(enqueued.ok, true, `enqueue failed: ${JSON.stringify(enqueued)}`);
+    const layerRel = `audit/${enqueued.layer}.md`;
+
+    const observation = await readSaipenAuditLayer(ws, layerRel, "git:t431:aaaa", "2026-10-25T00:00:00.000Z");
+    assert.equal(observation.phase, "pending", `a fresh layer is not closed: ${observation.detail}`);
+    assert.equal(observation.sourceIdentity, "git:t431:aaaa", "the reader never invents the source revision");
+
+    // The opposite direction: an artifact that was never published cannot be
+    // closed either, however healthy the inbox is.
+    const absent = await readSaipenAuditLayer(ws, "audit/9999.md", "git:t431:aaaa", "2026-10-25T00:00:00.000Z");
+    assert.equal(absent.phase, "unknown", "a layer SAIPEN has never heard of is unknown, not closed");
+
+    // And a directory with no SAIPEN governance at all is unknown, because no
+    // executor exists that could ever own the audit.
+    const bare = join(dir, "bare");
+    await mkdir(bare, { recursive: true });
+    const ungoverned = await readSaipenAuditLayer(bare, layerRel, "git:t431:aaaa", "2026-10-25T00:00:00.000Z");
+    assert.equal(ungoverned.phase, "unknown");
+  } finally {
     for (let attempt = 0; attempt < 5; attempt += 1) {
       try {
         await rm(dir, { recursive: true, force: true });

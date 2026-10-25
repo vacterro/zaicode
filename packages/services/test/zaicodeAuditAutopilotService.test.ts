@@ -1002,8 +1002,9 @@ test("Z7. pausing a waiting campaign stops observation, and resume continues it"
 
 function publish(state: FakeState, campaignId: string): void {
   const audited = state.campaigns.get(campaignId)!;
-  audited.postAuditPolicy = "FIX_WITH_SAIPEN";
-  audited.remediationOwner = "SAIPEN_OWNED";
+  // The policy the parent's own port produces. Deliberately NOT FIX_WITH_SAIPEN:
+  // the wait must key on the delivery, not on a field this parent never sets.
+  audited.postAuditPolicy = "REPORTS_ONLY";
   audited.delivery = {
     state: "delivered",
     producerOperationId: `a3-${campaignId}-run-1`,
@@ -1025,6 +1026,21 @@ function publish(state: FakeState, campaignId: string): void {
     sourceIdentity: "git:aaa:1111",
   };
 }
+
+test("Z8. a delivered audit never also starts a local fix, whatever policy it recorded", async (t) => {
+  const h = harness();
+  t.after(() => rmSync(h.root, { recursive: true, force: true }));
+  // The parent's port can only generate REPORTS_ONLY, so the audit it publishes
+  // records that policy while still landing in the project's SAIPEN inbox. Keying
+  // the wait on the policy instead of on the delivery would fall through to
+  // `fixWithSaipen` and hand the same findings to a SECOND implementer -- one
+  // audit, two agents editing one tree, no shared claim. This is that case.
+  const campaign = await waiting(h);
+  assert.deepEqual(h.state.fixes, [], "a delivered audit must not also start a ZAICODE fix job");
+  const project = (await h.service.load(campaign.autopilotId))!.projects[0]!;
+  assert.equal(project.state, "WAITING_EXECUTOR");
+  assert.equal(project.executorWait?.layerRel, "audit/1.md");
+});
 
 /** A campaign parked in the wait a published audit produces. */
 async function waiting(h: Harness): Promise<ZaicodeAuditAutopilotCampaign> {
