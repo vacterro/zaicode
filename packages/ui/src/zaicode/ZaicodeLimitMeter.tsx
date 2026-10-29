@@ -262,6 +262,12 @@ export function ZaicodeLimitMeter({
           className="p-2"
         >
           <ZaicodeLimitsPanel
+            hideEmptyRows={
+              // T-464: the filter already decides which accounts appear, so a spent
+              // window row inside them is noise. With the filter off every row stays,
+              // because that list is the complete picture.
+              !hoverShiftAll && !hoverShowAll && prefs.filterMeter
+            }
             accounts={
               hoverShiftAll
                 ? orderZaicodeAccounts(engines.accounts, prefs.accountOrder)

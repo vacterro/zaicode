@@ -122,12 +122,20 @@ export function ZaicodeAccountLimits({
   now,
   probing = false,
   compact = false,
+  hideEmptyRows = false,
 }: {
   account: ZaicodeEngineAccount;
   snapshot: ZaicodeLimitSnapshot | undefined;
   now: number;
   probing?: boolean;
   compact?: boolean;
+  /**
+   * T-464: when a meter filter is already narrowing the accounts, a window row
+   * that shows 0% adds nothing the filter has not already said. The row is
+   * dropped rather than printed as a dead line -- but never at the cost of
+   * leaving the account with no row at all, so the last one always survives.
+   */
+  hideEmptyRows?: boolean;
 }) {
   useZaicodeFreshVersion();
   const glow = useZaicodeNotifySettings().glow;
@@ -135,7 +143,20 @@ export function ZaicodeAccountLimits({
   // this account usable?". The quota rows below stay exactly as they are.
   const answers = useZaicodeUiPrefs((state) => state.schedulerIneligible);
   const eligible = zaicodeSchedulerEligible({ schedulerIneligible: answers }, account.id);
-  const windows = snapshot ? orderZaicodeLimitWindows(effectiveZaicodeWindows(snapshot.windows, now)) : [];
+  const allWindows = snapshot ? orderZaicodeLimitWindows(effectiveZaicodeWindows(snapshot.windows, now)) : [];
+  // A 0% window says only "spent"; when the filter is on the account already earned
+  // its place, so the row is dropped -- unless dropping every row would blank the
+  // account, in which case the spent rows stay as the record of why it is here.
+  const windows =
+    hideEmptyRows && allWindows.length > 0
+      ? (() => {
+          const kept = allWindows.filter((window) => {
+            const remaining = window.gatedBy || window.assumedFull ? null : window.remainingPercent;
+            return remaining === null || remaining > 0;
+          });
+          return kept.length > 0 ? kept : allWindows;
+        })()
+      : allWindows;
   // The panel only renders from the meter, which subscribes to this store, so the
   // rolling-window setting read here is the same one the main process started with.
   const rollingConfig = readZaicodeEnginesState().config;
@@ -288,12 +309,15 @@ export function ZaicodeLimitsPanel({
   probing,
   now,
   footer,
+  hideEmptyRows = false,
 }: {
   accounts: readonly ZaicodeEngineAccount[];
   limits: Record<string, ZaicodeLimitSnapshot>;
   probing: readonly string[];
   now: number;
   footer?: React.ReactNode;
+  /** T-464: drop zero-allowance window rows once the meter filter has already narrowed the list. */
+  hideEmptyRows?: boolean;
 }) {
   return (
     // SRC-161:REQ-007: the panel used to be a fixed 420px column with 8px gaps
@@ -320,6 +344,7 @@ export function ZaicodeLimitsPanel({
             now={now}
             probing={probing.includes(account.id)}
             compact
+            hideEmptyRows={hideEmptyRows}
           />
         </div>
       ))}
