@@ -43,6 +43,8 @@ import {
   type ZaicodeAuditLoopReviewerMode,
   type ZaicodeAuditLoopRun,
   type ZaicodeAuditLoopState,
+  type ZaicodeJob,
+  type ZaicodeAgentDefinition as ZaicodeAgent,
 } from "@zcode/shared";
 import { getAppConfigDir } from "../paths.js";
 import type { IZaicodeAgentService } from "./zaicodeAgents.js";
@@ -132,6 +134,8 @@ export interface ZaicodeAuditLoopDeps {
    */
   runGates?: (run: ZaicodeAuditLoopRun) => Promise<{ command: string; exitCode: number }[]>;
   now?: () => number;
+  /** Check if parent A3 Autopilot campaign holds/claims this workspace (Brick B / G1). */
+  isAutopilotClaimed?: (workspaceKey: string) => boolean;
   logger?: { warn(message: string, error?: unknown): void; info?(message: string): void };
 }
 
@@ -411,6 +415,23 @@ export class ZaicodeAuditLoopService implements IZaicodeAuditLoopService {
   // Admission
   // -------------------------------------------------------------------------
 
+  private recordReadError(run: ZaicodeAuditLoopRun, read: string, error: unknown): void {
+    const message = error instanceof Error ? error.message : String(error);
+    this.deps.logger?.warn(
+      `ZAICODE audit loop ${run.loopId}: ${read} read failed: ${message}`,
+      error,
+    );
+    run.readError = message;
+    run.lastReadError = { read, message, at: this.now() };
+  }
+
+  private clearReadError(run: ZaicodeAuditLoopRun): void {
+    if (run.readError || run.lastReadError) {
+      run.readError = null;
+      run.lastReadError = null;
+    }
+  }
+
   private lockDirOf(workspaceKey: string): string {
     return join(this.root(), "admission-locks", sha256Of(workspaceKey).slice(0, 32));
   }
@@ -483,7 +504,24 @@ export class ZaicodeAuditLoopService implements IZaicodeAuditLoopService {
     if (!input.terminalDisposition || !input.terminalDisposition.trim()) {
       return { ok: false, code: "NO_TERMINAL_DISPOSITION", reason: "admission requires a terminal job disposition, not prose" };
     }
-    const job = await this.deps.jobService.get(input.executor.jobId).catch(() => null);
+    if (this.deps.isAutopilotClaimed?.(input.workspaceKey)) {
+      return {
+        ok: false,
+        code: "AUTOPILOT_ACTIVE",
+        reason: "the A3 Autopilot controller is already managing this workspace; duplicate legacy audit loop admission is refused",
+      };
+    }
+    let job: ZaicodeJob | null = null;
+    try {
+      job = await this.deps.jobService.get(input.executor.jobId);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.deps.logger?.warn(
+        `ZAICODE audit loop admission: jobService.get read failed for job ${input.executor.jobId}: ${message}`,
+        error,
+      );
+      return { ok: false, code: "EXECUTOR_UNKNOWN", reason: `the executor job ${input.executor.jobId} could not be read: ${message}` };
+    }
     if (!job) return { ok: false, code: "EXECUTOR_UNKNOWN", reason: `no queue job ${input.executor.jobId} exists` };
     if (job.workspaceKey !== input.workspaceKey) {
       return { ok: false, code: "MISMATCHED_TASK_IDENTITY", reason: "the executor job belongs to another workspace" };
@@ -497,7 +535,17 @@ export class ZaicodeAuditLoopService implements IZaicodeAuditLoopService {
     // No second worker may be mutating the same source while the audit reads it.
     // A failed inventory read is UNKNOWN, never SAFE: an unreadable worker list
     // is not evidence that no worker is running.
-    const running = await this.deps.jobService.list({ workspaceKey: input.workspaceKey, status: "running" }).catch(() => null);
+    let running: { jobs: ZaicodeJob[] } | null = null;
+    try {
+      running = await this.deps.jobService.list({ workspaceKey: input.workspaceKey, status: "running" });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.deps.logger?.warn(
+        `ZAICODE audit loop admission: jobService.list running failed for workspace ${input.workspaceKey}: ${message}`,
+        error,
+      );
+      return { ok: false, code: "WORKER_INVENTORY_UNKNOWN", reason: `the running-worker inventory could not be read: ${message}` };
+    }
     if (running === null) {
       return { ok: false, code: "WORKER_INVENTORY_UNKNOWN", reason: "the running-worker inventory could not be read; the source is not proven stable" };
     }
@@ -515,7 +563,17 @@ export class ZaicodeAuditLoopService implements IZaicodeAuditLoopService {
       return { ok: false, code: "CONFLICTING_LOOP", reason: `loop ${conflict.loopId} is already running for this workspace` };
     }
 
-    const source = await this.sourceFingerprintOf(input.workspacePath).catch(() => null);
+    let source: { fingerprint: string; head: string | null } | null = null;
+    try {
+      source = await this.sourceFingerprintOf(input.workspacePath);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.deps.logger?.warn(
+        `ZAICODE audit loop admission: sourceFingerprintOf read failed for workspace ${input.workspacePath}: ${message}`,
+        error,
+      );
+      return { ok: false, code: "SOURCE_EVIDENCE_UNSTABLE", reason: `the workspace produced no stable content identity: ${message}` };
+    }
     if (!source?.fingerprint || source.fingerprint.length < 16) {
       return { ok: false, code: "SOURCE_EVIDENCE_UNSTABLE", reason: "the workspace produced no stable content identity" };
     }
@@ -588,7 +646,15 @@ export class ZaicodeAuditLoopService implements IZaicodeAuditLoopService {
     // The job's own state is re-read from the durable queue, so a notification
     // claiming success for a job that failed (or is still running) cannot move
     // the loop: only the queue's terminal outcome is evidence.
-    const job = await this.deps.jobService.get(input.jobId).catch(() => null);
+    let job: ZaicodeJob | null = null;
+    try {
+      job = await this.deps.jobService.get(input.jobId);
+      this.clearReadError(run);
+    } catch (error) {
+      this.recordReadError(run, "jobService.get", error);
+      this.saveRun(run);
+      return null;
+    }
     if (!job || !["completed", "failed", "cancelled"].includes(job.status)) return null;
     return this.advance(run.loopId);
   }
@@ -700,7 +766,13 @@ export class ZaicodeAuditLoopService implements IZaicodeAuditLoopService {
     title: string;
     instructions: string;
   }): Promise<{ id: string; agentId: string } | null> {
-    const existing = await this.deps.jobService.list({ workspaceKey: input.workspaceKey }).catch(() => null);
+    let existing: { jobs: ZaicodeJob[] } | null = null;
+    try {
+      existing = await this.deps.jobService.list({ workspaceKey: input.workspaceKey });
+    } catch (error) {
+      this.deps.logger?.warn(`ZAICODE audit loop: dispatchOnce jobService.list failed for workspace ${input.workspaceKey}`, error);
+      return null;
+    }
     const found = existing?.jobs.find((candidate) => candidate.title === input.title) ?? null;
     if (found) return { id: found.id, agentId: found.agentId };
     try {
@@ -770,7 +842,14 @@ export class ZaicodeAuditLoopService implements IZaicodeAuditLoopService {
   }
 
   private async stepWaitForExecutor(run: ZaicodeAuditLoopRun): Promise<ZaicodeAuditLoopRun> {
-    const job = await this.deps.jobService.get(run.originalExecutor.jobId).catch(() => null);
+    let job: ZaicodeJob | null = null;
+    try {
+      job = await this.deps.jobService.get(run.originalExecutor.jobId);
+      this.clearReadError(run);
+    } catch (error) {
+      this.recordReadError(run, "jobService.get", error);
+      return run;
+    }
     if (!job) return this.park(run, "FAILED_RECOVERABLE", "EXECUTOR_UNKNOWN", "the admitted executor job no longer exists");
     if (!["completed", "failed", "cancelled", "blocked"].includes(job.status)) return run;
     if (job.status !== "completed") {
@@ -781,7 +860,14 @@ export class ZaicodeAuditLoopService implements IZaicodeAuditLoopService {
   }
 
   private async stepSnapshot(run: ZaicodeAuditLoopRun): Promise<ZaicodeAuditLoopRun> {
-    const source = await this.sourceFingerprintOf(run.workspacePath).catch(() => null);
+    let source: { fingerprint: string; head: string | null } | null = null;
+    try {
+      source = await this.sourceFingerprintOf(run.workspacePath);
+      this.clearReadError(run);
+    } catch (error) {
+      this.recordReadError(run, "sourceFingerprintOf", error);
+      return run;
+    }
     if (!source?.fingerprint) {
       return this.fail(run, "SOURCE_EVIDENCE_UNSTABLE", "the workspace produced no stable content identity");
     }
@@ -960,7 +1046,14 @@ export class ZaicodeAuditLoopService implements IZaicodeAuditLoopService {
       // The intent survived but the queue write did not: adopt or create it.
       return this.stepDispatchReviewAfterCrash(run);
     }
-    const job = await this.deps.jobService.get(jobId).catch(() => null);
+    let job: ZaicodeJob | null = null;
+    try {
+      job = await this.deps.jobService.get(jobId);
+      this.clearReadError(run);
+    } catch (error) {
+      this.recordReadError(run, "jobService.get", error);
+      return run;
+    }
     if (!job) return this.fail(run, "REVIEW_JOB_LOST", "the reviewer job vanished from the durable queue");
     if (!["completed", "failed", "cancelled", "blocked"].includes(job.status)) return run;
     if (job.status !== "completed") {
@@ -972,7 +1065,14 @@ export class ZaicodeAuditLoopService implements IZaicodeAuditLoopService {
 
   private async stepDispatchReviewAfterCrash(run: ZaicodeAuditLoopRun): Promise<ZaicodeAuditLoopRun> {
     const title = auditLoopJobTitle(run.loopId, run.cycle, "review");
-    const existing = await this.deps.jobService.list({ workspaceKey: run.workspaceKey }).catch(() => null);
+    let existing: { jobs: ZaicodeJob[] } | null = null;
+    try {
+      existing = await this.deps.jobService.list({ workspaceKey: run.workspaceKey });
+      this.clearReadError(run);
+    } catch (error) {
+      this.recordReadError(run, "jobService.list", error);
+      return run;
+    }
     const found = existing?.jobs.find((candidate) => candidate.title === title) ?? null;
     if (found && ["queued", "ready", "running", "waiting"].includes(found.status)) {
       run.pending = { ...(run.pending ?? { kind: "review", idempotencyKey: `${run.loopId}:${run.cycle}:review`, attempt: 1, startedAt: this.now() }), jobId: found.id };
@@ -1047,7 +1147,14 @@ export class ZaicodeAuditLoopService implements IZaicodeAuditLoopService {
     // nothing derived from them may be applied (SRC-202 Phase 5).
     const integrity = this.verifyEvidence(run);
     if (!integrity.ok) return this.park(run, "WAITING_OPERATOR", integrity.code, integrity.detail);
-    const current = await this.sourceFingerprintOf(run.workspacePath).catch(() => null);
+    let current: { fingerprint: string; head: string | null } | null = null;
+    try {
+      current = await this.sourceFingerprintOf(run.workspacePath);
+      this.clearReadError(run);
+    } catch (error) {
+      this.recordReadError(run, "sourceFingerprintOf", error);
+      return run;
+    }
     if (!current || current.fingerprint !== run.sourceFingerprint) {
       // Identity is re-read here on purpose: a verdict about a tree that moved
       // while the reviewer read it is a verdict about some other tree.
@@ -1115,11 +1222,29 @@ export class ZaicodeAuditLoopService implements IZaicodeAuditLoopService {
   private async resolveRemediationExecutor(
     run: ZaicodeAuditLoopRun,
   ): Promise<{ agentId: string; route: "original_executor" | "authorized_fallback" } | null> {
-    const original = await this.deps.agentService.get(run.originalExecutor.agentId).catch(() => null);
-    const job = await this.deps.jobService.get(run.originalExecutor.jobId).catch(() => null);
+    let original: ZaicodeAgent | null = null;
+    let originalReadFailed = false;
+    try {
+      original = await this.deps.agentService.get(run.originalExecutor.agentId);
+    } catch (error) {
+      originalReadFailed = true;
+      this.recordReadError(run, "agentService.get", error);
+    }
+    let job: ZaicodeJob | null = null;
+    let jobReadFailed = false;
+    try {
+      job = await this.deps.jobService.get(run.originalExecutor.jobId);
+    } catch (error) {
+      jobReadFailed = true;
+      this.recordReadError(run, "jobService.get", error);
+    }
+    if (originalReadFailed || jobReadFailed) {
+      return null;
+    }
     // The original context is only a valid target while it still exists and the
     // audited job really is this workspace's job for this agent.
     if (original && job && job.workspaceKey === run.workspaceKey && job.agentId === run.originalExecutor.agentId) {
+      this.clearReadError(run);
       return { agentId: original.id, route: "original_executor" };
     }
     const fallback = await this.ensureAgent("implementer");
@@ -1138,7 +1263,12 @@ export class ZaicodeAuditLoopService implements IZaicodeAuditLoopService {
     if (refusal) return this.park(run, "WAITING_OPERATOR", refusal.code, refusal.reason);
 
     const target = await this.resolveRemediationExecutor(run);
-    if (!target) return this.fail(run, "EXECUTOR_AGENT_UNAVAILABLE", "no remediation executor could be resolved");
+    if (!target) {
+      if (run.readError) {
+        return run;
+      }
+      return this.fail(run, "EXECUTOR_AGENT_UNAVAILABLE", "no remediation executor could be resolved");
+    }
 
     const provenance = zaicodeAuditLoopFeedbackProvenance(run);
     const title = auditLoopJobTitle(run.loopId, run.cycle, "fix");
@@ -1213,7 +1343,14 @@ export class ZaicodeAuditLoopService implements IZaicodeAuditLoopService {
     const jobId = run.pending?.jobId ?? run.remediation?.jobId ?? null;
     if (!jobId) {
       const title = auditLoopJobTitle(run.loopId, run.cycle, "fix");
-      const existing = await this.deps.jobService.list({ workspaceKey: run.workspaceKey }).catch(() => null);
+      let existing: { jobs: ZaicodeJob[] } | null = null;
+      try {
+        existing = await this.deps.jobService.list({ workspaceKey: run.workspaceKey });
+        this.clearReadError(run);
+      } catch (error) {
+        this.recordReadError(run, "jobService.list", error);
+        return run;
+      }
       const found = existing?.jobs.find((candidate) => candidate.title === title) ?? null;
       if (found && found.status !== "completed") {
         // Reconcile the job that already exists; never send a second one.
@@ -1223,7 +1360,14 @@ export class ZaicodeAuditLoopService implements IZaicodeAuditLoopService {
       run.state = "WAITING_FOR_REMEDIATION";
       return run;
     }
-    const job = await this.deps.jobService.get(jobId).catch(() => null);
+    let job: ZaicodeJob | null = null;
+    try {
+      job = await this.deps.jobService.get(jobId);
+      this.clearReadError(run);
+    } catch (error) {
+      this.recordReadError(run, "jobService.get", error);
+      return run;
+    }
     if (!job) return this.fail(run, "REMEDIATION_JOB_LOST", "the remediation job vanished from the durable queue");
     if (!["completed", "failed", "cancelled", "blocked"].includes(job.status)) return run;
     if (job.status !== "completed") {
@@ -1353,7 +1497,18 @@ export class ZaicodeAuditLoopService implements IZaicodeAuditLoopService {
       if (!run || zaicodeAuditLoopIsTerminal(run.state)) return run;
       const jobId = run.pending?.jobId ?? null;
       if (jobId) {
-        const job = await this.deps.jobService.get(jobId).catch(() => null);
+        let job: ZaicodeJob | null = null;
+        try {
+          job = await this.deps.jobService.get(jobId);
+          this.clearReadError(run);
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          this.deps.logger?.warn(
+            `ZAICODE audit loop: cancel jobService.get failed for loop ${run.loopId} (job ${jobId}): ${message}`,
+            error,
+          );
+          this.recordReadError(run, "jobService.get", error);
+        }
         if (job && !["completed", "failed", "cancelled"].includes(job.status)) {
           // A cancellation that the queue refuses leaves the run non-terminal,
           // exactly like the A3 campaign: the loop does not claim to have
@@ -1400,7 +1555,26 @@ export class ZaicodeAuditLoopService implements IZaicodeAuditLoopService {
     const parked: string[] = [];
     for (const run of this.loadRuns()) {
       if (zaicodeAuditLoopIsTerminal(run.state) || run.state === "DISABLED") continue;
-      const next = await this.advance(run.loopId).catch(() => null);
+      let next: ZaicodeAuditLoopRun | null = null;
+      try {
+        next = await this.advance(run.loopId);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        this.deps.logger?.warn(
+          `ZAICODE audit loop: reconcile advance failed for loop ${run.loopId}: ${message}`,
+          error,
+        );
+        try {
+          const fresh = this.findRun(run.loopId);
+          if (fresh) {
+            this.recordReadError(fresh, "advance", error);
+            this.saveRun(fresh);
+          }
+        } catch {
+          // best effort
+        }
+        continue;
+      }
       if (!next) continue;
       if (STOP_STATES.includes(next.state)) parked.push(next.loopId);
       else advanced.push(next.loopId);

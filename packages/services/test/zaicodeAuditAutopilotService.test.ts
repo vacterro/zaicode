@@ -1133,3 +1133,56 @@ async function waiting(h: Harness): Promise<ZaicodeAuditAutopilotCampaign> {
   return campaign;
 }
 
+test("Z9. Brick A: setProjectAutopilotEnabled without authority reports WAITING_AUTHORIZATION", async (t) => {
+  const h = harness();
+  t.after(() => rmSync(h.root, { recursive: true, force: true }));
+  // Default readGrant returns null grant (unauthorized)
+  const res = await h.service.setProjectAutopilotEnabled("wk", "/repo", "Repo", true, "op-toggle-1");
+  assert.equal(res.effectiveStatus.effectiveStatus, "WAITING_AUTHORIZATION");
+  assert.equal(res.effectiveStatus.precedence, "AUTHORIZATION_REQUIRED");
+  assert.equal(res.campaign.projects[0]!.state, "WAITING_AUTHORIZATION");
+});
+
+test("Z10. Brick A: setProjectAutopilotEnabled with authority advances project to RUNNING", async (t) => {
+  const h = harness();
+  t.after(() => rmSync(h.root, { recursive: true, force: true }));
+  // Grant authority
+  h.state.grantAnswer = {
+    granted: true,
+    detail: "SAIPEN verified a persistent operator grant",
+    grant: {
+      authoritySource: "E-100",
+      scope: "continuous_maintenance",
+      goalIngress: "goal-0123456789abcdef",
+      checkpointDue: false,
+      detail: "SAIPEN verified a persistent operator grant",
+    },
+  };
+  const res = await h.service.setProjectAutopilotEnabled("wk", "/repo", "Repo", true, "op-toggle-2");
+  assert.equal(res.effectiveStatus.effectiveStatus, "RUNNING");
+  assert.equal(res.effectiveStatus.precedence, "AUTOPILOT_ON");
+  assert.equal(res.campaign.projects[0]!.state, "RUNNING");
+});
+
+test("Z11. Brick A: setProjectAutopilotEnabled false pauses active scheduling while preserving records", async (t) => {
+  const h = harness();
+  t.after(() => rmSync(h.root, { recursive: true, force: true }));
+  h.state.grantAnswer = {
+    granted: true,
+    detail: "SAIPEN verified a persistent operator grant",
+    grant: {
+      authoritySource: "E-100",
+      scope: "continuous_maintenance",
+      goalIngress: "goal-0123456789abcdef",
+      checkpointDue: false,
+      detail: "SAIPEN verified a persistent operator grant",
+    },
+  };
+  const started = await h.service.setProjectAutopilotEnabled("wk", "/repo", "Repo", true, "op-toggle-3");
+  assert.equal(started.campaign.projects[0]!.state, "RUNNING");
+
+  const toggledOff = await h.service.setProjectAutopilotEnabled("wk", "/repo", "Repo", false, "op-toggle-3");
+  assert.equal(toggledOff.effectiveStatus.effectiveStatus, "DISABLED");
+  assert.equal(toggledOff.effectiveStatus.precedence, "PROJECT_OFF");
+  assert.equal(toggledOff.campaign.projects[0]!.state, "PAUSED");
+});

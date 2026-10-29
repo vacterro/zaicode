@@ -1405,3 +1405,26 @@ test("29. the gate runner refuses an unusable configuration and keeps real gate 
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+
+test("30. Brick B: admission refuses duplicate loop when A3 autopilot controller is active for the workspace", async () => {
+  const service = new ZaicodeAuditLoopService({
+    jobService: {} as any,
+    agentService: {} as any,
+    isAutopilotClaimed: (wk: string) => wk === "test-ws-claimed",
+  });
+  const res = await service.admit({
+    workspaceKey: "test-ws-claimed",
+    workspacePath: "/repo",
+    projectName: "claimed-project",
+    executor: { agentId: "agent-1", jobId: "job-1", sessionId: "sess-1" },
+    taskId: "task-1",
+    goalId: "goal-1",
+    terminalDisposition: "completed",
+    authorityRef: "saipen:SRC-202",
+    autoAudits: true,
+  });
+  assert.equal(res.ok, false);
+  assert.equal(res.code, "AUTOPILOT_ACTIVE");
+  assert.match(res.reason, /A3 Autopilot controller is already managing/);
+});

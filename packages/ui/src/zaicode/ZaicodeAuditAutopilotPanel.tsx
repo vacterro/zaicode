@@ -8,12 +8,15 @@ import type {
 import { cn } from "@/components/lib/utils.js";
 import { toast } from "@/components/ui/toast.js";
 import type { ZaicodeServices } from "./zaicodeServices.js";
+import { AutomationSwitchToggle } from "../settings/AutomationSwitchToggle.js";
 import {
+  zaicodeA3ProjectSummary,
   zaicodeAuditAutopilotEventHistory,
   zaicodeAuditAutopilotGrantSummary,
   zaicodeAuditAutopilotIsLive,
   zaicodeAuditAutopilotRows,
   zaicodeAuditAutopilotStartPlan,
+  type ZaicodeA3ProjectSummary,
   type ZaicodeAuditAutopilotRow,
 } from "./zaicodeAuditAutopilotView.js";
 import { readZaicodeKnownProjects } from "./zaicodeScheduler.js";
@@ -34,12 +37,16 @@ const POLL_MS = 4000;
 
 const STATE_CLASS: Record<ZaicodeAuditAutopilotRow["state"], string> = {
   RUNNING: "border-blue-600/70 text-blue-300",
+  PUBLISHING: "border-purple-600/70 text-purple-300",
   WAITING_EXECUTOR: "border-cyan-700/60 text-cyan-300",
+  RE_AUDITING: "border-indigo-600/70 text-indigo-300",
+  QUIESCENT: "border-emerald-600/70 text-emerald-300",
   PAUSED: "border-yellow-700/60 text-yellow-300",
   STOPPED: "border-zinc-700 text-zinc-400",
   CLEAN_VERIFIED: "border-green-700/70 text-green-300",
   NO_PROGRESS: "border-red-700/70 text-red-300",
   BLOCKED: "border-red-700/70 text-red-300",
+  WAITING_AUTHORIZATION: "border-amber-600/70 text-amber-300",
 };
 
 function newOperationId(): string {
@@ -68,6 +75,42 @@ export function ZaicodeAuditAutopilotPanel({
   const [starting, setStarting] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [toggling, setToggling] = useState(false);
+
+  const currentProjectName = useMemo(() => {
+    return workspace.workspacePath.split(/[\\/]/).filter(Boolean).pop() ?? workspace.workspacePath;
+  }, [workspace.workspacePath]);
+
+  const summary = useMemo(() => {
+    return zaicodeA3ProjectSummary(
+      workspace.workspaceKey,
+      workspace.workspacePath,
+      campaigns,
+      auditCampaigns,
+    );
+  }, [workspace.workspaceKey, workspace.workspacePath, campaigns, auditCampaigns]);
+
+  const handleToggle = async (enabled: boolean) => {
+    if (!autopilots) return;
+    setToggling(true);
+    try {
+      const res = await autopilots.setProjectAutopilotEnabled(
+        workspace.workspaceKey,
+        workspace.workspacePath,
+        currentProjectName,
+        enabled,
+        newOperationId(),
+      );
+      await refresh();
+      toast(
+        `A3 Autopilot ${enabled ? "enabled" : "disabled"} for ${currentProjectName}: ${res.effectiveStatus.effectiveStatus}`,
+      );
+    } catch (err) {
+      toast(`Failed to toggle A3 Autopilot: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setToggling(false);
+    }
+  };
 
   const projects = useMemo(
     () =>
@@ -257,6 +300,87 @@ export function ZaicodeAuditAutopilotPanel({
           Autopilot state unavailable: {loadError}
         </div>
       ) : null}
+
+      {/* Brick D: Authoritative Single-Toggle Control Box */}
+      <div
+        className="mt-2 rounded border border-border bg-surface/40 p-3"
+        data-zaicode-a3-control
+        data-zaicode-a3-intent={summary.intent}
+        data-zaicode-a3-effective-status={summary.effectiveStatus}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <AutomationSwitchToggle
+              checked={summary.intent === "ON"}
+              onChange={(val) => void handleToggle(val)}
+              ariaLabel={`Toggle A3 Autopilot for ${summary.projectName}`}
+              color="blue"
+            />
+            <span className="font-semibold text-foreground">
+              A3 Autopilot: {summary.intent}
+            </span>
+            <span
+              className={cn(
+                "rounded border px-1.5 py-0.5 text-[10px] font-semibold uppercase",
+                STATE_CLASS[summary.effectiveStatus as ZaicodeAuditAutopilotRow["state"]] ?? "border-border text-foreground-subtle",
+              )}
+            >
+              {summary.effectiveStatusLabel}
+            </span>
+            {toggling ? (
+              <span className="text-[10px] text-foreground-subtlest italic">updating…</span>
+            ) : null}
+          </div>
+          {summary.authority ? (
+            <div className="text-[11px] text-foreground-subtle">
+              <span className="font-medium text-foreground-subtlest">AUTHORITY: </span>
+              <span className="font-mono">{summary.authority}</span>
+            </div>
+          ) : null}
+        </div>
+
+        {/* Detailed 10-field matrix */}
+        <div className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-xs sm:grid-cols-3 md:grid-cols-5 border-t border-border/50 pt-2">
+          <div>
+            <span className="text-foreground-subtlest block text-[10px] uppercase">PROJECT</span>
+            <span className="font-medium text-foreground truncate block" title={summary.workspacePath}>
+              {summary.projectName}
+            </span>
+          </div>
+          <div>
+            <span className="text-foreground-subtlest block text-[10px] uppercase">CAMPAIGN ID</span>
+            <span className="font-mono text-foreground-subtle truncate block">
+              {summary.campaignId ? summary.campaignId.slice(0, 12) + "…" : "none"}
+            </span>
+          </div>
+          <div>
+            <span className="text-foreground-subtlest block text-[10px] uppercase">CURRENT ITERATION</span>
+            <span className="text-foreground-subtle">{summary.currentIteration}</span>
+          </div>
+          <div>
+            <span className="text-foreground-subtlest block text-[10px] uppercase">CURRENT STAGE</span>
+            <span className="text-foreground-subtle truncate block" title={summary.currentStage}>
+              {summary.currentStage}
+            </span>
+          </div>
+          <div>
+            <span className="text-foreground-subtlest block text-[10px] uppercase">NEXT ACTION</span>
+            <span className="text-foreground-subtle truncate block" title={summary.nextAction}>
+              {summary.nextAction}
+            </span>
+          </div>
+          <div>
+            <span className="text-foreground-subtlest block text-[10px] uppercase">LAST CHECKPOINT</span>
+            <span className="text-foreground-subtle">{summary.lastCheckpoint ?? "—"}</span>
+          </div>
+          <div className="col-span-2">
+            <span className="text-foreground-subtlest block text-[10px] uppercase">BLOCKER</span>
+            <span className={cn("truncate block", summary.blocker ? "text-amber-400 font-medium" : "text-foreground-subtle")} title={summary.blocker ?? "none"}>
+              {summary.blocker ?? "none"}
+            </span>
+          </div>
+        </div>
+      </div>
 
       {/* Start: one operator action, one durable campaign per project. */}
       <div className="mt-2 rounded border border-border bg-surface/30 p-2">

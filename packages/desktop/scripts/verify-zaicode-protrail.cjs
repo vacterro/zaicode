@@ -211,7 +211,14 @@ async function checkProtrail(
     lit.every((count) => typeof count === "number" && count > 0),
     `every ProTrail overlay draws (lit pixels per monitor: ${lit.join(", ")}); ProTrail is on but an overlay shows nothing`,
   );
-  const status = await readStatus();
+  let status = await readStatus();
+  while (
+    (status?.state !== "running" || status?.verified !== monitors) &&
+    Date.now() < deadline
+  ) {
+    await sleep(200);
+    status = await readStatus();
+  }
   assert.equal(status?.state, "running", "enabled ProTrail converges to running without a toggle");
   assert.equal(status?.verified, monitors, "every enabled monitor is health-verified");
   return {

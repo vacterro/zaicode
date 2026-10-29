@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  evaluateA3AutopilotPrecedence,
   ZAICODE_AUDIT_AUTOPILOT_CLEAN_ITERATIONS,
+  zaicodeAuditAutopilotBeginPublishing,
+  zaicodeAuditAutopilotBeginReaudit,
+  zaicodeAuditAutopilotCanTransition,
+  zaicodeAuditAutopilotEnterQuiescent,
   zaicodeAuditAutopilotGrantCovers,
   zaicodeAuditAutopilotHoldsWorkspace,
   zaicodeAuditAutopilotNewCampaign,
@@ -11,6 +16,7 @@ import {
   zaicodeAuditAutopilotResume,
   zaicodeAuditAutopilotRollUp,
   zaicodeAuditAutopilotRunnable,
+  zaicodeAuditAutopilotWatchable,
   zaicodeAuditAutopilotStop,
   zaicodeAuditAutopilotWorkspaceConflict,
   type ZaicodeAuditAutopilotCampaign,
@@ -884,3 +890,129 @@ function waiting() {
   );
   return state;
 }
+
+test("41. Brick A: evaluateA3AutopilotPrecedence enforces deterministic 7-level precedence", () => {
+  // Level 1: Emergency/global Stop wins over everything
+  const s1 = evaluateA3AutopilotPrecedence({
+    globalStop: true,
+    projectEnabled: true,
+    manualPause: true,
+    saipenAuthorized: true,
+  });
+  assert.equal(s1.precedence, "GLOBAL_STOP");
+  assert.equal(s1.effectiveStatus, "STOPPED");
+
+  // Level 2: Project OFF wins over manual pause, authorization, and scheduling
+  const s2 = evaluateA3AutopilotPrecedence({
+    globalStop: false,
+    projectEnabled: false,
+    manualPause: true,
+    saipenAuthorized: true,
+  });
+  assert.equal(s2.precedence, "PROJECT_OFF");
+  assert.equal(s2.effectiveStatus, "DISABLED");
+
+  // Level 3: Manual pause wins over authorization and ON
+  const s3 = evaluateA3AutopilotPrecedence({
+    globalStop: false,
+    projectEnabled: true,
+    manualPause: true,
+    saipenAuthorized: true,
+  });
+  assert.equal(s3.precedence, "MANUAL_PAUSE");
+  assert.equal(s3.effectiveStatus, "PAUSED");
+
+  // Level 4: Missing authority blocks protected execution and reports WAITING_AUTHORIZATION
+  const s4 = evaluateA3AutopilotPrecedence({
+    globalStop: false,
+    projectEnabled: true,
+    manualPause: false,
+    saipenAuthorized: false,
+  });
+  assert.equal(s4.precedence, "AUTHORIZATION_REQUIRED");
+  assert.equal(s4.effectiveStatus, "WAITING_AUTHORIZATION");
+
+  // Level 5: Provider unavailable reports BLOCKED_PROVIDER
+  const s5 = evaluateA3AutopilotPrecedence({
+    globalStop: false,
+    projectEnabled: true,
+    manualPause: false,
+    saipenAuthorized: true,
+    providerAvailable: false,
+  });
+  assert.equal(s5.precedence, "PROVIDER_UNAVAILABLE");
+  assert.equal(s5.effectiveStatus, "BLOCKED_PROVIDER");
+
+  // Level 6: Project ON with authorization reports RUNNING
+  const s6 = evaluateA3AutopilotPrecedence({
+    globalStop: false,
+    projectEnabled: true,
+    manualPause: false,
+    saipenAuthorized: true,
+    providerAvailable: true,
+  });
+  assert.equal(s6.precedence, "AUTOPILOT_ON");
+  assert.equal(s6.effectiveStatus, "RUNNING");
+
+  // Level 7: Default automatic scheduling
+  const s7 = evaluateA3AutopilotPrecedence({
+    globalStop: false,
+    manualPause: false,
+    saipenAuthorized: true,
+    providerAvailable: true,
+  });
+  assert.equal(s7.precedence, "AUTOMATIC_SCHEDULING");
+  assert.equal(s7.effectiveStatus, "SCHEDULED");
+});
+
+test("42. Brick C: complete lifecycle vocabulary has explicit transition rules", () => {
+  assert.equal(zaicodeAuditAutopilotCanTransition("RUNNING", "PUBLISHING"), true);
+  assert.equal(zaicodeAuditAutopilotCanTransition("PUBLISHING", "WAITING_EXECUTOR"), true);
+  assert.equal(zaicodeAuditAutopilotCanTransition("WAITING_EXECUTOR", "RE_AUDITING"), true);
+  assert.equal(zaicodeAuditAutopilotCanTransition("RE_AUDITING", "CLEAN_VERIFIED"), true);
+  assert.equal(zaicodeAuditAutopilotCanTransition("CLEAN_VERIFIED", "QUIESCENT"), true);
+  assert.equal(zaicodeAuditAutopilotCanTransition("QUIESCENT", "RE_AUDITING"), true);
+  assert.equal(zaicodeAuditAutopilotCanTransition("QUIESCENT", "STOPPED"), true);
+  assert.equal(zaicodeAuditAutopilotCanTransition("STOPPED", "RUNNING"), false);
+});
+
+test("43. Brick C: beginPublishing and beginReaudit transition states properly", () => {
+  const state = campaign();
+  assert.equal(zaicodeAuditAutopilotBeginPublishing(state, "wk", NOW), true);
+  assert.equal(zaicodeAuditAutopilotProject(state, "wk")!.state, "PUBLISHING");
+  assert.equal(state.state, "PUBLISHING");
+
+  // RE_AUDITING transition
+  assert.equal(zaicodeAuditAutopilotBeginReaudit(state, "wk", LATER), false); // from PUBLISHING not allowed
+  const project = zaicodeAuditAutopilotProject(state, "wk")!;
+  project.state = "WAITING_EXECUTOR";
+  assert.equal(zaicodeAuditAutopilotBeginReaudit(state, "wk", LATER), true);
+  assert.equal(project.state, "RE_AUDITING");
+  assert.equal(state.state, "RE_AUDITING");
+});
+
+test("44. Brick C: enterQuiescent preserves campaign history without repeated audit spins", () => {
+  const state = campaign();
+  const project = zaicodeAuditAutopilotProject(state, "wk")!;
+  project.state = "CLEAN_VERIFIED";
+  assert.equal(zaicodeAuditAutopilotEnterQuiescent(state, "wk", NOW), true);
+  assert.equal(project.state, "QUIESCENT");
+  assert.equal(state.state, "QUIESCENT");
+  assert.equal(project.stop?.code, "QUIESCENT_VERIFIED");
+
+  // Quiescent projects do not produce runnable or watchable work
+  assert.equal(zaicodeAuditAutopilotRunnable(state).length, 0);
+  assert.equal(zaicodeAuditAutopilotWatchable(state).length, 0);
+});
+
+test("45. Brick B: holdsWorkspace reflects all active working and waiting states", () => {
+  assert.equal(zaicodeAuditAutopilotHoldsWorkspace("RUNNING"), true);
+  assert.equal(zaicodeAuditAutopilotHoldsWorkspace("PUBLISHING"), true);
+  assert.equal(zaicodeAuditAutopilotHoldsWorkspace("WAITING_EXECUTOR"), true);
+  assert.equal(zaicodeAuditAutopilotHoldsWorkspace("RE_AUDITING"), true);
+  assert.equal(zaicodeAuditAutopilotHoldsWorkspace("WAITING_AUTHORIZATION"), true);
+  assert.equal(zaicodeAuditAutopilotHoldsWorkspace("PAUSED"), true);
+  assert.equal(zaicodeAuditAutopilotHoldsWorkspace("QUIESCENT"), false);
+  assert.equal(zaicodeAuditAutopilotHoldsWorkspace("CLEAN_VERIFIED"), false);
+  assert.equal(zaicodeAuditAutopilotHoldsWorkspace("STOPPED"), false);
+});

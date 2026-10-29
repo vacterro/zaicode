@@ -34,6 +34,7 @@ export type ZaicodeAuditAutopilotMode = "UNTIL_CLEAN" | "BOUNDED";
 
 export type ZaicodeAuditAutopilotState =
   | "RUNNING"
+  | "PUBLISHING"
   /**
    * The iteration's findings were published into the project's SAIPEN inbox, so
    * an admitted SAIPEN executor owns the repair. This is a WAIT, not a block:
@@ -43,20 +44,23 @@ export type ZaicodeAuditAutopilotState =
    * precisely the babysitting the operator asked to remove.
    */
   | "WAITING_EXECUTOR"
+  | "RE_AUDITING"
+  | "QUIESCENT"
   | "PAUSED"
   | "STOPPED"
   | "CLEAN_VERIFIED"
   | "NO_PROGRESS"
-  | "BLOCKED";
+  | "BLOCKED"
+  | "WAITING_AUTHORIZATION";
 
 /** A project state that never advances again without an explicit operator resume. */
 export function zaicodeAuditAutopilotIsTerminal(state: ZaicodeAuditAutopilotState): boolean {
   return state === "CLEAN_VERIFIED" || state === "STOPPED" || state === "NO_PROGRESS";
 }
 
-/** A project state waiting on a human rather than on its own next step. */
+/** A project state waiting on a human or resting quietly rather than on its own active dispatch. */
 export function zaicodeAuditAutopilotIsParked(state: ZaicodeAuditAutopilotState): boolean {
-  return state === "PAUSED" || state === "BLOCKED";
+  return state === "PAUSED" || state === "BLOCKED" || state === "QUIESCENT" || state === "WAITING_AUTHORIZATION";
 }
 
 /**
@@ -67,7 +71,14 @@ export function zaicodeAuditAutopilotIsParked(state: ZaicodeAuditAutopilotState)
  * be woken again. Only a project that neither runs nor waits releases its claim.
  */
 export function zaicodeAuditAutopilotHoldsWorkspace(state: ZaicodeAuditAutopilotState): boolean {
-  return state === "RUNNING" || state === "WAITING_EXECUTOR" || state === "PAUSED";
+  return (
+    state === "RUNNING" ||
+    state === "PUBLISHING" ||
+    state === "WAITING_EXECUTOR" ||
+    state === "RE_AUDITING" ||
+    state === "PAUSED" ||
+    state === "WAITING_AUTHORIZATION"
+  );
 }
 
 /** Closed vocabulary: why the parent is where it is. Never free prose. */
@@ -99,7 +110,12 @@ export type ZaicodeAuditAutopilotCode =
   | "ITERATION_UNKNOWN"
   | "CAMPAIGN_NOT_RUNNING"
   | "PROJECT_UNKNOWN"
-  | "WORKSPACE_CLAIMED_ELSEWHERE";
+  | "WORKSPACE_CLAIMED_ELSEWHERE"
+  | "PUBLISHING_STARTED"
+  | "PUBLISHED_TO_SAIPEN"
+  | "RE_AUDIT_STARTED"
+  | "QUIESCENT_VERIFIED"
+  | "WAITING_AUTHORIZATION";
 
 export interface ZaicodeAuditAutopilotStop {
   by: "operator" | "converged" | "no_progress" | "blocked" | "limit";
@@ -195,6 +211,8 @@ export interface ZaicodeAuditAutopilotProject {
   workspacePath: string;
   projectName: string;
   state: ZaicodeAuditAutopilotState;
+  /** Project-scoped operator intent: A3_AUTOPILOT_ENABLED (Brick A / G2). */
+  autopilotEnabled?: boolean;
   /** The current iteration number (1-based); 0 before the first admission. */
   iteration: number;
   /** The open iteration's campaign, or null between iterations. */
@@ -472,7 +490,11 @@ export function zaicodeAuditAutopilotRollUp(
   let next: ZaicodeAuditAutopilotState;
   if (states.length === 0) next = "STOPPED";
   else if (states.some((state) => state === "RUNNING")) next = "RUNNING";
+  else if (states.some((state) => state === "RE_AUDITING")) next = "RE_AUDITING";
+  else if (states.some((state) => state === "PUBLISHING")) next = "PUBLISHING";
   else if (states.every((state) => state === "CLEAN_VERIFIED")) next = "CLEAN_VERIFIED";
+  else if (states.every((state) => state === "QUIESCENT")) next = "QUIESCENT";
+  else if (states.some((state) => state === "WAITING_AUTHORIZATION")) next = "WAITING_AUTHORIZATION";
   else if (states.some((state) => state === "NO_PROGRESS")) next = "NO_PROGRESS";
   else if (states.some((state) => state === "BLOCKED")) next = "BLOCKED";
   // A wait is live work: the campaign still owns its projects and something
@@ -480,7 +502,7 @@ export function zaicodeAuditAutopilotRollUp(
   // about this campaign's own activity, so it keeps its own campaign-level
   // state and still counts as unfinished.
   else if (states.some((state) => state === "WAITING_EXECUTOR")) next = "WAITING_EXECUTOR";
-  else if (states.every((state) => state === "STOPPED" || state === "CLEAN_VERIFIED")) next = "STOPPED";
+  else if (states.every((state) => state === "STOPPED" || state === "CLEAN_VERIFIED" || state === "QUIESCENT")) next = "STOPPED";
   else next = "RUNNING";
   campaign.state = next;
   campaign.updatedAt = at;
@@ -506,10 +528,12 @@ export function zaicodeAuditAutopilotRunnable(
 export function zaicodeAuditAutopilotWatchable(
   campaign: ZaicodeAuditAutopilotCampaign,
 ): ZaicodeAuditAutopilotProject[] {
-  if (campaign.state === "STOPPED" || campaign.state === "PAUSED") return [];
+  if (campaign.state === "STOPPED" || campaign.state === "PAUSED" || campaign.state === "QUIESCENT" || campaign.state === "WAITING_AUTHORIZATION") return [];
   return campaign.projects.filter(
     (project) =>
       project.state === "RUNNING" ||
+      project.state === "RE_AUDITING" ||
+      project.state === "PUBLISHING" ||
       (project.state === "WAITING_EXECUTOR" && project.executorWait !== null),
   );
 }
@@ -522,7 +546,16 @@ export function zaicodeAuditAutopilotWatchable(
  * waiting for that executor to finish.
  */
 export function zaicodeAuditAutopilotPause(campaign: ZaicodeAuditAutopilotCampaign, at: string): boolean {
-  if (campaign.state !== "RUNNING" && campaign.state !== "WAITING_EXECUTOR") return false;
+  if (
+    campaign.state !== "RUNNING" &&
+    campaign.state !== "WAITING_EXECUTOR" &&
+    campaign.state !== "RE_AUDITING" &&
+    campaign.state !== "PUBLISHING" &&
+    campaign.state !== "QUIESCENT" &&
+    campaign.state !== "WAITING_AUTHORIZATION"
+  ) {
+    return false;
+  }
   campaign.state = "PAUSED";
   campaign.updatedAt = at;
   return true;
@@ -555,7 +588,15 @@ export function zaicodeAuditAutopilotStop(
   campaign.state = "STOPPED";
   campaign.stop = { by: "operator", code: null, reason, at };
   for (const project of campaign.projects) {
-    if (project.state === "RUNNING" || project.state === "PAUSED" || project.state === "WAITING_EXECUTOR") {
+    if (
+      project.state === "RUNNING" ||
+      project.state === "PAUSED" ||
+      project.state === "WAITING_EXECUTOR" ||
+      project.state === "RE_AUDITING" ||
+      project.state === "PUBLISHING" ||
+      project.state === "QUIESCENT" ||
+      project.state === "WAITING_AUTHORIZATION"
+    ) {
       project.state = "STOPPED";
       project.stop = { by: "operator", code: null, reason, at };
     }
@@ -599,3 +640,201 @@ export function zaicodeAuditAutopilotGrantCovers(
   return { covered: true, reason: `covered by ${grant.authoritySource} (${grant.scope})` };
 }
 
+// ---------------------------------------------------------------------------
+// Brick A (G2) — Authoritative A3 Autopilot Precedence Policy
+// ---------------------------------------------------------------------------
+
+export type ZaicodeAuditAutopilotPrecedenceLevel =
+  | "GLOBAL_STOP"
+  | "PROJECT_OFF"
+  | "MANUAL_PAUSE"
+  | "AUTHORIZATION_REQUIRED"
+  | "PROVIDER_UNAVAILABLE"
+  | "AUTOPILOT_ON"
+  | "AUTOMATIC_SCHEDULING";
+
+export interface ZaicodeA3AutopilotPolicyInput {
+  globalStop?: boolean;
+  projectEnabled?: boolean;
+  manualPause?: boolean;
+  saipenAuthorized?: boolean;
+  providerAvailable?: boolean;
+}
+
+export interface ZaicodeA3AutopilotEffectiveStatus {
+  enabled: boolean;
+  precedence: ZaicodeAuditAutopilotPrecedenceLevel;
+  effectiveStatus:
+    | "STOPPED"
+    | "DISABLED"
+    | "PAUSED"
+    | "WAITING_AUTHORIZATION"
+    | "BLOCKED_PROVIDER"
+    | "RUNNING"
+    | "SCHEDULED";
+  reason: string;
+}
+
+/**
+ * Deterministic 7-level precedence contract for A3 Autopilot (Brick A / G2):
+ * 1. Emergency/global Stop.
+ * 2. Explicit project A3 OFF.
+ * 3. Explicit manual Pause.
+ * 4. Canonical SAIPEN authorization and Work ownership.
+ * 5. Resource/provider availability.
+ * 6. Project A3 ON.
+ * 7. Automatic scheduling.
+ */
+export function evaluateA3AutopilotPrecedence(
+  input: ZaicodeA3AutopilotPolicyInput,
+): ZaicodeA3AutopilotEffectiveStatus {
+  if (input.globalStop) {
+    return {
+      enabled: false,
+      precedence: "GLOBAL_STOP",
+      effectiveStatus: "STOPPED",
+      reason: "Emergency/global Stop is active",
+    };
+  }
+  if (input.projectEnabled === false) {
+    return {
+      enabled: false,
+      precedence: "PROJECT_OFF",
+      effectiveStatus: "DISABLED",
+      reason: "A3 Autopilot is explicitly OFF for this project",
+    };
+  }
+  if (input.manualPause) {
+    return {
+      enabled: true,
+      precedence: "MANUAL_PAUSE",
+      effectiveStatus: "PAUSED",
+      reason: "A3 Autopilot is manually paused",
+    };
+  }
+  if (!input.saipenAuthorized) {
+    return {
+      enabled: true,
+      precedence: "AUTHORIZATION_REQUIRED",
+      effectiveStatus: "WAITING_AUTHORIZATION",
+      reason: "Canonical SAIPEN authorization is required before autonomous execution",
+    };
+  }
+  if (input.providerAvailable === false) {
+    return {
+      enabled: true,
+      precedence: "PROVIDER_UNAVAILABLE",
+      effectiveStatus: "BLOCKED_PROVIDER",
+      reason: "Required model provider is unavailable",
+    };
+  }
+  if (input.projectEnabled) {
+    return {
+      enabled: true,
+      precedence: "AUTOPILOT_ON",
+      effectiveStatus: "RUNNING",
+      reason: "A3 Autopilot is enabled and authorized",
+    };
+  }
+  return {
+    enabled: true,
+    precedence: "AUTOMATIC_SCHEDULING",
+    effectiveStatus: "SCHEDULED",
+    reason: "A3 Autopilot automatic scheduling is active",
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Brick C (G5) — Lifecycle Vocabulary Transitions
+// ---------------------------------------------------------------------------
+
+export const ZAICODE_AUDIT_AUTOPILOT_ALLOWED_TRANSITIONS: Readonly<
+  Record<ZaicodeAuditAutopilotState, readonly ZaicodeAuditAutopilotState[]>
+> = {
+  RUNNING: [
+    "PUBLISHING",
+    "WAITING_EXECUTOR",
+    "PAUSED",
+    "STOPPED",
+    "CLEAN_VERIFIED",
+    "QUIESCENT",
+    "NO_PROGRESS",
+    "BLOCKED",
+    "WAITING_AUTHORIZATION",
+  ],
+  PUBLISHING: ["WAITING_EXECUTOR", "BLOCKED", "PAUSED", "STOPPED"],
+  WAITING_EXECUTOR: ["RE_AUDITING", "RUNNING", "BLOCKED", "PAUSED", "STOPPED"],
+  RE_AUDITING: [
+    "RUNNING",
+    "PUBLISHING",
+    "WAITING_EXECUTOR",
+    "CLEAN_VERIFIED",
+    "QUIESCENT",
+    "NO_PROGRESS",
+    "BLOCKED",
+    "PAUSED",
+    "STOPPED",
+  ],
+  QUIESCENT: ["RE_AUDITING", "RUNNING", "PAUSED", "STOPPED"],
+  WAITING_AUTHORIZATION: ["RUNNING", "PAUSED", "STOPPED", "BLOCKED"],
+  PAUSED: ["RUNNING", "RE_AUDITING", "WAITING_EXECUTOR", "PUBLISHING", "QUIESCENT", "STOPPED"],
+  CLEAN_VERIFIED: ["QUIESCENT", "RE_AUDITING", "RUNNING", "STOPPED"],
+  NO_PROGRESS: ["RUNNING", "STOPPED"],
+  BLOCKED: ["RUNNING", "STOPPED"],
+  STOPPED: [],
+};
+
+export function zaicodeAuditAutopilotCanTransition(
+  from: ZaicodeAuditAutopilotState,
+  to: ZaicodeAuditAutopilotState,
+): boolean {
+  if (from === to) return true;
+  return (ZAICODE_AUDIT_AUTOPILOT_ALLOWED_TRANSITIONS[from] ?? []).includes(to);
+}
+
+export function zaicodeAuditAutopilotBeginPublishing(
+  campaign: ZaicodeAuditAutopilotCampaign,
+  workspaceKey: string,
+  at: string,
+): boolean {
+  const project = zaicodeAuditAutopilotProject(campaign, workspaceKey);
+  if (!project || (project.state !== "RUNNING" && project.state !== "RE_AUDITING")) return false;
+  project.state = "PUBLISHING";
+  campaign.updatedAt = at;
+  zaicodeAuditAutopilotRollUp(campaign, at);
+  return true;
+}
+
+export function zaicodeAuditAutopilotBeginReaudit(
+  campaign: ZaicodeAuditAutopilotCampaign,
+  workspaceKey: string,
+  at: string,
+): boolean {
+  const project = zaicodeAuditAutopilotProject(campaign, workspaceKey);
+  if (
+    !project ||
+    (project.state !== "WAITING_EXECUTOR" && project.state !== "RUNNING" && project.state !== "QUIESCENT")
+  ) {
+    return false;
+  }
+  project.state = "RE_AUDITING";
+  campaign.updatedAt = at;
+  zaicodeAuditAutopilotRollUp(campaign, at);
+  return true;
+}
+
+export function zaicodeAuditAutopilotEnterQuiescent(
+  campaign: ZaicodeAuditAutopilotCampaign,
+  workspaceKey: string,
+  at: string,
+  reason = "no current verified actionable work; campaign quiescent",
+): boolean {
+  const project = zaicodeAuditAutopilotProject(campaign, workspaceKey);
+  if (!project) return false;
+  if (project.state !== "CLEAN_VERIFIED" && project.state !== "RUNNING") return false;
+  project.state = "QUIESCENT";
+  project.stop = { by: "converged", code: "QUIESCENT_VERIFIED", reason, at };
+  campaign.updatedAt = at;
+  zaicodeAuditAutopilotRollUp(campaign, at);
+  return true;
+}

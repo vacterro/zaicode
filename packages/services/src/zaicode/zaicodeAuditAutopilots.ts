@@ -1,5 +1,8 @@
 import { ServiceChannels } from "@zcode/shared";
-import type { ZaicodeAuditAutopilotCampaign } from "@zcode/shared";
+import type {
+  ZaicodeA3AutopilotEffectiveStatus,
+  ZaicodeAuditAutopilotCampaign,
+} from "@zcode/shared";
 import { createServiceDescriptor } from "../descriptors.js";
 import type { ZaicodeAuditAutopilotStepResult } from "./zaicodeAuditAutopilotService.js";
 
@@ -50,6 +53,19 @@ export interface IZaicodeAuditAutopilotService {
     workspaceKey: string,
     workspacePath: string,
   ): Promise<{ granted: boolean; detail: string } | null>;
+  /**
+   * Authoritative project-scoped A3 Autopilot toggle (Brick A / G2).
+   */
+  setProjectAutopilotEnabled(
+    workspaceKey: string,
+    workspacePath: string,
+    projectName: string,
+    enabled: boolean,
+    operatorActionId?: string,
+  ): Promise<{
+    campaign: ZaicodeAuditAutopilotCampaign;
+    effectiveStatus: ZaicodeA3AutopilotEffectiveStatus;
+  }>;
   pause(autopilotId: string): Promise<ZaicodeAuditAutopilotCampaign | null>;
   resume(autopilotId: string): Promise<ZaicodeAuditAutopilotCampaign | null>;
   stop(autopilotId: string, reason?: string): Promise<ZaicodeAuditAutopilotCampaign | null>;

@@ -30,7 +30,8 @@ export type ZaicodeAuditLoopRefusalCode =
   | "ADMISSION_LOCK_UNAVAILABLE"
   | "ADMISSION_RESERVATION_FAILED"
   | "SOURCE_EVIDENCE_UNSTABLE"
-  | "NO_TERMINAL_DISPOSITION";
+  | "NO_TERMINAL_DISPOSITION"
+  | "AUTOPILOT_ACTIVE";
 
 export interface ZaicodeAuditLoopAdmitInput {
   /** Stable project identity: the workspace key, not the open tab. */

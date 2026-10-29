@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+  evaluateA3AutopilotPrecedence,
   zaicodeAuditAutopilotAdmitIteration,
   zaicodeAuditAutopilotDeferToExecutor,
   zaicodeAuditAutopilotGrantCovers,
@@ -13,6 +14,7 @@ import {
   zaicodeAuditAutopilotWatchable,
   zaicodeAuditAutopilotWorkspaceConflict,
   ZAICODE_AUDIT_WAVE_ATTEMPT_LIMIT,
+  type ZaicodeA3AutopilotEffectiveStatus,
   type ZaicodeAuditAutopilotCampaign,
   type ZaicodeAuditAutopilotObservation,
   type ZaicodeAuditAutopilotProject,
@@ -167,6 +169,124 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
       this.recordGrantAnswer(entry, workspaceKey, answer, at);
     });
     return campaign ? { granted: answer.granted, detail: answer.detail } : null;
+  }
+
+  /**
+   * One authoritative toggle for A3 Autopilot (Brick A / G2).
+   *
+   * Enforces deterministic precedence:
+   * 1. Emergency/global Stop.
+   * 2. Explicit project A3 OFF.
+   * 3. Explicit manual Pause.
+   * 4. Canonical SAIPEN authorization and Work ownership.
+   * 5. Resource/provider availability.
+   * 6. Project A3 ON.
+   * 7. Automatic scheduling.
+   */
+  async setProjectAutopilotEnabled(
+    workspaceKey: string,
+    workspacePath: string,
+    projectName: string,
+    enabled: boolean,
+    operatorActionId = "operator_toggle",
+  ): Promise<{
+    campaign: ZaicodeAuditAutopilotCampaign;
+    effectiveStatus: ZaicodeA3AutopilotEffectiveStatus;
+  }> {
+    const existing = this.deps.store
+      .list()
+      .find((candidate) => candidate.projects.some((p) => p.workspaceKey === workspaceKey));
+
+    let campaign: ZaicodeAuditAutopilotCampaign;
+    if (existing) {
+      campaign = existing;
+    } else {
+      campaign = zaicodeAuditAutopilotNewCampaign({
+        autopilotId: randomUUID(),
+        operatorActionId,
+        mode: "UNTIL_CLEAN",
+        projects: [{ workspaceKey, workspacePath, projectName }],
+        now: this.now(),
+      });
+      await this.deps.store.withCampaign(campaign.autopilotId, () => {
+        this.deps.store.save(campaign);
+      });
+    }
+
+    const at = this.now();
+    let grantAnswer: ZaicodeAuditAutopilotGrantAnswer = { granted: false, detail: "not verified" };
+    if (enabled) {
+      try {
+        grantAnswer = await this.deps.readGrant(workspacePath);
+      } catch (err) {
+        grantAnswer = { granted: false, detail: errorText(err) };
+      }
+    }
+
+    let statusResult: ZaicodeA3AutopilotEffectiveStatus = evaluateA3AutopilotPrecedence({
+      globalStop: campaign.state === "STOPPED",
+      projectEnabled: enabled,
+      manualPause: campaign.state === "PAUSED",
+      saipenAuthorized: grantAnswer.granted,
+    });
+
+    await this.deps.store.withCampaign(campaign.autopilotId, () => {
+      const live = this.deps.store.load(campaign.autopilotId);
+      if (!live) return;
+      this.recordGrantAnswer(live, workspaceKey, grantAnswer, at);
+      let project = live.projects.find((p) => p.workspaceKey === workspaceKey);
+      if (!project) {
+        project = {
+          workspaceKey,
+          workspacePath,
+          projectName,
+          state: "RUNNING",
+          iteration: 0,
+          campaignId: null,
+          runId: null,
+          sourceIdentity: null,
+          executorWait: null,
+          consecutiveClean: 0,
+          lastOpenFindingFingerprint: null,
+          repeatedFindingStreak: 0,
+          iterations: [],
+          findings: [],
+          stop: null,
+        };
+        live.projects.push(project);
+      }
+      project.autopilotEnabled = enabled;
+
+      statusResult = evaluateA3AutopilotPrecedence({
+        globalStop: live.state === "STOPPED",
+        projectEnabled: enabled,
+        manualPause: live.state === "PAUSED",
+        saipenAuthorized: grantAnswer.granted,
+      });
+
+      if (!enabled) {
+        if (project.state === "RUNNING" || project.state === "WAITING_AUTHORIZATION") {
+          project.state = "PAUSED";
+        }
+      } else if (statusResult.effectiveStatus === "WAITING_AUTHORIZATION") {
+        project.state = "WAITING_AUTHORIZATION";
+      } else if (statusResult.effectiveStatus === "RUNNING") {
+        if (project.state === "WAITING_AUTHORIZATION" || project.state === "PAUSED") {
+          project.state = "RUNNING";
+        }
+      }
+
+      zaicodeAuditAutopilotRollUp(live, at);
+      this.deps.store.save(live);
+      campaign = live;
+    });
+
+    if (enabled && statusResult.effectiveStatus === "RUNNING") {
+      await this.step(campaign.autopilotId);
+      campaign = (await this.deps.store.load(campaign.autopilotId)) ?? campaign;
+    }
+
+    return { campaign, effectiveStatus: statusResult };
   }
 
   async list(): Promise<ZaicodeAuditAutopilotCampaign[]> {

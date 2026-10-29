@@ -8,6 +8,7 @@ import {
   type ZaicodeAuditAutopilotState,
 } from "@zcode/shared";
 import {
+  zaicodeA3ProjectSummary,
   zaicodeAuditAutopilotEventHistory,
   zaicodeAuditAutopilotGrantSummary,
   zaicodeAuditAutopilotIsLive,
@@ -405,4 +406,68 @@ test("an iteration's resolved interactions show as policy events, never as appro
     assert.match(event.decidedBy, /workflow policy/u);
     assert.doesNotMatch(event.decidedBy, /approv/u, "policy is not a human approval");
   }
+});
+
+
+test("Brick D: zaicodeA3ProjectSummary reports default OFF intent and DISABLED status when not started", () => {
+  const summary = zaicodeA3ProjectSummary("wk-1", "/repo1", []);
+  assert.equal(summary.intent, "OFF");
+  assert.equal(summary.effectiveStatus, "DISABLED");
+  assert.equal(summary.authority, "None");
+  assert.equal(summary.campaignId, null);
+  assert.equal(summary.currentIteration, "none");
+  assert.equal(summary.blocker, null);
+  assert.match(summary.nextAction, /Toggle A3 Autopilot ON/);
+});
+
+test("Brick D: zaicodeA3ProjectSummary reports WAITING_AUTHORIZATION when ON without persistent grant (never false RUNNING)", () => {
+  const c = campaign({
+    autopilotId: "ap-test-1",
+    projects: [project({ workspaceKey: "wk-1", workspacePath: "/repo1", autopilotEnabled: true })],
+    grants: {},
+  });
+  const summary = zaicodeA3ProjectSummary("wk-1", "/repo1", [c]);
+  assert.equal(summary.intent, "ON");
+  assert.equal(summary.effectiveStatus, "WAITING_AUTHORIZATION");
+  assert.equal(summary.effectiveStatusLabel, "waiting for authorization");
+  assert.equal(summary.authority, "None (WAITING_AUTHORIZATION)");
+  assert.equal(summary.campaignId, "ap-test-1");
+  assert.match(summary.blocker!, /T-424 authority dependency/);
+  assert.match(summary.nextAction, /Supply operator persistent grant/);
+});
+
+test("Brick D: zaicodeA3ProjectSummary reports RUNNING when ON with valid SAIPEN grant", () => {
+  const c = campaign({
+    autopilotId: "ap-test-2",
+    projects: [project({ workspaceKey: "wk-1", workspacePath: "/repo1", autopilotEnabled: true, iteration: 1 })],
+    grants: {
+      "wk-1": grant({ authoritySource: "E-6774", scope: "continuous_maintenance" }),
+    },
+  });
+  const summary = zaicodeA3ProjectSummary("wk-1", "/repo1", [c], [{ campaignId: "ap-test-2", live: { jobId: "job-wave-1" } }]);
+  assert.equal(summary.intent, "ON");
+  assert.equal(summary.effectiveStatus, "RUNNING");
+  assert.equal(summary.currentIteration, "iteration 1");
+  assert.match(summary.authority, /E-6774/);
+  assert.equal(summary.blocker, null);
+});
+
+test("Brick D: zaicodeA3ProjectSummary preserves PAUSED and STOPPED over ON intent", () => {
+  const cPaused = campaign({
+    autopilotId: "ap-test-3",
+    state: "PAUSED",
+    projects: [project({ workspaceKey: "wk-1", workspacePath: "/repo1", autopilotEnabled: true, state: "PAUSED" })],
+    grants: { "wk-1": grant() },
+  });
+  const sPaused = zaicodeA3ProjectSummary("wk-1", "/repo1", [cPaused]);
+  assert.equal(sPaused.effectiveStatus, "PAUSED");
+
+  const cStopped = campaign({
+    autopilotId: "ap-test-4",
+    state: "STOPPED",
+    projects: [project({ workspaceKey: "wk-1", workspacePath: "/repo1", autopilotEnabled: true, state: "STOPPED" })],
+    grants: { "wk-1": grant() },
+  });
+  const sStopped = zaicodeA3ProjectSummary("wk-1", "/repo1", [cStopped]);
+  assert.equal(sStopped.effectiveStatus, "STOPPED");
 });

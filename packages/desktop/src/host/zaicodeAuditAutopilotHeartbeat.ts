@@ -49,7 +49,10 @@ function hasWaitingProject(campaign: {
   projects: readonly { state: string; executorWait: unknown }[];
 }): boolean {
   return campaign.projects.some(
-    (project) => project.state === "WAITING_EXECUTOR" && project.executorWait !== null,
+    (project) =>
+      (project.state === "WAITING_EXECUTOR" && project.executorWait !== null) ||
+      project.state === "PUBLISHING" ||
+      project.state === "RE_AUDITING",
   );
 }
 
@@ -71,9 +74,9 @@ export function createZaicodeAuditAutopilotHeartbeat(
       if (!autopilots) return;
       const campaigns = await autopilots.list();
       for (const campaign of campaigns) {
-        // A paused campaign stays paused across a restart, and a stopped one is
-        // finished. Neither is a wait and neither may be woken by a clock.
-        if (campaign.state === "PAUSED" || campaign.state === "STOPPED") continue;
+        // A paused campaign stays paused across a restart, and a stopped or quiescent
+        // one does not spin. None of them may be woken by a routine waiting clock.
+        if (campaign.state === "PAUSED" || campaign.state === "STOPPED" || campaign.state === "QUIESCENT") continue;
         if (waitingOnly && !hasWaitingProject(campaign)) continue;
         try {
           await autopilots.step(campaign.autopilotId);

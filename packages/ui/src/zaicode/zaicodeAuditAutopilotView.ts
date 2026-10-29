@@ -1,5 +1,7 @@
 import {
+  evaluateA3AutopilotPrecedence,
   zaicodeAuditAutopilotOpenFindings,
+  type ZaicodeA3AutopilotEffectiveStatus,
   type ZaicodeAuditAutopilotCampaign,
   type ZaicodeAuditAutopilotIteration,
   type ZaicodeAuditAutopilotMode,
@@ -19,12 +21,16 @@ import {
 
 export const ZAICODE_AUDIT_AUTOPILOT_STATE_LABEL: Record<ZaicodeAuditAutopilotState, string> = {
   RUNNING: "running",
+  PUBLISHING: "publishing audit",
   WAITING_EXECUTOR: "waiting for the SAIPEN executor",
+  RE_AUDITING: "re-auditing new source",
+  QUIESCENT: "quiescent",
   PAUSED: "paused",
   STOPPED: "stopped",
   CLEAN_VERIFIED: "clean verified",
   NO_PROGRESS: "no progress",
   BLOCKED: "blocked",
+  WAITING_AUTHORIZATION: "waiting for authorization",
 };
 
 /**
@@ -35,7 +41,7 @@ export const ZAICODE_AUDIT_AUTOPILOT_STATE_LABEL: Record<ZaicodeAuditAutopilotSt
  * be exactly the per-audit babysitting the autopilot exists to remove.
  */
 export function zaicodeAuditAutopilotNeedsOperator(state: ZaicodeAuditAutopilotState): boolean {
-  return state === "BLOCKED" || state === "NO_PROGRESS" || state === "STOPPED";
+  return state === "BLOCKED" || state === "NO_PROGRESS" || state === "STOPPED" || state === "WAITING_AUTHORIZATION";
 }
 
 export interface ZaicodeAuditAutopilotRow {
@@ -308,4 +314,150 @@ export function zaicodeAuditAutopilotEventHistory(
       at: record.timestamp,
       classification: record.classification,
     }));
+}
+
+
+export type ZaicodeA3ProjectEffectiveStatus =
+  | ZaicodeAuditAutopilotState
+  | ZaicodeA3AutopilotEffectiveStatus["effectiveStatus"];
+
+export interface ZaicodeA3ProjectSummary {
+  workspaceKey: string;
+  workspacePath: string;
+  projectName: string;
+  intent: "ON" | "OFF";
+  effectiveStatus: ZaicodeA3ProjectEffectiveStatus;
+  effectiveStatusLabel: string;
+  authority: string;
+  campaignId: string | null;
+  currentIteration: string;
+  currentStage: string;
+  nextAction: string;
+  lastCheckpoint: string | null;
+  blocker: string | null;
+}
+
+export function zaicodeA3ProjectSummary(
+  workspaceKey: string,
+  workspacePath: string,
+  campaigns: readonly ZaicodeAuditAutopilotCampaign[],
+  details: readonly ZaicodeAuditAutopilotAuditDetail[] = [],
+): ZaicodeA3ProjectSummary {
+  const projectName = workspacePath.split(/[\\/]/).filter(Boolean).pop() ?? workspacePath;
+  const campaign = campaigns.find((c) => c.projects.some((p) => p.workspaceKey === workspaceKey)) ?? null;
+  const project = campaign?.projects.find((p) => p.workspaceKey === workspaceKey) ?? null;
+  const intent: "ON" | "OFF" = project?.autopilotEnabled ? "ON" : "OFF";
+  const grant = campaign?.grants?.[workspaceKey] ?? null;
+
+  const precedence = evaluateA3AutopilotPrecedence({
+    globalStop: campaign?.state === "STOPPED",
+    projectEnabled: project?.autopilotEnabled ?? false,
+    manualPause: campaign?.state === "PAUSED" || project?.state === "PAUSED",
+    saipenAuthorized: !!grant,
+  });
+
+  let effectiveStatus: ZaicodeA3ProjectEffectiveStatus = precedence.effectiveStatus;
+  if (effectiveStatus === "RUNNING" && project) {
+    if (project.state === "WAITING_EXECUTOR") {
+      effectiveStatus = "WAITING_EXECUTOR";
+    } else if (project.state === "PUBLISHING") {
+      effectiveStatus = "PUBLISHING";
+    } else if (project.state === "RE_AUDITING") {
+      effectiveStatus = "RE_AUDITING";
+    } else if (project.state === "QUIESCENT") {
+      effectiveStatus = "QUIESCENT";
+    } else if (project.state === "CLEAN_VERIFIED") {
+      effectiveStatus = "CLEAN_VERIFIED";
+    } else if (project.state === "NO_PROGRESS") {
+      effectiveStatus = "NO_PROGRESS";
+    } else if (project.state === "BLOCKED") {
+      effectiveStatus = "BLOCKED";
+    } else if (project.state === "WAITING_AUTHORIZATION") {
+      effectiveStatus = "WAITING_AUTHORIZATION";
+    }
+  }
+
+  const authority = grant
+    ? `${grant.authoritySource} (${grant.scope})${grant.checkpointDue ? " [checkpoint due]" : ""}`
+    : intent === "ON"
+      ? "None (WAITING_AUTHORIZATION)"
+      : "None";
+
+  const currentIteration = project && project.iteration > 0 ? `iteration ${project.iteration}` : "none";
+
+  const detail = project?.campaignId ? (details.find((d) => d.campaignId === project.campaignId) ?? null) : null;
+  let currentStage = "Idle / Not started";
+  if (effectiveStatus === "WAITING_AUTHORIZATION") {
+    currentStage = "Waiting for operator authorization";
+  } else if (effectiveStatus === "STOPPED") {
+    currentStage = "Stopped";
+  } else if (effectiveStatus === "DISABLED") {
+    currentStage = "Disabled (A3 toggle OFF)";
+  } else if (effectiveStatus === "PAUSED") {
+    currentStage = "Paused";
+  } else if (effectiveStatus === "WAITING_EXECUTOR") {
+    currentStage = `Waiting for SAIPEN remediation (${project?.executorWait?.layerRel ?? "inbox"})`;
+  } else if (effectiveStatus === "PUBLISHING") {
+    currentStage = "Publishing combined Quick3 audit to SAIPEN";
+  } else if (effectiveStatus === "RE_AUDITING") {
+    currentStage = "Re-auditing new source revision";
+  } else if (effectiveStatus === "QUIESCENT") {
+    currentStage = "Quiescent (converged clean)";
+  } else if (effectiveStatus === "CLEAN_VERIFIED") {
+    currentStage = "Clean verified (2 consecutive clean iterations)";
+  } else if (effectiveStatus === "NO_PROGRESS") {
+    currentStage = "No progress (identical findings recurred)";
+  } else if (effectiveStatus === "BLOCKED") {
+    currentStage = `Blocked: ${project?.stop?.reason ?? "unresolved failure"}`;
+  } else if (effectiveStatus === "RUNNING") {
+    currentStage = detail?.live?.jobId ? `Running Quick3 (${detail.live.jobId})` : "Running Quick3 wave";
+  }
+
+  let nextAction = "None";
+  if (effectiveStatus === "WAITING_AUTHORIZATION") {
+    nextAction = "Supply operator persistent grant in SAIPEN (goal / authorize-goal)";
+  } else if (effectiveStatus === "DISABLED") {
+    nextAction = "Toggle A3 Autopilot ON to start autonomous pipeline";
+  } else if (effectiveStatus === "PAUSED") {
+    nextAction = "Resume campaign";
+  } else if (effectiveStatus === "STOPPED") {
+    nextAction = "None (campaign stopped)";
+  } else if (effectiveStatus === "WAITING_EXECUTOR") {
+    nextAction = "Observe SAIPEN remediation worker progress";
+  } else if (effectiveStatus === "PUBLISHING") {
+    nextAction = "Deliver standalone Markdown into canonical audit/ inbox";
+  } else if (effectiveStatus === "RE_AUDITING") {
+    nextAction = "Execute fresh 3-wave Quick3 against new source revision";
+  } else if (effectiveStatus === "QUIESCENT") {
+    nextAction = "Resting quiet; awaits source revision change";
+  } else if (effectiveStatus === "RUNNING") {
+    nextAction = "Execute Quick3 wave inspection";
+  }
+
+  const lastCheckpoint = campaign?.updatedAt ?? null;
+
+  let blocker: string | null = null;
+  if (effectiveStatus === "WAITING_AUTHORIZATION") {
+    blocker = "T-424 authority dependency: missing persistent SAIPEN grant";
+  } else if (project?.stop?.reason) {
+    blocker = `${project.stop.code}: ${project.stop.reason}`;
+  } else if (effectiveStatus === "BLOCKED") {
+    blocker = "Blocked by error";
+  }
+
+  return {
+    workspaceKey,
+    workspacePath,
+    projectName,
+    intent,
+    effectiveStatus,
+    effectiveStatusLabel: ZAICODE_AUDIT_AUTOPILOT_STATE_LABEL[effectiveStatus as ZaicodeAuditAutopilotState] ?? effectiveStatus,
+    authority,
+    campaignId: campaign?.autopilotId ?? null,
+    currentIteration,
+    currentStage,
+    nextAction,
+    lastCheckpoint,
+    blocker,
+  };
 }

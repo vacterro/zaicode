@@ -21,6 +21,7 @@ import {
   isZaicodeRawCommand,
   pickZaicodeFallbackPool,
   resolveProviderQuotaRoute,
+  ZAICODE_FAILOVER_POOL_ORDER,
   resolveZaicodRoutePlan,
   zaicodeChildInstructions,
   zaicodeDelegationInstructions,
@@ -145,7 +146,7 @@ export function createZaicodeJobExecutor(deps: ZaicodeRunDispatchDeps): ZaicodeJ
         .getOptional(IModelSelectionService)
         ?.getView()
         .catch(() => null);
-      const fallback = view ? pickZaicodeFallbackPool(view.providers) : null;
+      const fallback = view ? pickZaicodeFallbackPool(view.providers, ZAICODE_FAILOVER_POOL_ORDER) : null;
       if (!fallback) throw new Error(describeZaicodRouteFailure(routePlan, agent.name));
       resolvedSelection = fallback;
     }
@@ -161,8 +162,8 @@ export function createZaicodeJobExecutor(deps: ZaicodeRunDispatchDeps): ZaicodeJ
       const route = resolveProviderQuotaRoute({
         requested: resolvedSelection,
         fallback: view
-          ? pickZaicodeFallbackPool(view.providers, undefined, {
-              excludeProviderId: resolvedSelection.providerId,
+          ? pickZaicodeFallbackPool(view.providers, ZAICODE_FAILOVER_POOL_ORDER, {
+              excludeRoute: resolvedSelection,
               now: routingNow,
             })
           : null,
@@ -367,6 +368,7 @@ export function createZaicodeJobExecutor(deps: ZaicodeRunDispatchDeps): ZaicodeJ
         ...(resolvedSelection ? { modelSelection: resolvedSelection } : {}),
         ...(toolAllowlist ? { toolAllowlist } : {}),
         ...(toolDenylist ? { toolDenylist } : {}),
+        ...(job.auditMetadata?.campaignId ? { auditCampaignId: job.auditMetadata.campaignId } : {}),
       });
     } catch (error) {
       // 派发失败不会有终态回写来收口这条订阅，必须在这里放掉，否则每次失败都漏一个监听器。
