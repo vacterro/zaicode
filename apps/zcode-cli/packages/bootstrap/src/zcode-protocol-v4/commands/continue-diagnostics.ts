@@ -18,6 +18,11 @@ export class V4RecognizedContinueRejectedError extends Error {
       | "guard.recognizedContinueSaipenValve"
       | "guard.recognizedContinueSaipenOperator"
       | "guard.recognizedContinueSaipenUnavailable"
+      // Differentiated launcher failure modes:
+      | "guard.recognizedContinueSaipenFailed"
+      | "guard.recognizedContinueSaipenTimeout"
+      | "guard.recognizedContinueSaipenUnreadableAnswer"
+      | "guard.recognizedContinueSaipenNoAdmissibleWork"
       // T-415: the operator-ingress boundary states. Each one is a DISTINCT
       // failure of TRUST, not a different wording of "refused".
       | "guard.recognizedContinueOperatorAuthorizationRequired"
@@ -25,6 +30,7 @@ export class V4RecognizedContinueRejectedError extends Error {
       | "guard.recognizedContinueBrokerUnhealthy"
       | "guard.recognizedContinueRuntimeStale",
     message: string,
+    readonly diagnostics?: Record<string, unknown> | null,
   ) {
     super(message);
     this.name = "V4RecognizedContinueRejectedError";
@@ -42,12 +48,25 @@ export class V4RecognizedContinueRejectedError extends Error {
  * / `remediation` (continue-owner.ts), so the discriminator travels as the guard
  * code itself and the message is decoration again.
  */
-export function saipenRefusalCode(answer: SaipenContinueAnswer): "guard.recognizedContinueSaipenValve" | "guard.recognizedContinueSaipenOperator" | "guard.recognizedContinueSaipenRefused" | "guard.recognizedContinueOperatorAuthorizationRequired" | "guard.recognizedContinueTrustedIngressUnavailable" | "guard.recognizedContinueBrokerUnhealthy" | "guard.recognizedContinueRuntimeStale" {
+export function saipenRefusalCode(
+  answer: SaipenContinueAnswer,
+):
+  | "guard.recognizedContinueSaipenValve"
+  | "guard.recognizedContinueSaipenOperator"
+  | "guard.recognizedContinueSaipenNoAdmissibleWork"
+  | "guard.recognizedContinueSaipenRefused"
+  | "guard.recognizedContinueOperatorAuthorizationRequired"
+  | "guard.recognizedContinueTrustedIngressUnavailable"
+  | "guard.recognizedContinueBrokerUnhealthy"
+  | "guard.recognizedContinueRuntimeStale" {
   if (answer.safetyValveTripped || answer.remediation === "SAFETY_VALVE_TRIPPED") {
     return "guard.recognizedContinueSaipenValve";
   }
   if (answer.operatorActionDue || answer.remediation === "OPERATOR_DECISION") {
     return "guard.recognizedContinueSaipenOperator";
+  }
+  if (answer.code === "NO_ADMISSIBLE_WORK") {
+    return "guard.recognizedContinueSaipenNoAdmissibleWork";
   }
   // T-415: a REFUSED continuation whose trusted ingress never delivered tells
   // the operator WHICH precondition is missing. The launcher's own verdict
@@ -110,6 +129,9 @@ export function describeSaipenRefusal(answer: SaipenContinueAnswer): string {
     return `SAIPEN refuses this continuation and only the operator can clear it: ${detail}${codeHint}${ingressHint}` +
       (command ? ` (canonical next command: ${command})` : "");
   }
+  if (answer.code === "NO_ADMISSIBLE_WORK") {
+    return `the SAIPEN launcher reported no admissible work: ${detail}${ingressHint}`;
+  }
   return `the SAIPEN launcher refused this continuation: ${detail}${codeHint}${ingressHint}`;
 }
 
@@ -120,4 +142,22 @@ export function isSessionBusyForContinue(record: V4SessionRecordView): boolean {
     record.activeAbortController !== undefined ||
     record.app.runtime?.getActiveForegroundExecutionId?.() !== undefined
   );
+}
+
+/**
+ * Classifies whether a continuation failure or refusal reason is eligible
+ * for automatic retry/recovery by the queue auto-drain worker.
+ */
+export function isContinueReasonRecoveryEligible(reasonCode: string): boolean {
+  switch (reasonCode) {
+    case "guard.recognizedContinueSaipenTimeout":
+    case "guard.recognizedContinueSaipenFailed":
+    case "guard.recognizedContinueSaipenUnreadableAnswer":
+    case "guard.recognizedContinueSessionBusy":
+    case "guard.recognizedContinueResumeFailed":
+    case "guard.recognizedContinueRouterUnavailable":
+      return true;
+    default:
+      return false;
+  }
 }

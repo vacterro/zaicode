@@ -130,6 +130,7 @@ export function getActiveTurnInfo(this: AgentRuntimeInternal): ActiveTurnInfo | 
     queueLength: activeTurn.pendingInputs.length,
     steerable: activeTurn.steerable,
     turnId: activeTurn.turnId,
+    ...(activeTurn.auditCampaignId === undefined ? {} : { auditCampaignId: activeTurn.auditCampaignId }),
   };
 }
 

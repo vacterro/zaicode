@@ -191,6 +191,8 @@ export interface ZaicodeAuditLoopPendingOperation {
 export interface ZaicodeAuditLoopRun {
   schemaVersion: 1;
   loopId: string;
+  /** Parent A3 Autopilot campaign identity when admitted under autopilot authority. */
+  parentAutopilotId?: string | null;
   /** The project this run belongs to; frozen at admission. */
   projectName: string;
   workspaceKey: string;
@@ -287,6 +289,15 @@ export interface ZaicodeAuditLoopRun {
   /** Consecutive malformed reviewer results. */
   invalidReviewStreak: number;
 
+  /**
+   * T-436: last read failure for this run (e.g. jobService.get or
+   * sourceFingerprintOf rejection), if any. Recorded so database/disk read
+   * errors are observable instead of being swallowed as fabricated absence.
+   * Cleared when reads succeed. Never alters state transitions.
+   */
+  readError?: string | null;
+  lastReadError?: { read: string; message: string; at: string } | null;
+
   settings: {
     /** The project's automatic audit admission (the existing A3 switch). */
     autoAudits: boolean;
@@ -302,6 +313,7 @@ export interface ZaicodeAuditLoopRun {
 
 export interface ZaicodeAuditLoopAdmissionInput {
   loopId: string;
+  parentAutopilotId?: string | null;
   projectName: string;
   workspaceKey: string;
   workspacePath: string;
@@ -325,6 +337,7 @@ export function zaicodeAuditLoopNewRun(input: ZaicodeAuditLoopAdmissionInput): Z
   return {
     schemaVersion: 1,
     loopId: input.loopId,
+    parentAutopilotId: input.parentAutopilotId ?? null,
     projectName: input.projectName,
     workspaceKey: input.workspaceKey,
     workspacePath: input.workspacePath,

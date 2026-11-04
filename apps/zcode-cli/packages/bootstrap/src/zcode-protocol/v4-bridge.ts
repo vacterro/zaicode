@@ -22,6 +22,7 @@ import {
 } from "@zcode/shared/zcode-protocol-v4";
 import { createExternalTurnFaultError } from "@zcode/core";
 import {
+  PROTOCOL_V4_LIMITS,
   V4_NOTIFICATIONS,
   conversationInputIntentSchema,
   type AttachmentRef,
@@ -34,7 +35,10 @@ import { V4CommandExecutor } from "../zcode-protocol-v4/commands/executor.js";
 import { materializeAttachmentRefsForQueue } from "../zcode-protocol-v4/commands/attachment-materialization.js";
 import { runSaipenContinueLauncher } from "../zcode-protocol-v4/commands/continue-owner.js";
 import { V4QueuePromotionLeaseUnavailableError } from "../zcode-protocol-v4/commands/handlers/queue.js";
-import { V4RecognizedContinueRejectedError } from "../zcode-protocol-v4/commands/continue-command.js";
+import {
+  V4RecognizedContinueRejectedError,
+  isContinueReasonRecoveryEligible,
+} from "../zcode-protocol-v4/commands/continue-command.js";
 import { V4CapabilityUnsupportedError } from "../zcode-protocol-v4/commands/handlers/interaction-background.js";
 import {
   buildColdFileChangeSummaries,
@@ -685,7 +689,9 @@ export function createConversationV4Gateway(
         reasonCode,
         originatingCommand: head.kind,
         hostAcknowledgement: "refused",
-        recoveryEligibility: !reasonCode.startsWith("guard.recognizedContinueSaipen") && reasonCode !== "guard.recognizedContinueAuthorizationExpired",
+        recoveryEligibility:
+          isContinueReasonRecoveryEligible(reasonCode) ||
+          (!reasonCode.startsWith("guard.recognizedContinue") && reasonCode !== "guard.recognizedContinueAuthorizationExpired"),
         error: error instanceof Error ? error.message : String(error),
       });
     }
@@ -1566,6 +1572,24 @@ export function createConversationV4Gateway(
         status: "resumed",
         persistedMessages: activated.persistedMessages,
       };
+    },
+    // T-475 两相打开 VIEW_READY：branch-safe 的 bounded 尾部读。
+    // 只有「无活动 rewind/fork」的线性会话，active-branch 尾部才等于 append-only 库尾部；
+    // 有 revert 时会话历史需要 branch 裁剪，bounded 尾部会改写历史，返回 null 交由完整
+    // 单相 hydrate 恢复。读两次 revert 以收紧快照竞态：期间若有 rewind 提交则放弃快路。
+    readPersistedSessionTail: async (sessionId: string) => {
+      const store = context.deps.sessionStore;
+      if (!store) return null;
+      const before = await store.getSession(sessionId as SessionId);
+      if (!before || before.revert?.targetMessageID) return null;
+      const tail = await store.messages({
+        sessionID: sessionId as SessionId,
+        limit: PROTOCOL_V4_LIMITS.snapshotTailWindowRows,
+      });
+      // 二次核对：bounded 读期间若提交了 rewind/fork，这条快路的尾部已不代表 active branch。
+      const after = await store.getSession(sessionId as SessionId);
+      if (!after || after.revert?.targetMessageID) return null;
+      return tail;
     },
     emitWireFrame: (wire) =>
       context.notify({

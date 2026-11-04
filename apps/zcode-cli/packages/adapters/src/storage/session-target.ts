@@ -4,7 +4,8 @@
 
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import type { SessionId, SessionGoal, GoalStatus } from "@zcode/contracts";
+import { nextGoalPauseOrigin } from "@zcode/contracts";
+import type { SessionId, SessionGoal, GoalStatus, GoalPauseOrigin } from "@zcode/contracts";
 
 interface TargetRow {
   session_id: string;
@@ -12,6 +13,7 @@ interface TargetRow {
   objective: string;
   summary_title: string | null;
   status: string;
+  pause_origin?: string | null;
   token_budget: number | null;
   tokens_used: number;
   time_used_seconds: number;
@@ -157,18 +159,26 @@ export function createSessionTarget(
 
 export function updateSessionTargetStatus(
   db: DatabaseSync,
-  input: { sessionID: SessionId; status: GoalStatus },
+  input: { sessionID: SessionId; status: GoalStatus; pauseOrigin?: GoalPauseOrigin | null },
 ): SessionGoal | null {
   const now = Date.now();
+  // T-478：来源与状态必须同写，且用同一条判定规则（nextGoalPauseOrigin）——
+  // 非 paused 清空来源，避免恢复后残留标记把下一次暂停误判成操作者停的。
+  const current = readSessionTarget(db, { sessionID: input.sessionID });
+  const pauseOrigin = nextGoalPauseOrigin({
+    status: input.status,
+    requested: input.pauseOrigin ?? null,
+    existing: current?.pauseOrigin ?? null,
+  });
   const result = db
     .prepare(
       `
       update session_target
-      set status = ?, time_updated = ?
+      set status = ?, pause_origin = ?, time_updated = ?
       where session_id = ?
       `,
     )
-    .run(input.status, now, input.sessionID);
+    .run(input.status, pauseOrigin, now, input.sessionID);
   if (result.changes === 0) return null;
   touchSessionForTarget(db, input.sessionID, now);
   return mustReadTarget(db, input.sessionID);
@@ -243,6 +253,8 @@ export function finishSessionTargetRun(
     inputID: string;
     endedAtMs: number;
     status?: GoalStatus;
+    /** T-478: who paused it, when `status` is paused. */
+    pauseOrigin?: GoalPauseOrigin | null;
     tokensUsedDelta?: number;
   },
 ): SessionGoal | null {
@@ -259,6 +271,12 @@ export function finishSessionTargetRun(
   const endedAt = Math.max(0, input.endedAtMs);
   const tokenDelta = Math.max(0, input.tokensUsedDelta ?? 0);
   const timeDelta = elapsedSecondsBetween(current.activeRunStartedAtMs, endedAt);
+  // T-478：状态与来源同写，与 updateSessionTargetStatus 用同一条判定规则。
+  const pauseOrigin = nextGoalPauseOrigin({
+    status: input.status ?? current.status,
+    requested: input.pauseOrigin ?? null,
+    existing: current.pauseOrigin ?? null,
+  });
   const result = db
     .prepare(
       `
@@ -271,6 +289,7 @@ export function finishSessionTargetRun(
           when status = 'active' and token_budget is not null and tokens_used + ? >= token_budget then 'budget_limited'
           else status
         end,
+        pause_origin = ?,
         active_input_id = null,
         active_run_started_at = null,
         active_run_last_seen_at = null,
@@ -287,6 +306,7 @@ export function finishSessionTargetRun(
       input.status ?? null,
       input.status ?? null,
       tokenDelta,
+      pauseOrigin,
       endedAt,
       input.sessionID,
       input.targetID,
@@ -312,6 +332,14 @@ export function recoverInterruptedSessionTargetRun(
   const endedAt = current.activeRunLastSeenAtMs ?? current.activeRunStartedAtMs;
   const timeDelta = elapsedSecondsBetween(current.activeRunStartedAtMs, endedAt);
   const nextStatus: GoalStatus = current.status === "active" ? "paused" : current.status;
+  // T-478：崩溃恢复是把目标停在一个系统原因上，不是操作者的决定。记 system，
+  // 否则 UI 会把「进程没了」说成「你停了它，需要你授权」；同一条规则也保证
+  // 若此前已是操作者停的（极少数：停的瞬间崩溃），不会被降级。
+  const pauseOrigin = nextGoalPauseOrigin({
+    status: nextStatus,
+    requested: "system",
+    existing: current.pauseOrigin ?? null,
+  });
   const result = db
     .prepare(
       `
@@ -319,6 +347,7 @@ export function recoverInterruptedSessionTargetRun(
       set
         time_used_seconds = time_used_seconds + ?,
         status = ?,
+        pause_origin = ?,
         active_input_id = null,
         active_run_started_at = null,
         active_run_last_seen_at = null,
@@ -332,6 +361,7 @@ export function recoverInterruptedSessionTargetRun(
     .run(
       timeDelta,
       nextStatus,
+      pauseOrigin,
       endedAt,
       input.sessionID,
       current.targetID,
@@ -435,6 +465,8 @@ function decodeTargetRow(row: TargetRow): SessionGoal {
     objective: row.objective,
     summaryTitle: row.summary_title,
     status: row.status as GoalStatus,
+    // NULL（T-478 之前的行）解成缺席：上层不得据此宣称操作者停的。
+    pauseOrigin: (row.pause_origin as GoalPauseOrigin | null | undefined) ?? null,
     tokenBudget: row.token_budget,
     tokensUsed: row.tokens_used,
     timeUsedSeconds: row.time_used_seconds,

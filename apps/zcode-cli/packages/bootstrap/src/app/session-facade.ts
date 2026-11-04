@@ -8,6 +8,7 @@ import {
   type CollaborationMode,
   type ExecutionPort,
   type GoalStatus,
+  type GoalPauseOrigin,
   type Logger,
   type LoggerFactory,
   type LocalSettingStorePort,
@@ -167,6 +168,7 @@ export function createSessionFacade(deps: CreateSessionFacadeDeps): SessionFacad
       objective?: string;
       displayText?: string;
       status?: GoalStatus;
+      pauseOrigin?: GoalPauseOrigin;
       tokenBudget?: number | null;
       intent?: TurnInputIntentMetadata;
     },
@@ -199,6 +201,7 @@ export function createSessionFacade(deps: CreateSessionFacadeDeps): SessionFacad
           ? await deps.sessionStore.updateTargetStatus({
               sessionID: deps.sessionId,
               status: input.status ?? "active",
+              pauseOrigin: input.pauseOrigin ?? null,
             })
           : null;
 
@@ -333,8 +336,8 @@ export function createSessionFacade(deps: CreateSessionFacadeDeps): SessionFacad
       }),
     setTarget: async (input) =>
       (await setTargetStatus("set", input)) as Awaited<ReturnType<ZCodeApp["setTarget"]>>,
-    updateTargetStatus: async (status) =>
-      (await setTargetStatus("status_updated", { status })) as Awaited<
+    updateTargetStatus: async (status, pauseOrigin) =>
+      (await setTargetStatus("status_updated", { status, ...(pauseOrigin ? { pauseOrigin } : {}) })) as Awaited<
         ReturnType<ZCodeApp["updateTargetStatus"]>
       >,
     clearTarget: async () => (await setTargetStatus("cleared", {})) as boolean,

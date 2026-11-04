@@ -12,6 +12,9 @@ export function createDesktopPlatform(options: {
     isLocalDevelopmentRuntime: options.isLocalDevelopmentRuntime,
     selectDirectory: () => window.zcode.selectDirectory(),
     writeClipboardText: (text) => window.zcode.writeClipboardText(text),
+    writeClipboardFiles: window.zcode.writeClipboardFiles
+      ? (paths) => window.zcode.writeClipboardFiles!(paths)
+      : undefined,
     selectFile: () => window.zcode.selectFile(),
     selectFiles: () => window.zcode.selectFiles?.() ?? Promise.resolve([]),
     createTempTextAttachment: (payload) => window.zcode.createTempTextAttachment(payload),

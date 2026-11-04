@@ -28,15 +28,28 @@ import { zaicodeSchedulerEligible, zaicodeSchedulerEligibilityPatch } from "./za
 import { ZaicodeResetCreditButton, expiryLabel } from "./ZaicodeResetCreditsSection.js";
 import { zaicodeResetCreditRows } from "./zaicodeResetCredits.js";
 
-/** The short and long windows for one quota group, with 5h above weekly. */
+/**
+ * The short and long windows for one quota group, with 5h above weekly.
+ *
+ * T-471: the meter and the panel below must not disagree about the same window.
+ * `gatedBy` is inherited from another window and `assumedFull` is inferred from a
+ * reset that has passed — neither is a number the vendor stated, so the panel
+ * prints "--" for both. Drawing the raw percentage here instead painted a weekly
+ * window reported at 0% as a full meter the moment its reset time passed, which is
+ * exactly the "meter says 100% while the weekly is gone" the operator reported.
+ * A vendor-reported 0 still renders as 0; only inferences become unknown.
+ */
 export function zaicodeStackedLimitPair(snapshot: ZaicodeLimitSnapshot | undefined, now: number): [number | null, number | null] {
   if (!snapshot) return [null, null];
   const effective = effectiveZaicodeWindows(snapshot.windows, now).filter((window) => !window.key.startsWith("weekly_"));
   const group = zaicodeBottleneck(snapshot.windows, now)?.group ?? "";
+  const measured = (window: typeof effective[number]) =>
+    window.gatedBy || window.assumedFull ? null : window.remainingPercent;
   const sorted = effective.filter((window) => window.group === group)
     .sort((left, right) => (left.durationMinutes ?? 0) - (right.durationMinutes ?? 0));
-  const short = sorted[0]?.remainingPercent ?? null;
-  return [short, sorted.length > 1 ? sorted[sorted.length - 1]?.remainingPercent ?? null : short];
+  const short = sorted[0] ? measured(sorted[0]) : null;
+  const long = sorted.length > 1 ? sorted[sorted.length - 1] : undefined;
+  return [short, long ? measured(long) : short];
 }
 
 /** Re-render every `intervalMs` so countdowns and elapsed resets stay true. */

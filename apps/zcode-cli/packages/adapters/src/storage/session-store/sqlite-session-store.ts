@@ -13,6 +13,7 @@ import type {
   ForkCommitBundle,
   ForkChildSessionMetadata,
   GoalStatus,
+  GoalPauseOrigin,
   InputHistoryAttachment,
   InputHistoryEntry,
   InputHistoryKind,
@@ -645,7 +646,7 @@ export class SqliteSessionStore
     return messageRepository.messageWithParts(this.db, input);
   }
 
-  async messages(input: { sessionID: SessionId }): Promise<MessageWithParts[]> {
+  async messages(input: { sessionID: SessionId; limit?: number }): Promise<MessageWithParts[]> {
     return messageRepository.messages(this.db, input);
   }
 
@@ -786,6 +787,7 @@ export class SqliteSessionStore
   async updateTargetStatus(input: {
     sessionID: SessionId;
     status: GoalStatus;
+    pauseOrigin?: GoalPauseOrigin | null;
   }): Promise<SessionGoal | null> {
     return updateSessionTargetStatus(this.db, input);
   }
@@ -814,6 +816,7 @@ export class SqliteSessionStore
     inputID: string;
     endedAtMs: number;
     status?: GoalStatus;
+    pauseOrigin?: GoalPauseOrigin | null;
     tokensUsedDelta?: number;
   }): Promise<SessionGoal | null> {
     return finishSessionTargetRun(this.db, input);

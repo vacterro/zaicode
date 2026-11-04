@@ -17,6 +17,41 @@ export const GoalStatus = {
 
 export type GoalStatus = (typeof GoalStatus)[keyof typeof GoalStatus];
 
+/**
+ * T-478: why a goal is paused. `paused` alone is one bit, and once a system park
+ * (blocked completion verdict) and an operator stop were written to it, nothing
+ * downstream could tell them apart: the UI asserted an outstanding authorization
+ * over a goal the operator never stopped. The origin is persisted so that claim is
+ * only made when it is true. Null whenever the goal is not paused.
+ */
+export const GoalPauseOrigin = {
+  /** The operator stopped it (Stop button, /goal pause): only they resume it. */
+  Operator: "operator",
+  /** The runtime parked it (blocked verdict): a system condition, not a decision. */
+  System: "system",
+} as const;
+
+export type GoalPauseOrigin = (typeof GoalPauseOrigin)[keyof typeof GoalPauseOrigin];
+
+export const GoalPauseOriginSchema = z.enum(["operator", "system"]);
+
+/**
+ * T-478: the one rule that decides the origin stored with a pause. A non-paused
+ * status always clears it (a resume must not leave the old claim behind), and the
+ * operator's stop outranks a system park so a late runtime write cannot downgrade
+ * "you stopped this" into "a condition parked it". Pure, so it is testable alone.
+ */
+export function nextGoalPauseOrigin(input: {
+  status: GoalStatus;
+  requested?: GoalPauseOrigin | null;
+  existing?: GoalPauseOrigin | null;
+}): GoalPauseOrigin | null {
+  if (input.status !== "paused") return null;
+  if (input.requested === "operator" || input.existing === "operator") return "operator";
+  if (input.requested === "system") return "system";
+  return null;
+}
+
 export const MAX_GOAL_OBJECTIVE_CHARS = 4_000;
 export const GOAL_COMPLETION_VERIFICATION_QUERY_SOURCE =
   "target_completion_verification";
@@ -52,6 +87,8 @@ export interface SessionGoal {
   objective: string;
   summaryTitle: string | null;
   status: GoalStatus;
+  /** T-478: who paused it, and null when it is not paused. */
+  pauseOrigin?: GoalPauseOrigin | null;
   tokenBudget: number | null;
   tokensUsed: number;
   timeUsedSeconds: number;
@@ -71,6 +108,9 @@ export const SessionGoalSchema = z
     objective: z.string().min(1),
     summaryTitle: z.string().min(1).nullable(),
     status: GoalStatusSchema,
+    // Optional: rows written before T-478 carry no origin. Absent means unknown,
+    // which readers must treat as "do not claim the operator stopped it".
+    pauseOrigin: GoalPauseOriginSchema.nullable().optional(),
     tokenBudget: GoalTokenBudgetSchema,
     tokensUsed: z.number().int().nonnegative(),
     timeUsedSeconds: z.number().int().nonnegative(),

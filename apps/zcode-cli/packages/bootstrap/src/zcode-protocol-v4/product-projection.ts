@@ -122,6 +122,7 @@ import {
   buildTurnHeaderRow,
   mapCompactMarkerOrigin,
   mapCompactMarkerStatus,
+  mapGoalPauseOrigin,
   mapGoalStatus,
   mapTurnResultToHeaderState,
 } from "./projection-rows.js";
@@ -2171,11 +2172,14 @@ export class ProductProjection {
 
     // stopPausesActiveGoalTarget：stop 作用于任何 foreground work 时，
     // active/verifying 的 goal 强制进入 paused，等待显式 resumeGoal。
+    // T-478：这条 overlay 不自己断言来源。能到这儿的 cancelled 不只是操作者 Stop
+    // （还有 app 退出、session 收口、抢占重发），来源由写库的那条路径决定：
+    // 操作者手势写 operator，runtime park 写 system，这里原样带过去。
     const goal = this.snapshot.goal;
     const pausedGoal: GoalState | undefined =
       payload.resultType === "cancelled" &&
       (goal?.status === "active" || goal?.status === "verifying")
-        ? { ...goal, status: "paused" }
+        ? { ...goal, status: "paused", pauseOrigin: goal.pauseOrigin ?? null }
         : undefined;
 
     // stopKeepsQueueAndDisablesAutoDrain（stop 效果）：中断后 queue 原样保留
@@ -4743,6 +4747,7 @@ export class ProductProjection {
           timeUsedSeconds: payload.target.timeUsedSeconds,
           activeRunStartedAtMs: payload.target.activeRunStartedAtMs ?? null,
           status: mapGoalStatus(payload.target.status),
+          pauseOrigin: mapGoalPauseOrigin(payload.target),
           iteration: 0,
           verifications: [],
           iterations: [],
@@ -4767,6 +4772,7 @@ export class ProductProjection {
           timeUsedSeconds: payload.target.timeUsedSeconds,
           activeRunStartedAtMs: payload.target.activeRunStartedAtMs ?? null,
           status: mapGoalStatus(payload.target.status),
+          pauseOrigin: mapGoalPauseOrigin(payload.target),
         };
         if (
           nextGoal.targetId === goal.targetId &&
@@ -4774,7 +4780,8 @@ export class ProductProjection {
           nextGoal.summaryTitle === goal.summaryTitle &&
           nextGoal.timeUsedSeconds === goal.timeUsedSeconds &&
           nextGoal.activeRunStartedAtMs === goal.activeRunStartedAtMs &&
-          nextGoal.status === goal.status
+          nextGoal.status === goal.status &&
+          nextGoal.pauseOrigin === goal.pauseOrigin
         ) {
           return [];
         }
@@ -4979,6 +4986,9 @@ export class ProductProjection {
       status: goalStatus,
       iteration,
       verifications,
+      // T-478：cancelled 回 paused，但这里不断言是谁停的——来源由写库的路径决定，
+      // 别让 overlay 把每次取消都说成一次操作者 Stop。非 paused 一律清空来源。
+      pauseOrigin: goalStatus === "paused" ? (goal.pauseOrigin ?? null) : null,
     };
     deltas.push({
       op: "state.updated",

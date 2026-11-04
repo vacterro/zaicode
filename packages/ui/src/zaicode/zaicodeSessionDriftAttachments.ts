@@ -1,4 +1,5 @@
 import type { ZCodeMessagePart, ZCodeSessionStateSnapshot } from "@zcode/shared";
+import { isZaicodeLocalAttachmentPath } from "./zaicodeSessionAttachmentActions.js";
 
 export interface SessionDriftAttachmentReference {
   readonly mime: string;
@@ -43,10 +44,9 @@ export function localAttachmentPath(
   for (const candidate of candidates) {
     if (typeof candidate !== "string") continue;
     const value = candidate.trim();
-    if (!value || value.startsWith("data:")) continue;
-    if (/^https?:\/\//i.test(value) || value.startsWith("file://")) continue;
-    if (/^[A-Za-z]:[\\/]/.test(value) || value.startsWith("/") || value.startsWith("\\\\"))
-      return value;
+    // T-479: the path test lives in one place — the session-attachment action
+    // gate uses the same notion of "a file on the Host".
+    if (isZaicodeLocalAttachmentPath(value)) return value;
   }
   return undefined;
 }

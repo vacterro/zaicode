@@ -445,6 +445,12 @@ export const goalStateSchema = z.object({
   // paused：stop 作用于任何 foreground work 时 target 强制进入（stopPausesActiveGoalTarget）。
   // notSatisfied 与 failed 分离：前者是有效结论，后者是验证过程失败。
   status: z.enum(["active", "paused", "verifying", "verified", "notSatisfied", "failed"]),
+  /**
+   * T-478: who paused it (null unless paused). Without it a system park looked
+   * exactly like an operator stop, so the queue banner asserted an authorization
+   * nobody had asked for. Absent/null means unknown -- never read it as "operator".
+   */
+  pauseOrigin: z.enum(["operator", "system"]).nullable().default(null),
   iteration: z.number(),
   verifications: z.array(
     z.object({

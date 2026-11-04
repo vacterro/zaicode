@@ -159,7 +159,9 @@ test("H: project switch keeps exactly one correct timer (the pane claims the ses
   });
   assert.equal(calm, false, "a quiet pane stands down for the background host");
   // The background sweep drops the watches of sessions that vanished or got claimed.
-  assert.match(watch, /for \(const sessionId of \[\.\.\.watches\.keys\(\)\]\) \{\s*if \(!failedIds\.has\(sessionId\)\) clearWatch\(sessionId\);/, "a replaced session's timer is retired");
+  // T-487 widened the kept set to the union of failed watches and newly scheduled cut-off
+  // recoveries, so the retire check now reads that single id set.
+  assert.match(watch, /const scheduledIds = new Set\(\[\.\.\.failedIds, \.\.\.cutoffNow\.map\(\(brief\) => brief\.sessionId\)\]\);[\s\S]{0,400}for \(const sessionId of \[\.\.\.watches\.keys\(\)\]\) \{\s*if \(!scheduledIds\.has\(sessionId\)\) clearWatch\(sessionId\);/, "a replaced session's timer is retired");
 });
 
 test("I: a runtime reconnect reconciles instead of blindly scheduling", () => {

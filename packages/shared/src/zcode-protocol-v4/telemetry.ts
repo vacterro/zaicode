@@ -104,6 +104,10 @@ const modelRequestStatusFactSchema = z
     nextAttempt: z.number().int().nonnegative().optional(),
     idleMs: z.number().nonnegative().optional(),
     timeoutMs: z.number().nonnegative().optional(),
+    message: z.string().optional(),
+    providerErrorCode: z.string().optional(),
+    providerErrorMessage: z.string().optional(),
+    retryAfterMs: z.number().optional(),
   })
   .strict();
 

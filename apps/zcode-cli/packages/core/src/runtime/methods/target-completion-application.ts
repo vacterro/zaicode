@@ -85,6 +85,10 @@ async function parkBlockedActiveGoal(
     const pausedTarget = await store.updateTargetStatus({
       sessionID: this.sessionId,
       status: "paused",
+      // T-478: the runtime parked it on a blocked verdict. This is a system
+      // condition, not the operator's decision, and the persisted origin is what
+      // lets the UI stop reporting this park as an operator Stop.
+      pauseOrigin: "system",
     });
     if (!pausedTarget) return;
     await this.recordTargetChanged({

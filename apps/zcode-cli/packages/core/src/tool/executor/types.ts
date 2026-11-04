@@ -138,6 +138,8 @@ export interface ToolExecutorOptions {
   repeatedToolFailureDetector?: RepeatedToolFailureDetector;
   maxConcurrency?: number;
   hookRunner?: HookRunner;
+  auditCampaignId?: string;
+  getAuditCampaignId?: () => string | undefined;
 }
 
 export interface ToolExecutor {
@@ -247,4 +249,6 @@ export interface ToolExecutorDeps {
   hookRunner?: HookRunner;
   /** T-305: bounded repeated-failure detector; one instance per executor. */
   repeatedToolFailureDetector?: RepeatedToolFailureDetector;
+  auditCampaignId?: string;
+  getAuditCampaignId?: () => string | undefined;
 }

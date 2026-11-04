@@ -1,0 +1,2 @@
+PASS T-427 audit autopilot -> packages/desktop/dist-next/t432-proceed-fixture.json
+EXIT=0

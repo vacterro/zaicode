@@ -71,6 +71,7 @@ import type {
   CreateTempTextAttachmentResult,
   SaveFileRequest,
   SaveFileResult,
+  WriteClipboardFilesResult,
   PrintPageToPdfResult,
   OpenInEditorOptions,
   PostUpdateReleaseNotesPayload,
@@ -213,6 +214,8 @@ export const PlatformChannels = {
   /** Renderer → Main：通过原生另存为对话框保存文件 */
   SaveFile: "zcode:save-file",
   WriteClipboardText: "zcode:write-clipboard-text",
+  /** Renderer → Main：把宿主上已存在的真实文件放进剪贴板作为原生文件投放 (T-477) */
+  WriteClipboardFiles: "zcode:write-clipboard-files",
   /** Renderer → Main：用 Chromium 打印引擎把当前页面 print 媒体版面导出为 PDF */
   PrintToPdf: "zcode:print-to-pdf",
   /** Main → Renderer：转发远程连接过程日志 */
@@ -833,6 +836,10 @@ export interface PlatformChannelMap {
   [PlatformChannels.WriteClipboardText]: {
     request: string;
     response: void;
+  };
+  [PlatformChannels.WriteClipboardFiles]: {
+    request: string[];
+    response: WriteClipboardFilesResult;
   };
   [PlatformChannels.PrintToPdf]: {
     request: void;

@@ -148,6 +148,7 @@ export interface AgentRuntimeConfig {
   };
   toolAllowlist?: readonly string[];
   toolDisallowlist?: readonly string[];
+  auditCampaignId?: string;
   /**
    * Defaults to main. Explore child runtimes use the explore toolset to opt into
    * 只读探索工具白名单；是否包含 direct Glob/Grep 由 embedded search branch 决定。
@@ -466,6 +467,7 @@ export interface ExecuteTurnOptionsBase {
   targetId?: string;
   /** 仅当前 turn 对 provider 隐藏的工具；不修改 session runtime 的持久工具面。 */
   toolDisallowlist?: readonly string[];
+  auditCampaignId?: string;
   traceContext?: TraceContext;
   /** 当前 Submission 的 Selection 只用于本次执行，并可绑定逐请求依赖。 */
   modelExecution?: ModelExecutionContext;
@@ -544,6 +546,7 @@ export interface ActiveTurnInfo {
   queueLength: number;
   steerable: boolean;
   turnId: TurnId;
+  auditCampaignId?: string;
 }
 
 export interface WorkspaceRewindRestoredFile {
@@ -780,6 +783,7 @@ export interface ActiveTurnSteeringState {
   turnId: TurnId;
   /** 本轮的 inputId（与 TurnStarted.inputId 同源）；regular turn 在 beginActiveTurn 时记下。 */
   inputId?: string;
+  auditCampaignId?: string;
 }
 
 export interface ActiveTurnStartReservation {

@@ -24,6 +24,9 @@ import {
   type ModelSelectionConfiguredDefaultSource,
   type ProviderSettingsConnectivityTester,
 } from "./providerFacadeServices.js";
+import { createServiceLogger } from "../logger/serviceLogger.js";
+
+const providerRuntimeLog = createServiceLogger("provider-runtime");
 
 export interface ProviderRuntimeOptions extends ProviderConfigRuntimeOptions {
   readonly accountSource?: RefreshableProviderSource<AccountProviderConfigSnapshot>;
@@ -143,6 +146,9 @@ function createSettingsMutationTarget(
   accountSource: RefreshableProviderSource<AccountProviderConfigSnapshot>,
 ): ProviderSettingsMutationTarget {
   const configService = configRuntime.configService;
+  // 同一条来源故障会被每个设置入口重复触发；只在故障内容变化时记一次，成功一次后重置，
+  // 这样既保住可诊断性，又不会把一个远端数据问题放大成日志洪水。
+  const reportedSourceErrors = new Map<string, string>();
   return {
     createPersonalProvider: (input) => configService.createPersonalProvider(input),
     savePersonalProviderOverlay: (providerId, config, membership, metadata) =>
@@ -179,18 +185,42 @@ function createSettingsMutationTarget(
       ),
     refresh: (reason) => registryService.refresh(reason),
     refreshSources: async (reason) => {
+      // 远端 Built-in 规则与账号事实是 Registry 之上的来源数据，它们失败不等于本地配置
+      // 不可用：Registry 读取的仍是 Config Service 里那份 last-known-good 快照。
+      // 因此来源失败收敛为有界诊断，而不是让整次设置刷新 reject —— 否则一次 CDN 规则
+      // 漂移（providerRules.N...）会在每个入口重复抛同一条错误，却什么都不修好。
       const sourceResults = await Promise.allSettled([
         configRuntime.refreshZCodeBuiltin({ force: true }),
         accountSource.refresh?.(reason) ?? Promise.resolve(),
       ]);
-      const snapshot = await registryService.refresh(reason);
-      const failed = sourceResults.find(
-        (result): result is PromiseRejectedResult => result.status === "rejected",
-      );
-      if (failed) throw failed.reason;
-      return snapshot;
+      for (const [index, result] of sourceResults.entries()) {
+        const source = index === 0 ? "zcode-builtin" : "account";
+        if (result.status !== "rejected") {
+          reportedSourceErrors.delete(source);
+          continue;
+        }
+        const signature = errorSignature(result.reason);
+        if (reportedSourceErrors.get(source) === signature) continue;
+        reportedSourceErrors.set(source, signature);
+        providerRuntimeLog.warn(undefined, "Provider 来源刷新失败，沿用上一份可用配置", {
+          source,
+          reason,
+          error: result.reason,
+        });
+      }
+      return registryService.refresh(reason);
     },
   };
+}
+
+/** 只用于判定“是不是同一条故障”，不参与任何展示或匹配决策。 */
+function errorSignature(error: unknown): string {
+  if (error instanceof Error) return `${error.name}:${error.message}`;
+  try {
+    return JSON.stringify(error) ?? String(error);
+  } catch {
+    return String(error);
+  }
 }
 
 export function createProviderRuntime(options: ProviderRuntimeOptions): ProviderRuntime {

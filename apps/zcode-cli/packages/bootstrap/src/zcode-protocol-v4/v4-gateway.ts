@@ -222,6 +222,13 @@ export interface V4GatewayHost {
     workspace?: ZCodeWorkspaceRef,
   ): Promise<ColdSessionResumeOutcome>;
   /**
+   * T-475 两相打开 VIEW_READY 的 bounded 尾部读。返回 active-branch 的最近 N 条
+   * message（含 parts），**仅当**会话处于线性 append（无活动 rewind/fork）时，否则
+   * 返回 null——此时 active-branch 尾部 ≠ append-only 库尾部，bounded 投影会改写历史，
+   * 必须交给完整 hydrate 单相恢复。host 未实现或 store 不可用也返回 null（安静回退）。
+   */
+  readPersistedSessionTail?(sessionId: string): Promise<MessageWithParts[] | null>;
+  /**
    * 下行物理帧出口（宿主负责投递：stdio notification / MessagePort / ws）。
    *
    * 逻辑帧 fallback 会绕过 1MiB 上限、分片和接收端原子组装边界；因此生产
@@ -567,10 +574,17 @@ export class ConversationV4Gateway {
   private readonly configPublishers = new Map<string, WorkspaceConfigPublisher>();
   /** 已完成首次 hydration 的 session（避免重复重建 / 双计，见 hydratePublisher）。 */
   private readonly hydratedSessions = new Set<string>();
+  /** 完整 runtime+projection AGENT_READY；防止迟到的 bounded VIEW 覆盖全量投影。 */
+  private readonly agentReadySessions = new Set<string>();
   /** 首次 hydration 按 session 单飞；并发 pane 共享同一份重建结果。 */
   private readonly hydrationInFlight = new Map<string, Promise<ConversationTopicPublisher>>();
   /** cold activation 到 hydration 的 READY 水位；只阻塞本次恢复期间的 command/query。 */
   private readonly readyFlights = new Map<string, Promise<ConversationTopicPublisher>>();
+  /** 两相打开：首屏 VIEW_READY 只喂 bounded 尾部（线性会话），不阻塞 AGENT_READY。 */
+  private readonly viewFlights = new Map<
+    string,
+    Promise<ConversationTopicPublisher | undefined>
+  >();
   /** load await 窗口内的 raw accepted events；重建后按 cursor/eventId 补回。 */
   private readonly hydrationBuffers = new Map<string, HydrationBuffer>();
   /** transcript 合成序列与 runtime raw 序列之间的 per-session 单调映射。 */
@@ -1377,15 +1391,29 @@ export class ConversationV4Gateway {
     // - 有 publisher 且事件日志完整（流式 live）→ 保留，重放会双计且打断流。
     const restoreStartedAt = performance.now();
     const existingReady = this.readyFlights.get(sessionId);
-    const publisher = existingReady
-      ? await existingReady
-      : !isLiveConversation
-        ? await this.ensureColdReadyPublisher(
-            sessionId,
-            params.resumeThoughtLevel,
-            params.workspace,
-          )
-        : await this.hydratePublisher(sessionId);
+    // T-476：cold 会话在 AGENT_READY 之前，任何连接都必须走两相路径。已有 READY flight
+    // 只说明别的入口（首个 open / command / query）已启动完整恢复，不能让第二个连接的
+    // 首屏去等它，否则并发打开退化成旧的一相行为。
+    const awaitColdView = !isLiveConversation && !this.agentReadySessions.has(sessionId);
+    let publisher: ConversationTopicPublisher;
+    if (existingReady && !awaitColdView) {
+      // 已有完整 READY flight（例如 command 已先启动恢复）→ 直接等它。
+      publisher = await existingReady;
+    } else if (isLiveConversation) {
+      // live publisher：事件日志完整，流式保留。
+      publisher = await this.hydratePublisher(sessionId);
+    } else {
+      // T-475 两相打开：启动 AGENT_READY（完整恢复，command/query 的权威水位），
+      // 首屏优先等 bounded VIEW_READY（线性会话，fast）。VIEW 不可得（rewind/fork、
+      // host 未实现 bounded 读）时回退到完整 READY——与旧行为一致。
+      this.ensureColdReadyPublisher(sessionId, params.resumeThoughtLevel, params.workspace);
+      const viewFlight = this.viewFlights.get(sessionId);
+      const readyFlight = this.readyFlights.get(sessionId);
+      publisher = viewFlight
+        ? ((await viewFlight) ?? (await readyFlight!))
+        : await readyFlight!;
+
+    }
     const cliSessionRestoreMs = !isLiveConversation
       ? Math.max(0, Math.round(performance.now() - restoreStartedAt))
       : undefined;
@@ -1395,10 +1423,17 @@ export class ConversationV4Gateway {
     // subscribeReserved 已构建 wire projection；若在它之后才开始计时，大会话的
     // 行过滤/窗口截断会落在 restore 与 encode 两段之外。起点必须覆盖构建与 physical encode。
     const initialFrameEncodeStartedAt = performance.now();
+    // T-475：bounded VIEW 投影还没被全量 transcript 覆盖重放，本地 rowId 与
+    // AGENT_READY 的全量 rowId **不相等**。此时下发的行不能作为命令 target
+    // （edit/retry/fork 会指向错行），因此这个订阅在 rehydrate 前保持 viewOnly：
+    // 无行 actions、不积 delta、禁止 resume base。全量 hydrate 的 rehydrate 会把
+    // 它复位为非 viewOnly 并触发完整 resync snapshot。
+    const viewOnly = !isLiveConversation && !this.agentReadySessions.has(sessionId);
     const result = publisher.subscribeReserved({
       connectionId: params.connectionId,
-      base: params.base,
+      base: viewOnly ? undefined : params.base,
       deliveryProfile: profileName,
+      viewOnly,
     });
     const routeKey = subscriptionRouteKey(
       params.topic,
@@ -2755,6 +2790,8 @@ export class ConversationV4Gateway {
     }
     this.publishers.delete(sessionId);
     this.hydratedSessions.delete(sessionId);
+    this.agentReadySessions.delete(sessionId);
+    this.viewFlights.delete(sessionId);
     const hydrationBuffer = this.hydrationBuffers.get(sessionId);
     if (hydrationBuffer) hydrationBuffer.cancelled = true;
     this.hydrationBuffers.delete(sessionId);
@@ -2808,6 +2845,8 @@ export class ConversationV4Gateway {
     this.flushStates.clear();
     this.publishers.clear();
     this.hydratedSessions.clear();
+    this.agentReadySessions.clear();
+    this.viewFlights.clear();
     for (const buffer of this.hydrationBuffers.values()) buffer.cancelled = true;
     this.hydrationBuffers.clear();
     this.hydrationInFlight.clear();
@@ -2892,7 +2931,12 @@ export class ConversationV4Gateway {
         resumeThoughtLevel,
         workspace,
       );
-      return this.hydratePublisher(sessionId, persistedMessages);
+      // T-475 两相打开：AGENT_READY 的完整 hydrate 必须 forceRebuild，才能在
+      // bounded VIEW_READY（若已先行投出首屏）之上用全量 transcript 覆盖重建，
+      // 使 rows/range、findRow、subagent 等全量投影语义恢复。
+      const publisher = await this.hydratePublisher(sessionId, persistedMessages, true);
+      this.agentReadySessions.add(sessionId);
+      return publisher;
     });
     this.readyFlights.set(sessionId, operation);
     // 成功和失败都由同一清理函数释放；不创建会重复传播 rejection 的派生 promise。
@@ -2900,24 +2944,70 @@ export class ConversationV4Gateway {
       if (this.readyFlights.get(sessionId) === operation) this.readyFlights.delete(sessionId);
     };
     void operation.then(clear, clear);
+    // T-475：并行启动 bounded VIEW_READY（线性/无 rewind 会话），首屏不阻塞在完整恢复上。
+    void this.ensureViewReadyPublisher(sessionId);
     return operation;
+  }
+
+  /**
+   * T-475 两相打开 VIEW_READY 快路。仅对「无活动 rewind/fork」（线性 append）会话生效：
+   * 此时 active-branch 投影尾部 == append-only 库尾部（selectActiveConversationBranch 恒等），
+   * 一个 branch-safe 的 bounded 尾部读就能建成与全量投影**字节一致的可见尾部**，且 O(tail) 而非 O(n)。
+   * rewind/fork 会话（tail 需要 branch 裁剪）直接跳过，交由完整 hydrate 单相恢复，不冒险牺牲 rewind 正确性。
+   * 该快路 best-effort：host 未实现 bounded 读、store 不可用或非 branch-safe 时安静返回 undefined，
+   * subscribeReserved 回退到 await readyFlight。
+   */
+  private ensureViewReadyPublisher(
+    sessionId: string,
+  ): Promise<ConversationTopicPublisher | undefined> | undefined {
+    const readTail = this.host.readPersistedSessionTail;
+    if (!readTail) return undefined;
+    const existing = this.viewFlights.get(sessionId);
+    if (existing) return existing;
+    const flight = (async (): Promise<ConversationTopicPublisher | undefined> => {
+      try {
+        const bounded = await readTail.call(this.host, sessionId);
+        if (!bounded) return undefined;
+        // 完整 READY 若已胜出，不允许迟到的 bounded 结果回写尾部投影。
+        if (this.agentReadySessions.has(sessionId)) return this.publishers.get(sessionId);
+        // bounded hydrate 建出尾部投影（fast）；不 forceRebuild，避免覆盖已完成的完整 hydrate。
+        return await this.hydratePublisher(sessionId, bounded);
+      } catch (error) {
+        this.host.onError?.("v4.viewReady", error, { phase: "readPersistedSessionTail", sessionId });
+        return undefined;
+      }
+    })();
+    const viewFlight = flight as Promise<ConversationTopicPublisher | undefined>;
+    this.viewFlights.set(sessionId, viewFlight);
+    const clear = () => {
+      if (this.viewFlights.get(sessionId) === viewFlight) this.viewFlights.delete(sessionId);
+    };
+    void viewFlight.then(clear, clear);
+    return viewFlight;
   }
 
   /**
    * 首次订阅时的投影重建（hydration）。语义见 subscribe 注释；
    * synthesized 事件按 sequenceNumber 去重（publisher 已 ingest 过的 live 事件不重放）。
    */
-  private hydratePublisher(
+  private async hydratePublisher(
     sessionId: string,
     persistedMessages?: MessageWithParts[],
     forceRebuild = false,
   ): Promise<ConversationTopicPublisher> {
     const existing = this.publishers.get(sessionId);
     // 已 hydrate 过的 live publisher：直接复用（避免重复重建 / 双计）。
-    if (existing && this.hydratedSessions.has(sessionId)) return Promise.resolve(existing);
+    // forceRebuild 必须穿透该早退：bounded VIEW_READY 先建过尾部投影后，
+    // AGENT_READY 的全量 hydrate 要覆盖重建而非复用尾部。
+    if (existing && !forceRebuild && this.hydratedSessions.has(sessionId)) {
+      return Promise.resolve(existing);
+    }
 
     const inFlight = this.hydrationInFlight.get(sessionId);
-    if (inFlight) return inFlight;
+    if (inFlight && !forceRebuild) return inFlight;
+    // forceRebuild 必须覆盖已有尾部/投影：先等当前 hydration settle，再做全量重建，
+    // 避免两条 hydrate 并发写同一 publisher。
+    if (inFlight && forceRebuild) await inFlight;
     const buffer: HydrationBuffer = {
       cancelled: false,
       eventIds: new Set<string>(),

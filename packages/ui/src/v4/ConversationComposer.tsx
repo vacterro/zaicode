@@ -67,13 +67,14 @@ import {
 } from "@/ChatErrorBanner.js";
 import { ZaicodeAutoRetryNotice } from "@/zaicode/ZaicodeAutoRetryNotice.js";
 import { ZaicodeAutoGoalButton } from "@/zaicode/ZaicodeAutoGoalButton.js";
+import { ZaicodeAutoGoalTailChip } from "@/zaicode/ZaicodeAutoGoalTailChip.js";
 import { ZaicodeAutoRetryButton } from "@/zaicode/ZaicodeAutoRetryButton.js";
 import {
   classifyOutgoingInput,
   useZaicodeAutoGoal,
-  withZaicodeAutoGoal,
   zaicodeAutoGoalEnabled,
 } from "@/zaicode/zaicodeAutoGoal.js";
+import { armZaicodeAutoGoalTail, clearZaicodeAutoGoalTail } from "@/zaicode/zaicodeAutoGoalTail.js";
 import {
   registerZaicodeGoalIntent,
   stopZaicodeGoalIntents,
@@ -1321,14 +1322,24 @@ function ConversationComposerImpl({
         const classification = classifyOutgoingInput(trimmed);
         if (classification.isStop) {
           stopZaicodeGoalIntents(workspaceKey, sessionId ?? null);
+          clearZaicodeAutoGoalTail(workspaceKey, sessionId ?? null);
         }
-        const goalText = withZaicodeAutoGoal(trimmed, autoGoalOn);
+        // T-482 (SRC-345): Auto Goal no longer rides inside the operator's own
+        // text. The body goes out exactly as written; Auto Goal ON arms ONE
+        // durable, dynamic terminal goal op that fires through the real /goal
+        // path once the user-work queue drains (zaicodeAutoGoalTail).
+        const goalText = trimmed;
         // T-222: one logical goal intent per submitted prompt. Idempotent:
         // retries and resubmits return the same intent instead of forking one.
         // T-310: ineligible control commands never register an automatic goal intent.
         if (autoGoalOn && classification.eligibleForAutoGoal) {
           const objective = zaicodeGoalObjectiveOf(goalText);
-          if (objective) registerZaicodeGoalIntent({ projectKey: workspaceKey, sessionId: sessionId ?? null, objective, fresh: true });
+          if (objective) {
+            registerZaicodeGoalIntent({ projectKey: workspaceKey, sessionId: sessionId ?? null, objective, fresh: true });
+            // Dynamic terminal tail: re-stamped on every eligible submission so it
+            // always trails the batch it was armed behind (SRC-345).
+            armZaicodeAutoGoalTail({ projectKey: workspaceKey, sessionId: sessionId ?? null });
+          }
         }
         const promptText = serializeComposerPromptContexts(goalText, {
           codeComments: currentCodeCommentContexts,
@@ -1574,6 +1585,7 @@ function ConversationComposerImpl({
   const handleStopClick = useCallback(() => {
     // T-222: explicit STOP outranks Auto Goal -- no owner resurrects this goal.
     stopZaicodeGoalIntents(workspaceKey, sessionId ?? null);
+    clearZaicodeAutoGoalTail(workspaceKey, sessionId ?? null);
     runUserAction({
       input: { featureId: "conversation.composer.message", action: "stop", trigger: "button" },
       operation: onStop,
@@ -2155,6 +2167,8 @@ function ConversationComposerImpl({
         {/* SRC-138: Auto-Goal belongs to the project, so it sits with the project-bound
             model controls and the send button rather than in the header. */}
         {isZaicodeProductMode() ? <ZaicodeAutoGoalButton workspaceKey={workspaceKey} sessionId={sessionId} /> : null}
+        {/* T-482: the armed/dynamic tail mark, isolated to this target. */}
+        {isZaicodeProductMode() ? <ZaicodeAutoGoalTailChip projectKey={workspaceKey} sessionId={sessionId} /> : null}
         {/* SRC-135: Auto retry next to the composer too — it decides whether a failed
             turn is sent again, so the operator must be able to see it without Settings. */}
         {isZaicodeProductMode() ? <ZaicodeAutoRetryButton projectKey={workspaceKey} sessionId={sessionId} /> : null}

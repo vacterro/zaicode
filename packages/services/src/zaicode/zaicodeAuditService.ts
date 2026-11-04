@@ -1404,12 +1404,36 @@ export class ZaicodeAuditService implements IZaicodeAuditService {
       agent ? formatZaicodeModelLabel(agent.modelSelection, agent) : null;
     const campaigns = await Promise.all(this.loadCampaigns().map(async (campaign) => {
       let next: ZaicodeAuditCampaign = campaign;
-      if (campaign.fixJobId) {
-        const job = await this.deps.jobService.get(campaign.fixJobId).catch(() => null);
-        next = { ...next, remediationStatus: job?.status ?? null };
-      } else if (campaign.remediationJobId) {
-        const job = await this.deps.jobService.get(campaign.remediationJobId).catch(() => null);
-        next = { ...next, remediationStatus: job?.status ?? null };
+      if (campaign.fixJobId || campaign.remediationJobId) {
+        const jobId = (campaign.fixJobId ?? campaign.remediationJobId)!;
+        try {
+          const job = await this.deps.jobService.get(jobId);
+          next = {
+            ...next,
+            remediationStatus: job ? job.status : null,
+            remediationReadError: null,
+          };
+          if (campaign.remediationReadError) {
+            campaign.remediationReadError = null;
+            this.saveCampaign(campaign);
+          }
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          this.deps.logger?.warn(
+            `ZAICODE audits: remediation job read failed for campaign ${campaign.campaignId} (job ${jobId}): ${message}`,
+            error,
+          );
+          next = {
+            ...next,
+            remediationStatus: campaign.remediationStatus ?? "running",
+            remediationReadError: message,
+            reconcileError: campaign.reconcileError ?? message,
+          };
+          campaign.remediationStatus = next.remediationStatus;
+          campaign.remediationReadError = message;
+          campaign.reconcileError = next.reconcileError;
+          this.saveCampaign(campaign);
+        }
       }
       // SRC-060: where the current wave runs, since when, on which model.
       const jobId = campaign.status === "running" ? campaign.waves[campaign.currentWaveIndex]?.jobId : null;

@@ -4,11 +4,13 @@ import type { ZaicodeModeAction } from "./zaicodeMainSession.js";
 export type ActionIntentState =
   | "CREATED"
   | "ADMISSION_PENDING"
+  | "PENDING_AUTH"
   | "ACCEPTED"
   | "QUEUED"
   | "DISPATCHED"
   | "RUNNING"
   | "COMPLETED"
+  | "BLOCKED"
   | "REJECTED"
   | "CANCELLED"
   | "UNKNOWN_OUTCOME";
@@ -47,6 +49,7 @@ export function formatIntentFeedback(intent: ActionIntent): string {
   switch (intent.state) {
     case "CREATED":
     case "ADMISSION_PENDING":
+    case "PENDING_AUTH":
       if (intent.destination === "helper") {
         return `SAI${label} helper starting...`;
       }
@@ -65,6 +68,8 @@ export function formatIntentFeedback(intent: ActionIntent): string {
       return `${label} running`;
     case "COMPLETED":
       return `${label} completed`;
+    case "BLOCKED":
+      return `${label} blocked${intent.rejectionReason ? `: ${intent.rejectionReason}` : ""}`;
     case "REJECTED":
       return `${label} rejected${intent.rejectionReason ? `: ${intent.rejectionReason}` : ""}`;
     case "CANCELLED":

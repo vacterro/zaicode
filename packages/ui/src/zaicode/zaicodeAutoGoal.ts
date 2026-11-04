@@ -11,8 +11,11 @@ import { readZaicodeSetting } from "./zaicodeSettingsSnapshot.js";
  * outgoing body is built, plus a per-project switch next to the send control.
  */
 
+/** The SAIPEN objective Auto-Goal aims a session at: keep the board moving. */
+export const ZAICODE_AUTO_GOAL_OBJECTIVE = "cc all";
+
 /** Exactly what the operator types by hand when Auto-Goal is off. */
-export const ZAICODE_AUTO_GOAL_SUFFIX = "/goal cc all";
+export const ZAICODE_AUTO_GOAL_SUFFIX = `/goal ${ZAICODE_AUTO_GOAL_OBJECTIVE}`;
 
 const STORAGE_KEY = "zaicode-auto-goal-v1";
 

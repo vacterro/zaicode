@@ -218,29 +218,77 @@ export async function removePart(
   );
 }
 
+// message 的规范顺序。limit 生效时按这一顺序的**精确逆序**取尾部 N 行再整体翻转回来：
+// 只有逆序才能让 null-sequence 的历史行也停在原位（`limit` + 正序会截到会话开头）。
+// 翻转必须放在 JS 里做——`rowid` 在 `select * from (子查询)` 里不可见。
+const MESSAGE_ORDER = "sequence is null, sequence, time_created, rowid";
+const MESSAGE_ORDER_DESC = "sequence is null desc, sequence desc, time_created desc, rowid desc";
+
 export async function messages(
   db: DatabaseSync,
-  input: { sessionID: SessionId },
+  input: { sessionID: SessionId; limit?: number },
 ): Promise<MessageWithParts[]> {
-  const messageRows = db
-    .prepare(
-      `
+  // T-471: 会话首屏只要最后 N 条，但旧实现把整条 transcript 读出来再在调用方切片。
+  // 实测一个 25k 消息的会话有 252MB part 负载，首屏需要的尾部 60 条只占 0.2%——
+  // 解码成本落在看不见的历史上。limit 只改读取范围，不改顺序、不改内容。
+  const limit = input.limit && input.limit > 0 ? Math.floor(input.limit) : undefined;
+  const boundedMessageRows = (
+    limit === undefined
+      ? []
+      : (db
+          .prepare(
+            `
       select * from message
       where session_id = ?
-      order by sequence is null, sequence, time_created, rowid
+      order by ${MESSAGE_ORDER_DESC}
+      limit ?
       `,
-    )
-    .all(input.sessionID) as unknown as MessageRow[];
+          )
+          .all(input.sessionID, limit) as unknown as MessageRow[])
+  ).reverse();
+  const messageRows =
+    limit === undefined
+      ? (db
+          .prepare(
+            `
+      select * from message
+      where session_id = ?
+      order by ${MESSAGE_ORDER}
+      `,
+          )
+          .all(input.sessionID) as unknown as MessageRow[])
+      : boundedMessageRows;
 
-  const partRows = db
-    .prepare(
-      `
+  // part 也必须收窄到同一批消息：否则 25k 条消息虽然只留 1 条，这 92k 条 part
+  // 仍会被逐行 decode 一遍，优化等于没做。用子查询而不是 IN(?,?,...) 绑定列表，
+  // 既避免上限参数个数，也让 rowid 只出现在真实表上（派生表里它不可见）。
+  const partRows = (
+    limit === undefined
+      ? db
+          .prepare(
+            `
       select * from part
       where session_id = ?
       order by message_id, sequence is null, sequence, time_created, id
       `,
-    )
-    .all(input.sessionID) as unknown as PartRow[];
+          )
+          .all(input.sessionID)
+      : db
+          .prepare(
+            `
+      select * from part
+      where session_id = ?
+        and message_id in (
+          select id from message
+          where session_id = ?
+          order by ${MESSAGE_ORDER_DESC}
+          limit ?
+        )
+      order by message_id, sequence is null, sequence, time_created, id
+      `,
+          )
+          .all(input.sessionID, input.sessionID, limit)
+  ) as unknown as PartRow[];
   const partsByMessage = new Map<string, MessagePart[]>();
 
   for (const row of partRows) {

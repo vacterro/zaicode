@@ -45,8 +45,10 @@ import {
   exportDriftReviewPack,
 } from "./zaicodeSessionDriftCapture.js";
 import { validateDriftStorageRoot } from "./zaicodeDriftCaptureContract.js";
+import { exportAllSessionDriftMarkdown } from "./zaicodeDriftNativeExport.js";
 import { ZaicodeDriftSettings } from "./ZaicodeDriftSettings.js";
 import { useDriftCaptureStore } from "./zaicodeDriftCaptureStore.js";
+import { joinPath } from "./zaicodeDriftCaptureSupport.js";
 /**
  * Quick3 Production-Grade Orchestration UX.
  * 4 clear areas:
@@ -108,6 +110,7 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
   const [startingBatch, setStartingBatch] = useState(false);
   const [capturingDrift, setCapturingDrift] = useState(false);
   const [exportingDrift, setExportingDrift] = useState(false);
+  const [savingAllDrift, setSavingAllDrift] = useState(false);
   const [pendingBatchAction, setPendingBatchAction] = useState<string | null>(null);
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set([workspace.workspacePath]));
   /**
@@ -473,6 +476,59 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
     }
   };
 
+  // T-477 Save All: every captured session becomes one loose .md file in the
+  // durable archive, then the whole set is offered as one native file drop.
+  const saveAllDrift = async () => {
+    if (savingAllDrift) return;
+    const fileService = baseServices?.fileService;
+    if (!fileService) {
+      toast("Host services unavailable", { variant: "warning" });
+      return;
+    }
+    const settings = useDriftCaptureStore.getState().settings;
+    const validation = validateDriftStorageRoot(settings.storageRoot);
+    if (!validation.ok) {
+      toast(validation.reason ?? "Invalid storage directory", { variant: "warning" });
+      return;
+    }
+    setSavingAllDrift(true);
+    try {
+      const workspaceService = await fileService.ensureConversationWorkspace();
+      const vaultRoot =
+        settings.storageRoot.trim() || `${workspaceService.path.replace(/[\\/]+$/, "")}/session-drift-vault`;
+      const receipts = Object.values(useDriftCaptureStore.getState().receipts);
+      const result = await exportAllSessionDriftMarkdown({
+        fileService,
+        archiveRoot: joinPath(vaultRoot, "archive"),
+        writeClipboardFiles: platform?.writeClipboardFiles
+          ? (paths) => platform.writeClipboardFiles!(paths)
+          : undefined,
+        receipts,
+      });
+      const dropped = result.clipboard.placed
+        ? `, ${result.clipboard.files} file(s) on the clipboard`
+        : ` (clipboard file drop unavailable: ${result.clipboard.reason})`;
+      toast(
+        `Saved ${result.files.length}/${receipts.length} session file(s) to the drift archive${dropped}${
+          result.problems.length ? `, ${result.problems.length} problem(s)` : ""
+        }`,
+        { variant: result.problems.length ? "warning" : "info" },
+      );
+      if (settings.notifyOnComplete) {
+        platform?.showTaskNotification({
+          taskId: `drift-save-all-${Date.now()}`,
+          status: result.problems.length ? "failed" : "completed",
+          title: "Drift sessions saved as files",
+          body: `${result.files.length} saved, ${result.problems.length} problem(s).`,
+        });
+      }
+    } catch (error) {
+      toast(error instanceof Error ? error.message : String(error), { variant: "warning" });
+    } finally {
+      setSavingAllDrift(false);
+    }
+  };
+
   const totalProjects = projects.length;
   const busySlots = store.activeWorkers.length;
   const queuedCampaigns = store.campaigns.filter((c) => c.status === "planned").length;
@@ -548,6 +604,15 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
               onClick={() => void exportDrift()}
             >
               {exportingDrift ? "Exporting…" : "Export drift review pack"}
+            </button>
+            <button
+              type="button"
+              className="shrink-0 border border-border bg-surface px-2 py-0.5 text-foreground-subtle hover:bg-hover disabled:opacity-50"
+              disabled={savingAllDrift}
+              title="Save every captured session as a real .md file in the drift archive, then put the whole set on the clipboard as a native file drop."
+              onClick={() => void saveAllDrift()}
+            >
+              {savingAllDrift ? "Saving files…" : "Save all as files"}
             </button>
           </div>
         </div>

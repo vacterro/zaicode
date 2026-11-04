@@ -7,6 +7,7 @@ import {
   classifyQueueActionAck,
   queueActionNeedsReport,
   queuePauseKinds,
+  staleAckIsAuthorityBlocked,
 } from "../src/v4/queueActionOutcome.js";
 
 /**
@@ -67,12 +68,23 @@ test("D: an accepted ack is admission, not proof of execution -- and no toast cl
 });
 
 test("E: a refused resume reports its guard instead of dying in logger.warn", () => {
-  for (const status of ["rejected", "stale", "failed"]) {
+  for (const status of ["rejected", "failed"]) {
     const outcome = classifyQueueActionAck({ status, reasonCode: "guard.queueItemReserved" });
     assert.equal(outcome.kind, "refused");
     assert.equal(outcome.reasonCode, "guard.queueItemReserved");
     assert.equal(queueActionNeedsReport(outcome), true);
   }
+  // T-468: stale with a non-authority reasonCode is retryable, not a refusal.
+  // It is classified as retryable-stale and is NOT reported to the operator
+  // (the caller retries internally with revisionAtDecision).
+  const staleOutcome = classifyQueueActionAck({
+    status: "stale",
+    reasonCode: undefined,
+    revisionAtDecision: 5,
+  });
+  assert.equal(staleOutcome.kind, "retryable-stale", "stale is retryable, not refused");
+  assert.equal(staleOutcome.revisionAtDecision, 5, "the fresh base revision is carried through");
+  assert.equal(queueActionNeedsReport(staleOutcome), false, "stale is retried, not surfaced as a refusal");
   assert.ok(pane.includes("reportQueueActionRefusal"), "every queue handler reports refusals");
   assert.ok(
     pane.includes("chat.queue.actionBlocked"),
@@ -162,7 +174,7 @@ test("K: no queue refusal is silent", () => {
   for (const ack of [
     { status: "rejected", reasonCode: "guard.queuePromotionBusy" },
     { status: "rejected", reasonCode: "guard.recognizedContinueSessionBusy" },
-    { status: "stale", reasonCode: undefined },
+    // T-468: stale is retried, so it is NOT in the "must report" set.
     { status: "failed", reasonCode: undefined },
   ]) {
     const outcome = classifyQueueActionAck(ack);
@@ -201,5 +213,142 @@ test("L: no false success notification", () => {
   assert.ok(
     !/action: "send_now"[\s\S]{0,400}resultSource: "authority_ack"/.test(panel),
     "send now reports the dispatch it made, not an authority ack",
+  );
+});
+
+/* ───────────────────────────────────────────────────────────── T-468 ── */
+/**
+ * T-468: "Suuna pole rakendatud: proto.staleRevision" — the Estonian UI refusal
+ * for Send Now is a recoverable optimistic-concurrency conflict, not a terminal
+ * refusal. The CLI returns `stale` with `revisionAtDecision` = the CLI's current
+ * revision; the pane must retry with that revision, bounded to 3 attempts.
+ *
+ * These tests pin:
+ *   - stale is classified as retryable-stale (not refused)
+ *   - stale with an authority guard code is a hard stop (staleAckIsAuthorityBlocked)
+ *   - the retry loop is present (queuePromotionCas) and gated by session identity
+ *   - retries are bounded (3 attempts, exhausted → report)
+ *   - the pending lock prevents duplicate dispatches
+ */
+
+test("T-468-M1: stale status is classified as retryable-stale, not refused", () => {
+  const outcome = classifyQueueActionAck({ status: "stale", revisionAtDecision: 42 });
+  assert.equal(outcome.kind, "retryable-stale");
+  assert.equal(outcome.revisionAtDecision, 42);
+  assert.equal(queueActionNeedsReport(outcome), false, "stale is retried, not surfaced");
+});
+
+test("T-468-M2: stale with no revisionAtDecision is classified but NOT retried", () => {
+  const outcome = classifyQueueActionAck({ status: "stale" });
+  assert.equal(outcome.kind, "retryable-stale");
+  // T-468 REVIEW finding: a missing revision is NOT synthesized into 0.
+  assert.equal(outcome.revisionAtDecision, undefined, "missing revision stays absent, not fabricated as 0");
+  // The handler must report this, not retry with a false base.
+  assert.ok(pane.includes("ack.revisionAtDecision === undefined"), "the missing-revision guard is present before retry");
+  assert.ok(pane.includes("canRetry"), "the handler gates retry on revision presence");
+});
+
+test("T-468-M3: authority-guard stale is a hard stop, not retried", () => {
+  for (const code of [
+    "guard.recognizedContinueAuthorizationExpired",
+    "guard.recognizedContinueSaipenValve",
+    "guard.recognizedContinueSaipenOperator",
+    "sendQueuedNowRequiresRunning",
+  ]) {
+    assert.equal(
+      staleAckIsAuthorityBlocked({ status: "stale", reasonCode: code }),
+      true,
+      `${code} must block retries`,
+    );
+  }
+  // Non-authority stale (e.g. concurrent config change) is retryable.
+  assert.equal(
+    staleAckIsAuthorityBlocked({ status: "stale", reasonCode: "guard.revisionBehind" }),
+    false,
+    "a non-authority stale is retried",
+  );
+  // Non-stale status is never authority-blocked (it goes through classifyQueueActionAck).
+  assert.equal(
+    staleAckIsAuthorityBlocked({ status: "rejected", reasonCode: "guard.queuePromotionBusy" }),
+    false,
+    "only stale acks are checked here",
+  );
+});
+
+test("T-468-M4: the retry uses revisionAtDecision as the fresh base", () => {
+  assert.ok(
+    pane.includes("baseRevision = ack.revisionAtDecision"),
+    "the first retry seeds baseRevision from revisionAtDecision",
+  );
+  assert.ok(
+    pane.includes("baseRevision = retryAck.revisionAtDecision"),
+    "each subsequent retry updates baseRevision from the latest stale ack",
+  );
+});
+
+test("T-468-M5: retries are bounded to 3 total attempts", () => {
+  // dispatchConfigCas uses `for (let attempt = 0; attempt < 3; ...)` — the
+  // same pattern is used by queuePromotionCas for consistency.
+  const loopMatch = pane.match(/for \(let attempt = \d; attempt < 3; attempt\+\+.*\)/);
+  assert.ok(loopMatch, "queuePromotionCas uses a 3-attempt bounded loop like dispatchConfigCas");
+  // The initial dispatchCommand("sendQueuedNow") plus 2 retry attempts = 3 total.
+  assert.ok(
+    pane.includes("attempt < 3"),
+    "the retry loop is bounded to 3 attempts",
+  );
+  assert.ok(
+    pane.includes("连续 stale，放弃重试"),
+    "retry exhaustion logs a clear warning",
+  );
+});
+
+test("T-468-M6: session identity guard aborts retry across session switches", () => {
+  assert.ok(
+    pane.includes("current.sessionId !== sessionId"),
+    "queuePromotionCas checks session identity before each retry",
+  );
+  assert.ok(
+    pane.includes("guard.sessionIdentityChanged"),
+    "an identity mismatch is reported as an authority guard, not silently dropped",
+  );
+});
+
+test("T-468-M7: queue item existence is re-checked before each retry", () => {
+  assert.ok(
+    pane.includes("resolveEditableQueueItem") || pane.includes("current.queue.items.some"),
+    "queuePromotionCas re-checks the item still exists before retrying",
+  );
+});
+
+test("T-468-M8: the pending lock prevents duplicate dispatches during retry", () => {
+  assert.ok(
+    pane.includes("pendingSendNowQueueItemIdRef.current !== null"),
+    "the lock is checked before dispatching",
+  );
+  assert.ok(
+    pane.includes("setPendingSendNowQueueItemId(null)"),
+    "the lock is cleared on completion of all retries",
+  );
+});
+
+test("T-468-M9: handleSendQueuedNow delegates stale to queuePromotionCas", () => {
+  // The handler should NOT report stale directly — it delegates to the CAS retry.
+  // T-468 REVIEW fix: stale without revisionAtDecision is also NOT retried.
+  // The retry condition spans multiple lines (canRetry const), so check parts.
+  assert.ok(
+    pane.includes("ack.status === \"stale\" &&"),
+    "handleSendQueuedNow checks for stale status before delegating",
+  );
+  assert.ok(
+    pane.includes("!staleAckIsAuthorityBlocked(ack)"),
+    "handleSendQueuedNow checks authority block before delegating retry",
+  );
+  assert.ok(
+    pane.includes("ack.revisionAtDecision !== undefined"),
+    "handleSendQueuedNow also gates retry on revisionAtDecision presence (REVIEW fix)",
+  );
+  assert.ok(
+    pane.includes("queuePromotionCas"),
+    "the retry function is named and wired",
   );
 });

@@ -24,6 +24,7 @@ import {
   zaicodeRetryDelayMs,
   zaicodeRetryLimit,
 } from "./zaicodeRetryPolicy.js";
+import { claimZaicodeRecovery, releaseZaicodeRecovery, zaicodeRecoveryClaimed } from "./zaicodeRetrySafety.js";
 import { useZaicodeUiPrefs } from "./zaicodeUiPrefs.js";
 import { zaicodeEffectiveAutoRetryFor } from "./zaicodeRetryPolicy.js";
 import { useZaicodeAutoContinue } from "./zaicodeAutoContinue.js";
@@ -53,6 +54,48 @@ const SWEEP_MS = 15_000;
 
 interface Watch {
   timer: number;
+}
+
+/**
+ * T-487: is this brief a cut-off execution nobody owns any more? A process that
+ * dies mid-turn leaves `crashCut` (tasks-index still "running" with nothing live,
+ * or a goal still active) or `interrupted`, and NEITHER is `failed` -- which is
+ * why a death used to wait for the operator to open the session (the pane's own
+ * retry) or for the next app start (the one-shot crash resume). The continuous
+ * sweep is the owner that was missing. Stop, waiting and live runs still veto.
+ */
+export function isZaicodeCutOffForRecovery(brief: ZaicodeSessionBrief): boolean {
+  return Boolean(brief.crashCut || brief.interrupted) &&
+    !brief.failed && !brief.running && !brief.waiting && !brief.manuallyStopped;
+}
+
+
+/** Pure: cut-off sessions the background host may pick up, oldest cut first. */
+export function pickZaicodeBackgroundRecoverySessions(
+  briefs: readonly ZaicodeSessionBrief[],
+  options: {
+    isLocal: (sessionId: string) => boolean;
+    isProjectDisabled: (projectKey: string) => boolean;
+    attemptsOf: (sessionId: string) => number;
+    maxAttempts: number;
+    mayAutoSend?: (sessionId: string) => boolean;
+    isStopped?: (sessionId: string) => boolean;
+    /** T-487: some owner already claimed this exact episode. */
+    isClaimed?: (sessionId: string, updatedAt: number) => boolean;
+  },
+): ZaicodeSessionBrief[] {
+  return briefs
+    .filter(
+      (brief) =>
+        isZaicodeCutOffForRecovery(brief) &&
+        !(options.isStopped?.(brief.sessionId) ?? false) &&
+        !(options.isClaimed?.(brief.sessionId, brief.updatedAt) ?? false) &&
+        !options.isLocal(brief.sessionId) &&
+        !options.isProjectDisabled(brief.projectKey) &&
+        (options.mayAutoSend?.(brief.sessionId) ?? true) &&
+        options.attemptsOf(brief.sessionId) < options.maxAttempts,
+    )
+    .sort((left, right) => left.updatedAt - right.updatedAt);
 }
 
 /** Pure: failed sessions the background host may pick up. */
@@ -101,18 +144,33 @@ export function useZaicodeTurnRetryWatch(): void {
       useZaicodeRetryLedger.getState().clear(sessionId);
     };
 
-    const fire = (brief: ZaicodeSessionBrief) => {
+    /**
+     * T-487: the one tail both recovery kinds share -- take a live brief, prove
+     * it is still the episode we scheduled for, claim it (durably for a cut-off,
+     * in memory for a failure), then continue through the canonical send path.
+     * `isStillEligible` is the per-kind liveness proof.
+     */
+    const dispatchContinue = (
+      brief: ZaicodeSessionBrief,
+      kind: "failed" | "cutoff",
+      isStillEligible: (live: ZaicodeSessionBrief) => boolean,
+    ) => {
       watches.delete(brief.sessionId);
       useZaicodeRetryLedger.getState().clear(brief.sessionId);
       const prefs = useZaicodeUiPrefs.getState();
       // The gate is asked again at the moment of sending, not only when the timer was set.
       if (!zaicodeEffectiveAutoRetryFor(brief.projectKey, brief.sessionId).enabled || isZaicodeQuotaWall(brief.sessionId) || isZaicodeAutoRetryStoppedForSession(brief.sessionId)) return;
       const current = useZaicodeSessionBriefs.getState().sessions.find((item) => item.sessionId === brief.sessionId);
-      if (!current?.failed || current.running || current.waiting || current.manuallyStopped || useZaicodeLiveRuns.getState().runs[current.sessionId] || isZaicodeAutoRetryLocal(current.sessionId)) return;
-      if (acceptedFailures.get(current.sessionId) === current.updatedAt) return;
+      if (!current || !isStillEligible(current) || useZaicodeLiveRuns.getState().runs[current.sessionId] || isZaicodeAutoRetryLocal(current.sessionId)) return;
       if (inFlight.has(current.sessionId)) return;
+      if (kind === "failed" && acceptedFailures.get(current.sessionId) === current.updatedAt) return;
       const project = useZaicodeHomeProjects.getState().rows[current.projectKey];
       if (project?.disabled || zaicodeAutoRetryAttempts(current.sessionId) >= zaicodeRetryLimit(prefs.autoRetryMaxAttempts)) return;
+      // T-487: exactly-once. A cut-off episode is claimed durably (survives a
+      // reload and a second window); a failure keeps its in-memory latch. Claimed
+      // only once every gate above has admitted the send -- a claim taken and then
+      // refused by the project/attempt gate would strand the episode unrecoverable.
+      if (kind === "cutoff" && !claimZaicodeRecovery(current.sessionId, current.updatedAt)) return;
       const hasSaipen = project?.hasSaipen ?? false;
       const unfinishedGoal =
         current.goalObjective && (current.goalStatus === "active" || current.goalStatus === "paused");
@@ -129,35 +187,55 @@ export function useZaicodeTurnRetryWatch(): void {
         ...(current.workspaceIdentity ? { identity: current.workspaceIdentity } : {}),
       });
       if (!handle) {
-        logger.warn("[zaicode] background auto-retry: project not connected", { sessionId: current.sessionId });
+        logger.warn("[zaicode] background recovery: project not connected", { sessionId: current.sessionId, kind });
+        if (kind === "cutoff") releaseZaicodeRecovery(current.sessionId);
         return;
       }
       bumpZaicodeAutoRetryAttempt(current.sessionId);
       const attempt = zaicodeAutoRetryAttempts(current.sessionId);
       inFlight.add(current.sessionId);
-      logger.info("[zaicode] background auto-retry", { sessionId: current.sessionId, attempt });
-      toast(`Auto-retry (attempt ${attempt}): ${line}`, { durationMs: 6000 });
+      logger.info("[zaicode] background recovery", { sessionId: current.sessionId, attempt, kind });
+      toast(
+        kind === "cutoff"
+          ? `Auto-continue after a cut-off (attempt ${attempt}): ${line}`
+          : `Auto-retry (attempt ${attempt}): ${line}`,
+        { durationMs: 6000 },
+      );
       void handle
         .send(current.sessionId, command, {
           idleOnly: true,
-          commandId: `auto-retry-${current.sessionId}-${current.updatedAt}`,
+          commandId: `${kind === "cutoff" ? "auto-recover" : "auto-retry"}-${current.sessionId}-${current.updatedAt}`,
           canDispatch: () => {
             const latest = useZaicodeSessionBriefs.getState().sessions.find((item) => item.sessionId === current.sessionId);
-            return Boolean(latest?.failed && latest.updatedAt === current.updatedAt && !latest.running && !latest.waiting && !latest.manuallyStopped &&
-              !useZaicodeLiveRuns.getState().runs[current.sessionId] && !isZaicodeAutoRetryLocal(current.sessionId) &&
+            if (!latest || latest.updatedAt !== current.updatedAt || !isStillEligible(latest)) return false;
+            return !useZaicodeLiveRuns.getState().runs[current.sessionId] && !isZaicodeAutoRetryLocal(current.sessionId) &&
               !isZaicodeAutoRetryStoppedForSession(current.sessionId) &&
-              zaicodeEffectiveAutoRetryFor(current.projectKey, current.sessionId).enabled && !isZaicodeQuotaWall(current.sessionId));
+              zaicodeEffectiveAutoRetryFor(current.projectKey, current.sessionId).enabled && !isZaicodeQuotaWall(current.sessionId);
           },
         })
-        .then(() => { acceptedFailures.set(current.sessionId, current.updatedAt); })
+        .then(() => { if (kind === "failed") acceptedFailures.set(current.sessionId, current.updatedAt); })
         .catch((error: unknown) => {
-          logger.warn("[zaicode] background auto-retry failed to submit", {
+          logger.warn("[zaicode] background recovery failed to submit", {
             sessionId: current.sessionId,
+            kind,
             error: error instanceof Error ? error.message : String(error),
           });
+          // A cut-off whose send never left is not recovered: free the claim so a
+          // later sweep (or the startup resume) may try again.
+          if (kind === "cutoff") releaseZaicodeRecovery(current.sessionId);
         })
         .finally(() => inFlight.delete(current.sessionId));
     };
+
+    const fire = (brief: ZaicodeSessionBrief) =>
+      dispatchContinue(brief, "failed", (live) =>
+        Boolean(live.failed && !live.running && !live.waiting && !live.manuallyStopped));
+
+    // T-487: a cut-off execution the pane never saw. Same tail, its own liveness proof.
+    const fireRecovery = (brief: ZaicodeSessionBrief) =>
+      dispatchContinue(brief, "cutoff", (live) =>
+        isZaicodeCutOffForRecovery(live) && live.updatedAt === brief.updatedAt);
+
 
     const sweep = () => {
       const prefs = useZaicodeUiPrefs.getState();
@@ -188,16 +266,49 @@ export function useZaicodeTurnRetryWatch(): void {
         isStopped: isZaicodeAutoRetryStoppedForSession,
       });
       const failedIds = new Set(failedNow.map((brief) => brief.sessionId));
+      // T-487: cut-off sessions the pane never saw. Same leash, same ledger, same
+      // batch. The durable claim keeps this from colliding with the startup
+      // crash resume and with a second window.
+      const cutoffNow = pickZaicodeBackgroundRecoverySessions(briefs, {
+        isLocal: isZaicodeAutoRetryLocal,
+        isProjectDisabled: (projectKey) => Boolean(useZaicodeHomeProjects.getState().rows[projectKey]?.disabled),
+        attemptsOf: zaicodeAutoRetryAttempts,
+        maxAttempts: zaicodeRetryLimit(prefs.autoRetryMaxAttempts),
+        mayAutoSend: (sessionId) => {
+          const brief = briefsById.get(sessionId);
+          return Boolean(brief && !useZaicodeLiveRuns.getState().runs[sessionId] &&
+            zaicodeEffectiveAutoRetryFor(brief.projectKey, sessionId).enabled);
+        },
+        isStopped: isZaicodeAutoRetryStoppedForSession,
+        isClaimed: zaicodeRecoveryClaimed,
+      });
+      const scheduledIds = new Set([...failedIds, ...cutoffNow.map((brief) => brief.sessionId)]);
       // Retired watches: the session recovered, vanished, or its pane took over.
       for (const sessionId of [...watches.keys()]) {
-        if (!failedIds.has(sessionId)) clearWatch(sessionId);
+        if (!scheduledIds.has(sessionId)) clearWatch(sessionId);
       }
+      // The startup crash resume owns `crashCut` at app start; the continuous
+      // pass owns it from then on -- one claim, so they never both send.
       for (const brief of failedNow) {
         if (watches.has(brief.sessionId) || inFlight.has(brief.sessionId)) continue;
         const attempts = zaicodeAutoRetryAttempts(brief.sessionId);
         // T-302: one nominal interval per attempt; attempts still governs the budget, not the wait.
         const delay = zaicodeRetryDelayMs(prefs.autoRetryIntervalSec);
         const timer = window.setTimeout(() => fire(brief), delay);
+        watches.set(brief.sessionId, { timer });
+        useZaicodeRetryLedger.getState().set({
+          sessionId: brief.sessionId,
+          title: brief.title,
+          nextAt: Date.now() + delay,
+          attempt: attempts + 1,
+          source: "background",
+        });
+      }
+      for (const brief of cutoffNow) {
+        if (watches.has(brief.sessionId) || inFlight.has(brief.sessionId)) continue;
+        const attempts = zaicodeAutoRetryAttempts(brief.sessionId);
+        const delay = zaicodeRetryDelayMs(prefs.autoRetryIntervalSec);
+        const timer = window.setTimeout(() => fireRecovery(brief), delay);
         watches.set(brief.sessionId, { timer });
         useZaicodeRetryLedger.getState().set({
           sessionId: brief.sessionId,

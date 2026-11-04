@@ -14,6 +14,8 @@ export interface ZaicodeRefillWindow {
   key: string;
   label: string;
   remainingPercent: number | null;
+  /** T-486: the independent pool ("" = the account's only pool). */
+  group?: string;
 }
 
 export interface ZaicodeRefillMemory {
@@ -26,6 +28,8 @@ export interface ZaicodeWindowRefill {
   label: string;
   from: number;
   to: number;
+  /** T-486: the pool the climbed window belongs to; "" for a single-pool account. */
+  group: string;
 }
 
 export function detectZaicodeWindowRefills(
@@ -45,7 +49,7 @@ export function detectZaicodeWindowRefills(
     }
     let latched = prior.latched && to >= ZAICODE_CONFIRMED_REFILL_PERCENT;
     if (!latched && to - prior.remaining > 1 && to >= ZAICODE_CONFIRMED_REFILL_PERCENT) {
-      refills.push({ key: window.key, label: window.label, from: prior.remaining, to });
+      refills.push({ key: window.key, label: window.label, from: prior.remaining, to, group: window.group ?? "" });
       latched = true;
     }
     memory.set(id, { remaining: to, latched });

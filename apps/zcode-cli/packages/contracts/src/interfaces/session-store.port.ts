@@ -30,6 +30,7 @@ import type {
   GoalCompletionVerificationOutput,
   SessionGoal,
   GoalStatus,
+  GoalPauseOrigin,
 } from "../tools/target.js";
 import type { PermissionRuleset } from "./permission.port.js";
 import type { CollaborationMode } from "./session.port.js";
@@ -1146,7 +1147,13 @@ export interface SessionStorePort {
     sessionID: SessionId;
     messageID: MessageId;
   }): Promise<MessageWithParts | null>;
-  messages(input: { sessionID: SessionId }): Promise<MessageWithParts[]>;
+  /**
+   * `limit` 只收窄读取范围到**最后 N 条**消息（及其 part），顺序和内容与全量读取的尾部一致。
+   * 首屏只需要最近若干条，调用方不必先取回整条 transcript 再自己切片——
+   * 实测大会话的 part 负载可到数百 MB，而可见尾部通常不到 1%。
+   * 需要全量历史（rewind 投影、fork 解析）的调用方必须不传 limit。
+   */
+  messages(input: { sessionID: SessionId; limit?: number }): Promise<MessageWithParts[]>;
   saveSessionEntry?(input: SessionEntryInfo): Promise<void>;
   sessionEntries?(input: {
     sessionID: SessionId;
@@ -1250,6 +1257,8 @@ export interface SessionStorePort {
   updateTargetStatus(input: {
     sessionID: SessionId;
     status: GoalStatus;
+    /** T-478: who paused it. Required when status is paused; ignored otherwise. */
+    pauseOrigin?: GoalPauseOrigin | null;
   }): Promise<SessionGoal | null>;
   startTargetRun?(input: {
     sessionID: SessionId;
@@ -1269,6 +1278,8 @@ export interface SessionStorePort {
     inputID: string;
     endedAtMs: number;
     status?: GoalStatus;
+    /** T-478: who paused it, when `status` is paused. */
+    pauseOrigin?: GoalPauseOrigin | null;
     tokensUsedDelta?: number;
   }): Promise<SessionGoal | null>;
   recoverInterruptedTargetRun?(input: { sessionID: SessionId }): Promise<SessionGoal | null>;

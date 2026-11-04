@@ -23,7 +23,7 @@
 // process preserves declared carriers. Only classified real-user submissions
 // supply operatorText for a fresh request-local file; automatic/model calls
 // declare no new carrier.
-import { spawn } from "node:child_process";
+import { spawn, execSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ZaicodeOperatorIngressState } from "@zcode/shared/zaicode-operator-ingress";
@@ -94,6 +94,10 @@ export interface SaipenContinueAnswer {
    * fail for different reasons.
    */
   ingressDelivered: boolean;
+  /** T-442: the exact broker seal stage. */
+  ingressSealStage?: string | null;
+  /** T-442: the exact broker seal code. */
+  ingressSealCode?: string | null;
 }
 
 /** The canonical boundary is not reachable (no launcher, timeout, bad answer). */
@@ -105,7 +109,14 @@ export class SaipenContinueUnavailableError extends Error {
       | "SAIPEN_LAUNCHER_FAILED"
       | "SAIPEN_LAUNCHER_TIMEOUT"
       | "SAIPEN_LAUNCHER_UNREADABLE_ANSWER",
-    readonly diagnostics?: { exitStatus: number | null },
+    readonly diagnostics?: {
+      exitStatus?: number | null;
+      stdoutExcerpt?: string;
+      stderrExcerpt?: string;
+      launcherPath?: string | null;
+      elapsedMs?: number;
+      correlationId?: string;
+    },
   ) {
     super(message);
     this.name = "SaipenContinueUnavailableError";
@@ -202,12 +213,20 @@ export function parseSaipenContinueAnswer(
     throw new SaipenContinueUnavailableError(
       "the SAIPEN launcher did not answer with JSON",
       "SAIPEN_LAUNCHER_UNREADABLE_ANSWER",
+      {
+        exitStatus,
+        stdoutExcerpt: stdout.slice(0, 500).trim(),
+      },
     );
   }
   if (typeof parsed !== "object" || parsed === null) {
     throw new SaipenContinueUnavailableError(
       "the SAIPEN launcher answered with a non-object",
       "SAIPEN_LAUNCHER_UNREADABLE_ANSWER",
+      {
+        exitStatus,
+        stdoutExcerpt: stdout.slice(0, 500).trim(),
+      },
     );
   }
   const answer = parsed as Record<string, unknown>;
@@ -215,6 +234,10 @@ export function parseSaipenContinueAnswer(
     throw new SaipenContinueUnavailableError(
       "the SAIPEN launcher answered without a canonical `ok` verdict",
       "SAIPEN_LAUNCHER_UNREADABLE_ANSWER",
+      {
+        exitStatus,
+        stdoutExcerpt: stdout.slice(0, 500).trim(),
+      },
     );
   }
   const text = (key: string): string | null => {
@@ -259,6 +282,8 @@ export function parseSaipenContinueAnswer(
     ingressDetail: ingress ? ingress.detail : null,
     ingressSealed: ingress ? ingress.sealed : false,
     ingressDelivered: ingress ? ingress.delivered : false,
+    ingressSealStage: ingress?.sealStage ?? null,
+    ingressSealCode: ingress?.sealCode ?? null,
   };
 }
 
@@ -316,11 +341,23 @@ function runLauncherProcess(
       else resolve(value!);
     };
     const timer = setTimeout(() => {
-      child.kill();
+      if (isWindows && child.pid) {
+        try {
+          execSync(`taskkill /pid ${child.pid} /t /f`, { stdio: "ignore" });
+        } catch {
+          child.kill();
+        }
+      } else {
+        child.kill();
+      }
       finish(
         new SaipenContinueUnavailableError(
           `the SAIPEN launcher did not answer within ${timeoutMs}ms`,
           "SAIPEN_LAUNCHER_TIMEOUT",
+          {
+            launcherPath: launcher,
+            elapsedMs: timeoutMs,
+          },
         ),
       );
     }, timeoutMs);
@@ -337,6 +374,9 @@ function runLauncherProcess(
         new SaipenContinueUnavailableError(
           `the SAIPEN launcher could not be started: ${error.message}`,
           "SAIPEN_LAUNCHER_FAILED",
+          {
+            launcherPath: launcher,
+          },
         ),
       ),
     );
@@ -409,12 +449,30 @@ export async function runSaipenContinueLauncher(
     // A nonzero exit with no canonical receipt on stdout is a REAL launcher
     // failure (crash, missing interpreter, unparsable text): keep it
     // unavailable, preserving the exit status and its own diagnostic.
-    if (error instanceof SaipenContinueUnavailableError && outcome.exitCode !== 0) {
-      const diagnostic = outcome.stderr.trim() || outcome.stdout.trim() || "no diagnostic";
+    if (error instanceof SaipenContinueUnavailableError) {
+      if (outcome.exitCode !== 0) {
+        const diagnostic = outcome.stderr.trim() || outcome.stdout.trim() || "no diagnostic";
+        throw new SaipenContinueUnavailableError(
+          `the SAIPEN launcher exited ${outcome.exitCode} without a canonical receipt: ${diagnostic}`,
+          "SAIPEN_LAUNCHER_FAILED",
+          {
+            exitStatus: outcome.exitCode,
+            stdoutExcerpt: outcome.stdout.slice(0, 500).trim(),
+            stderrExcerpt: outcome.stderr.slice(0, 500).trim(),
+            launcherPath: launcher,
+          },
+        );
+      }
       throw new SaipenContinueUnavailableError(
-        `the SAIPEN launcher exited ${outcome.exitCode} without a canonical receipt: ${diagnostic}`,
-        "SAIPEN_LAUNCHER_FAILED",
-        { exitStatus: outcome.exitCode },
+        error.message,
+        error.code,
+        {
+          exitStatus: outcome.exitCode,
+          stdoutExcerpt: outcome.stdout.slice(0, 500).trim(),
+          stderrExcerpt: outcome.stderr.slice(0, 500).trim(),
+          launcherPath: launcher,
+          ...error.diagnostics,
+        },
       );
     }
     throw error;

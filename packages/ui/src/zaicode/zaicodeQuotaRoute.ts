@@ -70,15 +70,11 @@ export function vendorResetAtForProvider(input: {
 }
 
 /**
- * Record a proven exhaustion for `providerId`. Returns false when the fact is not one this
- * circuit is allowed to act on, so the caller can tell "nothing proven" from "proven and closed".
- *
- * `resetAt` is the vendor's own reset when the renderer can see it; without it the circuit
- * holds for a local estimate and says so (`resetSource: "estimated"`), which is honest but
- * resumes on a guess rather than on the vendor's clock (T-190).
+ * Record a proven exhaustion for `providerId` (and optionally `modelId`).
  */
 export function noteComposerQuotaExhaustion(input: {
   providerId: string | null | undefined;
+  modelId?: string | null | undefined;
   kind: string | null | undefined;
   now: number;
   failedAt?: number;
@@ -89,6 +85,7 @@ export function noteComposerQuotaExhaustion(input: {
   if (!ZAICODE_FALLBACK_QUOTA_KINDS.has(input.kind)) return false;
   openProviderQuotaCircuit({
     providerId: input.providerId,
+    ...(input.modelId ? { modelId: input.modelId } : {}),
     now: input.failedAt !== undefined && Number.isFinite(input.failedAt)
       ? Math.min(input.now, input.failedAt) : input.now,
     ...(input.resetAt !== undefined ? { resetAt: input.resetAt } : {}),
@@ -217,7 +214,16 @@ export function routeComposerSelection(
     health.state === "QUARANTINED" ||
     health.state === "PERMANENTLY_INVALID";
 
-  const fallback = pickZaicodeFallbackModel(view, requested.providerId, now);
+  const isRouter =
+    requested.providerId.toLowerCase() === "sairoute" ||
+    requested.providerId.toLowerCase() === "9router" ||
+    requested.providerId.toLowerCase() === "router";
+
+  const fallback = pickZaicodeFallbackModel(
+    view,
+    isRouter ? requested : requested.providerId,
+    now,
+  );
   const route = resolveProviderQuotaRoute({ requested, fallback, now });
 
   if (routeIsUnhealthy && !route.fallback && fallback) {

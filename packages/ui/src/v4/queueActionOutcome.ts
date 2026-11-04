@@ -13,6 +13,15 @@ export type QueueActionOutcome =
   | { kind: "admitted" }
   /** The authoritative state already resolved it (noop/duplicate). */
   | { kind: "already-resolved" }
+  /**
+   * The base revision was stale: the caller may re-read and retry.
+   *
+   * T-468 REVIEW finding: `revisionAtDecision` is undefined when the CLI did not
+   * return an authoritative revision. The caller MUST NOT synthesize that into a
+   * retry base — a missing revision is not a valid retry base. The handler
+   * checks `revisionAtDecision` presence before retrying.
+   */
+  | { kind: "retryable-stale"; revisionAtDecision: number | undefined; detail: string }
   /** The SAIPEN authority gate or a goal precondition refused it. */
   | { kind: "refused-authority"; reasonCode: string; detail: string }
   /** Another guard refused it. */
@@ -32,7 +41,11 @@ export type QueueActionOutcome =
 export type SaipenContinueOutcome =
   | "accepted"
   | "saipen-launcher-unavailable"
+  | "saipen-launcher-failed"
+  | "saipen-launcher-timeout"
+  | "saipen-protocol-failure"
   | "saipen-continuation-refused"
+  | "saipen-no-admissible-work"
   | "operator-authorization-required"
   | "safety-valve-limit-reached"
   | "trusted-ingress-unavailable"
@@ -47,6 +60,14 @@ export function saipenContinueOutcomeLabel(outcome: SaipenContinueOutcome): stri
       return "continuation accepted";
     case "saipen-launcher-unavailable":
       return "SAIPEN launcher unavailable";
+    case "saipen-launcher-failed":
+      return "SAIPEN launcher failed";
+    case "saipen-launcher-timeout":
+      return "SAIPEN launcher timed out";
+    case "saipen-protocol-failure":
+      return "SAIPEN protocol failure";
+    case "saipen-no-admissible-work":
+      return "no admissible work in SAIPEN project";
     case "saipen-continuation-refused":
       return "SAIPEN continuation refused";
     case "operator-authorization-required":
@@ -95,6 +116,10 @@ export function saipenContinueOutcome(
   const code = reasonCode ?? "";
   const message = sanitizeRefusalDetail(detail);
   if (code === "guard.recognizedContinueSaipenUnavailable") return "saipen-launcher-unavailable";
+  if (code === "guard.recognizedContinueSaipenFailed") return "saipen-launcher-failed";
+  if (code === "guard.recognizedContinueSaipenTimeout") return "saipen-launcher-timeout";
+  if (code === "guard.recognizedContinueSaipenUnreadableAnswer") return "saipen-protocol-failure";
+  if (code === "guard.recognizedContinueSaipenNoAdmissibleWork") return "saipen-no-admissible-work";
   if (code === "guard.recognizedContinueSaipenValve") return "safety-valve-limit-reached";
   if (code === "guard.recognizedContinueSaipenOperator") return "operator-authorization-required";
   // T-415: the trust boundaries read from the host's own code, so a rewording
@@ -136,6 +161,10 @@ const QUEUE_AUTHORITY_REFUSALS: ReadonlySet<string> = new Set([
   "guard.recognizedContinueSaipenValve",
   "guard.recognizedContinueSaipenOperator",
   "guard.recognizedContinueSaipenUnavailable",
+  "guard.recognizedContinueSaipenFailed",
+  "guard.recognizedContinueSaipenTimeout",
+  "guard.recognizedContinueSaipenUnreadableAnswer",
+  "guard.recognizedContinueSaipenNoAdmissibleWork",
   // T-415: the trust boundaries refuse the command for the same reason the
   // project boundary did: the work stays queued until the operator's own
   // command is authorized.
@@ -150,6 +179,7 @@ export function classifyQueueActionAck(ack: {
   status: string;
   reasonCode?: string | null;
   message?: string | null;
+  revisionAtDecision?: number;
 }): QueueActionOutcome {
   switch (ack.status) {
     case "accepted":
@@ -157,6 +187,12 @@ export function classifyQueueActionAck(ack: {
     case "noop":
     case "duplicate":
       return { kind: "already-resolved" };
+    case "stale":
+      return {
+        kind: "retryable-stale",
+        revisionAtDecision: ack.revisionAtDecision,
+        detail: sanitizeRefusalDetail(ack.message),
+      };
     default: {
       const reasonCode = ack.reasonCode ?? ack.status;
       // T-295: the guard code alone said "SAIPEN launcher unavailable" while the
@@ -190,11 +226,32 @@ export function describeQueueRefusal(
   return outcome.detail ? `${label}: ${outcome.detail}` : label;
 }
 
-/** Only a refusal is an action failure the operator must be told about. */
+/** Only a refusal is an action failure the operator must be told about.
+ *
+ * `retryable-stale` is NOT reported here: the caller retries it internally.
+ * Only when retries are exhausted is the final ack surfaced.
+ */
 export function queueActionNeedsReport(
   outcome: QueueActionOutcome,
 ): outcome is { kind: "refused" | "refused-authority"; reasonCode: string; detail: string } {
   return outcome.kind === "refused" || outcome.kind === "refused-authority";
+}
+
+/**
+ * T-468: A stale ack with an authority guard code is a hard stop, not a retry.
+ *
+ * The CLI may return `stale` with a guard code when the revision is behind
+ * AND the command is blocked by SAIPEN authority. Retrying with a fresh
+ * revision will still hit the same gate — the operator must authorize first.
+ * This prevents a retry loop around an authority refusal.
+ */
+export function staleAckIsAuthorityBlocked(ack: {
+  status: string;
+  reasonCode?: string | null;
+}): boolean {
+  if (ack.status !== "stale") return false;
+  const code = ack.reasonCode ?? "";
+  return QUEUE_AUTHORITY_REFUSALS.has(code);
 }
 
 export interface QueuePauseFacts {
@@ -202,6 +259,11 @@ export interface QueuePauseFacts {
   autoDrain: boolean;
   /** The goal's own status from the projection (`paused` = SAIPEN-paused). */
   goalStatus: string | null | undefined;
+  /**
+   * T-478: who paused the goal, from the projection. Absent/null = unknown (a row
+   * written before the origin existed): the note then claims nothing about a Stop.
+   */
+  goalPauseOrigin?: "operator" | "system" | null;
 }
 
 export interface QueuePauseKinds {
@@ -209,6 +271,11 @@ export interface QueuePauseKinds {
   queuePaused: boolean;
   /** The SESSION is paused: queue autonomy is not the session's authority. */
   sessionPaused: boolean;
+  /**
+   * T-478: which note to show when the session is paused, so a runtime park is not
+   * reported as the operator's own Stop. `null` when the session is not paused.
+   */
+  sessionPausedKind: "operator" | "system" | "unknown" | null;
 }
 
 /**
@@ -219,8 +286,16 @@ export interface QueuePauseKinds {
  * the UI say which one it is looking at.
  */
 export function queuePauseKinds(facts: QueuePauseFacts): QueuePauseKinds {
+  const sessionPaused = facts.goalStatus === "paused";
   return {
     queuePaused: !facts.autoDrain,
-    sessionPaused: facts.goalStatus === "paused",
+    sessionPaused,
+    sessionPausedKind: sessionPaused
+      ? facts.goalPauseOrigin === "operator"
+        ? "operator"
+        : facts.goalPauseOrigin === "system"
+          ? "system"
+          : "unknown"
+      : null,
   };
 }

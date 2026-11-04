@@ -1568,6 +1568,7 @@ export const zcodeSessionCreateParamsSchema = z
     mcpServers: z.array(zcodeProtocolMcpServerSchema).optional(),
     toolAllowlist: z.array(nonEmptyString).optional(),
     toolDenylist: z.array(nonEmptyString).optional(),
+    auditCampaignId: nonEmptyString.optional(),
     importedHistory: zcodeSessionImportHistorySchema.optional(),
     // host 只按本地服务装配/远程/端形态决定是否注册工具，不读取灰度；
     // 缺省不下发 = 不注册；灰度与套餐准入在实际创建的 Host handler 校验。
@@ -1589,6 +1590,7 @@ export const zcodeSessionResumeParamsSchema = z
     // 冷恢复重建 runtime 时必须沿用 create 的工具面约束（否则会绕过 allow/deny，尤其 CUA 会话）。
     toolAllowlist: z.array(nonEmptyString).optional(),
     toolDenylist: z.array(nonEmptyString).optional(),
+    auditCampaignId: nonEmptyString.optional(),
     // 与 create 同语义；resume 不带会导致冷恢复丢 Off-Peak 工具面。
     offPeakToolEnabled: z.boolean().optional(),
     // 与 create 同语义；resume 不带会导致冷恢复丢工作流工具簇。
@@ -1744,6 +1746,7 @@ export const zcodeSessionSendParamsSchema = z
     offPeakRunType: z.enum(["init", "resume"]).optional(),
     toolAllowlist: z.array(nonEmptyString).optional(),
     toolDenylist: z.array(nonEmptyString).optional(),
+    auditCampaignId: nonEmptyString.optional(),
   })
   .strict()
   .superRefine((payload, context) => {

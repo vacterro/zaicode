@@ -319,6 +319,7 @@ export function beginActiveTurn(
     traceContext,
     turnId,
     ...(options?.inputId === undefined ? {} : { inputId: options.inputId }),
+    ...(options && "auditCampaignId" in options && options.auditCampaignId ? { auditCampaignId: options.auditCampaignId as string } : {}),
   };
   this.activeTurnStartReservation = undefined;
   this.activeTurn = activeTurn;

@@ -41,6 +41,7 @@ test("a wave report inside the audit store is allowed", () => {
       ...write(`${ROOT}\\${CAMPAIGN}\\_ZCode__01_AUDIT_CORE.md`),
       auditRoot: ROOT,
       workingDirectory: "V:\\repo",
+      campaignId: CAMPAIGN,
     }),
     true,
   );
@@ -54,7 +55,7 @@ test("the combined handoff and every wave name are all allowed", () => {
     "_ZCode__00_AUDIT_ALL_3.md",
   ]) {
     assert.equal(
-      isAuditReportWrite({ ...write(`${ROOT}\\${CAMPAIGN}\\${name}`), auditRoot: ROOT, workingDirectory: "V:\\repo" }),
+      isAuditReportWrite({ ...write(`${ROOT}\\${CAMPAIGN}\\${name}`), auditRoot: ROOT, workingDirectory: "V:\\repo", campaignId: CAMPAIGN }),
       true,
       name,
     );
@@ -67,6 +68,7 @@ test("a relative report path resolves against the working directory", () => {
       ...write(`.zaicode/v2/zaicode-audits/${CAMPAIGN}/_ZCode__01_AUDIT_CORE.md`),
       auditRoot: "C:\\Users\\op\\.zaicode\\v2\\zaicode-audits",
       workingDirectory: "C:\\Users\\op",
+      campaignId: CAMPAIGN,
     }),
     true,
   );
@@ -75,7 +77,7 @@ test("a relative report path resolves against the working directory", () => {
 test("anything else in the store is not a report", () => {
   for (const name of ["campaign.json", "batches\\batch-1.json", "notes.md", "_ZCode__01_AUDIT_CORE.md.bak"]) {
     assert.equal(
-      isAuditReportWrite({ ...write(`${ROOT}\\${CAMPAIGN}\\${name}`), auditRoot: ROOT, workingDirectory: "V:\\repo" }),
+      isAuditReportWrite({ ...write(`${ROOT}\\${CAMPAIGN}\\${name}`), auditRoot: ROOT, workingDirectory: "V:\\repo", campaignId: CAMPAIGN }),
       false,
       name,
     );
@@ -88,6 +90,7 @@ test("a report-shaped name outside the audit store is not allowed", () => {
       ...write("V:\\repo\\_ZCode__01_AUDIT_CORE.md"),
       auditRoot: ROOT,
       workingDirectory: "V:\\repo",
+      campaignId: CAMPAIGN,
     }),
     false,
   );
@@ -101,6 +104,7 @@ test("traversal out of the store and cross-drive targets are rejected", () => {
       ...write(`${ROOT}\\..\\_ZCode__01_AUDIT_CORE.md`),
       auditRoot: ROOT,
       workingDirectory: "V:\\repo",
+      campaignId: CAMPAIGN,
     }),
     false,
   );
@@ -109,6 +113,7 @@ test("traversal out of the store and cross-drive targets are rejected", () => {
       ...write(`${ROOT}\\${CAMPAIGN}\\..\\..\\..\\Windows\\_ZCode__01_AUDIT_CORE.md`),
       auditRoot: ROOT,
       workingDirectory: "V:\\repo",
+      campaignId: CAMPAIGN,
     }),
     false,
   );
@@ -117,6 +122,7 @@ test("traversal out of the store and cross-drive targets are rejected", () => {
       ...write("D:\\evil\\_ZCode__01_AUDIT_CORE.md"),
       auditRoot: ROOT,
       workingDirectory: "V:\\repo",
+      campaignId: CAMPAIGN,
     }),
     false,
   );
@@ -125,19 +131,19 @@ test("traversal out of the store and cross-drive targets are rejected", () => {
 test("only Write qualifies, and a missing working directory fails closed", () => {
   const target = `${ROOT}\\${CAMPAIGN}\\_ZCode__01_AUDIT_CORE.md`;
   assert.equal(
-    isAuditReportWrite({ toolName: "Edit", input: { file_path: target }, auditRoot: ROOT, workingDirectory: "V:\\repo" }),
+    isAuditReportWrite({ toolName: "Edit", input: { file_path: target }, auditRoot: ROOT, workingDirectory: "V:\\repo", campaignId: CAMPAIGN }),
     false,
   );
   assert.equal(
-    isAuditReportWrite({ toolName: "ApplyPatch", input: { file_path: target }, auditRoot: ROOT, workingDirectory: "V:\\repo" }),
+    isAuditReportWrite({ toolName: "ApplyPatch", input: { file_path: target }, auditRoot: ROOT, workingDirectory: "V:\\repo", campaignId: CAMPAIGN }),
     false,
   );
   assert.equal(
-    isAuditReportWrite({ toolName: "Write", input: { file_path: target }, auditRoot: ROOT }),
+    isAuditReportWrite({ toolName: "Write", input: { file_path: target }, auditRoot: ROOT, campaignId: CAMPAIGN }),
     false,
   );
   assert.equal(
-    isAuditReportWrite({ ...write(target), auditRoot: "", workingDirectory: "V:\\repo" }),
+    isAuditReportWrite({ ...write(target), auditRoot: "", workingDirectory: "V:\\repo", campaignId: CAMPAIGN }),
     false,
   );
 });
@@ -182,6 +188,7 @@ test("plan mode lets an audit wave write its own report and names the rule", () 
       mode: "plan",
       workingDirectory: "V:\\repo",
       riskLevel: "medium",
+      auditCampaignId: CAMPAIGN,
       ...write(`${ROOT}\\${CAMPAIGN}\\_ZCode__01_AUDIT_CORE.md`),
     },
     { readOnly: false },
@@ -203,6 +210,7 @@ test("a project deny rule still wins over the audit report allowance", () => {
       mode: "plan",
       workingDirectory: "V:\\repo",
       riskLevel: "medium",
+      auditCampaignId: CAMPAIGN,
       ...write(`${ROOT}\\${CAMPAIGN}\\_ZCode__01_AUDIT_CORE.md`),
     },
     { readOnly: false },
@@ -213,4 +221,89 @@ test("a project deny rule still wins over the audit report allowance", () => {
   );
   assert.equal(decision.decision, "deny");
   assert.equal(decision.ruleId, "rule.project.deny");
+});
+
+test("T-428: a plan-mode Write to a different campaign's report path is denied while the session's own campaign report path is allowed", () => {
+  const service = new PermissionService({
+    allowedTools: new Set(),
+    disallowedTools: new Set(),
+    autoApproveHighRisk: false,
+    allowMediumRiskInAutoMode: false,
+    auditStoreRoot: () => ROOT,
+  });
+  const otherCampaign = "other-campaign-1234-5678-90ab";
+
+  // Own campaign: allowed
+  const ownDecision = service.checkPermission(
+    {
+      mode: "plan",
+      workingDirectory: "V:\\repo",
+      riskLevel: "medium",
+      auditCampaignId: CAMPAIGN,
+      ...write(`${ROOT}\\${CAMPAIGN}\\_ZCode__01_AUDIT_CORE.md`),
+    },
+    { readOnly: false },
+  );
+  assert.equal(ownDecision.decision, "allow");
+  assert.equal(ownDecision.ruleId, AUDIT_REPORT_PREAPPROVED_RULE_ID);
+
+  // Different campaign: denied (nonReadOnly rule)
+  const otherDecision = service.checkPermission(
+    {
+      mode: "plan",
+      workingDirectory: "V:\\repo",
+      riskLevel: "medium",
+      auditCampaignId: CAMPAIGN,
+      ...write(`${ROOT}\\${otherCampaign}\\_ZCode__01_AUDIT_CORE.md`),
+    },
+    { readOnly: false },
+  );
+  assert.equal(otherDecision.decision, "deny");
+  assert.equal(otherDecision.ruleId, "mode.plan.nonReadOnly");
+});
+
+test("T-428: a plan-mode Write without auditCampaignId fails closed (denied)", () => {
+  const service = new PermissionService({
+    allowedTools: new Set(),
+    disallowedTools: new Set(),
+    autoApproveHighRisk: false,
+    allowMediumRiskInAutoMode: false,
+    auditStoreRoot: () => ROOT,
+  });
+  const decision = service.checkPermission(
+    {
+      mode: "plan",
+      workingDirectory: "V:\\repo",
+      riskLevel: "medium",
+      // auditCampaignId absent
+      ...write(`${ROOT}\\${CAMPAIGN}\\_ZCode__01_AUDIT_CORE.md`),
+    },
+    { readOnly: false },
+  );
+  assert.equal(decision.decision, "deny");
+  assert.equal(decision.ruleId, "mode.plan.nonReadOnly");
+});
+
+test("T-428: isAuditReportWrite requires matching campaignId and fails closed on mismatch or absence", () => {
+  const target = `${ROOT}\\${CAMPAIGN}\\_ZCode__01_AUDIT_CORE.md`;
+  // 1. matching campaignId -> allowed
+  assert.equal(
+    isAuditReportWrite({ ...write(target), auditRoot: ROOT, workingDirectory: "V:\\repo", campaignId: CAMPAIGN }),
+    true,
+  );
+  // 2. mismatched campaignId -> denied
+  assert.equal(
+    isAuditReportWrite({ ...write(target), auditRoot: ROOT, workingDirectory: "V:\\repo", campaignId: "other-campaign" }),
+    false,
+  );
+  // 3. missing campaignId -> denied
+  assert.equal(
+    isAuditReportWrite({ ...write(target), auditRoot: ROOT, workingDirectory: "V:\\repo" }),
+    false,
+  );
+  // 4. empty campaignId -> denied
+  assert.equal(
+    isAuditReportWrite({ ...write(target), auditRoot: ROOT, workingDirectory: "V:\\repo", campaignId: "  " }),
+    false,
+  );
 });

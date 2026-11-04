@@ -1,5 +1,6 @@
 /* eslint-disable max-lines -- ZCode Protocol 的 session/workspace 方法共享同一个 server context 与 snapshot helpers，迁移期先集中维护。 */
 import { observeSessionDebug } from "./session-debug.js";
+import { createSessionOpenLaps } from "./session-open-laps.js";
 import {
   TASK_LIST_SESSION_TYPES,
   isTaskListSessionType,
@@ -1412,6 +1413,8 @@ export async function activateSessionForResume(
   options: { reusePersistedMessages?: boolean } = {},
 ): Promise<ActivatedSessionForResume> {
   const resumeStartedAt = Date.now();
+  // T-471: name the phase that owns a slow cold open instead of blaming the cache.
+  const laps = createSessionOpenLaps();
   const activeBeforeWait = context.sessions.has(params.sessionId);
   context.logger?.debug("ZCode Protocol session resume started", {
     activeBeforeWait,
@@ -1423,11 +1426,13 @@ export async function activateSessionForResume(
   // 再激活闸门：该 session 正在容量去激活（app.close 收尾未完成）时先等待，
   // 防止新旧 app 对同一 session 资源交错读写。无 in-flight 时立即返回。
   await context.sessionResidentPool?.waitForDeactivation(params.sessionId);
+  laps.lap("waitForDeactivation");
   const existing = context.sessions.get(params.sessionId);
   if (existing) {
     return { record: existing };
   }
   let session = await getPersistedSession(context, params.sessionId);
+  laps.lap("getPersistedSession");
   if (!session) {
     // 诊断：冷恢复只有在持久化记录也不存在时才会走到这里；单凭错误文本无法和
     // readSession 的“runtime 尚未活跃”区分，因此把两层状态和等待耗时一起落盘。
@@ -1456,6 +1461,7 @@ export async function activateSessionForResume(
       workspacePath: session.path ?? session.directory,
     });
   let persistedMessages = await readPersistedSessionMessages(context, params.sessionId);
+  laps.lap("readPersistedMessages");
   const mode = derivePersistedSessionMode(persistedMessages);
   // shell 设置变更只对新 session 生效；冷恢复必须使用创建时落库的
   // Bash shell 快照。runtime.resumeFromStore 会读取快照；这里只负责不把
@@ -1481,6 +1487,7 @@ export async function activateSessionForResume(
     { kind: "host" },
     session.traceID ? { traceId: session.traceID } : undefined,
   );
+  laps.lap("materializeSessionRecord");
   // createRecord 把 createdAt/updatedAt 写死为 Date.now()——resume 老会话
   // 会让 sessions-index 把它当"刚创建"的会话（配合 hydration 前的空标题，侧栏
   // 表现为原会话消失、冒出"新任务刚刚"）。恢复路径回填 store 的真实时间。
@@ -1496,13 +1503,16 @@ export async function activateSessionForResume(
     record.restoredModelSelection = result.modelSelection;
     return result;
   });
+  laps.lap("appResume");
   if (options.reusePersistedMessages && resumeResult.persistedMessagesReloadRequired) {
     persistedMessages = await readPersistedSessionMessages(context, params.sessionId);
+    laps.lap("reloadPersistedMessages");
   }
   context.logger?.info("ZCode Protocol session resume completed", {
     activeSessionCount: context.sessions.size,
     durationMs: Math.max(0, Date.now() - resumeStartedAt),
     event: "zcode_protocol.session.resume_completed",
+    laps: laps.values(),
     module: "bootstrap.zcode_protocol",
     persistedMessageCount: persistedMessages.length,
     sessionId: params.sessionId,
@@ -2000,6 +2010,7 @@ export async function sendPrompt(context: ZCodeProtocolAgentServerContext, rawPa
             }
           : {}),
       toolDenylist: params.toolDenylist,
+      auditCampaignId: params.auditCampaignId,
     }),
   ).catch(() => {
     // 后台 turn 的错误会通过状态/事件流降级上报；这里兜底防止协议进程出现 unhandled rejection。
@@ -2151,7 +2162,8 @@ export async function goalSession(context: ZCodeProtocolAgentServerContext, rawP
 
   if (params.action === "pause") {
     const activeAbortController = record.activeAbortController;
-    const target = await record.app.updateTargetStatus("paused");
+    // T-478: action=pause is the operator's explicit gesture.
+    const target = await record.app.updateTargetStatus("paused", "operator");
     if (target && activeAbortController) {
       context.logger?.info("ZCode Protocol goal pause aborting active turn", {
         inputId: params.inputId,
@@ -2371,6 +2383,7 @@ async function runPromptTurnInBackground(
     queryId?: QueryId;
     content: string;
     toolDenylist?: readonly string[];
+    auditCampaignId?: string;
   } & TurnBackgroundAttribution,
 ): Promise<void> {
   const startedAt = Date.now();
@@ -2426,6 +2439,7 @@ async function runPromptTurnInBackground(
         // CronCreate，并可能在失败后改调 CronDelete。automation turn 与 cron task 会话后续输入
         // 都直接从本轮 provider 工具面移除。
         ...(turnToolDisallowlist ? { toolDisallowlist: turnToolDisallowlist } : {}),
+        ...(params.auditCampaignId ? { auditCampaignId: params.auditCampaignId } : {}),
       },
     );
     // admission 不是整轮结束。提前清理会丢失 automation 归属及 Stop controller；
@@ -2619,7 +2633,8 @@ async function pauseActiveGoalForSessionStop(
   try {
     // Stop 只 abort controller 时，goal verifier 若没及时收到 abort，
     // 会在队列仍持有 stopRequested 的情况下保留 active goal，导致后续队列无法 drain。
-    const pausedTarget = await record.app.updateTargetStatus("paused");
+    // T-478: session/stop is the operator's explicit gesture.
+    const pausedTarget = await record.app.updateTargetStatus("paused", "operator");
     if (pausedTarget) {
       context.logger?.info("ZCode Protocol session/stop paused active goal", {
         sessionId: params.sessionId,
@@ -3341,6 +3356,7 @@ async function createRecord(
       // 不能只依赖 prompt 文本约束，否则内置工具和动态 MCP 工具仍可能越过调用面。
       toolAllowlist: "toolAllowlist" in params ? params.toolAllowlist : undefined,
       toolDisallowlist: "toolDenylist" in params ? params.toolDenylist : undefined,
+      auditCampaignId: "auditCampaignId" in params && typeof params.auditCampaignId === "string" ? params.auditCampaignId : undefined,
       nativeSearchEnhancementsEnabled: startupPreferences.nativeSearchEnhancementsEnabled,
       modelContextBudgetStrategy: startupPreferences.modelContextBudgetStrategy,
       // Memory Settings 是现有 CLI features.memory/use 之外的总开关。只在关闭时
@@ -3530,7 +3546,6 @@ async function snapshotWithDiagnostics(
   };
   const [
     eventSeq,
-    persistedMessages,
     session,
     rewindEvents,
     persistedTarget,
@@ -3541,7 +3556,6 @@ async function snapshotWithDiagnostics(
     measureSnapshotPhase("eventSeq", () =>
       getProtocolEventSeq(context, record, record.deliveryKind),
     ),
-    measureSnapshotPhase("persistedMessages", () => readSessionMessages(context, record)),
     knownSession === undefined
       ? measureSnapshotPhase("persistedSession", () =>
           getPersistedSession(context, record.app.sessionId),
@@ -3557,6 +3571,14 @@ async function snapshotWithDiagnostics(
       readSessionContextUsageBreakdownEvents(record),
     ),
   ]);
+  // T-471: 首屏只要最后 N 条，就不该先把整条 transcript 读出来再切片。只有投影可能是
+  // 非恒等映射（会话有 rewind 账本或 rewind 事件）时才必须读全量——那时尾部切片会
+  // 错误地保留被回滚的旧分支。无 rewind 时 projectActiveSessionMessages 是恒等，
+  // 先按 limit 取尾部与"全量后 slice(-limit)"逐字节等价。
+  const boundedHistory = !hasActiveConversationRewind(session, rewindEvents);
+  const persistedMessages = await measureSnapshotPhase("persistedMessages", () =>
+    readSessionMessages(context, record, boundedHistory ? options.messageLimit : undefined),
+  );
   const messages = projectActiveSessionMessages(persistedMessages, session, rewindEvents);
   const buildStartedAt = Date.now();
   const builtSnapshot = await buildSessionSnapshot({
@@ -3762,10 +3784,12 @@ function limitMessages<T>(messages: T[], limit?: number): T[] {
 async function readSessionMessages(
   context: ZCodeProtocolAgentServerContext,
   record: ZCodeProtocolSessionRecord,
+  limit?: number,
 ) {
   if (!context.deps.sessionStore) return [];
   return await context.deps.sessionStore.messages({
     sessionID: record.app.sessionId as SessionId,
+    ...(limit && limit > 0 ? { limit } : {}),
   });
 }
 
@@ -3795,12 +3819,32 @@ async function readSessionRewindEvents(
   return events.filter((event) => event.type === SessionEventType.RewindTriggered);
 }
 
+/**
+ * True when the persisted transcript is NOT already the active branch, so a
+ * tail-only read would keep messages a rewind removed. `projectActiveSessionMessages`
+ * is the identity mapping only when there is no rewind ledger on the session and
+ * no rewind event was ever recorded; that is exactly the case where reading the
+ * last N rows is equivalent to reading everything and slicing.
+ */
+function hasActiveConversationRewind(
+  session: SessionInfo | null | undefined,
+  rewindEvents: readonly SessionEvent[],
+): boolean {
+  if (rewindEvents.length > 0) return true;
+  const revert = session?.revert;
+  return Boolean(
+    revert?.targetMessageID ||
+      revert?.keptMessageIDs?.length ||
+      revert?.branchCutAfterMessageID ||
+      (revert?.kind === "conversation_rewind" && revert?.createdMessageID),
+  );
+}
+
 function projectActiveSessionMessages(
   messages: MessageWithParts[],
   session: SessionInfo | null | undefined,
   rewindEvents: readonly SessionEvent[],
-): MessageWithParts[] {
-  const activeConversationRewinds: ActiveConversationRewindPayload[] = [];
+): MessageWithParts[] {  const activeConversationRewinds: ActiveConversationRewindPayload[] = [];
   const sessionRewindPayload = activeConversationRewindPayloadFromSession(session);
   if (sessionRewindPayload) {
     activeConversationRewinds.push(sessionRewindPayload);

@@ -218,6 +218,9 @@ function createRuntimeToolExecutor(
     traceContext: runtime.rootTraceContext,
     getMode: () => runtime.config.mode ?? "build",
     maxConcurrency: runtime.config.toolConcurrency?.maxConcurrency,
+    auditCampaignId: runtime.config.auditCampaignId,
+    getAuditCampaignId: () =>
+      runtime.getActiveTurnInfo?.()?.auditCampaignId ?? runtime.config.auditCampaignId,
   });
 }
 

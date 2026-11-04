@@ -113,6 +113,47 @@ export function zaicodeScheduleWaitsForAutopilot(
   return !autopilot && !["disabled", "done", "invalid", "missed"].includes(decision.state);
 }
 
+/**
+ * T-481 (SRC-344): a schedule has two different moments, and a row must never
+ * conflate them.
+ *
+ * LAST is the occurrence that already happened -- when it last ran, or the
+ * moment a recurring occurrence was missed. NEXT is the strictly future moment
+ * the job waits for. The single "Next:" field used to carry both, so a missed
+ * recurring occurrence (state "missed", dueAt in the PAST) occupied the Next
+ * slot and stranded it: the row read "Next: missed" with no upcoming moment at
+ * all until the vendor published a fresh refill, hiding the real next time.
+ * Splitting the fields keeps the miss visible as LAST and leaves NEXT empty (a
+ * state word) until the world names a real future moment.
+ */
+export interface ZaicodeScheduleMoments {
+  /** Last occurrence that ran or was missed; 0 when none is known. */
+  lastAt: number;
+  /** The next strictly future moment, or null when only a state word describes it. */
+  nextAt: number | null;
+  /** The last known occurrence was missed, not run. */
+  lastMissed: boolean;
+}
+
+export function zaicodeScheduleMoments(
+  job: Pick<ZaicodeAutostartJob, "lastRunAt">,
+  decision: Pick<ZaicodeAutostartDecision, "state" | "dueAt">,
+  now: number,
+): ZaicodeScheduleMoments {
+  // "missed"/"done"/"invalid" name a PAST occurrence: their dueAt is when it
+  // should have happened, so it belongs to LAST. Every other state points at a
+  // future moment (waiting-*) or the present one (due).
+  const pastOccurrence =
+    decision.state === "missed" || decision.state === "done" || decision.state === "invalid";
+  const dueAt = decision.dueAt;
+  const lastAt = job.lastRunAt ?? (pastOccurrence && dueAt !== null ? dueAt : 0);
+  return {
+    lastAt,
+    nextAt: pastOccurrence || (dueAt !== null && dueAt <= now && decision.state !== "due") ? null : dueAt,
+    lastMissed: decision.state === "missed",
+  };
+}
+
 /** The armed schedules in firing order (known moments first, soonest first). */
 export function zaicodeUpcomingSchedules(
   jobs: readonly ZaicodeAutostartJob[],

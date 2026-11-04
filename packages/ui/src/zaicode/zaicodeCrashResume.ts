@@ -15,6 +15,7 @@ import { zaicodeAutoRetryAllowedFor } from "./zaicodeRetryPolicy.js";
 import { useZaicodeUiPrefs } from "./zaicodeUiPrefs.js";
 import { relaunchZaicodeWorkersAfterCrash } from "./zaicodeWorkerRecovery.js";
 import { useZaicodeAutoGoal, zaicodeAutoGoalEnabled } from "./zaicodeAutoGoal.js";
+import { claimZaicodeRecovery, releaseZaicodeRecovery } from "./zaicodeRetrySafety.js";
 
 /**
  * Auto-continue after a crash (SRC-044): "between crashes the state must be
@@ -42,6 +43,8 @@ export interface ZaicodeCrashResumeStep {
   workspacePath: string;
   workspaceIdentity?: string;
   title: string;
+  /** T-487: the cut-off episode this step belongs to, so the recovery claim keys on it. */
+  updatedAt: number;
   command: ZaicodeContinueCommand;
 }
 
@@ -72,6 +75,7 @@ export function planZaicodeCrashResume(
         workspacePath: session.workspacePath,
         ...(session.workspaceIdentity ? { workspaceIdentity: session.workspaceIdentity } : {}),
         title: session.title,
+        updatedAt: session.updatedAt,
         command: unfinishedGoal
           ? { kind: "goal" as const, objective: session.goalObjective! }
           : { kind: "text" as const, text: hasSaipen ? ZAICODE_CONTINUE_SAIPEN_TEXT : ZAICODE_CONTINUE_PLAIN_TEXT },
@@ -130,14 +134,19 @@ async function runSteps(steps: readonly ZaicodeCrashResumeStep[]): Promise<{ sen
       failed.push(`${line}: project not connected`);
       continue;
     }
+    // T-487: claim the episode so the continuous background pass -- which now also
+    // owns cut-off sessions -- never sends a second time for the same start.
+    if (!claimZaicodeRecovery(step.sessionId, step.updatedAt)) continue;
     try {
       await handle.send(step.sessionId, step.command, { idleOnly: true, canDispatch: () => {
         const current = useZaicodeSessionBriefs.getState().sessions.find((item) => item.sessionId === step.sessionId);
-        return Boolean(current?.crashCut && !zaicodeGoalOwnsCrashResume(current) && !current.running && !current.waiting && !current.manuallyStopped &&
+        return Boolean(current?.crashCut && current.updatedAt === step.updatedAt &&
+          !zaicodeGoalOwnsCrashResume(current) && !current.running && !current.waiting && !current.manuallyStopped &&
           zaicodeAutoRetryAllowedFor(step.projectKey, step.sessionId, useZaicodeUiPrefs.getState().resumeAfterCrash));
       } });
       sent.push(line);
     } catch (error) {
+      releaseZaicodeRecovery(step.sessionId);
       failed.push(`${line}: ${error instanceof Error ? error.message : String(error)}`);
     }
   }

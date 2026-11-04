@@ -2,6 +2,8 @@ import { useEffect, useRef } from "react";
 import {
   effectiveZaicodeWindows,
   zaicodeBottleneck,
+  zaicodeGroupAvailability,
+  type ZaicodeEngineAvailability,
   type ZaicodeLimitSnapshot,
 } from "@zcode/shared";
 import {
@@ -12,6 +14,7 @@ import {
 } from "./zaicodeEngines.js";
 import { useZaicodeClock } from "./ZaicodeLimitViews.js";
 import { detectZaicodeWindowRefills, type ZaicodeRefillMemory } from "./zaicodeLimitRefills.js";
+import { decideZaicodeLimitAlert, zaicodeRefillRouteAvailability } from "./zaicodeQuotaRecovery.js";
 import { notifyZaicode } from "./zaicodeNotifications.js";
 import { endZaicodeGlowsInUse } from "./zaicodeGlow.js";
 import { playZaicodeSound } from "./zaicodeSoundBus.js";
@@ -33,7 +36,7 @@ import { playZaicodeSound } from "./zaicodeSoundBus.js";
  * quota is announced once per reset cycle. Mount once.
  */
 export function useZaicodeLimitAlerts(): void {
-  const seenRef = useRef<Map<string, { blocked: boolean; low: boolean }>>(new Map());
+  const seenRef = useRef<Map<string, ZaicodeEngineAvailability>>(new Map());
   const alertedLowRef = useRef<Set<string>>(new Set());
   const refillMemoryRef = useRef<Map<string, ZaicodeRefillMemory>>(new Map());
   const engines = useZaicodeEngines();
@@ -57,17 +60,33 @@ export function useZaicodeLimitAlerts(): void {
         key: window.key,
         label: window.label,
         remainingPercent: window.remainingPercent,
+        group: window.group,
       }));
       for (const window of effective) {
         if (window.remainingPercent !== null)
           remainingByKey.set(`window:${account.id}|${window.key}`, window.remainingPercent);
       }
       const refills = detectZaicodeWindowRefills(account.id, effective, refillMemoryRef.current);
-      const blocked = reading.availability === "blocked";
       const low = reading.availability === "low";
       const previous = seenRef.current.get(account.id);
-      seenRef.current.set(account.id, { blocked, low });
-      if (refills.length > 0) {
+      seenRef.current.set(account.id, reading.availability);
+      // T-484 (SRC-346): one effective-route decision for every success channel.
+      // A window refill is a meter fact; the recovery is a route transition --
+      // a 5h climb under a spent weekly stays blocked, so no toast, Windows
+      // notification, sound or glow fires. The meter keeps the number.
+      const decision = decideZaicodeLimitAlert({
+        previous: previous ?? null,
+        current: reading.availability,
+        refilled: refills.length > 0,
+        confirmed: !reading.stale,
+        // T-486 (SRC-347): the route the climbed windows belong to. A refill in
+        // a pool whose own weekly is still spent must not borrow another pool's
+        // availability to announce "Fresh quota".
+        refilledRoute: zaicodeRefillRouteAvailability(refills, (group) =>
+          zaicodeGroupAvailability(snapshot, group, now),
+        ),
+      });
+      if (decision.kind === "refill") {
         const names = refills.map((refill) => refill.label).join(" + ");
         playZaicodeSound("limits.refill");
         notifyZaicode("limits.refill", {
@@ -94,12 +113,14 @@ export function useZaicodeLimitAlerts(): void {
         });
         continue;
       }
+      if (decision.kind === "suppressed-refill") continue;
       // The first observation only records what is already true.
       if (!previous) {
-        if (low || blocked) alertedLowRef.current.add(lowKey(account.id, snapshot, now));
+        if (low || reading.availability === "blocked")
+          alertedLowRef.current.add(lowKey(account.id, snapshot, now));
         continue;
       }
-      if (previous.blocked && !blocked) {
+      if (decision.kind === "recovered") {
         playZaicodeSound("limits.refill");
         notifyZaicode("limits.refill", {
           header: "Limits",
@@ -111,7 +132,8 @@ export function useZaicodeLimitAlerts(): void {
           highlightLabel: "quota back",
           highlightPeaks: { [`engine:${account.id}`]: reading.remaining },
         });
-      } else if ((low || blocked) && !previous.low && !previous.blocked) {
+      } else if (decision.kind === "warn") {
+        const blocked = reading.availability === "blocked";
         const key = lowKey(account.id, snapshot, now);
         if (!alertedLowRef.current.has(key)) {
           alertedLowRef.current.add(key);

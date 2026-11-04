@@ -53,6 +53,7 @@ test("W2-002: an unreadable record degrades to the safe empty one, never to a cr
     queueResumes: {},
     stoppedErrors: [],
     quotaWalls: {},
+    recoveryClaims: {},
   });
 
   // Values this app could not have written are dropped, not trusted — a corrupted record must not

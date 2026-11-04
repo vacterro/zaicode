@@ -26,6 +26,32 @@ export function createZaicodeContinueHandle(target: {
     ...(target.workspaceIdentity ? { workspaceIdentity: target.workspaceIdentity } : {}),
   };
 
+  /**
+   * T-487 (SAIHANDOFF section 9): a session id from another workspace must not
+   * cross the boundary. `resumeTask` hydrates the session the id names and hands
+   * back ITS own target; if that target is a different workspace than the one
+   * this handle was built for, the send fails closed instead of dispatching a
+   * continuation into a project the caller never bound.
+   */
+  const assertResumedInScope = (meta: { workspacePath?: string | null; workspaceIdentity?: string | null }): void => {
+    const expectedIdentity = target.workspaceIdentity?.trim() ?? "";
+    const actualIdentity = (meta.workspaceIdentity ?? "").trim();
+    const actualPath = (meta.workspacePath ?? "").trim();
+    if (actualPath && normalizeZaicodeWorkspacePath(actualPath) !== normalizeZaicodeWorkspacePath(target.workspacePath)) {
+      throw new Error("continuation.workspaceMismatch");
+    }
+    // An identity is authoritative when either side declares one; an identity-aware
+    // scope never silently accepts an identity-less session (paths alone can be reused).
+    if ((expectedIdentity || actualIdentity) && actualIdentity !== expectedIdentity) {
+      throw new Error("continuation.workspaceIdentityMismatch");
+    }
+  };
+
+  const resumeInScope = async (sessionId: string): Promise<void> => {
+    const meta = await target.taskService.resumeTask({ ...scope, taskId: sessionId });
+    assertResumedInScope(meta ?? {});
+  };
+
   const sendCommand = async (sessionId: string, command: ZaicodeContinueCommand, options?: ZaicodeContinueOptions): Promise<void> => {
     const selection = options?.modelSelection ? { modelSelection: options.modelSelection, mode: "yolo" as const, planEnabled: false } : {};
     const envelope: CommandEnvelope =
@@ -103,14 +129,15 @@ export function createZaicodeContinueHandle(target: {
 
   return {
     send: async (sessionId, command, options) => {
-      // A session nobody has open is cold in the agent: hydrate it first (idempotent when warm).
-      await target.taskService.resumeTask({ ...scope, taskId: sessionId });
+      // A session nobody has open is cold in the agent: hydrate it first (idempotent when warm),
+      // and prove it belongs to THIS workspace before any continuation goes out.
+      await resumeInScope(sessionId);
       await sendCommand(sessionId, command, options);
     },
     stop: (sessionId, expectedForegroundExecutionId) => sendControl(createCommandEnvelope({ type: "stop", sessionId, payload: expectedForegroundExecutionId ? { expectedForegroundExecutionId } : {} }), Boolean(expectedForegroundExecutionId)),
     clear: async (sessionId) => {
       // Same as the composer's CLEAR in place, for a session no pane shows: hydrate, then clearConversation.
-      await target.taskService.resumeTask({ ...scope, taskId: sessionId });
+      await resumeInScope(sessionId);
       await sendControl(createCommandEnvelope({ type: "clearConversation", sessionId, payload: {} }));
     },
     markUnread: (sessionId) =>
@@ -128,7 +155,7 @@ export function createZaicodeContinueHandle(target: {
       return task.taskId;
     },
     resumeQueue: async (sessionId: string) => {
-      await target.taskService.resumeTask({ ...scope, taskId: sessionId });
+      await resumeInScope(sessionId);
       await sendControl(
         createCommandEnvelope({
           type: "setAutoDrain",
@@ -138,6 +165,11 @@ export function createZaicodeContinueHandle(target: {
       );
     },
   };
+}
+
+/** Windows paths are case-insensitive and separator-agnostic; compare them that way. */
+function normalizeZaicodeWorkspacePath(path: string): string {
+  return path.trim().replace(/[\\/]+/g, "/").replace(/\/+$/, "").toLowerCase();
 }
 
 /**

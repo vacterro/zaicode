@@ -4,6 +4,7 @@ import type {
   CompactTimelineStatus,
   CompactTrigger,
   GoalStatus,
+  SessionGoal,
   SyntheticUserMessageSource,
   ToolResultPayload,
   TurnInputIntentMetadata,
@@ -166,6 +167,16 @@ export function mapGoalStatus(status: GoalStatus): GoalState["status"] {
     default:
       return "paused";
   }
+}
+
+/**
+ * T-478: the persisted pause origin onto the v4 goal state. Only a paused goal
+ * carries one, and a row written before the column existed has none -- which is
+ * `null` (unknown), never silently rewritten into "the operator stopped it".
+ */
+export function mapGoalPauseOrigin(target: SessionGoal): GoalState["pauseOrigin"] {
+  if (target.status !== "paused") return null;
+  return target.pauseOrigin ?? null;
 }
 
 // 终态截断全档统一：head+tail 各 32K，超出部分以 truncated.ref 按需拉取。

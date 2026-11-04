@@ -1,3 +1,4 @@
+/* eslint-disable max-lines -- runtime 挂载点：goal continuation、auto-goal tail、sidebar paste 等单一 owner 都必须在此装一次。 */
 import { useEffect, useSyncExternalStore } from "react";
 import { useTabStore } from "@/store/TabStoreProvider.js";
 import { useZaicodeTimerEngine } from "./useZaicodeTimerEngine.js";
@@ -76,6 +77,8 @@ import { projectNameOf } from "./zaicodeEngines.js";
 import { ensureZaicodeMotionStyles } from "./zaicodeMotionCss.js";
 import { useZaicodeCrashResume } from "./zaicodeCrashResume.js";
 import { useZaicodeGoalContinuation } from "./zaicodeGoalContinuation.js";
+import { useZaicodeAutoGoalTail } from "./zaicodeAutoGoalTail.js";
+import { useZaicodeSidebarPaste } from "./zaicodeSidebarPaste.js";
 import { useZaicodeTurnRetryWatch } from "./zaicodeTurnRetryWatch.js";
 import { useZaicodeQueueRetryWatch } from "./zaicodeQueueRetryWatch.js";
 import { useZaicodeUnseenDoneWatch } from "./zaicodeUnseenDone.js";
@@ -392,6 +395,10 @@ function useZaicodeCrashSafety(): void {
   useZaicodeUnseenDoneWatch();
   // T-234: an open Auto Goal that ended its turn is continued by ONE owner, here.
   useZaicodeGoalContinuation();
+  // T-482 (SRC-345): ONE dynamic terminal /goal cc all, discharged after the
+  // real user-work queue drains -- the same single-owner shape as the continuation.
+  useZaicodeAutoGoalTail();
+  useZaicodeSidebarPaste(); // T-480 (SRC-343): hover Ctrl+V pastes to the hovered sidebar row.
 }
 
 /**

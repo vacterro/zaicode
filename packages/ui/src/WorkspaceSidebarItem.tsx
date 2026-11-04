@@ -204,6 +204,7 @@ import {
   zaicodeSessionBriefOf,
 } from "@/zaicode/zaicodeContinue.js";
 import { createZaicodeContinueHandle } from "@/zaicode/zaicodeContinueHost.js";
+import { setZaicodeSidebarPasteHover } from "@/zaicode/zaicodeSidebarPaste.js";
 import { ZaicodeAuditProgressChip } from "@/zaicode/ZaicodeAuditProgressChip.js";
 import { useZaicodeAuditStore, zaicodeAuditProgressFor } from "@/zaicode/zaicodeAuditStore.js";
 
@@ -521,6 +522,26 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
   const queueZaicodeCommand = useZaicodePendingCommand((state) => state.queue);
   const zaicodeMainKey = tab.workspaceIdentity?.trim() || tab.workspacePath;
   const zaicodeMainSessionId = useZaicodeMainSessionId(zaicodeMainKey);
+  // T-480 (SRC-343): hover Ctrl+V pastes to THIS project's MAIN session, off-pane.
+  const zaicodePasteHoverTarget = useMemo(
+    () =>
+      zaicodeMainSessionId
+        ? {
+            projectKey: zaicodeMainKey,
+            workspacePath: tab.workspacePath,
+            ...(tab.workspaceIdentity ? { workspaceIdentity: tab.workspaceIdentity } : {}),
+            sessionId: zaicodeMainSessionId,
+            label: tab.label || tab.workspacePath,
+          }
+        : null,
+    [zaicodeMainKey, zaicodeMainSessionId, tab.label, tab.workspaceIdentity, tab.workspacePath],
+  );
+  const setZaicodeProjectPasteHover = useCallback(
+    (hovered: boolean) => {
+      setZaicodeSidebarPasteHover(hovered ? zaicodePasteHoverTarget : null);
+    },
+    [zaicodePasteHoverTarget],
+  );
   const armZaicodeMain = useZaicodeMainSessions((state) => state.arm);
   const startSaipenPending = useRef(false);
   const startFreshSaipen = useCallback(() => {
@@ -1879,10 +1900,10 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
                   // the row clips its overflow, and the pixel skin zeroes box-shadow but not outline.
                   isZaicodeProductMode() && isActiveWorkspace && "bg-selected",
                 )}
-                onMouseEnter={zaicodeHoverZone ? undefined : () => setWorkspaceRowHovered(true)}
+                onMouseEnter={() => { if (!zaicodeHoverZone) setWorkspaceRowHovered(true); setZaicodeProjectPasteHover(true); }}
                 // 行在轮询刷新时可能重挂载，指针已在行内时不会再触发 mouseenter；移动即补上 hover。
-                onMouseMove={zaicodeHoverZone ? undefined : () => setWorkspaceRowHovered(true)}
-                onMouseLeave={zaicodeHoverZone ? undefined : () => setWorkspaceRowHovered(false)}
+                onMouseMove={() => { if (!zaicodeHoverZone) setWorkspaceRowHovered(true); setZaicodeProjectPasteHover(true); }}
+                onMouseLeave={() => { if (!zaicodeHoverZone) setWorkspaceRowHovered(false); setZaicodeProjectPasteHover(false); }}
                 onMouseDown={(event) => {
                   // ZAICODE: no autoscroll icon on the middle button; the release clears MAIN (onAuxClick).
                   if (event.button === 1 && zaicodeProjectIsMain) event.preventDefault();

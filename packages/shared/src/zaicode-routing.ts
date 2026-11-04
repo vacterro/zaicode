@@ -94,6 +94,12 @@ export function describeZaicodRouteFailure(plan: ZaicodeRoutePlan, agentName: st
 }
 
 /**
+ * Operator-preferred failover priority for ZAICODE operational routing:
+ * OpenCode Go -> SAIOPP -> SAIFREN.
+ */
+export const ZAICODE_FAILOVER_POOL_ORDER = ["SAIOPP", "SAIFREN"] as const;
+
+/**
  * SRC-038: an agent without a pool used to fail with `route-unresolved`. A
  * hit-and-go agent should just run, so it borrows ZAICODE's free pool
  * (SAIFREN on the SAIRoute provider, then SAIOPP); only a machine without
@@ -106,23 +112,43 @@ export function pickZaicodeFallbackPool(
     models: readonly { modelId: string }[];
   }[],
   pools: readonly string[] = ["SAIFREN", "SAIOPP"],
-  options: { excludeProviderId?: string; now?: number } = {},
+  options: {
+    excludeProviderId?: string;
+    excludeModelId?: string;
+    excludeRoute?: { providerId: string; modelId?: string };
+    now?: number;
+  } = {},
 ): { providerId: string; modelId: string } | null {
   const now = options.now ?? Date.now();
+  const excludeProviderId = options.excludeRoute?.providerId ?? options.excludeProviderId;
+  const excludeModelId = options.excludeRoute?.modelId ?? options.excludeModelId;
+
   const ordered = providers
-    .filter(
-      (provider) =>
-        provider.providerId !== options.excludeProviderId &&
-        !providerQuotaCircuit(provider.providerId, now),
-    )
+    .filter((provider) => {
+      // If the entire provider is excluded and no specific model was excluded, exclude it
+      if (provider.providerId === excludeProviderId && !excludeModelId) {
+        return false;
+      }
+      // Check if provider-wide circuit is open
+      return !providerQuotaCircuit(provider.providerId, now);
+    })
     .sort(
       (left, right) =>
         Number(right.providerName === "SAIRoute") - Number(left.providerName === "SAIRoute"),
     );
+
   for (const pool of pools) {
-    const provider = ordered.find((candidate) =>
-      candidate.models.some((model) => model.modelId === pool),
-    );
+    const provider = ordered.find((candidate) => {
+      // Skip if this exact (providerId, modelId) is excluded
+      if (candidate.providerId === excludeProviderId && pool === excludeModelId) {
+        return false;
+      }
+      // Skip if this specific model circuit is open
+      if (providerQuotaCircuit(candidate.providerId, pool, now)) {
+        return false;
+      }
+      return candidate.models.some((model) => model.modelId === pool);
+    });
     if (provider) return { providerId: provider.providerId, modelId: pool };
   }
   return null;

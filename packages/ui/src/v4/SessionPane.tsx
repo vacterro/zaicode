@@ -150,7 +150,13 @@ import { SaiasuiHost } from "@/zaicode/saiasui/SaiasuiHost.js";
 import { ConversationDraftSuggestedPromptsContainer } from "@/v4/ConversationDraftSuggestedPromptsContainer.js";
 import { ConversationHeader, type PaneWorkspaceBadge } from "@/v4/ConversationHeader.js";
 import { ConversationQueuePanel } from "@/v4/ConversationQueuePanel.js";
-import { describeQueueRefusal, classifyQueueActionAck, queueActionNeedsReport, queuePauseKinds } from "@/v4/queueActionOutcome.js";
+import {
+  classifyQueueActionAck,
+  describeQueueRefusal,
+  queueActionNeedsReport,
+  queuePauseKinds,
+  staleAckIsAuthorityBlocked,
+} from "@/v4/queueActionOutcome.js";
 import { useZaicodeAfterClear, useZaicodeClearSession, useZaicodeSaipen } from "@/zaicode/zaicodeSaipen.js";
 import {
   isSessionRetired,
@@ -3572,7 +3578,7 @@ export function SessionPane({
   // (the SAIPEN authority gate included) exactly once, and a repeated click cannot
   // mint a second dispatch while the first ACK is still out.
   const reportQueueActionRefusal = useCallback(
-    (actionLabel: string, ack: { status: string; reasonCode?: string | null; message?: string | null }) => {
+    (actionLabel: string, ack: { status: string; reasonCode?: string | null; message?: string | null; revisionAtDecision?: number }) => {
       const outcome = classifyQueueActionAck(ack);
       if (!queueActionNeedsReport(outcome)) return;
       // T-295: the boundary's own diagnostic survives to the log next to the code,
@@ -3595,6 +3601,93 @@ export function SessionPane({
     [intl, toast],
   );
 
+  // T-468: Send Now uses bounded CAS retry (3 attempts). The CLI may return
+  // `stale` when a concurrent revision bump hasn't reached the local snapshot.
+  // Unlike dispatchConfigCas (which handles config commands), this loop also
+  // checks:
+  //   - session identity: the snapshot must still belong to the same session
+  //   - queue item existence: the item must still be promoted-eligible
+  //   - authority gate: a stale ack with an authority guard code is a hard
+  //     stop, not a retry (the operator must authorize first)
+  const queuePromotionCas = useCallback(
+    async (queueItemId: string, ack: CommandAck): Promise<void> => {
+      const label = intl.formatMessage({ id: "chat.queue.sendNow" });
+
+      // T-468 REVIEW: a stale ack without revisionAtDecision has no authoritative
+      // retry base. Retrying with undefined or a fabricated 0 would replay the
+      // SAME stale revision against the same CLI decision point — an unsafe
+      // blind resend. Report the uncertain-stale ack and let the operator retry
+      // via a fresh click (which re-reads the snapshot revision).
+      if (ack.revisionAtDecision === undefined) {
+        logger.warn(
+          `[v4-pane] sendQueuedNow stale without revisionAtDecision, not retried: ${ack.status} ${ack.reasonCode ?? ""}`,
+        );
+        reportQueueActionRefusal(label, ack);
+        return;
+      }
+
+      let baseRevision = ack.revisionAtDecision;
+      let lastAck: CommandAck = ack;
+
+      // Authority-stale: the CLI returned stale with an authority guard code.
+      // Retrying will hit the same gate — report, don't loop.
+      if (staleAckIsAuthorityBlocked(ack)) {
+        const outcome = classifyQueueActionAck(ack);
+        if (queueActionNeedsReport(outcome)) {
+          reportQueueActionRefusal(label, ack);
+        } else {
+          logger.warn(`[v4-pane] sendQueuedNow stale-authority, not retried: ${ack.status} ${ack.reasonCode ?? ""}`);
+        }
+        return;
+      }
+
+      for (let attempt = 1; attempt < 3; attempt++) {
+        const current = snapshotRef.current;
+        if (!current || current.sessionId !== sessionId) {
+          // Session identity changed mid-retry — never promote across sessions.
+          logger.warn("[v4-pane] sendQueuedNow retry aborted: session identity changed");
+          reportQueueActionRefusal(label, {
+            status: "rejected",
+            reasonCode: "guard.sessionIdentityChanged",
+            message: "session switched during stale retry",
+            revisionAtDecision: baseRevision,
+          });
+          return;
+        }
+        // Re-check queue item still exists and is eligible for promotion.
+        if (!current.queue.items.some((item) => item.queueItemId === queueItemId)) {
+          logger.warn("[v4-pane] sendQueuedNow retry aborted: queue item gone");
+          return;
+        }
+
+        const retryAck = await dispatchCommand("sendQueuedNow", { queueItemId }, sessionId, baseRevision);
+        lastAck = retryAck;
+        if (retryAck.status !== "stale") {
+          // Accepted, rejected, noop, duplicate, or failed — classify and report.
+          const outcome = classifyQueueActionAck(retryAck);
+          if (queueActionNeedsReport(outcome)) {
+            reportQueueActionRefusal(label, retryAck);
+          }
+          return;
+        }
+        // Still stale — check authority block before looping again.
+        if (staleAckIsAuthorityBlocked(retryAck)) {
+          const outcome = classifyQueueActionAck(retryAck);
+          if (queueActionNeedsReport(outcome)) {
+            reportQueueActionRefusal(label, retryAck);
+          }
+          return;
+        }
+        baseRevision = retryAck.revisionAtDecision;
+      }
+
+      // Retries exhausted — surface the last stale ack as a refusal.
+      logger.warn(`[v4-pane] sendQueuedNow 连续 stale，放弃重试 (queueItemId=${queueItemId})`);
+      reportQueueActionRefusal(label, lastAck);
+    },
+    [dispatchCommand, intl, reportQueueActionRefusal, sessionId],
+  );
+
   const handleSendQueuedNow = useCallback(
     (queueItemId: string) => {
       const current = snapshotRef.current;
@@ -3606,10 +3699,23 @@ export function SessionPane({
       // 用户明确点击“立即发送”时，视觉意图等价于点击“滚动到底部”；command 的
       // reserve/stop/promote 生命周期仍由 CLI 裁决，不把滚动状态混入协议。
       focusTimelineToLatest();
-      const label = intl.formatMessage({ id: "chat.queue.sendNow" });
       void dispatchCommand("sendQueuedNow", { queueItemId }, sessionId, current.revision)
         .then((ack) => {
-          reportQueueActionRefusal(label, ack);
+          // T-468: stale with an authority guard code is a hard stop.
+          // T-468 REVIEW: stale without revisionAtDecision has no safe retry base,
+          // so it is also reported, not blindly retried.
+          const canRetry =
+            ack.status === "stale" &&
+            ack.revisionAtDecision !== undefined &&
+            !staleAckIsAuthorityBlocked(ack);
+          if (canRetry) {
+            void queuePromotionCas(queueItemId, ack);
+          } else {
+            reportQueueActionRefusal(
+              intl.formatMessage({ id: "chat.queue.sendNow" }),
+              ack,
+            );
+          }
         })
         .finally(() => {
           if (pendingSendNowQueueItemIdRef.current === queueItemId) {
@@ -3617,7 +3723,7 @@ export function SessionPane({
           }
         });
     },
-    [dispatchCommand, focusTimelineToLatest, intl, reportQueueActionRefusal, sessionId],
+    [dispatchCommand, focusTimelineToLatest, intl, queuePromotionCas, reportQueueActionRefusal, sessionId],
   );
 
   const handleReorderQueueItem = useCallback(
@@ -4668,7 +4774,7 @@ export function SessionPane({
   // 重复弹 toast，一旦 provider 不再是 GLM（切换成功）就复位——这样 undo/重发把草稿恢复成
   // GLM 再撞墙时会重新切到 SAIFREN，而不是被一次性键钉死在 GLM 上（回归修复）。
   const zaicodeFallbackKeyRef = useRef<string | null>(null);
-  const zaicodeQuotaFailureRef = useRef<{ key: string; providerId: string | undefined } | null>(
+  const zaicodeQuotaFailureRef = useRef<{ key: string; providerId: string | undefined; modelId: string | undefined } | null>(
     null,
   );
   useEffect(() => {
@@ -4687,10 +4793,12 @@ export function SessionPane({
     if (zaicodeQuotaFailureRef.current?.key !== key) {
       const providerId = controlLastError?.attribution?.providerId ??
         snapshot?.config.provider ?? draftConfig.modelSelection?.providerId;
-      zaicodeQuotaFailureRef.current = { key, providerId };
+      const modelId = controlLastError?.attribution?.modelId ??
+        snapshot?.config.model ?? draftConfig.modelSelection?.modelId;
+      zaicodeQuotaFailureRef.current = { key, providerId, modelId };
       const engines = readZaicodeEnginesState();
       noteComposerQuotaExhaustion({
-        providerId, kind, now: Date.now(), failedAt: controlLastError?.at, failureId: key,
+        providerId, modelId, kind, now: Date.now(), failedAt: controlLastError?.at, failureId: key,
         // T-190: hold the route until the vendor's own reset, so the work resumes on the
         // provider's clock instead of on a local estimate that doubled to six hours.
         ...(providerId
@@ -4706,15 +4814,25 @@ export function SessionPane({
       });
     }
     const failedProvider = zaicodeQuotaFailureRef.current.providerId;
+    const failedModel = zaicodeQuotaFailureRef.current.modelId;
     const currentProvider = draftConfig.modelSelection?.providerId ?? snapshot?.config.provider;
-    if (!failedProvider || currentProvider !== failedProvider ||
-      !providerQuotaCircuit(failedProvider, Date.now())) return;
-    const fallback = pickZaicodeFallbackModel(modelSelectionView, failedProvider);
+    const currentModel = draftConfig.modelSelection?.modelId ?? snapshot?.config.model;
+    if (!failedProvider || !providerQuotaCircuit(failedProvider, failedModel, Date.now())) return;
+    const fallback = pickZaicodeFallbackModel(modelSelectionView, { providerId: failedProvider, modelId: failedModel });
     if (!fallback) return;
     if (zaicodeFallbackKeyRef.current === key) return;
     zaicodeFallbackKeyRef.current = key;
-    logger.info("[zaicode] quota wall -> fallback model", { kind, failedProvider, fallback });
+    logger.info("[zaicode] quota wall -> fallback model", { kind, failedProvider, failedModel, fallback });
     handleDraftSelectModel(fallback.providerId, fallback.modelId);
+    if (sessionId && !readOnly) {
+      void dispatchConfigCas("switchModelConfig", {
+        provider: fallback.providerId,
+        model: fallback.modelId,
+        thought: draftConfigRef.current.thought ?? "",
+      }).catch((err) => {
+        logger.warn("[zaicode] quota wall auto-switchModelConfig failed", { err });
+      });
+    }
     // 自动切换必须可见：否则用户只看到模型名悄悄变了。
     toast(
       intl.formatMessage(
@@ -4728,6 +4846,7 @@ export function SessionPane({
   }, [
     controlLastError,
     controlLastErrorKey,
+    dispatchConfigCas,
     draftConfig.modelSelection?.modelId,
     draftConfig.modelSelection?.providerId,
     handleDraftSelectModel,
@@ -4735,6 +4854,7 @@ export function SessionPane({
     modelSelectionView,
     quotaBanner.state.kind,
     quotaBanner.state.visible,
+    readOnly,
     sessionId,
     snapshot?.config.model,
     snapshot?.config.provider,
@@ -4749,10 +4869,15 @@ export function SessionPane({
     controlLastError && composerQuotaFailureKind(
       controlLastError, quotaBanner.state.visible ? quotaBanner.state.kind : null,
     ) && draftConfig.modelSelection?.providerId &&
-    draftConfig.modelSelection.providerId !== (
+    (draftConfig.modelSelection.providerId !== (
       controlLastError.attribution?.providerId ?? zaicodeQuotaFailureRef.current?.providerId ??
       snapshot?.config.provider
-    ) && !providerQuotaCircuit(draftConfig.modelSelection.providerId, Date.now())
+    ) ||
+     draftConfig.modelSelection.modelId !== (
+       controlLastError.attribution?.modelId ?? zaicodeQuotaFailureRef.current?.modelId ??
+       snapshot?.config.model
+     )) &&
+    !providerQuotaCircuit(draftConfig.modelSelection.providerId, draftConfig.modelSelection.modelId, Date.now())
   );
   const zaicodeAutoRetry = useZaicodeAutoRetry({
     projectKey: workspaceKey,
@@ -4792,7 +4917,8 @@ export function SessionPane({
   const sessionPausedForQueue = queuePauseKinds({
     autoDrain: snapshot?.queue?.autoDrain ?? true,
     goalStatus: snapshot?.goal?.status ?? null,
-  }).sessionPaused;
+    goalPauseOrigin: snapshot?.goal?.pauseOrigin ?? null,
+  });
   useEffect(() => {
     setSendSubmissionError(null);
   }, [sessionId]);
@@ -5385,7 +5511,8 @@ export function SessionPane({
           }
           onSendNow={handleSendQueuedNow}
           sendNowBlockedReason={sendNowBlockedReason}
-          sessionPaused={sessionPausedForQueue}
+          sessionPaused={sessionPausedForQueue.sessionPaused}
+          sessionPausedKind={sessionPausedForQueue.sessionPausedKind}
           sendNowPendingQueueItemId={pendingSendNowQueueItemId}
           onMoveItem={handleReorderQueueItem}
           onResume={handleManualResumeQueue}

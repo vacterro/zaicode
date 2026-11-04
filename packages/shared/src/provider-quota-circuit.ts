@@ -1,5 +1,5 @@
 /**
- * SRC-116 TRACK B: one circuit per provider, opened by a proven quota exhaustion and closed by
+ * SRC-116 TRACK B: one circuit per provider / model route, opened by a proven quota exhaustion and closed by
  * successful recovery or its advertised retry time.
  *
  * Before this, a paid route that had reached its plan limit was re-tried on every task and
@@ -9,6 +9,10 @@
  *
  * A known vendor reset is honoured. When no reset is known, repeated exhaustion doubles
  * the retry interval, so a provider stuck at its limit is not hammered on every dispatch.
+ *
+ * Circuit granularity (T-443):
+ * Distinguishes provider-wide outage from individual model/combo exhaustion.
+ * Blocking one model (e.g. SAIOPP) does not eliminate sibling models (e.g. SAIFREN) under the same router provider.
  */
 
 /** How long a route stays closed when the provider named no reset time. */
@@ -19,8 +23,18 @@ export const PROVIDER_QUOTA_CIRCUIT_MAX_MS = 7 * 24 * 60 * 60_000;
 /** A stale circuit is dropped rather than kept forever: nobody closes a provider on paper. */
 export const PROVIDER_QUOTA_CIRCUIT_STALE_MS = 7 * 24 * 60 * 60_000;
 
+export type ProviderCircuitScope =
+  | "PROVIDER_SCOPE"
+  | "MODEL_SCOPE"
+  | "COMBO_SCOPE"
+  | "ACCOUNT_SCOPE"
+  | "UPSTREAM_SCOPE";
+
 export interface ProviderQuotaCircuit {
   providerId: string;
+  modelId?: string;
+  scope?: ProviderCircuitScope;
+  classification?: string;
   /** When the route was proven exhausted. */
   openedAt: number;
   /** The route stays unavailable until this moment. */
@@ -37,16 +51,26 @@ export interface ProviderQuotaCircuit {
 
 const circuits = new Map<string, ProviderQuotaCircuit>();
 
+function circuitKey(providerId: string, modelId?: string, scope?: ProviderCircuitScope): string {
+  if (modelId && scope !== "PROVIDER_SCOPE") {
+    return `${providerId}::${modelId}`;
+  }
+  return providerId;
+}
+
 function clampUntil(now: number, until: number): number {
   return Math.min(Math.max(until, now + 60_000), now + PROVIDER_QUOTA_CIRCUIT_MAX_MS);
 }
 
 /**
- * Mark `providerId` unavailable until its known reset. Called from the one place every provider
+ * Mark a route unavailable until its known reset. Called from the one place every provider
  * failure is normalized, so no dispatch path can forget to.
  */
 export function openProviderQuotaCircuit(input: {
   providerId: string;
+  modelId?: string;
+  scope?: ProviderCircuitScope;
+  classification?: string;
   reason?: string;
   now: number;
   /** The vendor's own next-reset time, when it sent one. */
@@ -54,7 +78,8 @@ export function openProviderQuotaCircuit(input: {
   retryAfterMs?: number | null;
   failureId?: string;
 }): ProviderQuotaCircuit {
-  const previous = circuits.get(input.providerId);
+  const key = circuitKey(input.providerId, input.modelId, input.scope);
+  const previous = circuits.get(key);
   if (previous && (
     input.now < previous.openedAt ||
     (input.failureId && previous.failureId === input.failureId)
@@ -72,6 +97,9 @@ export function openProviderQuotaCircuit(input: {
           );
   const circuit: ProviderQuotaCircuit = {
     providerId: input.providerId,
+    ...(input.modelId ? { modelId: input.modelId } : {}),
+    ...(input.scope ? { scope: input.scope } : {}),
+    ...(input.classification ? { classification: input.classification } : {}),
     openedAt: input.now,
     until,
     failures,
@@ -84,38 +112,79 @@ export function openProviderQuotaCircuit(input: {
           ? "retry-after"
           : "estimated",
   };
-  circuits.set(input.providerId, circuit);
+  circuits.set(key, circuit);
   return circuit;
 }
 
 /**
  * The circuit right now, or null once its retry time is reached. Keep the expired record
  * briefly so another proven failure backs off instead of restarting the first interval.
+ *
+ * Supports checking provider-level circuit and model-level circuit.
  */
-export function providerQuotaCircuit(providerId: string, now: number): ProviderQuotaCircuit | null {
-  const circuit = circuits.get(providerId);
-  if (!circuit) return null;
-  if (now - circuit.openedAt > PROVIDER_QUOTA_CIRCUIT_STALE_MS) {
-    circuits.delete(providerId);
-    return null;
+export function providerQuotaCircuit(
+  providerId: string,
+  modelIdOrNow?: string | number,
+  maybeNow?: number,
+): ProviderQuotaCircuit | null {
+  const modelId = typeof modelIdOrNow === "string" ? modelIdOrNow : undefined;
+  const now = typeof modelIdOrNow === "number" ? modelIdOrNow : (maybeNow ?? Date.now());
+
+  // 1. Provider-level circuit (e.g. router-wide outage or account-level plan hold)
+  const providerCircuit = circuits.get(providerId);
+  if (providerCircuit) {
+    if (now - providerCircuit.openedAt > PROVIDER_QUOTA_CIRCUIT_STALE_MS) {
+      circuits.delete(providerId);
+    } else if (now < providerCircuit.until) {
+      return providerCircuit;
+    }
   }
-  if (now >= circuit.until) return null;
-  return circuit;
+
+  // 2. Model-specific circuit
+  if (modelId) {
+    const key = `${providerId}::${modelId}`;
+    const modelCircuit = circuits.get(key);
+    if (modelCircuit) {
+      if (now - modelCircuit.openedAt > PROVIDER_QUOTA_CIRCUIT_STALE_MS) {
+        circuits.delete(key);
+      } else if (now < modelCircuit.until) {
+        return modelCircuit;
+      }
+    }
+  }
+
+  return null;
 }
 
 /** Every route currently held unavailable, for the diagnostic snapshot and the UI. */
 export function listProviderQuotaCircuits(now: number): ProviderQuotaCircuit[] {
   return [...circuits.values()]
-    .map((circuit) => providerQuotaCircuit(circuit.providerId, now))
+    .map((circuit) => providerQuotaCircuit(circuit.providerId, circuit.modelId, now))
     .filter((circuit): circuit is ProviderQuotaCircuit => circuit !== null)
     .sort((left, right) => right.openedAt - left.openedAt);
 }
 
 /** Fresh telemetry, or an operator re-enable, proved this provider works again. */
-export function closeProviderQuotaCircuit(providerId: string, now: number): boolean {
-  const circuit = providerQuotaCircuit(providerId, now);
-  circuits.delete(providerId);
-  return circuit !== null;
+export function closeProviderQuotaCircuit(
+  providerId: string,
+  modelIdOrNow?: string | number,
+  maybeNow?: number,
+): boolean {
+  const modelId = typeof modelIdOrNow === "string" ? modelIdOrNow : undefined;
+  const now = typeof modelIdOrNow === "number" ? modelIdOrNow : (maybeNow ?? Date.now());
+  let closed = false;
+  if (modelId) {
+    const key = `${providerId}::${modelId}`;
+    if (circuits.has(key)) {
+      circuits.delete(key);
+      closed = true;
+    }
+  }
+  if (circuits.has(providerId)) {
+    circuits.delete(providerId);
+    closed = true;
+  }
+  return closed;
 }
 
 export function resetProviderQuotaCircuits(): void {
@@ -136,17 +205,18 @@ export interface ProviderQuotaRoute<T> {
  * already know how to resolve; this decides, and reports what it did so the UI can say it out
  * loud instead of claiming GLM while executing SAIFREN.
  */
-export function resolveProviderQuotaRoute<T extends { providerId: string }>(input: {
+export function resolveProviderQuotaRoute<T extends { providerId: string; modelId?: string }>(input: {
   requested: T;
   fallback: T | null;
   now: number;
 }): ProviderQuotaRoute<T> {
-  const circuit = providerQuotaCircuit(input.requested.providerId, input.now);
+  const circuit = providerQuotaCircuit(input.requested.providerId, input.requested.modelId, input.now);
   if (!circuit) return { selection: input.requested, circuit: null, fallback: false };
   if (
     !input.fallback ||
-    input.fallback.providerId === input.requested.providerId ||
-    providerQuotaCircuit(input.fallback.providerId, input.now)
+    (input.fallback.providerId === input.requested.providerId &&
+      (!input.requested.modelId || input.fallback.modelId === input.requested.modelId)) ||
+    providerQuotaCircuit(input.fallback.providerId, input.fallback.modelId, input.now)
   ) {
     // No route to move to: keeping the requested one beats refusing the task, and the error the
     // operator sees is the vendor's own, not a silent substitute.

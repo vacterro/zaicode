@@ -1,4 +1,4 @@
-import { openProviderQuotaCircuit, recordRouteFailure, recordUnattributedFailure } from "@zcode/shared";
+import { openProviderQuotaCircuit, recordRouteFailure, recordUnattributedFailure, classifyProviderFailure, isProviderQuotaExhaustionClass, type ProviderCircuitScope } from "@zcode/shared";
 import { ModelErrorCode, ModelFailureReason, type Logger } from "@zcode/contracts";
 import { isProviderBusinessError } from "./model-execution.js";
 import { findProviderBusinessError, type ClassifiedModelFailure } from "./failure-classifier.js";
@@ -48,13 +48,47 @@ const RELIABLE_ATTRIBUTION_CONTEXT_KEYS = [
 function noteProviderQuotaCircuit(
   providerId: string | undefined,
   failure: ClassifiedModelFailure,
-  context: { retryAfterMs?: number },
+  context: { retryAfterMs?: number; [key: string]: unknown },
+  modelId?: string,
 ): void {
   if (!providerId) return;
-  if (failure.code !== ModelErrorCode.ModelRateLimited) return;
-  if (failure.retryable) return;
+
+  const classification = classifyProviderFailure({
+    providerId,
+    modelId,
+    statusCode: failure.statusCode,
+    reason: failure.reason,
+    retryable: failure.retryable,
+    message: failure.message,
+    providerErrorCode: failure.code,
+    retryAfterMs: context.retryAfterMs ?? failure.retryAfterMs,
+  });
+
+  const isQuota =
+    isProviderQuotaExhaustionClass(classification) ||
+    (failure.code === ModelErrorCode.ModelRateLimited && !failure.retryable);
+
+  if (!isQuota) return;
+
+  const isRouterCombo =
+    (modelId === "SAIOPP" || modelId === "SAIFREN") &&
+    (providerId.toLowerCase() === "sairoute" ||
+      providerId.toLowerCase() === "9router" ||
+      providerId.toLowerCase() === "router");
+
+  const isRouterOutage =
+    classification === "PROVIDER_UNAVAILABLE" || classification === "PROVIDER_OVERLOADED";
+
+  const scope: ProviderCircuitScope =
+    !isRouterOutage && (classification === "MODEL_QUOTA_EXHAUSTED" || isRouterCombo)
+      ? "MODEL_SCOPE"
+      : "PROVIDER_SCOPE";
+
   openProviderQuotaCircuit({
     providerId,
+    modelId,
+    scope,
+    classification,
     now: Date.now(),
     reason: failure.message.slice(0, 120),
     retryAfterMs: context.retryAfterMs ?? failure.retryAfterMs ?? null,
@@ -232,7 +266,7 @@ export function toAdapterError(
     transport: statusContext.transport,
   };
 
-  noteProviderQuotaCircuit(statusContext.providerId, failure, normalizedContext);
+  noteProviderQuotaCircuit(statusContext.providerId, failure, normalizedContext, statusContext.modelId);
   noteRouterRouteFailure(statusContext.providerId, failure, normalizedContext);
 
   if (error instanceof AiSdkModelAdapterError) {

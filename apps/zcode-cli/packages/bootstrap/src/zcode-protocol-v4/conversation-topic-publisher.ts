@@ -98,6 +98,7 @@ interface Subscription {
   /** 编码/写入期间保留的稳定 logical frame。 */
   inFlight: TopicFrameReservation<ConversationTopicFrame> | null;
   nextLogicalFrameOrdinal: number;
+  viewOnly: boolean;
 }
 
 interface ConversationSubscribeParams {
@@ -105,6 +106,8 @@ interface ConversationSubscribeParams {
   base?: { logEpoch: string; seq: number };
   /** 缺省 replayable（ws 默认；MessagePort 宿主显式传 continuous）。 */
   deliveryProfile?: DeliveryProfileName;
+  /** Bounded cold-open view has local row IDs; disable row actions/deltas until full rehydrate. */
+  viewOnly?: boolean;
 }
 
 interface ConversationSubscribeResult {
@@ -299,8 +302,12 @@ export class ConversationTopicPublisher {
   private getWireSnapshotForProfile(
     profile: DeliveryProfile,
     snapshot = this.projection.getSnapshot(),
+    includeRowActions = true,
   ): ConversationSnapshot {
-    const visibleRows = filterConversationRowsForProfile(snapshot.rows.window, profile);
+    const profileRows = filterConversationRowsForProfile(snapshot.rows.window, profile);
+    const visibleRows = includeRowActions
+      ? profileRows
+      : profileRows.map(({ actions: _actions, ...row }) => row);
     const visibleSnapshot: ConversationSnapshot = {
       ...snapshot,
       rows: {
@@ -526,7 +533,7 @@ export class ConversationTopicPublisher {
     }
     if (deltas.length === 0) return;
     for (const subscription of this.subscriptions.values()) {
-      if (subscription.resyncRequired) continue;
+      if (subscription.resyncRequired || subscription.viewOnly) continue;
       const filtered = filterConversationDeltasForProfile(deltas, subscription.profile);
       const next = appendConversationSubscriberBuffer(subscription.buffer, filtered, {
         maxOps: this.subscriberBufferMaxOps,
@@ -602,6 +609,7 @@ export class ConversationTopicPublisher {
       subscription.buffer = [];
       subscription.bufferBytes = 0;
       subscription.resyncRequired = true;
+      subscription.viewOnly = false;
       subscription.sentSeq = 0;
       // adopt 后旧 projection 上预留的帧不可再 commit；失败 replay 从未触碰该 reservation。
       subscription.inFlight = null;
@@ -718,6 +726,7 @@ export class ConversationTopicPublisher {
       sentSeq: 0,
       inFlight: null,
       nextLogicalFrameOrdinal: 1,
+      viewOnly: params.viewOnly === true,
     };
     this.subscriptions.set(subscription.subscriptionId, subscription);
     this.subscriptionIdByConnection.set(params.connectionId, subscription.subscriptionId);
@@ -754,7 +763,7 @@ export class ConversationTopicPublisher {
           ...this.frameShell(subscription),
           fromSeq: 0,
           toSeq: this.currentSeq,
-          payload: { kind: "snapshot", snapshot: this.getWireSnapshotForProfile(profile) },
+          payload: { kind: "snapshot", snapshot: this.getWireSnapshotForProfile(profile, undefined, !subscription.viewOnly) },
         },
         false,
         "initial",

@@ -95,6 +95,10 @@ declare global {
       saveFile?(
         payload: import("@zcode/shared").SaveFileRequest,
       ): Promise<import("@zcode/shared").SaveFileResult>;
+      /** T-477：把宿主上真实存在的文件放进剪贴板作为原生文件投放（Windows CF_HDROP） */
+      writeClipboardFiles?(
+        paths: readonly string[],
+      ): Promise<import("@zcode/shared").WriteClipboardFilesResult>;
       /** 将当前页面的 print 媒体版面导出为 PDF（Chromium 打印引擎，矢量文本） */
       printPageToPdf?(): Promise<import("@zcode/shared").PrintPageToPdfResult>;
       /** 从系统拖拽/文件输入得到的 Web File 解析真实本地路径 */

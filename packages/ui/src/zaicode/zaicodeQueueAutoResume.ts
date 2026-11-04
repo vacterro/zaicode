@@ -184,12 +184,18 @@ export const PERMANENT_REASON_CODES = new Set([
   "guard.recognizedContinueBudgetExhausted",
   "guard.recognizedContinueNoOwner",
   "guard.recognizedContinueSaipenRefused",
+  "guard.recognizedContinueSaipenNoAdmissibleWork",
+  "guard.recognizedContinueSaipenUnavailable",
   "emptyObjective",
 ]);
 
 export const OPERATOR_REQUIRED_REASON_CODES = new Set([
   "operator_paused",
   "guard.recognizedContinueSaipenOperator",
+  "guard.recognizedContinueOperatorAuthorizationRequired",
+  "guard.recognizedContinueTrustedIngressUnavailable",
+  "guard.recognizedContinueBrokerUnhealthy",
+  "guard.recognizedContinueRuntimeStale",
 ]);
 
 export const WAIT_FOR_CONDITION_REASON_CODES = new Set([
@@ -205,6 +211,9 @@ export const TRANSIENT_REASON_CODES = new Set([
   "guard.recognizedContinueSessionBusy",
   "guard.recognizedContinueResumeFailed",
   "guard.recognizedContinueRouterUnavailable",
+  "guard.recognizedContinueSaipenTimeout",
+  "guard.recognizedContinueSaipenFailed",
+  "guard.recognizedContinueSaipenUnreadableAnswer",
   "transport_disconnect",
   "network_error",
   "temporary_unavailable",

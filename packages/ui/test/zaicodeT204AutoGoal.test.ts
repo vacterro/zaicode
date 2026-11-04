@@ -38,17 +38,26 @@ test("the mode is per project, off only where the operator turned it off", () =>
   assert.equal(zaicodeAutoGoalEnabled({ off: {} }, "   "), false);
 });
 
-test("the composer appends the goal to the outgoing text, never to the editor or the history", () => {
-  assert.match(composer, /const goalText = withZaicodeAutoGoal\(trimmed, autoGoalOn\)/);
+test("the composer sends the operator's words unedited and arms the terminal tail instead", () => {
+  // T-482 (SRC-345): the suffix no longer rides in the outgoing body -- the
+  // operator's message text is never modified. Auto Goal ON arms ONE typed,
+  // auto-owned terminal goal op (zaicodeAutoGoalTail) discharged after the
+  // user-work queue drains.
+  assert.doesNotMatch(
+    composer,
+    /withZaicodeAutoGoal\(trimmed/,
+    "the composer must not append the goal to the operator's own text",
+  );
+  assert.match(composer, /const goalText = trimmed;/);
   assert.match(composer, /serializeComposerPromptContexts\(goalText, \{/);
-  // History and the editor keep the operator's own words: the goal is added after both.
+  assert.match(
+    composer,
+    /armZaicodeAutoGoalTail\(\{ projectKey: workspaceKey, sessionId: sessionId \?\? null \}\)/,
+    "an eligible Auto-Goal submission arms the dynamic terminal tail",
+  );
+  // History and the editor keep the operator's own words.
   assert.match(composer, /appendPromptHistoryEntry\(promptHistoryBeforeSend, trimmed\)/);
   assert.doesNotMatch(composer, /updateComposerContent\(\{ text: promptText \}\)/);
-  assert.ok(
-    composer.indexOf("withZaicodeAutoGoal(trimmed") <
-      composer.indexOf("appendPromptHistoryEntry(promptHistoryBeforeSend, trimmed)"),
-    "the goal is appended before the history is written but from trimmed, not from promptText",
-  );
 });
 
 test("the composer carries the switch and keys it to the project", () => {

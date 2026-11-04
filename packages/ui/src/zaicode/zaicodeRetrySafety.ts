@@ -54,9 +54,16 @@ export interface ZaicodeRetrySafetyRecord {
   stoppedErrors: string[];
   /** Session -> epoch ms of the quota wall, so a reload does not ask an exhausted account again. */
   quotaWalls: Record<string, number>;
+  /**
+   * T-487: one interrupted execution has exactly ONE admitted recovery owner.
+   * Session -> the brief `updatedAt` (the episode) some owner already claimed, so
+   * the continuous background watch and the startup crash resume never both send
+   * for the same cut-off episode, and a renderer reload does not re-fire it.
+   */
+  recoveryClaims: Record<string, number>;
 }
 
-const EMPTY: ZaicodeRetrySafetyRecord = { halted: false, attempts: {}, queueResumes: {}, stoppedErrors: [], quotaWalls: {} };
+const EMPTY: ZaicodeRetrySafetyRecord = { halted: false, attempts: {}, queueResumes: {}, stoppedErrors: [], quotaWalls: {}, recoveryClaims: {} };
 
 function bounded<T>(entries: [string, T][], limit: number): Record<string, T> {
   return Object.fromEntries(entries.slice(Math.max(0, entries.length - limit)));
@@ -83,6 +90,7 @@ export function readZaicodeRetrySafety(): ZaicodeRetrySafetyRecord {
       }
     }
     const walls = parsed.quotaWalls && typeof parsed.quotaWalls === "object" ? parsed.quotaWalls : {};
+    const claims = parsed.recoveryClaims && typeof parsed.recoveryClaims === "object" ? parsed.recoveryClaims : {};
     return {
       halted: parsed.halted === true,
       attempts: Object.fromEntries(
@@ -103,6 +111,11 @@ export function readZaicodeRetrySafety(): ZaicodeRetrySafetyRecord {
         Object.entries(walls)
           .filter(([, value]) => typeof value === "number" && Number.isFinite(value))
           .slice(-WALL_LIMIT),
+      ),
+      recoveryClaims: Object.fromEntries(
+        Object.entries(claims)
+          .filter(([, value]) => typeof value === "number" && Number.isFinite(value))
+          .slice(-ATTEMPT_LIMIT),
       ),
     };
   } catch {
@@ -127,6 +140,7 @@ export function writeZaicodeRetrySafety(patch: Partial<ZaicodeRetrySafetyRecord>
     next.queueEpisodes = bounded(Object.entries(next.queueEpisodes), ATTEMPT_LIMIT);
   }
   next.quotaWalls = bounded(Object.entries(next.quotaWalls), WALL_LIMIT);
+  next.recoveryClaims = bounded(Object.entries(next.recoveryClaims ?? {}), ATTEMPT_LIMIT);
   next.stoppedErrors = next.stoppedErrors.slice(-STOPPED_LIMIT);
   cache = next;
   try {
@@ -138,10 +152,37 @@ export function writeZaicodeRetrySafety(patch: Partial<ZaicodeRetrySafetyRecord>
 
 /** Forgets everything: the operator re-enabled the senders, or a test needs a clean sheet. */
 export function clearZaicodeRetrySafety(): void {
-  cache = { ...EMPTY, attempts: {}, queueResumes: {}, stoppedErrors: [], quotaWalls: {} };
+  cache = { ...EMPTY, attempts: {}, queueResumes: {}, stoppedErrors: [], quotaWalls: {}, recoveryClaims: {} };
   try {
     localStorage.removeItem(ZAICODE_RETRY_SAFETY_STORAGE_KEY);
   } catch {
     // Nothing to remove.
   }
+}
+
+/**
+ * T-487: exactly-once recovery ownership. A recovery claim is keyed by the
+ * session AND the brief `updatedAt` of the cut-off episode it belongs to, so a
+ * genuinely new interruption (a new episode) is a new claim while the same one
+ * is never recovered twice -- by another owner, another window, or after a
+ * renderer reload. Returns false when this episode is already claimed.
+ */
+export function claimZaicodeRecovery(sessionId: string, episodeUpdatedAt: number): boolean {
+  const claims = currentZaicodeRetrySafety().recoveryClaims ?? {};
+  if (claims[sessionId] === episodeUpdatedAt) return false;
+  writeZaicodeRetrySafety({ recoveryClaims: { ...claims, [sessionId]: episodeUpdatedAt } });
+  return true;
+}
+
+/** True while some owner holds the recovery claim for this exact episode. */
+export function zaicodeRecoveryClaimed(sessionId: string, episodeUpdatedAt: number): boolean {
+  return (currentZaicodeRetrySafety().recoveryClaims ?? {})[sessionId] === episodeUpdatedAt;
+}
+
+/** Releases a claim (the attempt failed to dispatch, or the episode ended). */
+export function releaseZaicodeRecovery(sessionId: string): void {
+  const claims = currentZaicodeRetrySafety().recoveryClaims ?? {};
+  if (!(sessionId in claims)) return;
+  const { [sessionId]: _dropped, ...rest } = claims;
+  writeZaicodeRetrySafety({ recoveryClaims: rest });
 }

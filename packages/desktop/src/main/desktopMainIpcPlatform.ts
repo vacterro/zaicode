@@ -78,6 +78,7 @@ import {
 import { createTempTextAttachment } from "./tempTextAttachment.js";
 import { registerDesktopSaveFileIpcHandler } from "./desktopSaveFile.js";
 import { registerDesktopPrintToPdfIpcHandler } from "./desktopPrintToPdf.js";
+import { registerDesktopClipboardFileDropIpcHandler } from "./desktopClipboardFileDrop.js";
 import { registerCuaPipActiveSessionIpc } from "./desktopCuaPipIpc.js";
 import {
   effectiveZaicodeSaimailWorkspace,
@@ -205,6 +206,7 @@ export function registerPlatformIpcHandlers(options: {
     clipboard.writeText(text);
   });
   registerDesktopPrintToPdfIpcHandler(options.logger);
+  registerDesktopClipboardFileDropIpcHandler();
 
   ipcMain.handle(
     PlatformChannels.CreateTempTextAttachment,

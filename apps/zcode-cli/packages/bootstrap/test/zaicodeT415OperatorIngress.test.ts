@@ -33,6 +33,10 @@ import {
   ZAICODE_OPERATOR_INGRESS_STATES,
   zaicodeOperatorIngressStateForReasonCode,
 } from "@zcode/shared/zaicode-operator-ingress";
+import {
+  isRecognizedContinueCommand,
+  RECOGNIZED_CONTINUE_TOKENS,
+} from "@zcode/shared/zcode-protocol-v4";
 import type { SaipenContinueAnswer } from "../src/zcode-protocol-v4/commands/continue-owner.js";
 
 const FIXTURE = fileURLToPath(new URL("./saipen-operator-ingress-fixture.py", import.meta.url));
@@ -485,4 +489,137 @@ test("T-415: another session's envelope cannot be replayed here", { skip: SKIP }
   assert.equal(answer.provenance.code, "HOST_PROVENANCE_UNAVAILABLE");
   assert.equal(answer.authority.user_explicit, false);
   assert.equal(answer.fresh, null);
+});
+
+test("T-442: isRecognizedContinueCommand recognizes all protocol continuation forms", () => {
+  assert.equal(RECOGNIZED_CONTINUE_TOKENS.has("cc"), true);
+  assert.equal(RECOGNIZED_CONTINUE_TOKENS.has("сс"), true);
+  assert.equal(RECOGNIZED_CONTINUE_TOKENS.has("ccc"), true);
+  assert.equal(RECOGNIZED_CONTINUE_TOKENS.has("ссс"), true);
+  assert.equal(RECOGNIZED_CONTINUE_TOKENS.has("saipen"), true);
+  assert.equal(RECOGNIZED_CONTINUE_TOKENS.has("saipen continue"), true);
+
+  for (const token of ["cc", "сс", "ccc", "ссс", "saipen", "saipen continue"]) {
+    assert.equal(isRecognizedContinueCommand(token), true, token);
+    assert.equal(isRecognizedContinueCommand(`  ${token.toUpperCase()}  \r\n`), true, token);
+    assert.equal(isRecognizedContinueCommand(token, ["attachment"]), false, `${token} with attachment`);
+  }
+
+  for (const prose of [
+    "cc me the file",
+    "/cc",
+    "ccc all",
+    "saipen start",
+    "saipen status",
+    "hello saipen",
+  ]) {
+    assert.equal(isRecognizedContinueCommand(prose), false, prose);
+  }
+});
+
+test("T-442: an unsealed broker response surfaces exact stage and failure code", async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), "zaicode-t442-stage-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const hook = path.join(root, "hook.py");
+  const answer = {
+    ok: true,
+    ingress_id: "ing-t442-stage",
+    sealed: false,
+    seal: {
+      ok: false,
+      stage: "issue-origin",
+      code: "ORIGIN_SERVICE_UNAVAILABLE",
+      category: "unavailable",
+      detail: "no host-authority broker answered",
+    },
+  };
+  writeFileSync(hook, `import sys\nsys.stdin.read()\nprint(${JSON.stringify(JSON.stringify(answer))})\n`, "utf8");
+  const attempt = await attemptOperatorIngress({
+    text: "cc",
+    messageId: "m-t442-stage",
+    sessionId: "session-A",
+    projectPath: root,
+    env: { SAIPEN_INGRESS_HOOK: hook, USERPROFILE: root, HOME: "" },
+    timeoutMs: 15_000,
+  });
+  assert.equal(attempt.delivered, true);
+  assert.equal(attempt.sealed, false);
+  assert.equal(attempt.state, "broker-unhealthy");
+  assert.equal(attempt.sealStage, "issue-origin");
+  assert.equal(attempt.sealCode, "ORIGIN_SERVICE_UNAVAILABLE");
+  assert.match(attempt.detail ?? "", /\[stage: issue-origin, code: ORIGIN_SERVICE_UNAVAILABLE\]/);
+  assert.match(attempt.detail ?? "", /no host-authority broker answered/);
+});
+
+test("T-442: untrusted broker endpoint (impostor) refuses and does not attempt restart", async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), "zaicode-t442-untrusted-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const hook = path.join(root, "hook.py");
+  const answer = {
+    ok: true,
+    ingress_id: "ing-t442-untrusted",
+    sealed: false,
+    seal: {
+      ok: false,
+      stage: "issue-origin",
+      code: "ORIGIN_ENDPOINT_UNTRUSTED",
+      category: "untrusted",
+      detail: "broker verification failed: endpoint untrusted",
+    },
+  };
+  writeFileSync(hook, `import sys\nsys.stdin.read()\nprint(${JSON.stringify(JSON.stringify(answer))})\n`, "utf8");
+  const attempt = await attemptOperatorIngress({
+    text: "cc",
+    messageId: "m-t442-untrusted",
+    sessionId: "session-A",
+    projectPath: root,
+    env: { SAIPEN_INGRESS_HOOK: hook, USERPROFILE: root, HOME: "" },
+    timeoutMs: 15_000,
+  });
+  assert.equal(attempt.delivered, true);
+  assert.equal(attempt.sealed, false);
+  assert.equal(attempt.state, "operator-authorization-required");
+  assert.equal(attempt.sealStage, "issue-origin");
+  assert.equal(attempt.sealCode, "ORIGIN_ENDPOINT_UNTRUSTED");
+  assert.match(attempt.detail ?? "", /\[stage: issue-origin, code: ORIGIN_ENDPOINT_UNTRUSTED\]/);
+});
+
+test("T-442: bounded recovery auto-recovers unavailable broker and readmits command", async (t) => {
+  const root = makeProject();
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const tools = path.join(root, "tools");
+  mkdirSync(tools, { recursive: true });
+  const serviceScript = path.join(tools, "authority_service.py");
+  writeFileSync(serviceScript, "print('{\"ok\": true, \"started\": true}')\n", "utf8");
+
+  const hook = path.join(root, "hook.py");
+  const countFile = path.join(root, "runs.txt");
+  writeFileSync(
+    hook,
+    `import sys, pathlib
+sys.stdin.read()
+cf = pathlib.Path("${countFile.split(path.sep).join('/')}")
+runs = int(cf.read_text('utf-8')) if cf.is_file() else 0
+cf.write_text(str(runs + 1), encoding='utf-8')
+if runs == 0:
+    print('{"ok": true, "sealed": false, "ingress_id": "ing-1", "seal": {"ok": false, "stage": "issue-origin", "code": "ORIGIN_SERVICE_UNAVAILABLE", "category": "unavailable", "detail": "broker unavailable"}}')
+else:
+    print('{"ok": true, "sealed": true, "ingress_id": "ing-recovered", "operator_origin": {"kind": "proof"}}')
+`,
+    "utf8",
+  );
+
+  const attempt = await attemptOperatorIngress({
+    text: "cc",
+    messageId: "m-t442-recovery",
+    sessionId: "session-A",
+    projectPath: root,
+    saipenRoot: root,
+    env: { SAIPEN_INGRESS_HOOK: hook, USERPROFILE: root, HOME: "" },
+    timeoutMs: 15_000,
+  });
+  assert.equal(attempt.delivered, true);
+  assert.equal(attempt.sealed, true);
+  assert.equal(attempt.state, "command-admitted");
+  assert.equal(attempt.ingressId, "ing-recovered");
 });

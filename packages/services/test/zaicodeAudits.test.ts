@@ -1016,6 +1016,44 @@ test("T-403: a reconcile failure is logged and marked, siblings still reconcile"
   }
 });
 
+test("T-438: a rejected jobService.get for fixJobId or remediationJobId is recorded as a read failure", async () => {
+  const warns: string[] = [];
+  const logger = { warn: (m: string) => { warns.push(m); } };
+  const h = await createHarness(allValid(), logger);
+  try {
+    const c = await h.audits.generate(WS);
+    assert.ok(c, "campaign generated");
+    c.fixJobId = "job-fix-1";
+    c.remediationStatus = "running";
+    (h.audits as any).saveCampaign(c);
+
+    const originalGet = h.jobService.get.bind(h.jobService);
+    h.jobService.get = async (jobId: string) => {
+      if (jobId === "job-fix-1") throw new Error("db connection error");
+      return originalGet(jobId);
+    };
+
+    const state = await h.audits.getState();
+    const updated = state.campaigns.find((item) => item.campaignId === c.campaignId);
+    assert.ok(updated, "campaign present in state");
+
+    assert.equal(updated!.remediationStatus, "running", "must preserve remediation status rather than zeroing to null");
+    assert.equal(updated!.remediationReadError, "db connection error");
+    assert.equal(updated!.reconcileError, "db connection error");
+
+    const onDisk = await h.audits.getCampaign(c.campaignId);
+    assert.equal(onDisk!.remediationStatus, "running");
+    assert.equal(onDisk!.remediationReadError, "db connection error");
+
+    assert.ok(
+      warns.some((m) => m.includes("job-fix-1") && m.includes("db connection error")),
+      "must log warning on rejected read",
+    );
+  } finally {
+    await h.dispose();
+  }
+});
+
 test("T-67: the campaign history is capped; every active campaign always reconciles", async () => {
   const h = await createHarness(allValid());
   try {

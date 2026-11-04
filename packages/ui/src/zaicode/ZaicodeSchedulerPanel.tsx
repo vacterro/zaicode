@@ -35,6 +35,7 @@ import {
   describeZaicodeSchedule,
   zaicodeScheduleWaitsForAutopilot,
   zaicodeScheduleActivity,
+  zaicodeScheduleMoments,
   zaicodeUpcomingSchedules,
 } from "./zaicodeScheduler.js";
 import { useZaicodeStore } from "./zaicodeStore.js";
@@ -316,19 +317,23 @@ export function ZaicodeSchedulerPanel({
               Nothing armed. Pick a preset below — one click, then adjust.
             </span>
           ) : (
-            upcoming.map(({ job, decision }) => (
-              <span key={job.id} className="flex min-w-0 items-center gap-2">
-                <span className="shrink-0 border border-[var(--zaicode-highlight,var(--color-border-hover))] px-1 tabular-nums text-foreground">
-                  {zaicodeScheduleWaitsForAutopilot(decision, autopilot)
-                    ? "paused · Autopilot OFF"
-                    : dueText(decision.dueAt, now) || ZAICODE_SCHEDULE_STATE_TEXT[decision.state]}
+            upcoming.map(({ job, decision }) => {
+              const moments = zaicodeScheduleMoments(job, decision, now);
+              return (
+                <span key={job.id} className="flex min-w-0 items-center gap-2">
+                  <span className="shrink-0 border border-[var(--zaicode-highlight,var(--color-border-hover))] px-1 tabular-nums text-foreground">
+                    {zaicodeScheduleWaitsForAutopilot(decision, autopilot)
+                      ? "paused · Autopilot OFF"
+                      : dueText(moments.nextAt, now) ||
+                        (moments.lastMissed ? "missed" : ZAICODE_SCHEDULE_STATE_TEXT[decision.state])}
+                  </span>
+                  <span className="min-w-0 truncate text-foreground">{job.name || "Schedule"}</span>
+                  <span className="min-w-0 truncate text-foreground-subtlest">
+                    {describeZaicodeSchedule(job, labelOf(job.engineId))}
+                  </span>
                 </span>
-                <span className="min-w-0 truncate text-foreground">{job.name || "Schedule"}</span>
-                <span className="min-w-0 truncate text-foreground-subtlest">
-                  {describeZaicodeSchedule(job, labelOf(job.engineId))}
-                </span>
-              </span>
-            ))
+              );
+            })
           )}
         </div>
         <div className="flex flex-col gap-1 border-t border-border pt-2">
@@ -381,6 +386,7 @@ export function ZaicodeScheduleRow({
 }) {
   useZaicodeDisabledProjects();
   const decision = decideZaicodeAutostartJob(job, now);
+  const moments = zaicodeScheduleMoments(job, decision, now);
   const autopilot = useZaicodeStore((state) => state.autoRun);
   const paused = zaicodeScheduleWaitsForAutopilot(decision, autopilot);
   const activity = zaicodeScheduleActivity(job, (id) => runners.find((runner) => runner.id === id)?.label ?? id);
@@ -436,6 +442,19 @@ export function ZaicodeScheduleRow({
           onBlur={(event) => update({ name: event.target.value })}
         />
         {activity ? <span className="border border-border px-1 text-foreground" title={activity.title} data-zaicode-schedule-activity>{activity.text}</span> : null}
+        {moments.lastAt > 0 ? (
+          // T-481 (SRC-344): LAST is its own field. A missed recurring occurrence
+          // lives here (with its outcome) instead of occupying the Next slot and
+          // stranding it on a past moment.
+          <span
+            className="border border-border px-1 text-foreground-subtle"
+            title={moments.lastMissed ? "The occurrence was missed: the catch-up window passed" : "Last occurrence"}
+            data-zaicode-schedule-last
+          >
+            Last: {moments.lastMissed ? "missed " : ""}
+            {formatZaicodeDuration(now - moments.lastAt)} ago
+          </span>
+        ) : null}
         <span
           className={cn(
             "border px-1",
@@ -448,14 +467,15 @@ export function ZaicodeScheduleRow({
                   : "border-border text-foreground-subtle",
           )}
           title={paused ? "Enable Autopilot to run this schedule automatically" : decision.reason}
+          data-zaicode-schedule-next
         >
           Next: {""}
           {paused
             ? "paused · Autopilot OFF"
             : decision.state === "waiting-project" ? `blocked · ${decision.reason}`
             : (ZAICODE_SCHEDULE_STATE_TEXT[decision.state] ?? decision.state)}
-          {decision.dueAt && decision.dueAt > now
-            ? ` · ${paused ? "planned " : ""}in ${formatZaicodeDuration(decision.dueAt - now)}`
+          {moments.nextAt !== null && moments.nextAt > now
+            ? ` · ${paused ? "planned " : ""}in ${formatZaicodeDuration(moments.nextAt - now)}`
             : ""}
         </span>
         {enableKey ? (

@@ -101,20 +101,36 @@ export interface SessionDriftCopyRequest {
   app?: SessionDriftEvidence["app"];
 }
 
+/** The evidence read has no clipboard side effect, so it shares one source shape. */
+export type SessionDriftEvidenceSource = Omit<SessionDriftCopyRequest, "writeClipboardText">;
+
 export interface SessionDriftCopyResult {
   /** Every surviving message in the captured authoritative snapshot. */
   messages: number;
   characters: number;
 }
 
-export async function copySessionDriftEvidence(
-  request: SessionDriftCopyRequest,
-): Promise<SessionDriftCopyResult> {
+export interface SessionDriftEvidenceBuild extends SessionDriftCopyResult {
+  /** The complete Markdown forensic document, never truncated. */
+  text: string;
+}
+
+/**
+ * Build the authoritative selected-session forensic document.
+ *
+ * Identity is proven against the read-back snapshot before anything is
+ * produced, so a caller may save, copy or hash the text without a second
+ * opinion about which session it belongs to. Both the clipboard-text copy and
+ * the T-477 native `.md` export share this one truth.
+ */
+export async function buildSessionDriftEvidence(
+  request: SessionDriftEvidenceSource,
+): Promise<SessionDriftEvidenceBuild> {
   const now = request.now ?? Date.now;
   const requestedAt = now();
   const target = { ...request.target };
   if (!target.sessionId.trim() || !target.workspacePath.trim())
-    throw new Error("Invalid selected session/workspace identity; clipboard unchanged");
+    throw new Error("Invalid selected session/workspace identity; nothing was written");
   const [snapshot, context] = await Promise.all([
     // 取证读取不能触发空导入历史的回填；在等待文档 IO 前捕获一次快照，隔离持续运行后的更新。
     request.sessionService.readSession({ ...target, repairImportedHistory: false })
@@ -126,12 +142,12 @@ export async function copySessionDriftEvidence(
     actual.sessionId !== target.sessionId ||
     actual.workspace.workspacePath !== target.workspacePath
   )
-    throw new Error("Session/workspace identity mismatch; clipboard unchanged");
+    throw new Error("Session/workspace identity mismatch; nothing was written");
   if (
     actual.workspace.workspaceIdentity &&
     actual.workspace.workspaceIdentity !== target.workspaceIdentity
   )
-    throw new Error("Workspace identity mismatch; clipboard unchanged");
+    throw new Error("Workspace identity mismatch; nothing was written");
   if (
     snapshot.messages.some(
       (message) =>
@@ -142,9 +158,9 @@ export async function copySessionDriftEvidence(
         ),
     )
   )
-    throw new Error("Message identity mismatch; clipboard unchanged");
+    throw new Error("Message identity mismatch; nothing was written");
   if (!request.isCurrent())
-    throw new Error("Session changed or copy cancelled; clipboard unchanged");
+    throw new Error("Session changed or copy cancelled; nothing was written");
   const evidence: SessionDriftEvidence = {
     snapshot,
     target,
@@ -155,7 +171,14 @@ export async function copySessionDriftEvidence(
   };
   const text = formatSessionDriftEvidence(evidence);
   if (!request.isCurrent())
-    throw new Error("Session changed or copy cancelled; clipboard unchanged");
-  await request.writeClipboardText(text);
-  return { messages: snapshot.messages.length, characters: text.length };
+    throw new Error("Session changed or copy cancelled; nothing was written");
+  return { messages: snapshot.messages.length, characters: text.length, text };
+}
+
+export async function copySessionDriftEvidence(
+  request: SessionDriftCopyRequest,
+): Promise<SessionDriftCopyResult> {
+  const build = await buildSessionDriftEvidence(request);
+  await request.writeClipboardText(build.text);
+  return { messages: build.messages, characters: build.characters };
 }

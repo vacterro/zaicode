@@ -346,9 +346,12 @@ export function useZaicodeAutoRetry(params: {
     // T-302: the same nominal interval at attempt 1 and at attempt 49 -- no 2^attempts ladder.
     // SRC-269: honor trustworthy Retry-After over local nominal estimates when supplied.
     const retryAfter = error?.attribution?.retryAfterMs;
-    const delay = typeof retryAfter === "number" && retryAfter > 0
-      ? Math.min(retryAfter, 3_600_000)
-      : zaicodeRetryDelayMs(intervalSec);
+    // When an alternative route is ready after quota exhaustion, do NOT wait for the old route's Retry-After!
+    const delay = params.quotaFallbackReady
+      ? 200
+      : typeof retryAfter === "number" && retryAfter > 0
+        ? Math.min(retryAfter, 3_600_000)
+        : zaicodeRetryDelayMs(intervalSec);
     const at = Date.now() + delay;
     setNextAt(at);
     // Every scheduled knock is in the ledger the sidebar shows (and can stop).

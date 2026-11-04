@@ -188,6 +188,11 @@ export interface ZaicodeAuditCampaign {
    */
   reconcileError?: string | null;
   /**
+   * T-438: read failure for fixJobId or remediationJobId, if any.
+   * Recorded when jobService.get rejects so a failure is distinguished from a pruned job.
+   */
+  remediationReadError?: string | null;
+  /**
    * T-430: publication of the combined handoff into the project's canonical
    * SAIPEN `audit/` inbox. Written as `pending` BEFORE the producer call, so a
    * crash leaves the exact operation identity behind and a retry returns the

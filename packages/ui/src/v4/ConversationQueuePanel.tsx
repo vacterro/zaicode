@@ -60,6 +60,11 @@ interface ConversationQueuePanelProps {
   sendNowBlockedReason?: string | null;
   /** 会话自身被暂停（goalStatus=paused）：继续队列调度不等于恢复会话授权。 */
   sessionPaused?: boolean;
+  /**
+   * T-478: which pause this is, so the note does not attribute a runtime park to
+   * the operator. Absent = unknown, and the note claims nothing about a Stop.
+   */
+  sessionPausedKind?: "operator" | "system" | "unknown" | null;
   /** 正在等待 sendQueuedNow ACK 的项；ACK 未回时不可重复派发。 */
   sendNowPendingQueueItemId?: string | null;
 }
@@ -407,6 +412,7 @@ function ConversationQueuePanelImpl({
   onResume,
   sendNowBlockedReason = null,
   sessionPaused = false,
+  sessionPausedKind = null,
   sendNowPendingQueueItemId = null,
 }: ConversationQueuePanelProps) {
   const { intl } = useZCodeIntl();
@@ -497,8 +503,15 @@ function ConversationQueuePanelImpl({
         </div>
       ) : null}
       {sessionPaused ? (
-        <div data-testid={TID_V4_SESSION_PAUSED_NOTE} className="mb-1 rounded-xl border border-border/70 bg-surface-raised px-3 py-2 text-ui-sm text-foreground-subtle">
-          {intl.formatMessage({ id: "chat.queue.sessionPausedNote" })}
+        <div data-testid={TID_V4_SESSION_PAUSED_NOTE} data-session-paused-kind={sessionPausedKind ?? "unknown"} className="mb-1 rounded-xl border border-border/70 bg-surface-raised px-3 py-2 text-ui-sm text-foreground-subtle">
+          {intl.formatMessage({
+            id:
+              sessionPausedKind === "operator"
+                ? "chat.queue.sessionPausedNote.operator"
+                : sessionPausedKind === "system"
+                  ? "chat.queue.sessionPausedNote.system"
+                  : "chat.queue.sessionPausedNote",
+          })}
         </div>
       ) : null}
       <DndContext

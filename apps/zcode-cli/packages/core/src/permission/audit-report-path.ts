@@ -62,6 +62,12 @@ interface AuditReportWriteInput {
   auditRoot: string;
   /** 会话工作目录；相对路径按它解析，缺席即不成立。 */
   workingDirectory?: string;
+  /**
+   * T-428: When this session is dispatched for an A3 audit wave, the campaignId
+   * it was dispatched for. Used to restrict plan-mode audit report writes to
+   * the session's own campaign directory.
+   */
+  campaignId?: string;
 }
 
 /**
@@ -87,8 +93,13 @@ export function isAuditReportWrite(input: AuditReportWriteInput): boolean {
   if (relativePath.length === 0 || isAbsolute(relativePath)) return false;
   if (relativePath.startsWith("..")) return false;
 
+  if (!input.campaignId || typeof input.campaignId !== "string" || input.campaignId.trim().length === 0) {
+    return false;
+  }
+
   // 恰好 `<campaignId>/<报告名>`：campaign.json、batches/*.json、更深一层都不算。
   const segments = relativePath.split(/[\\/]+/u);
   if (segments.length !== 2) return false;
+  if (segments[0] !== input.campaignId.trim()) return false;
   return AUDIT_REPORT_SUFFIXES.some((suffix) => basename(resolvedPath).endsWith(suffix));
 }

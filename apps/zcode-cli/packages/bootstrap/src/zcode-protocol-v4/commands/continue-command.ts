@@ -44,6 +44,7 @@ import {
   hasSaipenProjectMemory,
   isSessionGoalContinuable,
   resolveContinueOwner,
+  SaipenContinueUnavailableError,
   type SaipenContinueAnswer,
 } from "./continue-owner.js";
 import type { SteerTurnOptions, SubmitPromptOptions } from "../../app/types.js";
@@ -56,7 +57,11 @@ import {
   saipenRefusalCode,
 } from "./continue-diagnostics.js";
 
-export { V4RecognizedContinueRejectedError, isSessionBusyForContinue } from "./continue-diagnostics.js";
+export {
+  V4RecognizedContinueRejectedError,
+  isSessionBusyForContinue,
+  isContinueReasonRecoveryEligible,
+} from "./continue-diagnostics.js";
 
 export {
   RECOGNIZED_CONTINUE_COMMAND_TEXT,
@@ -231,6 +236,17 @@ async function admitSaipenProjectContinue(
       messageId: params.inputId,
     });
   } catch (error) {
+    if (error instanceof SaipenContinueUnavailableError) {
+      const guardCode =
+        error.code === "SAIPEN_LAUNCHER_TIMEOUT"
+          ? ("guard.recognizedContinueSaipenTimeout" as const)
+          : error.code === "SAIPEN_LAUNCHER_FAILED"
+            ? ("guard.recognizedContinueSaipenFailed" as const)
+            : error.code === "SAIPEN_LAUNCHER_UNREADABLE_ANSWER"
+              ? ("guard.recognizedContinueSaipenUnreadableAnswer" as const)
+              : ("guard.recognizedContinueSaipenUnavailable" as const);
+      throw new V4RecognizedContinueRejectedError(guardCode, error.message, error.diagnostics as any);
+    }
     throw new V4RecognizedContinueRejectedError(
       "guard.recognizedContinueSaipenUnavailable",
       error instanceof Error ? error.message : String(error),

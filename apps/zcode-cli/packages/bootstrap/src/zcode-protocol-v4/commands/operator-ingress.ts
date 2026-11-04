@@ -157,6 +157,10 @@ export interface OperatorIngressAttempt {
   ingressId: string | null;
   /** The broker sealed an operator origin for this event. */
   sealed: boolean;
+  /** T-442: exact broker sealing stage (e.g. issue-origin, register-worker, sealed). */
+  sealStage?: string | null;
+  /** T-442: exact broker sealing failure code (e.g. ORIGIN_SERVICE_UNAVAILABLE). */
+  sealCode?: string | null;
 }
 
 /**
@@ -211,13 +215,87 @@ export function operatorIngressStateForCode(
   return "broker-unhealthy";
 }
 
+export interface HookSealDiagnostic {
+  ok: boolean;
+  stage: string;
+  code: string;
+  category: string;
+  detail: string;
+}
+
 interface HookAnswer {
   ok?: boolean;
   code?: string | null;
   detail?: string | null;
   ingress_id?: string | null;
   sealed?: boolean;
+  authenticated?: boolean;
+  seal?: HookSealDiagnostic | null;
   operator_origin?: unknown;
+}
+
+export function resolveOperatorIngressPython(env: NodeJS.ProcessEnv = process.env): string {
+  const declared = env.SAIPEN_PYTHON?.trim();
+  if (declared && existsSync(declared)) return declared;
+  const machine = "C:\\ProgramData\\SAI\\SAIPEN\\python\\3.11.9-64\\python.exe";
+  if (process.platform === "win32" && existsSync(machine)) return machine;
+  return "python";
+}
+
+async function attemptHostRecovery(input: {
+  python: string;
+  saipenRoot: string;
+  env: NodeJS.ProcessEnv;
+  hookMissing?: boolean;
+  brokerUnavailable?: boolean;
+  seal?: HookSealDiagnostic | null;
+}): Promise<boolean> {
+  const { python, saipenRoot, env, hookMissing, brokerUnavailable, seal } = input;
+  // Z10: Do not silently restart or replace an untrusted broker endpoint.
+  if (
+    seal?.category === "untrusted" ||
+    seal?.code === "ORIGIN_ENDPOINT_UNTRUSTED" ||
+    seal?.code?.includes("IMPOSTOR")
+  ) {
+    return false;
+  }
+
+  let recovered = false;
+  if (hookMissing) {
+    const installScript = join(saipenRoot, "tools", "install_host_guard.py");
+    if (existsSync(installScript)) {
+      const outcome = await runHook(
+        python,
+        [installScript, OPERATOR_INGRESS_HOST_ID],
+        "",
+        saipenRoot,
+        env,
+        10_000,
+      );
+      if (!outcome.error && outcome.exitCode === 0) {
+        recovered = true;
+      }
+    }
+  }
+
+  if (brokerUnavailable) {
+    const serviceScript = join(saipenRoot, "tools", "authority_service.py");
+    if (existsSync(serviceScript)) {
+      const outcome = await runHook(
+        python,
+        [serviceScript, "start", "--force", "--json"],
+        "",
+        saipenRoot,
+        env,
+        10_000,
+      );
+      if (!outcome.error && outcome.exitCode === 0) {
+        recovered = true;
+      }
+    }
+  }
+
+  return recovered;
 }
 
 /**
@@ -240,7 +318,24 @@ export async function attemptOperatorIngress(input: {
   python?: string;
 }): Promise<OperatorIngressAttempt> {
   const env = input.env ?? process.env;
-  const hook = resolveOperatorIngressHook(env);
+  const python = input.python ?? (env.SAIPEN_PYTHON?.trim() || resolveOperatorIngressPython(env));
+  let hook = resolveOperatorIngressHook(env);
+  const saipenRoot = input.saipenRoot ?? input.projectPath;
+
+  let recoveryAttempted = false;
+  if (!hook && saipenRoot) {
+    const recovered = await attemptHostRecovery({
+      python,
+      saipenRoot,
+      env,
+      hookMissing: true,
+    });
+    recoveryAttempted = true;
+    if (recovered) {
+      hook = resolveOperatorIngressHook(env);
+    }
+  }
+
   if (!hook) {
     return {
       delivered: false,
@@ -249,8 +344,11 @@ export async function attemptOperatorIngress(input: {
         "the SAIPEN ingress hook is not installed for this host, so the request travels without operator authority",
       ingressId: null,
       sealed: false,
+      sealStage: "hook-resolution",
+      sealCode: "HOOK_NOT_INSTALLED",
     };
   }
+
   const envelope = buildOperatorIngressEnvelope({
     text: input.text,
     messageId: input.messageId,
@@ -261,15 +359,15 @@ export async function attemptOperatorIngress(input: {
     actor: input.actor ?? null,
     sessionId: input.sessionId,
   });
-  const python = input.python ?? (env.SAIPEN_PYTHON?.trim() || "python");
   const args = [
     hook,
     "--host",
     OPERATOR_INGRESS_HOST_ID,
     "--saipen-root",
-    input.saipenRoot ?? input.projectPath,
+    saipenRoot,
   ];
-  const outcome = await runHook(python, args, JSON.stringify(event), input.projectPath, env, input.timeoutMs ?? 15_000);
+  const timeoutMs = input.timeoutMs ?? 15_000;
+  let outcome = await runHook(python, args, JSON.stringify(event), input.projectPath, env, timeoutMs);
   if (outcome.error) {
     return {
       delivered: false,
@@ -277,8 +375,11 @@ export async function attemptOperatorIngress(input: {
       detail: outcome.error,
       ingressId: null,
       sealed: false,
+      sealStage: "hook-spawn",
+      sealCode: "HOOK_SPAWN_ERROR",
     };
   }
+
   let answer: HookAnswer;
   try {
     answer = JSON.parse(outcome.stdout.trim()) as HookAnswer;
@@ -292,8 +393,11 @@ export async function attemptOperatorIngress(input: {
           : `the SAIPEN ingress hook exited ${outcome.exitCode} without an answer`,
       ingressId: null,
       sealed: false,
+      sealStage: "hook-answer",
+      sealCode: "HOOK_UNREADABLE_ANSWER",
     };
   }
+
   if (answer.ok !== true) {
     return {
       delivered: false,
@@ -301,33 +405,94 @@ export async function attemptOperatorIngress(input: {
       detail: answer.detail ?? answer.code ?? "the ingress hook refused the operator event",
       ingressId: answer.ingress_id ?? null,
       sealed: false,
+      sealStage: answer.seal?.stage ?? "hook-refusal",
+      sealCode: answer.code ?? answer.seal?.code ?? "HOOK_REFUSED",
     };
   }
-  // The hook answers `ok` for two different outcomes: the broker sealed an
-  // operator origin, or it did not and only the envelope was written. The
-  // second is the shell-origin case -- the installer's hook ran, but inside a
-  // process tree the broker cannot prove is the host's own hook invocation --
-  // and it grants NO operator authority. Reporting it as admitted would tell
-  // the operator their command crossed the boundary when it did not, so the
-  // missing seal is named as the boundary that failed.
-  const sealed = answer.sealed === true || answer.operator_origin !== undefined;
+
+  let sealed = answer.sealed === true || (answer.authenticated === true && answer.operator_origin !== undefined);
+  let seal = answer.seal;
+
+  // Bounded recovery when broker is unavailable
+  if (!sealed && !recoveryAttempted && saipenRoot) {
+    const isBrokerUnavailable =
+      seal?.category === "unavailable" ||
+      seal?.code === "ORIGIN_SERVICE_UNAVAILABLE" ||
+      Boolean(seal?.code && seal.code.endsWith("_UNREACHABLE"));
+
+    if (isBrokerUnavailable) {
+      const recovered = await attemptHostRecovery({
+        python,
+        saipenRoot,
+        env,
+        brokerUnavailable: true,
+        seal,
+      });
+      recoveryAttempted = true;
+      if (recovered) {
+        outcome = await runHook(python, args, JSON.stringify(event), input.projectPath, env, timeoutMs);
+        if (!outcome.error) {
+          try {
+            const retryAnswer = JSON.parse(outcome.stdout.trim()) as HookAnswer;
+            if (retryAnswer.ok === true) {
+              answer = retryAnswer;
+              sealed = retryAnswer.sealed === true || (retryAnswer.authenticated === true && retryAnswer.operator_origin !== undefined);
+              seal = retryAnswer.seal;
+            }
+          } catch {
+            // fallback to initial answer
+          }
+        }
+      }
+    }
+  }
+
   if (!sealed) {
+    const sealStage = seal?.stage ?? null;
+    const sealCode = seal?.code ?? null;
+    const sealDetail = seal?.detail ?? answer.detail ?? "no seal detail";
+
+    let state: ZaicodeOperatorIngressState;
+    if (seal) {
+      if (
+        seal.category === "unavailable" ||
+        seal.code === "ORIGIN_SERVICE_UNAVAILABLE" ||
+        seal.code.endsWith("_UNREACHABLE")
+      ) {
+        state = "broker-unhealthy";
+      } else if (seal.category === "untrusted" || EVENT_REFUSAL_CODES.has(seal.code)) {
+        state = "operator-authorization-required";
+      } else {
+        state = operatorIngressStateForCode(seal.code);
+      }
+    } else {
+      state = "operator-authorization-required";
+    }
+
+    const stageSuffix = seal ? ` [stage: ${sealStage}, code: ${sealCode}]: ${sealDetail}` : "";
+    const detail =
+      answer.detail ??
+      `the SAIPEN ingress hook wrote the envelope but the authority broker did not seal an operator origin for this event${stageSuffix}`;
+
     return {
       delivered: true,
-      state: "operator-authorization-required",
-      detail:
-        answer.detail ??
-        "the SAIPEN ingress hook wrote the envelope but the authority broker did not seal an operator origin for this event, so the request travels without operator authority",
+      state,
+      detail,
       ingressId: answer.ingress_id ?? null,
       sealed: false,
+      sealStage,
+      sealCode,
     };
   }
+
   return {
     delivered: true,
     state: "command-admitted",
     detail: answer.detail ?? null,
     ingressId: answer.ingress_id ?? null,
     sealed: true,
+    sealStage: "sealed",
+    sealCode: "OPERATOR_ORIGIN_SEALED",
   };
 }
 

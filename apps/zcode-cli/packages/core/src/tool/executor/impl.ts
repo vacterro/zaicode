@@ -88,6 +88,8 @@ export class ToolExecutorImpl implements ToolExecutor {
       maxConcurrency: options.maxConcurrency ?? 10,
       hookRunner: options.hookRunner,
       repeatedToolFailureDetector,
+      auditCampaignId: options.auditCampaignId,
+      getAuditCampaignId: options.getAuditCampaignId,
     };
     this.backgroundTasks = new BackgroundTaskTracker(this.deps);
   }

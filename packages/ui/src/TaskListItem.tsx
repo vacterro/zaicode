@@ -7,6 +7,7 @@ import { ZaicodeTestsIndicator } from "@/zaicode/ZaicodeTestsIndicator.js";
 import { ZaicodeInterruptedGlyph } from "@/zaicode/ZaicodeInterruptedGlyph.js";
 import { zaicodeWasCutOff } from "@/zaicode/zaicodeSessionState.js";
 import { useZaicodeLiveRun } from "@/zaicode/zaicodeLiveRuns.js";
+import { setZaicodeSidebarPasteHover } from "@/zaicode/zaicodeSidebarPaste.js";
 import { useZaicodeSchedulerMarked } from "@/zaicode/zaicodeSchedulerMarks.js";
 import { withZaicodeHighlight } from "@/zaicode/zaicodeHighlights.js";
 import { useZaicodeModelHighlight as useZaicodeHighlight } from "@/zaicode/useZaicodeModelHighlight.js";
@@ -444,10 +445,21 @@ export const MemoTaskItem = memo(function TaskListItem({
     if (v4Conversation?.layer) {
       adaptivePrefetchCoordinator.onCandidateHover(v4Conversation.layer, task.taskId);
     }
-  }, [task.taskId, v4Conversation?.layer]);
+    // T-480 (SRC-343): hovering this session row aims Ctrl+V at THIS session.
+    if (isZaicodeProductMode()) {
+      setZaicodeSidebarPasteHover({
+        projectKey: task.workspaceIdentity?.trim() || workspacePath,
+        workspacePath,
+        ...(task.workspaceIdentity ? { workspaceIdentity: task.workspaceIdentity } : {}),
+        sessionId: task.taskId,
+        label: task.title || task.taskId,
+      });
+    }
+  }, [task.taskId, task.title, task.workspaceIdentity, v4Conversation?.layer, workspacePath]);
   const handleMouseLeave = useCallback(() => {
     setHoverActionsVisible(false);
     adaptivePrefetchCoordinator.cancelHover();
+    setZaicodeSidebarPasteHover(null);
     // 归档二次确认依赖用户第二次点击确认；鼠标离开 row 时清理 hover 展示即可。
     // 如果同步取消确认，用户移动鼠标稍微离开任务行后确认按钮会消失，导致二次确认无法稳定完成。
   }, []);

@@ -163,7 +163,10 @@ export function decideZaicodeSessionContinue(
       command: hasSaipen
         ? { kind: "text", text: ZAICODE_CONTINUE_SAIPEN_TEXT }
         : { kind: "goal", objective: session.goalObjective },
-      why: session.goalStatus === "paused" ? "its goal was stopped" : "its goal is not finished",
+      // SRC-341: "paused" alone carries no origin -- a blocked-verdict park is not an operator
+      // Stop. State the observed status; never assert who stopped it.
+      // ponytail: generic wording; thread the brief's origin here when the sidebar needs it.
+      why: session.goalStatus === "paused" ? "its goal is paused, not finished" : "its goal is not finished",
     };
   }
   return {
@@ -331,7 +334,7 @@ export function planZaicodeContinueAll(
           command: project.hasSaipen
             ? { kind: "text", text: ZAICODE_CONTINUE_SAIPEN_TEXT }
             : { kind: "goal", objective: session.goalObjective! },
-          why: session.goalStatus === "paused" ? "goal was stopped" : "goal not finished",
+          why: session.goalStatus === "paused" ? "goal is paused, not finished" : "goal not finished",
           autoEligible: !session.manuallyStopped && !session.failed,
         });
         continued = true;

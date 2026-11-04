@@ -83,6 +83,7 @@ import type {
   SaveCliMcpToUserDirectoryRequest,
   SaveFileRequest,
   SaveFileResult,
+  WriteClipboardFilesResult,
   PrintPageToPdfResult,
   SSHConfigAliasOption,
   RemoteConnectionRuntimeLog,
@@ -324,6 +325,9 @@ contextBridge.exposeInMainWorld("zcode", {
     ipcRenderer.invoke(PlatformChannels.SaveFile, payload),
   writeClipboardText: (text: string): Promise<void> =>
     ipcRenderer.invoke(PlatformChannels.WriteClipboardText, text),
+  /** T-477: 把宿主上真实存在的文件放进剪贴板作为原生文件投放（Windows CF_HDROP） */
+  writeClipboardFiles: (paths: readonly string[]): Promise<WriteClipboardFilesResult> =>
+    ipcRenderer.invoke(PlatformChannels.WriteClipboardFiles, [...paths]),
   /** 将当前页面的 print 媒体版面导出为 PDF（Chromium 打印引擎，矢量文本） */
   printPageToPdf: (): Promise<PrintPageToPdfResult> =>
     ipcRenderer.invoke(PlatformChannels.PrintToPdf),

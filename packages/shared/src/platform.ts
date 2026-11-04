@@ -286,6 +286,20 @@ export interface PrintPageToPdfResult {
   error?: string;
 }
 
+/**
+ * T-477: a native file drop, not a text paste.
+ *
+ * `files` is how many paths actually landed on the clipboard. `error` is a
+ * stable code (`path_not_absolute`, `file_missing`, `clipboard_write_failed`,
+ * `not_supported`, ...) so the caller can say what went wrong instead of
+ * showing a button that appears to do nothing.
+ */
+export interface WriteClipboardFilesResult {
+  success: boolean;
+  files?: number;
+  error?: string;
+}
+
 export function createOpenInEditorRemoteTarget(target: RemoteTarget): OpenInEditorRemoteTarget {
   switch (target.kind) {
     case "ssh":
@@ -557,6 +571,13 @@ export interface IPlatformService {
 
   /** 使用宿主原生另存为对话框写入文件；普通 Web 端不实现 */
   saveFile?(payload: SaveFileRequest): Promise<SaveFileResult>;
+
+  /**
+   * T-477: 把宿主上已存在的真实文件放进系统剪贴板，作为原生文件投放
+   * （Windows 的 CF_HDROP），而不是文本。别的程序因此能拿到文件名和字节，
+   * 多选也能一次投递；普通 Web 端不实现。
+   */
+  writeClipboardFiles?(paths: readonly string[]): Promise<WriteClipboardFilesResult>;
 
   /**
    * 用 Chromium 打印引擎把当前 webContents 的 print 媒体版面输出为 PDF（矢量文本）。

@@ -85,7 +85,14 @@ test("audit: the queue asks the same effective retry projection as every other a
 test("audit wiring: the hook gates on the projector and the pane names the project", () => {
   const hook = readFileSync(join(import.meta.dirname, "../src/zaicode/zaicodeQueueAutoResume.js".replace(".js", ".ts")), "utf8");
   // A *call* to the old gate is what made the second answer; prose about it is fine.
-  assert.doesNotMatch(hook, /zaicodeMayAutoSend\s*\(/, "the second answer to the same question is gone");
+  // T-483: this guard was disarmed once -- the `\b` escape had been written as a raw
+  // 0x08 backspace byte, which no source file contains, so `doesNotMatch` passed
+  // vacuously no matter what was in the hook. Pin the SAME regex against a known-bad
+  // sample: if the escape is corrupted again, this positive control fails loudly
+  // instead of the guard voting "gone" in silence.
+  const oldGateCall = /\bzaicodeMayAutoSend\s*\(/;
+  assert.match("zaicodeMayAutoSend(getState())", oldGateCall, "the old-gate guard is armed: it still matches a real call");
+  assert.doesNotMatch(hook, oldGateCall, "the second answer to the same question is gone");
   assert.match(hook, /zaicodeEffectiveAutoRetry\(input\.prefs, input\.projectKey, input\.sessionId/);
   const pane = readFileSync(join(import.meta.dirname, "../src/v4/SessionPane.tsx"), "utf8");
   assert.match(pane, /useZaicodeQueueAutoResume\(\{[\s\S]{0,120}?projectKey: workspaceKey/);

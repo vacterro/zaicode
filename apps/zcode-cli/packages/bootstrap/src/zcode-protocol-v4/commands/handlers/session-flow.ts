@@ -409,7 +409,8 @@ async function pauseActiveGoal(
     return false;
   }
   try {
-    const paused = await record.app.updateTargetStatus("paused");
+    // T-478: stop / sendQueuedNow preemption are operator gestures.
+    const paused = await record.app.updateTargetStatus("paused", "operator");
     return Boolean(paused);
   } catch (error) {
     host.logger?.warn?.("v4 stop failed to pause active goal", {

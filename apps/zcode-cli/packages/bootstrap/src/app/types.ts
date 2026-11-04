@@ -49,6 +49,7 @@ import type {
   BrowserControlPort,
   FileSystemPort,
   GoalStatus,
+  GoalPauseOrigin,
   HttpClientPort,
   ImageProcessorPort,
   PdfDocumentPort,
@@ -205,6 +206,7 @@ export interface SubmitPromptOptionsBase {
   onTurnStartedObserved?: (event: SessionEvent) => void;
   /** 仅当前 turn 从 provider 工具列表移除；不会永久改变 session runtime。 */
   toolDisallowlist?: readonly string[];
+  auditCampaignId?: string;
   /** App 只读提供的 provider-only IAB 环境状态，不进入 UI transcript。 */
   browserAmbientContext?: ExecuteTurnOptions["browserAmbientContext"];
   /** 标准 Selection 的单次执行约束；不进入 Session Selection 或持久化。 */
@@ -372,7 +374,14 @@ export interface ZCodeApp {
     tokenBudget?: number | null;
     intent?: TurnInputIntentMetadata;
   }): Promise<SessionGoal>;
-  updateTargetStatus(status: GoalStatus): Promise<SessionGoal | null>;
+  updateTargetStatus(
+    status: GoalStatus,
+    /**
+     * T-478: who paused it. Passed only with `paused`; omitted means the caller
+     * did not say, and the row keeps no origin (readers then claim nothing).
+     */
+    pauseOrigin?: GoalPauseOrigin,
+  ): Promise<SessionGoal | null>;
   clearTarget(): Promise<boolean>;
   continueActiveTarget(options?: SubmitPromptOptions): Promise<TurnResult | null>;
   recordInputHistory(

@@ -380,6 +380,10 @@ export class ConversationTelemetryFactNormalizer {
                 reason: payload.reason,
                 retryable: payload.retryable,
                 ...(payload.statusCode !== undefined ? { statusCode: payload.statusCode } : {}),
+                ...(payload.message ? { message: payload.message } : {}),
+                ...(payload.providerErrorCode ? { providerErrorCode: payload.providerErrorCode } : {}),
+                ...(payload.providerErrorMessage ? { providerErrorMessage: payload.providerErrorMessage } : {}),
+                ...(payload.retryAfterMs !== undefined ? { retryAfterMs: payload.retryAfterMs } : {}),
               }
             : {}),
           ...(payload.type === "model_retry_scheduled"

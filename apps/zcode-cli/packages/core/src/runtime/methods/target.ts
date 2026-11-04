@@ -395,6 +395,11 @@ export async function pauseActiveTargetForCancellation(
     const pausedTarget = await this.sessionStore.updateTargetStatus({
       sessionID: this.sessionId,
       status: "paused",
+      // T-478: this is the generic cancellation teardown, reached by operator
+      // stops (which already wrote "operator" through their own handler) and by
+      // internal aborts alike. It claims no origin of its own: the dedicated
+      // operator paths stamp it, and preserving an existing stamp here keeps the
+      // distinction instead of overwriting every cancel with the same answer.
     });
     if (pausedTarget) {
       await this.recordTargetChanged({

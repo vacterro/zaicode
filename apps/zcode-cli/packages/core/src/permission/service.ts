@@ -52,6 +52,12 @@ export interface PermissionContext {
    * 可选：拿不到工作目录的调用方照常按其余规则判定，不会因此少一层确认。
    */
   workingDirectory?: string;
+  /**
+   * T-428: When this session is dispatched for an A3 audit wave, the campaignId
+   * it was dispatched for. Used to restrict plan-mode audit report writes to
+   * the session's own campaign directory.
+   */
+  auditCampaignId?: string;
 }
 
 export interface PermissionToolCapability {
@@ -486,6 +492,7 @@ export class PermissionService {
         input: context.input,
         auditRoot: (this.config.auditStoreRoot ?? resolveZaicodAuditStoreRoot)(),
         workingDirectory: context.workingDirectory,
+        campaignId: context.auditCampaignId,
       })
     ) {
       return this.allow(

@@ -287,7 +287,9 @@ test("continue one session: goal taken up again, cc / continue, a waiting one op
   assert.deepEqual(goal, {
     action: "send",
     command: { kind: "text", text: "cc" },
-    why: "its goal was stopped",
+    // SRC-341: "paused" alone is not proof of an operator Stop; the sidebar states
+    // the observed status and names no origin it cannot verify.
+    why: "its goal is paused, not finished",
   });
   assert.deepEqual(decideZaicodeSessionContinue(brief({ sessionId: "s", projectKey: "a" }), true), {
     action: "send",

@@ -42,6 +42,14 @@ const createSessionRequestedConfigSchema = z.object({
 // ── 命令 payload 全集 ──
 
 export const RECOGNIZED_CONTINUE_COMMAND_TEXT = "cc";
+export const RECOGNIZED_CONTINUE_TOKENS: ReadonlySet<string> = new Set([
+  "cc",
+  "сс",
+  "ccc",
+  "ссс",
+  "saipen",
+  "saipen continue",
+]);
 
 /**
  * Exact-token recognition. Trimmed and case-insensitive, but the WHOLE input
@@ -55,7 +63,7 @@ export function isRecognizedContinueCommand(
   if (attachments !== undefined && attachments.length > 0) return false;
   // 协议声明的西里尔双生快捷键同属命令，不能落入普通模型输入。
   const token = text.trim().toLowerCase();
-  return token === RECOGNIZED_CONTINUE_COMMAND_TEXT || token === "сс";
+  return RECOGNIZED_CONTINUE_TOKENS.has(token);
 }
 
 /**

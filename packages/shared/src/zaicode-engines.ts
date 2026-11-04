@@ -1423,6 +1423,26 @@ export function zaicodeEngineAvailability(
   return "available";
 }
 
+/**
+ * T-486 (SRC-347): the availability of ONE independent pool, not the account's
+ * best pool. An Antigravity account carries several groups (Gemini, Claude &
+ * GPT); `zaicodeEngineAvailability` reads the best of them, so a Gemini 5h
+ * refill must not borrow a usable Claude/GPT pool and announce "Fresh quota"
+ * while Gemini's own weekly stays at 0. The group's windows are re-read as if
+ * they were the whole engine, so gating and reserve rules apply unchanged.
+ */
+export function zaicodeGroupAvailability(
+  snapshot: ZaicodeLimitSnapshot | undefined,
+  group: string,
+  now: number = Date.now(),
+): ZaicodeEngineAvailability {
+  if (!snapshot) return "unknown";
+  return zaicodeEngineAvailability(
+    { ...snapshot, windows: snapshot.windows.filter((window) => window.group === group) },
+    now,
+  );
+}
+
 /** When a blocked engine comes back: the reset of the window that gates it. */
 export function zaicodeNextRefillAt(
   snapshot: ZaicodeLimitSnapshot | undefined,

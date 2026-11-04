@@ -286,7 +286,7 @@ test("QUEUE / EDIT / RETRY isolation invariants", () => {
   );
   assert.match(
     composer,
-    /if \(classification\.isStop\) \{\s*stopZaicodeGoalIntents\(workspaceKey, sessionId \?\? null\);\s*\}/,
+    /if \(classification\.isStop\) \{\s*stopZaicodeGoalIntents\(workspaceKey, sessionId \?\? null\);\s*clearZaicodeAutoGoalTail\(workspaceKey, sessionId \?\? null\);\s*\}/,
     "composer stops active goals on typed stop commands",
   );
   assert.match(

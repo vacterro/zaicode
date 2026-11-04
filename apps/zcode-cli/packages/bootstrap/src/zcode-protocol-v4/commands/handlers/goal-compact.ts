@@ -379,7 +379,8 @@ async function pauseGoal(
   }
 
   const activeController = record.activeAbortController;
-  const paused = await record.app.updateTargetStatus("paused");
+  // T-478: /goal pause is the operator's explicit gesture.
+  const paused = await record.app.updateTargetStatus("paused", "operator");
   if (!paused) return undefined;
 
   activeController?.abort(new Error("v4 goal paused"));
