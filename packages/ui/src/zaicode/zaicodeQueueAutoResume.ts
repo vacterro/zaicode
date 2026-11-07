@@ -177,7 +177,6 @@ export type QueuePauseClassification =
 export const PERMANENT_REASON_CODES = new Set([
   "operator_stopped",
   "guard.recognizedContinueSaipenValve",
-  "guard.recognizedContinueAuthorizationExpired",
   "guard.recognizedContinuePlanMode",
   "guard.recognizedContinueWithoutGoal",
   "guard.recognizedContinueGoalComplete",
@@ -191,6 +190,7 @@ export const PERMANENT_REASON_CODES = new Set([
 
 export const OPERATOR_REQUIRED_REASON_CODES = new Set([
   "operator_paused",
+  "guard.recognizedContinueAuthorizationExpired",
   "guard.recognizedContinueSaipenOperator",
   "guard.recognizedContinueOperatorAuthorizationRequired",
   "guard.recognizedContinueTrustedIngressUnavailable",

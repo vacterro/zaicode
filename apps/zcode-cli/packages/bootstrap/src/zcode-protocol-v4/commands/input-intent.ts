@@ -160,10 +160,18 @@ export function rebuiltInputProvenance(input: {
 }): TurnInputProvenance {
   const inherited = input.inherited;
   if (inherited === undefined) {
+    const autoContinuation = input.sourceCommandId.startsWith(AUTO_GOAL_COMMAND_PREFIX);
     return {
       sourceCommandId: input.sourceCommandId,
       ...(input.queueItemId ? { queueItemId: input.queueItemId } : {}),
       ...(input.clientId ? { clientId: input.clientId } : {}),
+      ...(autoContinuation
+        ? {
+            origin: "agent_runtime" as const,
+            source: "goal_autocontinuation" as const,
+            humanAuthored: false,
+          }
+        : {}),
     };
   }
   const originalUserIntentId =

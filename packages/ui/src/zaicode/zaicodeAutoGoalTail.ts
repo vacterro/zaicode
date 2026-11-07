@@ -8,6 +8,7 @@ import {
 } from "./zaicodeContinue.js";
 import { zaicodeContinueHandleFor } from "./zaicodeContinueHost.js";
 import { useZaicodeAutoGoal, zaicodeAutoGoalEnabled, ZAICODE_AUTO_GOAL_OBJECTIVE } from "./zaicodeAutoGoal.js";
+import { zaicodeGoalIntentId } from "./zaicodeGoalSupervisor.js";
 import { useZaicodeHomeProjects } from "./home/ZaicodeHomeFleet.js";
 import { useZaicodeRetryLedger } from "./zaicodeRetryPolicy.js";
 import { isZaicodeCleanupInProgress, isSessionRetired } from "./zaicodeCleanupFence.js";
@@ -497,6 +498,11 @@ export function useZaicodeAutoGoalTail(): void {
           inputProvenance: {
             origin: "agent_runtime",
             source: "goal_autocontinuation",
+            originalUserIntentId: zaicodeGoalIntentId(
+              tail.projectKey,
+              brief.sessionId,
+              command.objective ?? ZAICODE_AUTO_GOAL_OBJECTIVE,
+            ),
             goalIntentId: claim.tail.targetKey,
             producerId: AUTO_GOAL_TAIL_PRODUCER_ID,
           },

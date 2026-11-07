@@ -37,6 +37,7 @@ import {
   zaicodeGoalHandbackKind,
   noteZaicodeGoalHandback,
   failZaicodeGoalContinuation,
+  zaicodeGoalIntentId,
 } from "./zaicodeGoalSupervisor.js";
 import { zaicodeContinueHandleFor } from "./zaicodeContinueHost.js";
 import { zaicodeEffectiveAutoRetryFor, type ZaicodePendingRetry } from "./zaicodeRetryPolicy.js";
@@ -438,12 +439,20 @@ export async function dispatchBackgroundRecovery(options: DispatchBackgroundReco
     }
 
     if (isZaicodeReplayRecoverySend(plan)) {
-      const command: ZaicodeContinueCommand = brief.goalObjective && !project.hasSaipen
+      if (project.hasSaipen && !brief.goalObjective) {
+        options.onStatusUpdate?.(brief.sessionId, "WAITING_AUTHORIZATION", {
+          decision: "BLOCK_AUTHORIZATION",
+          reason: "SAIPEN continuation requires operator authorization",
+        });
+        return {
+          action: "held",
+          decision: "BLOCK_AUTHORIZATION",
+          reason: "SAIPEN project requires operator authorization",
+        };
+      }
+      const command: ZaicodeContinueCommand = brief.goalObjective
         ? { kind: "goal", objective: brief.goalObjective }
-        : {
-            kind: "text",
-            text: project.hasSaipen ? "cc" : "continue",
-          };
+        : { kind: "text", text: "continue" };
 
       const canDispatch = (): boolean => {
         const latest = allBriefs.find((s) => s.sessionId === brief.sessionId);
@@ -452,7 +461,21 @@ export async function dispatchBackgroundRecovery(options: DispatchBackgroundReco
 
       inFlight.add(brief.sessionId);
       try {
-        const outcome = await dispatchZaicodeReplayRecovery({ brief, command, handle, canDispatch });
+        const outcome = await dispatchZaicodeReplayRecovery({
+          brief,
+          command,
+          handle,
+          canDispatch,
+          inputProvenance: {
+            origin: "agent_runtime",
+            source: "background_automation",
+            producerId: "zaicode-background-supervisor",
+            ...(brief.goalObjective ? {
+              originalUserIntentId: zaicodeGoalIntentId(projectKey, brief.sessionId, brief.goalObjective),
+              goalIntentId: zaicodeGoalIntentId(projectKey, brief.sessionId, brief.goalObjective),
+            } : {}),
+          },
+        });
         return outcome.status === "dispatched"
           ? { action: "dispatched", decision: outcome.decision }
           : { action: "held", decision: outcome.decision };
@@ -475,12 +498,13 @@ export async function dispatchBackgroundRecovery(options: DispatchBackgroundReco
     return { action: "held", reason: "recovery already claimed for this episode" };
   }
 
-  const command: ZaicodeContinueCommand = brief.goalObjective && !project.hasSaipen
+  if (project.hasSaipen && !brief.goalObjective) {
+    return { action: "held", reason: "SAIPEN project requires operator authorization" };
+  }
+
+  const command: ZaicodeContinueCommand = brief.goalObjective
     ? { kind: "goal", objective: brief.goalObjective }
-    : {
-        kind: "text",
-        text: project.hasSaipen ? "cc" : "continue",
-      };
+    : { kind: "text", text: "continue" };
 
   const canDispatch = (): boolean => {
     const latest = allBriefs.find((s) => s.sessionId === brief.sessionId);
@@ -493,6 +517,15 @@ export async function dispatchBackgroundRecovery(options: DispatchBackgroundReco
       idleOnly: true,
       commandId: `auto-recover-${brief.sessionId}-${brief.updatedAt}`,
       canDispatch,
+      inputProvenance: {
+        origin: "agent_runtime",
+        source: "background_automation",
+        producerId: "zaicode-background-supervisor",
+        ...(brief.goalObjective ? {
+          originalUserIntentId: zaicodeGoalIntentId(projectKey, brief.sessionId, brief.goalObjective),
+          goalIntentId: zaicodeGoalIntentId(projectKey, brief.sessionId, brief.goalObjective),
+        } : {}),
+      },
     });
     return { action: "dispatched", decision: "CUTOFF_RECOVERY" };
   } catch (err) {

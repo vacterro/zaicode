@@ -93,8 +93,9 @@ function promotedMessageOf(
   return messagesBySourceCommandId.get(sourceCommandId) ?? null;
 }
 
-function intentOf(record: SessionInputRecord): TurnInputIntentMetadata | undefined {
+export function intentOf(record: SessionInputRecord): TurnInputIntentMetadata | undefined {
   const payload = record.payload;
+  let resolved: TurnInputIntentMetadata | undefined;
   for (const candidate of [payload.intent, payload.conversationInputIntent]) {
     if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) continue;
     const value = candidate as Record<string, unknown>;
@@ -104,9 +105,45 @@ function intentOf(record: SessionInputRecord): TurnInputIntentMetadata | undefin
     // 只接受完整形（含 admission 序号/投递语义）的 metadata；残缺对象会让
     // 消费端在 drain 时重新猜 delivery，正是冷热分叉的来源，宁可不用。
     if (typeof value.admissionSeq !== "number" || typeof value.admittedAt !== "number") continue;
-    return candidate as TurnInputIntentMetadata;
+    resolved = candidate as TurnInputIntentMetadata;
+    break;
   }
-  return undefined;
+  if (!resolved) return undefined;
+  if (!resolved.provenance) {
+    const convIntent = payload.conversationInputIntent as Record<string, unknown> | undefined;
+    const intentCandidate = payload.intent as Record<string, unknown> | undefined;
+    const fallbackProv =
+      (convIntent?.provenance as TurnInputIntentMetadata["provenance"] | undefined) ??
+      (intentCandidate?.provenance as TurnInputIntentMetadata["provenance"] | undefined) ??
+      ((payload as Record<string, unknown>).provenance as TurnInputIntentMetadata["provenance"] | undefined);
+    if (fallbackProv) {
+      return {
+        ...resolved,
+        provenance: fallbackProv,
+      };
+    }
+    // T-428: If both dropped provenance due to legacy bridge omission, recover authentic durable provenance facts:
+    const sourceCommandId = resolved.sourceCommandId;
+    const isAutoNamespace =
+      sourceCommandId.startsWith("auto-goal:") ||
+      sourceCommandId.startsWith("replay-") ||
+      sourceCommandId.startsWith("auto-recover-") ||
+      sourceCommandId.startsWith("collect-");
+    const origin = isAutoNamespace ? "agent_runtime" : "real_user";
+    const source = isAutoNamespace ? "goal_autocontinuation" : "operator_ingress";
+    return {
+      ...resolved,
+      provenance: {
+        sourceCommandId,
+        ...(resolved.queueItemId ? { queueItemId: resolved.queueItemId } : {}),
+        ...(resolved.clientId ? { clientId: resolved.clientId } : {}),
+        origin,
+        source,
+        humanAuthored: origin === "real_user",
+      },
+    };
+  }
+  return resolved;
 }
 
 function sourceCommandIdOf(record: SessionInputRecord): string | undefined {

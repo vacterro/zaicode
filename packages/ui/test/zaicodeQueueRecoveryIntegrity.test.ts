@@ -62,13 +62,14 @@ test("T-360-01: Classification taxonomy covers all 5 required refusal classes", 
   // 3. OPERATOR_REQUIRED -> manual operator intervention needed
   assert.equal(classifyQueuePause({ pauseReason: "manual", pauseOrigin: "user", pauseReasonCode: "operator_paused" }), "operator_required");
   assert.equal(classifyQueuePause({ pauseReason: "error", pauseOrigin: "system", pauseReasonCode: "guard.recognizedContinueSaipenOperator" }), "operator_required");
+  assert.equal(classifyQueuePause({ pauseReason: "error", pauseOrigin: "system", pauseReasonCode: "guard.recognizedContinueAuthorizationExpired" }), "operator_required");
   assert.equal(isQueuePauseRecoverable({ pauseReason: "manual", pauseOrigin: "user" }), false);
   assert.equal(isQueuePauseRecoverable({ pauseReason: "error", pauseOrigin: "system", pauseReasonCode: "guard.recognizedContinueSaipenOperator" }), false);
+  assert.equal(isQueuePauseRecoverable({ pauseReason: "error", pauseOrigin: "system", pauseReasonCode: "guard.recognizedContinueAuthorizationExpired" }), false);
 
   // 4. PERMANENT -> never automatically retried
   assert.equal(classifyQueuePause({ pauseReason: "stopped", pauseOrigin: "user", pauseReasonCode: "operator_stopped" }), "permanent");
   assert.equal(classifyQueuePause({ pauseReason: "error", pauseOrigin: "system", pauseReasonCode: "guard.recognizedContinueSaipenValve" }), "permanent");
-  assert.equal(classifyQueuePause({ pauseReason: "error", pauseOrigin: "system", pauseReasonCode: "guard.recognizedContinueAuthorizationExpired" }), "permanent");
   assert.equal(classifyQueuePause({ pauseReason: "error", pauseOrigin: "system", pauseReasonCode: "guard.recognizedContinuePlanMode" }), "permanent");
   assert.equal(classifyQueuePause({ pauseReason: "error", pauseOrigin: "system", pauseReasonCode: "emptyObjective" }), "permanent");
   assert.equal(isQueuePauseRecoverable({ pauseReason: "error", pauseOrigin: "system", pauseReasonCode: "guard.recognizedContinueSaipenValve" }), false);
@@ -456,12 +457,22 @@ test("T-361-03: Background queue recovery ownership and lifecycle independence",
     },
   };
 
+  // T-493: the brief's queue is the discovery authority now; the episode only
+  // holds the budget. A paused queue with no reported head still classifies, but
+  // each fixture names its own head so the episode stays attached to it.
+  const pausedQueue = (headItemId: string) => ({
+    autoDrain: false,
+    itemCount: 1,
+    headItemId,
+    pauseReason: "error",
+    pauseOrigin: "system",
+  });
   const briefs: any[] = [
-    { sessionId: "sess-open-in-pane", projectKey: "proj-1", workspacePath: "/p1" },
-    { sessionId: "sess-unmounted-background", projectKey: "proj-1", workspacePath: "/p1" },
-    { sessionId: "sess-operator-stopped", projectKey: "proj-1", workspacePath: "/p1" },
-    { sessionId: "sess-exhausted", projectKey: "proj-1", workspacePath: "/p1" },
-    { sessionId: "sess-quota-wall", projectKey: "proj-1", workspacePath: "/p1" },
+    { sessionId: "sess-open-in-pane", projectKey: "proj-1", workspacePath: "/p1", queue: pausedQueue("item-1") },
+    { sessionId: "sess-unmounted-background", projectKey: "proj-1", workspacePath: "/p1", queue: pausedQueue("item-2") },
+    { sessionId: "sess-operator-stopped", projectKey: "proj-1", workspacePath: "/p1", queue: pausedQueue("item-3") },
+    { sessionId: "sess-exhausted", projectKey: "proj-1", workspacePath: "/p1", queue: pausedQueue("item-4") },
+    { sessionId: "sess-quota-wall", projectKey: "proj-1", workspacePath: "/p1", queue: pausedQueue("item-5") },
   ];
 
   const candidates = pickZaicodeBackgroundQueueRetrySessions(episodes, briefs, {

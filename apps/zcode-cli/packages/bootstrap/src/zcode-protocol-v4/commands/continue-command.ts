@@ -103,6 +103,7 @@ export async function admitRecognizedContinue(
     throw new V4RecognizedContinueRejectedError(
       "guard.recognizedContinueAuthorizationExpired",
       "this continuation carries no valid authorization: resend it or continue the goal explicitly",
+      { cause: "missing_carrier", origin, hasCarrier, hasProvenance: Boolean(provenance) },
     );
   }
   if (hasCarrier) {
@@ -111,6 +112,7 @@ export async function admitRecognizedContinue(
       throw new V4RecognizedContinueRejectedError(
         "guard.recognizedContinueAuthorizationExpired",
         "this continuation authorization belongs to another session: resend it or continue the goal explicitly",
+        { cause: "session_mismatch", expectedSessionId: record.app.sessionId, carrier },
       );
     }
   }
@@ -169,6 +171,7 @@ export async function admitRecognizedContinue(
       throw new V4RecognizedContinueRejectedError(
         "guard.recognizedContinueAuthorizationExpired",
         "this continuation authorization is expired: a paused goal requires operator authorization to resume",
+        { cause: "goal_paused", goalStatus: target.status },
       );
     }
     // Paused: the same mechanical resume `resumeGoal` performs, then continue.
@@ -189,6 +192,7 @@ export async function admitRecognizedContinue(
       throw new V4RecognizedContinueRejectedError(
         "guard.recognizedContinueAuthorizationExpired",
         "this continuation authorization is stale: the goal changed since it was granted",
+        { cause: "stale_objective", carriedObjective, targetObjective: target.objective },
       );
     }
   }

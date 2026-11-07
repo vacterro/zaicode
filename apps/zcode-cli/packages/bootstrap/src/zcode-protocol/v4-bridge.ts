@@ -28,9 +28,11 @@ import {
   type AttachmentRef,
   type CommandEnvelope,
   type ConversationInputIntent,
+  type InputProvenanceClaim,
   type V4ConversationFileChangesResult,
   type V4ConversationFileRewindPreviewResult,
 } from "@zcode/shared/zcode-protocol-v4";
+import type { TurnInputProvenance } from "@zcode/contracts";
 import { V4CommandExecutor } from "../zcode-protocol-v4/commands/executor.js";
 import { materializeAttachmentRefsForQueue } from "../zcode-protocol-v4/commands/attachment-materialization.js";
 import { runSaipenContinueLauncher } from "../zcode-protocol-v4/commands/continue-owner.js";
@@ -39,6 +41,7 @@ import {
   V4RecognizedContinueRejectedError,
   isContinueReasonRecoveryEligible,
 } from "../zcode-protocol-v4/commands/continue-command.js";
+import { admittedInputProvenance } from "../zcode-protocol-v4/commands/input-intent.js";
 import { V4CapabilityUnsupportedError } from "../zcode-protocol-v4/commands/handlers/interaction-background.js";
 import {
   buildColdFileChangeSummaries,
@@ -324,12 +327,16 @@ function resolveInputCommandForAdmission(
       text: string;
       attachments?: AttachmentRef[];
       context_refs?: ConversationInputIntent["sharedContextRefs"];
+      inputProvenance?: InputProvenanceClaim;
     };
     return {
       kind: envelope.type,
       text: payload.text,
       attachments: payload.attachments ?? [],
       ...(payload.context_refs ? { sharedContextRefs: payload.context_refs } : {}),
+      ...(payload.inputProvenance
+        ? { provenance: payload.inputProvenance as ConversationInputIntent["provenance"] }
+        : {}),
     };
   }
   if (envelope.type === "compact") {
@@ -803,6 +810,19 @@ export function createConversationV4Gateway(
         // 路径 ref，恢复后依旧读不到字节。
         replaceEnvelopeAttachmentRefs(envelope, durableAttachmentRefs);
       }
+      const declaredClaim =
+        (input.provenance as InputProvenanceClaim | undefined) ??
+        (envelope.payload as { inputProvenance?: InputProvenanceClaim })?.inputProvenance;
+      const canonicalProvenance: TurnInputProvenance =
+        input.provenance && (input.provenance as TurnInputProvenance).origin
+          ? (input.provenance as TurnInputProvenance)
+          : admittedInputProvenance({
+              commandId: envelope.commandId,
+              sourceCommandId: envelope.commandId,
+              queueItemId: admission.queueItemId,
+              clientId: envelope.clientId || "cli",
+              declared: declaredClaim,
+            });
       const conversationInputIntent = conversationInputIntentSchema.parse({
         sourceCommandId: envelope.commandId,
         queueItemId: admission.queueItemId,
@@ -824,7 +844,7 @@ export function createConversationV4Gateway(
             : { state: "notRequested" },
         dispatch: { state: "admitted" },
         admittedAt: admission.admittedAt,
-        ...(input.provenance ? { provenance: input.provenance } : {}),
+        provenance: canonicalProvenance,
       });
       await context.deps.sessionStore.saveSessionInput({
         id: admission.queueItemId,
@@ -846,6 +866,9 @@ export function createConversationV4Gateway(
             attachmentRefs: durableAttachmentRefs,
             ...(conversationInputIntent.sharedContextRefs
               ? { sharedContextRefs: conversationInputIntent.sharedContextRefs }
+              : {}),
+            ...(conversationInputIntent.provenance
+              ? { provenance: conversationInputIntent.provenance }
               : {}),
           },
           conversationInputIntent,
@@ -1461,18 +1484,59 @@ export function createConversationV4Gateway(
         taskTypes: [...TASK_LIST_SESSION_TYPES],
         workspaceID: parsedRemote ? (workspaceId as WorkspaceId) : null,
       });
-      return stored.map((session) => ({
-        sessionId: String(session.id),
-        workspaceId,
-        ...(session.parentID ? { parentSessionId: String(session.parentID) } : {}),
-        title: session.title ?? "",
-        titleSource: normalizeStoredTitleSource(session.titleSource),
-        phase: "completedSuccess" as const,
-        sessionEnded: true,
-        hasBackgroundWork: false,
-        lastActivityAt: session.time?.updated ?? 0,
-        createdAt: session.time?.created ?? 0,
-      }));
+      // T-493: 未加载会话也必须带「暂停的队列」事实，否则后台恢复枚举不出重启前的
+      // error-paused 目标（seed 只有 store 元信息，live 投影要 pane 订阅才有）。
+      // 授权位在 session_entry、长度在 session_input：一次批读，不是每会话两查。
+      const queuePauses = new Map<
+        string,
+        {
+          autoDrain: boolean;
+          itemCount: number;
+          headItemId?: string;
+          pauseReason?: string;
+          pauseOrigin?: string;
+          pauseReasonCode?: string;
+        }
+      >();
+      try {
+        const facts = (await context.deps.sessionStore.listSessionQueuePauses?.({
+          sessionIDs: stored.map((session) => session.id),
+        })) ?? [];
+        for (const fact of facts) {
+          queuePauses.set(String(fact.sessionID), {
+            autoDrain: fact.autoDrain,
+            itemCount: fact.itemCount,
+            ...(fact.headItemId ? { headItemId: fact.headItemId } : {}),
+            ...(fact.pauseReason ? { pauseReason: fact.pauseReason } : {}),
+            ...(fact.pauseOrigin ? { pauseOrigin: fact.pauseOrigin } : {}),
+            ...(fact.pauseReasonCode ? { pauseReasonCode: fact.pauseReasonCode } : {}),
+          });
+        }
+      } catch (error) {
+        // 队列事实是恢复便利，不是列表正确性前提；读失败就当没有暂停队列。
+        context.logger?.warn("sessions-index stored queue pauses failed", {
+          error: error instanceof Error ? error.message : String(error),
+          event: "zcode_protocol.v4.sessions_index_queue_pause_failed",
+          module: "bootstrap.zcode_protocol",
+          workspaceId,
+        });
+      }
+      return stored.map((session) => {
+        const queuePause = queuePauses.get(String(session.id));
+        return {
+          sessionId: String(session.id),
+          workspaceId,
+          ...(session.parentID ? { parentSessionId: String(session.parentID) } : {}),
+          title: session.title ?? "",
+          titleSource: normalizeStoredTitleSource(session.titleSource),
+          phase: "completedSuccess" as const,
+          sessionEnded: true,
+          hasBackgroundWork: false,
+          ...(queuePause ? { queuePause } : {}),
+          lastActivityAt: session.time?.updated ?? 0,
+          createdAt: session.time?.created ?? 0,
+        };
+      });
     } catch (error) {
       context.logger?.warn("sessions-index stored summaries failed", {
         error: error instanceof Error ? error.message : String(error),
