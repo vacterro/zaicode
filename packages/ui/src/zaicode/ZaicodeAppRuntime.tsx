@@ -79,11 +79,10 @@ import { useZaicodeCrashResume } from "./zaicodeCrashResume.js";
 import { useZaicodeGoalContinuation } from "./zaicodeGoalContinuation.js";
 import { useZaicodeAutoGoalTail } from "./zaicodeAutoGoalTail.js";
 import { useZaicodeSidebarPaste } from "./zaicodeSidebarPaste.js";
-import { useZaicodeTurnRetryWatch } from "./zaicodeTurnRetryWatch.js";
-import { useZaicodeQueueRetryWatch } from "./zaicodeQueueRetryWatch.js";
 import { useZaicodeUnseenDoneWatch } from "./zaicodeUnseenDone.js";
 import { startZaicodeWorkerRecording } from "./zaicodeWorkerRecovery.js";
 import { useZaicodeWorkerWatch } from "./zaicodeWorkerWatch.js";
+import { useZaicodeBackgroundSupervisor } from "./zaicodeBackgroundSupervisor.js";
 import { ZaicodeSaipeggleHost } from "./saipeggle/ZaicodeSaipeggleView.js";
 import { ZaicodeProtrailOverlay } from "./protrail/ZaicodeProtrailOverlay.js";
 
@@ -387,10 +386,9 @@ function useZaicodeSchedulerPublishers(): void {
 function useZaicodeCrashSafety(): void {
   useEffect(() => startZaicodeWorkerRecording(), []);
   useZaicodeCrashResume();
-  // SRC-051: failed turns retry in the background too — no walk into the project needed.
-  useZaicodeTurnRetryWatch();
-  // T-361: error-paused queues resume in the background too — independent of visible pane.
-  useZaicodeQueueRetryWatch();
+  // T-505 (SAIHANDOFF Section 2/12): useZaicodeBackgroundSupervisor is the single
+  // canonical background supervisor for turn retry, queue retry, auto goal and sub-saipen collect.
+  // The overlapping standalone watches stand down so there is exactly one owner per session generation.
   // SRC-131: a run that finished while the operator was elsewhere gets marked unseen.
   useZaicodeUnseenDoneWatch();
   // T-234: an open Auto Goal that ended its turn is continued by ONE owner, here.
@@ -398,6 +396,9 @@ function useZaicodeCrashSafety(): void {
   // T-482 (SRC-345): ONE dynamic terminal /goal cc all, discharged after the
   // real user-work queue drains -- the same single-owner shape as the continuation.
   useZaicodeAutoGoalTail();
+  // T-505: single canonical background supervisor for ALL automatic dispatches
+  // (turn retry, queue retry, auto goal, sub-saipen collect) with P0-P8 priority.
+  useZaicodeBackgroundSupervisor();
   useZaicodeSidebarPaste(); // T-480 (SRC-343): hover Ctrl+V pastes to the hovered sidebar row.
 }
 
