@@ -555,6 +555,40 @@ export interface ZaicodeAuditAutopilotProject {
    * the guard itself is Host-side and never depends on model manners.
    */
   redundantAuditProposals?: number;
+  /**
+   * Round 2: expired supervisory waits, keyed by dependency kind+id. A legal
+   * wait that outlives its per-kind deadline is voided with a consult
+   * COOLDOWN backoff and counted here; three expiries on the same dependency
+   * park the project BLOCKED. A settled wait does not clear the count (the
+   * dependency proved it can strand the project three times), but a
+   * genuinely different dependencyId starts its own count.
+   */
+  expiredSupervisoryWaits?: Record<string, number> | null;
+  /**
+   * Round 2: consecutive DIRECT REVIEW defect deliveries that were not
+   * deliverable, on the same review source. Mirrors the incomplete-review
+   * strikes; three consecutive park the project BLOCKED instead of
+   * re-delivering the identical findings every tick.
+   */
+  directReviewDeliveryFailures?: number;
+  directReviewDeliveryFailureSource?: string | null;
+  /**
+   * Round 2: durable retry budget for the `fixWithSaipen` repair path.
+   * `attempts` counts consecutive no-job/never-terminal outcomes for the
+   * current campaignId; `nextRetryAt` gates `repair()` so a dead fix lane
+   * backs off instead of re-calling every tick. Three failures record a
+   * failed observation and park BLOCKED.
+   */
+  repairRetry?: { campaignId: string; attempts: number; nextRetryAt: string | null } | null;
+  /**
+   * Round 2: consecutive audit-generation failures (`audit.generate`
+   * returning null or throwing) for the current source. `nextEligibleAt`
+   * is the cooldown honoured in `tryOpen`; five consecutive failures on
+   * the same source park BLOCKED. Reset by any successful generation.
+   */
+  generationFailures?: number;
+  generationFailureSource?: string | null;
+  generationNextEligibleAt?: string | null;
 }
 
 /**

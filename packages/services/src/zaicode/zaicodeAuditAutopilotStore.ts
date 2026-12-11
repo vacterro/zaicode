@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { withFileLock } from "@zcode/shared/node";
 import { maybeThrowInjectedFsFault } from "../fs/fsFaultInjection.js";
@@ -160,6 +160,23 @@ export function createZaicodeAuditAutopilotStore(options: { rootDir: () => strin
   // silent wedge into an immediate, named refusal.
   const heldByContext = new AsyncLocalStorage<ReadonlySet<string>>();
   const eventKeyIndex = new Map<string, Set<string>>();
+  /**
+   * Round 2: incremental journal cache. `reconcile()` runs on EVERY
+   * withCampaign acquisition and used to re-read + re-parse the entire
+   * NDJSON journal, then slice the last 100 events. The journal is
+   * append-only (every writer in this store appends whole lines), so the
+   * cache keeps the parsed byte offset plus the key set and a bounded tail;
+   * each read parses only bytes appended since the last read. A shrink
+   * resets to a full parse. A trailing partial line (crash mid-append) is
+   * not consumed until a later append completes it. `readDirectorEvents`
+   * (diagnostics, cold path) still parses the full journal.
+   */
+  interface JournalCache {
+    offset: number;
+    keys: Set<string>;
+    tail: ZaicodeDirectorLifecycleRecord[];
+  }
+  const journalCaches = new Map<string, JournalCache>();
   let streamSeqIndex: Map<string, number> | null = null;
   let streamMaxSeq = 0;
 
@@ -284,22 +301,29 @@ export function createZaicodeAuditAutopilotStore(options: { rootDir: () => strin
     return streamSeqIndex;
   };
 
+  const parseJournalLine = (line: string): ZaicodeDirectorLifecycleRecord | null => {
+    const trimmed = line.trim();
+    if (!trimmed) return null;
+    try {
+      const parsed = JSON.parse(trimmed) as Partial<ZaicodeDirectorLifecycleRecord>;
+      if (parsed && typeof parsed.key === "string" && typeof parsed.id === "string") {
+        return parsed as ZaicodeDirectorLifecycleRecord;
+      }
+    } catch {
+      // Ignore trailing partial line after an abrupt crash.
+    }
+    return null;
+  };
+
+  /** Full parse. Cold diagnostics path (`readDirectorEvents`) only. */
   const readEventLog = (autopilotId: string): ZaicodeDirectorLifecycleRecord[] => {
     const path = eventLogFile(autopilotId);
     if (!existsSync(path)) return [];
     try {
       const records: ZaicodeDirectorLifecycleRecord[] = [];
       for (const line of readFileSync(path, "utf8").split(/\r?\n/)) {
-        const trimmed = line.trim();
-        if (!trimmed) continue;
-        try {
-          const parsed = JSON.parse(trimmed) as Partial<ZaicodeDirectorLifecycleRecord>;
-          if (parsed && typeof parsed.key === "string" && typeof parsed.id === "string") {
-            records.push(parsed as ZaicodeDirectorLifecycleRecord);
-          }
-        } catch {
-          // Ignore trailing partial line after an abrupt crash.
-        }
+        const record = parseJournalLine(line);
+        if (record) records.push(record);
       }
       return records;
     } catch {
@@ -307,11 +331,101 @@ export function createZaicodeAuditAutopilotStore(options: { rootDir: () => strin
     }
   };
 
+  /**
+   * Advance the incremental cache to the journal's current size and return
+   * it: every key ever appended plus the bounded tail reconcile needs. The
+   * same totals a full parse would yield, for an append-only journal.
+   */
+  const readJournalIncremental = (autopilotId: string): JournalCache => {
+    const path = eventLogFile(autopilotId);
+    let size: number;
+    try {
+      size = existsSync(path) ? statSync(path).size : 0;
+    } catch {
+      size = 0;
+    }
+    let cache = journalCaches.get(autopilotId);
+    if (!cache || size < cache.offset) {
+      cache = { offset: 0, keys: new Set<string>(), tail: [] };
+      journalCaches.set(autopilotId, cache);
+    }
+    if (size === cache.offset) return cache;
+    let fd: number | null = null;
+    try {
+      fd = openSync(path, "r");
+      const boundedSize = fstatSync(fd).size;
+      const start = Math.min(cache.offset, boundedSize);
+      const length = boundedSize - start;
+      const buffer = Buffer.alloc(length);
+      readSync(fd, buffer, 0, length, start);
+      const text = buffer.toString("utf8");
+      const lastNewline = text.lastIndexOf("\n");
+      let consumedText: string;
+      let consumedBytes: number;
+      if (lastNewline >= 0) {
+        consumedText = text.slice(0, lastNewline + 1);
+        consumedBytes = Buffer.byteLength(consumedText, "utf8");
+      } else if (parseJournalLine(text)) {
+        // A complete record with no trailing newline (external writer):
+        // consume it. Every in-store append ends with "\n", so this is the
+        // cold edge, and the next in-store append starts a fresh line.
+        consumedText = text;
+        consumedBytes = length;
+      } else {
+        // Partial trailing line: leave the offset at its start so a later
+        // append completes it, exactly like the full parse skipping it.
+        return cache;
+      }
+      for (const line of consumedText.split(/\r?\n/)) {
+        const record = parseJournalLine(line);
+        if (!record) continue;
+        cache.keys.add(record.key);
+        cache.tail.push(record);
+        if (cache.tail.length > ZAICODE_DIRECTOR_ACTIVE_EVENT_LIMIT) {
+          cache.tail.splice(0, cache.tail.length - ZAICODE_DIRECTOR_ACTIVE_EVENT_LIMIT);
+        }
+      }
+      cache.offset = start + consumedBytes;
+    } catch {
+      // Unreadable journal: reconcile proceeds on the cached prefix.
+    } finally {
+      if (fd !== null) {
+        try {
+          closeSync(fd);
+        } catch {
+          // Nothing to release twice.
+        }
+      }
+    }
+    return cache;
+  };
+
+  /** Reflect records this store just appended so the next read need not re-parse them. */
+  const noteJournalAppended = (
+    autopilotId: string,
+    records: readonly ZaicodeDirectorLifecycleRecord[],
+    bytesWritten: number,
+  ): void => {
+    const cache = journalCaches.get(autopilotId);
+    if (!cache) return;
+    for (const record of records) {
+      cache.keys.add(record.key);
+      cache.tail.push(record);
+      if (cache.tail.length > ZAICODE_DIRECTOR_ACTIVE_EVENT_LIMIT) {
+        cache.tail.splice(0, cache.tail.length - ZAICODE_DIRECTOR_ACTIVE_EVENT_LIMIT);
+      }
+    }
+    cache.offset += bytesWritten;
+  };
+
   const ensureEventKeys = (autopilotId: string): Set<string> => {
     let keys = eventKeyIndex.get(autopilotId);
-    if (keys) return keys;
-    keys = new Set<string>();
-    for (const record of readEventLog(autopilotId)) keys.add(record.key);
+    if (keys) {
+      // The incremental journal may have grown since this set was built.
+      for (const key of readJournalIncremental(autopilotId).keys) keys.add(key);
+      return keys;
+    }
+    keys = new Set(readJournalIncremental(autopilotId).keys);
     const campaign = load(autopilotId);
     for (const record of campaign?.directorEvents ?? []) keys.add(record.key);
     eventKeyIndex.set(autopilotId, keys);
@@ -439,13 +553,16 @@ export function createZaicodeAuditAutopilotStore(options: { rootDir: () => strin
   const reconcile = (autopilotId: string): void => {
     const campaign = load(autopilotId);
     if (!campaign) return;
-    const journal = readEventLog(autopilotId);
-    const journalKeys = new Set(journal.map((record) => record.key));
+    // Round 2: incremental (keys = every journal key, tail = last
+    // ZAICODE_DIRECTOR_ACTIVE_EVENT_LIMIT records) instead of a full parse
+    // on every lock acquisition. Same totals for an append-only journal.
+    const journal = readJournalIncremental(autopilotId);
+    const journalKeys = journal.keys;
     const known = new Set((campaign.directorEvents ?? []).map((record) => record.key));
     let changed = false;
     let journalNeedsRepair = false;
 
-    for (const record of journal.slice(-ZAICODE_DIRECTOR_ACTIVE_EVENT_LIMIT)) {
+    for (const record of journal.tail) {
       if (known.has(record.key)) continue;
       campaign.directorEvents ??= [];
       campaign.directorEvents.push(record);
@@ -491,7 +608,9 @@ export function createZaicodeAuditAutopilotStore(options: { rootDir: () => strin
       const path = eventLogFile(autopilotId);
       mkdirSync(dirname(path), { recursive: true });
       const missing = (campaign.directorEvents ?? []).filter((record) => !journalKeys.has(record.key));
-      appendFileSync(path, `${missing.map((record) => JSON.stringify(record)).join("\n")}\n`, "utf8");
+      const payload = `${missing.map((record) => JSON.stringify(record)).join("\n")}\n`;
+      appendFileSync(path, payload, "utf8");
+      noteJournalAppended(autopilotId, missing, Buffer.byteLength(payload, "utf8"));
     }
 
     if (!changed) return;
@@ -572,8 +691,10 @@ export function createZaicodeAuditAutopilotStore(options: { rootDir: () => strin
       if (keys.has(record.key)) return;
       const path = eventLogFile(autopilotId);
       mkdirSync(dirname(path), { recursive: true });
-      appendFileSync(path, `${JSON.stringify(record)}\n`, "utf8");
+      const payload = `${JSON.stringify(record)}\n`;
+      appendFileSync(path, payload, "utf8");
       keys.add(record.key);
+      noteJournalAppended(autopilotId, [record], Buffer.byteLength(payload, "utf8"));
     },
     readDirectorEvents(autopilotId) {
       const fromLog = readEventLog(autopilotId);

@@ -20,7 +20,9 @@ import {
   zaicodeAuditAutopilotHoldsWorkspace,
   zaicodeAuditAutopilotNewCampaign,
   zaicodeAuditAutopilotNoteFindings,
+  zaicodeAuditAutopilotExecutorWaitUnreachable,
   zaicodeAuditAutopilotObserveExecutor,
+  zaicodeAuditAutopilotParkExecutorWaitUnreachable,
   zaicodeAuditAutopilotPause,
   zaicodeAuditAutopilotResume,
   zaicodeAuditAutopilotRollUp,
@@ -158,6 +160,25 @@ export function directorFeedbackRetryDelayMs(attempts: number): number {
 }
 
 /**
+ * Round 2: per-kind legal-wait deadlines. A supervisory WAIT_FOR_DEPENDENCY
+ * is a promise that a named producer will deliver evidence; without a bound
+ * `wait.startedAt` was never compared to now and the promise was kept
+ * forever. On expiry the wait is voided with the consult COOLDOWN backoff,
+ * the project's wait-attempt counter for that dependency grows, and after
+ * `ZAICODE_DIRECTOR_SUPERVISORY_WAIT_MAX_EXPIRED` expired waits on the same
+ * dependency the project parks BLOCKED. The VERIFICATION became-unassigned
+ * self-heal (producer gone -> void immediately) is unchanged and does not
+ * count as an expiry.
+ */
+export const ZAICODE_DIRECTOR_SUPERVISORY_WAIT_DEADLINE_MS = {
+  AUTHORITY: 30 * 60_000,
+  EXECUTOR: 2 * 60 * 60_000,
+  VERIFICATION: 30 * 60_000,
+  DELIVERY: 30 * 60_000,
+} as const;
+export const ZAICODE_DIRECTOR_SUPERVISORY_WAIT_MAX_EXPIRED = 3;
+
+/**
  * The A3 Quick3 autopilot: the parent that carries one operator Start across
  * many audit iterations.
  *
@@ -222,6 +243,13 @@ interface SupervisoryOperation {
   completion: Promise<void> | null;
   landed?: boolean;
   reconciled?: boolean;
+  /**
+   * Round 2: true once the in-flight slot was abandoned (caller timeout won
+   * the abort race) and released. Identity-checked delete in the release
+   * path guarantees a late transport settle can never evict its successor --
+   * the same fencing `InFlightOperationSlot.abandon` applies.
+   */
+  abandoned?: boolean;
 }
 
 export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotService {
@@ -2262,6 +2290,24 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
             if (signal.aborted) rejectOnAbort();
             try {
               return await Promise.race([call, aborted.promise]);
+            } catch (error) {
+              // Round 2 (abandon pattern): the caller-side race settled by
+              // timeout/abort while the transport may still be hung. The
+              // in-flight slot is released NOW (identity-checked) so the
+              // next queued consult for this workspace can admit; the late
+              // transport settle becomes a no-op. Fencing is unchanged: the
+              // pending decision's reservationKey/decisionId check in
+              // Phase 3 already discards a late reply that no longer owns
+              // the decision, and the signal stays aborted for cooperative
+              // callees.
+              if (signal.aborted && !operation.abandoned) {
+                operation.abandoned = true;
+                if (this.supervisoryInFlight.get(key) === operation) {
+                  this.supervisoryInFlight.delete(key);
+                }
+                this.admitSupervisoryConsultations();
+              }
+              throw error;
             } finally {
               signal.removeEventListener("abort", rejectOnAbort);
             }
@@ -2754,11 +2800,25 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
         }
       }
     } catch (error) {
-      decisions.push({
-        workspaceKey: project.workspaceKey,
-        code: "OBSERVATION_DEFERRED",
-        reason: `executor observation did not answer (${errorText(error)}); the executor wait is unchanged`,
-      });
+      // A failed layer read is still an unanswered check: the owner did not
+      // answer inside its bound. Count it exactly like an `unknown` phase so
+      // the unreachable bound below can ever fire -- returning with the
+      // counters untouched left a dead inbox indistinguishable from a slow
+      // executor, forever.
+      project.executorWait = {
+        ...wait,
+        lastCheckAt: at,
+        checks: wait.checks + 1,
+        unanswered: wait.unanswered + 1,
+      };
+      const parked = this.parkExecutorWaitIfUnreachable(campaign, project, at);
+      if (!parked) {
+        decisions.push({
+          workspaceKey: project.workspaceKey,
+          code: "OBSERVATION_DEFERRED",
+          reason: `executor observation did not answer (${errorText(error)}); the executor wait is unchanged`,
+        });
+      }
       return;
     }
     const decision = zaicodeAuditAutopilotObserveExecutor(
@@ -2766,6 +2826,19 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
       project.workspaceKey,
       observation,
     );
+    // Round 2: a continuing wait whose owner stopped answering (or whose
+    // unanswered streak outlived the age bound) parks BLOCKED instead of
+    // counting forever. A `working`/`pending` answer resets `unanswered`,
+    // so legitimately long executor work stays alive -- only
+    // unreachable/no-progress parks.
+    if (
+      project.state === "WAITING_EXECUTOR" &&
+      project.executorWait &&
+      observation.phase === "unknown" &&
+      zaicodeAuditAutopilotExecutorWaitUnreachable(project.executorWait, observation.at)
+    ) {
+      this.parkExecutorWaitIfUnreachable(campaign, project, at);
+    }
     decisions.push({
       workspaceKey: project.workspaceKey,
       code: decision.code,
@@ -2802,6 +2875,29 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
     // `lastCheckAt` are the evidence that the campaign is alive, not wedged.
     if (decision.code !== "EXECUTOR_WORKING")
       actions.push(`${project.projectName}: ${decision.reason}`);
+  }
+
+  /**
+   * Round 2: park a WAITING_EXECUTOR project BLOCKED/EXECUTOR_UNREACHABLE once
+   * the shared bound fires (unanswered >= 10, or wait age > 6h from
+   * `executorWait.since` while unanswered). Returns whether it parked; the
+   * caller already pushed its decision for the non-parked path.
+   */
+  private parkExecutorWaitIfUnreachable(
+    campaign: ZaicodeAuditAutopilotCampaign,
+    project: ZaicodeAuditAutopilotProject,
+    at: string,
+  ): boolean {
+    const wait = project.executorWait;
+    if (!wait || project.state !== "WAITING_EXECUTOR") return false;
+    if (!zaicodeAuditAutopilotExecutorWaitUnreachable(wait, at)) return false;
+    const reason =
+      wait.unanswered >= 10
+        ? `the owner of ${wait.layerRel} did not answer ${wait.unanswered} consecutive checks (bound 10); executor unreachable, parking instead of waiting forever`
+        : `the wait on ${wait.layerRel} has been unanswered since ${wait.since}, past the 6h bound; executor unreachable, parking instead of waiting forever`;
+    if (!zaicodeAuditAutopilotParkExecutorWaitUnreachable(campaign, project.workspaceKey, at, reason))
+      return false;
+    return true;
   }
 
   /**
@@ -3765,6 +3861,63 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
   ): Promise<boolean> {
     const wait = decision.wait;
     if (!wait || Date.parse(at) < Date.parse(wait.nextEligibleAt)) return false;
+    // Round 2: legal-wait deadline. `wait.startedAt` is now compared to now:
+    // past the per-kind bound the wait is void (returned completed so the
+    // caller clears the decision and re-consults), stamped with the consult
+    // COOLDOWN backoff the stale path uses, and counted per dependency.
+    // Three expiries on the same dependency park BLOCKED. The VERIFICATION
+    // became-unassigned self-heal below stays ahead of this for its kind --
+    // a producer that vanished voids immediately and is not an expiry.
+    const deadlineMs =
+      ZAICODE_DIRECTOR_SUPERVISORY_WAIT_DEADLINE_MS[wait.dependency];
+    const startedMs = Date.parse(wait.startedAt);
+    const nowMs = Date.parse(at);
+    const expired =
+      Number.isFinite(deadlineMs) &&
+      Number.isFinite(startedMs) &&
+      Number.isFinite(nowMs) &&
+      nowMs - startedMs > deadlineMs &&
+      !(wait.dependency === "VERIFICATION" && !this.verificationProducerAssigned(campaign, project));
+    if (expired) {
+      const key = `${wait.dependency}:${wait.dependencyId}`;
+      project.expiredSupervisoryWaits ??= {};
+      project.expiredSupervisoryWaits[key] = (project.expiredSupervisoryWaits[key] ?? 0) + 1;
+      const attempts = project.expiredSupervisoryWaits[key]!;
+      project.lastSupervisoryConsult = {
+        sourceIdentity: decision.sourceIdentity,
+        generation: decision.generation,
+        ...(decision.inputKey ? { inputKey: decision.inputKey } : {}),
+        decisionId: decision.decisionId,
+        at,
+        outcome: "COOLDOWN",
+        nextEligibleAt: new Date(nowMs + 60_000).toISOString(),
+        reason: `supervisory ${wait.dependency} wait on ${wait.dependencyId} expired after ${Math.round((nowMs - startedMs) / 60_000)}min (deadline ${Math.round(deadlineMs / 60_000)}min); expiry ${attempts} of ${ZAICODE_DIRECTOR_SUPERVISORY_WAIT_MAX_EXPIRED}`,
+      };
+      project.directorStopReason = "WAITING_RESOURCE";
+      if (attempts >= ZAICODE_DIRECTOR_SUPERVISORY_WAIT_MAX_EXPIRED) {
+        project.state = "BLOCKED";
+        project.stop = {
+          by: "blocked",
+          code: "DIRECTOR_MISSION_BLOCKED",
+          reason: `${wait.dependency} dependency ${wait.dependencyId} expired ${attempts} supervisory waits in a row (${wait.completionCondition}); parking BLOCKED instead of waiting forever`,
+          at,
+        };
+        project.directorStopReason = "DIRECTOR_MISSION_BLOCKED";
+        this.setProjectLifecycle(
+          project,
+          "BLOCKED",
+          project.stop.reason,
+          at,
+          {
+            nextAction:
+              "Restore the stranded dependency producer, then resume the campaign",
+            blockerCode: "DIRECTOR_MISSION_BLOCKED",
+          },
+        );
+        zaicodeAuditAutopilotRollUp(campaign, at);
+      }
+      return true;
+    }
     wait.nextEligibleAt = new Date(Date.parse(at) + 60_000).toISOString();
     if (wait.dependency === "AUTHORITY")
       return (await this.verifyGrantForRepair(campaign, project, at)).covered;
@@ -3963,6 +4116,24 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
     project: ZaicodeAuditAutopilotProject,
     at: string,
   ): Promise<string> {
+    // Round 2: a generation-failure cooldown (same source) is honoured
+    // before any dispatch decision, so a dead generate lane backs off
+    // instead of being retried at heartbeat rate. A source change resets
+    // the gate (the counter is per-source).
+    if (
+      project.generationNextEligibleAt &&
+      project.generationFailureSource &&
+      Date.parse(project.generationNextEligibleAt) > Date.parse(at)
+    ) {
+      this.setProjectLifecycle(
+        project,
+        "INSPECTING_SOURCE",
+        `Audit generation is cooling down until ${project.generationNextEligibleAt} after ${project.generationFailures} failure(s) on ${project.generationFailureSource}`,
+        at,
+        { nextAction: `Retry audit generation at ${project.generationNextEligibleAt}` },
+      );
+      return `${project.projectName}: audit generation cooling down until ${project.generationNextEligibleAt}`;
+    }
     // SAIHANDOFF-14 §4 (T-686): an in-flight DIRECT REVIEW owns the tick until
     // its job settles. Nothing else may dispatch into the same investigation.
     const settledDirectReview = await this.settleDirectorDirectReview(campaign, project, at);
@@ -4132,8 +4303,27 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
         const completed = await this.observeSupervisoryWait(campaign, project, sup, at);
         if (!completed)
           return `${project.projectName}: Director is waiting for ${sup.wait.completionCondition}`;
-        project.lastSupervisoryConsult = null;
+        // A normal settlement clears the consult so the fresh decision is
+        // consulted immediately. An EXPIRY void (round 2) instead stamped a
+        // COOLDOWN consult at `at` inside observeSupervisoryWait -- preserve
+        // that stamp: tryOpen honours its nextEligibleAt before queueing, so
+        // the voided wait backs off instead of re-consulting at full rate.
+        // A BLOCKED park fences the queued consult in Phase 1 regardless.
+        const expiredStamp =
+          project.lastSupervisoryConsult?.outcome === "COOLDOWN" &&
+          project.lastSupervisoryConsult.at === at
+            ? project.lastSupervisoryConsult
+            : null;
+        project.lastSupervisoryConsult = expiredStamp;
         project.lastSupervisoryDecision = null;
+        if (expiredStamp) {
+          // Expiry void: do NOT force-queue a fresh consult this tick --
+          // the COOLDOWN stamp gates re-consult in tryOpen until its
+          // window elapses. (A BLOCKED park is already recorded; the
+          // stamp is its backoff provenance.)
+          if (project.state !== "BLOCKED") project.directorStopReason = "WAITING_RESOURCE";
+          return `${project.projectName}: supervisory ${sup.wait.dependency} wait expired (${sup.wait.completionCondition} never arrived); backing off until ${expiredStamp.nextEligibleAt}`;
+        }
         project.directorStopReason = null;
         this.supervisoryQueue.set(this.supervisoryKey(campaign.autopilotId, project.workspaceKey), {
           autopilotId: campaign.autopilotId,
@@ -4169,6 +4359,37 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
           nextEligibleAt: new Date(Date.parse(at) + 60_000).toISOString(),
           reason: "previous Host exited with a provider invocation still outstanding",
         };
+      }
+      // Round 2: a direct-review delivery retry (pendingFeedbackRetry keyed
+      // by auditCampaignId `direct-review:<reviewId>`) gates re-consult.
+      // Before its bounded backoff elapses the tick waits on the retry
+      // instead of re-running the identical review into the identical
+      // refusal; once due, the retry re-delivers the persisted handoff
+      // first (its reschedule re-arms the gate), and only then may a fresh
+      // consult queue.
+      if (
+        !sup &&
+        project.pendingFeedbackRetry &&
+        !project.pendingFeedbackRetry.disabled &&
+        project.pendingFeedbackRetry.auditCampaignId.startsWith("direct-review:")
+      ) {
+        const retry = project.pendingFeedbackRetry;
+        const retryDue =
+          !retry.nextRetryAt || Date.parse(retry.nextRetryAt) <= Date.parse(at);
+        if (!retryDue) {
+          this.setProjectLifecycle(
+            project,
+            "INSPECTING_SOURCE",
+            `Direct Review corrective handoff ${retry.handoffId} was not deliverable (${retry.lastError}); bounded feedback retry at ${retry.nextRetryAt}`,
+            at,
+            { nextAction: `Retry the corrective handoff at ${retry.nextRetryAt}` },
+          );
+          return `${project.projectName}: awaiting the bounded Direct Review delivery retry at ${retry.nextRetryAt}`;
+        }
+        const retryDecisions: ZaicodeAuditAutopilotStepResult["decisions"] = [];
+        const retryActions: string[] = [];
+        await this.retryPendingDirectorFeedback(campaign, project, retryDecisions, retryActions, at);
+        if (retryActions.length > 0) return retryActions[0]!;
       }
       const consult =
         project.lastSupervisoryConsult?.inputKey === inputKey
@@ -4306,8 +4527,17 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
             dependency.kind === "DELIVERY" &&
             (await this.observeSupervisoryWait(campaign, project, sup, at))
           ) {
-            project.lastSupervisoryConsult = null;
+            const expiredStamp =
+              project.lastSupervisoryConsult?.outcome === "COOLDOWN" &&
+              project.lastSupervisoryConsult.at === at
+                ? project.lastSupervisoryConsult
+                : null;
+            project.lastSupervisoryConsult = expiredStamp;
             project.lastSupervisoryDecision = null;
+            if (expiredStamp) {
+              if (project.state !== "BLOCKED") project.directorStopReason = "WAITING_RESOURCE";
+              return `${project.projectName}: supervisory DELIVERY wait expired; backing off until ${expiredStamp.nextEligibleAt}`;
+            }
             project.directorStopReason = null;
             this.supervisoryQueue.set(
               this.supervisoryKey(campaign.autopilotId, project.workspaceKey),
@@ -5213,14 +5443,121 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
         },
       });
       if (delivered.deliveryState === "QUEUED" || delivered.deliveryState === "ADMITTED") {
+        project.directReviewDeliveryFailures = 0;
+        project.directReviewDeliveryFailureSource = null;
         return finish(
           `the DIRECT REVIEW found ${found.length} defect(s) and delivered the corrective handoff to the executor (${delivered.sessionId ?? "resolved"})`,
         );
       }
+      // Round 2: mirror the corrective-work downgrade path -- a
+      // not-deliverable delivery is recorded durably (pendingFeedbackRetry
+      // keyed by this review, backoff honouring delivered.retryable) and
+      // counted as a strike on this source. Three consecutive
+      // not-deliverable outcomes on the same source park BLOCKED (the
+      // incomplete-review strike pattern above) instead of re-running the
+      // identical review + identical refusal every tick. The retry itself
+      // is the corrective path's: retryPendingDirectorFeedback re-delivers
+      // the persisted handoff on its bounded schedule, and tryOpen's gate
+      // below withholds re-consult until that schedule permits.
+      const sameSource = project.directReviewDeliveryFailureSource === reviewSource;
+      project.directReviewDeliveryFailures = sameSource
+        ? (project.directReviewDeliveryFailures ?? 0) + 1
+        : 1;
+      project.directReviewDeliveryFailureSource = reviewSource;
+      const failures = project.directReviewDeliveryFailures;
+      project.pendingFeedbackRetry = {
+        handoffId: artifact.handoffId,
+        deliveryKey: `direct-review-delivery:${review.reviewId}`,
+        auditCampaignId,
+        auditRunId: review.reviewId,
+        auditedSourceIdentity: reviewSource,
+        attempts: failures,
+        lastError: delivered.reason,
+        lastState: delivered.deliveryState,
+        lastAttemptAt: at,
+        nextRetryAt: delivered.retryable
+          ? new Date(Date.parse(at) + directorFeedbackRetryDelayMs(failures)).toISOString()
+          : null,
+        disabled: !delivered.retryable,
+      };
+      if (failures >= 3) {
+        project.state = "BLOCKED";
+        project.stop = {
+          by: "blocked",
+          code: "DIRECTOR_MISSION_BLOCKED",
+          reason: `three consecutive DIRECT REVIEWs on ${reviewSource} found defects whose corrective handoff was not deliverable (${delivered.reason})`,
+          at,
+        };
+        project.directorStopReason = "DIRECTOR_MISSION_BLOCKED";
+        this.setProjectLifecycle(
+          project,
+          "BLOCKED",
+          project.stop.reason,
+          at,
+          {
+            nextAction:
+              "Restore a deliverable executor session or authority for this source, then resume",
+            blockerCode: "DIRECTOR_MISSION_BLOCKED",
+          },
+        );
+        zaicodeAuditAutopilotRollUp(campaign, at);
+        return finish(
+          `the DIRECT REVIEW found ${found.length} defect(s); the corrective handoff was not deliverable (${delivered.reason}); parked after three consecutive not-deliverable outcomes on the same source`,
+        );
+      }
+      return finish(
+        `the DIRECT REVIEW found ${found.length} defect(s); the corrective handoff was not deliverable yet (${delivered.reason}); bounded feedback retry scheduled (attempt ${failures} of 3)`,
+      );
     }
     return finish(
       `the DIRECT REVIEW found ${found.length} defect(s); the corrective handoff was not deliverable yet`,
     );
+  }
+
+  /**
+   * Round 2: count one audit-generation failure. Backoff reuses
+   * `directorFeedbackRetryDelayMs`; five consecutive failures on the same
+   * source park BLOCKED. Caller releases the slot before calling.
+   */
+  private noteGenerationFailure(
+    campaign: ZaicodeAuditAutopilotCampaign,
+    project: ZaicodeAuditAutopilotProject,
+    sourceIdentity: string,
+    at: string,
+    detail: string,
+  ): string {
+    const sameSource = project.generationFailureSource === sourceIdentity;
+    project.generationFailures = sameSource ? (project.generationFailures ?? 0) + 1 : 1;
+    project.generationFailureSource = sourceIdentity;
+    const failures = project.generationFailures;
+    project.generationNextEligibleAt =
+      failures >= 5
+        ? null
+        : new Date(Date.parse(at) + directorFeedbackRetryDelayMs(failures)).toISOString();
+    if (failures >= 5) {
+      project.state = "BLOCKED";
+      project.stop = {
+        by: "blocked",
+        code: "DIRECTOR_MISSION_BLOCKED",
+        reason: `audit generation failed 5 consecutive times on ${sourceIdentity} (${detail})`,
+        at,
+      };
+      project.directorStopReason = "DIRECTOR_MISSION_BLOCKED";
+      this.setProjectLifecycle(project, "BLOCKED", project.stop.reason, at, {
+        nextAction: "Repair the audit generation lane for this source, then resume",
+        blockerCode: "DIRECTOR_MISSION_BLOCKED",
+      });
+      zaicodeAuditAutopilotRollUp(campaign, at);
+      return `${project.projectName}: audit generation failed 5 consecutive times on the same source (${detail}); parked BLOCKED`;
+    }
+    this.setProjectLifecycle(
+      project,
+      "INSPECTING_SOURCE",
+      `Audit generation failed (${detail}); retry at ${project.generationNextEligibleAt} (attempt ${failures} of 5)`,
+      at,
+      { nextAction: `Retry audit generation at ${project.generationNextEligibleAt}` },
+    );
+    return `${project.projectName}: the audit campaign could not be created (${detail}); attempt ${failures} of 5, retry at ${project.generationNextEligibleAt}`;
   }
 
   private async openIteration(
@@ -5253,23 +5590,43 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
       at,
       reauditCtx ? formatReauditEvidenceLines(reauditCtx) : [],
     );
-    const generated = await this.deps.audit.generate(
-      {
-        workspaceKey: project.workspaceKey,
-        workspacePath: project.workspacePath,
-        projectName: project.projectName,
-      },
-      {
-        ...directorInput,
-        // T-686 §9: the escalation belongs to the iteration this opens, so it
-        // travels with the audit campaign and every one of its waves.
-        ...(project.strategyDirective ? { strategyDirective: project.strategyDirective } : {}),
-      },
-    );
+    // Round 2: generation runs under boundedObservation like every other
+    // external read (a hung generate owned the campaign lock forever), and
+    // a null/throwing generation is a counted, backed-off failure instead
+    // of an every-tick retry. Five consecutive failures on the same source
+    // park BLOCKED. The `audit.work` throw path below keeps its existing
+    // re-launch semantics: inventing a clean re-launch lane here would
+    // race the campaign the work call may have admitted, so it is noted,
+    // not built.
+    let generated: Awaited<ReturnType<typeof this.deps.audit.generate>>;
+    try {
+      generated = await this.boundedObservation(
+        "audit generation",
+        this.deps.audit.generate(
+          {
+            workspaceKey: project.workspaceKey,
+            workspacePath: project.workspacePath,
+            projectName: project.projectName,
+          },
+          {
+            ...directorInput,
+            // T-686 §9: the escalation belongs to the iteration this opens, so it
+            // travels with the audit campaign and every one of its waves.
+            ...(project.strategyDirective ? { strategyDirective: project.strategyDirective } : {}),
+          },
+        ),
+      );
+    } catch (error) {
+      releaseSlot();
+      return this.noteGenerationFailure(campaign, project, sourceIdentity, at, errorText(error));
+    }
     if (!generated) {
       releaseSlot();
-      return `${project.projectName}: the audit campaign could not be created`;
+      return this.noteGenerationFailure(campaign, project, sourceIdentity, at, "audit generation returned null");
     }
+    project.generationFailures = 0;
+    project.generationFailureSource = null;
+    project.generationNextEligibleAt = null;
     if (reauditCtx?.previousHandoff) {
       updateDirectorHandoffArtifact(
         this.deps.store.root(),
@@ -6121,17 +6478,66 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
       };
     }
 
-    const fixed = await this.deps.audit.fixWithSaipen(project.campaignId!);
-    const jobId = fixed?.fixJobId;
-    if (!jobId)
+    // Round 2: durable retry budget for the fix lane. A fixWithSaipen that
+    // creates no job (or a job that never reaches terminal) used to loop
+    // every tick forever. `repairRetry` (keyed by campaignId) backs the
+    // lane off with directorFeedbackRetryDelayMs and, after 3 failures,
+    // records a failed observation and parks BLOCKED truthfully. The
+    // created-but-never-terminal age check uses the job record's own
+    // `startedAt` when the jobs port exposes one (it currently does not --
+    // `get` returns status/finishedAt/modelCalls only), so a live job is
+    // still awaited within this tick's observation and the retry budget
+    // bounds the no-job loop; a startedAt-based age gate is noted, not
+    // invented, in the round-2 report.
+    const retryState =
+      project.repairRetry?.campaignId === project.campaignId ? project.repairRetry : null;
+    if (
+      retryState?.nextRetryAt &&
+      Date.parse(retryState.nextRetryAt) > Date.parse(at)
+    ) {
       return {
-        action: `${project.projectName}: findings reported but no remediation job was created`,
+        action: `${project.projectName}: remediation job creation is backing off until ${retryState.nextRetryAt} (attempt ${retryState.attempts} of 3)`,
         dispatchNext: false,
       };
+    }
+    const noteRepairFailure = (reason: string) => {
+      const attempts = (retryState?.attempts ?? 0) + 1;
+      project.repairRetry = {
+        campaignId: project.campaignId!,
+        attempts,
+        nextRetryAt:
+          attempts >= 3
+            ? null
+            : new Date(Date.parse(at) + directorFeedbackRetryDelayMs(attempts)).toISOString(),
+      };
+    };
+    const fixed = await this.deps.audit.fixWithSaipen(project.campaignId!);
+    const jobId = fixed?.fixJobId;
+    if (!jobId) {
+      noteRepairFailure("fixWithSaipen created no remediation job");
+      if ((project.repairRetry?.attempts ?? 0) >= 3) {
+        return autopilotRecordResult(
+          campaign,
+          project,
+          autopilotFailedObservation(
+            project,
+            "fixWithSaipen created no remediation job on 3 consecutive attempts; findings are recorded but no repair lane exists",
+            at,
+          ),
+          decisions,
+          `${project.projectName}: remediation unavailable after 3 attempts (no job created)`,
+        );
+      }
+      return {
+        action: `${project.projectName}: findings reported but no remediation job was created (attempt ${project.repairRetry?.attempts} of 3; retry at ${project.repairRetry?.nextRetryAt ?? at})`,
+        dispatchNext: false,
+      };
+    }
     const job = await this.deps.jobs.get(jobId);
     const finished = job?.status === "completed";
     if (!job || (!finished && !TERMINAL_JOB_FAILURES.includes(job.status)))
       return { action: null, dispatchNext: false };
+    project.repairRetry = null;
 
     const sourceNow = await this.deps.audit.sourceIdentityOf(project.workspacePath, undefined, {
       fresh: true,

@@ -288,4 +288,56 @@ function refusal(
   };
 }
 
+/**
+ * Round-2 autonomy bounds for the executor wait, shared so the service and
+ * this transition agree on exactly when "still waiting" becomes "unreachable".
+ *
+ * `unanswered` counts CONSECUTIVE checks the owner did not answer (reset by any
+ * answered check -- see {@link zaicodeAuditAutopilotAwaitAfterObservation}).
+ * `MAX_AGE_MS` bounds the wait itself, measured from `executorWait.since` and
+ * consulted only while unanswered, so a working-but-progressing executor is
+ * never parked by age alone.
+ */
+export const ZAICODE_AUDIT_EXECUTOR_WAIT_MAX_UNANSWERED = 10;
+export const ZAICODE_AUDIT_EXECUTOR_WAIT_MAX_AGE_MS = 6 * 60 * 60_000;
+
+/**
+ * Whether a continuing executor wait has crossed into unreachable territory.
+ * Pure over the recorded counters and the wait's own start, so the park
+ * decision is identical for every caller and every tick.
+ */
+export function zaicodeAuditAutopilotExecutorWaitUnreachable(
+  wait: Pick<ZaicodeAuditAutopilotAwait, "since" | "unanswered">,
+  at: string,
+): boolean {
+  if (wait.unanswered >= ZAICODE_AUDIT_EXECUTOR_WAIT_MAX_UNANSWERED) return true;
+  const sinceMs = Date.parse(wait.since);
+  const atMs = Date.parse(at);
+  return (
+    Number.isFinite(sinceMs) &&
+    Number.isFinite(atMs) &&
+    atMs - sinceMs > ZAICODE_AUDIT_EXECUTOR_WAIT_MAX_AGE_MS
+  );
+}
+
+/**
+ * Park a WAITING_EXECUTOR project BLOCKED with EXECUTOR_UNREACHABLE semantics.
+ * The wait record is kept (not cleared) as the evidence of how long the owner
+ * was unreachable; `stop` names the exact bound that fired.
+ */
+export function zaicodeAuditAutopilotParkExecutorWaitUnreachable(
+  campaign: ZaicodeAuditAutopilotCampaign,
+  workspaceKey: string,
+  at: string,
+  reason: string,
+): boolean {
+  const project = zaicodeAuditAutopilotProject(campaign, workspaceKey);
+  if (!project || project.state !== "WAITING_EXECUTOR" || !project.executorWait) return false;
+  project.state = "BLOCKED";
+  project.stop = { by: "blocked", code: "EXECUTOR_UNREACHABLE", reason, at };
+  campaign.updatedAt = at;
+  zaicodeAuditAutopilotRollUp(campaign, at);
+  return true;
+}
+
 export type { ZaicodeAuditAutopilotAwait };

@@ -57,6 +57,19 @@ const SESSION_RACE_COOLDOWN_MS = 15_000;
 // the nextEligibleAt is an admissibility bound, never a permission -- the
 // retry still re-reserves budget and re-resolves the model route.
 const RESOURCE_REFUSED_RETRY_MS = 60_000;
+// Round 2: a SKIPPED_STALE consult (input changed during inference, or
+// admission raced a changed input) must not re-queue at full heartbeat rate.
+// The stale streak doubles from 60s to a 15-minute ceiling and resets on a
+// fresh decision or an inputKey change. `tryOpen` already honours
+// `lastSupervisoryConsult.nextEligibleAt` before queueing (SVC ~4187), so
+// stamping a real future time here is sufficient -- no new gate needed.
+const STALE_BACKOFF_BASE_MS = 60_000;
+const STALE_BACKOFF_MAX_MS = 15 * 60_000;
+
+export function directorStaleBackoffMs(streak: number): number {
+  const exponent = Math.max(0, Math.min(4, Math.trunc(streak) - 1));
+  return Math.min(STALE_BACKOFF_MAX_MS, STALE_BACKOFF_BASE_MS * 2 ** exponent);
+}
 
 export function directorSupervisoryInputKey(
   campaign: ZaicodeAuditAutopilotCampaign,
@@ -505,6 +518,29 @@ export async function runDirectorSupervisoryDecisionNonBlocking(input: {
     campaign.updatedAt = at;
   };
 
+  /**
+   * Round 2: stamp a stale SKIPPED consult with exponential backoff instead
+   * of `finishedAt` (immediately eligible -- the livelock). The streak lives
+   * on the consult record itself: it continues only while the SAME inputKey
+   * keeps going stale, and resets on a fresh decision (DECIDED/FALLBACK) or
+   * an inputKey change. Returns the stamped eligibility time.
+   */
+  const noteStaleConsult = (
+    campaign: ZaicodeAuditAutopilotCampaign,
+    project: ZaicodeAuditAutopilotProject,
+    at: string,
+    reason: string,
+  ): string => {
+    const prior = project.lastSupervisoryConsult;
+    const sameInput = prior?.inputKey === inputKey;
+    const streak = sameInput ? (prior?.staleStreak ?? 0) + 1 : 1;
+    const nextEligibleAt = new Date(Date.parse(at) + directorStaleBackoffMs(streak)).toISOString();
+    noteConsult(campaign, project, at, "SKIPPED", reason, nextEligibleAt);
+    const stamped = project.lastSupervisoryConsult;
+    if (stamped) stamped.staleStreak = streak;
+    return nextEligibleAt;
+  };
+
   const reserveAttempt = (
     campaign: ZaicodeAuditAutopilotCampaign,
     at: string,
@@ -615,12 +651,42 @@ export async function runDirectorSupervisoryDecisionNonBlocking(input: {
       directorSupervisoryInputKey(campaign, project, sourceIdentity) !== inputKey ||
       project.pendingSupervisoryDecision
     ) {
+      // Phase-1 stale: a project record exists here, so stamp the same
+      // backoff as Phase 3 (round 2). The stamp is keyed to THIS consult's
+      // inputKey; tryOpen honours nextEligibleAt only for a consult whose
+      // inputKey still matches, so a genuinely changed input (new
+      // sourceIdentity) is never delayed by a predecessor's backoff, while
+      // the pending-owner race on the same input backs off exponentially.
+      const reason = "consultation input or owner changed before admission";
+      const fromPending = Boolean(project.pendingSupervisoryDecision);
+      let nextEligibleAt: string | null = null;
+      if (fromPending) {
+        noteStaleConsult(campaign, project, startedAt, reason);
+        nextEligibleAt = project.lastSupervisoryConsult?.nextEligibleAt ?? null;
+        commit(campaign, startedAt);
+      } else {
+        // Input already changed: the stale consult's inputKey no longer
+        // describes the project, so a stamp here would be keyed to dead
+        // facts and tryOpen would ignore it anyway. Record the streak for
+        // provenance (captured BEFORE noteConsult overwrites the record)
+        // with no eligibility claim.
+        const priorStreak =
+          project.lastSupervisoryConsult?.inputKey === inputKey
+            ? (project.lastSupervisoryConsult.staleStreak ?? 0)
+            : 0;
+        noteConsult(campaign, project, startedAt, "SKIPPED", reason, null);
+        const stamped = project.lastSupervisoryConsult;
+        if (stamped) stamped.staleStreak = priorStreak + 1;
+        nextEligibleAt = stamped?.nextEligibleAt ?? null;
+        commit(campaign, startedAt);
+      }
       return {
         done: true,
         outcome: {
           kind: "SKIPPED_STALE",
           decision: null,
-          reason: "consultation input or owner changed before admission",
+          reason,
+          nextEligibleAt,
         },
       };
     }
@@ -869,6 +935,9 @@ export async function runDirectorSupervisoryDecisionNonBlocking(input: {
       project.state !== "RUNNING" ||
       project.campaignId !== null
     ) {
+      // A stopped/cancelled mission is not a stale livelock: the operator's
+      // Stop/Pause owns the next tick, so eligibility stays finishedAt and
+      // no backoff is stamped (round 2 scopes the backoff to SKIPPED_STALE).
       noteConsult(
         campaign,
         project,
@@ -890,12 +959,16 @@ export async function runDirectorSupervisoryDecisionNonBlocking(input: {
       (liveSource && liveSource !== "unknown" && liveSource !== sourceIdentity)
     ) {
       const reason = "consultation input changed during inference";
-      noteConsult(campaign, project, finishedAt, "SKIPPED", reason, finishedAt);
+      // Keyed to the input that went stale: tryOpen gates on
+      // consult.inputKey === current inputKey, so the same-input livelock
+      // backs off while a real source change consults immediately.
+      const nextEligibleAt = noteStaleConsult(campaign, project, finishedAt, reason);
       commit(campaign, finishedAt);
       return {
         kind: "SKIPPED_STALE",
         decision: null,
         reason,
+        nextEligibleAt,
       };
     }
     if (parsedProposal && (!liveSource || liveSource === "unknown")) {

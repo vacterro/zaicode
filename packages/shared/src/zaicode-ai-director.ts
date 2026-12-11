@@ -549,6 +549,12 @@ export interface ZaicodeDirectorSupervisoryConsult {
   at: string;
   /** When outcome is COOLDOWN, the durable mission time the consult may retry. */
   nextEligibleAt: string | null;
+  /**
+   * Round 2: consecutive SKIPPED_STALE outcomes stamped for this inputKey.
+   * Drives the exponential stale backoff (60s * 2^(streak-1), capped 15min);
+   * absent on every other outcome, so a fresh decision resets the streak.
+   */
+  staleStreak?: number;
 }
 
 /** Truthful executor session binding / rebinding status surfaced to the operator. */
