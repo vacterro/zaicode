@@ -51,6 +51,12 @@ const RATE_LIMIT_COOLDOWN_MS = 120_000;
 // A session-lifecycle race clears as soon as the colliding turn finalizes
 // (seconds); a short cooldown is enough for the retry to run cleanly.
 const SESSION_RACE_COOLDOWN_MS = 15_000;
+// A RESOURCE_REFUSED consult must always carry a bounded retry time. Without
+// one, the heartbeat's never-wake rule for this outcome parks the project
+// forever (no tick ever re-consults). 60s matches the sibling COOLDOWN paths;
+// the nextEligibleAt is an admissibility bound, never a permission -- the
+// retry still re-reserves budget and re-resolves the model route.
+const RESOURCE_REFUSED_RETRY_MS = 60_000;
 
 export function directorSupervisoryInputKey(
   campaign: ZaicodeAuditAutopilotCampaign,
@@ -538,9 +544,13 @@ export async function runDirectorSupervisoryDecisionNonBlocking(input: {
       reserved.reason === "MODEL_CALL_LIMIT" && (budget.modelDispatchesReserved ?? 0) > 0;
     return {
       reason: reserved.reason,
+      // A hard budget refusal (limit/cost ceiling with nothing in flight)
+      // clears only when budget or config changes; the bounded retry lets
+      // the tick re-consult (and re-refuse truthfully) instead of parking
+      // the project forever behind a null eligibility time.
       nextEligibleAt: reservationMightClear
         ? new Date(Date.parse(at) + SESSION_RACE_COOLDOWN_MS).toISOString()
-        : null,
+        : new Date(Date.parse(at) + RESOURCE_REFUSED_RETRY_MS).toISOString(),
     };
   };
 

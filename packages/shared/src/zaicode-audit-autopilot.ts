@@ -949,6 +949,8 @@ export function zaicodeAuditAutopilotWatchable(
  * - `RUNNING` with an open audit iteration OR between iterations (`campaignId === null`),
  *   including `WAITING_FOR_AUDIT_SLOT`
  * - `BLOCKED` with `stop.code === "AUDIT_INCOMPLETE"` (automatic rejected-report recovery)
+ * - `BLOCKED` with `stop.code === "SOURCE_DRIFT"` (automatic recovery: the next audit
+ *   runs on the new source generation; the drifted iteration is already closed)
  * - `BLOCKED` with `stop.code === "REMEDIATION_UNVERIFIED"` (automatic recovery when
  *   trusted verification arrives after the conclusion was evaluated; the
  *   re-evaluation reads durable receipts and spends no model calls)
@@ -979,7 +981,9 @@ export function zaicodeAuditAutopilotNeedsWakeup(
       return campaign.projects.some(
         (project) =>
           (project.state === "WAITING_EXECUTOR" && project.executorWait !== null) ||
-          (project.state === "BLOCKED" && project.stop?.code === "REMEDIATION_UNVERIFIED"),
+          (project.state === "BLOCKED" &&
+            (project.stop?.code === "REMEDIATION_UNVERIFIED" ||
+              project.stop?.code === "SOURCE_DRIFT")),
       );
     }
   }
@@ -996,7 +1000,14 @@ export function zaicodeAuditAutopilotNeedsWakeup(
       consult
     ) {
       if (consult.nextEligibleAt && Date.parse(consult.nextEligibleAt) > nowMs) return false;
-      if (consult.outcome === "RESOURCE_REFUSED" && !consult.nextEligibleAt) return false;
+      // A RESOURCE_REFUSED consult with no eligibility time is a legacy or
+      // producer-unknown refusal. The tick re-stamps it with a bounded retry
+      // (60s like the sibling COOLDOWN paths), so the heartbeat must still
+      // wake once to let that stamp land -- never park on it forever.
+      if (consult.outcome === "RESOURCE_REFUSED" && !consult.nextEligibleAt) {
+        const refusedAt = Date.parse(consult.at);
+        if (!Number.isFinite(refusedAt) || nowMs < refusedAt + 60_000) return false;
+      }
     }
     if (
       project.state === "RUNNING" &&
@@ -1009,7 +1020,9 @@ export function zaicodeAuditAutopilotNeedsWakeup(
     }
     if (
       project.state === "BLOCKED" &&
-      (project.stop?.code === "AUDIT_INCOMPLETE" || project.stop?.code === "REMEDIATION_UNVERIFIED")
+      (project.stop?.code === "AUDIT_INCOMPLETE" ||
+        project.stop?.code === "SOURCE_DRIFT" ||
+        project.stop?.code === "REMEDIATION_UNVERIFIED")
     )
       return true;
     if (project.pendingSupervisoryDecision) return true;

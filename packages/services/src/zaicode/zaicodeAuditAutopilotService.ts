@@ -2431,6 +2431,36 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
           );
         }
       }
+      // A SOURCE_DRIFT park is self-healing: the drifted iteration is
+      // already closed (park() sealed it), so the next tick simply reopens
+      // supervision and dispatches a fresh audit on the CURRENT source.
+      // Without this, the project stayed BLOCKED/SOURCE_DRIFT forever --
+      // neither watchable nor in the wakeup auto-recoverable set -- even
+      // though new source was already in place. Operator-stopped projects
+      // (autopilotEnabled === false) and PAUSED/STOPPED campaigns are
+      // untouched: runStep already returned above for those.
+      for (const drifted of campaign.projects.filter(
+        (project) =>
+          project.state === "BLOCKED" &&
+          project.stop?.code === "SOURCE_DRIFT" &&
+          project.autopilotEnabled !== false,
+      )) {
+        reopenProjectForDirectorReview(campaign, drifted, at);
+        this.setProjectLifecycle(
+          drifted,
+          "INSPECTING_SOURCE",
+          `Source drifted during the previous audit (${drifted.stop?.reason ?? "iteration sealed"}); reopening supervision on the current source`,
+          at,
+          { nextAction: "Audit the current source generation" },
+        );
+        actions.push(`${drifted.projectName}: recovered from SOURCE_DRIFT; supervision reopened`);
+        decisions.push({
+          workspaceKey: drifted.workspaceKey,
+          code: "SOURCE_DRIFT",
+          reason:
+            "source drifted during the previous audit; a fresh audit on the current source is dispatched",
+        });
+      }
       // A dormant verdict covers one source generation. Re-observe that
       // generation on a bounded cadence so an external edit reopens
       // supervision instead of leaving a stale CLEAN/NO_PROGRESS verdict
@@ -4145,17 +4175,14 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
           ? project.lastSupervisoryConsult
           : null;
       if (!sup && consult?.outcome === "RESOURCE_REFUSED" && !consult.nextEligibleAt) {
-        const isModelIssue = /model|provider|unavailable|not found|disabled/i.test(
-          consult.reason ?? "",
-        );
-        this.setProjectLifecycle(
-          project,
-          isModelIssue ? "MODEL_UNAVAILABLE" : "BLOCKED",
-          consult.reason ?? "Director consultation admission refused",
-          at,
-          { blockerCode: isModelIssue ? "MODEL_UNAVAILABLE" : "RESOURCE_REFUSED" },
-        );
-        return `${project.projectName}: ${consult.reason ?? "Director consultation admission refused"}`;
+        // Legacy/producer-unknown refusal carrying no eligibility time. The
+        // old behaviour parked the lifecycle here forever: NeedsWakeup
+        // refused to wake a bare RESOURCE_REFUSED, so no later tick ever
+        // re-consulted. Stamp the same bounded 60s retry the sibling
+        // COOLDOWN paths use and let the branch below wait on it; the retry
+        // still re-resolves the route and re-reserves budget, so a hard
+        // limit is re-refused truthfully instead of dispatched blindly.
+        consult.nextEligibleAt = new Date(Date.parse(at) + 60_000).toISOString();
       }
       if (!sup && consult?.nextEligibleAt && Date.parse(consult.nextEligibleAt) > Date.parse(at)) {
         const isModelIssue = /model|provider|unavailable|not found|disabled/i.test(
@@ -4197,7 +4224,17 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
       if (partialSource) {
         return `${project.projectName}: source verification is incomplete${sup ? ` (${sup.rationale})` : ""}`;
       }
-      if (sup && DIRECT_REVIEW_ACTIONS.has(sup.action) && sup.dispatchedActionId) {
+      if (
+        sup &&
+        DIRECT_REVIEW_ACTIONS.has(sup.action) &&
+        sup.dispatchedActionId &&
+        sup.dispatchedActionId.startsWith("direct-review:")
+      ) {
+        // A genuinely dispatched review settles at the top of tryOpen...
+        // (settleDirectorDirectReview owns every tick while it is in flight).
+        // The refused/downgrade stamps below deliberately do NOT use this
+        // prefix: they fall through to the plain A3 dispatch instead of
+        // parking here forever awaiting a reconciliation that will never run.
         return `${project.projectName}: the focused decision is awaiting Direct Review reconciliation`;
       }
       if (project.directorDirectReview && (!sup || !DIRECT_REVIEW_ACTIONS.has(sup.action))) {
@@ -4417,6 +4454,18 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
         if (dispatchSource !== sup.sourceIdentity) {
           return `${project.projectName}: deferring corrective work until the decision's source can be verified`;
         }
+        // Truthful downgrade bookkeeping: when corrective delivery cannot
+        // proceed this tick (no grant, no session channel, non-QUEUED
+        // delivery), the findings must not vanish silently. pendingFeedbackRetry
+        // here is keyed by the SUPERVISORY decision (no SAIHANDOFF artifact
+        // exists on this path), so it is a bounded retry/deferral record --
+        // bounded by the next A3 audit's own findings delivery, which
+        // supersedes it (deliverDirectorRepairFeedback always rewrites this
+        // slot for the iteration's handoff). Never dispatch without a grant.
+        let correctiveRefusal: string | null = null;
+        let deliveredCorrective: Awaited<
+          ReturnType<ZaicodeAuditAutopilotService["deliverDirectorSessionFindingLocked"]>
+        > | null = null;
         if (
           granted.covered &&
           this.deps.postDirectorSessionMessage &&
@@ -4457,8 +4506,68 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
             sup.dispatchedActionId = delivered.commandId ?? delivered.messageId ?? sup.decisionId;
             return `${project.projectName}: Director dispatched ${sup.action} to executor session ${delivered.sessionId ?? "resolved"} (${sup.decisionId})`;
           }
+          deliveredCorrective = delivered;
         }
         sup.dispatchedActionId = `audit-after-${sup.action.toLowerCase()}:${sup.decisionId}`;
+        // The corrective directive was NOT delivered: record the refusal so
+        // the downgrade is never silent, and schedule the bounded feedback
+        // retry. The A3 audit below still runs (fail-closed: no corrective
+        // work without a grant); its own findings delivery supersedes this
+        // record. delivered.retryable is honoured verbatim -- a terminal
+        // refusal disables the retry but keeps lastError as the record.
+        correctiveRefusal =
+          deliveredCorrective?.reason ??
+          (!granted.covered
+            ? granted.reason
+            : !this.deps.postDirectorSessionMessage
+              ? "host has no Director session channel"
+              : "no bound executor session to deliver corrective work to");
+        const priorFeedbackAttempts =
+          project.pendingFeedbackRetry?.handoffId === `supervise:${sup.decisionId}`
+            ? project.pendingFeedbackRetry.attempts
+            : 0;
+        const feedbackAttempts = priorFeedbackAttempts + 1;
+        const retryable = deliveredCorrective?.retryable ?? granted.covered === false;
+        project.pendingFeedbackRetry = {
+          handoffId: `supervise:${sup.decisionId}`,
+          deliveryKey: `director-corrective:${sup.decisionId}`,
+          auditCampaignId: `supervise:${sup.decisionId}`,
+          auditRunId: sup.decisionId,
+          auditedSourceIdentity: sup.sourceIdentity,
+          attempts: feedbackAttempts,
+          lastError: correctiveRefusal,
+          lastState: deliveredCorrective?.deliveryState ?? "REFUSED_RETRYABLE",
+          lastAttemptAt: at,
+          nextRetryAt: retryable
+            ? new Date(Date.parse(at) + directorFeedbackRetryDelayMs(feedbackAttempts)).toISOString()
+            : null,
+          disabled: !retryable,
+        };
+        this.setProjectLifecycle(
+          project,
+          "INSPECTING_SOURCE",
+          `Corrective work not delivered (${correctiveRefusal}); falling through to the plain A3 audit, which re-delivers the findings`,
+          at,
+          { nextAction: "Dispatch the plain A3 audit for the current source" },
+        );
+        appendBoundedDirectorEvent(this.deps.store, campaign, {
+          id: `corrective-downgrade:${sup.decisionId}:${feedbackAttempts}`,
+          at,
+          kind: "REMEDIATION_COMPLETED",
+          key: `corrective-downgrade|${campaign.autopilotId}|${project.workspaceKey}|${sup.decisionId}|${feedbackAttempts}`,
+          project: project.projectName,
+          workspaceKey: project.workspaceKey,
+          state: "AUDITING",
+          stage: null,
+          sourceHead: sup.sourceIdentity,
+          modelIdentity: sup.modelIdentity,
+          policyFingerprint: null,
+          evidence: [
+            `correctiveWorkDowngraded ${correctiveRefusal}`,
+            `decisionId ${sup.decisionId}`,
+            `feedbackRetry attempt ${feedbackAttempts}`,
+          ],
+        });
       } else if (DIRECT_REVIEW_ACTIONS.has(sup.action)) {
         const scope = sup.verificationScope || sup.directive || sup.rationale;
         const specialist =
@@ -4469,9 +4578,21 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
           sup.action === "REQUEST_SPECIALIST_AUDIT" &&
           (!specialist?.modelId || !specialist.expertise.trim())
         ) {
-          sup.dispatchedActionId = `direct-review-refused:${sup.decisionId}`;
-          return `${project.projectName}: no specialist is authorized for this project`;
-        }
+          // No authorized specialist: consume this decision for THIS tick
+          // only (the downgrade stamp mirrors the corrective-work
+          // audit-after-* pattern) and fall through to the plain A3
+          // dispatch below. Stamping and returning here parked every later
+          // tick at "awaiting Direct Review reconciliation" with nothing
+          // dispatched.
+          sup.dispatchedActionId = `audit-after-direct-review-refused:${sup.decisionId}`;
+          this.setProjectLifecycle(
+            project,
+            "INSPECTING_SOURCE",
+            `No specialist is authorized for this project; running the plain A3 audit for ${sup.action} instead`,
+            at,
+            { nextAction: "Dispatch the plain A3 audit for the current source" },
+          );
+        } else {
         const directive = specialist
           ? [`Delegated specialty: ${specialist.expertise}`, sup.directive]
               .filter(Boolean)
@@ -4592,15 +4713,32 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
           this.commit(campaign, at);
           return `${project.projectName}: Director dispatched ${sup.action} via DIRECT REVIEW (${dispatched.reviewId})`;
         }
-        if (dispatched === undefined)
+        if (dispatched === undefined) {
+          // Admission outcome is unknown (dispatch threw/timed out). The
+          // intent stays durable so settleDirectorDirectReview can find a
+          // job the queue may have actually admitted; only a bounded grace
+          // applies (stall 4 clears a jobless intent once it is provably
+          // dead). Return this tick's truth without consuming the decision.
           return `${project.projectName}: Direct Review admission is uncertain; reconciling its durable intent`;
+        }
         if (intent.slotLeaseId) this.deps.store.releaseAuditSlot({ leaseId: intent.slotLeaseId });
         if (campaign.directorBudget)
           releaseDirectorReservation(campaign.directorBudget, intent.reviewId, at);
         project.directorDirectReview = null;
-        sup.dispatchedActionId = `direct-review-refused:${sup.decisionId}`;
+        // Refused admission (null): nothing was dispatched, so do not stamp
+        // the decision consumed -- clear it and fall through to the plain
+        // A3 dispatch in this same tick. The next tick re-consults if A3
+        // also cannot dispatch.
+        sup.dispatchedActionId = `audit-after-direct-review-refused:${sup.decisionId}`;
+        this.setProjectLifecycle(
+          project,
+          "INSPECTING_SOURCE",
+          `Direct Review admission was refused; running the plain A3 audit for ${sup.action} instead`,
+          at,
+          { nextAction: "Dispatch the plain A3 audit for the current source" },
+        );
         this.commit(campaign, at);
-        return `${project.projectName}: Direct Review admission could not be confirmed`;
+        }
       } else if (sup.action === "REQUEST_FULL_A3") {
         if (sup.directive) project.strategyDirective = sup.directive;
         sup.dispatchedActionId = `audit:${sup.decisionId}`;
@@ -4662,6 +4800,36 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
         record.jobId
       ) {
         review.jobId = record.jobId;
+      } else if (
+        // Stall 4: an intent with no job and no readable record used to
+        // return null forever -- tryOpen... then parked every tick at
+        // "outstanding Direct Review admission must settle". Clear a
+        // PROVABLY dead intent (record definitively absent after a bounded
+        // grace since dispatch; a just-dispatched admission may still be
+        // starting) so this tick can re-dispatch or fall through to A3.
+        // Mirror finish(): release slot, settle the reservation, record the
+        // outcome, commit -- then clear the consumed decision's stamp so
+        // the decision can be re-dispatched (or A3'd) below.
+        record === null &&
+        this.deps.audit.readDirectReviewRecord &&
+        Date.parse(at) - Date.parse(review.startedAt) > 30_000
+      ) {
+        if (review.slotLeaseId)
+          this.deps.store.releaseAuditSlot({ leaseId: review.slotLeaseId });
+        if (campaign.directorBudget)
+          settleDirectorSingleReservation(campaign.directorBudget, review.reviewId, 0, at, true);
+        project.directorDirectReview = null;
+        project.lastDirectReviewOutcome = {
+          reviewId: review.reviewId,
+          detail:
+            "the DIRECT REVIEW intent never admitted a job (no durable record after the dispatch grace); cleared so the tick can re-dispatch",
+        };
+        const consumed = project.lastSupervisoryDecision;
+        if (consumed?.dispatchedActionId?.startsWith("direct-review:"))
+          consumed.dispatchedActionId = `audit-after-direct-review-dead-intent:${consumed.decisionId}`;
+        campaign.updatedAt = at;
+        this.commit(campaign, at);
+        return null;
       } else {
         return null;
       }
