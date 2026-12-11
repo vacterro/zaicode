@@ -66,9 +66,7 @@ import {
   shouldSuppressChatErrorBanner,
 } from "@/ChatErrorBanner.js";
 import { ZaicodeAutoRetryNotice } from "@/zaicode/ZaicodeAutoRetryNotice.js";
-import { ZaicodeAutoGoalButton } from "@/zaicode/ZaicodeAutoGoalButton.js";
 import { ZaicodeAutoGoalTailChip } from "@/zaicode/ZaicodeAutoGoalTailChip.js";
-import { ZaicodeAutoRetryButton } from "@/zaicode/ZaicodeAutoRetryButton.js";
 import {
   classifyOutgoingInput,
   useZaicodeAutoGoal,
@@ -81,7 +79,6 @@ import {
   useZaicodeGoalObservationFeed,
   zaicodeGoalObjectiveOf,
 } from "@/zaicode/zaicodeGoalSupervisor.js";
-import { ZaicodeComposerWorkingFor } from "@/zaicode/ZaicodeComposerWorkingFor.js";
 import type { ZaicodeAutoRetryState } from "@/zaicode/zaicodeAutoRetry.js";
 import { playZaicodeSound } from "@/zaicode/zaicodeSoundBus.js";
 import { useZaicodePublishLiveRun } from "@/zaicode/zaicodeLiveRuns.js";
@@ -2164,18 +2161,13 @@ function ConversationComposerImpl({
             onSendCompressionCommand={onSendCompressionCommand}
           />
         </span>
-        {/* SRC-138: Auto-Goal belongs to the project, so it sits with the project-bound
-            model controls and the send button rather than in the header. */}
-        {isZaicodeProductMode() ? <ZaicodeAutoGoalButton workspaceKey={workspaceKey} sessionId={sessionId} /> : null}
+        {/* Calm operator pass: Auto-Goal, Auto-retry and "working for" moved
+            into the SAIPEN strip's ⋯ More menu (ZaicodeSaipenControls) — the
+            same components, same testids, one click away instead of always
+            beside Send. The goal-tail mark stays here: it is a one-word
+            target readout, not a button. */}
         {/* T-482: the armed/dynamic tail mark, isolated to this target. */}
         {isZaicodeProductMode() ? <ZaicodeAutoGoalTailChip projectKey={workspaceKey} sessionId={sessionId} /> : null}
-        {/* SRC-135: Auto retry next to the composer too — it decides whether a failed
-            turn is sent again, so the operator must be able to see it without Settings. */}
-        {isZaicodeProductMode() ? <ZaicodeAutoRetryButton projectKey={workspaceKey} sessionId={sessionId} /> : null}
-        {/* SRC-051: "working for" mini on the chatbox, same read-out as the project row. */}
-        {isZaicodeProductMode() && showStopControl ? (
-          <ZaicodeComposerWorkingFor sessionId={sessionId} running />
-        ) : null}
       </div>
     ),
     [

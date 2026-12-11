@@ -2,7 +2,7 @@
 import { openZaicodeSaipenView } from "@/zaicode/zaicodeActions.js";
 import { Button } from "@/components/ui/button.js";
 import { toast } from "@/components/ui/toast.js";
-import { Eraser, Play, StepForward } from "lucide-react";
+import { ChevronDown, Eraser, Play, StepForward } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import {
   ZAICODE_SAIPEN_START_COMMAND,
@@ -20,7 +20,6 @@ import {
 } from "@/zaicode/zaicodeProjectRuntime.js";
 import {
   ZAICODE_SAIPEN_MODES,
-  resolveZaicodeModeAction,
   useZaicodeMainSessionId,
   useZaicodeMainSessions,
   zaicodeMainSessionKey,
@@ -33,8 +32,19 @@ import { useZaicodeUiPrefs } from "@/zaicode/zaicodeUiPrefs.js";
 import { registerZaicodeHotkeyHandler } from "@/zaicode/zaicodeHotkeys.js";
 import { useZaicodeComposerPrefs } from "@/zaicode/zaicodeComposerPrefs.js";
 import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu.js";
+import { resolveWorkspaceKey } from "@zcode/shared";
+import { ZaicodeAutoGoalButton } from "@/zaicode/ZaicodeAutoGoalButton.js";
+import { ZaicodeAutoRetryButton } from "@/zaicode/ZaicodeAutoRetryButton.js";
+import { ZaicodeComposerWorkingFor } from "@/zaicode/ZaicodeComposerWorkingFor.js";
+import {
   ZaicodeComposerCompactToggle,
-  ZaicodeSaipenCompactRow,
   ZaicodeSaipenLine,
   ZaicodeSaipenModesRow,
   ZaicodeSaipenSlotBadge,
@@ -87,6 +97,13 @@ export function ZaicodeSaipenControls({
   const openSession = useZaicodeOpenSession((state) => state.open);
   const mainWorking = useZaicodeRunningSessions((state) =>
     mainId ? state.sessions.some((session) => session.sessionId === mainId) : false,
+  );
+  // "Working for" readout signal (was beside Send): this session is running.
+  // Derived here from the same running-sessions store the sidebar reads, so
+  // the menu entry matches the old always-visible readout without a new prop
+  // threaded through ChatPromptEditor.
+  const selfWorking = useZaicodeRunningSessions((state) =>
+    sessionId ? state.sessions.some((session) => session.sessionId === sessionId) : false,
   );
   const openFreshSession = useZaicodeFreshSession((state) => state.open);
   const { shiftPressed, runMode } = useZaicodeModeCommands({
@@ -254,14 +271,83 @@ export function ZaicodeSaipenControls({
   />;
 
   const orderedModes = ZAICODE_SAIPEN_MODES;
-  const modesRow = (
-    <ZaicodeSaipenModesRow
-      modes={orderedModes}
-      parallelHint={parallelHint}
-      mainWorking={mainWorking}
-      onMode={runMode}
-      shiftPressed={shiftPressed}
-    />
+
+  // Calm operator pass: the strip's secondary work (STEP / CLEAR / modes /
+  // Director / OUTBOX / Auto-Goal / Auto-retry / working-for) lives ONE click
+  // away behind "⋯ More" instead of two always-visible rows of small buttons.
+  // The menu renders those exact components (same handlers, same testids) —
+  // opening nothing keeps them out of the tree exactly as before.
+  const [moreOpen, setMoreOpen] = useState(false);
+  const composerKey = resolveWorkspaceKey({ workspacePath, workspaceIdentity });
+  const moreMenu = (
+    <DropdownMenu open={moreOpen} onOpenChange={setMoreOpen}>
+      <DropdownMenuTrigger asChild>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="h-6 shrink-0 px-1.5 text-foreground-subtle hover:text-foreground"
+          title="More composer controls (STEP, CLEAR, modes, Director, OUTBOX, Auto-Goal, Auto retry)"
+          aria-label="More composer controls"
+          aria-expanded={moreOpen}
+          data-zaicode-composer-more=""
+        >
+          ⋯
+          <ChevronDown className="size-3" aria-hidden="true" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent side="top" align="end" className="w-72 max-w-[90vw]">
+        <DropdownMenuLabel>Session work</DropdownMenuLabel>
+        <div className="flex flex-col gap-1 px-2 pb-1">
+          <div className="flex flex-wrap items-center gap-1">
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              disabled={disabled}
+              onClick={() => sendWork("cc")}
+              data-zaicode-sound="saipen.step"
+              data-composer-saipen-action
+              aria-label="Send cc — one SAIPEN continuation step"
+              title="cc — one saipen continue step in this session"
+              className="h-6 shrink-0 border border-border bg-selected px-2 text-ui-xs text-foreground hover:bg-hover"
+            >
+              <span data-zaicode-action-word>STEP</span>
+              <StepForward data-zaicode-action-short className="size-3.5" />
+            </Button>
+            {clearButton}
+            <ZaicodeAutoGoalButton workspaceKey={composerKey} sessionId={sessionId} />
+            <ZaicodeAutoRetryButton projectKey={composerKey} sessionId={sessionId} />
+          </div>
+          {selfWorking ? <ZaicodeComposerWorkingFor sessionId={sessionId} running /> : null}
+          {endActions}
+        </div>
+        <DropdownMenuSeparator />
+        <DropdownMenuLabel>Modes — click: Core · Shift+click: helper</DropdownMenuLabel>
+        <div className="px-2 pb-1">
+          <ZaicodeSaipenModesRow
+            modes={orderedModes}
+            parallelHint={parallelHint}
+            mainWorking={mainWorking}
+            onMode={(mode, shiftKey) => {
+              setMoreOpen(false);
+              runMode(mode, shiftKey);
+            }}
+            shiftPressed={shiftPressed}
+          />
+        </div>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem
+          onSelect={(event) => {
+            event.preventDefault();
+            openZaicodeSaipenView(workspacePath, workspaceIdentity);
+          }}
+        >
+          Open SAIPEN STATE, BOARD and LOG
+        </DropdownMenuItem>
+        <ZaicodeComposerCompactToggle />
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 
   if (!saipen) {
@@ -283,9 +369,8 @@ export function ZaicodeSaipenControls({
           >
             INIT SAIPEN
           </Button>
-          {clearButton}
-          {endActions}
-          <span className="min-w-0 truncate text-foreground-subtlest">
+          {moreMenu}
+          <span className="min-w-0 flex-1 truncate text-foreground-subtlest">
             No .saipen/ in this project — SAIPEN memory not initialized.
           </span>
         </div>
@@ -297,7 +382,6 @@ export function ZaicodeSaipenControls({
     saipen.counts.doing + saipen.counts.todo + saipen.counts.done + saipen.counts.blocked;
   // T-41: phase / next action / blocker / next ticket are SAIPEN's projection when it answered.
   const headline = zaicodeSaipenHeadline(saipen)!;
-  const where = [headline.phase, headline.task].filter(Boolean).join(" · ") || "IDLE";
   const chipColor = runtime?.color ?? null;
   const chipStyle: CSSProperties | undefined = chipColor
     ? {
@@ -318,6 +402,11 @@ export function ZaicodeSaipenControls({
     .join("\n");
 
   if (composer.compact) {
+    // Calm pass: compact IS the quiet status line (was: a row of icon
+    // squares). START is the one primary; the phase reads as plain text
+    // (click: SAIPEN view); everything else is behind ⋯ More. The mode
+    // squares and NEXT line prefs no longer gate a second row — they still
+    // exist in stored prefs for the full strip.
     return (
       <div
         ref={stripRef}
@@ -325,60 +414,75 @@ export function ZaicodeSaipenControls({
         data-zaicode-saipen-strip
         data-zaicode-compact
       >
-        <ZaicodeSaipenCompactRow
-          slot={composer.showSlot ? (isMain ? "main" : isSideSlot ? "side" : "none") : null}
-          start={{
-            label: startCopy.compact,
-            disabled: sessionId ? false : disabled,
-            onClick: start,
-          }}
-          step={{ disabled, onClick: () => sendWork("cc") }}
-          clear={{ label: clearTitle, disabled: !sessionId, onClick: clear }}
-          modes={
-            composer.compactModes
-              ? orderedModes.map((mode) => {
-                  const action = resolveZaicodeModeAction(mode, shiftPressed);
-                  return {
-                    ...mode,
-                    highlighted: action.parallel && (parallelHint || mainWorking),
-                    dimmed: parallelHint && !action.parallel,
-                  };
-                })
-              : null
-          }
-          onMode={runMode}
-          shiftPressed={shiftPressed}
-          endActions={endActions}
-          blocker={headline.blocker ?? null}
-          chip={
-            composer.compactPhase
-              ? {
-                  text: where,
-                  onClick: () => openZaicodeSaipenView(workspacePath, workspaceIdentity),
-                  title: chipTitle,
-                  style: chipStyle,
-                  state: runtime?.verdict.state,
-                  board: ticketTotal > 0 ? `${saipen.counts.done}/${ticketTotal}` : null,
-                }
-              : null
-          }
-        />
+        <div className="flex min-w-0 flex-wrap items-center gap-1">
+          {composer.showSlot ? slotBadge : null}
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            disabled={sessionId ? false : disabled}
+            onClick={start}
+            data-zaicode-sound="saipen.start"
+            data-composer-saipen-action
+            aria-label={startCopy.aria}
+            title={startCopy.title}
+            className={buttonClass}
+          >
+            <span data-zaicode-action-word>
+              START
+              {engineAccount ? (
+                <span className="ml-1 text-[var(--zaicode-highlight,var(--color-warning))]">
+                  ▸{engineAccount.short}
+                </span>
+              ) : null}
+            </span>
+            <Play data-zaicode-action-short className="size-3.5" />
+          </Button>
+          {composer.compactPhase ? (
+            <button
+              type="button"
+              onClick={() => openZaicodeSaipenView(workspacePath, workspaceIdentity)}
+              aria-label="Open SAIPEN STATE, BOARD and LOG"
+              className="min-w-0 truncate border border-border px-1.5 tabular-nums text-foreground"
+              style={chipStyle}
+              data-zaicode-readiness={runtime?.verdict.state}
+              title={chipTitle}
+            >
+              <span data-zaicode-phase-word>{headline.phase}</span>
+              {headline.task ? <span data-zaicode-phase-task> · {headline.task}</span> : null}
+              {ticketTotal > 0 ? (
+                <span className="ml-1 text-foreground-subtlest">
+                  {saipen.counts.done}/{ticketTotal}
+                </span>
+              ) : null}
+            </button>
+          ) : null}
+          {headline.blocker ? (
+            <span className="min-w-0 truncate text-destructive" title={headline.blocker}>
+              BLOCKER: {headline.blocker}
+            </span>
+          ) : null}
+          <span className="ml-auto flex shrink-0 items-center gap-1">
+            {moreMenu}
+          </span>
+        </div>
         {composer.compactNext ? nextLine : null}
       </div>
     );
   }
 
+  // Calm operator pass: the full strip is now the SAME quiet status line as
+  // compact (START primary, phase + board as readable text, blocker/engine
+  // route one short line, NEXT/THEN/LAST one quiet notes line). STEP / CLEAR
+  // / modes / Director / OUTBOX / compact-toggle live behind ⋯ More — same
+  // components and handlers, one click away. The parts prefs still gate
+  // which lines show; they no longer add button rows.
   return (
     <div
       ref={stripRef}
-      className="flex min-w-0 flex-col gap-1.5 border-t border-border pt-2 text-ui-xs"
+      className="flex min-w-0 flex-col gap-1 border-t border-border pt-2 text-ui-xs"
       data-zaicode-saipen-strip
     >
-      {/* T-414: ONE control band. The modes used to start their own row below
-          this one, so the action row could stop at 58% of the width while a
-          second row began under it. They are now flex items of the same band:
-          when they fit, they share the row; when the surface is narrow, the
-          density policy shortens labels before any extra row is accepted. */}
       <div className="flex min-w-0 flex-wrap items-center gap-1" data-zaicode-saipen-band>
         {composer.showSlot ? slotBadge : null}
         <Button
@@ -403,28 +507,12 @@ export function ZaicodeSaipenControls({
           </span>
           <Play data-zaicode-action-short className="size-3.5" />
         </Button>
-        <Button
-          type="button"
-          size="sm"
-          variant="secondary"
-          disabled={disabled}
-          onClick={() => sendWork("cc")}
-          data-zaicode-sound="saipen.step"
-          data-composer-saipen-action
-          aria-label="Send cc — one SAIPEN continuation step"
-          title="cc — one saipen continue step in this session"
-          className={buttonClass}
-        >
-          <span data-zaicode-action-word>STEP</span>
-          <StepForward data-zaicode-action-short className="size-3.5" />
-        </Button>
-        {clearButton}
         {composer.showPhase ? (
           <button
             type="button"
             onClick={() => openZaicodeSaipenView(workspacePath, workspaceIdentity)}
             aria-label="Open SAIPEN STATE, BOARD and LOG"
-            className="shrink-0 border border-border px-1.5 tabular-nums text-foreground"
+            className="min-w-0 truncate border border-border px-1.5 tabular-nums text-foreground"
             style={chipStyle}
             data-zaicode-readiness={runtime?.verdict.state}
             title={[
@@ -451,9 +539,9 @@ export function ZaicodeSaipenControls({
             {saipen.counts.done}/{ticketTotal}
           </span>
         ) : null}
-        <ZaicodeComposerCompactToggle />
-        {endActions}
-        {composer.showModes ? modesRow : null}
+        <span className="ml-auto flex shrink-0 items-center gap-1">
+          {moreMenu}
+        </span>
       </div>
 
       {composer.showEngineRoute && engineAccount && !sessionId ? (

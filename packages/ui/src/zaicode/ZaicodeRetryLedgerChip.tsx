@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import { RotateCw, Square } from "lucide-react";
-import { cn } from "@/components/lib/utils.js";
 import { toast } from "@/components/ui/toast.js";
 import { useZaicodeRetryLedger } from "./zaicodeRetryPolicy.js";
 import { useZaicodeUiPrefs } from "./zaicodeUiPrefs.js";
@@ -73,23 +72,32 @@ export function ZaicodeRetryLedgerChip() {
         ...recovering.map(({ brief, recovery }) => `${brief.title} · ${recovery.status} (${recovery.selectedRoute ?? recovery.lastFailedRoute ?? "current"}) in ${recovery.nextProbeTime ? Math.max(0, Math.ceil((recovery.nextProbeTime - now) / 1000)) : 0} s`),
       ].join("\n");
 
+  // Calm operator pass: a quiet one-line status, not a full-width button
+  // strip. The text is the status; the only action folded beside it is
+  // stop-all / allow-again, which keeps its exact previous handlers.
   return (
-    <div className="px-2 pb-1.5" data-zaicode-retry-ledger={halted ? "halted" : totalCount}>
+    <div
+      className="flex min-w-0 items-center gap-1.5 px-2 pb-1.5 text-ui-xs text-foreground-subtlest"
+      data-zaicode-retry-ledger={halted ? "halted" : totalCount}
+    >
+      {halted ? (
+        <Square className="size-3 shrink-0 text-foreground-subtle" aria-hidden="true" />
+      ) : (
+        <RotateCw className="size-3 shrink-0 text-[var(--color-warning)]" aria-hidden="true" />
+      )}
+      <span className="min-w-0 flex-1 truncate" title={title}>
+        {halted
+          ? "Auto-retry stopped"
+          : `Retry / recovery ${totalCount} · next ${seconds} s`}
+      </span>
       <button
         type="button"
-        className={cn(
-          "flex h-6 w-full min-w-0 items-center justify-center gap-1.5 border px-2 text-ui-xs",
-          halted ? "border-border text-foreground-subtle hover:bg-hover" : "border-[var(--color-warning)] text-[var(--color-warning)] hover:bg-hover",
-        )}
+        className="shrink-0 border border-border px-1.5 py-px text-foreground-subtle hover:bg-hover hover:text-foreground"
         title={title}
+        aria-label={halted ? "Allow automatic retries again" : "Stop all automatic retries"}
         onClick={halted ? resume : stopAll}
       >
-        {halted ? <Square className="size-3 shrink-0" /> : <RotateCw className="size-3 shrink-0" />}
-        <span className="truncate">
-          {halted
-            ? "AUTO-RETRY STOPPED · click to allow"
-            : `RETRY / RECOVERY ${totalCount} · next ${seconds} s · click to stop all`}
-        </span>
+        {halted ? "Allow" : "Stop all"}
       </button>
     </div>
   );

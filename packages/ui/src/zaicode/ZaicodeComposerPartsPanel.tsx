@@ -15,8 +15,8 @@ export function ZaicodeComposerPartsPanel() {
       <ZaicodePrefCheck
         checked={prefs.compact}
         onChange={(on) => prefs.update({ compact: on })}
-        label="Compact: one row of small square buttons"
-        hint="START, STEP, CLEAR and the modes become icons; the words move into their tooltips"
+        label="Compact: one quiet status line"
+        hint="START stays; STEP, CLEAR, the modes and the notes tuck behind the ⋯ menu. The full strip is the old detailed band."
       />
       <ZaicodePrefHeading>FULL STRIP SHOWS</ZaicodePrefHeading>
       {full.map((part) => (

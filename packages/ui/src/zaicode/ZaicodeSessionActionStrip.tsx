@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CheckCheck, FastForward } from "lucide-react";
+import { FastForward } from "lucide-react";
 import { resolveZaicodeAutoPolicy } from "@zcode/shared";
 import { useOptionalBaseWorkspaceServices } from "@/hooks/useWorkspaceServices.js";
 import { cn } from "@/components/lib/utils.js";
@@ -36,16 +36,18 @@ import {
 import { resolveZaicodeServices } from "./zaicodeServices.js";
 import { useZaicodeAuditStore } from "./zaicodeAuditStore.js";
 import { ZaicodeRetryLedgerChip } from "./ZaicodeRetryLedgerChip.js";
-import { ZaicodeProjectAutomationControls } from "./ZaicodeReviewerSettings.js";
+import { ZaicodeAutomationStatusButton } from "./ZaicodeAutomationStatusButton.js";
 
 /**
- * Two big sidebar buttons (SRC-043):
- * - CONTINUE ALL: the smart plan of zaicodeContinue.ts -- interrupted goals,
- *   failed turns, SAIPEN projects with open tickets; never a finished
- *   session, a running one, a switched-off project or a waiting question.
- * - DONE: the oldest finished session you have not looked at yet; opening it
- *   marks it seen, so the next press lands on the next one.
- * Right-click either one for the full list behind it.
+ * One primary sidebar button + one status button (SRC-043, calm pass):
+ * - CONTINUE ALL (full width): the smart plan of zaicodeContinue.ts --
+ *   interrupted goals, failed turns, SAIPEN projects with open tickets;
+ *   never a finished session, a running one, a switched-off project or a
+ *   waiting question. Right-click: the full plan behind it.
+ * - "Auto: Off · Done 0 ▾": reads at a glance and opens the AUTO + REV
+ *   switches and the DONE inbox (ZaicodeAutomationStatusButton) — DONE
+ *   still opens the oldest finished session you have not looked at yet;
+ *   opening it marks it seen, so the next press lands on the next one.
  */
 
 function planTooltip(plan: ZaicodeContinuePlan): string {
@@ -322,7 +324,7 @@ export function ZaicodeSessionActionStrip({ workspaceKey = "", projectName = "" 
       {/* The verdicts CONTINUE ALL needs (SAIPEN open tickets, MAIN, switched off), shared with SAIHOME. */}
       <ZaicodeHomeProjectProbes projects={projects} />
       <div
-        className="grid grid-cols-2 gap-1 px-2 pb-1.5 @min-[400px]/workspace-sidebar:grid-cols-[minmax(0,1fr)_auto_auto]"
+        className="flex flex-col gap-1 px-2 pb-1.5"
         data-zaicode-session-actions=""
         data-zaicode-help="continue"
       >
@@ -330,7 +332,7 @@ export function ZaicodeSessionActionStrip({ workspaceKey = "", projectName = "" 
           title="CONTINUE ALL — what it will do"
           preferenceKey="sessionActions"
           panel={<pre className="whitespace-pre-wrap text-foreground">{planTooltip(plan)}</pre>}
-          className="col-span-2 flex w-full min-w-0 @min-[400px]/workspace-sidebar:col-span-1"
+          className="flex w-full min-w-0"
         >
           <button
             type="button"
@@ -351,102 +353,15 @@ export function ZaicodeSessionActionStrip({ workspaceKey = "", projectName = "" 
             {plan.steps.length > 0 ? count(plan.steps.length) : null}
           </button>
         </ZaicodeRightClickSettings>
-        <ZaicodeProjectAutomationControls
+        <ZaicodeAutomationStatusButton
           audits={audits}
-          className={big}
           workspaceKey={workspaceKey}
           projectName={projects.find((project) => project.key === workspaceKey)?.name ?? projectName}
+          done={done}
+          interrupted={interrupted}
+          sessionLine={sessionLine}
+          onOpenNextDone={openNextDone}
         />
-        <ZaicodeRightClickSettings
-          title="Finished, not seen yet"
-      preferenceKey="sessionActions"
-          align="end"
-          panel={
-            done.length === 0 && interrupted.length === 0 ? (
-              <span className="text-foreground-subtle">
-                Nothing new: every finished session has been seen.
-              </span>
-            ) : (
-              <div className="flex flex-col">
-                {done.map((session) => (
-                  <button
-                    key={session.sessionId}
-                    type="button"
-                    className="truncate px-1 py-0.5 text-left text-foreground hover:bg-hover"
-                    onClick={() =>
-                      openZaicodeSession({
-                        sessionId: session.sessionId,
-                        title: session.title,
-                        workspacePath: session.workspacePath,
-                        ...(session.workspaceIdentity
-                          ? { workspaceIdentity: session.workspaceIdentity }
-                          : {}),
-                      })
-                    }
-                  >
-                    {sessionLine(session)}
-                  </button>
-                ))}
-                {interrupted.length > 0 ? (
-                  <>
-                    <span className="mt-1 border-t border-border px-1 pt-1 text-[#e0a03c]">
-                      INTERRUPTED — cut off mid-turn, not DONE (CONTINUE ALL / ▶ continues them)
-                    </span>
-                    {interrupted.map((session) => (
-                      <button
-                        key={session.sessionId}
-                        type="button"
-                        className="truncate px-1 py-0.5 text-left text-foreground hover:bg-hover"
-                        onClick={() =>
-                          openZaicodeSession({
-                            sessionId: session.sessionId,
-                            title: session.title,
-                            workspacePath: session.workspacePath,
-                            ...(session.workspaceIdentity
-                              ? { workspaceIdentity: session.workspaceIdentity }
-                              : {}),
-                          })
-                        }
-                      >
-                        ‖ {sessionLine(session)}
-                      </button>
-                    ))}
-                  </>
-                ) : null}
-              </div>
-            )
-          }
-        >
-          <button
-            type="button"
-            className={cn(
-              big,
-              done.length > 0
-                ? "border-[var(--color-success)] text-[var(--color-success)] hover:bg-hover"
-                : "border-border text-foreground-subtle",
-            )}
-            disabled={done.length === 0}
-            title={
-              done.length > 0
-                ? `Open the next finished session you have not seen (oldest first):\n${done.map(sessionLine).join("\n")}\n\nRight-click: pick one`
-                : "Nothing new: every finished session has been seen."
-            }
-            onClick={() => void openNextDone()}
-            data-zaicode-next-done={done.length}
-          >
-            <CheckCheck className="size-4 shrink-0" />
-            DONE
-            {count(done.length)}
-            {interrupted.length > 0 ? (
-              <span
-                className="text-ui-xs font-normal text-[#e0a03c]"
-                title={`${interrupted.length} interrupted (not DONE)`}
-              >
-                ‖{interrupted.length}
-              </span>
-            ) : null}
-          </button>
-        </ZaicodeRightClickSettings>
       </div>
       {/* SRC-082: every automatic retry that is scheduled, and one button that stops them all. */}
       <ZaicodeRetryLedgerChip />

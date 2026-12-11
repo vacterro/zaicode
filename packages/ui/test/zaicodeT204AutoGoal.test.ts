@@ -61,7 +61,10 @@ test("the composer sends the operator's words unedited and arms the terminal tai
 });
 
 test("the composer carries the switch and keys it to the project", () => {
-  assert.match(composer, /<ZaicodeAutoGoalButton workspaceKey=\{workspaceKey\} sessionId=\{sessionId\} \/>/);
+  // Calm pass: the switch lives in the SAIPEN strip's ⋯ More menu (keyed by
+  // the resolved workspace key), not beside Send.
+  const strip = read("prompt-editor/ZaicodeSaipenControls.tsx");
+  assert.match(strip, /<ZaicodeAutoGoalButton workspaceKey=\{composerKey\} sessionId=\{sessionId\} \/>/);
   assert.match(composer, /useZaicodeAutoGoal\(\(state\) => zaicodeAutoGoalEnabled\(state, workspaceKey\)\)/);
   // On is highlighted and announced pressed; off is neither.
   assert.match(button, /enabled \? "on" : "off"/);

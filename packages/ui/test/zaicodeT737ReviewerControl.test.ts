@@ -103,7 +103,9 @@ test("T-737: REV is a separate control, not a hidden AUTO toggle", () => {
   assert.ok(reviewer.includes("setReviewerMode"), "writes go through the Reviewer action");
   assert.ok(!reviewer.includes("setSmartMode"), "REV never toggles AUTO");
 
-  const strip = ui("zaicode/ZaicodeSessionActionStrip.tsx");
+  // Calm pass: AUTO and REV sit side by side inside the one status-button
+  // panel (extracted component), not as two always-visible sidebar buttons.
+  const strip = ui("zaicode/ZaicodeAutomationStatusButton.tsx");
   assert.ok(strip.includes("ZaicodeProjectAutomationControls"), "AUTO and REV sit side by side");
   assert.ok(!strip.includes("ZaicodeSidebarAutoButton"), "the old single AUTO button is wrapped");
 

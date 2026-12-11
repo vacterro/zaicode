@@ -27,11 +27,14 @@ test("REQ-002: the toolbar root fits and both clusters wrap instead of overlappi
 });
 
 test("REQ-002: SAIPEN strip rows wrap or truncate, full and compact", () => {
+  // Calm pass: full and compact are now the same quiet status line (pt-2 /
+  // pt-1.5); secondary rows live behind ⋯ More. The anti-overlap invariant
+  // is unchanged: every row wraps or truncates.
   const strip = source("prompt-editor/ZaicodeSaipenControls.tsx");
   for (const row of [
     "flex min-w-0 flex-wrap items-center gap-1",
     "flex min-w-0 flex-col gap-1 border-t border-border pt-2 text-ui-xs",
-    "flex min-w-0 flex-col gap-1.5 border-t border-border pt-2 text-ui-xs",
+    "flex min-w-0 flex-col gap-1 border-t border-border pt-1.5 text-ui-xs",
   ]) {
     assert.ok(strip.includes(row), `strip keeps ${row}`);
   }

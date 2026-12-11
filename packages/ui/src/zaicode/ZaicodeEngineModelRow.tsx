@@ -114,8 +114,13 @@ export function ZaicodeEngineModelRow({
             >
               <Route className="size-3" />
             </button>
+            {/* Calm operator pass: the pools are ONE compact segmented control
+                (nowrap, equal cells) instead of a wrapping row of full buttons.
+                The selected cell stays readable; the effort select for the
+                selected pool sits in this same row, so there is no second
+                "current pool" line to scan. */}
             <div
-              className="flex min-w-0 flex-1 flex-wrap gap-px"
+              className="flex min-w-0 flex-1 items-stretch gap-px"
               role="radiogroup"
               aria-label="In-app model pools"
             >
@@ -131,7 +136,7 @@ export function ZaicodeEngineModelRow({
                     role="radio"
                     aria-checked={active}
                     className={cn(
-                      "min-w-0 flex-1 truncate border px-1.5 py-0.5 text-center",
+                      "min-w-0 flex-1 truncate border px-1.5 py-0.5 text-center whitespace-nowrap",
                       active
                         ? "border-[var(--zaicode-highlight,var(--color-border-hover))] bg-selected text-foreground"
                         : "border-border bg-transparent text-foreground-subtle hover:bg-hover hover:text-foreground",
@@ -139,42 +144,46 @@ export function ZaicodeEngineModelRow({
                     title={`Use ${option.providerLabel} / ${option.modelId} in this chat`}
                     onClick={() => selectModel(option)}
                   >
-                    {option.providerId in providerAccount ? `${option.providerLabel} · ` : ""}
+                    {option.providerId in providerAccount && pools.length > 1 ? `${option.providerLabel} · ` : ""}
                     {option.displayName || zaicodeEngineBarLabel(option.modelId)}
                   </button>
                 );
               })}
+              {selectedOption && selectedOption.reasoningLevels.length > 1 ? (
+                <select
+                  aria-label="Model effort"
+                  className="min-w-0 max-w-[6.5rem] shrink-0 self-center border border-border bg-background text-ui-xs"
+                  title={`Model effort for ${selectedOption.providerLabel} / ${selectedOption.modelId}`}
+                  value={
+                    selectedModel?.reasoningLevel ??
+                    (selectedOption.reasoningLevels.includes("medium")
+                      ? "medium"
+                      : selectedOption.reasoningLevels[0])
+                  }
+                  onChange={(event) => selectModel(selectedOption, event.target.value)}
+                >
+                  {selectedOption.reasoningLevels.map((level) => (
+                    <option key={level} value={level}>
+                      {level}
+                    </option>
+                  ))}
+                </select>
+              ) : null}
             </div>
           </div>
         </ZaicodeRightClickSettings>
       ) : null}
       {selectedOption ? (
         <div className="flex min-w-0 items-center gap-1" data-zaicode-engine-selection>
+          <span className="min-w-0 flex-1 truncate text-foreground-subtle" aria-hidden="true">
+            {selectedOption.providerLabel}
+          </span>
           <span
-            className="min-w-0 flex-1 truncate"
+            className="min-w-0 flex-1 truncate text-right"
             title={`${selectedOption.providerLabel} / ${selectedOption.modelId}`}
           >
-            {selectedOption.providerLabel} / {selectedOption.displayName || selectedOption.modelId}
+            {selectedOption.displayName || selectedOption.modelId}
           </span>
-          {selectedOption.reasoningLevels.length > 1 ? (
-            <select
-              aria-label="Model effort"
-              className="min-w-0 border border-border bg-background text-ui-xs"
-              value={
-                selectedModel?.reasoningLevel ??
-                (selectedOption.reasoningLevels.includes("medium")
-                  ? "medium"
-                  : selectedOption.reasoningLevels[0])
-              }
-              onChange={(event) => selectModel(selectedOption, event.target.value)}
-            >
-              {selectedOption.reasoningLevels.map((level) => (
-                <option key={level} value={level}>
-                  {level}
-                </option>
-              ))}
-            </select>
-          ) : null}
         </div>
       ) : null}
     </>

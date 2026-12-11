@@ -1115,12 +1115,15 @@ function V4ComposerModelControlsImpl({
             zaicodeModelButtons
               ? "hidden"
               : isZaicodeProductMode()
-              ? "hidden min-w-0 whitespace-normal break-all text-left leading-tight @sm/composer:block group-data-[composer-model-icon=true]/toolbar:hidden"
-              : "hidden min-w-0 text-left @sm/composer:block group-data-[composer-model-icon=true]/toolbar:hidden [&>span]:max-w-full [&>span>span]:block [&>span>span]:truncate"
+              ? // Calm pass: the model name truncates with an ellipsis on ONE
+                // line — never a mid-word wrap ("CC/meta/muse-ember-1.1:fre e").
+                // The full provider/model stays in the tooltip (tooltipTitle).
+                "hidden min-w-0 max-w-full truncate whitespace-nowrap text-left leading-tight @sm/composer:block group-data-[composer-model-icon=true]/toolbar:hidden"
+                : "hidden min-w-0 text-left @sm/composer:block group-data-[composer-model-icon=true]/toolbar:hidden [&>span]:max-w-full [&>span>span]:block [&>span>span]:truncate"
           }
           triggerClassName={cn(
             "composer-model-trigger max-w-[var(--composer-model-max-width,16rem)] group-data-[composer-model-icon=true]/toolbar:size-7 group-data-[composer-model-icon=true]/toolbar:p-0 group-data-[composer-model-icon=true]/toolbar:gap-0 group-data-[composer-model-icon=true]/toolbar:justify-center @max-sm/composer:size-7 @max-sm/composer:justify-center @max-sm/composer:gap-0 @max-sm/composer:p-0",
-            isZaicodeProductMode() && "h-auto min-h-7 whitespace-normal py-1",
+            isZaicodeProductMode() && "h-7 min-h-7 whitespace-nowrap py-0",
             zaicodeModelButtons && "size-7 min-h-7 justify-center gap-0 p-0",
           )}
           triggerIconClassName={

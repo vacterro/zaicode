@@ -24,17 +24,16 @@ test("the sidebar panel declares the container the action strip queries", () => 
   const panel = shell.slice(at, shell.indexOf(">", at));
   assert.match(panel, /@container\/workspace-sidebar\b/, "the queried ancestor must declare the name");
 
-  // The exact breakpoint is a layout tuning value the strip may retune; what
-  // must not drift apart is the two classes switching at DIFFERENT widths, or
-  // the strip querying a name the panel never declares.
+  // Calm pass: the strip no longer switches grid columns at a named
+  // breakpoint — CONTINUE ALL is full-width and the status button stacks
+  // below it at every sidebar width. What must not drift is the panel
+  // declaring the container name anything still queries.
   const strip = read("zaicode/ZaicodeSessionActionStrip.tsx");
-  const columns = strip.match(
-    /@min-\[(\d+)px\]\/workspace-sidebar:grid-cols-\[minmax\(0,1fr\)_auto_auto\]/,
-  );
-  assert.ok(columns, "the strip asks for the wide three-column layout at a named breakpoint");
-  const span = strip.match(/@min-\[(\d+)px\]\/workspace-sidebar:col-span-1/);
-  assert.ok(span, "the leading cell collapses to one column in the wide layout");
-  assert.equal(span[1], columns[1], "both cells must switch layout at the same sidebar width");
+  const statusButton = read("zaicode/ZaicodeAutomationStatusButton.tsx");
+  assert.ok(statusButton.includes("data-zaicode-status-button"), "the strip carries the one status button");
+  assert.doesNotMatch(strip, /grid-cols-\[minmax\(0,1fr\)_auto_auto\]/, "the old three-column switch is gone");
+  const queries = [...strip.matchAll(/\/(\w[\w-]*)\b/g)].map((m) => m[1]);
+  assert.ok(queries.every((name) => !name.includes("col-span")), "no stale column-span queries");
 });
 
 test("the project row owns its sound cue, so the generic click cannot bury it", () => {

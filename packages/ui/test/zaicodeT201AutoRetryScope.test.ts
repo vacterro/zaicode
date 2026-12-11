@@ -92,6 +92,8 @@ test("SRC-135: the retry watcher asks the gate with the project's answer, not th
   // SRC-185：同一 brief 索引还负责接纳观察；项目偏好仍交给唯一重试策略。
   assert.match(watch, /zaicodeEffectiveAutoRetryFor\(brief\.projectKey, sessionId\)/);
 
-  const composer = readFileSync(new URL("../src/v4/ConversationComposer.tsx", import.meta.url), "utf8");
-  assert.match(composer, /<ZaicodeAutoRetryButton projectKey=\{workspaceKey\} sessionId=\{sessionId\} \/>/);
+  // Calm pass: the switch lives in the SAIPEN strip's ⋯ More menu (same
+  // component, keyed to the project) instead of beside Send.
+  const strip = readFileSync(new URL("../src/prompt-editor/ZaicodeSaipenControls.tsx", import.meta.url), "utf8");
+  assert.match(strip, /<ZaicodeAutoRetryButton projectKey=\{composerKey\} sessionId=\{sessionId\} \/>/);
 });
