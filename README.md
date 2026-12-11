@@ -4,6 +4,8 @@
 
 # ZAICODE 👋
 
+**v0.0.3**
+
 **Many projects. Many AI agents. One window. No babysitting.**
 
 ZAICODE is a friendly Windows workbench for running AI coding agents across
