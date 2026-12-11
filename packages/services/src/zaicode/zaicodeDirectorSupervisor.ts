@@ -20,6 +20,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
   parseModelPickerValue,
+  withSaifrenPersonaHead,
   ZAICODE_DIRECTOR_SUPERVISORY_ACTIONS,
   type ZaicodeAuditAutopilotCampaign,
   type ZaicodeAuditAutopilotProject,
@@ -179,6 +180,20 @@ RETURN STRICT JSON ONLY (no prose outside the JSON object):
   "verificationScope": "<focused scope if requesting focused/specialist verification, or null>",
   "strategyChange": "<materially different strategy when changing repair approach, or null>"
 }`;
+
+/**
+ * Supervisory system prompt for one consult. On the SAIFREN free pool the
+ * SAIFREN persona head ([ZAICODE philosophy + SAIFREN persona]) goes first
+ * and DIRECTOR_SUPERVISORY_SYSTEM_PROMPT follows byte-identical after it;
+ * on every other pool the prompt is unchanged. The head decides identity
+ * only — role separation, the JSON contract, and Host authority keep full
+ * force. The const above stays pool-free so existing readers see base text.
+ */
+export function buildDirectorSupervisorySystemPrompt(
+  modelReference: string | null | undefined,
+): string {
+  return withSaifrenPersonaHead(DIRECTOR_SUPERVISORY_SYSTEM_PROMPT, modelReference);
+}
 
 /** Determine explicit mission mode without inventing goals. */
 export function resolveMissionMode(
@@ -793,7 +808,8 @@ export async function runDirectorSupervisoryDecisionNonBlocking(input: {
   let attempts = 0;
 
   const messages: Array<{ role: "system" | "user" | "assistant"; content: string }> = [
-    { role: "system", content: DIRECTOR_SUPERVISORY_SYSTEM_PROMPT },
+    // SAIFREN pool gate: the Phase-1 resolved model decides the persona head.
+    { role: "system", content: buildDirectorSupervisorySystemPrompt(prepared.modelId) },
     {
       role: "user",
       content: sourceIdentity.startsWith("partial:")

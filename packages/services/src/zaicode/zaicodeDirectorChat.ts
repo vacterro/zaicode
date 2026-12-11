@@ -416,6 +416,8 @@ export async function runDirectorModelChatNonBlocking(
         ].join("\n");
       });
       const composed = composeDirectorPrompt({
+        // SAIFREN pool gate: the resolved Director model decides the persona head.
+        modelReference: resolved.modelId,
         policy: campaign.directorConfig.policy,
         acceptanceCriteria: (projectConfig?.acceptanceCriteria ?? "")
           .split(/\r?\n/)

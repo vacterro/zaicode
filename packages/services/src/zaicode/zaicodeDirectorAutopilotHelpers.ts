@@ -201,6 +201,8 @@ export function buildDirectorAuditGenerationInput(
     );
   }
   const composed = composeDirectorPrompt({
+    // SAIFREN pool gate: the resolved Director model decides the persona head.
+    modelReference: directorModel.modelId,
     policy: config.policy,
     acceptanceCriteria: directorProject.acceptanceCriteria
       .split(/\r?\n/)

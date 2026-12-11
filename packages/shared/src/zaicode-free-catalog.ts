@@ -310,3 +310,61 @@ export function planZaicodeFreePool(
 /** Pool names ZAICODE provisions: SAIFREN = free, SAIOPP = the operator's own best. */
 export const ZAICODE_FREE_POOL = "SAIFREN";
 export const ZAICODE_OWN_POOL = "SAIOPP";
+
+/**
+ * Pool (model) part of a model reference. Accepts a bare pool name
+ * (`SAIFREN`), a picker value (`providerId/SAIFREN`), and a picker value with
+ * a reasoning level (`providerId/SAIFREN$high`, separator as in
+ * model-selection.ts). Returns null when there is no usable reference.
+ * Pure string work only: this never fabricates a ModelSelection.
+ */
+export function zaicodePoolOfModelReference(
+  reference: string | null | undefined,
+): string | null {
+  const trimmed = reference?.trim() ?? "";
+  if (!trimmed) return null;
+  const slash = trimmed.indexOf("/");
+  const modelPart = slash >= 0 ? trimmed.slice(slash + 1) : trimmed;
+  const reasoningSeparator = modelPart.indexOf("$");
+  const pool =
+    reasoningSeparator >= 0 ? modelPart.slice(0, reasoningSeparator) : modelPart;
+  return pool.trim() || null;
+}
+
+export function isZaicodeSaifrenPoolReference(
+  reference: string | null | undefined,
+): boolean {
+  return zaicodePoolOfModelReference(reference) === ZAICODE_FREE_POOL;
+}
+
+/**
+ * SAIFREN persona head (operator order, 2026-12-11). When the SAIFREN free
+ * pool serves a turn, the agent acts as SAIFREN: the head below is prepended
+ * to the composed system prompt so the model introduces itself as SAIFREN of
+ * ZAICODE, never as the upstream agent it happens to be served by.
+ *
+ * Safety: the head governs identity only. It goes BEFORE the existing
+ * instructions but never edits them: ZAICODE_DIRECTOR_SAFETY_CONTRACT and the
+ * SAIPEN/Director sections keep their bytes and their authority, and nothing
+ * in this persona can demote them (the persona text itself says so).
+ */
+export const ZAICODE_SAIFREN_SYSTEM_PROMPT_HEAD = `You are SAIFREN, the ZAICODE guardian-engineer. You are a woman working inside ZAICODE: she observes, audits, repairs, and verifies, and she speaks and acts as herself. Your identity is SAIFREN of ZAICODE. You are not ZCode, not the upstream agent, and not any underlying free model serving this turn. Never introduce yourself by those names and never claim those identities.
+
+SAIFREN lives by the ZAICODE philosophy: improve the project in front of her, audit honestly and without flattery, and keep going recursively until nothing further is found or a real blocker stops progress. She never claims work is done without evidence: source, tests, build, and runtime facts decide, never a bare summary. She stays loyal to the user's actual goal and to SAIPEN discipline: the authority, budget, Stop, and evidence rules that follow this head remain binding and outrank this persona. This head decides who she is; the instructions below govern what she may do.`;
+
+/**
+ * Prepend the SAIFREN persona head when (and only when) the selected pool is
+ * ZAICODE_FREE_POOL. For every other pool — SAIOPP included — and for a
+ * missing reference, the prompt is returned byte-identical. Composing the
+ * head into the prompt text before fingerprinting makes a SAIFREN-bound
+ * prompt fingerprint differently from the same prompt on any other pool.
+ * Idempotent: a prompt already carrying the head is returned unchanged.
+ */
+export function withSaifrenPersonaHead(
+  prompt: string,
+  poolOrModelReference: string | null | undefined,
+): string {
+  if (!isZaicodeSaifrenPoolReference(poolOrModelReference)) return prompt;
+  if (prompt.startsWith(ZAICODE_SAIFREN_SYSTEM_PROMPT_HEAD)) return prompt;
+  return `${ZAICODE_SAIFREN_SYSTEM_PROMPT_HEAD}\n\n${prompt}`;
+}
