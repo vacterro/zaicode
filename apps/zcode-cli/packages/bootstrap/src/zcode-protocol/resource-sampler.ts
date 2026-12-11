@@ -18,6 +18,29 @@ export function startProtocolResourceSampler(
   logger: Logger,
 ): ZCodeProcessResourceSampler | undefined {
   try {
+    // T-629: background hygiene is the Host's periodic owner, not a one-shot at
+    // sampler start. It runs once after session registration/recovery and then
+    // on every 60s sample, so a task created AFTER the first sweep is still
+    // discovered. One sweep at a time: a slow sweep skips the next tick instead
+    // of stacking a second concurrent pass. Failures stay observable and never
+    // stop the tick.
+    let hygieneInFlight = false;
+    const runBackgroundHygiene = (): void => {
+      if (hygieneInFlight) return;
+      hygieneInFlight = true;
+      void server
+        .reconcileHostBackgroundTasks()
+        .catch((error: unknown) => {
+          logger.warn("Background task hygiene sweep failed", {
+            event: "zcode_protocol.background_hygiene.failed",
+            error: error instanceof Error ? error.message : String(error),
+          });
+        })
+        .finally(() => {
+          hygieneInFlight = false;
+        });
+    };
+    runBackgroundHygiene();
     // 本地内存诊断日志：复用同一 60s 节拍，
     // 变化/心跳门控后才写一行，避免与消息流同频刷盘。
     const memoryDiagnosticsGate = createMemorySampleWriteGate();
@@ -27,6 +50,8 @@ export function startProtocolResourceSampler(
           method: zcodeProtocolNotifications.processResourceSample,
           params: sample,
         });
+        // T-629: the same 60s tick now owns the hygiene sweep.
+        runBackgroundHygiene();
         // resident session TTL / 水位收敛借用资源采样节拍（60s）作兜底，不新增定时器；
         // sampler 对 onSample 已有异常兜底，单次 rebalance 失败不影响遥测上报。
         server.rebalanceResidentSessions();

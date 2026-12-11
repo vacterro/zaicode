@@ -56,6 +56,7 @@ import { createSubmitResultToolEntry, submitResultToolEntry } from "./submit-res
 import { escalateToolEntry } from "./escalate.js";
 import { resolveWorkflowQuestionToolEntry } from "./resolve-workflow-question.js";
 import { taskOutputToolEntry } from "./task-output.js";
+import { taskListToolEntry } from "./task-list.js";
 import { taskStopToolEntry } from "./task-stop.js";
 import { readSessionContextToolEntry } from "./read-session-context.js";
 import { amendWorkflowToolEntry } from "./amend-workflow.js";
@@ -103,6 +104,7 @@ export const builtInTools: ToolEntry[] = [
   // 作者没标记的那一个。
   escalateToolEntry,
   taskOutputToolEntry,
+  taskListToolEntry,
   taskStopToolEntry,
   readSessionContextToolEntry,
   agentToolEntry,

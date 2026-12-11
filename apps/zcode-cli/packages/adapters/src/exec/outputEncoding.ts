@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { StringDecoder } from "node:string_decoder";
 import iconv from "iconv-lite";
+import { applyWindowsPythonNoWindowEnv } from "./windows-python-hide.js";
 
 const WINDOWS_OUTPUT_ENCODING_OVERRIDE_ENV = "ZCODE_WINDOWS_OUTPUT_ENCODING";
 const PYTHON_UTF8_ENV_PATCH = {
@@ -89,6 +90,7 @@ export function applyExecutionTextEnv(
   for (const [key, value] of Object.entries(PYTHON_UTF8_ENV_PATCH)) {
     setEnvKey(env, key, value, platform);
   }
+  applyWindowsPythonNoWindowEnv(env, platform);
 }
 
 function analyzeUtf8Buffer(buffer: Buffer): Utf8BufferAnalysis {

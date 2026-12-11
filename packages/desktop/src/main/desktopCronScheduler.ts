@@ -42,6 +42,8 @@ interface CronSchedulerDeps {
   resolveDispatchHost: () => ElectronUtilityProcess | null;
   /** 闲时任务执行中计数变化（keep-awake：main 据此 + 设置切 powerSaveBlocker）。 */
   onOffPeakActiveCountChanged?: (count: number) => void;
+  /** Optional guard returning false while the app is quitting so a killed scheduler never respawns. */
+  shouldRestart?: () => boolean;
 }
 
 export interface CronSchedulerHandle {
@@ -67,7 +69,7 @@ export function spawnCronScheduler(deps: CronSchedulerDeps): CronSchedulerHandle
   let restartAttempts = 0;
 
   const scheduleRestart = () => {
-    if (isDisposing || restartTimer !== null) return;
+    if (isDisposing || restartTimer !== null || deps.shouldRestart?.() === false) return;
     const delay = Math.min(RESTART_MAX_MS, RESTART_BASE_MS * 2 ** restartAttempts);
     restartAttempts = Math.min(restartAttempts + 1, 6);
     deps.logger.warn(`[cron-scheduler] restarting scheduler in ${delay}ms`);

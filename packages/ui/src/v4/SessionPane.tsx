@@ -12,6 +12,14 @@ import {
   queueEditOutcome,
   resolveEditableQueueItem,
 } from "@/v4/queueInlineEdit.js";
+import {
+  classifyQueueCancelAck,
+  classifyQueueLifecycleRaceAck,
+  isQueueItemGoneAck,
+  queueCancelInlineNotice,
+  queueCancelNeedsReconcile,
+  queueCancelNeedsReport,
+} from "@/v4/queueCancelDisposition.js";
 /* oxlint-disable eslint(max-lines) -- SessionPane 是单 pane 竖切的命令编排收口（订阅/发送/停止/fork/edit/retry/queue/slash 全集），与旧 ChatView 同粒度；HEAD 已超限（693 行计数），拆散命令组会打散 dispatchCommand/snapshotRef 的闭包纪律。 */
 import { useIsOfficeMode } from "@/hooks/useInterfaceMode.js";
 import {
@@ -62,9 +70,7 @@ import {
 } from "@/lib/conversationShareError.js";
 import { isZaicodeProductMode, localizeConversationShareUrl } from "@zcode/shared";
 import { ZaicodeTodoGauge } from "@/v4/ZaicodeTodoGauge.js";
-import {
-  pickZaicodeFallbackModel,
-} from "@/zaicode/zaicodeModelFallback.js";
+import { pickZaicodeFallbackModel } from "@/zaicode/zaicodeModelFallback.js";
 import {
   composerQuotaFailureKind,
   noteComposerQuotaExhaustion,
@@ -157,7 +163,12 @@ import {
   queuePauseKinds,
   staleAckIsAuthorityBlocked,
 } from "@/v4/queueActionOutcome.js";
-import { useZaicodeAfterClear, useZaicodeClearSession, useZaicodeSaipen } from "@/zaicode/zaicodeSaipen.js";
+import {
+  isZaicodeClearProjectionVerified,
+  useZaicodeAfterClear,
+  useZaicodeClearSession,
+  useZaicodeSaipen,
+} from "@/zaicode/zaicodeSaipen.js";
 import {
   isSessionRetired,
   useIsSessionRetired,
@@ -193,7 +204,21 @@ import {
   resolveConversationSubscriptionSurface,
   SessionSubscriptionErrorPanel,
 } from "@/v4/SessionSubscriptionErrorPanel.js";
+import {
+  isSessionNotFoundSubscriptionFault,
+  isSessionStorageUnavailableSubscriptionFault,
+} from "@/v4/subscriptionDiagnostics.js";
+import { resolveZaicodeSessionFallbackNavigation } from "@/zaicode/zaicodeSessionFreshChatFallback.js";
+import { Spinner } from "@/components/ui/spinner.js";
+import { clearZaicodeContinueIncidentForSession } from "@/zaicode/zaicodeContinueIncidents.js";
+import { useZaicodeSessionBriefs } from "@/zaicode/zaicodeContinue.js";
+import { useZaicodeHomeProjects } from "@/zaicode/home/ZaicodeHomeFleet.js";
+import {
+  resolveConversationOpenStage,
+  SessionConversationLoadingPanel,
+} from "@/v4/SessionConversationLoadingPanel.js";
 import { ConversationTimeline } from "@/v4/ConversationTimeline.js";
+import { ConversationTimingBreakdown } from "@/v4/ConversationTimingBreakdown.js";
 import { ConversationShareImportNotice } from "@/v4/ConversationShareImportNotice.js";
 import { ConversationShareConfirmationDock } from "@/v4/ConversationShareConfirmationDock.js";
 import { ConversationShareSuccessDock } from "@/v4/ConversationShareSuccessDock.js";
@@ -363,9 +388,16 @@ export interface SessionPaneProps {
   /** Prompt 模板埋点当前仅覆盖 Desktop；Web / 手机远控保留 UI 行为但不触发该事件。 */
   isDesktop?: boolean;
   provider?: ZCodeProvider;
-  onSessionCreated?: (sessionId: string) => void;
+  onSessionCreated?: (
+    sessionId: string,
+    recoveryIncident?: import("@/store/zcodeSessionStoreTypes.js").DraftRecoveryIncident | null,
+  ) => void;
+  /** T-752: navigate directly to a confirmed-missing session's existing replacement conversation. */
+  onSelectReplacementSession?: (replacementSessionId: string) => void;
   /** deleteSession：删除当前会话后回到 draft（shell 起新草稿）。 */
-  onSessionDeleted?: () => void;
+  onSessionDeleted?: (
+    recovery?: import("@/store/zcodeSessionStoreTypes.js").DraftRecoveryIncident | null,
+  ) => void;
   /** 隐藏副屏的 child 已不存在时，由宿主移除对应 tab。 */
   onSelectionSideChatUnavailable?: () => void;
   /**
@@ -550,6 +582,7 @@ export function SessionPane({
   isDesktop = false,
   provider,
   onSessionCreated,
+  onSelectReplacementSession,
   onSessionDeleted,
   onSelectionSideChatUnavailable,
   focused = true,
@@ -660,7 +693,9 @@ export function SessionPane({
   // emit through the Sounds table. No cue exists outside that table.
   useZaicodeActionCues(lease?.store);
   const rawSnapshot = state.snapshot;
-  const isCurrentSessionLease = Boolean(lease && (sessionId ? lease.sessionId === sessionId : true));
+  const isCurrentSessionLease = Boolean(
+    lease && (sessionId ? lease.sessionId === sessionId : true),
+  );
   const warmSnapshot = useMemo(() => {
     if (!sessionId) return null;
     return layer.getWarmSnapshot(sessionId);
@@ -671,12 +706,22 @@ export function SessionPane({
       : sessionId && warmSnapshot?.sessionId === sessionId
         ? warmSnapshot
         : null;
-  const sessionCopyTarget = useMemo(() => sessionId ? {
-    sessionId, workspacePath,
-    ...(workspaceIdentity ? { workspaceIdentity } : {}),
-    ...(remoteSessionId ? { remoteSessionId } : {}),
-  } : null, [sessionId, workspacePath, workspaceIdentity, remoteSessionId]);
-  const sessionCopyAction = useZaicodeSessionDriftCopy(sessionCopyTarget, Boolean(snapshot && snapshot.sessionId === sessionId));
+  const sessionCopyTarget = useMemo(
+    () =>
+      sessionId
+        ? {
+            sessionId,
+            workspacePath,
+            ...(workspaceIdentity ? { workspaceIdentity } : {}),
+            ...(remoteSessionId ? { remoteSessionId } : {}),
+          }
+        : null,
+    [sessionId, workspacePath, workspaceIdentity, remoteSessionId],
+  );
+  const sessionCopyAction = useZaicodeSessionDriftCopy(
+    sessionCopyTarget,
+    Boolean(snapshot && snapshot.sessionId === sessionId),
+  );
   useEffect(() => {
     const title = saipen?.nextAction?.trim();
     if (
@@ -1498,6 +1543,13 @@ export function SessionPane({
     },
     [platform, workspacePath, workspaceIdentity, remoteSessionId, isDesktop],
   );
+  /** T-755: durable parent id for a confirmed-missing replacement draft. */
+  const draftRecoveryParentSessionId = useCallback((): string | null => {
+    return (
+      useZCodeSessionStore.getState().getWorkspaceState(workspacePath, workspaceIdentity)
+        .draftRecoveryIncident?.originalSessionId ?? null
+    );
+  }, [workspacePath, workspaceIdentity]);
   const handleDraftSessionCreated = useCallback(
     (
       createdSessionId: string,
@@ -1532,7 +1584,10 @@ export function SessionPane({
           draftId: groupedDraftTask.draftId,
         });
       }
-      onSessionCreated?.(createdSessionId);
+      const recoveryIncident =
+        useZCodeSessionStore.getState().getWorkspaceState(workspacePath, workspaceIdentity)
+          .draftRecoveryIncident ?? null;
+      onSessionCreated?.(createdSessionId, recoveryIncident);
     },
     [
       reportDraftCreated,
@@ -2836,7 +2891,10 @@ export function SessionPane({
       if (!submission) {
         if (isMechanicalContinue) {
           submission = {
-            modelSelection: draftConfigRef.current.modelSelection ?? { providerId: "default", modelId: "default" },
+            modelSelection: draftConfigRef.current.modelSelection ?? {
+              providerId: "default",
+              modelId: "default",
+            },
             mode: (draftConfigRef.current.mode as any) ?? "yolo",
             planEnabled: false,
           };
@@ -2856,7 +2914,10 @@ export function SessionPane({
         // resumeGoal 等控制命令也不应被发送消息确认框截获。
         return "confirmationRequired" as const;
       }
-      if (!isMechanicalContinue && (slashCommand === null || slashCommand.kind === "sendGoalCommand")) {
+      if (
+        !isMechanicalContinue &&
+        (slashCommand === null || slashCommand.kind === "sendGoalCommand")
+      ) {
         const original = submission.modelSelection;
         const chosen = await recommendStartPlan(original);
         if (!chosen) return "blocked" as const;
@@ -2979,9 +3040,16 @@ export function SessionPane({
           { ...draftConfigRef.current, modelSelection: submission.modelSelection },
           appFollowupMode,
         );
+        const recoveryParentSessionId = draftRecoveryParentSessionId();
         const createAck = await dispatchSubmissionCommand(
           "createSession",
-          { workspaceId: workspaceKey, ...draftConfigPayload },
+          {
+            workspaceId: workspaceKey,
+            ...(recoveryParentSessionId
+              ? { parentSessionId: recoveryParentSessionId, recoveryReplacement: true }
+              : {}),
+            ...draftConfigPayload,
+          },
           null,
         );
         if (createAck.status !== "accepted") {
@@ -3060,11 +3128,15 @@ export function SessionPane({
           { ...draftConfigRef.current, modelSelection: submission.modelSelection },
           appFollowupMode,
         );
+        const recoveryParentSessionId = draftRecoveryParentSessionId();
         if (readyAttachments.length === 0 && !sharedContextRefs?.length) {
           const ack = await dispatchSubmissionCommand(
             "createSession",
             {
               workspaceId: workspaceKey,
+              ...(recoveryParentSessionId
+                ? { parentSessionId: recoveryParentSessionId, recoveryReplacement: true }
+                : {}),
               firstInput: { text: effectiveText, ...submission },
               ...draftConfigPayload,
             },
@@ -3095,7 +3167,13 @@ export function SessionPane({
         // 不做任何附件上传，也不会让非 ready 附件绕过 composer 门禁。
         const createAck = await dispatchSubmissionCommand(
           "createSession",
-          { workspaceId: workspaceKey, ...draftConfigPayload },
+          {
+            workspaceId: workspaceKey,
+            ...(recoveryParentSessionId
+              ? { parentSessionId: recoveryParentSessionId, recoveryReplacement: true }
+              : {}),
+            ...draftConfigPayload,
+          },
           null,
         );
         if (createAck.status !== "accepted") {
@@ -3259,7 +3337,10 @@ export function SessionPane({
         const rejectionReasonCode =
           error instanceof CommandRejectionError
             ? error.reasonCode
-            : error && typeof error === "object" && "reasonCode" in error && typeof (error as any).reasonCode === "string"
+            : error &&
+                typeof error === "object" &&
+                "reasonCode" in error &&
+                typeof (error as any).reasonCode === "string"
               ? (error as any).reasonCode
               : undefined;
 
@@ -3424,24 +3505,202 @@ export function SessionPane({
     [dispatchRetryTurn],
   );
 
+  // T-750: expected queue lifecycle races are silent. A compact inline notice is
+  // the most the operator sees; the technical disposition goes to the log.
+  const [queueLifecycleNotice, setQueueLifecycleNotice] = useState<{
+    key: string;
+    message: string;
+  } | null>(null);
+  const queueLifecycleNoticeTimerRef = useRef<number | null>(null);
+  const lastQueueLifecycleNoticeRef = useRef<{ key: string; at: number } | null>(null);
+  const showQueueLifecycleNotice = useCallback(
+    (notice: { key: string; message: string } | null) => {
+      if (!notice) return;
+      const now = Date.now();
+      const last = lastQueueLifecycleNoticeRef.current;
+      if (last && last.key === notice.key && now - last.at < 10_000) return;
+      lastQueueLifecycleNoticeRef.current = { key: notice.key, at: now };
+      setQueueLifecycleNotice(notice);
+      if (queueLifecycleNoticeTimerRef.current !== null) {
+        window.clearTimeout(queueLifecycleNoticeTimerRef.current);
+      }
+      queueLifecycleNoticeTimerRef.current = window.setTimeout(() => {
+        queueLifecycleNoticeTimerRef.current = null;
+        setQueueLifecycleNotice(null);
+      }, 6_000);
+    },
+    [],
+  );
+  useEffect(
+    () => () => {
+      if (queueLifecycleNoticeTimerRef.current !== null) {
+        window.clearTimeout(queueLifecycleNoticeTimerRef.current);
+        queueLifecycleNoticeTimerRef.current = null;
+      }
+    },
+    [],
+  );
+
+  const clearQueueControlsFor = useCallback((queueItemId: string) => {
+    setQueueEditTarget((target) => (target?.queueItemId === queueItemId ? null : target));
+    setPendingQueueEdit((pending) => (pending?.queueItemId === queueItemId ? null : pending));
+  }, []);
+
+  // A stale projection after a terminal disposition: re-hydrate ONCE, bounded,
+  // and only when the obsolete row is still visible. Never loop.
+  const reconcileRetriedQueueItemsRef = useRef<Set<string>>(new Set());
+  const reconcileQueueProjection = useCallback(
+    (queueItemId: string) => {
+      if (!sessionId || reconcileRetriedQueueItemsRef.current.has(queueItemId)) return;
+      reconcileRetriedQueueItemsRef.current.add(queueItemId);
+      window.setTimeout(() => {
+        const current = snapshotRef.current;
+        if (!current || current.sessionId !== sessionId) return;
+        if (!current.queue.items.some((item) => item.queueItemId === queueItemId)) return;
+        logger.info("[v4-pane] stale queue row survived a terminal disposition; rehydrating once", {
+          sessionId,
+          queueItemId,
+        });
+        void lease?.store.retry();
+      }, 1_200);
+    },
+    [lease, sessionId],
+  );
+
+  const settleQueueLifecycleRace = useCallback(
+    (
+      action: "edit" | "guide" | "sendNow",
+      queueItemId: string,
+      ack: { status: string; reasonCode?: string | null },
+      sourceCommandId?: string,
+    ): boolean => {
+      const disposition = classifyQueueLifecycleRaceAck(ack);
+      if (disposition === null) return false;
+      logger.info("[v4-pane] queue action settled by lifecycle disposition", {
+        sessionId,
+        action,
+        queueItemId,
+        disposition,
+        status: ack.status,
+        reasonCode: ack.reasonCode ?? null,
+      });
+      if (sessionId && sourceCommandId) pendingCommandRegistry.settle(sessionId, sourceCommandId);
+      clearQueueControlsFor(queueItemId);
+      showQueueLifecycleNotice(queueCancelInlineNotice(disposition));
+      if (queueCancelNeedsReconcile(disposition)) reconcileQueueProjection(queueItemId);
+      return true;
+    },
+    [clearQueueControlsFor, reconcileQueueProjection, sessionId, showQueueLifecycleNotice],
+  );
+
+  const pendingDeleteQueueItemIdsRef = useRef<Set<string>>(new Set());
+
   const handleDeleteQueueItem = useCallback(
     (queueItemId: string) => {
       const current = snapshotRef.current;
       if (!sessionId || current === null) return;
-      const sourceCommandId = current.queue.items.find(
-        (item) => item.queueItemId === queueItemId,
-      )?.sourceCommandId;
-      void dispatchCommand("deleteQueueItem", { queueItemId }, sessionId, current.revision).then(
-        (ack) => {
-          if (ack.status !== "accepted" && ack.status !== "noop") {
-            logger.warn(`[v4-pane] deleteQueueItem 被拒绝: ${ack.status} ${ack.reasonCode ?? ""}`);
+      // Rapid repeated clicks must not mint concurrent cancel commands.
+      if (pendingDeleteQueueItemIdsRef.current.has(queueItemId)) return;
+      pendingDeleteQueueItemIdsRef.current.add(queueItemId);
+      const existingItem = current.queue.items.find((item) => item.queueItemId === queueItemId);
+      const sourceCommandId = existingItem?.sourceCommandId;
+      void (async () => {
+        try {
+          let ack = await dispatchCommand(
+            "deleteQueueItem",
+            { queueItemId },
+            sessionId,
+            current.revision,
+          );
+          if (
+            ack.status === "stale" &&
+            ack.revisionAtDecision !== undefined &&
+            !staleAckIsAuthorityBlocked(ack)
+          ) {
+            ack = await dispatchCommand(
+              "deleteQueueItem",
+              { queueItemId },
+              sessionId,
+              ack.revisionAtDecision,
+            );
+          }
+          const disposition = classifyQueueCancelAck(ack);
+          if (disposition === "cancelled" || disposition === "already-cancelled") {
+            // Idempotent cancellation: the second cancel is a silent success.
+            // If an already-cancelled ghost row is still visible, reconcile once.
+            if (sourceCommandId) pendingCommandRegistry.settle(sessionId, sourceCommandId);
+            clearQueueControlsFor(queueItemId);
+            if (disposition === "already-cancelled") reconcileQueueProjection(queueItemId);
             return;
           }
+          if (queueCancelNeedsReport(disposition)) {
+            logger.warn("[v4-pane] deleteQueueItem refused by a boundary", {
+              sessionId,
+              queueItemId,
+              status: ack.status,
+              reasonCode: ack.reasonCode ?? null,
+              disposition,
+            });
+            const outcome = classifyQueueActionAck(ack);
+            if (queueActionNeedsReport(outcome)) {
+              toast(
+                intl.formatMessage(
+                  { id: "chat.queue.actionBlocked" },
+                  {
+                    action: intl.formatMessage({ id: "chat.queue.remove" }),
+                    reason: describeQueueRefusal(outcome),
+                  },
+                ),
+              );
+            }
+            return;
+          }
+          // consumed / dispatching / discarded / failed / unknown: expected
+          // lifecycle races, never a popup and never a false "consumed" claim.
+          logger.info("[v4-pane] queue cancel settled by lifecycle disposition", {
+            sessionId,
+            queueItemId,
+            disposition,
+            status: ack.status,
+            reasonCode: ack.reasonCode ?? null,
+          });
           if (sourceCommandId) pendingCommandRegistry.settle(sessionId, sourceCommandId);
-        },
-      );
+          clearQueueControlsFor(queueItemId);
+          showQueueLifecycleNotice(queueCancelInlineNotice(disposition));
+          if (queueCancelNeedsReconcile(disposition)) reconcileQueueProjection(queueItemId);
+        } catch (error) {
+          // T-757: a failed durable cancellation settles as a fault, not as a
+          // silent no-op. Without this the trash button looked dead: the Host
+          // threw (e.g. queue.repository.fenceUnavailable) and nothing was said.
+          logger.warn("[v4-pane] deleteQueueItem failed without a disposition", {
+            sessionId,
+            queueItemId,
+            error: error instanceof Error ? error.message : String(error),
+          });
+          const reason = error instanceof Error && error.message ? error.message : String(error);
+          toast(
+            intl.formatMessage(
+              {
+                id: "chat.queue.removeFailed",
+                defaultMessage: "Could not remove the queued message: {reason}",
+              },
+              { reason },
+            ),
+          );
+        } finally {
+          pendingDeleteQueueItemIdsRef.current.delete(queueItemId);
+        }
+      })();
     },
-    [dispatchCommand, sessionId],
+    [
+      clearQueueControlsFor,
+      dispatchCommand,
+      intl,
+      reconcileQueueProjection,
+      sessionId,
+      showQueueLifecycleNotice,
+      toast,
+    ],
   );
 
   // T-394：队列行内编辑。只改这一条队列消息的文本，composer 完全不动。
@@ -3466,13 +3725,32 @@ export function SessionPane({
     (queueItemId: string) => {
       const current = snapshotRef.current;
       if (!sessionId || current === null) return;
+      const existingItem = current.queue.items.find((item) => item.queueItemId === queueItemId);
+      if (!existingItem) {
+        clearQueueControlsFor(queueItemId);
+        reconcileQueueProjection(queueItemId);
+        return;
+      }
       if (!resolveEditableQueueItem(current.queue.items, queueItemId)) {
+        if (
+          existingItem.dispatch.state === "reserved" ||
+          existingItem.dispatch.state === "promoting"
+        ) {
+          showQueueLifecycleNotice(queueCancelInlineNotice("dispatching"));
+          return;
+        }
         reportQueueEditRefusal("guard.queueItemNotEditable");
         return;
       }
       setQueueEditTarget({ sessionId, queueItemId });
     },
-    [reportQueueEditRefusal, sessionId],
+    [
+      clearQueueControlsFor,
+      reconcileQueueProjection,
+      reportQueueEditRefusal,
+      sessionId,
+      showQueueLifecycleNotice,
+    ],
   );
 
   const handleCancelQueueEdit = useCallback(() => {
@@ -3483,10 +3761,25 @@ export function SessionPane({
     async (queueItemId: string, newText: string): Promise<void> => {
       const current = snapshotRef.current;
       if (!sessionId || current === null) return;
+      const existingItem = current.queue.items.find((item) => item.queueItemId === queueItemId);
+      if (!existingItem) {
+        clearQueueControlsFor(queueItemId);
+        reconcileQueueProjection(queueItemId);
+        return;
+      }
       if (!resolveEditableQueueItem(current.queue.items, queueItemId)) {
+        if (
+          existingItem.dispatch.state === "reserved" ||
+          existingItem.dispatch.state === "promoting"
+        ) {
+          clearQueueControlsFor(queueItemId);
+          showQueueLifecycleNotice(queueCancelInlineNotice("dispatching"));
+          return;
+        }
         reportQueueEditRefusal("guard.queueItemNotEditable");
         return;
       }
+      const sourceCommandId = existingItem.sourceCommandId;
       try {
         let ack = await dispatchCommand(
           "editQueueItem",
@@ -3497,7 +3790,15 @@ export function SessionPane({
         if (queueEditOutcome(ack) === "stale") {
           const fresh = snapshotRef.current;
           if (!fresh || !resolveEditableQueueItem(fresh.queue.items, queueItemId)) {
-            reportQueueEditRefusal("guard.queueItemNotEditable");
+            // T-750: the item settled between the click and the fresh read. That
+            // is a lifecycle race, not an operator error: clear the obsolete
+            // editor and let the authoritative projection catch up silently.
+            logger.info("[v4-pane] queue edit target vanished during stale retry", {
+              sessionId,
+              queueItemId,
+            });
+            clearQueueControlsFor(queueItemId);
+            reconcileQueueProjection(queueItemId);
             return;
           }
           ack = await dispatchCommand(
@@ -3508,6 +3809,21 @@ export function SessionPane({
           );
         }
         if (queueEditOutcome(ack) !== "saved") {
+          if (settleQueueLifecycleRace("edit", queueItemId, ack, sourceCommandId)) {
+            return;
+          }
+          if (isQueueItemGoneAck(ack)) {
+            // Stale/consumed/cancelled target: silent settlement + rehydrate.
+            logger.info("[v4-pane] queue edit settled by lifecycle disposition", {
+              sessionId,
+              queueItemId,
+              status: ack.status,
+              reasonCode: ack.reasonCode ?? null,
+            });
+            clearQueueControlsFor(queueItemId);
+            reconcileQueueProjection(queueItemId);
+            return;
+          }
           // 拒绝或未命中的项不是"已编辑"：编辑器保持打开，原消息仍是唯一副本。
           reportQueueEditRefusal(ack.reasonCode ?? ack.status);
           return;
@@ -3519,7 +3835,15 @@ export function SessionPane({
       }
       setPendingQueueEdit({ sessionId, queueItemId, newText });
     },
-    [dispatchCommand, reportQueueEditRefusal, sessionId],
+    [
+      clearQueueControlsFor,
+      dispatchCommand,
+      reconcileQueueProjection,
+      reportQueueEditRefusal,
+      sessionId,
+      settleQueueLifecycleRace,
+      showQueueLifecycleNotice,
+    ],
   );
 
   // ArrowUp on an empty composer opens the same inline editor on the newest
@@ -3538,10 +3862,19 @@ export function SessionPane({
   }, [handleOpenQueueEdit, sessionId]);
 
   // 保存完成的判据是权威投影，不是 ACK：投影里看到新文本才关编辑器。
+  // 若该项在投影核对窗口内已终态退出队列（消费/取消），静默清掉过期编辑态，
+  // 不等超时去弹 proto.projectionNotUpdated。
   useEffect(() => {
     if (!pendingQueueEdit) return;
     const current = snapshotRef.current;
     if (!current) return;
+    const stillQueued = current.queue.items.some(
+      (item) => item.queueItemId === pendingQueueEdit.queueItemId,
+    );
+    if (!stillQueued) {
+      clearQueueControlsFor(pendingQueueEdit.queueItemId);
+      return;
+    }
     if (
       !queueEditAppliedInProjection(
         current.queue.items,
@@ -3555,7 +3888,7 @@ export function SessionPane({
     setQueueEditTarget((target) =>
       target?.queueItemId === pendingQueueEdit.queueItemId ? null : target,
     );
-  }, [pendingQueueEdit, snapshot?.revision]);
+  }, [clearQueueControlsFor, pendingQueueEdit, snapshot?.revision]);
 
   // Host 收下了但投影一直没变：不能无限显示 saving，也不能假装保存成功。
   useEffect(() => {
@@ -3567,10 +3900,17 @@ export function SessionPane({
     return () => clearTimeout(timer);
   }, [pendingQueueEdit, reportQueueEditRefusal]);
 
-  // 切会话时丢弃未完成的编辑目标，别把旧 session 的编辑器带到新会话。
+  // 切会话时丢弃未完成的编辑目标与生命周期提示，别把旧 session 状态带到新会话。
   useEffect(() => {
     setQueueEditTarget(null);
     setPendingQueueEdit(null);
+    setQueueLifecycleNotice(null);
+    lastQueueLifecycleNoticeRef.current = null;
+    reconcileRetriedQueueItemsRef.current.clear();
+    if (queueLifecycleNoticeTimerRef.current !== null) {
+      window.clearTimeout(queueLifecycleNoticeTimerRef.current);
+      queueLifecycleNoticeTimerRef.current = null;
+    }
   }, [sessionId]);
 
   // T-301: a refused Queue action used to die in logger.warn — the button looked
@@ -3578,7 +3918,15 @@ export function SessionPane({
   // (the SAIPEN authority gate included) exactly once, and a repeated click cannot
   // mint a second dispatch while the first ACK is still out.
   const reportQueueActionRefusal = useCallback(
-    (actionLabel: string, ack: { status: string; reasonCode?: string | null; message?: string | null; revisionAtDecision?: number }) => {
+    (
+      actionLabel: string,
+      ack: {
+        status: string;
+        reasonCode?: string | null;
+        message?: string | null;
+        revisionAtDecision?: number;
+      },
+    ) => {
       const outcome = classifyQueueActionAck(ack);
       if (!queueActionNeedsReport(outcome)) return;
       // T-295: the boundary's own diagnostic survives to the log next to the code,
@@ -3622,7 +3970,11 @@ export function SessionPane({
         logger.warn(
           `[v4-pane] sendQueuedNow stale without revisionAtDecision, not retried: ${ack.status} ${ack.reasonCode ?? ""}`,
         );
-        reportQueueActionRefusal(label, ack);
+        reportQueueActionRefusal(label, {
+          status: "rejected",
+          reasonCode: ack.reasonCode ?? "proto.staleRevision",
+          message: ack.message ?? "Queue state updated while sending; try again",
+        });
         return;
       }
 
@@ -3636,7 +3988,9 @@ export function SessionPane({
         if (queueActionNeedsReport(outcome)) {
           reportQueueActionRefusal(label, ack);
         } else {
-          logger.warn(`[v4-pane] sendQueuedNow stale-authority, not retried: ${ack.status} ${ack.reasonCode ?? ""}`);
+          logger.warn(
+            `[v4-pane] sendQueuedNow stale-authority, not retried: ${ack.status} ${ack.reasonCode ?? ""}`,
+          );
         }
         return;
       }
@@ -3660,9 +4014,17 @@ export function SessionPane({
           return;
         }
 
-        const retryAck = await dispatchCommand("sendQueuedNow", { queueItemId }, sessionId, baseRevision);
+        const retryAck = await dispatchCommand(
+          "sendQueuedNow",
+          { queueItemId },
+          sessionId,
+          baseRevision,
+        );
         lastAck = retryAck;
         if (retryAck.status !== "stale") {
+          if (settleQueueLifecycleRace("sendNow", queueItemId, retryAck)) {
+            return;
+          }
           // Accepted, rejected, noop, duplicate, or failed — classify and report.
           const outcome = classifyQueueActionAck(retryAck);
           if (queueActionNeedsReport(outcome)) {
@@ -3683,9 +4045,19 @@ export function SessionPane({
 
       // Retries exhausted — surface the last stale ack as a refusal.
       logger.warn(`[v4-pane] sendQueuedNow 连续 stale，放弃重试 (queueItemId=${queueItemId})`);
-      reportQueueActionRefusal(label, lastAck);
+      reportQueueActionRefusal(
+        label,
+        lastAck.status === "stale"
+          ? {
+              status: "rejected",
+              reasonCode: lastAck.reasonCode ?? "proto.staleRevision",
+              message: lastAck.message ?? "Queue state updated while sending; try again",
+              revisionAtDecision: lastAck.revisionAtDecision,
+            }
+          : lastAck,
+      );
     },
-    [dispatchCommand, intl, reportQueueActionRefusal, sessionId],
+    [dispatchCommand, intl, reportQueueActionRefusal, sessionId, settleQueueLifecycleRace],
   );
 
   const handleSendQueuedNow = useCallback(
@@ -3695,6 +4067,8 @@ export function SessionPane({
       // 重复点击没有第二次机会：CLI 已持有 promotion reservation，第二次只会被
       // guard.queueItemReserved 拒绝。锁住直到这次 ACK 回来。
       if (pendingSendNowQueueItemIdRef.current !== null) return;
+      const existingItem = current.queue.items.find((item) => item.queueItemId === queueItemId);
+      const sourceCommandId = existingItem?.sourceCommandId;
       setPendingSendNowQueueItemId(queueItemId);
       // 用户明确点击“立即发送”时，视觉意图等价于点击“滚动到底部”；command 的
       // reserve/stop/promote 生命周期仍由 CLI 裁决，不把滚动状态混入协议。
@@ -3710,11 +4084,8 @@ export function SessionPane({
             !staleAckIsAuthorityBlocked(ack);
           if (canRetry) {
             void queuePromotionCas(queueItemId, ack);
-          } else {
-            reportQueueActionRefusal(
-              intl.formatMessage({ id: "chat.queue.sendNow" }),
-              ack,
-            );
+          } else if (!settleQueueLifecycleRace("sendNow", queueItemId, ack, sourceCommandId)) {
+            reportQueueActionRefusal(intl.formatMessage({ id: "chat.queue.sendNow" }), ack);
           }
         })
         .finally(() => {
@@ -3723,7 +4094,146 @@ export function SessionPane({
           }
         });
     },
-    [dispatchCommand, focusTimelineToLatest, intl, queuePromotionCas, reportQueueActionRefusal, sessionId],
+    [
+      dispatchCommand,
+      focusTimelineToLatest,
+      intl,
+      queuePromotionCas,
+      reportQueueActionRefusal,
+      sessionId,
+      settleQueueLifecycleRace,
+    ],
+  );
+
+  const pendingGuideQueueItemIdsRef = useRef<Set<string>>(new Set());
+  // T-748 / MODE2-37 §12: one temporary condition must not become a stack of
+  // identical toasts when the operator clicks again. Identical refusals for the
+  // same item are logged but surfaced once per coalescing window.
+  const lastGuideRefusalRef = useRef<{ key: string; at: number; suppressed: number } | null>(null);
+
+  const handlePromoteQueueItemToGuide = useCallback(
+    (queueItemId: string) => {
+      const current = snapshotRef.current;
+      if (!sessionId || current === null) return;
+      // T-743 (M18): double-clicking Suuna must not send duplicate guide promotions.
+      if (pendingGuideQueueItemIdsRef.current.has(queueItemId)) return;
+      pendingGuideQueueItemIdsRef.current.add(queueItemId);
+      const existingItem = current.queue.items.find((item) => item.queueItemId === queueItemId);
+      const sourceCommandId = existingItem?.sourceCommandId;
+      // T-738: "Suuna" is non-preemptive. The item keeps its id, text,
+      // attachments and position; only its delivery lane moves to guide.
+      void (async () => {
+        try {
+          let ack = await dispatchCommand(
+            "promoteQueueItemToGuide",
+            { queueItemId },
+            sessionId,
+            current.revision,
+          );
+          // T-753: active turns stream tool/row events that bump conversation
+          // revision rapidly. Use a bounded CAS retry loop (matching
+          // queuePromotionCas) and never silently swallow an exhausted stale ack.
+          for (
+            let attempt = 0;
+            attempt < 3 &&
+            ack.status === "stale" &&
+            ack.revisionAtDecision !== undefined &&
+            !staleAckIsAuthorityBlocked(ack);
+            attempt += 1
+          ) {
+            const latest = snapshotRef.current;
+            if (!latest || latest.sessionId !== sessionId) return;
+            if (!latest.queue.items.some((item) => item.queueItemId === queueItemId)) return;
+            ack = await dispatchCommand(
+              "promoteQueueItemToGuide",
+              { queueItemId },
+              sessionId,
+              ack.revisionAtDecision,
+            );
+          }
+          if (ack.status === "noop" && ack.reasonCode === "queue.turnChanged") {
+            const latest = snapshotRef.current;
+            if (
+              latest &&
+              latest.sessionId === sessionId &&
+              latest.queue.items.some((item) => item.queueItemId === queueItemId)
+            ) {
+              ack = await dispatchCommand(
+                "promoteQueueItemToGuide",
+                { queueItemId },
+                sessionId,
+                latest.revision,
+              );
+            }
+          }
+          if (settleQueueLifecycleRace("guide", queueItemId, ack, sourceCommandId)) {
+            return;
+          }
+          if (ack.status !== "accepted" && ack.status !== "noop" && ack.status !== "duplicate") {
+            const reportableAck =
+              ack.status === "stale"
+                ? {
+                    status: "rejected",
+                    reasonCode: ack.reasonCode ?? "proto.staleRevision",
+                    message: ack.message ?? "Queue state updated while promoting; try again",
+                    revisionAtDecision: ack.revisionAtDecision,
+                  }
+                : ack;
+            const outcome = classifyQueueActionAck(reportableAck);
+            const reasonCode = queueActionNeedsReport(outcome)
+              ? outcome.reasonCode
+              : reportableAck.status;
+            const now = Date.now();
+            const key = `${queueItemId}:${reasonCode}`;
+            const last = lastGuideRefusalRef.current;
+            const duplicate = last !== null && last.key === key && now - last.at < 5_000;
+            if (duplicate) {
+              lastGuideRefusalRef.current = {
+                key,
+                at: last.at,
+                suppressed: last.suppressed + 1,
+              };
+              logger.info("[v4-pane] duplicate Suuna refusal coalesced", {
+                sessionId,
+                queueItemId,
+                status: reportableAck.status,
+                reasonCode,
+                suppressed: last.suppressed + 1,
+              });
+            } else {
+              lastGuideRefusalRef.current = { key, at: now, suppressed: 0 };
+              reportQueueActionRefusal(
+                intl.formatMessage({ id: "chat.queue.sendNow" }),
+                reportableAck,
+              );
+            }
+          }
+        } finally {
+          pendingGuideQueueItemIdsRef.current.delete(queueItemId);
+        }
+      })();
+    },
+    [dispatchCommand, intl, reportQueueActionRefusal, sessionId, settleQueueLifecycleRace],
+  );
+
+  const handleReturnQueueItemToQueue = useCallback(
+    (queueItemId: string) => {
+      const current = snapshotRef.current;
+      if (!sessionId || current === null) return;
+      void dispatchCommand(
+        "returnQueueItemToQueue",
+        { queueItemId },
+        sessionId,
+        current.revision,
+      ).then((ack) => {
+        if (ack.status !== "accepted" && ack.status !== "noop" && ack.status !== "duplicate") {
+          logger.warn(
+            `[v4-pane] returnQueueItemToQueue 被拒绝: ${ack.status} ${ack.reasonCode ?? ""}`,
+          );
+        }
+      });
+    },
+    [dispatchCommand, sessionId],
   );
 
   const handleReorderQueueItem = useCallback(
@@ -3774,7 +4284,12 @@ export function SessionPane({
       sessionId,
       revision: current.revision,
       dispatchCommand: (type, payload, targetSessionId, revision) =>
-        dispatchCommand(type === "setAutoDrain" ? "setAutoDrain" : type, payload, targetSessionId, revision),
+        dispatchCommand(
+          type === "setAutoDrain" ? "setAutoDrain" : type,
+          payload,
+          targetSessionId,
+          revision,
+        ),
     });
     reportQueueActionRefusal(intl.formatMessage({ id: "chat.queue.resume" }), ack as CommandAck);
   }, [dispatchCommand, intl, reportQueueActionRefusal, sessionId]);
@@ -3976,11 +4491,13 @@ export function SessionPane({
           requestedModel: model,
           status: "switching",
         });
-        const switchFlight = dispatchConfigCas("switchModelConfig", {
-          provider: resolvedProvider,
-          model,
-          thought: draftConfigRef.current.thought ?? "",
-        });
+        const switchFlight = configCommandBarrier.enqueue(() =>
+          dispatchConfigCas("switchModelConfig", {
+            provider: resolvedProvider,
+            model,
+            thought: draftConfigRef.current.thought ?? "",
+          }),
+        );
         const switchSeq = ++liveModelSwitchSeqRef.current;
         // Clear the pending target only when it is still THIS switch. A slow first switch
         // settling after a second one must not erase the newer target (the Effort pick
@@ -4002,7 +4519,10 @@ export function SessionPane({
           provider: resolvedProvider,
           model,
           settled: switchFlight.then(
-            (ack) => settleSwitchTarget(Boolean(ack && ["accepted", "noop", "duplicate"].includes(ack.status))),
+            (ack) =>
+              settleSwitchTarget(
+                Boolean(ack && ["accepted", "noop", "duplicate"].includes(ack.status)),
+              ),
             () => settleSwitchTarget(false),
           ),
         };
@@ -4043,7 +4563,14 @@ export function SessionPane({
           });
       }
     },
-    [dispatchConfigCas, draftConfigRef, handleDraftSelectModel, readOnly, sessionId],
+    [
+      configCommandBarrier,
+      dispatchConfigCas,
+      draftConfigRef,
+      handleDraftSelectModel,
+      readOnly,
+      sessionId,
+    ],
   );
 
   // T-396: a live Effort change is a command against the session, not only a draft edit.
@@ -4158,7 +4685,13 @@ export function SessionPane({
     setLiveEffortSwitch((prev) =>
       prev.sessionId === sessionId || prev.requested === null
         ? prev
-        : { sessionId: null, requested: null, acknowledged: false, unsupported: false, error: null },
+        : {
+            sessionId: null,
+            requested: null,
+            acknowledged: false,
+            unsupported: false,
+            error: null,
+          },
     );
   }, [sessionId]);
 
@@ -4361,38 +4894,111 @@ export function SessionPane({
   }, [dispatchCommand, sessionId]);
 
   // ZAICODE CLEAR (in place): the composer strip asks this pane to empty its session.
-  const zaicodeClearRequest = useZaicodeClearSession((state) => state.request);
-  const consumeZaicodeClear = useZaicodeClearSession((state) => state.consume);
+  // T-562: the click is a session-scoped OPERATION, so a second click joins the
+  // live one instead of replacing it, and the phase the operator sees is settled
+  // by the Host ACK (clearing) and by the authoritative projection (verified) --
+  // never by the click itself.
+  const zaicodeClearOperation = useZaicodeClearSession((state) =>
+    sessionId ? state.operations[sessionId] : undefined,
+  );
+  const claimZaicodeClear = useZaicodeClearSession((state) => state.claim);
+  const settleZaicodeClear = useZaicodeClearSession((state) => state.settle);
   const armZaicodeAfterClear = useZaicodeAfterClear((state) => state.arm);
+  const clearProjectionRevision = snapshot?.sessionId === sessionId ? snapshot.revision : null;
   useEffect(() => {
-    if (!zaicodeClearRequest || readOnly || !sessionId) return;
-    if (zaicodeClearRequest.sessionId !== sessionId) return;
-    const after = zaicodeClearRequest.after;
-    consumeZaicodeClear(zaicodeClearRequest.id);
-    logger.info("[zaicode] CLEAR: emptying the session in place", { sessionId });
+    if (readOnly || !sessionId || !zaicodeClearOperation) return;
+    if (zaicodeClearOperation.sessionId !== sessionId) return;
+    if (zaicodeClearOperation.phase !== "requested") return;
+    // Atomic claim: two panes showing the same session cannot dispatch twice.
+    const claimed = claimZaicodeClear(sessionId);
+    if (!claimed) return;
+    logger.info("[zaicode] CLEAR: emptying the session in place", {
+      sessionId,
+      operationId: claimed.operationId,
+    });
     void dispatchCommand("clearConversation", {}, sessionId)
       .then((ack) => {
         if (ack.status !== "accepted" && ack.status !== "noop") {
           logger.warn(
             `[zaicode] clearConversation rejected: ${ack.status} ${ack.reasonCode ?? ""}`,
           );
-          toast(`CLEAR failed: ${ack.message ?? ack.reasonCode ?? ack.status}`);
+          settleZaicodeClear(sessionId, claimed.operationId, "failed", {
+            reason: "rejected",
+            detail: ack.message ?? ack.reasonCode ?? ack.status,
+          });
           return;
         }
+        // An already empty session is a confirmed empty conversation, not an
+        // operation that still has to wait for a projection change.
+        settleZaicodeClear(
+          sessionId,
+          claimed.operationId,
+          ack.status === "noop" ? "verified" : "clearing",
+          {
+            projectionRevisionAtDispatch: clearProjectionRevision ?? undefined,
+            // T-562 C3: 派发时尚无投影时，Host 的决策 revision 就是唯一可信基线。
+            baselineRevisionAtAdmission: ack.revisionAtDecision,
+            // T-562 C2: 确认窗口从受理起算，前台抢占的时间不算在内。
+            admittedAt: Date.now(),
+          },
+        );
         // T-318: only a cleared session gets the follow-up goal; a refused clear
         // must not fire the command into a session the operator asked to wipe.
-        if (after) {
-          logger.info("[zaicode] CLEAR done: handing the follow-up command to the composer", {
-            sessionId,
-          });
-          armZaicodeAfterClear(sessionId, after);
+        // T-562 C4: 读**当前**在途记录的 after，而不是认领时的快照——认领之后
+        // 到达的 Shift+START 也必须跟着这次 CLEAR 走。
+        const followUpAfterClear =
+          useZaicodeClearSession.getState().operations[sessionId]?.after ?? claimed.after;
+        if (ack.status === "noop" && followUpAfterClear) {
+          armZaicodeAfterClear(sessionId, followUpAfterClear);
         }
       })
       .catch((error) => {
         logger.warn(`[zaicode] clearConversation failed: ${String(error)}`);
-        toast(`CLEAR failed: ${String(error)}`);
+        settleZaicodeClear(sessionId, claimed.operationId, "failed", {
+          reason: "transport",
+          detail: error instanceof Error ? error.message : String(error),
+        });
       });
-  }, [armZaicodeAfterClear, consumeZaicodeClear, dispatchCommand, readOnly, sessionId, zaicodeClearRequest]);
+  }, [
+    armZaicodeAfterClear,
+    claimZaicodeClear,
+    clearProjectionRevision,
+    dispatchCommand,
+    readOnly,
+    sessionId,
+    settleZaicodeClear,
+    zaicodeClearOperation,
+  ]);
+
+  // Confirmation half: the operation only becomes `verified` when a NEWER
+  // authoritative projection holds no rows. The old history never counts as
+  // the cleared state, and the Shift+START goal waits for this point.
+  const clearProjectionTotalCount = snapshot?.rows.totalCount ?? null;
+  useEffect(() => {
+    if (!sessionId || !zaicodeClearOperation) return;
+    if (zaicodeClearOperation.phase !== "clearing") return;
+    const projection =
+      snapshot && clearProjectionTotalCount !== null
+        ? { revision: snapshot.revision, totalCount: clearProjectionTotalCount }
+        : null;
+    if (!isZaicodeClearProjectionVerified(zaicodeClearOperation, projection)) return;
+    settleZaicodeClear(sessionId, zaicodeClearOperation.operationId, "verified");
+    const after = zaicodeClearOperation.after;
+    if (after) {
+      logger.info("[zaicode] CLEAR verified: handing the follow-up command to the composer", {
+        sessionId,
+        operationId: zaicodeClearOperation.operationId,
+      });
+      armZaicodeAfterClear(sessionId, after);
+    }
+  }, [
+    armZaicodeAfterClear,
+    clearProjectionTotalCount,
+    sessionId,
+    settleZaicodeClear,
+    snapshot,
+    zaicodeClearOperation,
+  ]);
 
   const handleResumeGoal = useCallback(() => {
     const current = snapshotRef.current;
@@ -4425,8 +5031,111 @@ export function SessionPane({
   const handleStopFromButton = useCallback(() => handleStop("button"), [handleStop]);
 
   const handleRetrySubscribe = useCallback(() => {
+    // Handoff 31 (§2/§4): operator Reconnect clears durable Auto Continue
+    // quarantine for this session and invokes live Host cold-resume recovery
+    // (including orphan-message & alternate-root DB inspection).
+    if (sessionId) clearZaicodeContinueIncidentForSession(sessionId);
     void lease?.store.retry();
-  }, [lease]);
+  }, [lease, sessionId]);
+
+  const survivingBrief = useZaicodeSessionBriefs((s) =>
+    sessionId ? (s.sessions.find((item) => item.sessionId === sessionId) ?? null) : null,
+  );
+  const survivingHomeRow = useZaicodeHomeProjects((s) => {
+    const key = workspaceIdentity ?? workspacePath;
+    return s.rows[key] ?? Object.values(s.rows).find((row) => row.path === workspacePath) ?? null;
+  });
+  const survivingSessionMetadata = useMemo(() => {
+    if (!survivingBrief && !survivingHomeRow?.phase && !survivingHomeRow?.lastAction) return null;
+    return {
+      title: survivingBrief?.title ?? null,
+      updatedAt: survivingBrief?.updatedAt ?? null,
+      saipenPhase: survivingHomeRow?.phase ?? null,
+      saipenTicket: survivingHomeRow?.lastAction ?? null,
+    };
+  }, [survivingBrief, survivingHomeRow]);
+
+  // T-748 / MODE2-37 §3+§5: the Host answered `sessionNotFound` only after its
+  // bounded recovery could not restore the transcript and every applicable
+  // storage source was actually inspected. That is the one case where the
+  // operator must not be parked on a dead-end panel: open a fresh chat in the
+  // same project instead. The claim is durable so remounts, reconnects and
+  // restarts cannot mint a second replacement, and the original record is left
+  // untouched (recovery, diagnostics and surviving metadata stay available).
+  const autoFreshChatClaimedRef = useRef<Set<string>>(new Set());
+  const confirmedMissingSession =
+    sessionId !== null &&
+    !readOnly &&
+    !selectionSideChat &&
+    state.status === "error" &&
+    isSessionNotFoundSubscriptionFault(state.lastError);
+  const autoFreshChatEligible = confirmedMissingSession && typeof onSessionDeleted === "function";
+  useEffect(() => {
+    if (!autoFreshChatEligible || sessionId === null) return;
+    if (autoFreshChatClaimedRef.current.has(sessionId)) return;
+    autoFreshChatClaimedRef.current.add(sessionId);
+    const claim = resolveZaicodeSessionFallbackNavigation({
+      sessionId,
+      workspacePath,
+      workspaceIdentity,
+      observedUpdatedAt: survivingSessionMetadata?.updatedAt ?? null,
+      saipenPhase: survivingSessionMetadata?.saipenPhase ?? null,
+      saipenTicket: survivingSessionMetadata?.saipenTicket ?? null,
+    });
+    const recovery = {
+      incidentId: claim.action === "open_draft" ? claim.incidentId : claim.prior.incidentId,
+      originalSessionId: sessionId,
+    };
+    if (!claim.claimed) {
+      if (claim.action === "open_replacement" && claim.replacementSessionId) {
+        logger.info(
+          "[v4-pane] confirmed-missing session already replaced; opening existing replacement conversation",
+          {
+            sessionId,
+            replacementSessionId: claim.replacementSessionId,
+            replacedAt: claim.prior?.replacedAt ?? null,
+            workspacePath,
+          },
+        );
+        if (onSelectReplacementSession) {
+          onSelectReplacementSession(claim.replacementSessionId);
+        } else {
+          // The shell may not have wired the dedicated selector; selecting the
+          // existing replacement through the session-open path is still safe and
+          // never opens a duplicate draft.
+          onSessionCreated?.(claim.replacementSessionId, null);
+        }
+        return;
+      }
+      logger.info(
+        "[v4-pane] confirmed-missing session already claimed without persisted replacement; opening usable project draft",
+        {
+          sessionId,
+          replacedAt: claim.prior?.replacedAt ?? null,
+          workspacePath,
+        },
+      );
+      onSessionDeleted?.(recovery);
+      return;
+    }
+    logger.warn("[v4-pane] confirmed-missing session; opening a fresh chat in the same project", {
+      sessionId,
+      workspacePath,
+      saipenTicket: survivingSessionMetadata?.saipenTicket ?? null,
+    });
+    onSessionDeleted?.(recovery);
+  }, [
+    autoFreshChatEligible,
+    sessionId,
+    survivingSessionMetadata?.updatedAt,
+    survivingSessionMetadata?.saipenPhase,
+    survivingSessionMetadata?.saipenTicket,
+    workspaceIdentity,
+    workspacePath,
+    onSelectReplacementSession,
+    onSessionCreated,
+    onSessionDeleted,
+  ]);
 
   // loadOlder 触发（接近顶部自动预取）。store 内部单飞防重入。
   const handleLoadOlder = useCallback(() => {
@@ -4493,7 +5202,22 @@ export function SessionPane({
     // 合法空投影必须可信，未验证的非空投影必须不可信。
     projectionVerified: state.projectionVerified,
   });
+  // T-748 / MODE2-37 §4: a temporary storage condition (locked/denied/failed
+  // restore) is a waiting state, not a dead end. It keeps the nonblocking banner
+  // surface so the automatic retry and the composer stay reachable.
+  const subscriptionBodySurface =
+    sessionId !== null &&
+    state.status === "error" &&
+    isSessionStorageUnavailableSubscriptionFault(state.lastError)
+      ? "fault-banner"
+      : subscriptionSurface;
   const subscriptionDiagnostics = lease?.store?.getSubscriptionDiagnostics?.() ?? null;
+  // 已选中会话但一份投影都还没有时，正文区显示真实阶段而不是空白。
+  const conversationOpenStage = resolveConversationOpenStage({
+    status: state.status,
+    hasSnapshot: snapshot !== null,
+    recoveryAttempts: subscriptionDiagnostics?.recoveryAttempts ?? 0,
+  });
   useSessionSubscriptionErrorTelemetry({
     supervisor: conversationTelemetry,
     sessionId,
@@ -4774,9 +5498,11 @@ export function SessionPane({
   // 重复弹 toast，一旦 provider 不再是 GLM（切换成功）就复位——这样 undo/重发把草稿恢复成
   // GLM 再撞墙时会重新切到 SAIFREN，而不是被一次性键钉死在 GLM 上（回归修复）。
   const zaicodeFallbackKeyRef = useRef<string | null>(null);
-  const zaicodeQuotaFailureRef = useRef<{ key: string; providerId: string | undefined; modelId: string | undefined } | null>(
-    null,
-  );
+  const zaicodeQuotaFailureRef = useRef<{
+    key: string;
+    providerId: string | undefined;
+    modelId: string | undefined;
+  } | null>(null);
   useEffect(() => {
     const kind = composerQuotaFailureKind(
       controlLastError,
@@ -4791,14 +5517,23 @@ export function SessionPane({
     // Attribute a failure once to the route that failed. Changing the draft or aligning a
     // retry must never turn the old GLM error into evidence that SAIFREN is exhausted.
     if (zaicodeQuotaFailureRef.current?.key !== key) {
-      const providerId = controlLastError?.attribution?.providerId ??
-        snapshot?.config.provider ?? draftConfig.modelSelection?.providerId;
-      const modelId = controlLastError?.attribution?.modelId ??
-        snapshot?.config.model ?? draftConfig.modelSelection?.modelId;
+      const providerId =
+        controlLastError?.attribution?.providerId ??
+        snapshot?.config.provider ??
+        draftConfig.modelSelection?.providerId;
+      const modelId =
+        controlLastError?.attribution?.modelId ??
+        snapshot?.config.model ??
+        draftConfig.modelSelection?.modelId;
       zaicodeQuotaFailureRef.current = { key, providerId, modelId };
       const engines = readZaicodeEnginesState();
       noteComposerQuotaExhaustion({
-        providerId, modelId, kind, now: Date.now(), failedAt: controlLastError?.at, failureId: key,
+        providerId,
+        modelId,
+        kind,
+        now: Date.now(),
+        failedAt: controlLastError?.at,
+        failureId: key,
         // T-190: hold the route until the vendor's own reset, so the work resumes on the
         // provider's clock instead of on a local estimate that doubled to six hours.
         ...(providerId
@@ -4818,11 +5553,19 @@ export function SessionPane({
     const currentProvider = draftConfig.modelSelection?.providerId ?? snapshot?.config.provider;
     const currentModel = draftConfig.modelSelection?.modelId ?? snapshot?.config.model;
     if (!failedProvider || !providerQuotaCircuit(failedProvider, failedModel, Date.now())) return;
-    const fallback = pickZaicodeFallbackModel(modelSelectionView, { providerId: failedProvider, modelId: failedModel });
+    const fallback = pickZaicodeFallbackModel(modelSelectionView, {
+      providerId: failedProvider,
+      modelId: failedModel,
+    });
     if (!fallback) return;
     if (zaicodeFallbackKeyRef.current === key) return;
     zaicodeFallbackKeyRef.current = key;
-    logger.info("[zaicode] quota wall -> fallback model", { kind, failedProvider, failedModel, fallback });
+    logger.info("[zaicode] quota wall -> fallback model", {
+      kind,
+      failedProvider,
+      failedModel,
+      fallback,
+    });
     handleDraftSelectModel(fallback.providerId, fallback.modelId);
     if (sessionId && !readOnly) {
       void dispatchConfigCas("switchModelConfig", {
@@ -4866,18 +5609,25 @@ export function SessionPane({
   // ZAICODE：回合报错（模型无内容、额度、断线……）后默认每 60 秒自动重试，最多 100 次，
   // 不让工作停住；关闭错误横幅即停止本次错误的自动重试。
   const zaicodeQuotaFallbackReady = Boolean(
-    controlLastError && composerQuotaFailureKind(
-      controlLastError, quotaBanner.state.visible ? quotaBanner.state.kind : null,
-    ) && draftConfig.modelSelection?.providerId &&
-    (draftConfig.modelSelection.providerId !== (
-      controlLastError.attribution?.providerId ?? zaicodeQuotaFailureRef.current?.providerId ??
-      snapshot?.config.provider
-    ) ||
-     draftConfig.modelSelection.modelId !== (
-       controlLastError.attribution?.modelId ?? zaicodeQuotaFailureRef.current?.modelId ??
-       snapshot?.config.model
-     )) &&
-    !providerQuotaCircuit(draftConfig.modelSelection.providerId, draftConfig.modelSelection.modelId, Date.now())
+    controlLastError &&
+    composerQuotaFailureKind(
+      controlLastError,
+      quotaBanner.state.visible ? quotaBanner.state.kind : null,
+    ) &&
+    draftConfig.modelSelection?.providerId &&
+    (draftConfig.modelSelection.providerId !==
+      (controlLastError.attribution?.providerId ??
+        zaicodeQuotaFailureRef.current?.providerId ??
+        snapshot?.config.provider) ||
+      draftConfig.modelSelection.modelId !==
+        (controlLastError.attribution?.modelId ??
+          zaicodeQuotaFailureRef.current?.modelId ??
+          snapshot?.config.model)) &&
+    !providerQuotaCircuit(
+      draftConfig.modelSelection.providerId,
+      draftConfig.modelSelection.modelId,
+      Date.now(),
+    ),
   );
   const zaicodeAutoRetry = useZaicodeAutoRetry({
     projectKey: workspaceKey,
@@ -4893,7 +5643,9 @@ export function SessionPane({
   });
   // SRC-081: an error-paused queue resumes by itself under the same leash (Auto ON, backoff, cap,
   // never on a usage-limit wall) instead of waiting for a click on "Continue".
-  useZaicodeQueueAutoResume({
+  // SRC-576 / T-760: the panel must know a resume is already armed, so the
+  // contentless "response failed" banner neither shows nor asks for a click.
+  const queueAutoResume = useZaicodeQueueAutoResume({
     enabled: isZaicodeProductMode() && !readOnly && !selectionSideChat,
     sessionId,
     projectKey: workspaceKey,
@@ -4904,8 +5656,16 @@ export function SessionPane({
     pauseReasonCode: snapshot?.queue.pauseReasonCode ?? null,
     queueItemId: snapshot?.queue.items[0]?.queueItemId ?? null,
     originatingCommand: snapshot?.queue.items[0]?.kind ?? null,
+    operatorAuthoredHead:
+      snapshot?.queue.items[0]?.provenance?.origin === "real_user" ||
+      snapshot?.queue.items[0]?.provenance?.humanAuthored === true ||
+      snapshot?.queue.items[0]?.provenance?.source === "operator_ingress",
     phase: snapshot?.control.phase ?? null,
-    quotaWall: Boolean(controlLastError && zaicodeRetryClassOf(controlLastError) === "quota" && !zaicodeQuotaFallbackReady),
+    quotaWall: Boolean(
+      controlLastError &&
+      zaicodeRetryClassOf(controlLastError) === "quota" &&
+      !zaicodeQuotaFallbackReady,
+    ),
     resume: handleResumeQueue,
   });
   // T-301: queue scheduling and the session's own authority are two different
@@ -5491,6 +6251,20 @@ export function SessionPane({
           admission={snapshot.workspaceHookAdmission}
         />
       ) : null}
+      {sessionId && queueLifecycleNotice ? (
+        // T-750: compact inline lifecycle status. Expected queue races never
+        // become popups; this line is the whole operator-visible surface.
+        <div
+          key={`queue-lifecycle-${queueLifecycleNotice.key}`}
+          role="status"
+          aria-live="polite"
+          data-testid="v4-queue-lifecycle-notice"
+          data-queue-lifecycle={queueLifecycleNotice.key}
+          className="mx-4 mt-2 rounded border border-[var(--color-border)] bg-[var(--color-surface-hover)] px-2 py-1 text-ui-xs text-[var(--color-foreground-subtle)]"
+        >
+          {queueLifecycleNotice.message}
+        </div>
+      ) : null}
       {sessionId && snapshot ? (
         <ConversationQueuePanel
           key="conversation-queue"
@@ -5510,12 +6284,14 @@ export function SessionPane({
               : null
           }
           onSendNow={handleSendQueuedNow}
+          onPromoteToGuide={handlePromoteQueueItemToGuide}
           sendNowBlockedReason={sendNowBlockedReason}
           sessionPaused={sessionPausedForQueue.sessionPaused}
           sessionPausedKind={sessionPausedForQueue.sessionPausedKind}
           sendNowPendingQueueItemId={pendingSendNowQueueItemId}
           onMoveItem={handleReorderQueueItem}
           onResume={handleManualResumeQueue}
+          autoResumeScheduled={queueAutoResume.autoResumeScheduled}
         />
       ) : null}
       {/* v4 权限/问答等待态只是 runtime 的阻塞交互，必须和 composer
@@ -5534,74 +6310,103 @@ export function SessionPane({
       {isZaicodeProductMode() && composerNode && snapshot?.plan?.items.length ? (
         <ZaicodeTodoGauge items={snapshot.plan.items} sessionId={sessionId} />
       ) : null}
-      {isZaicodeProductMode() && sessionId && snapshot?.config?.model ? (() => {
-        const requested = liveHotSwitchState.requestedModel || draftConfig.model || snapshot.config.model;
-        const isExecuting = snapshot.control.phase === "running" || (snapshot.control.activeWorks?.length ?? 0) > 0;
-        const currentRequest = isExecuting ? snapshot.config.model : "none";
-        const nextEligible = liveHotSwitchState.status === "failed" ? snapshot.config.model : requested;
-        const effectiveRuntime = snapshot.config.model;
-        const isApplied = effectiveRuntime === requested && liveHotSwitchState.status !== "failed" && liveHotSwitchState.status !== "switching";
-        // Compact hot-switch UX: identical values render nothing. Success is a
-        // 2.5s toast at dispatch time (see handleSelectModel); no banner space
-        // is reserved here. Only pending/deferred/failed need inline presence.
-        // Full route detail lives in the model selector tooltip (title below).
-        if (isApplied && !liveHotSwitchState.requestedModel) return null;
-        const detailTitle =
-          `Requested: ${requested}\nCurrent request: ${currentRequest}\n` +
-          `Next eligible request: ${nextEligible}\nEffective runtime selection: ${effectiveRuntime}`;
-        if (liveHotSwitchState.status === "failed") {
-          return (
-            <div
-              data-zaicode-live-hotswitch="failed"
-              title={detailTitle}
-              className="mx-2 mb-1.5 px-2 py-1 text-ui-caption border border-destructive/50 bg-destructive/10 select-text"
-            >
-              <span className="font-semibold text-destructive">Model switch failed — </span>
-              <span className="text-foreground">{liveHotSwitchState.error ?? "rejected"}. </span>
-              <span className="text-foreground-subtle">Still on {effectiveRuntime}.</span>
-            </div>
-          );
-        }
-        if (liveHotSwitchState.status === "switching") {
-          return (
-            <div
-              data-zaicode-live-hotswitch="switching"
-              title={isExecuting
-                ? `${detailTitle}\nNew model applies to the next eligible request; in-flight request keeps ${currentRequest}.`
-                : `${detailTitle}\nSwitching… new model applies to the next request.`}
-              className="mx-2 mb-1.5 px-2 py-0.5 text-ui-caption text-foreground-subtle select-text"
-              aria-live="polite"
-            >
-              <span className="motion-safe:animate-pulse" aria-hidden="true">● </span>
-              {isExecuting ? (
-                <span>Switch to {requested} deferred — next request, in-flight keeps {currentRequest}</span>
-              ) : (
-                <span>Switching to {requested}…</span>
-              )}
-            </div>
-          );
-        }
-        // Applied with an explicit request on record: transient confirmation is
-        // the toast; a single subtle line remains until the next snapshot tick
-        // clears requestedModel, then this renders null (no reserved space).
-        if (liveHotSwitchState.status === "applied" && liveHotSwitchState.requestedModel) {
-          return (
-            <div
-              data-zaicode-live-hotswitch="applied"
-              title={detailTitle}
-              className="mx-2 mb-1 px-2 py-0.5 text-ui-caption text-foreground-subtle select-text"
-            >
-              <span data-zaicode-hotswitch-applied>Model: {effectiveRuntime}</span>
-              <span data-zaicode-hotswitch-requested className="hidden">{requested}</span>
-              <span data-zaicode-hotswitch-current className="hidden">{currentRequest}</span>
-              <span data-zaicode-hotswitch-next className="hidden">{nextEligible}</span>
-              <span data-zaicode-hotswitch-effective className="hidden">{effectiveRuntime}</span>
-            </div>
-          );
-        }
-        return null;
-      })() : null}
-      {isZaicodeProductMode() && sessionId && snapshot?.config?.model && liveEffortSwitch.sessionId === sessionId
+      {isZaicodeProductMode() && sessionId && snapshot?.config?.model
+        ? (() => {
+            const requested =
+              liveHotSwitchState.requestedModel || draftConfig.model || snapshot.config.model;
+            const isExecuting =
+              snapshot.control.phase === "running" ||
+              (snapshot.control.activeWorks?.length ?? 0) > 0;
+            const currentRequest = isExecuting ? snapshot.config.model : "none";
+            const nextEligible =
+              liveHotSwitchState.status === "failed" ? snapshot.config.model : requested;
+            const effectiveRuntime = snapshot.config.model;
+            const isApplied =
+              effectiveRuntime === requested &&
+              liveHotSwitchState.status !== "failed" &&
+              liveHotSwitchState.status !== "switching";
+            // Compact hot-switch UX: identical values render nothing. Success is a
+            // 2.5s toast at dispatch time (see handleSelectModel); no banner space
+            // is reserved here. Only pending/deferred/failed need inline presence.
+            // Full route detail lives in the model selector tooltip (title below).
+            if (isApplied && !liveHotSwitchState.requestedModel) return null;
+            const detailTitle =
+              `Requested: ${requested}\nCurrent request: ${currentRequest}\n` +
+              `Next eligible request: ${nextEligible}\nEffective runtime selection: ${effectiveRuntime}`;
+            if (liveHotSwitchState.status === "failed") {
+              return (
+                <div
+                  data-zaicode-live-hotswitch="failed"
+                  title={detailTitle}
+                  className="mx-2 mb-1.5 px-2 py-1 text-ui-caption border border-destructive/50 bg-destructive/10 select-text"
+                >
+                  <span className="font-semibold text-destructive">Model switch failed — </span>
+                  <span className="text-foreground">
+                    {liveHotSwitchState.error ?? "rejected"}.{" "}
+                  </span>
+                  <span className="text-foreground-subtle">Still on {effectiveRuntime}.</span>
+                </div>
+              );
+            }
+            if (liveHotSwitchState.status === "switching") {
+              return (
+                <div
+                  data-zaicode-live-hotswitch="switching"
+                  title={
+                    isExecuting
+                      ? `${detailTitle}\nNew model applies to the next eligible request; in-flight request keeps ${currentRequest}.`
+                      : `${detailTitle}\nSwitching… new model applies to the next request.`
+                  }
+                  className="mx-2 mb-1.5 px-2 py-0.5 text-ui-caption text-foreground-subtle select-text"
+                  aria-live="polite"
+                >
+                  <span className="motion-safe:animate-pulse" aria-hidden="true">
+                    ●{" "}
+                  </span>
+                  {isExecuting ? (
+                    <span>
+                      Switch to {requested} deferred — next request, in-flight keeps{" "}
+                      {currentRequest}
+                    </span>
+                  ) : (
+                    <span>Switching to {requested}…</span>
+                  )}
+                </div>
+              );
+            }
+            // Applied with an explicit request on record: transient confirmation is
+            // the toast; a single subtle line remains until the next snapshot tick
+            // clears requestedModel, then this renders null (no reserved space).
+            if (liveHotSwitchState.status === "applied" && liveHotSwitchState.requestedModel) {
+              return (
+                <div
+                  data-zaicode-live-hotswitch="applied"
+                  title={detailTitle}
+                  className="mx-2 mb-1 px-2 py-0.5 text-ui-caption text-foreground-subtle select-text"
+                >
+                  <span data-zaicode-hotswitch-applied>Model: {effectiveRuntime}</span>
+                  <span data-zaicode-hotswitch-requested className="hidden">
+                    {requested}
+                  </span>
+                  <span data-zaicode-hotswitch-current className="hidden">
+                    {currentRequest}
+                  </span>
+                  <span data-zaicode-hotswitch-next className="hidden">
+                    {nextEligible}
+                  </span>
+                  <span data-zaicode-hotswitch-effective className="hidden">
+                    {effectiveRuntime}
+                  </span>
+                </div>
+              );
+            }
+            return null;
+          })()
+        : null}
+      {isZaicodeProductMode() &&
+      sessionId &&
+      snapshot?.config?.model &&
+      liveEffortSwitch.sessionId === sessionId
         ? (() => {
             // T-396: runtime truth, not the ACK. `APPLIED` needs the projection's
             // effective thought; a stale ACK never rewrites a newer request.
@@ -5815,131 +6620,199 @@ export function SessionPane({
           </div>
         ) : null}
 
-        {sessionId !== null && subscriptionSurface === "fault-panel" ? (
+        {autoFreshChatEligible ? (
+          // T-748 / MODE2-37 §3: confirmed absence is not an operator decision to
+          // make. A fresh chat opens automatically in the same project; this
+          // compact status is the only thing the old record shows while it does.
+          <div
+            role="status"
+            aria-live="polite"
+            data-testid="v4-session-auto-fresh-chat"
+            className="flex min-h-full w-full flex-col items-center justify-center gap-2 p-4 text-ui-base text-[var(--color-foreground-subtle)]"
+          >
+            <Spinner className="size-4" />
+            <p className="max-w-md text-center">
+              {intl.formatMessage({
+                id: "chat.error.sessionNotFoundOpeningFreshChat",
+                defaultMessage:
+                  "This session's history is unavailable on this Host. Opening a fresh chat in the same project — the original record, its diagnostics and surviving metadata are preserved.",
+              })}
+            </p>
+          </div>
+        ) : sessionId !== null && subscriptionBodySurface === "fault-panel" ? (
           <SessionSubscriptionErrorPanel
             error={state.lastError ?? intl.formatMessage({ id: "chat.error.connectionLost" })}
             sessionId={sessionId}
             workspacePath={workspacePath}
             onReconnect={handleRetrySubscribe}
+            onStartFreshSession={onSessionDeleted}
             diagnostics={subscriptionDiagnostics}
+            survivingMetadata={survivingSessionMetadata}
           />
         ) : (
           <>
-            {sessionId !== null && subscriptionSurface === "fault-banner" ? (
+            {sessionId !== null && subscriptionBodySurface === "fault-banner" ? (
               <SessionSubscriptionErrorPanel
                 variant="banner"
                 error={state.lastError ?? intl.formatMessage({ id: "chat.error.connectionLost" })}
                 sessionId={sessionId}
                 workspacePath={workspacePath}
                 onReconnect={handleRetrySubscribe}
+                onStartFreshSession={onSessionDeleted}
                 diagnostics={subscriptionDiagnostics}
               />
             ) : null}
             <SessionPluginReferenceIconBoundary
-            enabled={pluginReferenceIconsEnabled}
-            remoteSessionId={remoteSessionId}
-            sessionId={sessionId}
-            workspaceIdentity={workspaceIdentity}
-            workspacePath={workspacePath}
-          >
-            <ConversationTimeline
-              sessionCopyAction={sessionCopyAction}
-              scrollToBottomActionRef={timelineScrollToBottomRef}
-              scrollToQueryActionRef={timelineScrollToQueryRef}
-              selectionPanelLayoutContainerRef={conversationLayoutContainerRef}
-              rows={timelineSnapshot?.rows.window ?? EMPTY_CONVERSATION_ROWS}
-              pendingGuides={timelineSnapshot ? (pendingGuideProjection?.pendingGuides ?? EMPTY_PENDING_GUIDES) : EMPTY_PENDING_GUIDES}
-              apiRetry={timelineSnapshot?.control.apiRetry ?? null}
-              totalCount={timelineSnapshot?.rows.totalCount ?? 0}
-              sessionKey={sessionId ?? "draft"}
-              scrollMemoryKey={timelineScrollMemoryKey}
-              rowContext={rowContext}
-              onFork={forkActionsEnabled ? handleFork : undefined}
-              onRetry={retryActionsEnabled ? handleRetry : undefined}
-              onEdit={editActionsEnabled ? handleEdit : undefined}
-              canLoadOlder={timelineSnapshot ? hasOlderRows(timelineSnapshot) : false}
-              loadingOlder={timelineSnapshot ? state.loadingOlder : false}
-              onLoadOlder={handleLoadOlder}
-              onReturnToLatest={handleReturnToLatest}
-              onLoadAllOlder={handleLoadAllOlder}
-              turnNavigatorDirectoryRevision={state.turnNavigatorDirectoryRevision}
-              bottomDock={conversationBottomDock}
-              hideTurnNavigator={shareActive && shareInSelectionStage}
-              backgroundScrollLocked={resolveConversationShareBackgroundScrollLocked({
-                partialShareActive: shareActive,
-                stage: shareDraft?.stage ?? "selection",
-                view: shareDraft?.view,
-              })}
-              headerSlot={
-                // unsupportedRowCount 也要开这个门：整份副本的行都被本 build 跳过时
-                // rows 为空，但只读块必须留下来显示「需要更新 ZCode」，不能整块消失。
-                importedShare &&
-                (importedShare.rows.length > 0 || importedShare.unsupportedRowCount > 0) ? (
-                  <ConversationShareImportNotice
-                    rows={importedShare.rows}
-                    unsupportedRowCount={importedShare.unsupportedRowCount}
-                    artifactNames={importedShareArtifactNames}
-                    artifactWorkspaceRelativePaths={importedShareArtifactWorkspaceRelativePaths}
-                    workspacePath={workspacePath}
-                    {...(workspaceIdentity ? { workspaceIdentity } : {})}
-                    {...(remoteSessionId ? { workspaceRemoteSessionId: remoteSessionId } : {})}
-                    locale={locale}
-                    theme={theme}
-                    codePreviewSettings={codePreviewSettings}
-                    onOpenShareUrl={onOpenBrowserUrl ? handleOpenImportedShareUrl : undefined}
-                    onOpenFileLink={onOpenFileLink}
-                    onOpenCodeViewer={onOpenCodeViewer}
-                  />
-                ) : null
-              }
-              emptyState={
-                isDraft ? (
-                  <div data-testid={TID_CHAT_EMPTY} className="w-full">
-                    <ConversationDraftEmptyState
-                      workspacePath={workspacePath}
-                      workspaceIdentity={workspaceIdentity}
-                      paneId={paneId}
+              enabled={pluginReferenceIconsEnabled}
+              remoteSessionId={remoteSessionId}
+              sessionId={sessionId}
+              workspaceIdentity={workspaceIdentity}
+              workspacePath={workspacePath}
+            >
+              <ConversationTimeline
+                sessionCopyAction={sessionCopyAction}
+                scrollToBottomActionRef={timelineScrollToBottomRef}
+                scrollToQueryActionRef={timelineScrollToQueryRef}
+                selectionPanelLayoutContainerRef={conversationLayoutContainerRef}
+                rows={timelineSnapshot?.rows.window ?? EMPTY_CONVERSATION_ROWS}
+                pendingGuides={
+                  timelineSnapshot
+                    ? (pendingGuideProjection?.pendingGuides ?? EMPTY_PENDING_GUIDES)
+                    : EMPTY_PENDING_GUIDES
+                }
+                pendingGuideEditItemId={
+                  queueEditTarget && queueEditTarget.sessionId === sessionId
+                    ? queueEditTarget.queueItemId
+                    : null
+                }
+                onPendingGuideEdit={handleOpenQueueEdit}
+                onPendingGuideSaveEdit={handleSaveQueueEdit}
+                onPendingGuideCancelEdit={() => handleCancelQueueEdit()}
+                onPendingGuideCancel={handleDeleteQueueItem}
+                onPendingGuideReturnToQueue={handleReturnQueueItemToQueue}
+                apiRetry={timelineSnapshot?.control.apiRetry ?? null}
+                totalCount={timelineSnapshot?.rows.totalCount ?? 0}
+                sessionKey={sessionId ?? "draft"}
+                scrollMemoryKey={timelineScrollMemoryKey}
+                rowContext={rowContext}
+                onFork={forkActionsEnabled ? handleFork : undefined}
+                onRetry={retryActionsEnabled ? handleRetry : undefined}
+                onEdit={editActionsEnabled ? handleEdit : undefined}
+                canLoadOlder={timelineSnapshot ? hasOlderRows(timelineSnapshot) : false}
+                loadingOlder={timelineSnapshot ? state.loadingOlder : false}
+                onLoadOlder={handleLoadOlder}
+                onReturnToLatest={handleReturnToLatest}
+                onLoadAllOlder={handleLoadAllOlder}
+                turnNavigatorDirectoryRevision={state.turnNavigatorDirectoryRevision}
+                bottomDock={conversationBottomDock}
+                hideTurnNavigator={shareActive && shareInSelectionStage}
+                backgroundScrollLocked={resolveConversationShareBackgroundScrollLocked({
+                  partialShareActive: shareActive,
+                  stage: shareDraft?.stage ?? "selection",
+                  view: shareDraft?.view,
+                })}
+                headerSlot={
+                  <>
+                    {isZaicodeProductMode() && sessionId && timelineSnapshot && !importedShare ? (
+                      <ConversationTimingBreakdown
+                        key={timelineScrollMemoryKey}
+                        service={zcodeSessionService}
+                        target={{
+                          workspacePath,
+                          workspaceIdentity,
+                          sessionId,
+                          remoteSessionId: remoteSessionId ?? undefined,
+                        }}
+                      />
+                    ) : null}
+                    {
+                      // unsupportedRowCount 也要开这个门：整份副本的行都被本 build 跳过时
+                      // rows 为空，但只读块必须留下来显示「需要更新 ZCode」，不能整块消失。
+                      importedShare &&
+                      (importedShare.rows.length > 0 || importedShare.unsupportedRowCount > 0) ? (
+                        <ConversationShareImportNotice
+                          rows={importedShare.rows}
+                          unsupportedRowCount={importedShare.unsupportedRowCount}
+                          artifactNames={importedShareArtifactNames}
+                          artifactWorkspaceRelativePaths={
+                            importedShareArtifactWorkspaceRelativePaths
+                          }
+                          workspacePath={workspacePath}
+                          {...(workspaceIdentity ? { workspaceIdentity } : {})}
+                          {...(remoteSessionId
+                            ? { workspaceRemoteSessionId: remoteSessionId }
+                            : {})}
+                          locale={locale}
+                          theme={theme}
+                          codePreviewSettings={codePreviewSettings}
+                          onOpenShareUrl={onOpenBrowserUrl ? handleOpenImportedShareUrl : undefined}
+                          onOpenFileLink={onOpenFileLink}
+                          onOpenCodeViewer={onOpenCodeViewer}
+                        />
+                      ) : null
+                    }
+                  </>
+                }
+                emptyState={
+                  isDraft ? (
+                    <div data-testid={TID_CHAT_EMPTY} className="w-full">
+                      <ConversationDraftEmptyState
+                        workspacePath={workspacePath}
+                        workspaceIdentity={workspaceIdentity}
+                        paneId={paneId}
+                      />
+                    </div>
+                  ) : !timelineSnapshot ? (
+                    // 有 snapshot 但零行 = 真实空会话（投影已验证），仍留空白；
+                    // 一份投影都没有才是「加载中」，必须说出来。
+                    <SessionConversationLoadingPanel
+                      stage={conversationOpenStage}
+                      startedAt={lease?.startedAt}
+                      onReconnect={handleRetrySubscribe}
+                      diagnostics={subscriptionDiagnostics}
                     />
-                  </div>
-                ) : null
-              }
-              centerEmptyStateWithDock={isDraft}
-              summaryPanelLayout={statusPanelLayout}
-              conversationFindQuery={!isDraft && focused ? conversationFindQuery : ""}
-              conversationFindActiveIndex={!isDraft && focused ? conversationFindActiveIndex : -1}
-              conversationFindNavigationRequestId={
-                !isDraft && focused ? conversationFindNavigationRequestId : 0
-              }
-              onConversationFindMatchStateChange={
-                !isDraft && focused ? onConversationFindMatchStateChange : undefined
-              }
-              searchResultHighlightRequest={isDraft ? null : searchResultHighlightRequest}
-              onSearchResultHighlightDone={onSearchResultHighlightDone}
-              sessionPhase={isDraft ? undefined : snapshot?.control.phase}
-              shareSelection={
-                shareActive && shareInSelectionStage && shareDraft?.view === "timeline" && sessionId
-                  ? {
-                      eligibleRowIds: eligibleShareRowIds,
-                      selectedRowIds: selectedShareRowIds,
-                      onToggle: handleShareSelectionToggle,
-                    }
-                  : undefined
-              }
-              selectionActions={
-                !isDraft && sessionId && !readOnly && !selectionSideChat
-                  ? {
-                      enabled: resolveConversationSelectionTooltipEnabled({
-                        selectionActionsEnabled: focused && !blockingInteractionId,
-                        partialShareActive: shareActive,
-                      }),
-                      sideActionDisabled: selectionSideActionBlocked,
-                      onAddToCurrentTask: handleAddSelectionToCurrentTask,
-                      onAskInSideChat: handleOpenSelectionSideConversation,
-                    }
-                  : undefined
-              }
-            />
-          </SessionPluginReferenceIconBoundary>
+                  ) : null
+                }
+                centerEmptyStateWithDock={isDraft}
+                summaryPanelLayout={statusPanelLayout}
+                conversationFindQuery={!isDraft && focused ? conversationFindQuery : ""}
+                conversationFindActiveIndex={!isDraft && focused ? conversationFindActiveIndex : -1}
+                conversationFindNavigationRequestId={
+                  !isDraft && focused ? conversationFindNavigationRequestId : 0
+                }
+                onConversationFindMatchStateChange={
+                  !isDraft && focused ? onConversationFindMatchStateChange : undefined
+                }
+                searchResultHighlightRequest={isDraft ? null : searchResultHighlightRequest}
+                onSearchResultHighlightDone={onSearchResultHighlightDone}
+                sessionPhase={isDraft ? undefined : snapshot?.control.phase}
+                shareSelection={
+                  shareActive &&
+                  shareInSelectionStage &&
+                  shareDraft?.view === "timeline" &&
+                  sessionId
+                    ? {
+                        eligibleRowIds: eligibleShareRowIds,
+                        selectedRowIds: selectedShareRowIds,
+                        onToggle: handleShareSelectionToggle,
+                      }
+                    : undefined
+                }
+                selectionActions={
+                  !isDraft && sessionId && !readOnly && !selectionSideChat
+                    ? {
+                        enabled: resolveConversationSelectionTooltipEnabled({
+                          selectionActionsEnabled: focused && !blockingInteractionId,
+                          partialShareActive: shareActive,
+                        }),
+                        sideActionDisabled: selectionSideActionBlocked,
+                        onAddToCurrentTask: handleAddSelectionToCurrentTask,
+                        onAskInSideChat: handleOpenSelectionSideConversation,
+                      }
+                    : undefined
+                }
+              />
+            </SessionPluginReferenceIconBoundary>
           </>
         )}
       </div>

@@ -10,6 +10,8 @@ import type {
   ZaicodeAuditorView,
   ZaicodeAutoPolicy,
   ZaicodeAutoProjects,
+  ZaicodeReviewerEnabledMode,
+  ZaicodeReviewerMode,
 } from "@zcode/shared";
 import { ZAICODE_JOB_GLOBAL_CONCURRENCY_DEFAULT, zaicodeAuditCampaignIsActive } from "@zcode/shared";
 import { logger } from "@/logger.js";
@@ -48,6 +50,11 @@ interface ZaicodeAuditStoreState {
   autoProjects: ZaicodeAutoProjects;
   policySaving: boolean;
   autoAudits: boolean;
+  /** T-737: explicit global Reviewer mode; null keeps the legacy autoAudits rung. */
+  reviewerMode: ZaicodeReviewerMode | null;
+  reviewerLastEnabledMode: ZaicodeReviewerEnabledMode | null;
+  /** T-628: automatic SubSAIPEN collect; independent of smartMode, default OFF. */
+  autoCollect: boolean;
   maxCycles: number;
   runId: string | null;
   /** SRC-151:R008: the global "generate the next wave by itself" switch. */
@@ -97,7 +104,10 @@ interface ZaicodeAuditStoreState {
   fixWithSaipen: (audits: IZaicodeAuditService, campaignId: string) => Promise<void>;
   setSmartMode: (audits: IZaicodeAuditService, enabled: boolean) => Promise<void>;
   setProjectAutoSettings: (audits: IZaicodeAuditService, workspaceKey: string, patch: Partial<ZaicodeAutoPolicy> | null) => Promise<void>;
+  /** T-737: OFF/ADVISORY/AUTO for one project (or global when no key). */
+  setReviewerMode: (audits: IZaicodeAuditService, mode: ZaicodeReviewerMode | null, workspaceKey?: string) => Promise<void>;
   setAutoAudits: (audits: IZaicodeAuditService, enabled: boolean) => Promise<void>;
+  setAutoCollect: (audits: IZaicodeAuditService, enabled: boolean) => Promise<void>;
   /** SRC-151:R008: turn automatic wave generation on or off for every audit. */
   setAutoWaves: (audits: IZaicodeAuditService, enabled: boolean) => Promise<void>;
   setMaxCycles: (audits: IZaicodeAuditService, maxCycles: number) => Promise<void>;
@@ -106,9 +116,20 @@ interface ZaicodeAuditStoreState {
 }
 
 export interface ZaicodeAuditProgress {
+  /** Aggregate across every nonterminal campaign (kept for existing callers). */
   complete: number;
   total: number;
   campaigns: number;
+  /**
+   * SAIHANDOFF-5 §8/§14: the CURRENT campaign's own waves. Two nonterminal
+   * three-wave campaigns must never read as `A3 2/6` on a row whose iteration
+   * is one Quick3; the chip shows this pair and names the extra campaign count
+   * separately.
+   */
+  currentComplete: number;
+  currentTotal: number;
+  /** Nonterminal campaigns other than the current one. */
+  otherCampaigns: number;
 }
 
 /**
@@ -136,16 +157,51 @@ export function boundZaicodeAuditCampaigns(
   return [...active, ...finished.slice(0, limit)];
 }
 
+/**
+ * T-647 / SAIHANDOFF-33 §14: which Director campaign a Quick3 audit belongs to.
+ *
+ * The audit campaign carries no parent column, but its frozen Director prompt
+ * names the autopilot id ("Autopilot campaign: <id>") -- that prompt is the
+ * evidence the wave actually received. Reading it here ties the badge to the
+ * canonical owner instead of guessing from a timestamp.
+ */
+export function zaicodeAuditCampaignDirectorOwner(
+  campaign: Pick<ZaicodeAuditCampaign, "directorPrompt">,
+): string | null {
+  const text = campaign.directorPrompt?.text;
+  if (typeof text !== "string") return null;
+  const match = /^Autopilot campaign:\s*([0-9a-zA-Z-]{8,})$/m.exec(text);
+  return match ? match[1]! : null;
+}
+
 /** Visible project-row progress for every non-terminal A3 campaign. */
 export function zaicodeAuditProgressFor(
   campaigns: readonly ZaicodeAuditCampaign[],
   workspacePath: string,
+  options?: { directorOwnerIds?: readonly string[] },
 ): ZaicodeAuditProgress | null {
   const active = campaigns.filter(
     (campaign) =>
       campaign.workspacePath === workspacePath && zaicodeAuditCampaignIsActive(campaign),
   );
   if (active.length === 0) return null;
+  // The current campaign is the one that started last; ties fall back to the
+  // later creation time. Aggregates stay available, but the chip prefers this
+  // pair so a row can never claim six waves for a three-wave iteration.
+  const stamp = (campaign: ZaicodeAuditCampaign) => campaign.startedAt ?? campaign.createdAt ?? "";
+  // §14: a newest-timestamp guess does not prove canonical ownership. When the
+  // caller knows the live Director autopilot ids, the audit whose frozen prompt
+  // names one of them owns the row; the timestamp only breaks ties inside that.
+  const ownerIds = new Set(options?.directorOwnerIds ?? []);
+  const owned =
+    ownerIds.size > 0
+      ? active.filter((campaign) => {
+          const owner = zaicodeAuditCampaignDirectorOwner(campaign);
+          return owner !== null && ownerIds.has(owner);
+        })
+      : [];
+  const pool = owned.length > 0 ? owned : active;
+  const current = [...pool].sort((left, right) => stamp(right).localeCompare(stamp(left)))[0]!;
   return {
     complete: active.reduce(
       (count, campaign) =>
@@ -154,6 +210,9 @@ export function zaicodeAuditProgressFor(
     ),
     total: active.reduce((count, campaign) => count + campaign.waves.length, 0),
     campaigns: active.length,
+    currentComplete: current.waves.filter((wave) => wave.status === "complete").length,
+    currentTotal: current.waves.length,
+    otherCampaigns: active.length - 1,
   };
 }
 
@@ -215,6 +274,9 @@ export const useZaicodeAuditStore = create<ZaicodeAuditStoreState>((set, get) =>
     smartMode: boolean;
     autoProjects: ZaicodeAutoProjects;
     autoAudits: boolean;
+    reviewerMode: ZaicodeReviewerMode | null;
+    reviewerLastEnabledMode: ZaicodeReviewerEnabledMode | null;
+    autoCollect: boolean;
     maxCycles: number;
     runId: string | null;
     autoWaves: boolean;
@@ -246,6 +308,9 @@ export const useZaicodeAuditStore = create<ZaicodeAuditStoreState>((set, get) =>
     autoProjects: {},
     policySaving: false,
     autoAudits: true,
+    reviewerMode: null,
+    reviewerLastEnabledMode: null,
+    autoCollect: false,
     maxCycles: 10,
     runId: null,
     autoWaves: true,
@@ -328,6 +393,9 @@ export const useZaicodeAuditStore = create<ZaicodeAuditStoreState>((set, get) =>
               smartMode: state.smartMode,
               autoProjects: state.autoProjects ?? {},
               autoAudits: state.autoAudits !== false,
+              reviewerMode: state.reviewerMode ?? null,
+              reviewerLastEnabledMode: state.reviewerLastEnabledMode ?? null,
+              autoCollect: state.autoCollect === true,
               maxCycles: state.maxCycles,
               runId: state.runId,
               autoWaves: state.autoWaves !== false,
@@ -355,6 +423,9 @@ export const useZaicodeAuditStore = create<ZaicodeAuditStoreState>((set, get) =>
             smartMode: state.smartMode,
             autoProjects: state.autoProjects ?? {},
             autoAudits: state.autoAudits !== false,
+            reviewerMode: state.reviewerMode ?? null,
+            reviewerLastEnabledMode: state.reviewerLastEnabledMode ?? null,
+            autoCollect: state.autoCollect === true,
             maxCycles: state.maxCycles,
             runId: state.runId,
             autoWaves: state.autoWaves !== false,
@@ -418,7 +489,9 @@ export const useZaicodeAuditStore = create<ZaicodeAuditStoreState>((set, get) =>
     fixWithSaipen: async (audits, campaignId) => { await after(audits, () => audits.fixWithSaipen(campaignId)); },
     setSmartMode: async (audits, enabled) => { await policyAfter(audits, () => audits.setSmartMode(enabled)); },
     setProjectAutoSettings: async (audits, key, patch) => { await policyAfter(audits, () => audits.setProjectAutoSettings(key, patch)); },
+    setReviewerMode: async (audits, mode, key) => { await policyAfter(audits, () => audits.setReviewerMode(mode, key)); },
     setAutoAudits: async (audits, enabled) => { await policyAfter(audits, () => audits.setAutoAudits(enabled)); },
+    setAutoCollect: async (audits, enabled) => { await policyAfter(audits, () => audits.setAutoCollect(enabled)); },
     setAutoWaves: async (audits, enabled) => { await after(audits, () => audits.setAutoWaves(enabled)); },
     setMaxCycles: async (audits, maxCycles) => { await policyAfter(audits, () => audits.setSmartMaxCycles(maxCycles)); },
 

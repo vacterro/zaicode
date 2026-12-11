@@ -21,6 +21,7 @@ import type {
   ComposerMentionPrefill,
   GroupedDraftTaskState,
   GroupedDraftTaskPlacement,
+  DraftRecoveryIncident,
   ModelSwitchStage,
   WorkspaceZCodeUIState,
 } from "@/store/zcodeSessionStoreTypes.js";
@@ -514,6 +515,7 @@ export function createWorkspaceSlice(set: SetFn) {
       options?: {
         groupedDraftPlacement?: GroupedDraftTaskPlacement;
         createSource?: SessionCreateSource;
+        recoveryIncident?: DraftRecoveryIncident | null;
       },
     ) => {
       const normalizedProvider = provider
@@ -593,6 +595,7 @@ export function createWorkspaceSlice(set: SetFn) {
               groupedDraftTask: nextGroupedDraftTask,
               draftCreateSource:
                 options?.createSource ?? (options?.groupedDraftPlacement ? "group" : "session"),
+              draftRecoveryIncident: options?.recoveryIncident ?? null,
               draftRuntime: { status: "idle", error: null },
               // 从已有 task 点 New Task 时，草稿输入框必须继承当前 task 的完整配置。
               // 否则后续 workspace prepare 会按 Team Plan / 默认模型重建草稿，把 deepseek 回弹成 GLM。

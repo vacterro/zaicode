@@ -3,6 +3,13 @@ import {
   runWithModelInvocationContext,
   traceContextToLogContext,
 } from "../deps.js";
+import {
+  createCompactSummaryDeadline,
+  isCompactSummaryDeadlineError,
+  resolveCompactSummaryOverallDeadlineMs,
+  runCompactSummaryAttempt,
+  type CompactSummaryDeadline,
+} from "./compact-summary-deadline.js";
 import type {
   Logger,
   Model,
@@ -33,6 +40,8 @@ type CompactSummaryModelRequest = {
   tools?: Parameters<Model["generateText"]>[0]["tools"];
   traceContext: TraceContext;
   refreshRuntimeHeadersBeforeAttempt?: ModelInvocationContext["refreshRuntimeHeadersBeforeAttempt"];
+  /** 整个 compact summary 操作（流式 + 非流式 fallback）的墙钟上限；<=0/Infinity 关闭。 */
+  overallDeadlineMs?: number;
 };
 
 interface CompactSummaryFinish {
@@ -75,37 +84,60 @@ export async function runCompactSummaryModelRequest(
   input: RunCompactSummaryModelRequestInput,
 ): Promise<RuntimeModelTextResult> {
   const state = createCompactSummaryStreamState();
-  const streamingLogicalCallId = crypto.randomUUID();
+  const overallDeadlineMs = resolveCompactSummaryOverallDeadlineMs(input.request.overallDeadlineMs);
+  // 流式尝试已有 adapters 的 per-read idle timeout；但非流式 fallback 的 generateText
+  // 没有任何超时，且外层 auto compact 的 3 次尝试各自都能重新等到 idle 上限。这里给
+  // 整个逻辑操作（流式 + fallback）一个墙钟上限：到点按不可重试终态失败，不允许同一个
+  // compact 操作无限等待。用户 Stop 仍通过外层 signal 原样传播。
+  const deadline = createCompactSummaryDeadline(input.request.abortSignal, overallDeadlineMs);
   const streamingRequest: CompactSummaryModelRequest = {
     ...input.request,
+    abortSignal: deadline.signal,
     modelCall: {
       ...input.request.modelCall,
       callCause: input.request.modelCall?.callCause ?? "initial",
-      logicalCallId: streamingLogicalCallId,
+      logicalCallId: crypto.randomUUID(),
     },
   };
 
   try {
-    for await (const event of compactModelStream(input, streamingRequest)) {
-      applyCompactSummaryStreamEvent(state, event, input);
+    try {
+      await runCompactSummaryAttempt(deadline, () => consumeCompactSummaryStream(input, state, streamingRequest));
+      return compactSummaryStreamResult(state, state.finish!);
+    } catch (error) {
+      // A spent budget is terminal: no replacement attempt may start, and the
+      // caller must see the non-retryable core error the helper already built.
+      if (isCompactSummaryDeadlineError(error)) throw error;
+      return await runCompactSummaryAttempt(deadline, () =>
+        handleCompactSummaryStreamFailure({ ...input, request: streamingRequest }, state, error, deadline),
+      );
     }
+  } finally {
+    deadline.dispose();
+  }
+}
 
-    if (!state.finish) {
-      throw new Error("Compact summary stream ended before finish");
-    }
-    if (
-      (state.providerMessageProtocolObserved && !state.providerResponseStarted) ||
-      (!state.committedContentBlock && !hasCompactSummaryStopReason(state))
-    ) {
-      // AI SDK 会为空 SSE 合成 finish(other)，也会吞掉 message_delta 的真实 stop reason；
-      // 只有观察到 response start，且 block stop / truthy stop reason 至少一个成立时才接受该流。
-      throw new Error("Compact summary stream ended without a complete provider response");
-    }
-  } catch (error) {
-    return handleCompactSummaryStreamFailure({ ...input, request: streamingRequest }, state, error);
+/** Reads the stream into `state`, throwing if the provider's response is incomplete. */
+async function consumeCompactSummaryStream(
+  input: RunCompactSummaryModelRequestInput,
+  state: CompactSummaryStreamState,
+  request: CompactSummaryModelRequest,
+): Promise<void> {
+  for await (const event of compactModelStream(input, request)) {
+    applyCompactSummaryStreamEvent(state, event, input);
   }
 
-  return compactSummaryStreamResult(state, state.finish);
+  if (!state.finish) {
+    throw new Error("Compact summary stream ended before finish");
+  }
+  if (
+    (state.providerMessageProtocolObserved && !state.providerResponseStarted) ||
+    (!state.committedContentBlock && !hasCompactSummaryStopReason(state))
+  ) {
+    // AI SDK 会为空 SSE 合成 finish(other)，也会吞掉 message_delta 的真实 stop reason；
+    // 只有观察到 response start，且 block stop / truthy stop reason 至少一个成立时才接受该流。
+    throw new Error("Compact summary stream ended without a complete provider response");
+  }
 }
 
 function applyCompactSummaryStreamEvent(
@@ -259,6 +291,7 @@ async function handleCompactSummaryStreamFailure(
   input: RunCompactSummaryModelRequestInput,
   state: CompactSummaryStreamState,
   error: unknown,
+  deadline: CompactSummaryDeadline,
 ): Promise<RuntimeModelTextResult> {
   if (
     isTurnCancellationError(error, input.request.abortSignal) ||
@@ -284,6 +317,8 @@ async function handleCompactSummaryStreamFailure(
 
   const fallbackRequest = {
     ...input.request,
+    // The same bound, propagated the way a cooperating adapter can honour it.
+    abortSignal: deadline.signal,
     modelCall: {
       ...input.request.modelCall,
       attributes: {
@@ -294,6 +329,8 @@ async function handleCompactSummaryStreamFailure(
       previousLogicalCallId: input.request.modelCall?.logicalCallId,
     },
   };
+  // 竞速由 runCompactSummaryAttempt 统一施加；这里的 signal 只是把同一个上限传给
+  // 遵守 abort 的 adapter，让它主动放手，而不是靠竞速把它丢下。
   return runWithModelInvocationContext(invocationContext(fallbackRequest), () =>
     input.model.generateText(cleanRequest(fallbackRequest)),
   );

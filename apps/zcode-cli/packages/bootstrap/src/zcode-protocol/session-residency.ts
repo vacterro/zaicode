@@ -1,11 +1,39 @@
 // Session 常驻池的真实事实适配与去激活执行面。
 
 import type { SessionId } from "@zcode/contracts";
+import { parseConversationTopic } from "@zcode/shared/zcode-protocol-v4";
 import type {
   SessionDeactivationDecision,
   SessionResidentPoolHost,
 } from "./session-resident-pool.js";
 import type { ZCodeProtocolAgentServerContext } from "./server-types.js";
+
+export function collectResidencySessionIds(params: unknown): string[] {
+  if (!params || typeof params !== "object") return [];
+  const candidate = params as {
+    commands?: unknown;
+    sessionId?: unknown;
+    topic?: unknown;
+  };
+  const sessionIds = new Set<string>();
+  if (typeof candidate.sessionId === "string" && candidate.sessionId.length > 0) {
+    sessionIds.add(candidate.sessionId);
+  }
+  if (typeof candidate.topic === "string") {
+    const topicSessionId = parseConversationTopic(candidate.topic);
+    if (topicSessionId) sessionIds.add(topicSessionId);
+  }
+  if (Array.isArray(candidate.commands)) {
+    for (const command of candidate.commands) {
+      if (!command || typeof command !== "object") continue;
+      const sessionId = (command as { sessionId?: unknown }).sessionId;
+      if (typeof sessionId === "string" && sessionId.length > 0) {
+        sessionIds.add(sessionId);
+      }
+    }
+  }
+  return [...sessionIds];
+}
 
 interface SessionResidencyFinalizationOwner {
   residencyFinalizationCount?: number;

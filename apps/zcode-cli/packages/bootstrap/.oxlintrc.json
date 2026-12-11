@@ -26,7 +26,7 @@
         "max-lines": [
           "error",
           {
-            "max": 1148,
+            "max": 1145,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -41,7 +41,7 @@
         "max-lines": [
           "error",
           {
-            "max": 654,
+            "max": 737,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -56,7 +56,7 @@
         "max-lines": [
           "error",
           {
-            "max": 605,
+            "max": 609,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -101,7 +101,7 @@
         "max-lines": [
           "error",
           {
-            "max": 797,
+            "max": 795,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -116,7 +116,7 @@
         "max-lines": [
           "error",
           {
-            "max": 432,
+            "max": 422,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -131,7 +131,7 @@
         "max-lines": [
           "error",
           {
-            "max": 408,
+            "max": 415,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -146,7 +146,7 @@
         "max-lines": [
           "error",
           {
-            "max": 692,
+            "max": 696,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -161,7 +161,7 @@
         "max-lines": [
           "error",
           {
-            "max": 863,
+            "max": 871,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -176,7 +176,7 @@
         "max-lines": [
           "error",
           {
-            "max": 4713,
+            "max": 4719,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -191,7 +191,7 @@
         "max-lines": [
           "error",
           {
-            "max": 1669,
+            "max": 1651,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -206,7 +206,7 @@
         "max-lines": [
           "error",
           {
-            "max": 2767,
+            "max": 2721,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -251,7 +251,7 @@
         "max-lines": [
           "error",
           {
-            "max": 827,
+            "max": 825,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -296,7 +296,97 @@
         "max-lines": [
           "error",
           {
-            "max": 1760,
+            "max": 2027,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "src/zcode-protocol-v4/host-queue-recovery.ts"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 760,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "src/zcode-protocol-v4/commands/handlers/session-flow.ts"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 449,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "src/zcode-protocol-v4/commands/operator-ingress.ts"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 402,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "src/zcode-protocol-v4/commands/operator-ingress-revocation.ts"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 326,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "src/zcode-protocol-v4/commands/operator-task-carrier.ts"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 461,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "src/zcode-protocol-v4/commands/handlers/queue.ts"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 501,
             "skipBlankLines": true,
             "skipComments": true
           }

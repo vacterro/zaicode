@@ -5,14 +5,12 @@ import { localTtftContextSchema, localTtftClockSchema } from "../localTtft.js";
 import { z } from "zod";
 import { conversationRowTargetSchema, timestampSchema } from "./core.js";
 import { attachmentRefSchema } from "./attachment-ref.js";
-import { v4ConversationFileRewindPreviewResultSchema } from "./transport.js";
+import { commandResultSchema } from "./command-result.js";
+export { commandResultSchema, type CommandResult } from "./command-result.js";
 import { modelSelectionSchema } from "../model-selection.js";
 import { modelExecutionSchema } from "../model-execution.js";
 import { submissionModeSchema } from "./submission.js";
-import {
-  amendWorkflowRunSettingsPayloadSchema,
-  amendWorkflowRunSettingsResultSchema,
-} from "./workflow-run-settings-command.js";
+import { amendWorkflowRunSettingsPayloadSchema } from "./workflow-run-settings-command.js";
 import {
   workspaceHookReviewCommandTargetSchema,
   workspaceHookReviewDecisionSchema,
@@ -90,6 +88,16 @@ export const commandPayloadSchemas = {
   // firstInput 缺省 → phase=draft 空会话；携带 → 直接 turnHeader+userInput rows。
   createSession: z.object({
     workspaceId: z.string(),
+    // T-755: a confirmed-missing replacement carries the original session id as
+    // durable lineage. The core persists it as `session.parent_id`; the v4
+    // create path previously had no way to express it.
+    parentSessionId: z.string().min(1).max(512).optional(),
+    /**
+     * T-755: this create is the single replacement for a confirmed-missing
+     * session. The Host reuses an existing in-memory replacement with the same
+     * parent instead of minting a duplicate draft.
+     */
+    recoveryReplacement: z.boolean().optional(),
     firstInput: z
       .object({
         text: z.string(),
@@ -148,6 +156,8 @@ export const commandPayloadSchemas = {
       // 本次执行仍使用上面的标准 Selection；这里只携带不持久化语义、动态鉴权和 child 策略。
       // 仅 idle startNow 接受，防止 Secret/Ticket 进入普通 CommandInbox。
       modelExecution: modelExecutionSchema.optional(),
+      // Audit report writes are narrowly authorized by this durable campaign id.
+      auditCampaignId: z.string().min(1).optional(),
       automationId: z.string().min(1).optional(),
       offPeakTaskId: z.string().min(1).optional(),
       offPeakRunType: z.enum(["init", "resume"]).optional(),
@@ -216,7 +226,24 @@ export const commandPayloadSchemas = {
     target: conversationRowTargetSchema,
     feedback: z.enum(["like", "dislike"]).nullable(),
   }),
-  sendQueuedNow: z.object({ queueItemId: z.string() }),
+  sendQueuedNow: z.object({
+    queueItemId: z.string(),
+    // Explicit promotion keeps the remaining queue by definition. Accepted for
+    // forward-compatible senders; the Host owns that disposition at execution.
+    heldQueueDisposition: z.literal("keepQueueAndSend").optional(),
+  }),
+  // T-738: non-preemptive queue -> guide promotion. The item keeps its id, text,
+  // attachments and position; it becomes eligible for the next safe guide drain.
+  // Never routed through sendQueuedNow's preemption.
+  promoteQueueItemToGuide: z.object({
+    queueItemId: z.string(),
+    expectedTurnId: z.string().optional(),
+  }),
+  // T-738: a pending guide returns to the ordinary after-current-turn queue.
+  returnQueueItemToQueue: z.object({
+    queueItemId: z.string(),
+    expectedTurnId: z.string().optional(),
+  }),
   editQueueItem: z.object({
     queueItemId: z.string(),
     newText: z.string(),
@@ -304,6 +331,7 @@ export const commandPayloadSchemas = {
   // 词表见 workflow-run-settings-command.ts；能力缺席 → V4CapabilityUnsupportedError。
   amendWorkflowRunSettings: amendWorkflowRunSettingsPayloadSchema,
   renameSession: z.object({ title: z.string() }),
+  closeSession: z.object({}),
   deleteSession: z.object({}),
   discardSharedContext: z.object({ contextId: z.string().trim().min(1) }).strict(),
 } as const;
@@ -362,6 +390,8 @@ export const COMMANDS_REQUIRING_BASE_REVISION: ReadonlySet<CommandType> = new Se
   "retryTurn",
   "setAssistantFeedback",
   "sendQueuedNow",
+  "promoteQueueItemToGuide",
+  "returnQueueItemToQueue",
   "editQueueItem",
   "reorderQueueItem",
   "deleteQueueItem",
@@ -429,66 +459,6 @@ export function parseCommandEnvelope(
 }
 
 // ── ACK ──
-export const commandResultSchema = z.discriminatedUnion("type", [
-  z.object({
-    type: z.enum(["createSession", "createSelectionSideSession", "forkAssistant"]),
-    sessionId: z.string(),
-    input: z
-      .object({
-        delivery: z.enum(["startNow", "queue", "guide"]),
-        inputId: z.string(),
-        // Core admission ACK 不等待 TurnStarted；messageId 可能由后续事件补齐。
-        messageId: z.string().optional(),
-      })
-      .optional(),
-  }),
-  z.object({
-    type: z.literal("resolveInteraction"),
-    resolvedBy: z.object({
-      clientId: z.string(),
-      optionId: z.string().optional(),
-    }),
-  }),
-  z.object({
-    type: z.literal("applyFileRewind"),
-    applied: z.boolean(),
-    preview: v4ConversationFileRewindPreviewResultSchema,
-    response: z.string(),
-  }),
-  z.object({
-    type: z.literal("editUserQuery"),
-    // fork 仅保留旧 ACK 解码兼容；新 editUserQuery 不再生成 child session。
-    disposition: z.enum(["rewind", "fork", "blocked"]),
-    sessionId: z.string().min(1),
-    reasonCode: z.string().min(1).optional(),
-    preview: v4ConversationFileRewindPreviewResultSchema.optional(),
-  }),
-  z.object({
-    // startSavedWorkflow accepted ACK：
-    // runId 联接启动轮 run 卡状态 / 通知 / 侧板；toolCallId = launch-<uuid>，联接合成 CreateWorkflow 轮。
-    type: z.literal("startSavedWorkflow"),
-    runId: z.string().min(1),
-    toolCallId: z.string().min(1),
-  }),
-  amendWorkflowRunSettingsResultSchema,
-  z.object({
-    // messageId 只在 TurnStarted 后作为旁路归因补齐；Core admission ACK 不等待
-    // projection commit，不能把 messageId 作为输入 accepted 的必要条件。
-    type: z.literal("inputAccepted"),
-    delivery: z.enum(["startNow", "queue", "guide"]),
-    inputId: z.string(),
-    messageId: z.string().optional(),
-  }),
-  z.object({
-    // restart discarded 过去只返回一个无差别 fault，renderer 无法区分
-    // runtime-local queue 与仍需人工确认的 startNow。delivery 来自 session_input
-    // 持久事实，不能由客户端按当前 UI phase 猜测。
-    type: z.literal("inputDisposition"),
-    delivery: z.enum(["startNow", "queue", "guide"]),
-  }),
-]);
-export type CommandResult = z.infer<typeof commandResultSchema>;
-
 export const commandAckSchema = z.object({
   /** 会话创建期采用的 App Memory 开关；旧发送端缺省表示未知。 */
   memoryEnabled: z.boolean().optional(),

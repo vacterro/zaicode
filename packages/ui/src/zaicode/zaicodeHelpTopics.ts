@@ -123,6 +123,7 @@ export const ZAICODE_NAV_HELP_TOPICS: Record<ZaicodeNavItemId, ZaicodeHelpTopicI
   newTask: "composer",
   zaicode: "zaicode",
   scheduler: "scheduler",
+  aiDirector: "zaicode",
   search: "search",
   plugins: "plugins",
   timers: "timers",

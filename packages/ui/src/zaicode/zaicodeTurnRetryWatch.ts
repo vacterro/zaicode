@@ -29,6 +29,17 @@ import { useZaicodeUiPrefs } from "./zaicodeUiPrefs.js";
 import { zaicodeEffectiveAutoRetryFor } from "./zaicodeRetryPolicy.js";
 import { useZaicodeAutoContinue } from "./zaicodeAutoContinue.js";
 import { useZaicodeLiveRuns } from "./zaicodeLiveRuns.js";
+import { zaicodeInvalidRequestVerdictFor } from "./zaicodeInvalidRequestRecovery.js";
+import {
+  dispatchZaicodeReplayRecovery,
+  isZaicodeReplayRecoverySend,
+  planZaicodeReplayRecovery,
+  zaicodeReplayRecoveryAllowsContinuation,
+} from "./zaicodeReplayRecovery.js";
+import {
+  recordZaicodeInvalidRequestFailure,
+  zaicodeInvalidRequestFailure,
+} from "./zaicodeRetrySafety.js";
 
 /**
  * Background auto-retry (SRC-051; SRC-082 gave it a leash): it only works while the
@@ -112,6 +123,13 @@ export function pickZaicodeBackgroundRetrySessions(
     isQuotaWall?: (sessionId: string) => boolean;
     /** The operator stopped this failed episode, including before a renderer reload. */
     isStopped?: (sessionId: string) => boolean;
+    /**
+     * T-493 (handoff 2): a request-shaped rejection is not a hiccup. `false` means
+     * this episode may not be re-sent as-is -- either the verdict forbids it (a
+     * policy refusal, a rejected credential, an unnameable rejection) or its
+     * request-shape budget is spent. Absent = not a request-shaped failure.
+     */
+    mayReplayFailure?: (brief: ZaicodeSessionBrief) => boolean;
   },
 ): ZaicodeSessionBrief[] {
   return briefs.filter(
@@ -124,8 +142,34 @@ export function pickZaicodeBackgroundRetrySessions(
       !options.isProjectDisabled(brief.projectKey) &&
       (options.mayAutoSend?.(brief.sessionId) ?? true) &&
       !(options.isQuotaWall?.(brief.sessionId) ?? false) &&
+      (options.mayReplayFailure?.(brief) ?? true) &&
       options.attemptsOf(brief.sessionId) < options.maxAttempts,
   );
+}
+
+/**
+ * T-493 (handoff 2): may this failed episode be answered with the plain
+ * continuation this owner sends?
+ *
+ * A request-shaped rejection is not a hiccup. The verdict decides: a repairable
+ * one is the pane's job (it knows how to rebuild the request and switch the
+ * route), so this background owner must not paper over it with a blind
+ * "continue"; a forbidden one must be reported, never sent. The verdict is asked
+ * again at every sweep, and a spent per-fingerprint budget closes it for good.
+ * Anything that is not request-shaped is left exactly as it was.
+ */
+export function zaicodeBackgroundRetryMayReplay(brief: ZaicodeSessionBrief): boolean {
+  // T-500: a committed turn may never be answered by re-sending the turn. T-505: but a
+  // committed turn with a proven durable checkpoint IS recovered -- by ONE continuation,
+  // not a resend -- so the replay-recovery plan admits its send branches here. A committed
+  // turn with no recoverable checkpoint still refuses, unchanged.
+  if (!zaicodeReplayRecoveryAllowsContinuation(brief)) return false;
+  const verdict = zaicodeInvalidRequestVerdictFor(brief);
+  if (!verdict) return true;
+  if (verdict.classification.decision === "RETRY_IDENTICAL_TRANSIENT") return true;
+  if (!verdict.mayAct) return false;
+  const spent = zaicodeInvalidRequestFailure(brief.sessionId);
+  return spent === undefined || spent.fingerprint !== verdict.fingerprint;
 }
 
 /** Mount once (ZaicodeAppRuntime), like the crash resume. */
@@ -171,6 +215,7 @@ export function useZaicodeTurnRetryWatch(): void {
       // only once every gate above has admitted the send -- a claim taken and then
       // refused by the project/attempt gate would strand the episode unrecoverable.
       if (kind === "cutoff" && !claimZaicodeRecovery(current.sessionId, current.updatedAt)) return;
+
       const hasSaipen = project?.hasSaipen ?? false;
       const unfinishedGoal =
         current.goalObjective && (current.goalStatus === "active" || current.goalStatus === "paused");
@@ -191,6 +236,42 @@ export function useZaicodeTurnRetryWatch(): void {
         if (kind === "cutoff") releaseZaicodeRecovery(current.sessionId);
         return;
       }
+
+      // T-505: for a failed turn with a positive replay-recovery plan, route through
+      // the dispatcher that owns the durable lease and the validated anchor. A plain
+      // retry (RETRY_PRECOMMIT_REQUEST) and a crash recovery (cutoff) stay on the
+      // existing path with their own budgets.
+      if (kind === "failed") {
+        const plan = planZaicodeReplayRecovery(current);
+        if (plan && isZaicodeReplayRecoverySend(plan)) {
+          const canDispatch = () => {
+            const latest = useZaicodeSessionBriefs.getState().sessions.find((item) => item.sessionId === current.sessionId);
+            if (!latest || latest.updatedAt !== current.updatedAt || !isStillEligible(latest)) return false;
+            return !useZaicodeLiveRuns.getState().runs[current.sessionId] && !isZaicodeAutoRetryLocal(current.sessionId) &&
+              !isZaicodeAutoRetryStoppedForSession(current.sessionId) &&
+              zaicodeEffectiveAutoRetryFor(current.projectKey, current.sessionId).enabled && !isZaicodeQuotaWall(current.sessionId);
+          };
+          void dispatchZaicodeReplayRecovery({ brief: current, command, handle, canDispatch }).then((outcome) => {
+            if (outcome.status === "dispatched") {
+              bumpZaicodeAutoRetryAttempt(current.sessionId);
+              acceptedFailures.set(current.sessionId, current.updatedAt);
+              logger.info("[zaicode] replay recovery dispatched", {
+                sessionId: current.sessionId,
+                action: outcome.action,
+                decision: outcome.decision,
+              });
+              toast(
+                `${outcome.action === "retry" ? "Auto-retry" : outcome.action === "resume" ? "Auto-resume" : "Auto-reconcile"} (attempt ${zaicodeAutoRetryAttempts(current.sessionId)}): ${line}`,
+                { durationMs: 6000 },
+              );
+            } else {
+              logger.info("[zaicode] replay recovery held/refused", { sessionId: current.sessionId, outcome });
+            }
+          });
+          return;
+        }
+      }
+
       bumpZaicodeAutoRetryAttempt(current.sessionId);
       const attempt = zaicodeAutoRetryAttempts(current.sessionId);
       inFlight.add(current.sessionId);
@@ -213,7 +294,25 @@ export function useZaicodeTurnRetryWatch(): void {
               zaicodeEffectiveAutoRetryFor(current.projectKey, current.sessionId).enabled && !isZaicodeQuotaWall(current.sessionId);
           },
         })
-        .then(() => { if (kind === "failed") acceptedFailures.set(current.sessionId, current.updatedAt); })
+        .then(() => {
+          if (kind === "failed") {
+            acceptedFailures.set(current.sessionId, current.updatedAt);
+            // T-493: a request-shaped failure remembers its own shape, so the SAME
+            // rejected request is not sent unchanged for ever -- and a renderer
+            // reload does not hand out a fresh budget.
+            const verdict = zaicodeInvalidRequestVerdictFor(current);
+            if (verdict) {
+              recordZaicodeInvalidRequestFailure({
+                sessionId: current.sessionId,
+                fingerprint: verdict.fingerprint,
+                rootCause: verdict.classification.rootCause,
+                decision: verdict.classification.decision,
+                lastOutcome: "accepted",
+                maxAttempts: 1,
+              });
+            }
+          }
+        })
         .catch((error: unknown) => {
           logger.warn("[zaicode] background recovery failed to submit", {
             sessionId: current.sessionId,
@@ -262,6 +361,11 @@ export function useZaicodeTurnRetryWatch(): void {
             acceptedFailures.get(sessionId) !== brief.updatedAt &&
             zaicodeEffectiveAutoRetryFor(brief.projectKey, sessionId).enabled);
         },
+        // T-493 (handoff 2): a request-shaped rejection must never be re-sent blind.
+        // The verdict says whether this request can be repaired or moved to another
+        // route; a spent per-fingerprint budget says stop. Either way, the plain
+        // "continue" this owner sends is not the repair -- the pane owns that path.
+        mayReplayFailure: (brief) => zaicodeBackgroundRetryMayReplay(brief),
         isQuotaWall: isZaicodeQuotaWall,
         isStopped: isZaicodeAutoRetryStoppedForSession,
       });

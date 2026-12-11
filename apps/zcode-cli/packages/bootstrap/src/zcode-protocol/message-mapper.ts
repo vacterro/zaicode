@@ -49,6 +49,12 @@ export function mapMessageWithParts(message: MessageWithParts): ZCodeMessageWith
             sessionId: String(message.info.sessionID),
             structured: message.info.structured,
             time: message.info.time,
+            ...(message.info.timing ? {
+              timing: {
+                provider: message.info.timing.provider ? [...message.info.timing.provider] : undefined,
+                tools: message.info.timing.tools ? [...message.info.timing.tools] : undefined,
+              },
+            } : {}),
             tokens: message.info.tokens,
           },
     parts: message.parts
@@ -78,7 +84,21 @@ function mapMessagePart(part: MessagePart): ZCodeMessagePart {
       };
     case "reasoning":
       return { ...base, metadata: part.metadata, text: part.text, type: "reasoning" };
-    case "file":
+    case "file": {
+      // T-550 (SRC-395): a persisted attachment that failed to read and had neither a path
+      // nor inline content keeps `url: ""`. The protocol file part requires a
+      // non-empty url, so copying that value rejected the whole snapshot
+      // (`too_small` at messages[N].parts[M].url) and the session could no longer be
+      // resumed or auto-continued. Neither fabricating a reference nor dropping the
+      // attachment is acceptable: project it as the same placeholder text the
+      // model-facing history already uses for an undeliverable file part.
+      if (part.url.trim().length === 0) {
+        return {
+          ...base,
+          text: `[Attached ${part.mime}: ${part.filename ?? "unavailable"}]`,
+          type: "text",
+        };
+      }
       return {
         ...base,
         filename: part.filename,
@@ -87,6 +107,7 @@ function mapMessagePart(part: MessagePart): ZCodeMessagePart {
         type: "file",
         url: part.url,
       };
+    }
     case "tool":
       return {
         ...base,

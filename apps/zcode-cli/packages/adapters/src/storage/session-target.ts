@@ -34,17 +34,130 @@ export function readSessionTarget(
   return row ? decodeTargetRow(row) : null;
 }
 
+/**
+ * T-538 (SRC-384): a caller that read "no goal yet" may only insert while the row
+ * is still absent. Insert-if-absent is the durable half of that decision; when the
+ * row appeared in between, this error refuses instead of overwriting the writer
+ * that won (an operator-authored goal would otherwise be replaced by a delayed
+ * automatic command that had already decided against an empty target).
+ */
+export class GoalExpectAbsentConflictError extends Error {
+  readonly code = "goal_expect_absent_conflict";
+  constructor(sessionID: SessionId) {
+    super(`session target existed when this command expected it absent: ${sessionID}`);
+    this.name = "GoalExpectAbsentConflictError";
+  }
+}
+
 export function setSessionTarget(
   db: DatabaseSync,
   input: {
     objective: string;
+    /**
+     * T-538: explicit EXPECT_ABSENT. Present = insert only while no durable row
+     * exists; a row that appeared between the caller's read and this write is a
+     * refusal (`GoalExpectAbsentConflictError`), never a replace. Unset keeps the
+     * unconditional replace/continue semantics a human decision and `createTarget`
+     * rely on, and is mutually exclusive with `expectedTargetID` (a row cannot be
+     * both expected absent and expected to carry a specific generation).
+     */
+    expectAbsent?: true;
     sessionID: SessionId;
     status: GoalStatus;
     tokenBudget?: number | null;
+    /**
+     * Compare-and-apply: the generation the caller read before deciding on this
+     * write. Present = the write may only apply while the durable row still
+     * carries exactly this `target_id`; absent keeps the unconditional
+     * replace/continue semantics a fresh set and a `createTarget` need.
+     *
+     * This is the durable half of the Wave 1 terminal fence: `readTarget()`
+     * followed by `setTarget()` used to mint a new generation with no row
+     * condition, so an interleaved terminal/replacing write between the read
+     * and the write was resurrected. A mismatch is a refusal -- the row is
+     * returned byte-identical, never rewritten, and the caller compares the
+     * returned `targetID` to learn it.
+     */
+    expectedTargetID?: string | null;
+    expectedTargetStatus?: GoalStatus | null;
+    expectedTargetUpdatedAt?: number | null;
   },
 ): SessionGoal {
   const now = Date.now();
   const targetID = createStorageTargetId();
+  if (input.expectAbsent === true) {
+    if (input.expectedTargetID !== undefined && input.expectedTargetID !== null) {
+      throw new Error("expectAbsent and expectedTargetID are mutually exclusive");
+    }
+    const inserted = db
+      .prepare(
+        `
+        insert or ignore into session_target (
+          session_id, target_id, objective, summary_title, status, token_budget, tokens_used, time_used_seconds, time_created, time_updated
+        ) values (?, ?, ?, null, ?, ?, 0, 0, ?, ?)
+        `,
+      )
+      .run(
+        input.sessionID,
+        targetID,
+        input.objective,
+        input.status,
+        input.tokenBudget ?? null,
+        now,
+        now,
+      );
+    if (inserted.changes === 0) throw new GoalExpectAbsentConflictError(input.sessionID);
+    touchSessionForTarget(db, input.sessionID, now);
+    return mustReadTarget(db, input.sessionID);
+  }
+  if (input.expectedTargetID !== undefined && input.expectedTargetID !== null) {
+    // Fails closed: no `where` match, no write. Only the rows the caller already
+    // proved are rewritten, and never with a silently new generation identity.
+    const result = db
+      .prepare(
+        `
+        update session_target
+        set
+          target_id = ?,
+          objective = ?,
+          summary_title = null,
+          status = ?,
+          token_budget = ?,
+          tokens_used = 0,
+          time_used_seconds = 0,
+          active_input_id = null,
+          active_run_started_at = null,
+          active_run_last_seen_at = null,
+          time_created = ?,
+          time_updated = ?
+        where session_id = ?
+          and target_id = ?
+          and (? is null or status = ?)
+          and (? is null or time_updated = ?)
+        `,
+      )
+      .run(
+        targetID,
+        input.objective,
+        input.status,
+        input.tokenBudget ?? null,
+        now,
+        now,
+        input.sessionID,
+        input.expectedTargetID,
+        input.expectedTargetStatus ?? null,
+        input.expectedTargetStatus ?? null,
+        input.expectedTargetUpdatedAt ?? null,
+        input.expectedTargetUpdatedAt ?? null,
+      );
+    if (result.changes === 0) {
+      const current = readSessionTarget(db, { sessionID: input.sessionID });
+      if (!current) throw new Error(`Session target not found after CAS refusal: ${input.sessionID}`);
+      return current;
+    }
+    touchSessionForTarget(db, input.sessionID, now);
+    return mustReadTarget(db, input.sessionID);
+  }
   db.prepare(
     `
     insert into session_target (
@@ -159,7 +272,14 @@ export function createSessionTarget(
 
 export function updateSessionTargetStatus(
   db: DatabaseSync,
-  input: { sessionID: SessionId; status: GoalStatus; pauseOrigin?: GoalPauseOrigin | null },
+  input: {
+    sessionID: SessionId;
+    status: GoalStatus;
+    pauseOrigin?: GoalPauseOrigin | null;
+    expectedTargetID?: string;
+    expectedTargetStatus?: GoalStatus;
+    expectedTargetUpdatedAt?: number;
+  },
 ): SessionGoal | null {
   const now = Date.now();
   // T-478：来源与状态必须同写，且用同一条判定规则（nextGoalPauseOrigin）——
@@ -176,9 +296,23 @@ export function updateSessionTargetStatus(
       update session_target
       set status = ?, pause_origin = ?, time_updated = ?
       where session_id = ?
+        and (? is null or target_id = ?)
+        and (? is null or status = ?)
+        and (? is null or time_updated = ?)
       `,
     )
-    .run(input.status, pauseOrigin, now, input.sessionID);
+    .run(
+      input.status,
+      pauseOrigin,
+      now,
+      input.sessionID,
+      input.expectedTargetID ?? null,
+      input.expectedTargetID ?? null,
+      input.expectedTargetStatus ?? null,
+      input.expectedTargetStatus ?? null,
+      input.expectedTargetUpdatedAt ?? null,
+      input.expectedTargetUpdatedAt ?? null,
+    );
   if (result.changes === 0) return null;
   touchSessionForTarget(db, input.sessionID, now);
   return mustReadTarget(db, input.sessionID);

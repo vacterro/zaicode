@@ -97,9 +97,18 @@ export type GoalCompletionEvidenceReading = Omit<
 
 /**
  * Why this reading cannot back a COMPLETE claim, or null when it can. The answer
- * depends on the authority: SAIPEN's projection has to say the closure is complete
- * and name no work, while a board-files decision has to have found nothing
- * actionable in the bytes it hashed.
+ * depends on the authority: SAIPEN's projection has to name no work, while a
+ * board-files decision has to have found nothing actionable in the bytes it
+ * hashed.
+ *
+ * `closure_complete` is SAIPEN's AUDIT-closure gate: it stays false on a project
+ * that finished every ticket but never ran the convergence pass (C3/C4/C6), and
+ * requiring it made `/goal` unable to complete on such a project even though the
+ * same projection names no work. The projection's "no claimed / no top workable"
+ * answer is the work-exhaustion fact; the hashed board receipt is the checkable
+ * evidence for it. A projection that reports the closure complete needs nothing
+ * more; otherwise the board the receipt hashed must also show no actionable
+ * ticket, so a stale board can never silently outvote SAIPEN's own answer.
  */
 export function goalCompletionEvidenceGap(
   reading: GoalCompletionEvidenceReading,
@@ -111,12 +120,13 @@ export function goalCompletionEvidenceGap(
     if (!reading.projection) {
       return "the decision cites SAIPEN's projection, but none was recorded";
     }
-    if (reading.projection.closureComplete !== true) {
-      return "SAIPEN did not report the closure complete";
-    }
     const open =
       reading.projection.claimedTicket ?? reading.projection.topWorkableTicket;
-    return open ? `SAIPEN still names work: ${open}` : null;
+    if (open) return `SAIPEN still names work: ${open}`;
+    if (reading.projection.closureComplete === true) return null;
+    return reading.board.actionable === 0
+      ? null
+      : `${reading.board.actionable} actionable ticket(s) in the board the decision read`;
   }
   return reading.board.actionable === 0
     ? null

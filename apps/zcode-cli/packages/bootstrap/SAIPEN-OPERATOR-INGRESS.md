@@ -45,10 +45,24 @@ installed SAIPEN host provides, and how the two are proven to fit.
   must classify an ordinary task as `start` from the operator's exact text.
   A real new `start` must be able to renew a bounded goal in the same
   authenticated admission; a model command and queued replay must not.
-- The product currently delivers an envelope for recognized continuation.
-  Ordinary `sendText` lacks that hook call, so `saipen start` sees
-  `model_supplied` even when the person typed the task. The native admission
-  owner must deliver the event before the model's first work command.
+- **T-749 / MODE2-38:** ordinary and mid-turn `sendText` now reach the same
+  hook. `v4-bridge.ts` publishes a Host-owned carrier
+  (`.saipen/cache/operator-task/<message-id>/operator-task.txt`, the exact
+  normalized bytes) and seals the same bytes as a host ingress whose
+  `file_path` names that carrier. The provider-facing mid-turn reminder names
+  the runnable route (`saipen start --file "<path>"`); a refusal from the
+  engine also carries it. **No agent may reconstruct, translate or paraphrase
+  the operator's text to satisfy a digest.**
+- Only proven `real_user` + `humanAuthored` text may be sealed, and a
+  runtime-generated goal continuation (`Continue working toward the active
+  session goal.` / `<untrusted_objective>`) is refused even if an upstream
+  producer mislabels it: sealing one produced the 2026-12-06 incident's bogus
+  declared digest `76ab5a3f…`, which then blocked every real `saipen start`.
+- Message identity is the canonical queue item id, not a turn id. Editing a
+  pending item replaces the carrier bytes and re-seals the new revision;
+  cancelling removes the carrier, so a cancelled message can never authorize a
+  later registration. Each message has its own path, so a previous task's
+  ingress cannot bind a newer message.
 
 ## The answer the hook must give the product
 
@@ -81,6 +95,20 @@ host, digest or session mismatch — is the broker answering "no", and maps to
 (`BROKER_UNREACHABLE`, `BROKER_BAD_REQUEST`, `ENGINE_UNREACHABLE`) is
 `broker-unhealthy`. Telling the operator to restart a service that just
 answered with a refusal is the regression this rule prevents.
+
+## Digest refusals: the bounded route (T-749)
+
+When the engine refuses `INGRESS_TASK_MISMATCH`, the answer is not a puzzle:
+
+1. If `canonical_next_command` is non-null, run exactly that
+   (`saipen start --file "<path>"`). It carries the Host's exact bytes.
+2. If `operator_text_reachable` is false, the original payload genuinely is not
+   reachable from this session. Report that exact boundary and stop. The
+   pending task keeps its identity; do not search rollouts or session storage
+   for "the right bytes", do not generate variants, and do not repeat the same
+   refused command.
+3. Never treat a provider system-reminder as the authoritative original bytes.
+   It is a presentation; the carrier is the transport.
 
 ## How the two are proven to fit
 

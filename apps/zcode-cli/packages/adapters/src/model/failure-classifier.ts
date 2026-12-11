@@ -33,6 +33,7 @@ import {
   isRetryableProviderBusinessTimeoutFailure,
 } from "./failure-provider-business-codes.js";
 import { isModelStreamIdleTimeoutError } from "./stream-idle-timeout.js";
+import { classifyStreamTransportFailure } from "./failure-stream-transport.js";
 
 const PROVIDER_BUSINESS_ERROR_WRAPPER_CODE = "PROVIDER_BUSINESS_ERROR";
 
@@ -88,16 +89,9 @@ export function classifyModelFailure(
   const headers = getResponseHeaders(unwrapped);
   const retryAfterMs = parseRetryAfterMs(headers);
 
-  if (code === ModelErrorCode.InvalidModelResponse) {
-    return {
-      code: ModelErrorCode.InvalidModelResponse,
-      message:
-        unwrapped instanceof Error ? unwrapped.message : "Model returned an invalid response.",
-      reason: ModelFailureReasonValue.InvalidRequest,
-      retryReason: ModelRetryReasonValue.NetworkError,
-      retryable: false,
-      statusCode,
-    };
+  const streamTransportFailure = classifyStreamTransportFailure(unwrapped, code, statusCode);
+  if (streamTransportFailure) {
+    return streamTransportFailure;
   }
 
   if (code === ModelErrorCode.InvalidModelRequest) {

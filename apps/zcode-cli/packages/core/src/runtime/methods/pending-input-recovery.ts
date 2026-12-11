@@ -122,24 +122,20 @@ export function intentOf(record: SessionInputRecord): TurnInputIntentMetadata | 
         provenance: fallbackProv,
       };
     }
-    // T-428: If both dropped provenance due to legacy bridge omission, recover authentic durable provenance facts:
+    // Wave 1: 两条 bridge 都漏写 provenance 的历史行没有任何授权事实。
+    // 旧回退按 commandId 前缀猜 `real_user`，等于给一条来源不明的陈旧输入
+    // 发放人类权限——正是本 wave 要消除的升级路径。这里 fail-closed 成 unknown：
+    // 真正的操作者重发一次，live admission 会把它分类为 real_user。
     const sourceCommandId = resolved.sourceCommandId;
-    const isAutoNamespace =
-      sourceCommandId.startsWith("auto-goal:") ||
-      sourceCommandId.startsWith("replay-") ||
-      sourceCommandId.startsWith("auto-recover-") ||
-      sourceCommandId.startsWith("collect-");
-    const origin = isAutoNamespace ? "agent_runtime" : "real_user";
-    const source = isAutoNamespace ? "goal_autocontinuation" : "operator_ingress";
     return {
       ...resolved,
       provenance: {
         sourceCommandId,
         ...(resolved.queueItemId ? { queueItemId: resolved.queueItemId } : {}),
         ...(resolved.clientId ? { clientId: resolved.clientId } : {}),
-        origin,
-        source,
-        humanAuthored: origin === "real_user",
+        origin: "unknown" as const,
+        source: "unknown" as const,
+        humanAuthored: false,
       },
     };
   }

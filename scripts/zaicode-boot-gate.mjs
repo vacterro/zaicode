@@ -109,12 +109,15 @@ export function runBootGate({
     return { ok: true, action: "passed" };
   }
 
+  const failureDetail = formatSmokeFailureDetail(result);
+  log.error(`[bundle:zaicode] boot gate smoke failed (${failureDetail}).`);
+
   if (!staged) {
     try {
       writeFileSync(
         failedMarker,
         JSON.stringify(
-          { executable: builtExe, failedAt: now().toISOString(), screenshots: outDir },
+          { executable: builtExe, failedAt: now().toISOString(), detail: failureDetail, screenshots: outDir },
           null,
           2,
         ),
@@ -138,7 +141,7 @@ export function runBootGate({
     writeFileSync(
       failedMarker,
       JSON.stringify(
-        { staged: true, failedAt: now().toISOString(), screenshots: outDir, rejectedTo },
+        { staged: true, failedAt: now().toISOString(), detail: failureDetail, screenshots: outDir, rejectedTo },
         null,
         2,
       ),
@@ -158,6 +161,17 @@ export function runBootGate({
     );
     return { ok: false, action: "rejected" };
   }
+}
+
+function formatSmokeFailureDetail(result) {
+  const parts = [];
+  if (result?.status !== undefined && result?.status !== null) parts.push(`status=${result.status}`);
+  if (result?.signal) parts.push(`signal=${result.signal}`);
+  if (result?.error) {
+    const err = result.error;
+    parts.push(`error=${err instanceof Error ? err.message : String(err)}`);
+  }
+  return parts.length > 0 ? parts.join(", ") : "status=null";
 }
 
 function defaultSmoke({ repoRoot, executable, outDir, env }) {

@@ -37,6 +37,8 @@ export interface SessionOpenIdentity {
   openTrigger: SessionOpenTrigger;
   openKind: SessionOpenKind;
   clientMode: "desktop-continuous";
+  /** T-561 S1: which navigation attempt for this session this open is. */
+  attemptCount?: number;
 }
 
 interface SessionOpenTimingFields {
@@ -66,7 +68,6 @@ interface SessionOpenResultFields extends SessionOpenTimingFields {
   errorCode?: string;
   cliProcessState?: SessionOpenProcessState;
   sessionRuntimeState?: SessionOpenRuntimeState;
-  attemptCount?: number;
   persistedMessageCount?: number;
   snapshotRowCount?: number;
   snapshotBytes?: number;
@@ -125,26 +126,77 @@ function buildSessionOpenStartArmsPayload(identity: SessionOpenIdentity): ArmsCu
   };
 }
 
+function monotonicNow(): number {
+  return typeof performance !== "undefined" ? performance.now() : Date.now();
+}
+
+/**
+ * 点击时间戳保留窗口。
+ *
+ * 旧实现用 120s 的读取上限把「慢打开」本身丢弃：一个真实耗时 2-3 分钟的打开，
+ * 恰好在到达终态时失去 click_to_* 字段，于是最需要解释的那次打开在数据里消失。
+ * 正确的边界是内存有界，而不是观测时间有界——保留窗口只负责回收无人消费的残留
+ * （导航被取消/组件卸载未走 finish），不参与「这次打开是否还值得记录」的判断。
+ */
+const SESSION_CLICK_RETENTION_MS = 30 * 60_000;
+/** 残留时间戳上限：只装有未收口的一次导航尝试，正常远低于此值。 */
+const SESSION_CLICK_REGISTRY_CAPACITY = 64;
+
+/** Map 的插入顺序即尝试顺序：淘汰从最旧的导航尝试开始。 */
 const clickTimestamps = new Map<string, number>();
+/**
+ * T-561 S1：同一会话的连续点击是**多次导航尝试**，不能只留最后一个时间戳。
+ * 点击时间戳仍以最新一次为准（它才定义「这次打开从何时算起」），尝试次数单独计数，
+ * 否则快速 A/B/A 导航在数据里会被合并成一次，其中最慢的那次打开无迹可寻。
+ */
+const clickAttempts = new Map<string, number>();
+
+function pruneClickRegistry(now: number): void {
+  for (const [sessionId, startedAt] of clickTimestamps) {
+    if (now - startedAt >= SESSION_CLICK_RETENTION_MS) {
+      clickTimestamps.delete(sessionId);
+      clickAttempts.delete(sessionId);
+    }
+  }
+  while (clickTimestamps.size > SESSION_CLICK_REGISTRY_CAPACITY) {
+    const oldest = clickTimestamps.keys().next();
+    if (oldest.done) break;
+    clickTimestamps.delete(oldest.value);
+    clickAttempts.delete(oldest.value);
+  }
+}
 
 export function recordSessionClick(sessionId: string): void {
-  if (sessionId) {
-    clickTimestamps.set(sessionId, typeof performance !== "undefined" ? performance.now() : Date.now());
-  }
+  if (!sessionId) return;
+  const now = monotonicNow();
+  pruneClickRegistry(now);
+  // 同一 session 的重复点击 = 新的一次导航尝试：时间戳以最新点击为准，尝试次数递增。
+  clickTimestamps.delete(sessionId);
+  clickTimestamps.set(sessionId, now);
+  clickAttempts.set(sessionId, (clickAttempts.get(sessionId) ?? 0) + 1);
+}
+
+/** 这次导航会话内针对 `sessionId` 已发生的点击次数（未点击时 undefined）。 */
+export function getSessionClickAttempt(sessionId: string | null | undefined): number | undefined {
+  if (!sessionId) return undefined;
+  return clickAttempts.get(sessionId);
 }
 
 export function getSessionClickStartedAt(sessionId: string | null | undefined): number | undefined {
   if (!sessionId) return undefined;
   const time = clickTimestamps.get(sessionId);
-  const now = typeof performance !== "undefined" ? performance.now() : Date.now();
-  if (time && now - time < 120_000) {
-    return time;
+  if (time === undefined) return undefined;
+  if (monotonicNow() - time >= SESSION_CLICK_RETENTION_MS) {
+    clickTimestamps.delete(sessionId);
+    clickAttempts.delete(sessionId);
+    return undefined;
   }
-  return undefined;
+  return time;
 }
 
 export function clearSessionClick(sessionId: string): void {
   clickTimestamps.delete(sessionId);
+  clickAttempts.delete(sessionId);
 }
 
 function buildSessionOpenResultArmsPayload(

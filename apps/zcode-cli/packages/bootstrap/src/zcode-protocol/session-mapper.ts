@@ -1129,6 +1129,7 @@ function buildTodoGroups(
   const target = projection.target;
   const timeline = getTargetGoalVerificationTimeline(projection, target);
   const groups = new Map<string, ZCodeSessionTodoGroup>();
+  const groupTodoIndex = new Map<string, Map<string, number>>();
   const todoOwners = new Map<string, { fingerprint: string; groupId: string }>();
   const sortedMessages = [...messages].sort(compareMessagesByCreatedTime);
 
@@ -1174,13 +1175,13 @@ function buildTodoGroups(
         if (owner) {
           const ownerGroup = groups.get(owner.groupId);
           if (ownerGroup) {
-            addOrUpdateTodoInGroup(ownerGroup, owner.fingerprint, todo);
+            addOrUpdateTodoInGroup(ownerGroup, groupTodoIndex, owner.fingerprint, todo);
             ownerGroup.updatedAt = Math.max(ownerGroup.updatedAt ?? 0, updatedAt);
           }
           continue;
         }
         todoOwners.set(ownerKey, { fingerprint, groupId });
-        addOrUpdateTodoInGroup(group, fingerprint, todo);
+        addOrUpdateTodoInGroup(group, groupTodoIndex, fingerprint, todo);
       }
     }
   }
@@ -1231,17 +1232,16 @@ function ensureTodoGroup(
 
 function addOrUpdateTodoInGroup(
   group: ZCodeSessionTodoGroup,
+  groupTodoIndex: Map<string, Map<string, number>>,
   fingerprint: string,
   todo: TodoItem,
 ): void {
   const nextTodo = mapTodoItem(todo);
-  const existingIndex = group.todos.findIndex(
-    (item) => normalizeTodoContent(item.content) === fingerprint,
-  );
-  if (existingIndex >= 0) {
-    group.todos[existingIndex] = nextTodo;
-    return;
-  }
+  let indexByFingerprint = groupTodoIndex.get(group.id);
+  if (!indexByFingerprint) { indexByFingerprint = new Map(); groupTodoIndex.set(group.id, indexByFingerprint); }
+  const existingIndex = indexByFingerprint.get(fingerprint);
+  if (existingIndex !== undefined) { group.todos[existingIndex] = nextTodo; return; }
+  indexByFingerprint.set(fingerprint, group.todos.length);
   group.todos.push(nextTodo);
 }
 

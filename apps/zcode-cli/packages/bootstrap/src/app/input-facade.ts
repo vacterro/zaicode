@@ -24,6 +24,7 @@ type InputFacade = Pick<
   | "enqueueDeferredInput"
   | "recordInputHistory"
   | "editQueueItem"
+  | "setQueueItemDelivery"
   | "replaceQueueItemAttachments"
   | "recallPreviousInputHistory"
   | "removeQueueItem"
@@ -338,6 +339,16 @@ export function createInputFacade(deps: CreateInputFacadeDeps): InputFacade {
         traceContext: options?.traceContext ?? deps.traceContext,
       });
     },
+    setQueueItemDelivery: async (pendingInputId, delivery, options) =>
+      deps.runtime.setPendingInputDelivery({
+        pendingInputId,
+        delivery,
+        ...(options?.expectedTurnId
+          ? { expectedTurnId: options.expectedTurnId as Parameters<AgentRuntime["setPendingInputDelivery"]>[0]["expectedTurnId"] }
+          : {}),
+        ...(options?.attachments?.length ? { attachments: options.attachments } : {}),
+        traceContext: options?.traceContext ?? deps.traceContext,
+      }),
     replaceQueueItemAttachments: async (pendingInputId, attachmentRefs, attachments, options) => {
       // v4 queue 附件替换：refs 已 durable，runtime 同时改写账本引用与 live drain
       // 实际读的那份映射结果（保位）。只改其一就是“报告成功、继续用旧字节”。
@@ -368,6 +379,7 @@ export function createInputFacade(deps: CreateInputFacadeDeps): InputFacade {
         pauseReason: options?.pauseReason,
         pauseOrigin: options?.pauseOrigin,
         pauseReasonCode: options?.pauseReasonCode,
+        ...(options?.expected ? { expected: options.expected } : {}),
       });
     },
     completeExternalQueueDrain: () => {

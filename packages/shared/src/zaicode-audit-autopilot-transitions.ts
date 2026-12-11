@@ -20,6 +20,10 @@ import {
   type ZaicodeAuditAutopilotProject,
 } from "./zaicode-audit-autopilot.js";
 import { zaicodeAuditAutopilotMergeFindings } from "./zaicode-audit-autopilot-executor.js";
+import {
+  ZAICODE_AUDIT_STRATEGY_MAX_LEVEL,
+  zaicodeAuditStrategyNextStep,
+} from "./zaicode-audit-strategy.js";
 
 /**
  * The parent campaign s transitions: admitting an iteration and recording its
@@ -69,7 +73,14 @@ export function zaicodeAuditAutopilotAdmitIteration(
       iteration: project.iteration,
     };
   }
-  if (campaign.mode === "BOUNDED" && campaign.maxIterations !== null && project.iteration >= campaign.maxIterations) {
+  // SAIHANDOFF-12 §10: no route bypasses a declared bound. Standalone AUDIT 1x
+  // campaigns are created UNTIL_CLEAN (mission-bounded, iteration count uncapped
+  // by design), so only genuine operator BOUNDED campaigns ever stop here.
+  if (
+    campaign.mode === "BOUNDED" &&
+    campaign.maxIterations !== null &&
+    project.iteration >= campaign.maxIterations
+  ) {
     project.state = "STOPPED";
     project.stop = {
       by: "limit",
@@ -161,6 +172,16 @@ export function zaicodeAuditAutopilotRecordIteration(
     // campaign close the current one.
     return refusal(campaign, project, "ITERATION_UNKNOWN", "the observation does not belong to the open iteration");
   }
+  if (!observation.remediation && observation.sourceIdentity !== open.sourceIdentity) {
+    return park(
+      campaign,
+      project,
+      open,
+      "SOURCE_DRIFT",
+      observation.at,
+      `source identity changed during the audit (${open.sourceIdentity} -> ${observation.sourceIdentity})`,
+    );
+  }
 
   const wavesPresent = ZAICODE_AUDIT_QUICK3_PROFILE.waves.filter(
     (wave) => typeof observation.waveArtifacts[wave.id] === "string" && observation.waveArtifacts[wave.id]!.length > 0,
@@ -202,21 +223,18 @@ export function zaicodeAuditAutopilotRecordIteration(
   }
 
   // The gate never emits a "this is fixed" token, so the only repair evidence
-  // this pipeline can produce is a deeper look that fails to reproduce the
-  // defect. Silence alone is not that evidence.
-  //
-  // This only runs when the iteration dispatched no repair of its own: an
-  // iteration that DID repair is evidence for the next audit, never for
-  // itself. And by this point the iteration filed no findings, so no entry can
-  // have been re-reported here -- every entry is from an earlier iteration.
-  if (!observation.remediation) {
-    for (const entry of project.findings) {
-      if (entry.resolved) continue;
-      const seenAt = project.iterations.find((candidate) => candidate.iteration === entry.lastIteration);
-      if (!zaicodeAuditAutopilotClosesOnReaudit(seenAt, observation.sourceIdentity)) continue;
-      entry.resolved = true;
-      entry.resolution ??= `not reproduced by the full audit of ${observation.sourceIdentity}`;
-    }
+  // this pipeline can produce is a full re-audit of the repaired revision that
+  // fails to reproduce the defect. Silence alone is not that evidence: every
+  // candidate must satisfy `zaicodeAuditAutopilotClosesOnReaudit` against the
+  // exact revision THIS iteration audited, and must not have been re-reported.
+  const reportedSet = new Set(reported);
+  const auditedRevision = observation.remediation ? open.sourceIdentity : observation.sourceIdentity;
+  for (const entry of project.findings) {
+    if (entry.resolved || reportedSet.has(entry.id)) continue;
+    const seenAt = project.iterations.find((candidate) => candidate.iteration === entry.lastIteration);
+    if (!zaicodeAuditAutopilotClosesOnReaudit(seenAt, auditedRevision)) continue;
+    entry.resolved = true;
+    entry.resolution ??= `not reproduced by the full audit of ${auditedRevision}`;
   }
 
   const unresolved = zaicodeAuditAutopilotOpenFindings(project);
@@ -281,7 +299,16 @@ export function zaicodeAuditAutopilotRecordIteration(
   project.executorWait = null;
   project.repeatedFindingStreak = 0;
   project.lastOpenFindingFingerprint = zaicodeAuditAutopilotFindingsFingerprint([]);
-  project.consecutiveClean += 1;
+  // Converged bytes need no escalation: the ladder answered a failure that is
+  // no longer present, and a later eligible regression starts from level 0.
+  project.strategyLevel = 0;
+  project.strategyDirective = null;
+  project.noChangeRecoveries = 0;
+  const previous = project.iterations.at(-2);
+  project.consecutiveClean =
+    previous?.outcome === "clean" && previous.completedSourceIdentity === observation.sourceIdentity
+      ? project.consecutiveClean + 1
+      : 1;
   campaign.updatedAt = observation.at;
   if (project.consecutiveClean >= campaign.cleanIterationsRequired) {
     project.state = "CLEAN_VERIFIED";
@@ -309,6 +336,62 @@ export function zaicodeAuditAutopilotRecordIteration(
     campaignState: campaign.state,
     code: "CLEAN_ITERATION",
     reason: `clean iteration ${project.consecutiveClean} of ${campaign.cleanIterationsRequired} needed to converge`,
+    dispatchNext: project.state === "RUNNING",
+  };
+}
+
+/**
+ * SAIHANDOFF-14 §9/§14 (T-686): record a clean DIRECT REVIEW pass as objective
+ * verification evidence. A direct review that verified no defects in its
+ * scope advances the same consecutive-clean counter a clean A3 iteration
+ * advances: the §11 gate asks for two independent clean passes on the same
+ * source generation, not for the strategy that produced them. The pass is
+ * fenced by the convergenceBaseIndex it was earned under, so a reopened
+ * review cycle inherits nothing from the cycle it superseded. Replaying the
+ * same pass id changes nothing, which is what makes a restart safe.
+ */
+export function zaicodeAuditAutopilotRecordDirectReviewCleanPass(
+  campaign: ZaicodeAuditAutopilotCampaign,
+  input: { workspaceKey: string; runId: string; sourceIdentity: string; cycleKey?: string; scope?: string; at: string },
+): ZaicodeAuditAutopilotDecision {
+  const project = zaicodeAuditAutopilotProject(campaign, input.workspaceKey);
+  if (!project) return refusal(campaign, project, "PROJECT_UNKNOWN", "no such project in this campaign");
+  if (project.state !== "RUNNING") {
+    return refusal(campaign, project, "CAMPAIGN_NOT_RUNNING", `this project's campaign is ${project.state}`);
+  }
+  const passes = project.directReviewPasses ?? [];
+  if (passes.some((pass) => pass.runId === input.runId)) {
+    return refusal(campaign, project, "ALREADY_RECORDED", `direct review pass ${input.runId} is already recorded`);
+  }
+  if (!input.sourceIdentity || input.sourceIdentity === "unknown" || input.sourceIdentity.startsWith("partial:")) {
+    return refusal(campaign, project, "SOURCE_DRIFT", "the direct review did not record a trustworthy source identity");
+  }
+  const baseIndex = project.convergenceBaseIndex ?? 0;
+  // Consecutiveness mirrors the iteration rule: evidence counts only when the
+  // previous clean pass examined the SAME source generation, whichever lane
+  // (iteration or direct review) produced it.
+  const currentIteration = project.iterations.slice(baseIndex).at(-1) ?? null;
+  const previousDirect = passes.findLast((pass) => pass.cycleKey === input.cycleKey && pass.baseIndex === baseIndex) ?? null;
+  const iterationCleanSource = currentIteration?.outcome === "clean"
+    ? (currentIteration.completedSourceIdentity ?? currentIteration.sourceIdentity)
+    : null;
+  const previousSource =
+    previousDirect && (!currentIteration || previousDirect.at >= (currentIteration.completedAt ?? currentIteration.startedAt))
+      ? previousDirect.sourceIdentity
+      : iterationCleanSource;
+  project.directReviewPasses = [
+    ...passes,
+    { runId: input.runId, sourceIdentity: input.sourceIdentity, baseIndex, cycleKey: input.cycleKey, scope: input.scope, at: input.at },
+  ];
+  project.consecutiveClean = previousSource === input.sourceIdentity ? project.consecutiveClean + 1 : 1;
+  campaign.updatedAt = input.at;
+  zaicodeAuditAutopilotRollUp(campaign, input.at);
+  return {
+    recorded: true,
+    state: project.state,
+    campaignState: campaign.state,
+    code: "DIRECT_REVIEW_CLEAN",
+    reason: `clean direct review pass ${project.consecutiveClean} of ${campaign.cleanIterationsRequired} needed to converge`,
     dispatchNext: project.state === "RUNNING",
   };
 }
@@ -342,17 +425,64 @@ function closeAsFindings(
     project.repeatedFindingStreak += 1;
   } else {
     project.repeatedFindingStreak = 0;
+    // A materially different open set means the previous strategy changed the
+    // situation: the ladder restarts from the ordinary corrective handoff. The
+    // directive belongs to the attempt that produced it, so it is cleared with
+    // the level -- a stale directive would tell the next audit to chase a
+    // failure that no longer exists.
+    project.strategyLevel = 0;
+    project.strategyDirective = null;
   }
   project.lastOpenFindingFingerprint = fingerprint;
   campaign.updatedAt = at;
   if (project.repeatedFindingStreak >= ZAICODE_AUDIT_LOOP_NO_PROGRESS_CYCLES - 1) {
-    // Two consecutive iterations ending on the same open set: another
-    // identical audit cannot teach anything and must not be dispatched.
+    // T-686 §9: the same open set survived an ordinary corrective handoff.
+    // Repeating that handoff identically cannot teach anything -- but neither
+    // can stopping here. Escalate to the next materially different verification
+    // strategy while the ladder has a rung left; park in NO_PROGRESS only when
+    // every admissible strategy has really been spent.
+    const escalated = zaicodeAuditStrategyNextStep({
+      currentLevel: project.strategyLevel,
+      findingFingerprint: fingerprint,
+      at,
+    });
+    if (escalated) {
+      project.strategyLevel = escalated.level;
+      project.strategyDirective = escalated.directive;
+      project.strategyHistory = [
+        ...(project.strategyHistory ?? []),
+        {
+          level: escalated.level,
+          at,
+          findingFingerprint: fingerprint,
+          directive: escalated.directive,
+        },
+      ].slice(-ZAICODE_AUDIT_STRATEGY_MAX_LEVEL);
+      // The next recurrence is counted against this new strategy, not against
+      // the one that just failed: otherwise the ladder would skip a rung.
+      project.repeatedFindingStreak = 0;
+      project.state = "RUNNING";
+      project.stop = null;
+      zaicodeAuditAutopilotRollUp(campaign, at);
+      return {
+        recorded: true,
+        state: project.state,
+        campaignState: campaign.state,
+        code: "STRATEGY_ESCALATED",
+        reason:
+          `the same open findings survived the previous repair; ` +
+          `escalating to strategy level ${escalated.level} of ${ZAICODE_AUDIT_STRATEGY_MAX_LEVEL}`,
+        dispatchNext: true,
+      };
+    }
     project.state = "NO_PROGRESS";
     project.stop = {
       by: "no_progress",
       code: "NO_PROGRESS",
-      reason: `${ZAICODE_AUDIT_LOOP_NO_PROGRESS_CYCLES} consecutive iterations left exactly the same open findings`,
+      reason:
+        `${ZAICODE_AUDIT_LOOP_NO_PROGRESS_CYCLES} consecutive iterations left exactly the same open ` +
+        `findings and every admissible escalation strategy (level 1..${ZAICODE_AUDIT_STRATEGY_MAX_LEVEL}) ` +
+        "was spent without changing them",
       at,
     };
     zaicodeAuditAutopilotRollUp(campaign, at);
@@ -395,7 +525,8 @@ export function zaicodeAuditAutopilotClosesOnReaudit(
   auditedSourceIdentity: string,
 ): boolean {
   if (!seenAt) return false;
-  if (seenAt.remediationJobIds.length === 0) return false;
+  const repairedByExecutor = seenAt.outcomeCode === "REMEDIATION_DELEGATED" && seenAt.remediationApplied;
+  if (seenAt.remediationJobIds.length === 0 && !repairedByExecutor) return false;
   if (seenAt.completedSourceIdentity === seenAt.sourceIdentity) return false;
   // A null completed revision cannot equal any real one, so it needs no guard
   // of its own: the comparison below already refuses it.

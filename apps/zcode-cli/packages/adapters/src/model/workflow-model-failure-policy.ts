@@ -96,10 +96,10 @@ export function resolveWorkflowModelFailurePolicy(
   if (failure.reason === ModelFailureReason.ContextExceeded)
     return { decision: "context_exceeded" };
   // 「请求无效」只认 provider 对**请求**的拒绝（3001、HTTP 400/422）。`invalid_model_response`
-  // 也被分类器标成 invalid_request，但那是**响应**解析失败——再问一次很可能就好，归 retry。
+  // 如果非瞬态格式错误（!failure.retryable，如确定性语法/schema拒绝），不可无限重试，必须停下。
   if (
     failure.reason === ModelFailureReason.InvalidRequest &&
-    failure.code !== ModelErrorCode.InvalidModelResponse
+    (failure.code !== ModelErrorCode.InvalidModelResponse || !failure.retryable)
   ) {
     return { decision: "stop", kind: "invalid_request" };
   }

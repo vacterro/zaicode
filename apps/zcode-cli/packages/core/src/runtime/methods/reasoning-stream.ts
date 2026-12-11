@@ -21,8 +21,27 @@ export function getOrCreateReasoningBlock(input: {
     type: "reasoning",
     text: "",
     providerOptions: input.providerMetadata,
+    startedAt: Date.now(),
   };
   input.reasoningById.set(id, block);
   input.reasoning.push(block);
   return block;
+}
+
+export function resolvePersistedReasoningTime(
+  reasoning: ModelReasoningContentBlock,
+  fallbackStart: number,
+  fallbackEnd: number,
+): { start: number; end: number } {
+  const start =
+    typeof reasoning.startedAt === "number" && Number.isFinite(reasoning.startedAt)
+      ? reasoning.startedAt
+      : fallbackStart;
+  const end = Math.max(
+    start,
+    typeof reasoning.endedAt === "number" && Number.isFinite(reasoning.endedAt)
+      ? reasoning.endedAt
+      : fallbackEnd,
+  );
+  return { start, end };
 }

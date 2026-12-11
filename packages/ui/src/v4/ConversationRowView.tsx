@@ -24,6 +24,7 @@ import {
   TID_V4_FORK,
   TID_V4_ROW,
   TID_V4_ROW_ATTACHMENTS,
+  isZaicodeProductMode,
   testId,
 } from "@zcode/shared";
 import type {
@@ -141,6 +142,9 @@ import {
 import { ConversationHookDetailsAction } from "@/v4/ConversationHookDetailsAction.js";
 import { formatModelChangeLabel } from "@/v4/composer/modelTriggerDisplay.js";
 import { ConversationMessageTime } from "@/v4/ConversationMessageTime.js";
+import { ConversationEventTiming, ConversationToolTiming } from "@/v4/ConversationEventTiming.js";
+import { resolveReasoningDurationSeconds } from "@/v4/reasoningTiming.js";
+import { useZaicodeSidebarPrefs } from "@/zaicode/zaicodeSidebarPrefs.js";
 import { parseConversationShareContext } from "@/lib/conversationShareContext.js";
 import {
   classifyOutgoingInput,
@@ -715,6 +719,7 @@ const UserInputAttachmentList = memo(function UserInputAttachmentList({
           mime: attachment.mime,
           bytes: attachment.bytes,
           ...(localPath ? { localPath } : {}),
+          ...(workspacePath ? { workspacePath } : {}),
         },
         {
           readBytes: async () => {
@@ -722,6 +727,8 @@ const UserInputAttachmentList = memo(function UserInputAttachmentList({
               sessionId,
               ref: attachment.previewRef ?? attachment.ref,
               mediaType: attachment.mime,
+              // Save As 导出真实字节；预览才按可预览 MIME 收窄（T-634）。
+              purpose: action === "saveAs" ? "export" : "preview",
             });
             if ("url" in read)
               throw new Error("This attachment streams from the Host and has no bytes to save");
@@ -749,6 +756,9 @@ const UserInputAttachmentList = memo(function UserInputAttachmentList({
             : undefined,
           openInFileManager: platform?.openInFileManager
             ? (path) => platform.openInFileManager(path)
+            : undefined,
+          registerSaipenSource: platform?.registerSaipenSource
+            ? (request) => platform.registerSaipenSource!(request)
             : undefined,
           notify: (message, variant) => toast(message, { variant }),
         },
@@ -1591,6 +1601,15 @@ const UserInputRowView = memo(function UserInputRowView({
           data-v4-user-input-bubble="true"
           className="flex max-w-full flex-col gap-2 rounded-xl rounded-tr-xs border border-border bg-surface px-4 py-3 text-ui-base text-foreground @min-[624px]/conversation:max-w-xl"
         >
+          {row.originMeta?.senderLabel ? (
+            <span
+              data-zaicode-automated-sender={row.originMeta.senderLabel}
+              className="self-start text-ui-xs font-medium text-[#f0c040]"
+              title="Automated supervisor message; not written by the operator"
+            >
+              {row.originMeta.senderLabel}
+            </span>
+          ) : null}
           {hasVisibleText ? (
             <ConversationUserInputBody contentText={visibleText} rowId={row.rowId}>
               <ConversationUserInputContent
@@ -1612,7 +1631,11 @@ const UserInputRowView = memo(function UserInputRowView({
           ) : null}
         </div>
       ) : null}
-      <ConversationMessageTime createdAt={row.createdAt} locale={locale} intl={intl} readHostNow={context.readMessageHostNow} className="self-end" />
+      {isZaicodeProductMode() ? (
+        <ConversationEventTiming initializedAt={row.createdAt} />
+      ) : (
+        <ConversationMessageTime createdAt={row.createdAt} locale={locale} intl={intl} readHostNow={context.readMessageHostNow} className="self-end" />
+      )}
       {status ? (
         <div
           data-v4-user-input-status="true"
@@ -1771,7 +1794,11 @@ const AssistantTextRowView = memo(function AssistantTextRowView({
           {visibleText}
         </MessageResponse>
       </ConversationAssistantBody>
-      <ConversationMessageTime createdAt={row.createdAt} locale={locale} intl={intl} readHostNow={context.readMessageHostNow} />
+      {isZaicodeProductMode() ? (
+        <ConversationEventTiming initializedAt={row.createdAt} endedAt={row.endedAt} active={streaming} status={row.state} />
+      ) : (
+        <ConversationMessageTime createdAt={row.createdAt} locale={locale} intl={intl} readHostNow={context.readMessageHostNow} />
+      )}
       {codeCommentCardsEnabled && codeCommentCards && codeCommentCards.length > 0 ? (
         <div className="mt-3">
           <AssistantCodeCommentCards
@@ -1826,12 +1853,30 @@ const ReasoningRowView = memo(function ReasoningRowView({
   contentVariant?: "default" | "nested";
 }) {
   const streaming = row.state === "streaming";
+  const displayMode = useZaicodeSidebarPrefs((state) => state.timingDisplay);
+  const rightPaintsDuration = isZaicodeProductMode() && displayMode !== "off" && displayMode !== "start";
   // 外观对齐旧 ThoughtBlock（旧版 chatMessageParts）：ai-elements Reasoning
   // 折叠组件。交互调整原因：流式 reasoning 默认展开会持续挤压工具和正文空间；
   // 现在 streaming/complete 都默认收起，只保留运行态文案，用户可手动展开。
   // autoCollapseKey 仍保证状态边界不会覆盖已经发生过的用户交互。
-  const durationSeconds =
-    row.durationMs !== undefined ? Math.max(1, Math.ceil(row.durationMs / 1000)) : undefined;
+  // SRC-556: the owner resolves ONE authoritative duration from the recorded
+  // lifecycle stamps and hands the same value to both presentations. Nothing
+  // here reads the wall clock, so mount/expand/collapse cannot change a
+  // completed duration.
+  const timing = resolveReasoningDurationSeconds(
+    { createdAt: row.createdAt, endedAt: row.endedAt, durationMs: row.durationMs, state: row.state },
+    { streaming, now: 0 },
+  );
+  const durationSeconds = timing.seconds;
+  // The right column paints the SAME resolved span: when durationMs is the
+  // authoritative value its implied end is used, otherwise the recorded pair.
+  const timingEndedAt =
+    durationSeconds === undefined
+      ? undefined
+      : row.durationMs !== undefined
+        ? row.createdAt + durationSeconds * 1_000
+        : row.endedAt;
+  const timingStatus = timing.conflictNote ? `${row.state} · ${timing.conflictNote}` : row.state;
   if (streaming && row.text.length === 0) {
     return null;
   }
@@ -1841,10 +1886,21 @@ const ReasoningRowView = memo(function ReasoningRowView({
         className="w-full"
         isStreaming={streaming}
         autoCollapseKey={streaming ? null : row.state}
+        startedAt={row.createdAt}
         {...(durationSeconds !== undefined ? { duration: durationSeconds } : {})}
       >
         {/* 附件重构合并时误丢了 streamingText 接线，导致摘要组件仍在但永远收到空文本。 */}
-        <ReasoningTrigger streamingText={row.text} />
+        <div className="flex items-start justify-between gap-2">
+          <ReasoningTrigger streamingText={row.text} hideDuration={rightPaintsDuration} />
+          <ConversationEventTiming
+            initializedAt={row.createdAt}
+            startedAt={row.createdAt}
+            endedAt={timingEndedAt}
+            active={streaming}
+            status={timingStatus}
+            spanMsOverride={durationSeconds === undefined ? undefined : durationSeconds * 1_000}
+          />
+        </div>
         <div data-conversation-selectable="true">
           <ReasoningContent variant={contentVariant}>{row.text}</ReasoningContent>
         </div>
@@ -1859,7 +1915,15 @@ const TurnHeaderRowView = memo(function TurnHeaderRowView({ row }: { row: TurnHe
       rowId={row.rowId}
       className="border-b border-[var(--color-border)] py-1 text-ui-sm text-[var(--color-foreground-subtle)]"
     >
-      turn · {row.origin} · {row.state}
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="min-w-0 truncate">turn · {row.origin} · {row.state}</span>
+        <ConversationEventTiming
+          initializedAt={row.startedAt}
+          endedAt={row.endedAt}
+          active={row.state === "running"}
+          status={row.state}
+        />
+      </div>
     </RowShell>
   );
 });
@@ -2113,7 +2177,18 @@ const TimelineMarkerRowView = memo(function TimelineMarkerRowView({
       markerOrigin={marker.type === "compact" ? marker.origin : undefined}
       markerSourceCommandId={row.sourceCommandId}
       icon={view.icon}
-      label={view.label}
+      label={
+        <>
+          {view.label}
+          <ConversationEventTiming
+            initializedAt={row.createdAt}
+            startedAt={row.startedAt}
+            endedAt={row.startedAt === undefined ? undefined : row.endedAt}
+            active={view.running}
+            status={marker.type === "compact" ? marker.status : undefined}
+          />
+        </>
+      }
       running={view.running}
       onClick={handleClick}
     />
@@ -2152,6 +2227,7 @@ const ToolCallRowView = memo(function ToolCallRowView({
     const sessionId = context.sessionId;
     return (
       <RowShell rowId={row.rowId} className="py-0">
+        <ConversationToolTiming row={row} />
         <WorkflowToolSummary
           toolCallId={row.toolCallId}
           summary={workflowRun}
@@ -2174,8 +2250,8 @@ const ToolCallRowView = memo(function ToolCallRowView({
   // 工具行去掉纵向内边距（对齐旧版无 per-tool padding）；连续工具间距由
   // ConversationAssistantWorkItems 的 gap-4 组容器统一给。
   return (
-    <RowShell rowId={row.rowId} className="py-0">
-      <div data-conversation-selectable="true">
+    <RowShell rowId={row.rowId} className={isZaicodeProductMode() ? "flex items-start justify-between gap-2 py-0" : "py-0"}>
+      <div className="min-w-0 flex-1" data-conversation-selectable="true">
         <ToolCallBlock
           toolCallNode={toolCallNode}
           workspacePath={context.workspacePath}
@@ -2254,8 +2330,10 @@ const ToolCallRowView = memo(function ToolCallRowView({
           }
           workflowRun={workflowRun}
           workflowDraft={context.workflowDraftByToolCallId?.get(row.toolCallId)}
+          suppressInlineTiming={isZaicodeProductMode()}
         />
       </div>
+      <ConversationToolTiming row={row} />
     </RowShell>
   );
 });
@@ -2271,7 +2349,16 @@ const SubagentRowView = memo(function SubagentRowView({ row }: { row: SubagentRo
   );
   return (
     <RowShell rowId={row.rowId}>
-      <div className="text-ui-sm text-[var(--color-foreground-subtle)]">{summary}</div>
+      <div className="flex items-start justify-between gap-2 text-ui-sm text-[var(--color-foreground-subtle)]">
+        <span>{summary}</span>
+        <ConversationEventTiming
+          initializedAt={row.createdAt}
+          startedAt={row.startedAt}
+          endedAt={row.endedAt}
+          active={row.status === "running"}
+          status={row.status}
+        />
+      </div>
     </RowShell>
   );
 });

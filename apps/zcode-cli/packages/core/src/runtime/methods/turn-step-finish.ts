@@ -39,6 +39,7 @@ export async function persistToolModelStepFinish(
       completed: Date.now(),
       finish: options.result.finishReason,
       tokens: toTokenUsageInfo(options.result.usage),
+      timing: options.result.timing,
     },
     options.modelTraceContext,
     model,

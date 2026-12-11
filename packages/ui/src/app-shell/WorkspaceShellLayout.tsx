@@ -6,7 +6,6 @@ import type {
   PointerEvent as ReactPointerEvent,
 } from "react";
 
-
 import { TID_APP_HEADER } from "@zcode/shared";
 // 保活：workspace tab 真正关闭时，按 workspaceKey 回收 side pane terminal 的常驻 PTY/xterm。
 // 对称下侧 Terminal.tsx 的 openWorkspaceKeys 回收。
@@ -47,6 +46,11 @@ import {
 } from "@/zaicode/zaicodeSidebarWidth.js";
 import { ZaicodeSaipenMenu } from "@/zaicode/ZaicodeSaipenMenu.js";
 import { useZaicodeFreshSession, useZaicodeOpenSession } from "@/zaicode/zaicodeSaipen.js";
+import {
+  bindZaicodeSessionReplacement,
+  findZaicodeSessionReplacement,
+  reconcileDirectorAfterSessionReplacement,
+} from "@/zaicode/zaicodeSessionFreshChatFallback.js";
 import { playZaicodeSound } from "@/zaicode/zaicodeSoundBus.js";
 import { useIsOfficeMode } from "@/hooks/useInterfaceMode.js";
 import { ZaicodeGitSpawnWatcher } from "@/zaicode/ZaicodeGitSpawnWatcher.js";
@@ -69,6 +73,7 @@ import { ZaicodeUsageView } from "@/zaicode/ZaicodeUsageView.js";
 import { ZaicodeResizableInspector } from "@/zaicode/ZaicodeResizableInspector.js";
 import { useZaicodeUsagePanelWidth } from "@/zaicode/zaicodeUsagePanelWidth.js";
 import { ZaicodeHomePage } from "@/zaicode/home/ZaicodeHomePage.js";
+import { ZaicodeDirectorWorkspace } from "@/zaicode/director/ZaicodeDirectorWorkspace.js";
 import { useZaicodeHomePrefs } from "@/zaicode/home/zaicodeHomePrefs.js";
 import { ZaicodeWorkersDockFrame } from "@/zaicode/ZaicodeWorkersDockFrame.js";
 import { TaskFindDialog } from "@/quickpick/TaskFindDialog.js";
@@ -850,8 +855,14 @@ export const WorkspaceShellLayout = memo(function WorkspaceShellLayoutComponent(
         "--workspace-panel-radius": `${workspacePanelRadiusPx}px`,
         "--workspace-resize-handle-inset": `${workspaceResizeHandleInsetPx}px`,
         // 草稿检查器是 body portal；必须预留其宽度，否则遮住 STATE 按钮，无法再次点击关闭。
-        paddingLeft: globalSaipenVisible && sidebarsSwapped ? `min(${globalInspectorWidth}px, 50vw)` : undefined,
-        paddingRight: globalSaipenVisible && !sidebarsSwapped ? `min(${globalInspectorWidth}px, 50vw)` : undefined,
+        paddingLeft:
+          globalSaipenVisible && sidebarsSwapped
+            ? `min(${globalInspectorWidth}px, 50vw)`
+            : undefined,
+        paddingRight:
+          globalSaipenVisible && !sidebarsSwapped
+            ? `min(${globalInspectorWidth}px, 50vw)`
+            : undefined,
       }) as CSSProperties,
     [
       collapsedSidebarWidthPx,
@@ -919,14 +930,21 @@ export const WorkspaceShellLayout = memo(function WorkspaceShellLayoutComponent(
   useEffect(() => {
     if (!isZaicodeProductMode() || !isWorkspaceVisible || !handleToggleSaipenTab) return;
     const open = (target?: { workspacePath: string; workspaceIdentity?: string | undefined }) => {
-      if (target && buildTaskWorkspaceKey(target.workspacePath, target.workspaceIdentity) !== workspaceKey) return false;
+      if (
+        target &&
+        buildTaskWorkspaceKey(target.workspacePath, target.workspaceIdentity) !== workspaceKey
+      )
+        return false;
       handleToggleSaipenTab();
       return true;
     };
     const actions = useZaicodeActions.getState();
     const draftBoard = actions.saipenSidebar;
     actions.setOpenSaipen(open);
-    if (draftBoard && buildTaskWorkspaceKey(draftBoard.workspacePath, draftBoard.workspaceIdentity) === workspaceKey) {
+    if (
+      draftBoard &&
+      buildTaskWorkspaceKey(draftBoard.workspacePath, draftBoard.workspaceIdentity) === workspaceKey
+    ) {
       actions.setSaipenSidebar(null);
       handleOpenSaipenTab?.();
     }
@@ -944,12 +962,16 @@ export const WorkspaceShellLayout = memo(function WorkspaceShellLayoutComponent(
     // T-56: SAIHOME opens as a view of its own; opening it creates nothing.
     const setOpenHome = useZaicodeActions.getState().setOpenZaicodeHome;
     setOpenHome(() => onWorkspaceMainViewChange("saihome"));
+    // T-596 R007: AI Director opens as its own view; no work is dispatched by opening it.
+    const setOpenDirector = useZaicodeActions.getState().setOpenAIDirector;
+    setOpenDirector(() => onWorkspaceMainViewChange("ai-director"));
     const setOpenChat = useZaicodeActions.getState().setOpenChat;
     const openChat = () => onWorkspaceMainViewChange("chat");
     setOpenChat(openChat);
     return () => {
       setOpen(null);
       setOpenHome(null);
+      setOpenDirector(null);
       if (useZaicodeActions.getState().openChat === openChat) setOpenChat(null);
     };
   }, [onWorkspaceMainViewChange]);
@@ -1047,6 +1069,15 @@ export const WorkspaceShellLayout = memo(function WorkspaceShellLayoutComponent(
             workspacePath: targetWorkspacePath,
           });
         }
+        const priorReplacement = findZaicodeSessionReplacement({
+          sessionId: taskId,
+          workspacePath: targetWorkspacePath,
+          workspaceIdentity: targetWorkspaceIdentity,
+        });
+        const effectiveTaskId =
+          priorReplacement?.replacementSessionId && priorReplacement.replacementSessionId !== taskId
+            ? priorReplacement.replacementSessionId
+            : taskId;
         const resolvedRemoteSessionId =
           targetRemoteSessionId ??
           workspaceTabs.find(
@@ -1060,16 +1091,31 @@ export const WorkspaceShellLayout = memo(function WorkspaceShellLayoutComponent(
             ? { workspaceIdentity: targetWorkspaceIdentity }
             : {}),
           ...(resolvedRemoteSessionId ? { remoteSessionId: resolvedRemoteSessionId } : {}),
-          sessionId: taskId,
+          sessionId: effectiveTaskId,
         };
         selectWorkbenchSession(shellWorkbenchBinding, target);
       }
       // 只有目标 workspace 已经激活或补开成功后才关闭 Automations，避免失败时看起来像跳转成功。
       showChatMainView();
+      const redirectedReplacement = findZaicodeSessionReplacement({
+        sessionId: taskId,
+        workspacePath: targetWorkspacePath,
+        workspaceIdentity: targetWorkspaceIdentity,
+      });
+      const finalTaskId =
+        redirectedReplacement?.replacementSessionId &&
+        redirectedReplacement.replacementSessionId !== taskId
+          ? redirectedReplacement.replacementSessionId
+          : taskId;
       if (typeof expectedUnreadAt === "number") {
-        handleSelectTask(targetWorkspacePath, taskId, targetWorkspaceIdentity, expectedUnreadAt);
+        handleSelectTask(
+          targetWorkspacePath,
+          finalTaskId,
+          targetWorkspaceIdentity,
+          expectedUnreadAt,
+        );
       } else {
-        handleSelectTask(targetWorkspacePath, taskId, targetWorkspaceIdentity);
+        handleSelectTask(targetWorkspacePath, finalTaskId, targetWorkspaceIdentity);
       }
     },
     [handleSelectTask, intl, shellWorkbenchBinding, showChatMainView, tabStoreApi, workspaceTabs],
@@ -1240,6 +1286,7 @@ export const WorkspaceShellLayout = memo(function WorkspaceShellLayoutComponent(
       targetWorkspaceIdentity?: string,
       targetWorkspacePurpose?: import("@zcode/shared").WorkspacePurpose,
       createSource?: import("@zcode/shared").SessionCreateSource,
+      recoveryIncident?: import("@/store/zcodeSessionStoreTypes.js").DraftRecoveryIncident | null,
     ) => {
       showChatMainView();
       handleStartDraftInWorkspace(
@@ -1247,6 +1294,7 @@ export const WorkspaceShellLayout = memo(function WorkspaceShellLayoutComponent(
         targetWorkspaceIdentity,
         targetWorkspacePurpose,
         createSource,
+        recoveryIncident ?? null,
       );
     },
     [handleStartDraftInWorkspace, showChatMainView],
@@ -1366,7 +1414,10 @@ export const WorkspaceShellLayout = memo(function WorkspaceShellLayoutComponent(
   // v4 pane 生命周期回调（稳定引用，供 memo 友好的 pane 宿主消费）：
   // createSession/fork 后接入既有选择路径；删除会话后回 draft。
   const handleV4SessionCreated = useCallback(
-    (sessionId: string) => {
+    (
+      sessionId: string,
+      recoveryIncident?: import("@/store/zcodeSessionStoreTypes.js").DraftRecoveryIncident | null,
+    ) => {
       // The shell owns the fresh-session draft, so it owns the creation ACK that
       // advances the queue. Without it the 10 s safety valve fired on EVERY
       // helper/START request, rejecting the intent and warning "Helper session
@@ -1391,9 +1442,29 @@ export const WorkspaceShellLayout = memo(function WorkspaceShellLayoutComponent(
         });
         if (confirmed) pendingFreshSessionAck.current = null;
       }
+      // T-752 / T-755: only the draft opened for an explicit recovery incident
+      // may bind original->replacement lineage. A newly created conversation in
+      // the same project, or a draft for another incident, is never adopted.
+      const boundReplacement = recoveryIncident
+        ? bindZaicodeSessionReplacement({
+            workspacePath: workspaceAbsPath,
+            workspaceIdentity,
+            incidentId: recoveryIncident.incidentId,
+            replacementSessionId: sessionId,
+          })
+        : null;
+      if (boundReplacement && services.zaicodeAuditAutopilotService) {
+        void reconcileDirectorAfterSessionReplacement({
+          autopilots: services.zaicodeAuditAutopilotService,
+          workspacePath: workspaceAbsPath,
+          workspaceIdentity,
+          originalSessionId: boundReplacement.sessionId,
+          replacementSessionId: sessionId,
+        });
+      }
       handleSelectTask(workspaceAbsPath, sessionId, workspaceIdentity);
     },
-    [handleSelectTask, workspaceAbsPath, workspaceIdentity],
+    [handleSelectTask, services.zaicodeAuditAutopilotService, workspaceAbsPath, workspaceIdentity],
   );
   // 草稿态 composer contextHeader：workspace 切换菜单 +
   // Git 分支切换器，与旧 ChatView 空态 contextHeaderContent 同构。壳级能力
@@ -1480,23 +1551,32 @@ export const WorkspaceShellLayout = memo(function WorkspaceShellLayoutComponent(
       workspaceTabs,
     ],
   );
-  const handleV4SessionDeleted = useCallback(() => {
-    if (activeTaskId) {
-      for (const tab of sidePaneState?.tabs ?? []) {
-        if (tab.type === "selection-side-chat" && tab.parentSessionId === activeTaskId) {
-          handleCloseSidePaneTab(tab.id);
+  const handleV4SessionDeleted = useCallback(
+    (recovery?: import("@/store/zcodeSessionStoreTypes.js").DraftRecoveryIncident | null) => {
+      if (activeTaskId) {
+        for (const tab of sidePaneState?.tabs ?? []) {
+          if (tab.type === "selection-side-chat" && tab.parentSessionId === activeTaskId) {
+            handleCloseSidePaneTab(tab.id);
+          }
         }
       }
-    }
-    handleStartDraftInWorkspaceInChat(workspaceAbsPath, workspaceIdentity);
-  }, [
-    activeTaskId,
-    handleCloseSidePaneTab,
-    handleStartDraftInWorkspaceInChat,
-    sidePaneState?.tabs,
-    workspaceAbsPath,
-    workspaceIdentity,
-  ]);
+      handleStartDraftInWorkspaceInChat(
+        workspaceAbsPath,
+        workspaceIdentity,
+        undefined,
+        undefined,
+        recovery ?? null,
+      );
+    },
+    [
+      activeTaskId,
+      handleCloseSidePaneTab,
+      handleStartDraftInWorkspaceInChat,
+      sidePaneState?.tabs,
+      workspaceAbsPath,
+      workspaceIdentity,
+    ],
+  );
   const handleOpenMarkdownFileLink = useCallback(
     async (target: WorkspacePathOpenRequest) => {
       if (workspaceReadOnlyReason && target.serviceScope !== "base-local") {
@@ -1970,6 +2050,24 @@ export const WorkspaceShellLayout = memo(function WorkspaceShellLayoutComponent(
                         showChatMainView();
                       }}
                       onNewTask={() => handleCreateTaskInChat({ createSource: "project" })}
+                    />
+                  </ScopedErrorBoundary>
+                </main>
+              ) : workspaceMainView === "ai-director" ? (
+                <main
+                  className="flex h-full min-h-0 flex-1 flex-col bg-background"
+                  data-zaicode-ai-director-main
+                >
+                  <ScopedErrorBoundary
+                    scope="zaicode-ai-director"
+                    resetKeys={workspaceOnlyResetKeys}
+                    variant="panel"
+                    className="h-full"
+                  >
+                    {/* T-620: Director is an INTERNAL workspace -- console plus
+                        its own settings tab -- not a separate window. */}
+                    <ZaicodeDirectorWorkspace
+                      workspace={{ workspaceKey, workspacePath: workspaceAbsPath }}
                     />
                   </ScopedErrorBoundary>
                 </main>

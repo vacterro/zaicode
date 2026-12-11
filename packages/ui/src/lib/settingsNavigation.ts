@@ -29,6 +29,7 @@ export type SettingsSectionId =
   | "zaicodeTimers"
   | "zaicodeHotkeys"
   | "zaicodeHelp"
+  | "zaicodeStorage"
   | "commands"
   | "hooks"
   | "workspaceFileSearch"
@@ -75,7 +76,7 @@ export interface SettingsModelProviderTarget {
   providerId: string;
 }
 
-function isSettingsSectionId(value: string): value is SettingsSectionId {
+export function isSettingsSectionId(value: string): value is SettingsSectionId {
   return (
     value === "general" ||
     value === "appearance" ||
@@ -104,6 +105,7 @@ function isSettingsSectionId(value: string): value is SettingsSectionId {
     value === "zaicodeTimers" ||
     value === "zaicodeHotkeys" ||
     value === "zaicodeHelp" ||
+    value === "zaicodeStorage" ||
     value === "commands" ||
     value === "hooks" ||
     value === "workspaceFileSearch" ||

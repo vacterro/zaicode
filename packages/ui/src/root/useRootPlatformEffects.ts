@@ -65,7 +65,8 @@ export function useRootPlatformEffects({
   startDraftInWorkspace: (workspacePath: string, workspaceIdentity?: string) => void;
   startNewTaskFromActiveWorkspace: (source: string) => void;
   openWorkspace: () => void;
-  openWorkspacePath: (workspacePath: string) => void;
+  /** Open a deep-linked workspace in THIS window even if another window already has it. */
+  openWorkspacePath: (workspacePath: string, options?: { forceNewTab: boolean }) => void;
   setWorkspaceActionError: (message: string | null) => void;
   allowOpenWorkspace?: boolean;
   isDesktop?: boolean;
@@ -166,9 +167,9 @@ export function useRootPlatformEffects({
 
           logger.info("[Root] onOpenWorkspacePath:", path);
           // 系统服务 deep link 对应输入框上方 Open folder 语义。
-          // 这里复用 handleSelectProject，而不是把路径作为聊天附件，才能保留 tab 去重、
-          // 跨窗口激活和 recentProjects 更新这些手动打开文件夹的既有行为。
-          openWorkspacePath(path);
+          // forceNewTab: the request targets THIS window (second instance),
+          // so an older tab in another window must not swallow it.
+          openWorkspacePath(path, { forceNewTab: true });
         })
       : () => {};
     const disposeShareImport = platform.onShareImport

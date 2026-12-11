@@ -43,10 +43,30 @@ import {
 } from "./provider-registry-selection.js";
 import type { PrepareUserExecutionBoundary, ZCodeApp } from "./types.js";
 
+/**
+ * Only a genuine human-authored admission is over-terminal authority. The ledger
+ * row carries the provenance admission recorded, so a row without it (a legacy
+ * or unclassified command) proves nothing and is skipped rather than guessed
+ * into an operator decision.
+ */
+function rowIsHumanAuthored(row: {
+  payload: { text: string; [key: string]: unknown };
+}): boolean {
+  for (const key of ["intent", "conversationInputIntent"] as const) {
+    const candidate = row.payload[key];
+    if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) continue;
+    const provenance = (candidate as { provenance?: unknown }).provenance;
+    if (!provenance || typeof provenance !== "object") continue;
+    if ((provenance as { humanAuthored?: unknown }).humanAuthored === true) return true;
+  }
+  return false;
+}
+
 type SessionFacade = Pick<
   ZCodeApp,
   | "readBackgroundBashOutput"
   | "cancelBackgroundTask"
+  | "readLatestHumanIngress"
   | "clearTarget"
   | "close"
   | "connectMcpServer"
@@ -171,6 +191,17 @@ export function createSessionFacade(deps: CreateSessionFacadeDeps): SessionFacad
       pauseOrigin?: GoalPauseOrigin;
       tokenBudget?: number | null;
       intent?: TurnInputIntentMetadata;
+      /** T-538 P0: explicit EXPECT_ABSENT, forwarded verbatim to the store. */
+      expectAbsent?: true;
+      /** Wave 1 P0: durable CAS generation, forwarded verbatim to the store. */
+      expectedTargetID?: string | null;
+      expectedTargetStatus?: GoalStatus | null;
+      expectedTargetUpdatedAt?: number | null;
+      expectation?: {
+        targetID: string;
+        status: GoalStatus;
+        updatedAt: number;
+      };
     },
   ) => {
     const visibleObjective = action === "set" ? (input.objective ?? "").trim() : undefined;
@@ -196,14 +227,37 @@ export function createSessionFacade(deps: CreateSessionFacadeDeps): SessionFacad
             sessionID: deps.sessionId,
             status: input.status,
             tokenBudget: input.tokenBudget,
+            ...(input.expectAbsent === true ? { expectAbsent: true as const } : {}),
+            ...(input.expectedTargetID !== undefined
+              ? { expectedTargetID: input.expectedTargetID }
+              : {}),
+            ...(input.expectedTargetStatus !== undefined
+              ? { expectedTargetStatus: input.expectedTargetStatus }
+              : {}),
+            ...(input.expectedTargetUpdatedAt !== undefined
+              ? { expectedTargetUpdatedAt: input.expectedTargetUpdatedAt }
+              : {}),
           })
         : action === "status_updated"
           ? await deps.sessionStore.updateTargetStatus({
               sessionID: deps.sessionId,
               status: input.status ?? "active",
               pauseOrigin: input.pauseOrigin ?? null,
+              ...(input.expectation
+                ? {
+                    expectedTargetID: input.expectation.targetID,
+                    expectedTargetStatus: input.expectation.status,
+                    expectedTargetUpdatedAt: input.expectation.updatedAt,
+                  }
+                : {}),
             })
           : null;
+
+    const casRefused =
+      action === "set" &&
+      input.expectedTargetID != null &&
+      target?.targetID === previousTarget?.targetID;
+    if (casRefused) return target;
 
     if (action === "cleared") {
       const cleared = await deps.sessionStore.clearTarget({
@@ -245,7 +299,10 @@ export function createSessionFacade(deps: CreateSessionFacadeDeps): SessionFacad
           : input.status === "active" && previousTarget?.status === "paused"
             ? "resumed"
             : undefined;
-      const reminderText = goalStateChangeReminderText(reminderAction);
+      const reminderText = goalStateChangeReminderText(
+        reminderAction,
+        target.pauseOrigin ?? input.pauseOrigin ?? null,
+      );
       if (reminderText) {
         await deps.runtime.recordGoalStateChangeReminder({
           text: reminderText,
@@ -336,10 +393,38 @@ export function createSessionFacade(deps: CreateSessionFacadeDeps): SessionFacad
       }),
     setTarget: async (input) =>
       (await setTargetStatus("set", input)) as Awaited<ReturnType<ZCodeApp["setTarget"]>>,
-    updateTargetStatus: async (status, pauseOrigin) =>
-      (await setTargetStatus("status_updated", { status, ...(pauseOrigin ? { pauseOrigin } : {}) })) as Awaited<
-        ReturnType<ZCodeApp["updateTargetStatus"]>
-      >,
+    // Wave 1 P1: over-terminal authority for an automatic goal write is a ledger
+    // fact, never a wire claim. The store is the only owner of it; when it cannot
+    // answer, the caller must read "no authority".
+    ...(deps.sessionStore.listSessionInputs
+      ? {
+          readLatestHumanIngress: async (): Promise<{
+            id: string;
+            time: { created: number };
+          } | null> => {
+            const rows = await deps.sessionStore.listSessionInputs!({
+              sessionID: deps.sessionId,
+            });
+            let newest: { id: string; time: { created: number } } | null = null;
+            for (const row of rows) {
+              // Only a genuine human-authored admission counts. A legacy or
+              // unclassified row proves nothing, so it is skipped rather than
+              // treated as an operator decision.
+              if (rowIsHumanAuthored(row) !== true) continue;
+              if (newest === null || row.time.created > newest.time.created) {
+                newest = { id: row.id, time: row.time };
+              }
+            }
+            return newest;
+          },
+        }
+      : {}),
+      updateTargetStatus: async (status, pauseOrigin, expectation) =>
+        (await setTargetStatus("status_updated", {
+          status,
+          ...(pauseOrigin ? { pauseOrigin } : {}),
+          ...(expectation ? { expectation } : {}),
+        })) as Awaited<ReturnType<ZCodeApp["updateTargetStatus"]>>,
     clearTarget: async () => (await setTargetStatus("cleared", {})) as boolean,
     listModels: () => {
       return listRegistryBackedModels(deps.providerRegistry);
@@ -693,15 +778,33 @@ function formatLegacyRuntimeModelValue(selection: ModelSelection | undefined): s
 type GoalStateChangeReminderAction = "paused" | "resumed" | "cleared";
 
 function goalStateChangeReminderText(action: GoalStateChangeReminderAction): string;
-function goalStateChangeReminderText(action: undefined): undefined;
+function goalStateChangeReminderText(
+  action: undefined,
+  pauseOrigin?: GoalPauseOrigin | null,
+): undefined;
 function goalStateChangeReminderText(
   action: GoalStateChangeReminderAction | undefined,
+  pauseOrigin?: GoalPauseOrigin | null,
 ): string | undefined;
+/**
+ * CAMPAIGN XXVIII D1: one pause is not every pause. The model reads this notice as
+ * the current state of the goal, so it must name the actual origin: an operator
+ * decision forbids resumption, while a technical interruption leaves the SAME goal
+ * open and points at the authorized recovery route. A row with no origin claims
+ * nothing extra, and no branch here manufactures operator authorization.
+ */
 function goalStateChangeReminderText(
   action: GoalStateChangeReminderAction | undefined,
+  pauseOrigin?: GoalPauseOrigin | null,
 ): string | undefined {
   switch (action) {
     case "paused":
+      if (pauseOrigin === "system") {
+        return "The previous execution attempt was interrupted for a technical reason. The original goal is still unfinished and still active: reconcile the work already committed and continue it through the authorized recovery route. Do not treat this interruption as operator authorization to widen the goal.";
+      }
+      if (pauseOrigin === "operator") {
+        return "The active session goal was paused by the operator. Do not continue pursuing it unless the user resumes or replaces the goal.";
+      }
       return "The active session goal is paused. Do not continue pursuing it unless the user resumes or replaces the goal.";
     case "resumed":
       return "The session goal is active again and will be pursued.";

@@ -13,7 +13,6 @@ import {
   shouldAutoCompact,
 } from "../deps.js";
 import type {
-  AutoCompactPolicyConfig,
   AutoCompactTokenOverride,
   SessionEvent,
   TraceContext,
@@ -32,7 +31,7 @@ import type { Model } from "../deps.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import { autoCompactDecisionLogContext } from "./compact-log-context.js";
 import { persistImplicitQueuePause } from "./queue-state-persistence.js";
-import { resolveNormalRequestMaxOutputTokens } from "./model-token-limits.js";
+import { buildAgentAutoCompactPolicyConfig } from "./compact-policy-config.js";
 import type {
   AutoCompactLoopContext,
   AutoCompactOutcome,
@@ -41,7 +40,6 @@ import type {
 } from "./turn-loop-state.js";
 import { recordTurnUsageFact } from "./usage-observability.js";
 import { findLatestCommittedAssistantUsage } from "./turn-model-step-usage.js";
-import { zaicodeCompactContextWindow } from "../../compact/zaicode-context-ceiling.js";
 
 export async function executeManualCompact(
   this: AgentRuntimeInternal,
@@ -148,11 +146,21 @@ export async function executeManualCompact(
       const preserveQueueAutoDrainOnCancel =
         coreError.type === CoreErrorType.TurnCancelled &&
         this.activeForegroundExecution?.preserveQueueAutoDrainOnCancel === true;
-      if (coreError.type === CoreErrorType.TurnCancelled && !preserveQueueAutoDrainOnCancel) {
+      const operatorStopped =
+        coreError.type === CoreErrorType.TurnCancelled &&
+        this.activeForegroundExecution?.operatorStopped === true;
+      if (
+        coreError.type === CoreErrorType.TurnCancelled &&
+        !preserveQueueAutoDrainOnCancel &&
+        !operatorStopped
+      ) {
         // Stop compact 与普通 Stop 语义一致：队列重新暂停，外层 FIFO 恢复窗口同时关闭。
+        // An operator Stop already persisted its own fact; never replace it.
         this.queueAutoDrain = false;
         this.queueExternalDrainActive = false;
-        await persistImplicitQueuePause.call(this, turnTraceContext);
+        await persistImplicitQueuePause.call(this, turnTraceContext, {
+          reasonCode: coreError.type,
+        });
       }
       await appendTurnOutcomeEvent(this, {
         coreError,
@@ -192,14 +200,12 @@ export async function autoCompactIfNeeded(
 ): Promise<AutoCompactOutcome> {
   throwIfTurnAborted(abortSignal);
 
-  const config: AutoCompactPolicyConfig = {
-    contextWindow: zaicodeCompactContextWindow(context.model.properties.contextWindow),
-    ...this.config.compact,
-    maxOutputTokens: resolveNormalRequestMaxOutputTokens({
-      modelMaxOutputTokens: context.model.optionSpecs.maxOutputTokens.max,
-    }),
+  const config = buildAgentAutoCompactPolicyConfig({
+    runtimeCompactionConfig: this.config.compact,
+    modelContextWindow: context.model.properties.contextWindow,
+    modelMaxOutputTokens: context.model.optionSpecs.maxOutputTokens.max,
     modelContextBudgetStrategy: this.config.modelContextBudgetStrategy,
-  };
+  });
   const activeEntries = context.turnRequestState.entries;
   const activeProjection = buildRuntimeProviderRequestMessages(this, {
     entries: activeEntries,
@@ -216,13 +222,20 @@ export async function autoCompactIfNeeded(
   });
 
   if (!decision.shouldCompact) {
-    this.logger?.debug("Auto compact skipped", {
+    // SAIHANDOFF XXVII §4: the skip verdict is the evidence a context-limit
+    // investigation needs (tokenCount, source, threshold, window). It used to
+    // be DEBUG-only, so a production log could not say why compaction never
+    // ran while provider input exceeded the window. INFO carries the same
+    // machine fields outside model context.
+    this.logger?.info("Auto compact skipped", {
       ...traceContextToLogContext(turnTraceContext),
       event: "compact.auto.skipped",
       module: "core.runtime",
       compactReason: context.compactReason,
+      modelId: context.model.modelId,
       modelStepIndex: context.modelStepIndex,
       phase: context.phase,
+      providerId: context.model.providerId,
       reason: decision.reason,
       ...autoCompactDecisionLogContext(decision),
     });
@@ -250,9 +263,11 @@ export async function autoCompactIfNeeded(
     ...traceContextToLogContext(turnTraceContext),
     event: "compact.auto.started",
     compactReason: context.compactReason,
+    modelId: context.model.modelId,
     modelStepIndex: context.modelStepIndex,
     module: "core.runtime",
     phase: context.phase,
+    providerId: context.model.providerId,
     ...autoCompactDecisionLogContext(decision),
   });
 

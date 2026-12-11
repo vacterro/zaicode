@@ -9,7 +9,9 @@ import { dirname } from "node:path";
 import {
   canTransitionZaicodeJob,
   ZAICODE_JOB_STATUSES,
+  isZaicodeAuditJob,
   isZaicodeJobTerminal,
+  isDirectorAuditSession,
   modelSelectionSchema,
   zaicodeJobDelegationSchema,
   zaicodeJobSchema,
@@ -438,6 +440,25 @@ export class ZaicodeJobRepo {
     return "job" in result ? result.job : null;
   }
 
+  auditSessionIds(workspaceKey: string, candidates: readonly string[]): Set<string> {
+    if (candidates.length === 0) return new Set();
+    // 已完成的审计不再出现在实时视图，只按当前候选 ID 读取持久归属。
+    const rows = this.getDatabase().prepare(`
+      SELECT session_id, audit_metadata_json FROM zaicode_jobs
+      WHERE workspace_key = ? AND audit_metadata_json IS NOT NULL
+        AND session_id IN (${candidates.map(() => "?").join(", ")})
+    `).all(workspaceKey, ...candidates);
+    const sessionIds = new Set(candidates.filter(isDirectorAuditSession));
+    for (const row of rows) {
+      if (typeof row.session_id !== "string" || typeof row.audit_metadata_json !== "string") continue;
+      const metadata = readZaicodePersistedJson("audit_metadata_json", row.audit_metadata_json, zaicodeJobAuditMetadataSchema);
+      if ("value" in metadata && isZaicodeAuditJob(metadata.value)) {
+        sessionIds.add(row.session_id);
+      }
+    }
+    return sessionIds;
+  }
+
   async listChildren(parentJobId: string): Promise<ZaicodeJob[]> {
     const rows = this.getDatabase()
       .prepare("SELECT * FROM zaicode_jobs WHERE parent_job_id = ? ORDER BY created_at ASC")
@@ -642,6 +663,11 @@ export class ZaicodeJobRepo {
           updated_at = @now
          WHERE job_id = @jobId 
            AND status IN (${CLAIM_SQL})
+           AND (CASE WHEN json_valid(audit_metadata_json) THEN COALESCE(json_extract(audit_metadata_json, '$.directorMirror'), 0) ELSE 0 END = 0 OR NOT EXISTS (
+             SELECT 1 FROM zaicode_jobs other WHERE other.workspace_key = zaicode_jobs.workspace_key
+               AND other.status IN ('running', 'waiting')
+               AND CASE WHEN json_valid(other.audit_metadata_json) THEN json_extract(other.audit_metadata_json, '$.directorMirror') END = 1
+           ))
            AND (@maxGlobalConcurrency IS NULL OR (SELECT COUNT(*) FROM zaicode_jobs WHERE status = 'running') < @maxGlobalConcurrency)
            AND (@maxWorkspaceConcurrency IS NULL OR (SELECT COUNT(*) FROM zaicode_jobs other WHERE other.status = 'running' AND other.workspace_key = zaicode_jobs.workspace_key) < @maxWorkspaceConcurrency)
            AND (@maxBatchConcurrency IS NULL OR @batchId IS NULL OR (SELECT COUNT(*) FROM zaicode_jobs other WHERE other.status = 'running' AND json_extract(other.audit_metadata_json, '$.batchId') = @batchId) < @maxBatchConcurrency)`,

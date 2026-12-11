@@ -2,19 +2,29 @@
 // Node.js service implementations — NOT safe to import in browser code
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { availableParallelism, freemem, homedir } from "node:os";
 import { join } from "node:path";
 import {
   createNodeProviderRuntimePathEnv,
   NodeModelSelectionConfigRepository,
   PERSONAL_PROVIDER_CONFIG_FILE_NAME,
 } from "@zcode/provider-node";
-import { getAppConfigDir as resolveAppConfigDir } from "./paths.js";
+import { getAppConfigDir as resolveAppConfigDir, resolveSessionsDbPath } from "./paths.js";
 import {
   buildLocalMediaPreviewUrl,
+  buildZaicodeCompactContextSpawnEnv,
+  isDirectorAuditSession,
   isProviderProvisioningAccountCredentialKey,
+  parseModelPickerValue,
+  resolveWorkspaceKey,
+  zcodeTurnCompletedEventPayloadSchema,
+  zcodeTurnStartedEventPayloadSchema,
+  ZAICODE_AUDIT_WAVE_PRODUCER_ID,
   type ProviderProvisioningTrigger,
 } from "@zcode/shared";
+import { deriveLiveExecutionSignals } from "./zaicode/zaicodeDirectorLiveEvents.js";
+import { createSingleFlight } from "./zaicode/singleFlight.js";
+import { withDeadline } from "./zaicode/asyncDeadline.js";
 
 export {
   materializeZCodeBuiltinProviderConfig,
@@ -30,6 +40,26 @@ export {
   type ProcessResourceSample,
   type ProcessResourceSampler,
 } from "./process/processResourceSampler.js";
+export {
+  createProcessResourceTreeView,
+  type ProcessResourceTreeTotals,
+  type ProcessResourceTreeView,
+} from "./process/processResourceTree.js";
+export {
+  captureExitedRootDescendantsSnapshotAsync,
+  captureProcessTreeSnapshotAsync,
+  filterCurrentProcessIdentitiesAsync,
+  terminateProcessTree,
+  type ProcessIdentity,
+  type ProcessTreeTerminatorOptions,
+  type ProcessTreeTerminatorWaitOptions,
+  type WindowsTaskkillResult,
+} from "./process/processTreeTerminator.js";
+export { defaultWindowsTaskkillRunner } from "./process/windowsTaskkillRunner.js";
+export {
+  readWindowsProcessListAsync,
+  verifyWindowsProcessIdentityAsync,
+} from "./process/windowsProcessListAsync.js";
 export { createMediaPreviewService } from "./media-preview/mediaPreview.js";
 export type { CreateFileServiceOptions } from "./file/fileService.js";
 export {
@@ -59,6 +89,14 @@ export type {
 export {
   setDataBaseDir,
   getDataBaseDir,
+  setSessionsStorageDir,
+  getSessionsStorageDir,
+  setInkwellDir,
+  getInkwellDir,
+  resolveInkwellDir,
+  ZCODE_INKWELL_DIR_ENV,
+  resolveSessionsDbPath,
+  copySessionsDatabase,
   getZCodeDataRootDir,
   getConversationWorkspaceDir,
   getAppConfigDir,
@@ -71,6 +109,8 @@ export {
   copyDataDirectory,
   validateDataBaseDirTarget,
   ZCODE_WINDOWS_APP_INSTALL_DIR_ENV,
+  ZCODE_SESSIONS_STORAGE_DIR_ENV,
+  ZCODE_SESSION_DB_PATH_ENV,
 } from "./paths.js";
 export { createGitService } from "./git/gitService.js";
 export { GitCommitMessageGenerator } from "./git/gitCommitMessageGenerator.js";
@@ -270,11 +310,29 @@ export { ZaicodeOptimizationService } from "./zaicode/zaicodeOptimizationService
 export { adaptStatsEventsToOptimizationDataset } from "./zaicode/zaicodeOptimizationAdapter.js";
 export { IZaicodeAuditService } from "./zaicode/zaicodeAudits.js";
 export { ZaicodeAuditService } from "./zaicode/zaicodeAuditService.js";
+// SAIHANDOFF-14 §6 (T-686): the mirror conversation's per-round context fence.
+export { clearDirectorAuditSessionContext, directorAuditSessionIdOf } from "./zaicode/zaicodeDirectorAuditSession.js";
 export { IZaicodeAuditInteractionJournal } from "./zaicode/zaicodeAuditInteractions.js";
 export { createZaicodAuditInteractionJournal } from "./zaicode/zaicodeAuditInteractionJournal.js";
 export { AUDIT_LOOP_JOB_PREFIX, ZaicodeAuditLoopService } from "./zaicode/zaicodeAuditLoopService.js";
 export { createZaicodeAuditGateRunner } from "./zaicode/zaicodeAuditGates.js";
 export { createZaicodeSaipenOwnershipQuery } from "./zaicode/zaicodeSaipenOwnership.js";
+export {
+  captureSaipenSource,
+  saipenSourceCaptureArgv,
+  type SaipenSourceCaptureRequest,
+  type SaipenSourceCaptureResult,
+} from "./zaicode/zaicodeSaipenSourceIngress.js";
+export {
+  collectSaipenProducer,
+  mapSaipenCollectAnswer,
+  saipenCollectArgv,
+  ZAICODE_SAIPEN_COLLECT_PRODUCERS,
+  ZAICODE_SUB_COLLECT_ROLES,
+  type SaipenCollectOutcome,
+  type SaipenCollectResult,
+} from "./zaicode/zaicodeSaipenCollect.js";
+export { DeadlineExceededError, withDeadline } from "./zaicode/asyncDeadline.js";
 export { ZaicodeSessionHealthService } from "./zaicode/zaicodeSessionHealthService.js";
 export { ZaicodeRouteHealthStorage } from "./zaicode/zaicodeRouteHealthStorage.js";
 export { createOffPeakServerClient, OffPeakServerError } from "./session/offPeakServerClient.js";
@@ -459,7 +517,9 @@ import { OffPeakTaskRepo } from "./session/offPeakTaskRepo.js";
 import { createOffPeakServerClient } from "./session/offPeakServerClient.js";
 import { IZaicodeAgentService } from "./zaicode/zaicodeAgents.js";
 import { IZaicodeJobService, type ZaicodeJobExecutor } from "./zaicode/zaicodeJobs.js";
-import type { ZaicodeJob } from "@zcode/shared";
+import { type ZaicodeJob, resolveZaicodeReviewerPolicy } from "@zcode/shared";
+import { createDirectorHostPost } from "./zaicode/zaicodeDirectorDeliveryAdmission.js";
+import { readDirectorOneshotBoundary, resolveDirectorSessionFromHost } from "./zaicode/zaicodeDirectorSessionResolverHost.js";
 import { ZaicodeAgentRepo } from "./zaicode/zaicodeAgentRepo.js";
 import { ZaicodeJobRepo } from "./zaicode/zaicodeJobRepo.js";
 import { ZaicodeAgentService } from "./zaicode/zaicodeAgentService.js";
@@ -477,6 +537,7 @@ import { IZaicodeAuditAutopilotService } from "./zaicode/zaicodeAuditAutopilots.
 import { IZaicodeAuditInteractionJournal } from "./zaicode/zaicodeAuditInteractions.js";
 import { createZaicodeAuditAutopilot } from "./zaicode/zaicodeAuditAutopilotRuntime.js";
 import { createZaicodeAuditAutopilotStore } from "./zaicode/zaicodeAuditAutopilotStore.js";
+import { readDirectorPersistedTurn } from "./zaicode/zaicodeDirectorPersistedTurn.js";
 import { createZaicodAuditInteractionJournal } from "./zaicode/zaicodeAuditInteractionJournal.js";
 import { createZaicodeAuditGateRunner } from "./zaicode/zaicodeAuditGates.js";
 import { createZaicodeSaipenOwnershipQuery } from "./zaicode/zaicodeSaipenOwnership.js";
@@ -1395,6 +1456,18 @@ export function createLocalServices(options: {
     trigger: Exclude<ProviderProvisioningTrigger, "environment-online">,
   ) => void;
   serviceAuthorityMode?: ServiceAuthorityMode;
+  /**
+   * T-653: durable reader of the operator's Auto Retry projection
+   * (`zaicode-private-settings.json`). The Host supplies it; absent = no push
+   * and the CLI planner keeps its built-in default.
+   */
+  resolveAutoRetryPolicySnapshot?: () => Promise<
+    import("@zcode/shared").ZCodeAutoRetryPolicySnapshot | null | undefined
+  >;
+  /** T-650: durable quality policy reader; absent = no push, legacy ceiling. */
+  resolveQualityPolicySnapshot?: () => Promise<
+    import("@zcode/shared").ZaicodeQualityPolicySnapshot | null | undefined
+  >;
   cuaProductMcpServerResolver?: CuaProductMcpServerResolver;
   agentRuntimeContext?: {
     getDeviceMid?: () => string | undefined;
@@ -2154,6 +2227,12 @@ export function createLocalServices(options: {
     // 是它自己那些 workspace 的唯一裁决者，灰度开启时远程 workspace 同样提供工作流。
     resolveDynamicWorkflowClientConfig: () =>
       codingPlanSubscriptionService.getDynamicWorkflowClientConfig(),
+    ...(options?.resolveAutoRetryPolicySnapshot
+      ? { resolveAutoRetryPolicySnapshot: options.resolveAutoRetryPolicySnapshot }
+      : {}),
+    ...(options?.resolveQualityPolicySnapshot
+      ? { resolveQualityPolicySnapshot: options.resolveQualityPolicySnapshot }
+      : {}),
     commandResolver: options?.zcodeAgentCommandResolver,
     presentationSurface: resolveZCodeAgentPresentationSurface({
       runtimeSurface: options?.agentRuntimeContext?.runtimeSurface,
@@ -2283,6 +2362,9 @@ export function createLocalServices(options: {
           noProxy: agentNetwork.noProxy,
           caCertPath: settings.httpProxyCaCertPath,
         }),
+        // 压缩上限同样按 spawn 时读取：设置页的值覆盖继承的同名 shell 变量，
+        // 未设置时保持 core 的产品默认，改动后下次启动 agent 生效。
+        ...buildZaicodeCompactContextSpawnEnv(settings.compactContextCeilingTokens),
         // 把 host 解析出的权威 origin（含 settings 覆盖）下发给 agent，否则 agent 侧只按
         // env 推导，test env + 自定义端点时两侧信任判定的输入分叉、官方 MCP 整体 fail closed。
         ...buildAgentEndpointOriginEnv(await resolveCurrentZCodeEndpointOrigin()),
@@ -2519,9 +2601,18 @@ export function createLocalServices(options: {
     },
   });
   // A3 audit campaigns (T-66): AUDAPACK's machine on the ZAICODE queue.
+  const zaicodeAuditAutopilotRoot = () => join(resolveAppConfigDir(), "zaicode-audit-autopilots");
+  const zaicodeDirectorStore = createZaicodeAuditAutopilotStore({ rootDir: zaicodeAuditAutopilotRoot });
   const zaicodeAuditService = new ZaicodeAuditService({
     jobService: zaicodeJobService,
     agentService: zaicodeAgentService,
+    directReviewAdmission: ({ autopilotId, workspaceKey, reviewId }) => {
+      const campaign = zaicodeDirectorStore.load(autopilotId);
+      const project = campaign?.projects.find((entry) => entry.workspaceKey === workspaceKey);
+      return Boolean(campaign && campaign.state !== "STOPPED" && campaign.state !== "PAUSED" &&
+        !campaign.missionPolicy?.revokedAt && project?.state === "RUNNING" && project.autopilotEnabled !== false &&
+        project.directorDirectReview?.reviewId === reviewId && campaign.grants?.[workspaceKey]);
+    },
     // T-398: the wave's own sign of life comes from the sessions-index
     // projection, never from the queue's host lease (`heartbeat_at`).
     sessionActivityAt: ({ workspacePath, workspaceIdentity, sessionId }) =>
@@ -2530,6 +2621,19 @@ export function createLocalServices(options: {
         ...(workspaceIdentity ? { workspaceIdentity } : {}),
         sessionId,
       }),
+    sessionLiveSignals: async ({ workspacePath, workspaceIdentity, sessionId }) => {
+      try {
+        const events = await zcodeAgentService.readSessionEvents({
+          workspacePath,
+          ...(workspaceIdentity ? { workspaceIdentity } : {}),
+          sessionId,
+          limit: 60,
+        });
+        return deriveLiveExecutionSignals(events);
+      } catch {
+        return null;
+      }
+    },
     logger: {
       warn: (message, error) => zaicodeLogger.warn(message, error),
       info: (message) => zaicodeLogger.info(message),
@@ -2554,33 +2658,467 @@ export function createLocalServices(options: {
         info: (message) => zaicodeLogger.info(message),
       },
     }),
+    resolveProjectReviewerMode: async (workspaceKey) =>
+      resolveZaicodeReviewerPolicy(await zaicodeAuditService.getState(), workspaceKey).mode,
     logger: {
       warn: (message, error) => zaicodeLogger.warn(message, error),
       info: (message) => zaicodeLogger.info(message),
     },
   });
+  zaicodeAuditService.setReviewerDisabledListener(async (workspaceKey) => {
+    await zaicodeAuditLoopService.cancelAutomaticRuns(workspaceKey);
+  });
+  zaicodeAuditService.setAuditLoopDispatchFilter((job) =>
+    zaicodeAuditLoopService.canDispatchJob(job),
+  );
   // A3 Quick3 autopilot (T-427 / SRC-318): the durable parent across audit
   // iterations. It drives the audit service above rather than replacing it, and
   // it reaches repair authority only through the SAIPEN grant reader.
   //
   // The interaction journal sits beside the campaign store on purpose: both are
   // the durable half of one unattended campaign, and both are read by the panel.
-  const zaicodeAuditAutopilotRoot = () => join(resolveAppConfigDir(), "zaicode-audit-autopilots");
   const zaicodeAuditInteractions = createZaicodAuditInteractionJournal({
     rootDir: zaicodeAuditAutopilotRoot,
   });
+  // SRC-457 §10: one canonical MAIN per workspace. The list-then-create pair
+  // below is not atomic, so two execution owners that both resolve
+  // CREATE_ELIGIBLE would each create a session; creations for one workspace are
+  // single-flighted and the loser joins the winner's result.
+  type DirectorSessionCreation =
+    | { created: true; sessionId: string; resolutionSource: "created_executor_session" }
+    | {
+        created: false;
+        reason: string;
+        code: "AUTHORITY_BLOCKED" | "MAIN_EXISTS" | "CREATION_FAILED";
+      };
+  const directorSessionCreations = createSingleFlight<string, DirectorSessionCreation>();
+  const createDirectorExecutorSessionNow = async (input: {
+    workspacePath: string;
+  }): Promise<DirectorSessionCreation> => {
+    try {
+      const existing = await zcodeAgentService.listSessions({
+        workspacePath: input.workspacePath,
+      });
+      const inactive = new Set(["completed", "error", "paused"]);
+      const activeMain = existing.find(
+        (session) =>
+          session.sessionKind === "interactive" &&
+          !session.parentSessionId &&
+          !session.archivedAt &&
+          !inactive.has(session.status) &&
+          // SAIHANDOFF XXIX §4: the Director's own read-only audit mirror is an
+          // interactive MAIN by shape. Counting it as an existing executor made
+          // the first DIRECTOR-ON delivery fail with MAIN_EXISTS and no way to
+          // ever bind one. The resolver already excludes these sessions.
+          !isDirectorAuditSession(session.sessionId),
+      );
+      if (activeMain) {
+        return {
+          created: false,
+          code: "MAIN_EXISTS",
+          reason: `active interactive MAIN session ${activeMain.sessionId} already exists`,
+        };
+      }
+      const created = await zcodeAgentService.createSession({
+        workspacePath: input.workspacePath,
+        mode: "build",
+        titleGenerationEnabled: false,
+        // SAIHANDOFF XXIX §4: the Director delivers its first SAIHANDOFF as a v4
+        // conversation command, and command admission promotes a DEFERRED draft
+        // (`ensureSessionPersistedForExternalActivity`) before writing the input
+        // ledger. An "immediate" record without a persisted row made that first
+        // delivery fail with FOREIGN KEY constraint failed, so the freshly
+        // created executor could never receive the handoff. The v4 create path
+        // and the Director audit lane create deferred drafts for the same reason.
+        persistence: "deferred",
+      });
+      return {
+        created: true,
+        sessionId: created.session.sessionId,
+        resolutionSource: "created_executor_session",
+      };
+    } catch (error) {
+      return {
+        created: false,
+        code: "CREATION_FAILED",
+        reason: error instanceof Error ? error.message : String(error),
+      };
+    }
+  };
+
+  async function readDirectorExecutorHandback(target: {
+    workspacePath: string;
+    workspaceIdentity?: string;
+    sessionId: string;
+    since?: number;
+    persistedOnly?: boolean;
+  }) {
+    const { since, persistedOnly, ...session } = target;
+    await zaicodeJobService.ensureReady();
+    if (zaicodeJobRepo.auditSessionIds(resolveWorkspaceKey(session), [session.sessionId]).has(session.sessionId)) return null;
+    const events = persistedOnly ? [] : await withDeadline(zcodeAgentService.readSessionEvents({
+      ...session, limit: 256,
+    }), 10_000, "Director executor completion evidence").catch((error: unknown) => {
+      zaicodeLogger.warn("ZAICODE Director live executor evidence unavailable", error);
+      return [];
+    });
+    const terminal = events.findLast((event) => event.sessionId === session.sessionId &&
+      event.turnId && event.timestamp >= (since ?? 0) &&
+      (event.type === "turn.completed" || event.type === "turn.failed"));
+    const latestStored = await Promise.resolve().then(() =>
+      readDirectorPersistedTurn(resolveSessionsDbPath(), target)).catch((error: unknown) => {
+      zaicodeLogger.warn("ZAICODE Director persisted executor evidence unavailable", error);
+      return null;
+    });
+    const stored = !terminal || latestStored?.turnId === terminal.turnId ? latestStored : null;
+    const turnId = terminal?.turnId ?? stored?.turnId;
+    const timestamp = terminal?.timestamp ?? stored?.at;
+    if (!turnId || timestamp === undefined) return null;
+    const start = events.findLast((event) => event.type === "turn.started" && event.turnId === turnId);
+    const started = zcodeTurnStartedEventPayloadSchema.safeParse(start?.payload).data;
+    const provenance = started?.intent?.provenance;
+    if (provenance && typeof provenance === "object" && "producerId" in provenance &&
+      provenance.producerId === ZAICODE_AUDIT_WAVE_PRODUCER_ID) return null;
+    const completed = terminal?.type === "turn.completed"
+      ? zcodeTurnCompletedEventPayloadSchema.safeParse(terminal.payload).data : undefined;
+    const [messages, sourceIdentity] = await Promise.all([
+      terminal ? withDeadline(zcodeAgentService.readSessionMessages({ ...session, limit: 256 }),
+        10_000, "Director executor reply evidence").catch(() => []) : [],
+      withDeadline(zaicodeAuditService.sourceIdentityOf(session.workspacePath, undefined, { fresh: true }),
+        10_000, "Director executor source evidence").catch(() => null),
+    ]);
+    const reply = started?.messageId ? messages.findLast((message) =>
+      message.info.role === "assistant" && message.info.parentMessageId === started.messageId) : undefined;
+    // 修复交接继承 campaign 已记录的任务；只有本轮真实操作者输入才在实时流中更新目标。
+    const goalMessage = messages.find((message) => message.info.messageId === started?.messageId &&
+      message.info.role === "user" && message.info.semantics?.origin === "real_user");
+    const extractText = (message: (typeof messages)[number] | undefined) => message?.parts
+      .flatMap((part) => part.type === "text" ? [part.text] : [])
+      .join("\n").trim() || null;
+    const terminalText = completed?.response.trim();
+    const messageText = extractText(reply);
+    const finalReplySummary = stored?.response || terminalText || messageText;
+    const finalReplyId = stored?.response ? stored.replyId :
+      (messageText && messageText === finalReplySummary ? reply?.info.messageId ?? null : null);
+    const goal = extractText(goalMessage) || stored?.goal;
+    const toolReceipts = events.flatMap((event) => {
+      const payload = event.payload;
+      return event.turnId === turnId && event.type === "tool.updated" &&
+        payload && typeof payload === "object" && "kind" in payload && payload.kind === "result" &&
+        "toolCallId" in payload && typeof payload.toolCallId === "string"
+        ? [`executorToolReceipt seq=${event.seq} call=${payload.toolCallId}`] : [];
+    });
+    return {
+      eventId: `session-turn:${session.sessionId}:${turnId}`,
+      at: new Date(timestamp).toISOString(),
+      kind: "EXECUTOR_HAND_BACK" as const,
+      sourceIdentity,
+      executorSessionId: session.sessionId,
+      outcome: stored?.outcome ?? (completed?.resultType === "success" ? "completed" : "failed"),
+      sourceOrigin: "remediation" as const,
+      executorReplyId: finalReplyId,
+      executorReplySummary: finalReplySummary,
+      executorReplyFinal: Boolean(stored?.response || terminalText),
+      executorGoalBound: Boolean(goalMessage || stored?.goalBound),
+      goalSummary: goal ?? null,
+      operatorInput: Boolean(goalMessage) || stored?.operatorInput === true,
+      evidence: [
+        `sessionTurn ${terminal?.type ?? "persisted"} session=${session.sessionId} turn=${turnId}`,
+        `session ${session.sessionId}`,
+        ...(started?.targetId ? [`executorTarget ${started.targetId}`] : []),
+        ...(started?.inputId ? [`executorInput ${started.inputId}`] : []),
+        ...(finalReplyId ? [`executorReplyId ${finalReplyId}`] : []),
+        ...toolReceipts,
+        ...(stored?.evidence ?? []),
+        ...(!finalReplySummary ? ["executor final response unavailable"] : []),
+        ...(!goal ? ["executor original goal unavailable"] : []),
+      ],
+    };
+  }
   const zaicodeAuditAutopilotService = createZaicodeAuditAutopilot({
     audits: zaicodeAuditService,
     jobs: zaicodeJobService,
-    store: createZaicodeAuditAutopilotStore({
-      rootDir: zaicodeAuditAutopilotRoot,
-    }),
-    sourceIdentityOf: (workspacePath) => zaicodeAuditService.sourceIdentityOf(workspacePath),
+    store: zaicodeDirectorStore,
+    // SAIHANDOFF XXVI §2: ADAPTIVE samples real headroom instead of a fixed
+    // ceiling. One core stays with the Host, and each concurrent local audit
+    // runtime is budgeted 1 GiB of free memory. Both scale with the machine;
+    // neither is a product project cap.
+    readAdaptiveCapacity: () =>
+      Math.min(Math.max(1, availableParallelism() - 1), Math.max(1, Math.floor(freemem() / 1024 ** 3))),
+    sourceIdentityOf: (workspacePath, signal, options) => zaicodeAuditService.sourceIdentityOf(workspacePath, signal, options),
+    // T-612: the Host resolves the target session from its own registries.
+    // No random or most-recent session may stand in for the Work's executor.
+    resolveDirectorSession: (input) =>
+      resolveDirectorSessionFromHost(
+        {
+          workspaceKey: input.workspaceKey,
+          workspacePath: input.workspacePath,
+          relatedWorkId: input.relatedWorkId,
+          sourceIdentity: input.sourceIdentity,
+          authorityGranted: input.authorityGranted,
+        },
+        {
+          agentService: zcodeAgentService,
+          jobs: zaicodeJobService,
+          fixJobId: async (campaignId) => {
+            const campaign = await zaicodeAuditService.getCampaign(campaignId).catch(() => null);
+            return campaign?.fixJobId ?? campaign?.remediationJobId ?? null;
+          },
+        },
+        {
+          workId: input.relatedWorkId,
+          auditCampaignId: input.auditCampaignId,
+          // T-612 / SAIHANDOFF-25 §8: the admission-bound executor session is
+          // the explicit candidate for repair feedback delivery.
+          explicitSessionId: input.explicitSessionId ?? null,
+        },
+      ),
+    // T-619: canonical Host session creation used ONLY when resolveDirectorSession
+    // returns CREATE_ELIGIBLE under verified authority. Re-checks listSessions
+    // first so an existing MAIN session is never duplicated.
+    // T-620 / SRC-457 §10: single-flight per workspace path, so concurrent
+    // execution owners cannot both win the check and create two sessions.
+    createDirectorExecutorSession: (input) => {
+      const key = input.workspacePath.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+      return directorSessionCreations.run(key, () => createDirectorExecutorSessionNow(input));
+    },
+    // T-619: CommandInbox reconciliation so retryable feedback never dispatches
+    // twice after a lost ACK.
+    querySessionCommands: async (input) => {
+      if (input.commandIds.length === 0) return [];
+      const res = await zcodeAgentService.queryConversationCommandsV4({
+        workspacePath: input.workspacePath,
+        commands: input.commandIds.map((commandId) => ({
+          sessionId: input.sessionId,
+          commandId,
+        })),
+      });
+      return res.results
+        .filter((item): item is typeof item & { result: Exclude<typeof item.result, "unknown"> } => item.result !== "unknown")
+        .map((item) => ({
+          commandId: item.key.commandId,
+          status: item.result.status,
+        }));
+    },
+    // T-609: the only production bridge from a Director finding into a real
+    // work session. The Host owns session identity; the message carries
+    // non-user provenance and queues at the next safe turn boundary.
+    // T-610: one stable command identity + real ACK classification, owned by
+    // the shared admission module so no Host bridge can report RPC success as
+    // model delivery.
+    postDirectorSessionMessage: createDirectorHostPost((input) =>
+      zcodeAgentService.sendConversationCommandV4(input),
+    ),
+    readDirectorOneshotBoundary: async (record) =>
+      readDirectorOneshotBoundary(record, await settingService.get(), zcodeAgentService),
+    readDirectorPreferences: async () => (await settingService.get()).zaicodeDirectorPreferences ?? null,
+    readDirectorExecutorActivity: async (workspacePath, sessionId) => {
+      const candidates = (await zcodeAgentService.listSessions({ workspacePath })).filter((session) =>
+        session.sessionKind === "interactive" && !session.archivedAt && !session.parentSessionId &&
+        ["running", "waiting", "paused"].includes(session.status),
+      );
+      if (candidates.length === 0) return { active: false, sessionId: null };
+      await zaicodeJobService.ensureReady();
+      const auditSessionIds = zaicodeJobRepo.auditSessionIds(
+        candidates[0]!.workspace.workspaceKey, candidates.map((session) => session.sessionId),
+      );
+      const active = candidates.filter((session) => !auditSessionIds.has(session.sessionId));
+      return {
+        active: active.length > 0,
+        sessionId: active.find((session) => session.sessionId === sessionId)?.sessionId ??
+          (!sessionId && active.length === 1 ? active[0]!.sessionId : null),
+      };
+    },
+    // T-619: read-only session event/message streams + authorized Host model
+    // route for direct Director chat (preserves selected Director model).
+    readSessionEvents: (params) => zcodeAgentService.readSessionEvents(params),
+    readSessionMessages: (params) => zcodeAgentService.readSessionMessages(params),
+    readExecutorHandback: readDirectorExecutorHandback,
+    generateDirectorText: async ({ workspacePath, modelId, messages, maxOutputTokens, signal, operationId }) => {
+      const selection = parseModelPickerValue(modelId);
+      if (!selection) {
+        throw new Error(`Invalid Director model selection: ${modelId}`);
+      }
+      const result = await zcodeAgentService.generateWorkspaceText({
+        workspacePath,
+        selection,
+        messages,
+        querySource: operationId ? "ai-director-supervision" : "ai-director-chat",
+        ...(operationId ? { isolatedOperationId: operationId } : {}),
+        ...(maxOutputTokens ? { maxOutputTokens } : {}),
+        ...(signal ? { signal } : {}),
+      });
+      return {
+        text: result.text ?? "",
+        modelIdentity: `${selection.providerId}/${selection.modelId}`,
+      };
+    },
     logger: {
       warn: (message, error) => zaicodeLogger.warn(message, error),
       info: (message) => zaicodeLogger.info(message),
     },
   });
+  // SAIHANDOFF-6 §5 (T-686): a missing Director policy is a configuration
+  // dependency, not a consumable failure. Authoritative settings changes wake
+  // deferred one-shot admission directly, with no provider call while the
+  // configuration is absent.
+  const directorPreferencesWakeDisposable = settingService.onDidUpdate((event) => {
+    if (!event.keys.includes("zaicodeDirectorPreferences")) return;
+    void zaicodeAuditAutopilotService.admitDirectorOneshots({}).catch((error: unknown) =>
+      zaicodeLogger.warn("ZAICODE Director one-shot settings wake failed", error),
+    );
+  });
+  // SAIHANDOFF-25 §10: admit eligible ordinary live project conversation turn
+  // completions (not just queued audit jobs) into watching Director campaigns.
+  // Skips Director's own A3/Quick3 audit wave sessions so it never self-triggers.
+  const directorSessionTurnDisposable = zcodeTaskIndexSyncer.onSessionTerminalEvent((event) => {
+    void (async () => {
+      try {
+        const workspaceKey = resolveWorkspaceKey({
+          workspacePath: event.target.workspacePath,
+          ...(event.target.workspaceIdentity ? { workspaceIdentity: event.target.workspaceIdentity } : {}),
+        });
+        const sessions = await withDeadline(zcodeAgentService.listSessions({
+          workspacePath: event.target.workspacePath,
+          ...(event.target.workspaceIdentity ? { workspaceIdentity: event.target.workspaceIdentity } : {}),
+          sessionIds: [event.target.sessionId],
+        }), 10_000, "Director executor membership");
+        const executor = sessions.find((session) => session.sessionId === event.target.sessionId);
+        if (!executor || executor.sessionKind !== "interactive" || executor.parentSessionId || executor.archivedAt ||
+          executor.workspace.workspaceKey !== workspaceKey) return;
+        const handback = await readDirectorExecutorHandback(event.target);
+        if (!handback) return;
+        void zaicodeAuditAutopilotService.admitDirectorOneshots({
+          sessionId: event.target.sessionId,
+        }).catch((error: unknown) =>
+          zaicodeLogger.warn("ZAICODE Director one-shot turn admission failed", error),
+        );
+        const campaigns = await zaicodeAuditAutopilotService.list();
+        const { at } = handback;
+
+        for (const campaign of campaigns) {
+          if (!campaign.directorConfig?.enabled) continue;
+          // Honor only genuine global Stop/Pause/revocation, never a sibling's aggregate label (§7).
+          if (
+            campaign.state === "STOPPED" ||
+            campaign.state === "PAUSED" ||
+            campaign.missionPolicy?.revokedAt
+          ) {
+            continue;
+          }
+          const project = campaign.projects.find(
+            (entry) =>
+              entry.workspaceKey === workspaceKey || entry.workspacePath === event.target.workspacePath,
+          );
+          if (!project || project.autopilotEnabled === false) continue;
+          const projectLive =
+            project.state === "RUNNING" ||
+            project.state === "WAITING_EXECUTOR" ||
+            project.state === "RE_AUDITING" ||
+            project.state === "PUBLISHING";
+          const projectReopenable =
+            event.kind === "turn.completed" &&
+            (project.state === "CLEAN_VERIFIED" || project.state === "QUIESCENT");
+          // SAIHANDOFF-12 §6: a failed executor turn on a converged project still
+          // reaches the lifecycle admission. It never rebinds and never claims a
+          // completion, but the source it observed can invalidate the stale
+          // certification; the shared admission decides whether the moved
+          // source reopens the review.
+          const projectConverged =
+            project.state === "CLEAN_VERIFIED" || project.state === "QUIESCENT";
+          const projectFailedTerminal = event.kind === "turn.failed" && projectConverged;
+          if (!projectLive && !projectReopenable && !projectFailedTerminal) continue;
+
+          // Supervising already-running executors (§6) + safe rebinding (§8):
+          // - On a LIVE project with no bound executor yet, bind this active interactive session.
+          // - On a converged/quiescent project with no executor history, keep T-620 §5 protection
+          //   so unrelated chatter does not reopen convergence unless an executor was bound.
+          const hasExecutor =
+            Boolean(project.lastExecutorSessionId) ||
+            (project.executorWait !== null && project.executorWait !== undefined);
+          if (!hasExecutor && !projectLive) continue;
+          if (projectFailedTerminal) {
+            // A failed turn is not a completed task: never bind, never adopt,
+            // never reconcile the executor session from it. The admission
+            // below records the terminal fact, and only a source that moved
+            // away from the certified revision can reopen the review.
+          } else if (!project.lastExecutorSessionId) {
+            await zaicodeAuditAutopilotService.reconcileExecutorSession({
+              autopilotId: campaign.autopilotId,
+              workspaceKey: project.workspaceKey,
+              candidateSessionId: event.target.sessionId,
+              reason: "initial_bind",
+              at,
+            });
+          } else if (project.lastExecutorSessionId !== event.target.sessionId) {
+            if (projectReopenable && !handback.operatorInput) continue;
+            const reconciled = await zaicodeAuditAutopilotService.reconcileExecutorSession({
+              autopilotId: campaign.autopilotId,
+              workspaceKey: project.workspaceKey,
+              candidateSessionId: event.target.sessionId,
+              reason: projectReopenable ? "new_task" : "session_replaced",
+              priorSessionInactive: projectReopenable,
+              at,
+            });
+            if (!reconciled.bound) continue;
+          }
+
+          const admission = await zaicodeAuditAutopilotService.admitDirectorLifecycle(
+            campaign.autopilotId,
+            {
+              ...handback,
+              workspaceKey: project.workspaceKey,
+              campaignId: campaign.autopilotId,
+            },
+          );
+          if (admission.scheduledReview || (projectLive && admission.admitted)) {
+            void zaicodeAuditAutopilotService.step(campaign.autopilotId).catch((error: unknown) =>
+              zaicodeLogger.warn("ZAICODE Director session turn step failed", error),
+            );
+          }
+        }
+      } catch (error) {
+        zaicodeLogger.warn("ZAICODE Director session turn admission failed", error);
+      }
+    })();
+  });
+  providerProvisioningDisposers.push(() => directorSessionTurnDisposable.dispose());
+  providerProvisioningDisposers.push(directorPreferencesWakeDisposable);
+  // Host 重启可能发生在执行器已落盘、终态通知尚未交付的间隙。只核对已绑定的会话，
+  // 通过同一个接纳入口去重；不会恢复活动会话或自动创建替代会话。
+  void zaicodeAuditAutopilotService.list().then(async (campaigns) => {
+    const observations = campaigns.flatMap((campaign) => {
+      if (!campaign.directorConfig?.enabled || campaign.state === "STOPPED" ||
+        campaign.state === "PAUSED" || campaign.missionPolicy?.revokedAt) return [];
+      return campaign.projects.filter((project) => project.autopilotEnabled !== false &&
+        project.lastExecutorSessionId && project.bindingReconciliationStatus?.status === "BOUND_ACTIVE")
+        .map(async (project) => {
+          const handback = await readDirectorExecutorHandback({
+            workspacePath: project.workspacePath,
+            sessionId: project.lastExecutorSessionId!,
+            since: Date.parse(project.bindingReconciliationStatus!.at),
+            persistedOnly: true,
+          });
+          if (!handback) return;
+          const result = await zaicodeAuditAutopilotService.admitDirectorLifecycle(campaign.autopilotId, {
+            ...handback, workspaceKey: project.workspaceKey, campaignId: campaign.autopilotId,
+          });
+          if (result.admitted || result.scheduledReview) await zaicodeAuditAutopilotService.step(campaign.autopilotId);
+        });
+    });
+    for (const result of await Promise.allSettled(observations)) {
+      if (result.status === "rejected") zaicodeLogger.warn("ZAICODE Director startup handback reconciliation failed", result.reason);
+    }
+  }).catch((error: unknown) =>
+    zaicodeLogger.warn("ZAICODE Director startup handback reconciliation failed", error));
+  // §3 crash boundary: re-adjudicate one-shot admissions that were in flight
+  // when a previous Host generation died. start() dedupes by operatorActionId,
+  // so a campaign that actually started is resumed to, never duplicated.
+  void zaicodeAuditAutopilotService
+    .admitDirectorOneshots({})
+    .catch((error: unknown) =>
+      zaicodeLogger.warn("ZAICODE Director one-shot startup reconciliation failed", error),
+    );
   const services = new ServiceCollection()
     .register(IFileService, fileService)
     .register(IMediaPreviewService, mediaPreviewService)

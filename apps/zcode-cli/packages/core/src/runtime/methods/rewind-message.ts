@@ -454,16 +454,84 @@ export async function rewindConversationToStart(
 ): Promise<ConversationRewindResult | null> {
   if (!this.sessionStore) return null;
   const session = await this.sessionStore.getSession(this.sessionId);
-  const persistedMessages = await this.sessionStore.messages({ sessionID: this.sessionId });
-  const activeMessages = selectActiveConversationBranch(persistedMessages, {
-    branchCutAfterMessageId: session?.revert?.branchCutAfterMessageID,
-    rewindCreatedMessageId: session?.revert?.createdMessageID,
-    rewindKeptMessageIds: session?.revert?.keptMessageIDs,
-    rewindTargetMessageId: session?.revert?.targetMessageID,
+  const { activeMessages, latestPersistedMessageId } = await readActiveMessagesForRewind.call(
+    this,
+    session,
+  );
+  if (activeMessages.length === 0 || !latestPersistedMessageId) return null;
+  // T-599: CLEAR must drop every visible row on the active branch, including
+  // pre-prompt system timeline_event rows; otherwise projection.totalCount stays > 0
+  // and the UI sits stuck in CLEARING until its 30s timeout.
+  const targetMessageId = (
+    activeMessages.find(isRewindableUserPrompt) ?? activeMessages[0]!
+  ).info.id as MessageId;
+  const evaluation = {
+    ...evaluateRewindTarget({
+      items: [{ id: targetMessageId }],
+      scope: RewindScope.Conversation,
+      targetMessageId,
+    }),
+    reason: "conversation_cleared",
+  };
+  const plan: Extract<ConversationRewindPlan, { kind: "available" }> = {
+    evaluation,
+    branchCutAfterMessageId: latestPersistedMessageId,
+    branchGeneration: (session?.revert?.branchGeneration ?? 0) + 1,
+    keptMessages: [],
+    kind: "available",
+    persistedMessages: [],
+    removedTurnIds: activeMessages.flatMap((message) =>
+      message.info.anchor?.turnId ? [String(message.info.anchor.turnId)] : [],
+    ),
+    rewindId: `rewind_${crypto.randomUUID()}`,
+  };
+  return applyConversationRewindPlan.call(this, {
+    abortSignal: options.abortSignal,
+    events: options.events,
+    plan,
+    targetMessageId,
+    traceContext: options.traceContext,
   });
-  const first = activeMessages.find(isRewindableUserPrompt);
-  if (!first) return null;
-  return this.rewindConversationToMessage({ ...options, targetMessageId: first.info.id });
+}
+
+async function readActiveMessagesForRewind(
+  this: AgentRuntimeInternal,
+  session: Awaited<ReturnType<NonNullable<AgentRuntimeInternal["sessionStore"]>["getSession"]>>,
+): Promise<{ activeMessages: MessageWithParts[]; latestPersistedMessageId?: MessageId }> {
+  const store = this.sessionStore!;
+  const revert = session?.revert;
+  if (
+    store.activeBranchMessages &&
+    revert?.branchCutAfterMessageID &&
+    revert.keptMessageIDs &&
+    !revert.createdMessageID
+  ) {
+    const [activeMessages, latestTail] = await Promise.all([
+      store.activeBranchMessages({
+        sessionID: this.sessionId,
+        branchCutAfterMessageID: revert.branchCutAfterMessageID,
+        keptMessageIDs: revert.keptMessageIDs,
+      }),
+      store.messages({ sessionID: this.sessionId, limit: 1 }),
+    ]);
+    return {
+      activeMessages,
+      latestPersistedMessageId:
+        (latestTail.at(-1)?.info.id as MessageId | undefined) ??
+        (activeMessages.at(-1)?.info.id as MessageId | undefined),
+    };
+  }
+  const persistedMessages = await store.messages({ sessionID: this.sessionId });
+  const activeMessages = selectActiveConversationBranch(persistedMessages, {
+    branchCutAfterMessageId: revert?.branchCutAfterMessageID,
+    rewindCreatedMessageId: revert?.createdMessageID,
+    rewindKeptMessageIds: revert?.keptMessageIDs,
+    rewindTargetMessageId: revert?.targetMessageID,
+  });
+  return {
+    activeMessages,
+    latestPersistedMessageId: persistedMessages.at(-1)?.info.id as MessageId | undefined,
+  };
 }
 
 async function buildConversationRewindPlan(
@@ -488,17 +556,12 @@ async function buildConversationRewindPlan(
   }
 
   const session = await this.sessionStore.getSession(this.sessionId);
-  const persistedMessages = await this.sessionStore.messages({
-    sessionID: this.sessionId,
-  });
   // rewind target 可以位于当前 compact boundary 之前。定位 edit target 时只能
   // 应用 append-only branch cut，compact scope 只用于 provider history，不能提前隐藏 target。
-  const activeMessages = selectActiveConversationBranch(persistedMessages, {
-    branchCutAfterMessageId: session?.revert?.branchCutAfterMessageID,
-    rewindCreatedMessageId: session?.revert?.createdMessageID,
-    rewindKeptMessageIds: session?.revert?.keptMessageIDs,
-    rewindTargetMessageId: session?.revert?.targetMessageID,
-  });
+  const { activeMessages, latestPersistedMessageId } = await readActiveMessagesForRewind.call(
+    this,
+    session,
+  );
   const requestedIndex = activeMessages.findIndex(
     (message) => message.info.id === options.targetMessageId,
   );
@@ -552,13 +615,14 @@ async function buildConversationRewindPlan(
     };
   }
 
+  const keptMessages = activeMessages.slice(0, targetIndex);
   return {
     evaluation,
-    branchCutAfterMessageId: persistedMessages.at(-1)!.info.id as MessageId,
+    branchCutAfterMessageId: latestPersistedMessageId ?? (activeMessages.at(-1)!.info.id as MessageId),
     branchGeneration: (session?.revert?.branchGeneration ?? 0) + 1,
-    keptMessages: activeMessages.slice(0, targetIndex),
+    keptMessages,
     kind: "available",
-    persistedMessages,
+    persistedMessages: keptMessages,
     removedTurnIds: activeMessages
       .slice(targetIndex)
       .flatMap((message) =>

@@ -74,6 +74,24 @@ export const ZAICODE_JOB_CONCURRENCY_MAX = 4;
 /** 全局工作者并发上限：跨工作区总并发预算（Quick3 工厂支持多项目并行审计）。 */
 export const ZAICODE_JOB_GLOBAL_CONCURRENCY_DEFAULT = 4;
 export const ZAICODE_JOB_GLOBAL_CONCURRENCY_MAX = 16;
+/** Reserved for the Director's private, durable A3 conversation in each workspace. */
+export const DIRECTOR_AUDIT_SESSION_PREFIX = "director-a3-";
+export function isDirectorAuditSession(sessionId: string): boolean {
+  return sessionId.startsWith(DIRECTOR_AUDIT_SESSION_PREFIX);
+}
+/**
+ * SAIHANDOFF-14 §6 (T-686): the audit lane's context lifecycle policy.
+ * FRESH_CONTEXT_PER_REVIEW_ROUND is the default and, in this generation, the
+ * only mode: at each recursive review round boundary (the round's first wave
+ * dispatch) the Host fences the SAME private mirror conversation with the
+ * product's own clearConversation branch cut, so a new round's inference never
+ * runs on the accumulated transcript of earlier rounds. Durable evidence,
+ * mission memory and the previous validated reports live outside the
+ * conversation (campaign artifacts and the Director store), so the fence costs
+ * no proof. Bounded context within one round's three waves is intentional
+ * (§3): later waves of the SAME round may reference earlier ones.
+ */
+export const DIRECTOR_AUDIT_CONTEXT_LIFECYCLE = "FRESH_CONTEXT_PER_REVIEW_ROUND";
 export const ZAICODE_GLOBAL_CONCURRENCY_SETTING_KEY = "max_global_worker_capacity";
 
 /** 执行租约心跳：超过该时长无心跳的 running 行视为所属进程已死，启动时可回收。 */
@@ -96,6 +114,7 @@ export const zaicodeJobAuditMetadataSchema = z
     waveId: z.string().trim().min(1),
     attempt: z.number().int().nonnegative(),
     generation: z.number().int().nonnegative().optional(),
+    directorMirror: z.literal(true).optional(),
   })
   .strict();
 

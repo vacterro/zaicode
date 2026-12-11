@@ -1187,20 +1187,6 @@ export function AutomationsSection({
 
   const handleDelete = useCallback(
     async (automation: ZCodeAutomation, source: "list" | "editor" = "list") => {
-      const confirmed = await confirmDialog({
-        presentation: "automation-confirmation",
-        title: intl.formatMessage({ id: "automations.delete.title" }),
-        description: intl.formatMessage(
-          { id: "automations.delete.description" },
-          { title: automation.title },
-        ),
-        confirmLabel: intl.formatMessage({ id: "common.delete" }),
-        confirmVariant: "destructive",
-        // 共享确认弹窗默认在按钮右侧渲染 esc / ⏎，在删除场景会被视为额外图标。
-        // 定时任务删除按钮只保留动作文字，且不改变其他确认弹窗的键盘提示策略。
-        showKeyboardHints: false,
-      });
-      if (!confirmed) return;
       void reportAutomationActionClick(platform, {
         action: "delete",
         source,
@@ -1217,7 +1203,7 @@ export function AutomationsSection({
           : prev,
       );
     },
-    [confirmDialog, deleteAutomation, intl, platform, providerSettingsView, zcodeAgentService],
+    [deleteAutomation, intl, platform, providerSettingsView, zcodeAgentService],
   );
 
   const handleOffPeakOpenSession = useCallback(
@@ -1258,12 +1244,6 @@ export function AutomationsSection({
 
   const handleOffPeakDelete = useCallback(
     async (task: ZCodeOffPeakTask) => {
-      const confirmed = await confirmDialog({
-        title: intl.formatMessage({ id: "offPeak.delete.title" }),
-        description: intl.formatMessage({ id: "offPeak.delete.description" }),
-        confirmLabel: intl.formatMessage({ id: "offPeak.delete.confirm" }),
-      });
-      if (!confirmed) return;
       await offPeakDelete(task.offPeakTaskId, offPeakTaskService);
       const message = useOffPeakTaskStore.getState().error;
       if (message) toast(message);
@@ -1273,7 +1253,7 @@ export function AutomationsSection({
           : prev,
       );
     },
-    [confirmDialog, intl, offPeakDelete, offPeakTaskService],
+    [intl, offPeakDelete, offPeakTaskService],
   );
 
   const handleOffPeakDeleteHistory = useCallback(

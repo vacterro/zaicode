@@ -35,6 +35,8 @@ export interface TaskChatToolCall {
   snapshotRefs?: ZCodeTaskSnapshotToolFieldRef[];
   /** tool call 首次进入当前消息流的本地时间，仅用于识别长时间运行中的工具调用。 */
   startedAt?: number;
+  /** 工具调用的终态时间戳；缺省表示仍在运行。用于行内 START/ELAPSED 的冻结时长。 */
+  completedAt?: number;
 }
 
 export type TaskChatMessagePart = ZCodeAssistantMessagePart;

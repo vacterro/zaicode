@@ -140,11 +140,18 @@ test("replacing attachments rewrites the durable ledger ref and keeps the item i
   );
 });
 
-test("a live guide item refuses: its bytes come from the array, not the ledger", async () => {
-  const active = [
-    { id: "queue_guide", input: "guide", queuedAt: new Date(1), traceId: "t", turnId: "turn_t425", delivery: "guide", intent: intent("queue_guide") },
-  ];
-  const s = harness({ active });
+test("editing a pending guide replaces files for both the live drain and cold replay", async () => {
+  const guide = {
+    id: "queue_guide",
+    input: "guide",
+    queuedAt: new Date(1),
+    traceId: "t",
+    turnId: "turn_t425",
+    delivery: "guide",
+    intent: { ...intent("queue_guide"), admittedDelivery: "guide" },
+    attachments: [toAttachment(DURABLE_URI)],
+  };
+  const s = harness({ active: [guide] });
 
   const ok = await replaceQueueItemAttachments.call(s.runtime, {
     pendingInputId: "queue_guide",
@@ -153,9 +160,14 @@ test("a live guide item refuses: its bytes come from the array, not the ledger",
     traceContext: trace,
   });
 
-  assert.equal(ok, false, "a guide drain would still resolve the untouched in-memory array");
-  assert.deepEqual(s.writes, []);
-  assert.deepEqual(s.events, []);
+  assert.equal(ok, true);
+  assert.equal(guide.delivery, "guide");
+  assert.deepEqual(guide.attachments, [toAttachment(DATA_REF)]);
+  assert.deepEqual(s.writes, [
+    { sessionID: "sess_t425", updates: [{ id: "queue_guide", attachments: [DATA_REF] }] },
+  ]);
+  assert.equal(s.events[0].payload.delivery, "guide");
+  assert.deepEqual(s.events[0].payload.intent.attachmentRefs, [DATA_REF]);
 });
 
 test("a live item with no intent refuses instead of writing a ledger row nobody reads", async () => {

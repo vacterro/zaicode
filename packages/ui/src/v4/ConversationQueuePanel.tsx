@@ -31,6 +31,7 @@ import {
   countUnprovenQueueAttachments,
   isDurableQueueAttachment,
 } from "./queueAttachmentDurability.js";
+import { zaicodeQueuePauseBannerMode } from "@zcode/shared/zaicode-queue-failure";
 
 interface ConversationQueuePanelProps {
   queue: QueueState;
@@ -48,10 +49,22 @@ interface ConversationQueuePanelProps {
   pendingEditQueueItemId?: string | null;
   /** 立即发送队列项（sendQueuedNow command，stop 当前 + 消费该项）。 */
   onSendNow?: (queueItemId: string) => void;
+  /**
+   * T-738: "Suuna" on an ordinary queued item is NON-PREEMPTIVE steering. It
+   * promotes the item to the guide lane; the active turn keeps running and the
+   * item is consumed at the next safe model-step boundary.
+   */
+  onPromoteToGuide?: (queueItemId: string) => void;
   /** 拖拽排序项（reorderQueueItem，移动到锚点前；null=队尾）。 */
   onMoveItem?: (queueItemId: string, beforeQueueItemId: string | null) => void;
   /** 暂停队列恢复：CLI setAutoDrain(true)，idle 立即消费、busy 仅武装。 */
   onResume?: () => Promise<void> | void;
+  /**
+   * SRC-576 / T-760: an automatic resume is already armed. The paused banner
+   * would only restate "the response failed" and invite a redundant Continue;
+   * show a neutral retry notice instead.
+   */
+  autoResumeScheduled?: boolean;
   /**
    * sendQueuedNow 的 availability（snapshot.availability.sendQueuedNow）。会话未运行时
    * CLI promotion 只能拒绝；带上 reasonCode 让按钮显式解释为什么不能点，而不是点了
@@ -86,6 +99,8 @@ interface QueueRowProps {
   editing: boolean;
   editPending: boolean;
   onSendNow?: (queueItemId: string) => void;
+  /** T-738: non-preemptive queue -> guide promotion for ordinary text items. */
+  onPromoteToGuide?: (queueItemId: string) => void;
   /** 非空 = availability 拒绝，直接发送此刻只会被 CLI 拒绝。 */
   sendNowBlockedReason?: string | null;
   /** 该项的 sendQueuedNow ACK 还在途中，重复点击只会撞 CLI reservation。 */
@@ -149,6 +164,7 @@ const QueueRow = memo(function QueueRow({
   onDeleteItem,
   onEditItem,
   onSendNow,
+  onPromoteToGuide,
   onSaveEdit,
   onCancelEdit,
   editing,
@@ -159,7 +175,21 @@ const QueueRow = memo(function QueueRow({
   const dispatchLocked = item.dispatch.state !== "queued";
   const rowLocked = dispatchLocked || editPending || sendNowPending;
   const isCompact = item.kind === "compact";
-  const sendNowLabel = intl.formatMessage({ id: isCompact ? "chat.queue.runNow" : "chat.queue.sendNow" });
+  const deleteHint = dispatchLocked
+    ? intl.formatMessage(
+        { id: "chat.queue.removeWhileDispatching" },
+        { defaultMessage: "The active turn is already delivering this message; Interrupt it, then remove the row." },
+      )
+    : intl.formatMessage({ id: "chat.queue.remove" });
+  const queueAction = isCompact ? onSendNow : (onPromoteToGuide ?? onSendNow);
+  const queueActionLabel = intl.formatMessage({ id: isCompact ? "chat.queue.runNow" : "chat.queue.sendNow" });
+  const queueActionHint = isCompact
+    ? queueActionLabel
+    : intl.formatMessage({
+        id: "chat.queue.guideHint",
+        defaultMessage:
+          "Guide into the running turn at the next safe step. The agent keeps working.",
+      });
   // SRC-163 (SRC-151:R006): the Auto-Goal suffix is not the queued prompt; show it as a mark.
   const queueGoal = splitZaicodeAutoGoal(item.text);
   // T-394: the inline editor keeps its own draft. The draft is seeded once per
@@ -326,12 +356,25 @@ const QueueRow = memo(function QueueRow({
             goal cc all
           </span>
         ) : null}
+        {item.steer?.state === "fellBack" && item.delivery?.admitted === "queue" ? (
+          // T-748 / MODE2-37 §11: a guide the turn could not take before it
+          // ended is truthfully queued for the next turn, not an operator error.
+          <span
+            data-zaicode-queue-disposition="queued-for-next-turn"
+            className="shrink-0 rounded border border-[var(--color-border)] px-1 text-ui-xs text-foreground-subtlest"
+          >
+            {intl.formatMessage({
+              id: "chat.queue.queuedForNextTurn",
+              defaultMessage: "Queued for next turn",
+            })}
+          </span>
+        ) : null}
       </span>
-      {onSendNow ? (
+      {queueAction ? (
         <ControlHintTooltip
           title={sendNowBlockedReason
-            ? intl.formatMessage({ id: "chat.queue.actionBlocked" }, { action: sendNowLabel, reason: sendNowBlockedReason })
-            : sendNowLabel}
+            ? intl.formatMessage({ id: "chat.queue.actionBlocked" }, { action: queueActionLabel, reason: sendNowBlockedReason })
+            : queueActionHint}
         >
           <Button
             type="button"
@@ -340,6 +383,53 @@ const QueueRow = memo(function QueueRow({
             data-icon="inline-start"
             data-testid={testId(TID_V4_QUEUE_ITEM_SEND_NOW, item.queueItemId)}
             data-queue-item-id={item.queueItemId}
+            data-queue-action={isCompact ? "run_now" : "guide"}
+            disabled={rowLocked || Boolean(sendNowBlockedReason)}
+            onClick={() =>
+              runUserAction({
+                input: {
+                  featureId: "conversation.queue.item",
+                  action: isCompact ? "send_now" : "guide",
+                  trigger: "button",
+                },
+                operation: () => queueAction(item.queueItemId),
+                completed: { resultSource: "optimistic_projection" },
+                failureStage: "queue_send_now",
+              })
+            }
+          >
+            <ArrowUpFromLine className="size-3.5" />
+            {queueActionLabel}
+          </Button>
+        </ControlHintTooltip>
+      ) : null}
+      {!isCompact && onPromoteToGuide && onSendNow ? (
+        <ControlHintTooltip
+          title={
+            sendNowBlockedReason
+              ? intl.formatMessage(
+                  { id: "chat.queue.actionBlocked" },
+                  {
+                    action: intl.formatMessage({
+                      id: "chat.queue.interruptNow",
+                      defaultMessage: "Interrupt & run now",
+                    }),
+                    reason: sendNowBlockedReason,
+                  },
+                )
+              : intl.formatMessage({
+                  id: "chat.queue.interruptNowHint",
+                  defaultMessage: "Stop the running turn and run this queued message immediately.",
+                })
+          }
+        >
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            data-testid={testId("v4-queue-item-interrupt-now", item.queueItemId)}
+            data-queue-item-id={item.queueItemId}
+            data-queue-action="interrupt_now"
             disabled={rowLocked || Boolean(sendNowBlockedReason)}
             onClick={() =>
               runUserAction({
@@ -354,8 +444,10 @@ const QueueRow = memo(function QueueRow({
               })
             }
           >
-            <ArrowUpFromLine className="size-3.5" />
-            {sendNowLabel}
+            {intl.formatMessage({
+              id: "chat.queue.interruptNow",
+              defaultMessage: "Interrupt",
+            })}
           </Button>
         </ControlHintTooltip>
       ) : null}
@@ -376,14 +468,19 @@ const QueueRow = memo(function QueueRow({
         </ControlHintTooltip>
       ) : null}
       {onDeleteItem ? (
-        <ControlHintTooltip title={intl.formatMessage({ id: "chat.queue.remove" })}>
+        // A dispatching item is reserved by the running turn, so the Host would
+        // refuse the delete and the click would land on nothing. Say why the
+        // control is inert instead of showing a dead trash button.
+        <ControlHintTooltip title={deleteHint}>
           <Button
             type="button"
             variant="ghost"
             size="icon-md"
             data-testid={testId(TID_V4_QUEUE_ITEM_DELETE, item.queueItemId)}
             data-queue-item-id={item.queueItemId}
-            aria-label={intl.formatMessage({ id: "chat.queue.remove" })}
+            aria-label={deleteHint}
+            aria-disabled={rowLocked ? "true" : undefined}
+            title={deleteHint}
             disabled={rowLocked}
             onClick={() => onDeleteItem(item.queueItemId)}
           >
@@ -408,8 +505,10 @@ function ConversationQueuePanelImpl({
   editingQueueItemId = null,
   pendingEditQueueItemId = null,
   onSendNow,
+  onPromoteToGuide,
   onMoveItem,
   onResume,
+  autoResumeScheduled = false,
   sendNowBlockedReason = null,
   sessionPaused = false,
   sessionPausedKind = null,
@@ -453,6 +552,10 @@ function ConversationQueuePanelImpl({
   }, [onResume, resumePending]);
 
   if (queue.items.length === 0) return null;
+  const pauseBanner = zaicodeQueuePauseBannerMode({
+    autoDrain: queue.autoDrain,
+    autoResumeScheduled: Boolean(autoResumeScheduled),
+  });
   // 补回 v4 视觉迁移时漏掉的旧队列面板 blur 层，让列表保持贴合 composer 的磨砂背景。
   return (
     <div
@@ -467,25 +570,48 @@ function ConversationQueuePanelImpl({
           : "-mb-7 overflow-hidden rounded-t-2xl pb-7 backdrop-blur-md",
       )}
     >
-      {!queue.autoDrain ? (
+      {pauseBanner === "auto-resume" ? (
+        // SRC-576 / T-760: the resume is already armed. A generic "response
+        // failed" error here says nothing and only invites a redundant click.
+        <div
+          data-testid="zaicode-queue-auto-resume-notice"
+          className="mb-1 flex min-h-10 items-center gap-3 rounded-xl border border-border/70 bg-surface-raised px-3 py-2 text-ui-base text-foreground-subtle"
+        >
+          <span className="min-w-0 flex-1">
+            {intl.formatMessage({ id: "chat.queue.autoResumePending" })}
+          </span>
+        </div>
+      ) : null}
+      {pauseBanner === "manual" ? (
+        // T-677: the raw pause identity stays available for support (data attribute
+        // and tooltip); it is no longer glued onto the localized operator sentence.
         <div
           data-testid={TID_V4_QUEUE_PAUSED_BANNER}
           data-pause-reason={queue.pauseReason}
           data-pause-origin={queue.pauseOrigin}
           data-pause-reason-code={queue.pauseReasonCode}
+          title={queue.pauseReasonCode ?? undefined}
           className="mb-1 flex min-h-10 items-center gap-3 rounded-xl border border-border/70 bg-surface-raised px-3 py-2 text-ui-base text-foreground"
         >
           <span className="min-w-0 flex-1">
             {intl.formatMessage({
+              // T-559: 先歸因，再看原因。投影默認的 pauseOrigin=user 只應來自
+              // 真正的操作者手勢；system 暫停不能借操作者的口吻說「你停掉了」。
               id:
-                queue.pauseReason === "stopped"
-                  ? "chat.queue.paused.stopped"
-                  : queue.pauseReason === "error" || queue.pauseReason === "system_error"
-                    ? "chat.queue.paused.error"
+                queue.pauseOrigin === "system" ||
+                queue.pauseReason === "error" ||
+                queue.pauseReason === "system_error"
+                  ? "chat.queue.paused.error"
+                  : queue.pauseReason === "stopped"
+                    ? "chat.queue.paused.stopped"
                     : "chat.queue.paused.generic",
             })}
-            {queue.pauseReasonCode ? ` (${queue.pauseReasonCode})` : ""}
           </span>
+          {queue.pauseReasonCode ? (
+            <span className="shrink-0 font-mono text-ui-caption text-foreground-subtle" data-testid="zaicode-queue-pause-code">
+              {queue.pauseReasonCode}
+            </span>
+          ) : null}
           {onResume ? (
             <Button
               type="button"
@@ -535,6 +661,7 @@ function ConversationQueuePanelImpl({
                 onCancelEdit={onCancelEditItem}
                 editing={editingQueueItemId === item.queueItemId}
                 onSendNow={onSendNow}
+                onPromoteToGuide={onPromoteToGuide}
                 sendNowBlockedReason={sendNowBlockedReason}
                 sendNowPending={sendNowPendingQueueItemId === item.queueItemId}
                 editPending={pendingEditQueueItemId === item.queueItemId}

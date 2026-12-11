@@ -1,0 +1,453 @@
+{
+  "ticket": "T-767-FLEET",
+  "scenario": "one Director campaign, five projects, Unlimited concurrency, DIRECTOR ON only",
+  "classification": [
+    "controlled fixture SAIPEN settlement",
+    "five loopback-controlled projects; Director model t427-stub/SAIFREN-DIRECTOR",
+    "genuine packaged product model/tool execution; loopback provider",
+    "NOT live-provider evidence"
+  ],
+  "executablePath": "V:\\___VAC\\__K\\__CODE\\_AI_STUFF_AGENTIC\\_ZAICODE\\zcode\\packages\\desktop\\dist-next\\win-unpacked\\ZAICODE.exe",
+  "executableSha256": "de9bce567680ac563bfad343f33433b2a20ad9b452e7fd52cec29055efecd861",
+  "asarSha256": "4721bd19eb1a18e00687c4f0ec7c504fa153f361b95130a7227eb9961d1a1b35",
+  "driverNodeVersion": "v26.13.1",
+  "checks": {
+    "fiveProjectsConverged": true,
+    "oneExecutorSessionPerProject": true,
+    "allProjectsControlledProvider": true,
+    "zeroUncaughtPageErrors": true
+  },
+  "projects": [
+    {
+      "workspace": "V:\\_TEMP_\\zaicode-director-fleet-oZ6EzY\\FleetAlpha",
+      "workspaceKey": "V:\\_TEMP_\\zaicode-director-fleet-oZ6EzY\\FleetAlpha",
+      "executorSessionId": "sess_b6ae5d78-50e7-403c-916b-505160c42cfb",
+      "handoff1": "saihandoff-001-direct-8185013a-ebef-273a25ff",
+      "handoff2": "saihandoff-006-direct-0f7777b8-9e6d-382320f2",
+      "source": "content:366eed542699f39af1cf9fe026569d4295e502d4f0d05c141d7d148d68ddb157",
+      "receipts": {
+        "identity": "content:366eed542699f39af1cf9fe026569d4295e502d4f0d05c141d7d148d68ddb157",
+        "verificationCycleKey": "3649f8b1e26295a60b38a045d009221c1a2260fb8b427247f194eba007dec07d",
+        "testRef": "test-FleetAlpha",
+        "buildRef": "build-FleetAlpha"
+      },
+      "state": "CLEAN_VERIFIED"
+    },
+    {
+      "workspace": "V:\\_TEMP_\\zaicode-director-fleet-oZ6EzY\\FleetBravo",
+      "workspaceKey": "V:\\_TEMP_\\zaicode-director-fleet-oZ6EzY\\FleetBravo",
+      "executorSessionId": "sess_0a68de02-2a68-4f28-a582-323b0cfda6f2",
+      "handoff1": "saihandoff-002-direct-9ca68c7a-3987-0cff24cc",
+      "handoff2": "saihandoff-008-direct-428e0bcd-d369-80bba202",
+      "source": "content:bf35d4c3b9126bac7d93feaa59f435be02c634061928c51aa0fa2e9155b1b5af",
+      "receipts": {
+        "identity": "content:bf35d4c3b9126bac7d93feaa59f435be02c634061928c51aa0fa2e9155b1b5af",
+        "verificationCycleKey": "b8d538c7f5ad2a34d349d33cb26c61b289ba9ea192015a88a7e6fb0d4828ee91",
+        "testRef": "test-FleetBravo",
+        "buildRef": "build-FleetBravo"
+      },
+      "state": "CLEAN_VERIFIED"
+    },
+    {
+      "workspace": "V:\\_TEMP_\\zaicode-director-fleet-oZ6EzY\\FleetCharlie",
+      "workspaceKey": "V:\\_TEMP_\\zaicode-director-fleet-oZ6EzY\\FleetCharlie",
+      "executorSessionId": "sess_aebcf06f-5b20-4147-86fa-85be844b66ae",
+      "handoff1": "saihandoff-003-direct-b064a5f6-26d5-6e5b4cde",
+      "handoff2": "saihandoff-009-direct-da8db179-cd57-5560744e",
+      "source": "content:86053c95d7f720de66534f0eefcec335cd3638cecc6b9e69322f1901788cea59",
+      "receipts": {
+        "identity": "content:86053c95d7f720de66534f0eefcec335cd3638cecc6b9e69322f1901788cea59",
+        "verificationCycleKey": "81383cbd96a5b6a63a5ba70c0b0dc140b34cc8af8efb281bcbd74f4df6878492",
+        "testRef": "test-FleetCharlie",
+        "buildRef": "build-FleetCharlie"
+      },
+      "state": "CLEAN_VERIFIED"
+    },
+    {
+      "workspace": "V:\\_TEMP_\\zaicode-director-fleet-oZ6EzY\\FleetDelta",
+      "workspaceKey": "V:\\_TEMP_\\zaicode-director-fleet-oZ6EzY\\FleetDelta",
+      "executorSessionId": "sess_b73255ad-f7da-456a-b819-1d05f57e5369",
+      "handoff1": "saihandoff-005-direct-c67a37d8-b9b6-00d57bca",
+      "handoff2": "saihandoff-010-direct-ae13bc33-5082-6cc920dc",
+      "source": "content:d2795a4ef935668dfee0a2984d48f00fd2164b8f6b497c29aa2af59c4caed198",
+      "receipts": {
+        "identity": "content:d2795a4ef935668dfee0a2984d48f00fd2164b8f6b497c29aa2af59c4caed198",
+        "verificationCycleKey": "f1bd6bae7735d78375b2f2e37411beca7ebf436d405bd0540911a7b5f3c41644",
+        "testRef": "test-FleetDelta",
+        "buildRef": "build-FleetDelta"
+      },
+      "state": "CLEAN_VERIFIED"
+    },
+    {
+      "workspace": "V:\\_TEMP_\\zaicode-director-fleet-oZ6EzY\\FleetEcho",
+      "workspaceKey": "V:\\_TEMP_\\zaicode-director-fleet-oZ6EzY\\FleetEcho",
+      "executorSessionId": "sess_0140b24d-3fa4-45ea-b547-4b65782f9330",
+      "handoff1": "saihandoff-004-direct-92b8435b-d254-ee4a1dff",
+      "handoff2": "saihandoff-007-direct-12caa13b-a432-42320f1b",
+      "source": "content:2bc5cc7bd8ac1990cebef79befa1c1607a2dfc405ef3c5ee4704215533185211",
+      "receipts": {
+        "identity": "content:2bc5cc7bd8ac1990cebef79befa1c1607a2dfc405ef3c5ee4704215533185211",
+        "verificationCycleKey": "e41273485123eedd9933782d73ba86cde5ad25ae1f9420c8101289a4c154d9bc",
+        "testRef": "test-FleetEcho",
+        "buildRef": "build-FleetEcho"
+      },
+      "state": "CLEAN_VERIFIED"
+    }
+  ],
+  "observations": {
+    "profile": "V:\\_TEMP_\\zaicode-director-fleet-oZ6EzY",
+    "restoredTabs": 5,
+    "directorEnabledAt": "2026-12-08T09:47:59.038Z",
+    "autopilotId": "e338d966-a627-460c-8f7b-61dbefcad62d",
+    "concurrency": {
+      "auditDepth": "deep",
+      "concurrencyMode": "unlimited",
+      "maxConcurrency": 4,
+      "maxIterations": null,
+      "maxModelCalls": null,
+      "unlimitedModelCalls": true,
+      "costCeiling": null
+    },
+    "projectKeys": [
+      "V:\\_TEMP_\\zaicode-director-fleet-oZ6EzY\\FleetAlpha",
+      "V:\\_TEMP_\\zaicode-director-fleet-oZ6EzY\\FleetBravo",
+      "V:\\_TEMP_\\zaicode-director-fleet-oZ6EzY\\FleetCharlie",
+      "V:\\_TEMP_\\zaicode-director-fleet-oZ6EzY\\FleetDelta",
+      "V:\\_TEMP_\\zaicode-director-fleet-oZ6EzY\\FleetEcho"
+    ],
+    "executorSessions": [
+      {
+        "id": "sess_b6ae5d78-50e7-403c-916b-505160c42cfb",
+        "directory": "V:\\_TEMP_\\zaicode-director-fleet-oZ6EzY\\FleetAlpha"
+      },
+      {
+        "id": "sess_0a68de02-2a68-4f28-a582-323b0cfda6f2",
+        "directory": "V:\\_TEMP_\\zaicode-director-fleet-oZ6EzY\\FleetBravo"
+      },
+      {
+        "id": "sess_aebcf06f-5b20-4147-86fa-85be844b66ae",
+        "directory": "V:\\_TEMP_\\zaicode-director-fleet-oZ6EzY\\FleetCharlie"
+      },
+      {
+        "id": "sess_0140b24d-3fa4-45ea-b547-4b65782f9330",
+        "directory": "V:\\_TEMP_\\zaicode-director-fleet-oZ6EzY\\FleetEcho"
+      },
+      {
+        "id": "sess_b73255ad-f7da-456a-b819-1d05f57e5369",
+        "directory": "V:\\_TEMP_\\zaicode-director-fleet-oZ6EzY\\FleetDelta"
+      }
+    ],
+    "completedWaves": [
+      "direct"
+    ],
+    "sessionProviderCalls": [
+      {
+        "sessionId": "director-a3-2fbc5baf5634092cd7b036d2fbe5142edb30056bf46bd8170539c18f4f1c9917",
+        "providerId": "t427-stub",
+        "modelId": "SAIFREN-DIRECTOR",
+        "calls": 12
+      },
+      {
+        "sessionId": "director-a3-49d741a2a31289cc6a0e4c815289818fde1e3ee94a772e0ab1532a4e9184855a",
+        "providerId": "t427-stub",
+        "modelId": "SAIFREN-DIRECTOR",
+        "calls": 12
+      },
+      {
+        "sessionId": "director-a3-8a1504297edb7927b6ae58b916fc070ca5f0ab186b9ffb8c9cd7984147f8588f",
+        "providerId": "t427-stub",
+        "modelId": "SAIFREN-DIRECTOR",
+        "calls": 12
+      },
+      {
+        "sessionId": "director-a3-d52c7d0366fd6b5f0dfcd5fb3e084269bf63a285ff2fc7e73ee8e3a7b0b2b5bc",
+        "providerId": "t427-stub",
+        "modelId": "SAIFREN-DIRECTOR",
+        "calls": 12
+      },
+      {
+        "sessionId": "director-a3-de58ec33e95d966d263c33f9296feb11622e800debc0bdf6dd8b6e3c3a644655",
+        "providerId": "t427-stub",
+        "modelId": "SAIFREN-DIRECTOR",
+        "calls": 12
+      },
+      {
+        "sessionId": "sess_0140b24d-3fa4-45ea-b547-4b65782f9330",
+        "providerId": "t427-stub",
+        "modelId": "SAIFREN",
+        "calls": 8
+      },
+      {
+        "sessionId": "sess_0a68de02-2a68-4f28-a582-323b0cfda6f2",
+        "providerId": "t427-stub",
+        "modelId": "SAIFREN",
+        "calls": 8
+      },
+      {
+        "sessionId": "sess_aebcf06f-5b20-4147-86fa-85be844b66ae",
+        "providerId": "t427-stub",
+        "modelId": "SAIFREN",
+        "calls": 8
+      },
+      {
+        "sessionId": "sess_b6ae5d78-50e7-403c-916b-505160c42cfb",
+        "providerId": "t427-stub",
+        "modelId": "SAIFREN",
+        "calls": 8
+      },
+      {
+        "sessionId": "sess_b73255ad-f7da-456a-b819-1d05f57e5369",
+        "providerId": "t427-stub",
+        "modelId": "SAIFREN",
+        "calls": 8
+      }
+    ],
+    "auditCampaigns": 0,
+    "providerRequests": [
+      {
+        "at": 1796723289289,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796723289417,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796723289472,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796723289566,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796723289737,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796723294139,
+        "kind": "audit"
+      },
+      {
+        "at": 1796723294178,
+        "kind": "audit"
+      },
+      {
+        "at": 1796723294379,
+        "kind": "audit"
+      },
+      {
+        "at": 1796723294435,
+        "kind": "audit"
+      },
+      {
+        "at": 1796723294459,
+        "kind": "audit"
+      },
+      {
+        "at": 1796723294573,
+        "kind": "audit"
+      },
+      {
+        "at": 1796723294724,
+        "kind": "audit"
+      },
+      {
+        "at": 1796723294732,
+        "kind": "audit"
+      },
+      {
+        "at": 1796723294931,
+        "kind": "audit"
+      },
+      {
+        "at": 1796723295339,
+        "kind": "audit"
+      },
+      {
+        "at": 1796723295620,
+        "kind": "audit"
+      },
+      {
+        "at": 1796723295825,
+        "kind": "audit"
+      },
+      {
+        "at": 1796723296122,
+        "kind": "executor"
+      },
+      {
+        "at": 1796723296348,
+        "kind": "executor"
+      },
+      {
+        "at": 1796723296751,
+        "kind": "executor"
+      },
+      {
+        "at": 1796723296848,
+        "kind": "executor"
+      },
+      {
+        "at": 1796723296982,
+        "kind": "executor"
+      },
+      {
+        "at": 1796723297384,
+        "kind": "executor"
+      },
+      {
+        "at": 1796723297662,
+        "kind": "audit"
+      },
+      {
+        "at": 1796723297666,
+        "kind": "executor"
+      },
+      {
+        "at": 1796723297908,
+        "kind": "audit"
+      },
+      {
+        "at": 1796723298042,
+        "kind": "executor"
+      },
+      {
+        "at": 1796723298081,
+        "kind": "executor"
+      },
+      {
+        "at": 1796723298222,
+        "kind": "executor"
+      },
+      {
+        "at": 1796723298235,
+        "kind": "executor"
+      },
+      {
+        "at": 1796723298343,
+        "kind": "executor"
+      },
+      {
+        "at": 1796723298626,
+        "kind": "executor"
+      },
+      {
+        "at": 1796723298729,
+        "kind": "audit"
+      },
+      {
+        "at": 1796723299407,
+        "kind": "executor"
+      },
+      {
+        "at": 1796723299479,
+        "kind": "executor"
+      },
+      {
+        "at": 1796723299734,
+        "kind": "executor"
+      },
+      {
+        "at": 1796723300170,
+        "kind": "executor"
+      },
+      {
+        "at": 1796723300376,
+        "kind": "executor"
+      },
+      {
+        "at": 1796723300522,
+        "kind": "executor"
+      },
+      {
+        "at": 1796723301632,
+        "kind": "executor"
+      },
+      {
+        "at": 1796723302099,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796723304611,
+        "kind": "audit"
+      },
+      {
+        "at": 1796723304744,
+        "kind": "audit"
+      },
+      {
+        "at": 1796723304859,
+        "kind": "audit"
+      },
+      {
+        "at": 1796723305367,
+        "kind": "executor"
+      },
+      {
+        "at": 1796723305532,
+        "kind": "executor"
+      },
+      {
+        "at": 1796723306186,
+        "kind": "executor"
+      },
+      {
+        "at": 1796723306392,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796723306503,
+        "kind": "executor"
+      },
+      {
+        "at": 1796723307923,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796723307929,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796723308387,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796723309016,
+        "kind": "audit"
+      },
+      {
+        "at": 1796723309129,
+        "kind": "audit"
+      },
+      {
+        "at": 1796723309262,
+        "kind": "audit"
+      },
+      {
+        "at": 1796723309743,
+        "kind": "executor"
+      },
+      {
+        "at": 1796723309869,
+        "kind": "executor"
+      },
+      {
+        "at": 1796723309945,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796723310506,
+        "kind": "executor"
+      },
+      {
+        "at": 1796723310839,
+        "kind": "executor"
+      }
+    ]
+  },
+  "startedAt": "2026-12-08T09:47:31.914Z",
+  "pass": true,
+  "finishedAt": "2026-12-08T09:50:03.776Z",
+  "durationMs": 151862
+}

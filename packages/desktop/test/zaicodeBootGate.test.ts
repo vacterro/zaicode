@@ -146,6 +146,7 @@ test("a staged build that cannot start is moved aside so the launcher never sees
       {
         staged: true,
         failedAt: "2026-09-29T12:34:56.000Z",
+        detail: "status=1",
         screenshots: join(root, ".zaicode", "smoke", "boot"),
         rejectedTo: join(parent, "win-unpacked.rejected-20260929123456"),
       },

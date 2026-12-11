@@ -14,13 +14,12 @@ import type {
 } from "../deps.js";
 import { maybeLocalMicrocompactRuntimeEntries, throwIfTurnAborted } from "../helpers/index.js";
 import type { AgentRuntimeInternal } from "../internal.js";
-import { resolveNormalRequestMaxOutputTokens } from "./model-token-limits.js";
+import { buildAgentAutoCompactPolicyConfig } from "./compact-policy-config.js";
 import type { TurnRequestState } from "./turn-loop-state.js";
 import {
   filterOutputTokenContinuationEntries,
   preserveCanonicalContextPrefix,
 } from "./turn-output-token-continuation.js";
-import { zaicodeCompactContextWindow } from "../../compact/zaicode-context-ceiling.js";
 
 export async function microcompactIfNeeded(
   this: AgentRuntimeInternal,
@@ -37,14 +36,12 @@ export async function microcompactIfNeeded(
   if (this.config.compact?.enabled === false) return;
   throwIfTurnAborted(abortSignal);
 
-  const autoConfig: AutoCompactPolicyConfig = {
-    contextWindow: zaicodeCompactContextWindow(context.model.properties.contextWindow),
-    ...this.config.compact,
-    maxOutputTokens: resolveNormalRequestMaxOutputTokens({
-      modelMaxOutputTokens: context.model.optionSpecs.maxOutputTokens.max,
-    }),
+  const autoConfig = buildAgentAutoCompactPolicyConfig({
+    runtimeCompactionConfig: this.config.compact,
+    modelContextWindow: context.model.properties.contextWindow,
+    modelMaxOutputTokens: context.model.optionSpecs.maxOutputTokens.max,
     modelContextBudgetStrategy: this.config.modelContextBudgetStrategy,
-  };
+  });
   const microcompactConfig = resolveLocalMicrocompactConfig(autoConfig);
   const useMidConversationSystem =
     this.config.midConversationSystem?.mode === "force" ||
@@ -61,9 +58,11 @@ export async function microcompactIfNeeded(
       ...traceContextToLogContext(turnTraceContext),
       event: "compact.micro.skipped",
       estimatedTokenCount: result.decision.estimatedTokenCount,
+      modelId: context.model.modelId,
       modelStepIndex: context.modelStepIndex,
       module: "core.runtime",
       phase: context.phase,
+      providerId: context.model.providerId,
       reason: result.decision.reason,
       thresholdTokens: result.decision.thresholdTokens,
       trigger: result.decision.trigger,
@@ -93,9 +92,11 @@ export async function microcompactIfNeeded(
     ...traceContextToLogContext(turnTraceContext),
     clearedMessageCount: payload.clearedMessageCount,
     event: "compact.micro.applied",
+    modelId: context.model.modelId,
     modelStepIndex: context.modelStepIndex,
     module: "core.runtime",
     phase: context.phase,
+    providerId: context.model.providerId,
     postMicrocompactTokenCount: payload.postMicrocompactTokenCount,
     preMicrocompactTokenCount: payload.preMicrocompactTokenCount,
     tokensSaved: payload.tokensSaved,

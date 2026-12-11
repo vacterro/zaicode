@@ -2,7 +2,6 @@ import { useMemo, useRef, useState } from "react";
 import { BrushCleaning } from "lucide-react";
 import { cn } from "@/components/lib/utils.js";
 import { toast } from "@/components/ui/toast.js";
-import { useConfirmDialog } from "@/hooks/useConfirmDialog.js";
 import { useZaicodeSessionBriefs } from "./zaicodeContinue.js";
 import { playZaicodeSound } from "./zaicodeSoundBus.js";
 import { readZaicodeLocalServices } from "./home/zaicodeHomeFeed.js";
@@ -24,7 +23,7 @@ import { useZCodeSessionStore } from "@/store/zcodeSessionStore.js";
  *
  * Dual-action cleanup control:
  * - LEFT CLICK: Clear idle sessions without interrupting running agents.
- * - RIGHT CLICK (or Shift+Click / ContextMenu key): Open confirmed full cleanup.
+ * - RIGHT CLICK (or Shift+Click / ContextMenu key): Full cleanup, including running sessions.
  *
  * Tooltip:
  *   Left-click: Clear idle sessions
@@ -32,7 +31,6 @@ import { useZCodeSessionStore } from "@/store/zcodeSessionStore.js";
  */
 export function ZaicodeClearAllSessionsButton() {
   const sessions = useZaicodeSessionBriefs((state) => state.sessions);
-  const confirmDialog = useConfirmDialog();
   const inFlight = useRef(false);
   const [busy, setBusy] = useState(false);
 
@@ -59,6 +57,7 @@ export function ZaicodeClearAllSessionsButton() {
         plan: authoritativePlan,
         policy,
         taskService: localServices?.zcodeTaskService,
+        agentService: localServices?.zcodeAgentService,
         sessionDataLayer: {
           invalidateSession: (sessionId: string) => {
             invalidateSessionAcrossWorkspaceConnections(sessionId);
@@ -95,20 +94,6 @@ export function ZaicodeClearAllSessionsButton() {
   const handleFullCleanPrompt = async () => {
     if (inFlight.current || busy || count === 0) return;
 
-    const confirmed = await confirmDialog({
-      title: "Clear All Sessions",
-      description:
-        `Clears all sessions, including running sessions and their queued commands.\n\n` +
-        `• Total sessions: ${plan.totalCount}\n` +
-        `• Running sessions: ${plan.runningCount}\n` +
-        `• Queued/waiting sessions: ${plan.waitingCount}\n` +
-        `• Idle sessions: ${plan.idleCount}\n\n` +
-        `Running work will be stopped. Project source files and SAIPEN tasks will be preserved.`,
-      confirmLabel: "Clear Everything",
-      confirmVariant: "destructive",
-    });
-
-    if (!confirmed) return;
     await executeCleanup("ALL_SESSIONS");
   };
 

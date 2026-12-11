@@ -22,6 +22,11 @@ export function onLocalDatabaseStartupReady(listener: () => void): void {
 
 const windowBindings = new WeakMap<BrowserWindow, () => void>();
 const hostStartupIds = new WeakMap<UtilityProcess, string>();
+const hostStartupStates = new WeakMap<UtilityProcess, DatabaseStartupState>();
+/** Real last observed startup state for an already-running Host (read-only). */
+export function getDatabaseStartupState(child: UtilityProcess): DatabaseStartupState | undefined {
+  return hostStartupStates.get(child);
+}
 export function getDatabaseStartupPortPayload(
   child: UtilityProcess,
 ): { databaseStartupId: string } | undefined {
@@ -47,6 +52,7 @@ export function bindDatabaseStartupRelay(
   const applyState = (state: DatabaseStartupState) => {
     if (latest && state.startupId === latest.startupId && state.sequence <= latest.sequence) return;
     latest = state;
+    hostStartupStates.set(child, state);
     forward(state);
     try {
       reportDatabaseStartupState(state);

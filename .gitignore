@@ -85,6 +85,12 @@ acceptance-result.txt
 # soak/bundle scratch logs
 .bundle.txt
 
+# T-555: 每次打包/验收运行把转录写进 .build-logs/（t493/t529/t530/t531/t532/t550
+# 等），共 30 个条目 49 个文件，之前不被忽略，于是每次 git status 都以未跟踪
+# 枚举出现，还夹带 *.oracle.cjs 与 asar 清单这类一次性产物。它们可再生产物，
+# 保留字节在本地，但不进 Git 枚举。
+.build-logs/
+
 # SAIPEN runtime namespace (machine-local; never release source) -- T-1435.
 # Durable protocol/evidence history (.saipen/evidence, archive, intake,
 # recovery/log-detail, recovery/board-compaction, recovery/conformance,

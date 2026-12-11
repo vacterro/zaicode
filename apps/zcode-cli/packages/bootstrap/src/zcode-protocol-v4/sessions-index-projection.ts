@@ -116,6 +116,104 @@ function deriveSessionSummary(
           },
         }
       : {}),
+    // ZAICODE T-493: error-paused 队列的后台恢复需要在 pane 未挂载时也能发现目标，
+    // 所以队列暂停事实随 summary 下发。只在 autoDrain=false 时出现：正常排空的队列不是
+    // 恢复事实，若也下发，每次入队/出队都会产帧且不携带任何可裁决信息。
+    // 裁剪快照（迁移/归约测试构造）可能没有 queue，缺失即"无队列暂停事实"，不是错误。
+    ...(snapshot.queue?.autoDrain === false
+      ? {
+          queuePause: {
+            autoDrain: snapshot.queue.autoDrain,
+            itemCount: snapshot.queue.items.length,
+            ...(snapshot.queue.items[0]?.queueItemId
+              ? { headItemId: snapshot.queue.items[0].queueItemId }
+              : {}),
+            ...(snapshot.queue.pauseReason ? { pauseReason: snapshot.queue.pauseReason } : {}),
+            ...(snapshot.queue.pauseOrigin ? { pauseOrigin: snapshot.queue.pauseOrigin } : {}),
+            ...(snapshot.queue.pauseReasonCode
+              ? { pauseReasonCode: snapshot.queue.pauseReasonCode }
+              : {}),
+          },
+        }
+      : {}),
+    // ZAICODE T-493 (handoff 2): 最近失败的可分类证据随 summary 下发，让后台恢复在
+    // pane 未挂载时也能判定 request-shaped 拒绝；只带 provider 自己的错误码/文案。
+    ...(snapshot.control.lastError
+      ? {
+          lastFailure: {
+            code: snapshot.control.lastError.code,
+            at: snapshot.control.lastError.at,
+            ...(snapshot.control.lastError.attribution?.reason
+              ? { reason: snapshot.control.lastError.attribution.reason }
+              : {}),
+            ...(snapshot.control.lastError.attribution?.providerErrorCode
+              ? { providerErrorCode: snapshot.control.lastError.attribution.providerErrorCode }
+              : {}),
+            ...(snapshot.control.lastError.attribution?.providerErrorMessage
+              ? { providerErrorMessage: snapshot.control.lastError.attribution.providerErrorMessage.slice(0, 600) }
+              : {}),
+            ...(snapshot.control.lastError.attribution?.providerId
+              ? { providerId: snapshot.control.lastError.attribution.providerId }
+              : {}),
+            ...(snapshot.control.lastError.attribution?.modelId
+              ? { modelId: snapshot.control.lastError.attribution.modelId }
+              : {}),
+            ...(snapshot.control.lastError.attribution?.connectionId
+              ? { connectionId: snapshot.control.lastError.attribution.connectionId }
+              : {}),
+            ...(snapshot.control.lastError.attribution?.accountId
+              ? { accountId: snapshot.control.lastError.attribution.accountId }
+              : {}),
+            ...(snapshot.control.lastError.attribution?.routerUrl
+              ? { routerUrl: snapshot.control.lastError.attribution.routerUrl }
+              : {}),
+            ...(snapshot.control.lastError.attribution?.routerInstanceId
+              ? { routerInstanceId: snapshot.control.lastError.attribution.routerInstanceId }
+              : {}),
+            ...(snapshot.control.lastError.attribution?.statusCode !== undefined
+              ? { statusCode: snapshot.control.lastError.attribution.statusCode }
+              : {}),
+            ...(snapshot.control.lastError.attribution?.errorPhase
+              ? { errorPhase: snapshot.control.lastError.attribution.errorPhase }
+              : {}),
+            ...(snapshot.control.lastError.attribution?.exceptionKind
+              ? { exceptionKind: snapshot.control.lastError.attribution.exceptionKind }
+              : {}),
+            ...(snapshot.control.lastError.attribution?.retryable !== undefined
+              ? { retryable: snapshot.control.lastError.attribution.retryable }
+              : {}),
+            // T-500: without this the headless owner cannot tell a post-commit stream
+            // failure from a pre-commit one, and replays the whole turn.
+            ...(snapshot.control.lastError.attribution?.streamOutputCommitted !== undefined
+              ? { streamOutputCommitted: snapshot.control.lastError.attribution.streamOutputCommitted }
+              : {}),
+            // T-501: the finer fact plus the two facts that choose the recovery branch.
+            // Without them the headless owner can only ever refuse a resend, never
+            // resume from the anchor or reconcile the committed tool result.
+            ...(snapshot.control.lastError.attribution?.commitProvenance !== undefined
+              ? { commitProvenance: snapshot.control.lastError.attribution.commitProvenance }
+              : {}),
+            ...(snapshot.control.lastError.attribution?.durableRecoveryAnchorId
+              ? {
+                  durableRecoveryAnchorId:
+                    snapshot.control.lastError.attribution.durableRecoveryAnchorId,
+                }
+              : {}),
+            ...(snapshot.control.lastError.attribution?.awaitingToolResultReconciliation !== undefined
+              ? {
+                  awaitingToolResultReconciliation:
+                    snapshot.control.lastError.attribution.awaitingToolResultReconciliation,
+                }
+              : {}),
+            ...(snapshot.control.lastError.attribution?.reconciliationState !== undefined
+              ? {
+                  reconciliationState:
+                    snapshot.control.lastError.attribution.reconciliationState,
+                }
+              : {}),
+          },
+        }
+      : {}),
     ...(snapshot.goal ? { goalStatus: snapshot.goal.status } : {}),
     ...(todos.length > 0 ? { todos } : {}),
     lastActivityAt: extra.lastActivityAt,
@@ -143,6 +241,8 @@ function summariesEqual(a: SessionSummary, b: SessionSummary): boolean {
     // （真实系统里它仍会因 lastActivityAt 推进而产帧——那是活动事实，语义不变）。
     JSON.stringify(a.workflowActivity ?? null) === JSON.stringify(b.workflowActivity ?? null) &&
     JSON.stringify(a.pendingInteraction ?? null) === JSON.stringify(b.pendingInteraction ?? null) &&
+    JSON.stringify(a.queuePause ?? null) === JSON.stringify(b.queuePause ?? null) &&
+    JSON.stringify(a.lastFailure ?? null) === JSON.stringify(b.lastFailure ?? null) &&
     a.pendingInteractionSummary?.permissionCount === b.pendingInteractionSummary?.permissionCount &&
     a.pendingInteractionSummary?.userInputCount === b.pendingInteractionSummary?.userInputCount &&
     a.goalStatus === b.goalStatus &&

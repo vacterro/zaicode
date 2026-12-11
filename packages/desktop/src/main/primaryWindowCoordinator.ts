@@ -8,6 +8,8 @@ interface WindowLike {
   isRendererCrashed?(): boolean;
   webContents?: {
     isCrashed?: () => boolean;
+    isLoading?: () => boolean;
+    isWaitingForResponse?: () => boolean;
   };
   restore?(): void;
   show(): void;
@@ -27,6 +29,22 @@ interface PrimaryWindowCoordinatorDeps {
    * the app is ready" forbids. The splash hand-over owns the reveal.
    */
   isHeldWindow?: (window: WindowLike) => boolean;
+  /**
+   * T-735: a window is not healthy merely because its renderer did not crash.
+   * The tray/dock/activate reveal used to stop at show/focus and left a frozen,
+   * partly gray window on screen. Main owns the real signals (the
+   * `unresponsive`/`responsive` events plus `isWaitingForResponse`) and the
+   * bounded, host-preserving reload; the coordinator only asks and delegates.
+   */
+  isRendererUnhealthy?: (window: WindowLike) => boolean;
+  recoverUnhealthyRenderer?: (window: WindowLike, reason: string) => void;
+  /**
+   * T-735: the synchronous signals above miss a renderer that froze while it
+   * was hidden and has not emitted `unresponsive` yet. A bounded active probe
+   * (main asks the renderer to execute a trivial script and times out) is the
+   * actual health check; main owns the timeout and the reload that follows.
+   */
+  probeRendererHealth?: (window: WindowLike, reason: string) => void;
   logger: {
     info(message: string): void;
   };
@@ -39,7 +57,7 @@ export function createPrimaryWindowCoordinator(deps: PrimaryWindowCoordinatorDep
     return Boolean(window.isRendererCrashed?.() || window.webContents?.isCrashed?.());
   }
 
-  function revealExistingWindow(): boolean {
+  function revealExistingWindow(reason: string): boolean {
     for (const existingWindow of deps.listWindows()) {
       if (existingWindow.isDestroyed()) {
         continue;
@@ -63,6 +81,19 @@ export function createPrimaryWindowCoordinator(deps: PrimaryWindowCoordinatorDep
         existingWindow.show();
       }
       existingWindow.focus?.();
+      // A live-but-hung renderer keeps the window open while the operator sees
+      // an old frame and no response. Check health after the reveal and ask main
+      // for one bounded reload; a healthy window never pays more than this probe.
+      if (deps.isRendererUnhealthy?.(existingWindow)) {
+        deps.logger.info(
+          `[primary-window] existing window renderer is not responding (${reason}); requesting bounded recovery`,
+        );
+        deps.recoverUnhealthyRenderer?.(existingWindow, reason);
+      } else {
+        // Not obviously hung: verify the event loop actually answers. The probe
+        // is fire-and-forget so the reveal itself is never delayed.
+        deps.probeRendererHealth?.(existingWindow, reason);
+      }
       return true;
     }
 
@@ -76,7 +107,7 @@ export function createPrimaryWindowCoordinator(deps: PrimaryWindowCoordinatorDep
       return;
     }
 
-    if (revealExistingWindow()) {
+    if (revealExistingWindow(reason)) {
       deps.logger.info(`[primary-window] reused existing window (${reason})`);
       return;
     }
@@ -93,7 +124,7 @@ export function createPrimaryWindowCoordinator(deps: PrimaryWindowCoordinatorDep
     pendingEnsurePromise = deps
       .resolveStartupWindowBootstrap()
       .then((startupBootstrap) => {
-        if (revealExistingWindow()) {
+        if (revealExistingWindow(reason)) {
           deps.logger.info(`[primary-window] window became available before create (${reason})`);
           return;
         }

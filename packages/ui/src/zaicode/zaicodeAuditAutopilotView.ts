@@ -1,5 +1,6 @@
 import {
   evaluateA3AutopilotPrecedence,
+  zaicodeAuditAutopilotHoldsWorkspace,
   zaicodeAuditAutopilotOpenFindings,
   type ZaicodeA3AutopilotEffectiveStatus,
   type ZaicodeAuditAutopilotCampaign,
@@ -261,11 +262,7 @@ export function zaicodeAuditAutopilotStartPlan(
  * operator may still pause or stop it, and the campaign will resume by itself.
  */
 export function zaicodeAuditAutopilotIsLive(campaign: ZaicodeAuditAutopilotCampaign): boolean {
-  return (
-    campaign.state === "RUNNING" ||
-    campaign.state === "WAITING_EXECUTOR" ||
-    campaign.state === "PAUSED"
-  );
+  return zaicodeAuditAutopilotHoldsWorkspace(campaign.state);
 }
 
 export interface ZaicodeAuditAutopilotEvent {

@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { SessionEventType, type SessionEvent } from "@zcode/contracts";
 import type { CommandEnvelope, QueueItem } from "@zcode/shared/zcode-protocol-v4";
 import {
+  conversationInputIntentSchema,
   inputProvenanceHumanAuthored,
   inputProvenanceRowOrigin,
   inputProvenanceSemanticsOrigin,
@@ -15,6 +16,7 @@ import {
   inputIntentMetadata,
   inputIntentMetadataFromCanonical,
   inputIntentMetadataFromQueueItem,
+  isCanonicalTurnInputProvenance,
 } from "../src/zcode-protocol-v4/commands/input-intent.js";
 import {
   normalizeConversationEvent,
@@ -285,7 +287,61 @@ test("T-283 I: an untrusted caller cannot assert human authority", () => {
   assert.equal(spoofed.humanAuthored, false);
 });
 
+test("T-529: a fresh producer claim is canonicalized with its own admission lineage", () => {
+  // The packaged E2E caught this live: the bridge reused a wire declaration
+  // `{origin:"agent_runtime",source:"goal_autocontinuation"}` as complete
+  // provenance because it had an `origin`, so the persisted intent carried no
+  // `sourceCommandId` and `conversationInputIntentSchema` rejected the whole
+  // admission (`path: ["provenance","sourceCommandId"]`).
+  const declared = { origin: "agent_runtime", source: "goal_autocontinuation" };
+  assert.equal(isCanonicalTurnInputProvenance(declared), false);
+  const canonical = admittedInputProvenance({
+    commandId: AUTO_COMMAND_ID,
+    sourceCommandId: AUTO_COMMAND_ID,
+    queueItemId: "queue_t529",
+    clientId: "client-1",
+    declared,
+    goalGeneration: { id: "gen-a", status: "active" as const },
+  });
+  // Admission owns the lineage and the durable binding, not the wire.
+  assert.equal(canonical.sourceCommandId, AUTO_COMMAND_ID);
+  assert.equal(canonical.queueItemId, "queue_t529");
+  assert.equal(canonical.origin, "agent_runtime");
+  assert.equal(canonical.source, "goal_autocontinuation");
+  assert.equal(canonical.humanAuthored, false);
+  assert.equal(canonical.goalGenerationId, "gen-a");
+  assert.equal(canonical.goalGenerationStatus, "active");
+
+  // The canonical provenance passes the persisted intent's own schema.
+  const intent = conversationInputIntentSchema.parse({
+    sourceCommandId: AUTO_COMMAND_ID,
+    queueItemId: "queue_t529",
+    clientId: "client-1",
+    kind: "sendGoalCommand",
+    text: "cc all",
+    attachments: [],
+    delivery: { requested: "queue", admitted: "queue" },
+    order: { admissionSeq: 1 },
+    steer: { state: "notRequested" },
+    dispatch: { state: "admitted" },
+    admittedAt: 1,
+    provenance: canonical,
+  });
+  assert.equal(intent.provenance?.sourceCommandId, AUTO_COMMAND_ID);
+
+  // And a declaration that forged `origin` alone is still only a declaration:
+  // only host-built provenance (which always carries sourceCommandId) is
+  // reused as-is by the bridge's discriminator.
+  assert.equal(
+    isCanonicalTurnInputProvenance({ origin: "agent_runtime" }),
+    false,
+  );
+  const hostBuilt = { ...canonical };
+  assert.equal(isCanonicalTurnInputProvenance(hostBuilt), true);
+});
+
 test("T-283 F: the projection reconstructs the persisted provenance live and cold", () => {
+
   const continued = inputIntentMetadata(envelopeOf("sendText", AUTO_COMMAND_ID), {
     text: "cc all",
     requestedDelivery: "startNow",

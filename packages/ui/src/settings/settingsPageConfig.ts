@@ -32,6 +32,7 @@ import {
   LifeBuoy,
   Sparkle,
   Type,
+  Database,
 } from "lucide-react";
 import { isSettingsSectionEnabled, resolveSettingsSection, type SettingsSectionId } from "@/lib/settingsNavigation.js";
 import type { Theme } from "@/useTheme.js";
@@ -119,7 +120,7 @@ const BASE_SETTINGS_SECTIONS: SettingsSectionDefinition[] = [
   },
   {
     id: "zaicode",
-    keywords: ["zaicode","core","product"],
+    keywords: ["zaicode","core","product","context","compaction","compact","tokens","window"],
     icon: Cpu,
     titleId: "settings.zaicode.title",
     groupId: "zaicode",
@@ -309,6 +310,13 @@ const BASE_SETTINGS_SECTIONS: SettingsSectionDefinition[] = [
     keywords: ["usage","tokens","spend","cost","9router","statistics","stats"],
     icon: BarChart3,
     titleId: "settings.usageTitle",
+    groupId: "dataAndStats",
+  },
+  {
+    id: "zaicodeStorage",
+    keywords: ["storage","database","cleanup","retention","sqlite","vacuum","disk","sessions"],
+    icon: Database,
+    titleId: "settings.zaicodeStorage.title",
     groupId: "dataAndStats",
   },
 ];

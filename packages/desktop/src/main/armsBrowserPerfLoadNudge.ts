@@ -1,4 +1,5 @@
 import type { WebContents } from "electron";
+import { logger } from "./logger.js";
 
 /**
  * autoInject 在 dom-ready 才 executeJavaScript init，Vite 场景下 window.load 往往更早结束，
@@ -9,7 +10,9 @@ const ARMS_BROWSER_PERF_LOAD_NUDGE_SCRIPT = `(function () {
   function dispatchLoad() {
     try {
       window.dispatchEvent(new Event("load"));
-    } catch (e) {}
+    } catch (e) {
+      console.warn("[arms-nudge] dispatch load failed", e);
+    }
   }
   function tryNudge(attempt) {
     if (typeof window.RumSDK !== "undefined" && window.RumSDK.default) {
@@ -42,8 +45,9 @@ export function scheduleArmsBrowserPerfLoadNudge(webContents: WebContents): void
     if (webContents.isDestroyed()) {
       return;
     }
-    void webContents.executeJavaScript(ARMS_BROWSER_PERF_LOAD_NUDGE_SCRIPT, true).catch(() => {
-      // 非主窗口或注入失败时忽略
+    void webContents.executeJavaScript(ARMS_BROWSER_PERF_LOAD_NUDGE_SCRIPT, true).catch((error) => {
+      // 注入失败不能中断窗口生命周期。
+      logger.warn("[arms-nudge] executeJavaScript rejected:", String(error));
     });
   };
 

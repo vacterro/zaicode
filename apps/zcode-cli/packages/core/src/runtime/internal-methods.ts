@@ -214,6 +214,19 @@ export interface AgentRuntimeCoreMethods {
     newText: string;
     traceContext: TraceContext;
   }): Promise<boolean>;
+  /** T-738: queue <-> guide delivery change without preempting the active turn. */
+  setPendingInputDelivery(options: {
+    pendingInputId: string;
+    delivery: "guide" | "queue";
+    expectedTurnId?: TurnId;
+    attachments?: TurnAttachment[];
+    traceContext: TraceContext;
+  }): Promise<
+    "changed" | "unchanged" | "missing" | "reserved" | "turn_mismatch" | "not_steerable" | "not_guideable"
+  >;
+  /** T-738: hold/release one item out of the drain lane while its edit lands. */
+  beginPendingInputEdit(pendingInputId: string): void;
+  endPendingInputEdit(pendingInputId: string): void;
   replaceQueueItemAttachments(options: {
     pendingInputId: string;
     attachmentRefs: NonNullable<TurnInputIntentMetadata["attachmentRefs"]>;
@@ -231,6 +244,13 @@ export interface AgentRuntimeCoreMethods {
     pauseReason?: "stopped" | "manual" | "error" | "system_error";
     pauseOrigin?: "user" | "system";
     pauseReasonCode?: string;
+    expected?: {
+      pauseOrigin?: string;
+      pauseReason?: string;
+      pauseReasonCode?: string | null;
+      headItemId?: string;
+      pausedAt?: number;
+    };
   }): Promise<void>;
   completeExternalQueueDrain(): void;
   setFollowupMode(options: { mode: "queue" | "guide"; traceContext: TraceContext }): Promise<void>;
@@ -392,8 +412,12 @@ export interface AgentRuntimeCoreMethods {
     endedAtMs: number;
     startedTarget: SessionGoal | null;
     status?: "paused";
+    pauseOrigin?: "operator" | "system";
     traceContext: TraceContext;
   }): Promise<SessionGoal | null>;
-  pauseActiveTargetForCancellation(traceContext: TraceContext): Promise<void>;
+  pauseActiveTargetForCancellation(
+    traceContext: TraceContext,
+    origin: "operator" | "system",
+  ): Promise<void>;
   activatePausedTargetAfterResume(traceContext: TraceContext): Promise<SessionGoal | null>;
 }

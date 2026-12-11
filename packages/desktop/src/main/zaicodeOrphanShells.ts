@@ -13,6 +13,14 @@
 // and nothing is ever selected by image name.
 import { execFile } from "node:child_process";
 import { join } from "node:path";
+import {
+  defaultWindowsTaskkillRunner,
+  filterCurrentProcessIdentitiesAsync,
+  readWindowsProcessListAsync,
+  type ProcessIdentity,
+  type ProcessTreeTerminatorWaitOptions,
+  verifyWindowsProcessIdentityAsync,
+} from "@zcode/services/node";
 
 export interface ZaicodeProcessRow {
   pid: number;
@@ -144,17 +152,167 @@ export function killZaicodeProcessTree(pid: number): Promise<boolean> {
   });
 }
 
+/**
+ * T-622 (SRC-459:R031): one fresh process identity read per sweep, shared by
+ * every candidate. A PID reused between the scan and the kill must never be
+ * signalled; an unavailable read yields no permissions, never an empty grant.
+ */
+export type ZaicodeOrphanIdentityVerifier = (
+  candidates: readonly ZaicodeOrphanShell[],
+) => Promise<ReadonlySet<number>>;
+
+/**
+ * T-623: one candidate's freshly verified identity plus its owned descendants.
+ * The termination route receives this whole target, not a bare PID.
+ */
+export interface ZaicodeOrphanTerminationTarget {
+  candidate: ZaicodeOrphanShell;
+  identity: ZaicodeProcessRow;
+  descendants: readonly ZaicodeProcessRow[];
+}
+
+/** Re-fence immediately before kill: an earlier slow kill can let a later PID change identity. */
+export type ZaicodeOrphanIdentityFence = (
+  candidate: ZaicodeOrphanShell,
+) => Promise<ZaicodeOrphanTerminationTarget | undefined>;
+
+/** Ownership check stays fail closed: unknown never authorizes a kill. */
+export type ZaicodeOrphanOwnershipCheck = (target: ZaicodeOrphanTerminationTarget) => Promise<boolean>;
+
+const sameRowIdentity = (row: ZaicodeProcessRow, orphan: ZaicodeOrphanShell): boolean =>
+  row.pid === orphan.pid &&
+  row.createdAtMs === orphan.createdAtMs &&
+  row.parentPid === orphan.parentPid &&
+  row.commandLine === orphan.commandLine;
+
+export const verifyZaicodeOrphansAgainstRows = (
+  candidates: readonly ZaicodeOrphanShell[],
+  rows: readonly ZaicodeProcessRow[],
+): ReadonlySet<number> => {
+  const verified = new Set<number>();
+  for (const orphan of candidates) {
+    if (rows.some((row) => sameRowIdentity(row, orphan))) verified.add(orphan.pid);
+  }
+  return verified;
+};
+
+/** Descendants are only the rows whose parent chain reaches the verified root. */
+export const collectZaicodeOwnedDescendants = (
+  identity: ZaicodeProcessRow,
+  rows: readonly ZaicodeProcessRow[],
+): ZaicodeProcessRow[] => {
+  const children = new Map<number, ZaicodeProcessRow[]>();
+  for (const row of rows) {
+    if (row.pid === identity.pid) continue;
+    const siblings = children.get(row.parentPid) ?? [];
+    siblings.push(row);
+    children.set(row.parentPid, siblings);
+  }
+  const descendants: ZaicodeProcessRow[] = [];
+  const seen = new Set<number>([identity.pid]);
+  const visit = (pid: number): void => {
+    for (const child of children.get(pid) ?? []) {
+      if (seen.has(child.pid)) continue;
+      seen.add(child.pid);
+      descendants.push(child);
+      visit(child.pid);
+    }
+  };
+  visit(identity.pid);
+  return descendants;
+};
+
+export const isZaicodeOwnedTree = (
+  target: ZaicodeOrphanTerminationTarget,
+  rows: readonly ZaicodeProcessRow[],
+): boolean => {
+  const byPid = new Map(rows.map((row) => [row.pid, row]));
+  const root = byPid.get(target.identity.pid);
+  if (!root || !sameRowIdentity(root, target.identity)) return false;
+  // A descendant owned by another operation is not ours to terminate.
+  for (const descendant of target.descendants) {
+    const current = byPid.get(descendant.pid);
+    if (!current || !sameRowIdentity(current, descendant)) return false;
+    const parent = byPid.get(current.parentPid);
+    if (parent && parent.createdAtMs > current.createdAtMs) return false;
+  }
+  return true;
+};
+
+export const isZaicodeTreeExited = (
+  target: ZaicodeOrphanTerminationTarget,
+  rows: readonly ZaicodeProcessRow[],
+): boolean => {
+  const pids = new Set([target.identity.pid, ...target.descendants.map((row) => row.pid)]);
+  return !rows.some((row) => pids.has(row.pid));
+};
+
+export type ZaicodeOrphanTerminationOutcome =
+  | "TERMINATION_REQUESTED"
+  | "ROOT_EXIT_CONFIRMED"
+  | "TREE_EXIT_CONFIRMED"
+  | "TERMINATION_FAILED"
+  | "TERMINATION_UNCONFIRMED";
+
+export interface ZaicodeOrphanTermination {
+  outcome: ZaicodeOrphanTerminationOutcome;
+  requestAccepted: boolean;
+  rootExited: boolean;
+  treeExited: boolean;
+}
+
+/**
+ * T-623: termination receives the fenced identity, not a bare PID. A fresh
+ * identity read at this boundary plus the typed outcome keep the verified
+ * owner coupled to the kill route.
+ */
+export type ZaicodeOrphanTerminator = (
+  candidate: ZaicodeOrphanShell,
+  identity: ZaicodeProcessRow,
+) => Promise<ZaicodeOrphanTermination>;
+
+/** Injectable OS adapter; production builds it from @zcode/services process utilities. */
+export interface ZaicodeOrphanProcessAdapter {
+  readFreshRows(): Promise<readonly ZaicodeProcessRow[]>;
+  verifyIdentity(identity: ProcessIdentity, timeoutMs?: number): Promise<boolean>;
+  currentIdentities(identities: readonly ProcessIdentity[]): Promise<readonly ProcessIdentity[]>;
+  captureDescendants(
+    identity: ProcessIdentity,
+    options: ProcessTreeTerminatorWaitOptions,
+  ): Promise<readonly ProcessIdentity[]>;
+  terminate(request: {
+    candidate: ZaicodeOrphanShell;
+    identity: ZaicodeProcessRow;
+    options: ProcessTreeTerminatorWaitOptions;
+  }): Promise<{ requestAccepted: boolean; rootExited: boolean; treeExited: boolean }>;
+}
+
 export interface ZaicodeOrphanSweepDeps {
   scan: () => Promise<readonly ZaicodeProcessRow[]>;
   kill: (pid: number) => Promise<boolean>;
   log: (message: string) => void;
   now: () => number;
+  /** Optional for compatibility; production always supplies it. Missing verifier fails closed. */
+  verifyIdentity?: ZaicodeOrphanIdentityVerifier;
+  /** Per-candidate termination-boundary re-fence. Missing fence fails closed. */
+  fenceIdentity?: ZaicodeOrphanIdentityFence;
+  /** Parent/descendant ownership checks. Missing checks fail closed. */
+  verifyOwnership?: ZaicodeOrphanOwnershipCheck;
+  verifyDescendants?: ZaicodeOrphanDescendantCheck;
+  /** Typed production termination route. Missing terminator fails closed. */
+  terminate?: ZaicodeOrphanTerminator;
 }
 
 export interface ZaicodeOrphanSweepResult {
   found: ZaicodeOrphanShell[];
+  /** Termination requests accepted; not proof that any process exited. */
   killed: number[];
   failed: number[];
+  /** No confirmed resource release: identity/ownership changed, kill failed, or descendants remain. */
+  unconfirmed: number[];
+  /** Verified complete owned tree exit. */
+  released: number[];
+  outcomes: Record<string, ZaicodeOrphanTerminationOutcome>;
 }
 
 /** One sweep: scan, pick the orphan roots born before the cutoff, kill each tree. Never throws. */
@@ -162,7 +320,14 @@ export async function sweepZaicodeOrphanAgentShells(
   appStartedAtMs: number,
   deps: ZaicodeOrphanSweepDeps,
 ): Promise<ZaicodeOrphanSweepResult> {
-  const result: ZaicodeOrphanSweepResult = { found: [], killed: [], failed: [] };
+  const result: ZaicodeOrphanSweepResult = {
+    found: [],
+    killed: [],
+    failed: [],
+    unconfirmed: [],
+    released: [],
+    outcomes: {},
+  };
   let rows: readonly ZaicodeProcessRow[];
   try {
     rows = await deps.scan();
@@ -173,28 +338,217 @@ export async function sweepZaicodeOrphanAgentShells(
   // Shells from before this app started are fair game at once; later ones only after the owner had time to clean up.
   const cutoffMs = Math.max(appStartedAtMs, deps.now() - ZAICODE_ORPHAN_SHELL_MIN_AGE_MS);
   result.found = selectZaicodeOrphanAgentShells(rows, cutoffMs);
+  if (result.found.length === 0) return result;
+  let verifiedPids: ReadonlySet<number>;
+  try {
+    verifiedPids = deps.verifyIdentity
+      ? await deps.verifyIdentity(result.found)
+      : new Set<number>();
+  } catch (error) {
+    deps.log(`[zaicode-orphans] identity recheck failed: ${error instanceof Error ? error.message : String(error)}`);
+    result.unconfirmed = result.found.map((orphan) => orphan.pid);
+    return result;
+  }
   for (const orphan of result.found) {
-    const ok = await deps.kill(orphan.pid);
-    (ok ? result.killed : result.failed).push(orphan.pid);
+    if (!verifiedPids.has(orphan.pid)) {
+      deps.log(`[zaicode-orphans] identity changed before kill, skipped pid ${orphan.pid}`);
+      result.outcomes[orphan.pid] = "TERMINATION_UNCONFIRMED";
+      result.unconfirmed.push(orphan.pid);
+      continue;
+    }
+    let target: ZaicodeOrphanTerminationTarget | undefined;
+    try {
+      target = deps.fenceIdentity ? await deps.fenceIdentity(orphan) : undefined;
+    } catch (error) {
+      deps.log(`[zaicode-orphans] termination identity fence failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    if (!target) {
+      deps.log(`[zaicode-orphans] identity unavailable at kill boundary, skipped pid ${orphan.pid}`);
+      result.outcomes[orphan.pid] = "TERMINATION_UNCONFIRMED";
+      result.unconfirmed.push(orphan.pid);
+      continue;
+    }
+    let owned = false;
+    try {
+      owned = deps.verifyOwnership ? await deps.verifyOwnership(target) : false;
+    } catch (error) {
+      deps.log(`[zaicode-orphans] ownership check failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    if (!owned) {
+      deps.log(`[zaicode-orphans] ownership unavailable or changed, skipped pid ${orphan.pid}`);
+      result.outcomes[orphan.pid] = "TERMINATION_UNCONFIRMED";
+      result.unconfirmed.push(orphan.pid);
+      continue;
+    }
+    let termination: ZaicodeOrphanTermination | undefined;
+    try {
+      // Legacy injected kill stays available for the old positive contract;
+      // production always supplies the typed terminator.
+      termination = deps.terminate
+        ? await deps.terminate(target.candidate, target.identity)
+        : { outcome: "TERMINATION_REQUESTED", requestAccepted: await deps.kill(orphan.pid), rootExited: false, treeExited: false };
+    } catch (error) {
+      deps.log(`[zaicode-orphans] kill failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    if (!termination?.requestAccepted) {
+      result.outcomes[orphan.pid] = "TERMINATION_FAILED";
+      result.failed.push(orphan.pid);
+      result.unconfirmed.push(orphan.pid);
+      deps.log(`[zaicode-orphans] kill failed for pid ${orphan.pid}`);
+      continue;
+    }
+    result.killed.push(orphan.pid);
+    result.outcomes[orphan.pid] = termination.outcome;
+    let treeExited = termination.treeExited;
+    try {
+      if (!treeExited && deps.verifyDescendants) {
+        treeExited = await deps.verifyDescendants(target);
+      }
+    } catch (error) {
+      deps.log(`[zaicode-orphans] descendant check failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    if (!treeExited) {
+      result.outcomes[orphan.pid] = "TERMINATION_UNCONFIRMED";
+      result.unconfirmed.push(orphan.pid);
+      deps.log(`[zaicode-orphans] descendants remain after kill, pid ${orphan.pid}`);
+    } else {
+      result.outcomes[orphan.pid] = "TREE_EXIT_CONFIRMED";
+      result.released.push(orphan.pid);
+      deps.log(`[zaicode-orphans] complete owned tree exit confirmed: pid ${orphan.pid}`);
+    }
     const age = Math.round((deps.now() - orphan.createdAtMs) / 60_000);
     const command = orphan.commandLine.replace(/\s+/g, " ").slice(-160);
-    deps.log(`[zaicode-orphans] ${ok ? "stopped" : "could not stop"} an agent shell left without its owner: pid ${orphan.pid} (parent ${orphan.parentPid} gone), ${age} min old, ...${command}`);
+    deps.log(`[zaicode-orphans] termination requested for an agent shell left without its owner: pid ${orphan.pid} (parent ${orphan.parentPid} gone), ${age} min old, ...${command}`);
   }
   return result;
+}
+
+const WINDOWS_START_TIME_PREFIX = "windows-utc-us:";
+
+function toProcessIdentity(row: ZaicodeProcessRow): ProcessIdentity {
+  return {
+    pid: row.pid,
+    parentPid: row.parentPid,
+    startTime: `${WINDOWS_START_TIME_PREFIX}${row.createdAtMs * 1000}`,
+  };
+}
+
+function sameIdentity(identity: ProcessIdentity, row: ZaicodeProcessRow): boolean {
+  return identity.startTime === toProcessIdentity(row).startTime;
+}
+
+/** Production OS adapter. Every mandatory sweep operation comes from here; none can be silently omitted. */
+export function createZaicodeOrphanProcessAdapter(): ZaicodeOrphanProcessAdapter {
+  return {
+    async readFreshRows() {
+      return scanZaicodeProcessTable();
+    },
+    async verifyIdentity(identity, timeoutMs = 3_000) {
+      return await verifyWindowsProcessIdentityAsync(identity, timeoutMs);
+    },
+    async currentIdentities(identities) {
+      return await filterCurrentProcessIdentitiesAsync(identities, {});
+    },
+    async captureDescendants(identity, options) {
+      const list = await readWindowsProcessListAsync(options);
+      const children = new Map<number, ProcessIdentity[]>();
+      for (const row of list) {
+        const siblings = children.get(row.parentPid) ?? [];
+        siblings.push(row);
+        children.set(row.parentPid, siblings);
+      }
+      const descendants: ProcessIdentity[] = [];
+      const seen = new Set<number>([identity.pid]);
+      const visit = (pid: number): void => {
+        for (const child of children.get(pid) ?? []) {
+          if (seen.has(child.pid)) continue;
+          seen.add(child.pid);
+          descendants.push(child);
+          visit(child.pid);
+        }
+      };
+      visit(identity.pid);
+      return descendants;
+    },
+    async terminate({ identity, options }) {
+      const result = await defaultWindowsTaskkillRunner({
+        force: true,
+        pid: identity.pid,
+        timeoutMs: options.windowsTaskkillTimeoutMs ?? 2_000,
+      });
+      const requestAccepted = !result.error;
+      let current: readonly ProcessIdentity[];
+      try {
+        current = await filterCurrentProcessIdentitiesAsync([identity], options);
+      } catch {
+        current = [];
+      }
+      const rootExited = requestAccepted && !current.some((row) => sameIdentity(row, identity));
+      return { requestAccepted, rootExited, treeExited: false };
+    },
+  };
+}
+
+/** Builds production deps from one typed adapter; mandatory operations cannot be omitted. */
+export function buildZaicodeOrphanSweepDeps(
+  options: { appStartedAtMs: number; log: (message: string) => void },
+  adapter: ZaicodeOrphanProcessAdapter = createZaicodeOrphanProcessAdapter(),
+): ZaicodeOrphanSweepDeps {
+  const freshRowsFromScan = async (candidates: readonly ZaicodeOrphanShell[]) => {
+    const fresh = await adapter.readFreshRows();
+    return { fresh, verified: verifyZaicodeOrphansAgainstRows(candidates, fresh) };
+  };
+  return {
+    scan: scanZaicodeProcessTable,
+    kill: killZaicodeProcessTree,
+    log: options.log,
+    now: Date.now,
+    verifyIdentity: async (candidates) => (await freshRowsFromScan(candidates)).verified,
+    fenceIdentity: async (candidate) => {
+      const fresh = await adapter.readFreshRows();
+      const identity = fresh.find((row) => sameRowIdentity(row, candidate));
+      if (!identity || !(await adapter.verifyIdentity(toProcessIdentity(identity)))) return undefined;
+      const descendants = await adapter.captureDescendants(toProcessIdentity(identity), {});
+      const descendantRows = descendants
+        .map((descendant) => fresh.find((row) => row.pid === descendant.pid && sameIdentity(descendant, row)))
+        .filter((row): row is ZaicodeProcessRow => row !== undefined);
+      // An owned descendant must match the verified sample; unknown ownership fails closed.
+      if (descendants.length !== descendantRows.length) return undefined;
+      return { candidate, identity, descendants: descendantRows };
+    },
+    verifyOwnership: async (target) => {
+      const fresh = await adapter.readFreshRows();
+      return isZaicodeOwnedTree(target, fresh) && (await adapter.currentIdentities([toProcessIdentity(target.identity)])).length === 1;
+    },
+    verifyDescendants: async (target) => {
+      const fresh = await adapter.readFreshRows();
+      return isZaicodeTreeExited(target, fresh);
+    },
+    terminate: async (candidate, identity) => {
+      const options: ProcessTreeTerminatorWaitOptions = { windowsTaskkillTimeoutMs: 2_000 };
+      const termination = await adapter.terminate({ candidate, identity, options });
+      return {
+        outcome: termination.treeExited
+          ? "TREE_EXIT_CONFIRMED"
+          : termination.rootExited
+            ? "ROOT_EXIT_CONFIRMED"
+            : termination.requestAccepted
+              ? "TERMINATION_REQUESTED"
+              : "TERMINATION_FAILED",
+        ...termination,
+      };
+    },
+  };
 }
 
 /** Sweeps once shortly after start, then every half hour. Windows only; the timers never keep the app alive. */
 export function startZaicodeOrphanShellSweeps(options: {
   appStartedAtMs: number;
   log: (message: string) => void;
+  adapter?: ZaicodeOrphanProcessAdapter;
 }): () => void {
   if (process.platform !== "win32") return () => {};
-  const deps: ZaicodeOrphanSweepDeps = {
-    scan: scanZaicodeProcessTable,
-    kill: killZaicodeProcessTree,
-    log: options.log,
-    now: Date.now,
-  };
+  const deps = buildZaicodeOrphanSweepDeps(options, options.adapter);
   let running = false;
   const sweep = () => {
     if (running) return;

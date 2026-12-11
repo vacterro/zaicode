@@ -37,6 +37,14 @@ const localePreferenceSchema = z.enum(["system", ...SUPPORTED_LOCALES]);
 const zcodeInteractionBehaviorSchema = z.enum(["queue", "guide"]);
 const electronReleaseChannelSchema = z.enum(["stable", "preview"]);
 const desktopZoomLevelSchema = z.number().int().min(-3).max(5);
+/**
+ * 0 = follow the model's own context window. Below the core minimum (32k) a ceiling would
+ * compact every step, so those values are refused here instead of being silently ignored later.
+ */
+const compactContextCeilingTokensSchema = z.union([
+  z.literal(0),
+  z.number().int().min(32_000).max(10_000_000),
+]);
 const desktopWindowSizeSchema = z.object({
   width: z.number().int().min(480),
   height: z.number().int().min(640),
@@ -105,6 +113,48 @@ const remoteWorkspaceTargetSchema = z.discriminatedUnion("kind", [
     container: nonEmptyStringSchema,
   }),
 ]);
+
+const zaicodeDirectorPreferencesSchema = z.object({
+  enabled: z.boolean(),
+  modelId: z.string().nullable(),
+  mode: z.enum(["UNTIL_CLEAN", "BOUNDED"]),
+  policy: z.discriminatedUnion("kind", [
+    z.object({ kind: z.literal("default"), version: z.string() }),
+    z.object({ kind: z.literal("custom"), version: z.string(), text: z.string() }),
+  ]),
+  modelPolicy: z.object({
+    projectModelIds: z.record(z.string(), z.string()),
+    reasoningEffort: z.enum(["low", "medium", "high"]).nullable(),
+    fallback: z.object({ mode: z.enum(["fail_closed", "fallback"]), modelId: z.string().nullable() }),
+  }),
+  projects: z.array(z.object({
+    workspaceKey: nonEmptyStringSchema,
+    workspacePath: nonEmptyStringSchema,
+    projectName: nonEmptyStringSchema,
+    watching: z.boolean(),
+    acceptanceCriteria: z.string(),
+  })),
+  budgets: z.object({
+    auditDepth: z.enum(["quick", "deep", "adaptive"]),
+    /** SAIHANDOFF XXVII §4: CUSTOM carries any supported positive safe integer. */
+    concurrencyMode: z.enum(["unlimited", "adaptive", "custom"]).optional(),
+    maxConcurrency: z.number().int().refine((value) => Number.isSafeInteger(value) && value >= 1, {
+      message: "maxConcurrency must be a positive safe integer",
+    }),
+    maxIterations: z.number().int().positive().nullable(),
+    maxModelCalls: z.number().int().positive().nullable().optional(),
+    unlimitedModelCalls: z.boolean().optional(),
+    costCeiling: z.number().nonnegative().nullable(),
+  }),
+  triggers: z.object({
+    onGoalVerifiedComplete: z.boolean(),
+    onGoalClaimedComplete: z.boolean().optional(),
+    onTicketCompleted: z.boolean(),
+    onExecutorHandback: z.boolean(),
+    onJobTerminal: z.boolean().optional(),
+    manualReaudit: z.boolean(),
+  }),
+});
 
 const appWorkspaceSessionEntrySchema = z.discriminatedUnion("kind", [
   z.object({
@@ -423,6 +473,7 @@ function migrateLegacyWorkspaceSession(value: unknown): unknown {
 
 const appSettingsObjectSchema = z.object({
   recentProjects: z.array(z.string()).default([]),
+  zaicodeDirectorPreferences: zaicodeDirectorPreferencesSchema.optional(),
   locale: localeSchema.default("zh-CN"),
   // 快捷键用户覆盖（语义校验在 ui/src/shortcuts 生效表阶段容错，schema 只管形状）
   shortcutBindings: z.record(z.string(), z.array(z.string())).optional(),
@@ -457,6 +508,7 @@ const appSettingsObjectSchema = z.object({
   zcodeInteractionBehavior: zcodeInteractionBehaviorSchema.default("queue"),
   askUserQuestionAutoResolutionEnabled: z.boolean().default(true),
   modelIoFullRetentionEnabled: z.boolean().default(false),
+  compactContextCeilingTokens: compactContextCeilingTokensSchema.optional(),
   startPlanRecommendationDismissed: z.boolean().default(false),
   providerFamilyConnectionSelections: providerFamilyConnectionSelectionSettingsSchema.default({}),
   providerFamilyDomain: providerFamilyDomainSchema.optional(),
@@ -470,6 +522,8 @@ const appSettingsObjectSchema = z.object({
   lastActiveTabIndex: z.number().int().nonnegative().default(0),
   lastActiveTaskByWorkspace: z.record(z.string(), z.string()).optional(),
   dataBaseDir: z.string().trim().min(1).optional(),
+  sessionsStorageDir: z.string().trim().min(1).optional(),
+  inkwellDir: z.string().trim().min(1).optional(),
   pendingPostUpdateReleaseNotes: postUpdateReleaseNotesPayloadSchema.optional(),
   receivePreviewUpdates: z.boolean().default(false),
   autoDownloadAndInstallUpdates: z.boolean().default(false),
@@ -496,6 +550,7 @@ export const appSettingsSchema = z.preprocess(
 
 export const appSettingsPatchSchema = z.object({
   recentProjects: z.array(z.string()).optional(),
+  zaicodeDirectorPreferences: zaicodeDirectorPreferencesSchema.optional(),
   locale: localeSchema.optional(),
   shortcutBindings: z.record(z.string(), z.array(z.string())).optional(),
   localePreference: localePreferenceSchema.optional(),
@@ -525,6 +580,7 @@ export const appSettingsPatchSchema = z.object({
   zcodeInteractionBehavior: zcodeInteractionBehaviorSchema.optional(),
   askUserQuestionAutoResolutionEnabled: z.boolean().optional(),
   modelIoFullRetentionEnabled: z.boolean().optional(),
+  compactContextCeilingTokens: compactContextCeilingTokensSchema.optional(),
   startPlanRecommendationDismissed: z.boolean().optional(),
   providerFamilyConnectionSelections: providerFamilyConnectionSelectionSettingsSchema.optional(),
   providerFamilyDomain: z.union([providerFamilyDomainSchema, z.literal("")]).optional(),
@@ -555,6 +611,8 @@ export const appSettingsPatchSchema = z.object({
   lastActiveTabIndex: z.number().int().nonnegative().optional(),
   lastActiveTaskByWorkspace: z.record(z.string(), z.string()).optional(),
   dataBaseDir: z.string().trim().min(1).optional(),
+  sessionsStorageDir: z.string().trim().optional(),
+  inkwellDir: z.string().trim().optional(),
   pendingPostUpdateReleaseNotes: postUpdateReleaseNotesPayloadSchema.optional(),
   receivePreviewUpdates: z.boolean().optional(),
   skippedElectronUpdateVersions: makePartialRecord(

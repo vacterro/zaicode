@@ -26,7 +26,6 @@ import { Button } from "@/components/ui/button.js";
 import { toast } from "@/components/ui/toast.js";
 import { ControlHintTooltip } from "@/ControlHintTooltip.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
-import { useConfirmDialog } from "@/hooks/useConfirmDialog.js";
 import { logger } from "@/logger.js";
 import { McpServerForm } from "@/settings/McpServerForm.js";
 import { McpServerList, McpStatusDot } from "@/settings/McpServerList.js";
@@ -567,7 +566,6 @@ export function McpSettingsSection({
   showMarketplaceBreadcrumb = false,
 }: McpSettingsSectionProps) {
   const { intl, locale } = useZCodeIntl();
-  const confirmDialog = useConfirmDialog();
   const services = useWorkspaceServices(
     workspacePath,
     remoteSessionId,
@@ -1274,21 +1272,6 @@ export function McpSettingsSection({
   }
 
   async function handleDelete(server: ZCodeMcpServer) {
-    const confirmed = await confirmDialog({
-      title: intl.formatMessage({ id: "settings.mcp.deleteConfirmTitle" }, { name: server.name }),
-      description: intl.formatMessage({
-        id: "settings.mcp.deleteConfirmDescription",
-      }),
-      confirmLabel: intl.formatMessage({
-        id: "settings.mcp.deleteConfirmAction",
-      }),
-      cancelLabel: intl.formatMessage({ id: "common.cancel" }),
-    });
-
-    if (!confirmed) {
-      return;
-    }
-
     await deleteScopedMcpServer(server.source, server.name, server.projectPath);
     setEditingServer(null);
     setShowForm(false);

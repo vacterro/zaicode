@@ -135,11 +135,7 @@ def main() -> int:
         except Exception:
             pass
 
-    temp_parent = None
-    if os.name == "nt" and os.environ.get("LOCALAPPDATA"):
-        temp_parent = Path(os.environ["LOCALAPPDATA"]) / "Temp"
-        temp_parent.mkdir(parents=True, exist_ok=True)
-    tmp = Path(tempfile.mkdtemp(prefix="audit_parity_", dir=temp_parent))
+    tmp = Path(tempfile.mkdtemp(prefix="audit_parity_"))
     pristine = tmp / "pristine"
     shutil.copytree(HOME, pristine, ignore=ac.IGNORE)
 

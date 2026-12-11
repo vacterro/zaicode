@@ -7,6 +7,8 @@ export function createDesktopPlatform(options: {
   isLocalDevelopmentRuntime: boolean;
 }): IPlatformService {
   return {
+    getResourceUsageSnapshot: window.zcode.getResourceUsageSnapshot,
+    setResourceUsageSamplingActive: window.zcode.setResourceUsageSamplingActive,
     canSelectFilePath: true,
     createLocalMediaPreviewUrl: buildLocalMediaPreviewUrl,
     isLocalDevelopmentRuntime: options.isLocalDevelopmentRuntime,
@@ -14,6 +16,14 @@ export function createDesktopPlatform(options: {
     writeClipboardText: (text) => window.zcode.writeClipboardText(text),
     writeClipboardFiles: window.zcode.writeClipboardFiles
       ? (paths) => window.zcode.writeClipboardFiles!(paths)
+      : undefined,
+    // T-640: conditional like printPageToPdf — the UI detects the capability by
+    // presence, so an older preload must leave it undefined rather than fail late.
+    registerSaipenSource: window.zcode.registerSaipenSource
+      ? (request) => window.zcode.registerSaipenSource!(request)
+      : undefined,
+    collectSaipenProducer: window.zcode.collectSaipenProducer
+      ? (request) => window.zcode.collectSaipenProducer!(request)
       : undefined,
     selectFile: () => window.zcode.selectFile(),
     selectFiles: () => window.zcode.selectFiles?.() ?? Promise.resolve([]),
@@ -204,6 +214,19 @@ export function createDesktopPlatform(options: {
     getDesktopSessionActivity: () =>
       window.zcode.getDesktopSessionActivity?.() ??
       Promise.resolve({ runningAgentSessionCount: 0 }),
+    // SRC-358/T-510: Host-owned execution admission; absent when the Host has no lease surface.
+    acquireHostExecutionLease: window.zcode.acquireHostExecutionLease
+      ? (request) => window.zcode.acquireHostExecutionLease!(request)
+      : undefined,
+    markHostExecutionAccepted: window.zcode.markHostExecutionAccepted
+      ? (request) => window.zcode.markHostExecutionAccepted!(request)
+      : undefined,
+    releaseHostExecutionLease: window.zcode.releaseHostExecutionLease
+      ? (request) => window.zcode.releaseHostExecutionLease!(request)
+      : undefined,
+    onHostExecutionLeaseChanged: window.zcode.onHostExecutionLeaseChanged
+      ? (callback) => window.zcode.onHostExecutionLeaseChanged!(callback)
+      : undefined,
     getZCodeStdioTapDevState: () =>
       window.zcode.getZCodeStdioTapDevState?.() ??
       Promise.resolve({ enabled: false, visible: false, logDir: "", statePath: "" }),

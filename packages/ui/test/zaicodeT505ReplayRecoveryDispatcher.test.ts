@@ -11,6 +11,7 @@ import {
   type ZaicodeSessionBrief,
   type ZaicodeSessionFailureBrief,
 } from "../src/zaicode/zaicodeReplayRecovery.js";
+import { claimZaicodeRecovery, releaseZaicodeRecovery } from "../src/zaicode/zaicodeRetrySafety.js";
 
 function baseBrief(overrides: Partial<ZaicodeSessionBrief> = {}): ZaicodeSessionBrief {
   return {
@@ -44,13 +45,6 @@ function baseFailure(overrides: Partial<ZaicodeSessionFailureBrief> = {}): Zaico
   };
 }
 
-// ---- R01: MAIN is actively executing, new OUTBOX appears - no auto collect ----
-// This tests the collect guard, not the replay recovery dispatcher directly.
-// The collect behavior is tested in zaicodeT186CollectScheduler.test.ts.
-
-// ---- R04: MAIN work fully settled, no executable primary work, ready OUTBOX exists - one automatic collect admitted ----
-// Also tested in collect scheduler tests.
-
 // ---- R17: Auto retry produces same permanent invalid_request - breaker stops identical retries ----
 test("R17: zaicodeReplayRecoveryAllowsContinuation blocks retry for non-retryable invalid_request", () => {
   const brief = baseBrief({
@@ -61,13 +55,8 @@ test("R17: zaicodeReplayRecoveryAllowsContinuation blocks retry for non-retryabl
       awaitingToolResultReconciliation: false,
     }),
   });
-  // The verdict would be BLOCK_UNSAFE_WHOLE_TURN_REPLAY for a request-shaped failure
-  // that is not retryable. This should return false.
   const result = zaicodeReplayRecoveryAllowsContinuation(brief);
-  // The actual behavior depends on the verdict from zaicodeReplaySafetyOfBrief
-  // This test documents the expected contract: request-shaped rejections that are
-  // not transient should not allow plain continuation.
-  assert.equal(typeof result, "boolean");
+  assert.equal(result, false, "committed turn without anchor must block plain continuation");
 });
 
 // ---- R18: Transient pre-commit transport failure - eligible normal retry remains functional ----
@@ -75,18 +64,15 @@ test("R18: planZaicodeReplayRecovery returns RETRY_PRECOMMIT_REQUEST for transie
   const brief = baseBrief({
     failed: true,
     failure: baseFailure({
-      commitProvenance: "PRE_COMMIT_REQUEST",
+      commitProvenance: "NO_OUTPUT",
       durableRecoveryAnchorId: "",
       awaitingToolResultReconciliation: false,
     }),
   });
   const plan = planZaicodeReplayRecovery(brief);
-  // A pre-commit request failure should allow a plain retry
-  assert.ok(plan !== undefined);
-  if (plan && isZaicodeReplayRecoverySend(plan)) {
-    assert.equal(plan.action, "retry");
-    assert.equal(plan.decision, "RETRY_PRECOMMIT_REQUEST");
-  }
+  assert.ok(plan !== undefined, "plan must be defined");
+  assert.equal(plan.action, "retry");
+  assert.equal(plan.decision, "RETRY_PRECOMMIT_REQUEST");
 });
 
 // ---- R19: Post-commit stream failure - no unsafe whole-turn replay ----
@@ -100,15 +86,12 @@ test("R19: planZaicodeReplayRecovery blocks whole-turn replay for committed turn
     }),
   });
   const plan = planZaicodeReplayRecovery(brief);
-  // Without an anchor, a committed turn must block whole-turn replay
-  assert.ok(plan !== undefined);
-  if (plan && plan.action === "block") {
-    assert.equal(plan.decision, "BLOCK_UNSAFE_WHOLE_TURN_REPLAY");
-  }
+  assert.ok(plan !== undefined, "plan must be defined");
+  assert.equal(plan.action, "block");
+  assert.equal(plan.decision, "BLOCK_UNSAFE_WHOLE_TURN_REPLAY");
 });
 
 // ---- R20: Tool result committed and anchor exists - safe checkpoint continuation happens exactly once ----
-// When awaitingToolResultReconciliation is true, the decision is RECONCILE_COMMITTED_TOOL_RESULT
 test("R20: planZaicodeReplayRecovery returns RECONCILE_COMMITTED_TOOL_RESULT with valid anchor", () => {
   const brief = baseBrief({
     failed: true,
@@ -119,12 +102,10 @@ test("R20: planZaicodeReplayRecovery returns RECONCILE_COMMITTED_TOOL_RESULT wit
     }),
   });
   const plan = planZaicodeReplayRecovery(brief);
-  assert.ok(plan !== undefined);
-  if (plan && isZaicodeReplayRecoverySend(plan)) {
-    assert.equal(plan.action, "reconcile");
-    assert.equal(plan.decision, "RECONCILE_COMMITTED_TOOL_RESULT");
-    assert.equal(plan.anchorId, "anchor-123");
-  }
+  assert.ok(plan !== undefined, "plan must be defined");
+  assert.equal(plan.action, "reconcile");
+  assert.equal(plan.decision, "RECONCILE_COMMITTED_TOOL_RESULT");
+  assert.equal((plan as any).anchorId, "anchor-123");
 });
 
 test("R20: planZaicodeReplayRecovery returns RESUME_FROM_DURABLE_ANCHOR for committed turn without reconciliation", () => {
@@ -137,35 +118,11 @@ test("R20: planZaicodeReplayRecovery returns RESUME_FROM_DURABLE_ANCHOR for comm
     }),
   });
   const plan = planZaicodeReplayRecovery(brief);
-  assert.ok(plan !== undefined);
-  if (plan && isZaicodeReplayRecoverySend(plan)) {
-    assert.equal(plan.action, "resume");
-    assert.equal(plan.decision, "RESUME_FROM_DURABLE_ANCHOR");
-    assert.equal(plan.anchorId, "anchor-123");
-  }
+  assert.ok(plan !== undefined, "plan must be defined");
+  assert.equal(plan.action, "resume");
+  assert.equal(plan.decision, "RESUME_FROM_DURABLE_ANCHOR");
+  assert.equal((plan as any).anchorId, "anchor-123");
 });
-
-test("R20: planZaicodeReplayRecovery returns RECONCILE_COMMITTED_TOOL_RESULT for awaiting reconciliation", () => {
-  const brief = baseBrief({
-    failed: true,
-    failure: baseFailure({
-      commitProvenance: "TOOL_RESULT_COMMITTED",
-      durableRecoveryAnchorId: "anchor-123",
-      awaitingToolResultReconciliation: true,
-    }),
-  });
-  const plan = planZaicodeReplayRecovery(brief);
-  // The verdict could be either RESUME or RECONCILE depending on the exact state
-  // Both are valid checkpoint continuations
-  assert.ok(plan !== undefined);
-  if (plan && isZaicodeReplayRecoverySend(plan)) {
-    assert.ok(plan.action === "resume" || plan.action === "reconcile");
-    assert.ok(plan.anchorId === "anchor-123");
-  }
-});
-
-// ---- R21: Model process exits while session marked running - background liveness detects orphan ----
-// This is tested via isZaicodeCutOffForRecovery in zaicodeTurnRetryWatch.test.ts
 
 // ---- R22: Terminal model turn leaves unfinished SAIPEN Work - one eligible canonical continuation ----
 test("R22: planZaicodeReplayRecovery handles unfinished goal with SAIPEN active", () => {
@@ -174,37 +131,34 @@ test("R22: planZaicodeReplayRecovery handles unfinished goal with SAIPEN active"
     goalStatus: "active",
     goalObjective: "cc all",
     failure: baseFailure({
-      commitProvenance: "PRE_COMMIT_REQUEST",
+      commitProvenance: "NO_OUTPUT",
       durableRecoveryAnchorId: "",
       awaitingToolResultReconciliation: false,
     }),
   });
   const plan = planZaicodeReplayRecovery(brief);
-  assert.ok(plan !== undefined);
-  if (plan && isZaicodeReplayRecoverySend(plan)) {
-    assert.equal(plan.action, "retry");
-  }
+  assert.ok(plan !== undefined, "plan must be defined");
+  assert.equal(plan.action, "retry");
+  assert.equal(plan.decision, "RETRY_PRECOMMIT_REQUEST");
 });
 
 // ---- R23: Elapsed "Töötas" - supervisor derives actual status from host evidence ----
-// This tests that the recovery uses brief.failure and brief.crashCut, not UI display text
 test("R23: planZaicodeReplayRecovery uses brief.failure not display text", () => {
   const brief = baseBrief({
     failed: true,
     failure: baseFailure({
       commitProvenance: "TOOL_RESULT_COMMITTED",
       durableRecoveryAnchorId: "anchor-123",
-      awaitingToolResultReconciliation: true,
+      awaitingToolResultReconciliation: false,
     }),
-    // Simulate stale UI showing "Töötas" but host says failed
   });
   const plan = planZaicodeReplayRecovery(brief);
-  // Should base decision on failure data, not on any display field
-  assert.ok(plan !== undefined);
+  assert.ok(plan !== undefined, "plan must be defined");
+  assert.equal(plan.action, "resume");
+  assert.equal(plan.decision, "RESUME_FROM_DURABLE_ANCHOR");
 });
 
 // ---- R24: Auto ON with no eligible work - no continuous prompts or token-burning polling ----
-// This tests that the retry watch only schedules when there's eligible work
 test("R24: zaicodeReplayRecoveryAllowsContinuation returns false when no failure", () => {
   const brief = baseBrief({ failed: false });
   const result = zaicodeReplayRecoveryAllowsContinuation(brief);
@@ -287,14 +241,14 @@ test("decideZaicodeQueuePromotion blocks when UNKNOWN_SIDE_EFFECT", () => {
   assert.equal(result.reason, "unreconciled-effect");
 });
 
-test("decideZaicodeQueuePromotion blocks when awaiting reconciliation without anchor", () => {
+test("decideZaicodeQueuePromotion blocks when awaiting reconciliation", () => {
   const result = decideZaicodeQueuePromotion({
     running: false,
     waiting: false,
     manuallyStopped: false,
     failure: {
       commitProvenance: "TOOL_RESULT_COMMITTED",
-      durableRecoveryAnchorId: "",
+      durableRecoveryAnchorId: "anchor-123",
       awaitingToolResultReconciliation: true,
     },
     recoveryPending: false,
@@ -303,14 +257,108 @@ test("decideZaicodeQueuePromotion blocks when awaiting reconciliation without an
   assert.equal(result.reason, "unreconciled-effect");
 });
 
+test("Section 3 RED/GREEN: committed result with valid anchor and completed reconciliation admits queue promotion", () => {
+  const result = decideZaicodeQueuePromotion({
+    running: false,
+    waiting: false,
+    manuallyStopped: false,
+    failure: {
+      commitProvenance: "TOOL_RESULT_COMMITTED",
+      durableRecoveryAnchorId: "anchor-safe-123",
+      awaitingToolResultReconciliation: false,
+      reconciliationState: "completed",
+    },
+    recoveryPending: false,
+  });
+  assert.equal(result.admit, true, "GREEN CONTROL: completed reconciliation with valid anchor admits promotion");
+});
+
+test("Section 3 RED/GREEN: committed result without explicit completed settlement BLOCKS queue promotion", () => {
+  const resultAbsent = decideZaicodeQueuePromotion({
+    running: false,
+    waiting: false,
+    manuallyStopped: false,
+    failure: {
+      commitProvenance: "TOOL_RESULT_COMMITTED",
+      durableRecoveryAnchorId: "anchor-safe-123",
+      awaitingToolResultReconciliation: false,
+    },
+    recoveryPending: false,
+  });
+  assert.equal(resultAbsent.admit, false, "absent reconciliationState is not positive evidence");
+  assert.equal(resultAbsent.reason, "unreconciled-effect");
+
+  const resultUnknown = decideZaicodeQueuePromotion({
+    running: false,
+    waiting: false,
+    manuallyStopped: false,
+    failure: {
+      commitProvenance: "TOOL_RESULT_COMMITTED",
+      durableRecoveryAnchorId: "anchor-safe-123",
+      reconciliationState: "unknown",
+    },
+    recoveryPending: false,
+  });
+  assert.equal(resultUnknown.admit, false, "unknown reconciliation must block promotion");
+  assert.equal(resultUnknown.reason, "unreconciled-effect");
+
+  const resultFailed = decideZaicodeQueuePromotion({
+    running: false,
+    waiting: false,
+    manuallyStopped: false,
+    failure: {
+      commitProvenance: "TOOL_RESULT_COMMITTED",
+      durableRecoveryAnchorId: "anchor-safe-123",
+      reconciliationState: "failed",
+    },
+    recoveryPending: false,
+  });
+  assert.equal(resultFailed.admit, false, "failed reconciliation must block promotion");
+  assert.equal(resultFailed.reason, "unreconciled-effect");
+});
+
+test("Section 3 RED/GREEN: committed result with valid anchor but awaiting reconciliation BLOCKS queue promotion", () => {
+  const result = decideZaicodeQueuePromotion({
+    running: false,
+    waiting: false,
+    manuallyStopped: false,
+    failure: {
+      commitProvenance: "TOOL_RESULT_COMMITTED",
+      durableRecoveryAnchorId: "anchor-safe-123",
+      awaitingToolResultReconciliation: true,
+    },
+    recoveryPending: false,
+  });
+  assert.equal(result.admit, false, "reconciliation not yet complete must block promotion");
+  assert.equal(result.reason, "unreconciled-effect");
+});
+
+test("Section 3 RED/GREEN: committed result without anchor BLOCKS queue promotion", () => {
+  const result = decideZaicodeQueuePromotion({
+    running: false,
+    waiting: false,
+    manuallyStopped: false,
+    failure: {
+      commitProvenance: "TOOL_RESULT_COMMITTED",
+      durableRecoveryAnchorId: "",
+      awaitingToolResultReconciliation: false,
+    },
+    recoveryPending: false,
+  });
+  assert.equal(result.admit, false, "unanchored committed result must block promotion");
+  assert.equal(result.reason, "unreconciled-effect");
+});
+
 // ---- Recovery claim tests ----
 test("zaicodeReplayRecoveryPending returns true when claim held", () => {
   const sessionId = "test-session-recovery";
   const updatedAt = Date.now();
-  // Clean up any existing claim
-  // Note: zaicodeRecoveryClaimed is a read-only check
-  const result = zaicodeReplayRecoveryPending(sessionId, updatedAt);
-  assert.equal(typeof result, "boolean");
+  assert.equal(zaicodeReplayRecoveryPending(sessionId, updatedAt), false);
+  const claimed = claimZaicodeRecovery(sessionId, updatedAt);
+  assert.equal(claimed, true);
+  assert.equal(zaicodeReplayRecoveryPending(sessionId, updatedAt), true);
+  releaseZaicodeRecovery(sessionId);
+  assert.equal(zaicodeReplayRecoveryPending(sessionId, updatedAt), false);
 });
 
 test("isZaicodeReplayRecoverySend correctly identifies send actions", () => {
@@ -335,19 +383,20 @@ test("planZaicodeReplayRecovery returns undefined for non-failed brief", () => {
 });
 
 test("planZaicodeReplayRecovery blocks for BLOCK_AUTHORIZATION", () => {
-  // This would require mocking the verdict, but we test the planOfVerdict logic indirectly
   const brief = baseBrief({
     failed: true,
     failure: baseFailure({
-      commitProvenance: "TOOL_RESULT_COMMITTED",
+      code: "403_FORBIDDEN",
+      reason: "policy_refusal",
+      commitProvenance: "NO_OUTPUT",
       durableRecoveryAnchorId: "",
       awaitingToolResultReconciliation: false,
     }),
   });
-  // The actual decision depends on zaicodeReplaySafetyOfBrief which reads from the host
-  // This test documents that BLOCK_AUTHORIZATION results in a block plan
   const plan = planZaicodeReplayRecovery(brief);
-  assert.ok(plan === undefined || plan.action === "block" || plan.action === "wait");
+  assert.ok(plan !== undefined, "plan must be defined");
+  assert.equal(plan.action, "block");
+  assert.equal(plan.decision, "BLOCK_AUTHORIZATION");
 });
 
 // ---- R16: Background turn retry and queue retry race - one authorized recovery owner ----

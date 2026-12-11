@@ -172,6 +172,13 @@ export const RG_SAFE_FLAGS = {
   "--type-not": "string",
   "--unrestricted": "none",
   "--with-filename": "none",
+  "-a": "none",
+  "--encoding": "string",
+  "--no-config": "none",
+  "--no-heading": "none",
+  "--stats": "none",
+  "--text": "none",
+  "--vimgrep": "none",
   "--word-regexp": "none",
 } as const satisfies Readonly<Record<string, SafeFlagValue>>;
 

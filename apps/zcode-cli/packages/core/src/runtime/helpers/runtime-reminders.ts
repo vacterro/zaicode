@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   legacySyntheticRuntimeMetadata,
   systemReminderRuntimeMetadata,
@@ -168,14 +169,62 @@ export function shouldBuildTodoReminder(entries: readonly RuntimeMessageEntry[])
   );
 }
 
-export function buildTodoReminderBody(todos: readonly TodoItem[]): string {
+const TODO_REMINDER_REVISION_PATTERN = /<!-- todo-revision: ([0-9a-f]{64}) -->/;
+
+function todoListRevision(todos: readonly TodoItem[]): string {
+  return createHash("sha256")
+    .update(formatTodoListForReminder(todos).join("\n"), "utf8")
+    .digest("hex");
+}
+
+function runtimeMessageText(entry: RuntimeMessageEntry): string {
+  if (entry.kind === "attachment") return entry.content;
+  const content: unknown = entry.message.content;
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content
+    .map((part) => {
+      if (typeof part === "string") return part;
+      if (part && typeof part === "object" && typeof (part as { text?: unknown }).text === "string") {
+        return (part as { text: string }).text;
+      }
+      return "";
+    })
+    .join("");
+}
+
+/**
+ * SAIHANDOFF XXVII §6: the reminder is revision-aware. The full TODO list is
+ * sent only when it changed since the last reminder; an unchanged list is a
+ * repeated payload, not new information. The durable revision marker keeps the
+ * comparison stable across rounds where the list was intentionally omitted.
+ */
+export function todoReminderListChanged(
+  entries: readonly RuntimeMessageEntry[],
+  todos: readonly TodoItem[],
+): boolean {
+  const current = todoListRevision(todos);
+  for (let index = entries.length - 1; index >= 0; index--) {
+    const entry = entries[index]!;
+    if (entry.metadata?.source !== "todo_reminder") continue;
+    const match = TODO_REMINDER_REVISION_PATTERN.exec(runtimeMessageText(entry));
+    return !match || match[1] !== current;
+  }
+  return true;
+}
+
+export function buildTodoReminderBody(
+  todos: readonly TodoItem[],
+  includeList = true,
+): string {
   const lines = [
     "The TodoWrite tool hasn't been used recently. If you're working on tasks that would benefit from tracking progress, consider using the TodoWrite tool to track progress. Also consider cleaning up the todo list if has become stale and no longer matches what you are working on. Only use it if it's relevant to the current work. This is just a gentle reminder - ignore if not applicable.",
   ];
-  if (todos.length > 0) {
+  if (includeList && todos.length > 0) {
     const currentTodos = `[${formatTodoListForReminder(todos).join("\n")}]`;
     lines.push("", "Here are the existing contents of your todo list:", "", currentTodos);
   }
+  lines.push("", `<!-- todo-revision: ${todoListRevision(todos)} -->`);
   return lines.join("\n");
 }
 

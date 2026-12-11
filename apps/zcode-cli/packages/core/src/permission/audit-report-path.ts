@@ -21,7 +21,11 @@
 import { homedir } from "node:os";
 import { basename, isAbsolute, join, relative, resolve } from "node:path";
 
-import { ZAICODE_AUDIT_QUICK3_PROFILE, isZaicodeProductMode } from "@zcode/shared";
+import {
+  ZAICODE_AUDIT_QUICK3_PROFILE,
+  ZAICODE_DIRECT_REVIEW_REPORT_SUFFIX,
+  isZaicodeProductMode,
+} from "@zcode/shared";
 
 /** 审计库目录名，与 services 里 `join(getAppConfigDir(), "zaicode-audits")` 是同一处。 */
 export const ZAICODE_AUDIT_STORE_DIRNAME = "zaicode-audits";
@@ -52,6 +56,7 @@ const AUDIT_REPORT_SUFFIXES: readonly string[] = [
   ...ZAICODE_AUDIT_QUICK3_PROFILE.waves.map((wave) => wave.outputFile.replace("<Project>", "")),
   ZAICODE_AUDIT_QUICK3_PROFILE.combinedBasename,
 ];
+const DIRECT_REVIEW_ID = /^direct-[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
 
 interface AuditReportWriteInput {
   /** 工具名；只有 `Write` 参与判定。 */
@@ -101,5 +106,10 @@ export function isAuditReportWrite(input: AuditReportWriteInput): boolean {
   const segments = relativePath.split(/[\\/]+/u);
   if (segments.length !== 2) return false;
   if (segments[0] !== input.campaignId.trim()) return false;
-  return AUDIT_REPORT_SUFFIXES.some((suffix) => basename(resolvedPath).endsWith(suffix));
+  const filename = basename(resolvedPath);
+  if (DIRECT_REVIEW_ID.test(segments[0])) {
+    return filename.length > ZAICODE_DIRECT_REVIEW_REPORT_SUFFIX.length &&
+      filename.endsWith(ZAICODE_DIRECT_REVIEW_REPORT_SUFFIX);
+  }
+  return AUDIT_REPORT_SUFFIXES.some((suffix) => filename.endsWith(suffix));
 }

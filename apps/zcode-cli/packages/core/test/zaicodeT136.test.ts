@@ -4,8 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import {
-  ZAICODE_COMPACT_CONTEXT_TOKENS,
+  ZAICODE_COMPACT_ECONOMY_PRESET_TOKENS,
   resolveZaicodeCompactCeiling,
+  resolveZaicodeCompactCeilingPolicy,
   zaicodeCompactContextWindow,
 } from "../src/compact/zaicode-context-ceiling.js";
 import { getAutoCompactThreshold } from "../src/compact/policy.js";
@@ -25,18 +26,44 @@ import type { ToolExecutionContext } from "../src/tool/types.js";
 
 const ZAICODE_ENV = { ZCODE_ZAICODE_MODE: "1" } as NodeJS.ProcessEnv;
 
-test("ZAICODE compacts a 1M-token model as if its window were 200k", () => {
-  assert.equal(zaicodeCompactContextWindow(1_000_000, ZAICODE_ENV), ZAICODE_COMPACT_CONTEXT_TOKENS);
+test("ZAICODE without an explicit ceiling follows a 1M-token model window", () => {
+  assert.equal(zaicodeCompactContextWindow(1_000_000, ZAICODE_ENV), 1_000_000);
   assert.equal(zaicodeCompactContextWindow(128_000, ZAICODE_ENV), 128_000);
   assert.equal(zaicodeCompactContextWindow(undefined, ZAICODE_ENV), undefined);
-  // The threshold the runtime compares provider usage with drops from ~966k to ~166k.
-  const before = getAutoCompactThreshold({ contextWindow: 1_000_000, maxOutputTokens: 32_000 });
-  const after = getAutoCompactThreshold({
+  // The threshold the runtime compares provider usage with stays near the model window.
+  const unsetCeiling = resolveZaicodeCompactCeilingPolicy(ZAICODE_ENV);
+  assert.equal(unsetCeiling.ceilingTokens, null);
+  assert.equal(unsetCeiling.source, "unset_model_window");
+  const threshold = getAutoCompactThreshold({
     contextWindow: zaicodeCompactContextWindow(1_000_000, ZAICODE_ENV),
     maxOutputTokens: 32_000,
   });
-  assert.ok(before > 900_000, `before ${before}`);
-  assert.ok(after < 200_000 && after > 150_000, `after ${after}`);
+  assert.ok(threshold > 900_000, `threshold ${threshold}`);
+});
+
+test("the 200k value is only an explicit economy preset", () => {
+  assert.equal(
+    zaicodeCompactContextWindow(1_000_000, {
+      ...ZAICODE_ENV,
+      ZAICODE_COMPACT_CONTEXT_TOKENS: String(ZAICODE_COMPACT_ECONOMY_PRESET_TOKENS),
+    }),
+    ZAICODE_COMPACT_ECONOMY_PRESET_TOKENS,
+  );
+  // The preset still cannot raise a smaller model window.
+  assert.equal(
+    zaicodeCompactContextWindow(128_000, {
+      ...ZAICODE_ENV,
+      ZAICODE_COMPACT_CONTEXT_TOKENS: String(ZAICODE_COMPACT_ECONOMY_PRESET_TOKENS),
+    }),
+    128_000,
+  );
+  assert.equal(
+    getAutoCompactThreshold({
+      contextWindow: ZAICODE_COMPACT_ECONOMY_PRESET_TOKENS,
+      maxOutputTokens: 32_000,
+    }),
+    ZAICODE_COMPACT_ECONOMY_PRESET_TOKENS - 21_000 - 13_000,
+  );
 });
 
 test("the compaction ceiling is ZAICODE-only and can be moved or switched off", () => {
@@ -46,11 +73,20 @@ test("the compaction ceiling is ZAICODE-only and can be moved or switched off", 
     resolveZaicodeCompactCeiling({ ...ZAICODE_ENV, ZAICODE_COMPACT_CONTEXT_TOKENS: "400000" }),
     400_000,
   );
-  // A ceiling so small it would compact every step is ignored.
-  assert.equal(
-    resolveZaicodeCompactCeiling({ ...ZAICODE_ENV, ZAICODE_COMPACT_CONTEXT_TOKENS: "1000" }),
-    ZAICODE_COMPACT_CONTEXT_TOKENS,
-  );
+  // A ceiling so small it would compact every step is ignored, not replaced by 200k.
+  const belowMinimum = resolveZaicodeCompactCeilingPolicy({
+    ...ZAICODE_ENV,
+    ZAICODE_COMPACT_CONTEXT_TOKENS: "1000",
+  });
+  assert.equal(belowMinimum.ceilingTokens, null);
+  assert.equal(belowMinimum.source, "below_minimum");
+  // Unparsable input is also ignored and reported, never silently defaulted.
+  const invalid = resolveZaicodeCompactCeilingPolicy({
+    ...ZAICODE_ENV,
+    ZAICODE_COMPACT_CONTEXT_TOKENS: "lots",
+  });
+  assert.equal(invalid.ceilingTokens, null);
+  assert.equal(invalid.source, "invalid_value");
 });
 
 test("a TaskOutput wait is capped in ZAICODE only", () => {

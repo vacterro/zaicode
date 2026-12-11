@@ -71,7 +71,7 @@
         "max-lines": [
           "error",
           {
-            "max": 1642,
+            "max": 1641,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -131,7 +131,7 @@
         "max-lines": [
           "error",
           {
-            "max": 562,
+            "max": 556,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -176,7 +176,7 @@
         "max-lines": [
           "error",
           {
-            "max": 621,
+            "max": 590,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -191,7 +191,7 @@
         "max-lines": [
           "error",
           {
-            "max": 1534,
+            "max": 1535,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -311,7 +311,7 @@
         "max-lines": [
           "error",
           {
-            "max": 821,
+            "max": 805,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -341,7 +341,22 @@
         "max-lines": [
           "error",
           {
-            "max": 922,
+            "max": 955,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "src/storage/session-store/repositories/session-inputs.ts"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 473,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -356,7 +371,7 @@
         "max-lines": [
           "error",
           {
-            "max": 422,
+            "max": 549,
             "skipBlankLines": true,
             "skipComments": true
           }

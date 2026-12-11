@@ -7,6 +7,87 @@
   },
   "overrides": [
     {
+      // T-620: measured after the embedded-workspace layout (bounded viewport,
+      // per-tab scroll memory, selection projection).
+      // SAIHANDOFF §§4-6: + project-scoped stop-scope and inherited-policy chips.
+      // T-758 XXV §8: + the live/snapshot distinction passed into the lanes.
+      "files": ["packages/ui/src/zaicode/director/ZaicodeDirectorLiveConsole.tsx"],
+      "rules": {
+        "max-lines": ["error", { "max": 647, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      // T-755: explicit recovery-incident identity, durable parent lineage and
+      // the no-arbitrary-bind fence; re-measured at 408 counted lines.
+      "files": ["packages/ui/src/zaicode/zaicodeSessionFreshChatFallback.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 408, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      // SAIHANDOFF §4/§6: measured after the composer stop-scope and the
+      // inherited Director-policy projection landed in the console panels.
+      // T-758 XXV §8: + readable project cards, details and copy controls (re-measured).
+      // T-759 XXVI §9: + admission-evidence line (re-measured).
+      "files": ["packages/ui/src/zaicode/director/ZaicodeDirectorConsolePanels.tsx"],
+      "rules": {
+        "max-lines": ["error", { "max": 544, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      // SAIHANDOFF §14: the actual-executor acceptance harness grew with the
+      // round timeouts, truth-source stub repair and converged-wait closure.
+      "files": ["packages/desktop/scripts/verify-director-actual-executor-e2e.cjs"],
+      "rules": {
+        "max-lines": ["error", { "max": 1393, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      // SAIHANDOFF §8: measured after the false-clean hardening (exact clean
+      // marker, no-defect statements, STILL_REPRODUCIBLE rejection).
+      "files": ["packages/shared/src/zaicode-audit-validate.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 421, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      // SAIHANDOFF §4: measured after the project-local detach joined the
+      // watchable policy (autopilotEnabled boundary).
+      // T-758 XXV §3-§6: + proactive bootstrap and dependency discipline prompt/context (re-measured).
+      "files": ["packages/services/src/zaicode/zaicodeDirectorSupervisor.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 997, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      // SAIHANDOFF §§4-13: measured after the delivery-admission and
+      // supervisor-observability repairs grew the helper set.
+      // T-759 XXVI §2: + adaptiveCapacity pass-through and durable unlimited sync (re-measured).
+      "files": ["packages/services/src/zaicode/zaicodeDirectorAutopilotHelpers.ts"],
+      "rules": {
+        // SAIHANDOFF XXVI: + the CUSTOM/UNLIMITED/ADAPTIVE budget validator.
+        "max-lines": ["error", { "max": 575, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      // T-620: measured after typed correlation (conflict / unconfirmed input).
+      "files": ["packages/services/src/zaicode/zaicodeDirectorConversations.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 637, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      // T-686: measured cap. The file now carries the strategy escalation
+      // ladder (levels 1..3) in addition to the iteration transitions.
+      // SAIHANDOFF-12 §10: re-measured after the one-shot mission-policy
+      // change (which removed the bypass branch's code line); the pre-change
+      // tree already sat at 415 counted lines.
+      "files": ["packages/shared/src/zaicode-audit-autopilot-transitions.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 456, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
       // 测试文件天然会堆叠大量场景与断言，继续复用生产代码的行数上限会造成误报，
       // 因此只对 test/spec 文件关闭 max-lines，避免放宽业务代码约束。
       "files": ["**/*.test.ts", "**/*.test.tsx", "**/*.spec.ts", "**/*.spec.tsx"],
@@ -15,7 +96,11 @@
       }
     },
     {
-      "files": ["**/i18n/locales/*.ts", "**/auxiliaryLocaleMessages.ts", "**/expandedDesktopMenuMessages.ts"],
+      "files": [
+        "**/i18n/locales/*.ts",
+        "**/auxiliaryLocaleMessages.ts",
+        "**/expandedDesktopMenuMessages.ts"
+      ],
       "rules": {
         "max-lines": "off"
       }
@@ -29,7 +114,9 @@
     {
       "files": ["packages/ui/src/zaicode/ZaicodeAppRuntime.tsx"],
       "rules": {
-        "max-lines": ["error", { "max": 402, "skipBlankLines": true, "skipComments": true }]
+        // T-771: measured at the current tree (the inline `max-lines` disable in
+        // the file stays: it is the documented single-owner runtime mount).
+        "max-lines": ["error", { "max": 404, "skipBlankLines": true, "skipComments": true }]
       }
     },
     {
@@ -39,20 +126,19 @@
       }
     },
     {
+      // T-776: + operator-authored queue-head provenance and immediate resume.
+      "files": ["packages/ui/src/zaicode/zaicodeQueueAutoResume.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 448, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
       // T-431: the A3 autopilot panel carries the campaign row, its wave progress,
       // the admission choice and the delivery state in one projection; splitting it
       // would scatter one screen's rule across files that only ever render together.
       "files": ["packages/ui/src/zaicode/ZaicodeAuditAutopilotPanel.tsx"],
       "rules": {
-        "max-lines": ["error", { "max": 422, "skipBlankLines": true, "skipComments": true }]
-      }
-    },
-    {
-      // T-427/T-431: one service owns the campaign lifecycle -- admission, wave
-      // dispatch, delivery handoff, remediation owner and the durable receipt.
-      "files": ["packages/services/src/zaicode/zaicodeAuditAutopilotService.ts"],
-      "rules": {
-        "max-lines": ["error", { "max": 425, "skipBlankLines": true, "skipComments": true }]
+        "max-lines": ["error", { "max": 541, "skipBlankLines": true, "skipComments": true }]
       }
     },
     {
@@ -64,7 +150,7 @@
     {
       "files": ["packages/shared/src/zaicode-router-circuit-breaker.ts"],
       "rules": {
-        "max-lines": ["error", { "max": 635, "skipBlankLines": true, "skipComments": true }]
+        "max-lines": ["error", { "max": 670, "skipBlankLines": true, "skipComments": true }]
       }
     },
     {
@@ -83,7 +169,438 @@
       // three stages and the negative control only mean something read in order.
       "files": ["packages/desktop/scripts/verify-t427-audit-autopilot.cjs"],
       "rules": {
-        "max-lines": ["error", { "max": 809, "skipBlankLines": true, "skipComments": true }]
+        "max-lines": ["error", { "max": 860, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      // Measured cap (campaign XXVIII): the file carries the persistent-goal and
+      // cancellation-attribution work, so the guard tracks its real size.
+      "files": ["apps/zcode-cli/packages/bootstrap/src/app/session-facade.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 737, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      // Measured cap (campaign XXVIII): the file carries the persistent-goal and
+      // cancellation-attribution work, so the guard tracks its real size.
+      "files": [
+        "apps/zcode-cli/packages/bootstrap/src/zcode-protocol-v4/commands/handlers/session-flow.ts"
+      ],
+      "rules": {
+        // SAIHANDOFF §9: + cause-aware unattended admission (operator hold).
+        // T-776: + operator-authored queue-head provenance on Stop.
+        // T-780: + aborted-bootstrap idle recovery.
+        "max-lines": ["error", { "max": 449, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      // Measured cap (campaign XXVIII): the file carries the persistent-goal and
+      // cancellation-attribution work, so the guard tracks its real size.
+      "files": [
+        "apps/zcode-cli/packages/bootstrap/src/zcode-protocol-v4/commands/operator-ingress.ts"
+      ],
+      "rules": {
+        "max-lines": ["error", { "max": 402, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      // Measured cap (campaign XXVIII): the file carries the persistent-goal and
+      // cancellation-attribution work, so the guard tracks its real size.
+      "files": [
+        "apps/zcode-cli/packages/bootstrap/src/zcode-protocol-v4/conversation-telemetry-facts.ts"
+      ],
+      "rules": {
+        "max-lines": ["error", { "max": 696, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      // Measured cap (campaign XXVIII): the file carries the persistent-goal and
+      // cancellation-attribution work, so the guard tracks its real size.
+      "files": [
+        "apps/zcode-cli/packages/bootstrap/src/zcode-protocol-v4/conversation-topic-publisher.ts"
+      ],
+      "rules": {
+        "max-lines": ["error", { "max": 871, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      // Measured cap (campaign XXVIII): the file carries the persistent-goal and
+      // cancellation-attribution work, so the guard tracks its real size.
+      "files": ["apps/zcode-cli/packages/bootstrap/src/zcode-protocol/v4-bridge.ts"],
+      "rules": {
+        // T-755: + the authoritative ingress-revocation and replacement-lineage
+        // wiring; re-measured at 2026 counted lines.
+        "max-lines": ["error", { "max": 2027, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      // Measured cap (campaign XXVIII): the file carries the persistent-goal and
+      // cancellation-attribution work, so the guard tracks its real size.
+      "files": ["apps/zcode-cli/packages/contracts/src/tools/target.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 427, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      // Measured cap (campaign XXVIII): the file carries the persistent-goal and
+      // cancellation-attribution work, so the guard tracks its real size.
+      "files": ["apps/zcode-cli/packages/core/src/permission/service.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 641, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      // Measured cap (campaign XXVIII): the file carries the persistent-goal and
+      // cancellation-attribution work, so the guard tracks its real size.
+      "files": ["apps/zcode-cli/packages/core/src/runtime/methods/compact.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 444, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      // Measured cap (campaign XXVIII): the file carries the persistent-goal and
+      // cancellation-attribution work, so the guard tracks its real size.
+      "files": ["apps/zcode-cli/packages/core/src/runtime/methods/runtime-command-queue.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 469, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      // Measured cap (campaign XXVIII): the file carries the persistent-goal and
+      // cancellation-attribution work, so the guard tracks its real size.
+      // T-738: +3 counted lines for the edit-in-flight drain guards.
+      "files": ["apps/zcode-cli/packages/core/src/runtime/methods/steering.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 1306, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      // Measured cap (campaign XXVIII): the file carries the persistent-goal and
+      // cancellation-attribution work, so the guard tracks its real size.
+      "files": ["apps/zcode-cli/packages/core/src/runtime/methods/target.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 402, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      // Measured cap (campaign XXVIII): the file carries the persistent-goal and
+      // cancellation-attribution work, so the guard tracks its real size.
+      "files": ["apps/zcode-cli/packages/core/src/runtime/methods/turn.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 846, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      // Measured cap (campaign XXVIII): the file carries the persistent-goal and
+      // cancellation-attribution work, so the guard tracks its real size.
+      "files": ["packages/desktop/scripts/verify-t427-audit-autopilot.cjs"],
+      "rules": {
+        "max-lines": ["error", { "max": 860, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      // Measured cap (campaign XXVIII): the file carries the persistent-goal and
+      // cancellation-attribution work, so the guard tracks its real size.
+      "files": ["packages/desktop/scripts/verify-t493-headless-recovery.cjs"],
+      "rules": {
+        "max-lines": ["error", { "max": 744, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      // Measured cap (campaign XXVIII): the file carries the persistent-goal and
+      // cancellation-attribution work, so the guard tracks its real size.
+      "files": ["packages/desktop/scripts/verify-t521-host-settlement.cjs"],
+      "rules": {
+        "max-lines": ["error", { "max": 495, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      // Measured cap (campaign XXVIII): the file carries the persistent-goal and
+      // cancellation-attribution work, so the guard tracks its real size.
+      "files": ["packages/desktop/scripts/verify-t532-terminal-goal-e2e.cjs"],
+      "rules": {
+        "max-lines": ["error", { "max": 933, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      // Measured cap (campaign XXVIII): the file carries the persistent-goal and
+      // cancellation-attribution work, so the guard tracks its real size.
+      "files": ["packages/desktop/scripts/verify-t534-wave2-goal-acceptance.cjs"],
+      "rules": {
+        "max-lines": ["error", { "max": 1113, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      // T-623: one file owns the sweep contract, the production OS adapter and
+      // the wired startup; splitting them would break the mandatory wiring.
+      "files": ["packages/desktop/src/main/zaicodeOrphanShells.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 479, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      // Measured cap (campaign XXVIII): the file carries the persistent-goal and
+      // cancellation-attribution work, so the guard tracks its real size.
+      "files": ["packages/desktop/scripts/verify-t587-append-delivery.cjs"],
+      "rules": {
+        "max-lines": ["error", { "max": 470, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      // T-649: cold-restart queue delivery harness (queue, kill mid-turn,
+      // restart the same profile, require the Host sweep to drain the ledger).
+      "files": ["packages/desktop/scripts/verify-t649-queue-delivery.cjs"],
+      "rules": {
+        "max-lines": ["error", { "max": 551, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      // T-755: packaged ingress acceptance; the growable orchestration lives in
+      // this harness, re-measured at 722 counted lines after the Host-committed
+      // reminder shape was accepted.
+      "files": ["packages/desktop/scripts/verify-t749-operator-ingress.cjs"],
+      "rules": {
+        "max-lines": ["error", { "max": 1326, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      // Measured cap (campaign XXVIII): the file carries the persistent-goal and
+      // cancellation-attribution work, so the guard tracks its real size.
+      "files": ["packages/desktop/scripts/verify-t589-mistral-connectivity.cjs"],
+      "rules": {
+        "max-lines": ["error", { "max": 440, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      // Measured cap (campaign XXVIII): the file carries the persistent-goal and
+      // cancellation-attribution work, so the guard tracks its real size.
+      "files": ["packages/desktop/scripts/verify-zaicode-boot.cjs"],
+      "rules": {
+        "max-lines": ["error", { "max": 436, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      // Measured cap (campaign XXVIII): the file carries the persistent-goal and
+      // cancellation-attribution work, so the guard tracks its real size.
+      "files": ["packages/desktop/scripts/verify-zaicode-sidebar-motion.cjs"],
+      "rules": {
+        "max-lines": ["error", { "max": 452, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      // T-626: measured after Director rejected-report recovery was added.
+      // T-647: + the locked recovery body, retry ownership and bounded retry
+      // reconciliation the campaign-lock repair required.
+      // T-758 XXV §6/§9: + producer-checked waits, reconciliation, lifecycle emissions (re-measured).
+      // T-758 REVIEW: + the reconcilable-delivery-state guard (re-measured).
+      // T-759 XXVI §2: + live adaptive-capacity sampling/recording (re-measured).
+      "files": ["packages/services/src/zaicode/zaicodeAuditAutopilotService.ts"],
+      "rules": {
+        // T-649: + bounded external observations and the coalesced settle.
+        // T-686: + the no-change recovery / escalation directive plumbing.
+        // SAIHANDOFF §4: + the project-scoped supervision toggle pass-through.
+        // SAIHANDOFF §3: + the durable oneshot queue admission/settle.
+        // SAIHANDOFF §9: + the operator-hold terminal park; §10: + the
+        // in-iteration corrective re-dispatch for refused wave reports.
+        // SAIHANDOFF-12: re-measured after §4/§6/§9/§10 (standalone lineage
+        // walk, mission policy, stale-clean invalidation); the cap had not
+        // tracked the accumulated T-686 admission/settle work.
+        // SAIHANDOFF-14: re-measured after §15 (late-verification recovery
+        // loop, failed-terminal handback protection), the E-11069 private
+        // audit-session reuse and §4/§5 DIRECT REVIEW settle/dispatch.
+        // SAIHANDOFF-14 §9/§14: re-measured after the direct-review clean-pass
+        // recording, silence-closure reconciliation and parsed-finding handoff.
+        // SAIHANDOFF XXVI §1: re-measured after the removed one-shot and
+        // consultation ceilings; the cap had not tracked earlier uncommitted work.
+        // T-784: + read-only Direct Review dispatch lifecycle and stop cleanup.
+        "max-lines": ["error", { "max": 5230, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      // Measured cap (campaign XXVIII): the file carries the persistent-goal and
+      // cancellation-attribution work, so the guard tracks its real size.
+      "files": ["packages/services/src/zaicode/zaicodeAuditAutopilotStore.ts"],
+      "rules": {
+        // T-647: + the async-context re-entrancy guard that makes the
+        // non-reentrant campaign lock refuse a nested acquisition.
+        // SAIHANDOFF XXVI §1: + the unbounded slot-candidate scan.
+        // SAIHANDOFF §3: + the durable oneshot queue persistence.
+        "max-lines": ["error", { "max": 602, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      // Measured cap (campaign XXVIII): the file carries the persistent-goal and
+      // cancellation-attribution work, so the guard tracks its real size.
+      "files": ["packages/services/src/zaicode/zaicodeDirectorChat.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 827, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      // Measured cap (campaign XXVIII): the file carries the persistent-goal and
+      // cancellation-attribution work, so the guard tracks its real size.
+      "files": ["packages/services/src/zaicode/zaicodeDirectorHandoff.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 473, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      // T-647: the producer-consumer queue failure contract. One line per raw
+      // Core/Host identity is the point: a compact table here is what stops the
+      // consumer from drifting into an unknown permanent hold.
+      "files": ["packages/shared/src/zaicode-queue-failure.ts"],
+      "rules": {
+        // T-649: + condition watchers, settlement stages and the recovery policy.
+        // T-760: + the pure pause-banner mode helper (re-measured).
+        "max-lines": ["error", { "max": 572, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      // Measured cap (campaign XXVIII): the file carries the persistent-goal and
+      // cancellation-attribution work, so the guard tracks its real size.
+      // T-758 XXV §9: + the meaningful lifecycle vocabulary (re-measured).
+      // T-759 XXVI §2: + the recorded adaptive-capacity field (re-measured).
+      "files": ["packages/shared/src/zaicode-audit-autopilot.ts"],
+      "rules": {
+        // T-649: + OBSERVATION_DEFERRED.
+        // SAIHANDOFF §4: + the project-local autopilotEnabled watchable boundary.
+        // SAIHANDOFF §3: + the oneshot record schema.
+        "max-lines": ["error", { "max": 877, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      // Measured cap (campaign XXVIII): the file carries the persistent-goal and
+      // cancellation-attribution work, so the guard tracks its real size.
+      "files": ["packages/shared/src/zaicode-router-circuit-breaker.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 670, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      // Measured cap (campaign XXVIII): the file carries the persistent-goal and
+      // cancellation-attribution work, so the guard tracks its real size.
+      "files": ["packages/ui/src/settings/ZaicodeSidebarSettings.tsx"],
+      "rules": {
+        "max-lines": ["error", { "max": 406, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      // Measured cap (campaign XXVIII): the file carries the persistent-goal and
+      // cancellation-attribution work, so the guard tracks its real size.
+      "files": ["packages/ui/src/zaicode/director/ZaicodeAIDirectorPage.tsx"],
+      "rules": {
+        // SAIHANDOFF XXVI §3: + the multi-campaign live concurrency save path.
+        "max-lines": ["error", { "max": 564, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      // SAIHANDOFF XXVI §2: the shared contract now carries the three
+      // concurrency modes, the legacy migration rule and the cap resolver.
+      "files": ["packages/shared/src/zaicode-ai-director.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 454, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      // Measured cap (campaign XXVIII): the file carries the persistent-goal and
+      // cancellation-attribution work, so the guard tracks its real size.
+      "files": ["packages/ui/src/zaicode/ZaicodeAuditAutopilotPanel.tsx"],
+      "rules": {
+        "max-lines": ["error", { "max": 541, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      // Measured cap (campaign XXVIII): the file carries the persistent-goal and
+      // cancellation-attribution work, so the guard tracks its real size.
+      "files": ["packages/ui/src/zaicode/zaicodeAutoGoalTail.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 432, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      // Measured cap (campaign XXVIII): the file carries the persistent-goal and
+      // cancellation-attribution work, so the guard tracks its real size.
+      "files": ["packages/ui/src/zaicode/zaicodeAutoRetry.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 467, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      // T-737: measured after the per-project Reviewer policy (modes, resolver,
+      // legacy fallback and the compact-toggle decision) landed beside AUTO.
+      "files": ["packages/shared/src/zaicode-audits.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 405, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      // T-737: measured after the per-project Reviewer policy joined the
+      // mirrored audit state (mode, last-enabled mode and their write path).
+      "files": ["packages/ui/src/zaicode/zaicodeAuditStore.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 421, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      "files": ["packages/desktop/scripts/verify-t618-director-console.cjs"],
+      "rules": {
+        "max-lines": ["error", { "max": 416, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      // T-771: measured at the current tree; cap equals the counted lines.
+      "files": ["packages/desktop/scripts/verify-director-bootstrap-e2e.cjs"],
+      "rules": {
+        "max-lines": ["error", { "max": 500, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      // T-771: measured at the current tree; cap equals the counted lines.
+      "files": ["packages/desktop/scripts/verify-director-soak-e2e.cjs"],
+      "rules": {
+        "max-lines": ["error", { "max": 452, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      // T-771: measured at the current tree; cap equals the counted lines.
+      "files": ["packages/desktop/scripts/verify-t738-guide-steering.cjs"],
+      "rules": {
+        "max-lines": ["error", { "max": 415, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      // T-771: measured at the current tree; cap equals the counted lines.
+      "files": ["packages/desktop/scripts/verify-t741-event-timing.cjs"],
+      "rules": {
+        "max-lines": ["error", { "max": 720, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      // T-771: measured at the current tree; cap equals the counted lines.
+      "files": ["packages/desktop/scripts/verify-t744-session-recovery.cjs"],
+      "rules": {
+        "max-lines": ["error", { "max": 402, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      // T-771: measured at the current tree; cap equals the counted lines.
+      "files": ["packages/ui/src/v4/conversationTurnRenderUnits.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 403, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      // T-771: measured at the current tree; cap equals the counted lines.
+      "files": ["packages/ui/src/zaicode/ZaicodeSessionActionStrip.tsx"],
+      "rules": {
+        "max-lines": ["error", { "max": 422, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      // T-771: measured at the current tree; cap equals the counted lines.
+      "files": ["packages/ui/src/zaicode/home/ZaicodeHomePage.tsx"],
+      "rules": {
+        "max-lines": ["error", { "max": 403, "skipBlankLines": true, "skipComments": true }]
       }
     }
   ],
@@ -129,6 +646,9 @@
     "packages/formal-proof",
     "packages/services/src/zaicode/optimaizr",
     "apps/zcode-cli",
-    "docs/electron"
+    "docs/electron",
+    // T-597: a harness whose import specifier is substituted at run time; it is
+    // not statically parseable and is not part of any package's test lane.
+    "test/t597-worktype-control.test.ts"
   ]
 }

@@ -9,6 +9,7 @@ export const WINDOWS_WINDOW_CONTROLS_BASE_RIGHT_PADDING_PX = 136;
 export const WINDOWS_TITLE_BAR_HEIGHT_PX = 48;
 const MACOS_TRAFFIC_LIGHT_MIN_POSITION_PX = 4;
 const customWindowsControls = new WeakSet<BrowserWindow>();
+const nativeTitleBarOverlayWindows = new WeakSet<BrowserWindow>();
 
 export function registerCustomWindowsControls(window: BrowserWindow) {
   customWindowsControls.add(window);
@@ -16,6 +17,20 @@ export function registerCustomWindowsControls(window: BrowserWindow) {
 
 export function hasCustomWindowsControls(window: BrowserWindow) {
   return customWindowsControls.has(window);
+}
+
+/**
+ * SRC-372/T-520 P3: `setTitleBarOverlay` throws on a window whose constructor
+ * did not enable `titleBarOverlay`, and that throw escaped as an uncaught main
+ * process exception. Windows only become overlay targets by registering here,
+ * next to the constructor options that actually enabled the native overlay.
+ */
+export function registerNativeTitleBarOverlay(window: BrowserWindow) {
+  nativeTitleBarOverlayWindows.add(window);
+}
+
+export function hasNativeTitleBarOverlay(window: BrowserWindow) {
+  return nativeTitleBarOverlayWindows.has(window);
 }
 
 function resolveMacOSWindowButtonPositionForZoomLevel(zoomLevel: number): Point {
@@ -92,6 +107,16 @@ export function syncWindowControlsOverlayForZoomLevel(
       targetWindow.webContents.send(PlatformChannels.WindowControlsOverlayChanged, {
         rightPaddingPx: WINDOWS_WINDOW_CONTROLS_BASE_RIGHT_PADDING_PX,
       });
+      return;
+    }
+    if (!hasNativeTitleBarOverlay(targetWindow)) {
+      // A window without the native overlay (fixtures, dialogs, secondary
+      // shell windows) still needs the renderer metrics, but has no native
+      // control to resize. Calling setTitleBarOverlay here used to crash main.
+      targetWindow.webContents.send(
+        PlatformChannels.WindowControlsOverlayChanged,
+        resolveWindowsWindowControlsOverlayMetricsForZoomLevel(zoomLevel),
+      );
       return;
     }
     // Windows titleBarOverlay 的原生窗控不会跟 renderer 页面缩放自动同步。

@@ -15,9 +15,11 @@ import type {
   TurnInputIntentMetadata,
   TurnExecutionKind,
 } from "../deps.js";
-import { emptyTokenUsageInfo, toTokenUsageInfo } from "../helpers/index.js";
+import { emptyTokenUsageInfo } from "../helpers/index.js";
+import type { AssistantPersistenceUpdate } from "../types.js";
 import type { ResolvedTurnAttachment } from "../types.js";
 import type { AgentRuntimeInternal } from "../internal.js";
+import { rebuildProjectionCached } from "./projection-cache.js";
 import {
   buildSyntheticUserNoticeMessageMetadata,
   buildSyntheticUserNoticePartMetadata,
@@ -305,14 +307,7 @@ export async function persistAssistantMessage(
   messageID: MessageId,
   parentID: MessageId,
   created: number,
-  update:
-    | {
-        completed?: number;
-        error?: { name: string; data?: Record<string, unknown> };
-        finish?: string;
-        tokens?: ReturnType<typeof toTokenUsageInfo>;
-      }
-    | undefined,
+  update: AssistantPersistenceUpdate | undefined,
   traceContext: TraceContext,
   model?: Model,
 ): Promise<void> {
@@ -337,6 +332,7 @@ export async function persistAssistantMessage(
         completed: update?.completed,
       },
       error: update?.error,
+      ...(update?.timing ? { timing: update.timing } : {}),
       parentID,
       // 默认模型可能在请求进行中切换；模型请求路径必须显式传入生成这条
       // 消息的模型。默认值只保留给不经过模型结果的既有 synthetic/fallback 路径。
@@ -416,6 +412,5 @@ function buildPersistedContextSnapshot(envInfo: EnvInfo | undefined):
 }
 
 export async function rebuildProjection(this: AgentRuntimeInternal): Promise<SessionProjection> {
-  const events = await this.eventStore.getEvents(this.sessionId);
-  return this.eventReducer.reduce(events);
+  return rebuildProjectionCached(this);
 }

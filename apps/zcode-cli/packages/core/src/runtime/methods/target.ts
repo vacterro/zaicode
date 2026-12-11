@@ -342,6 +342,8 @@ export async function finishTargetTurnAccounting(
     endedAtMs: number;
     startedTarget: SessionGoal | null;
     status?: "paused";
+    /** CAMPAIGN XXVIII D2: stated by the caller, so the row never defaults a Stop to "system". */
+    pauseOrigin?: "operator" | "system";
     traceContext: TraceContext;
   },
 ): Promise<SessionGoal | null> {
@@ -356,6 +358,7 @@ export async function finishTargetTurnAccounting(
       inputID: input.inputID,
       sessionID: this.sessionId,
       status: input.status,
+      ...(input.status === "paused" ? { pauseOrigin: input.pauseOrigin ?? null } : {}),
       targetID: target.targetID,
     });
     if (finishedTarget?.targetID === target.targetID) {
@@ -385,8 +388,16 @@ export async function finishTargetTurnAccounting(
 export async function pauseActiveTargetForCancellation(
   this: AgentRuntimeInternal,
   traceContext: TraceContext,
+  origin: "operator" | "system",
 ): Promise<void> {
   if (!this.sessionStore) return;
+
+  // CAMPAIGN XXVIII D2/D3/D4: cancelling one execution attempt is not a decision
+  // about the durable goal. Only the operator's own Stop pauses goal intent; a
+  // technical cancellation (preemption, shutdown, verifier abort, provider loss,
+  // compaction) must leave the goal active so the existing recovery route can
+  // continue the same goal instead of demanding a manual resume.
+  if (origin !== "operator") return;
 
   const target = await this.readSessionTargetForContext(traceContext);
   if (!target || target.status !== "active") return;
@@ -395,11 +406,9 @@ export async function pauseActiveTargetForCancellation(
     const pausedTarget = await this.sessionStore.updateTargetStatus({
       sessionID: this.sessionId,
       status: "paused",
-      // T-478: this is the generic cancellation teardown, reached by operator
-      // stops (which already wrote "operator" through their own handler) and by
-      // internal aborts alike. It claims no origin of its own: the dedicated
-      // operator paths stamp it, and preserving an existing stamp here keeps the
-      // distinction instead of overwriting every cancel with the same answer.
+      // T-478: only the operator gesture reaches here, so the origin is stated
+      // rather than inherited from whatever an earlier writer left behind.
+      pauseOrigin: "operator",
     });
     if (pausedTarget) {
       await this.recordTargetChanged({

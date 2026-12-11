@@ -33,6 +33,7 @@ import {
   useZaicodeHomeProjects,
   type ZaicodeHomeProjectRow,
 } from "./ZaicodeHomeFleet.js";
+import { ZaicodeHomeProjectLoad } from "./ZaicodeHomeProjectLoad.js";
 import {
   ZaicodeHomeActivity,
   ZaicodeHomeNerdStats,
@@ -279,6 +280,8 @@ export function ZaicodeHomePage({
         return <ZaicodeHomeAgents sessions={sessions} waiting={waiting} workers={workers} overview={overview} now={now} />;
       case "streak":
         return stats && stats.eventCount > 0 ? <ZaicodeHomeStreak stats={stats} /> : null;
+      case "load":
+        return <ZaicodeHomeProjectLoad projects={projectRows} />;
       case "routing":
         return <ZaicodeHomeRouting routing={routing} />;
       case "saipen":

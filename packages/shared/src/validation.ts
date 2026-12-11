@@ -188,6 +188,11 @@ export const hostInitLocalMessageSchema = z.object({
   agentWarmupTargets: z.array(hostAgentWarmupTargetSchema).max(3).optional(),
   agentSpawnFallbackCwd: nonEmptyStringSchema.optional(),
   zcodeBuiltinProviderConfigFilePath: nonEmptyStringSchema,
+  /**
+   * T-653: the durable settings document path. The Host needs it to mirror the
+   * operator's Auto Retry projection; Main owns the Electron layout.
+   */
+  zaicodePrivateSettingsFilePath: nonEmptyStringSchema.optional(),
   runtimeProcessEnvPatch: z
     .record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/), z.string())
     .optional(),
@@ -433,6 +438,21 @@ export type HostResourceUsageSnapshotRequestMessage = z.infer<
   typeof hostResourceUsageSnapshotRequestMessageSchema
 >;
 
+/**
+ * SRC-373/T-521: the Host's own view of one session's next real run. Main arms
+ * it when it admits an execution lease; the Host utility process reports the
+ * run's start and terminal, and main binds/settles the lease on those facts.
+ */
+export const hostSessionExecutionWatchMessageSchema = z.object({
+  type: z.literal("session-execution-watch"),
+  requestId: nonEmptyStringSchema,
+  sessionId: nonEmptyStringSchema,
+  workspaceKey: nonEmptyStringSchema,
+  /** The real workspace path the executor resolves; defaults to the key. */
+  workspacePath: nonEmptyStringSchema.optional(),
+  timeoutMs: z.number().int().positive().optional(),
+});
+
 export const hostIncomingMessageSchema = z.discriminatedUnion("type", [
   z
     .object({ type: z.literal("database-startup-control"), control: databaseStartupControlSchema })
@@ -464,6 +484,7 @@ export const hostIncomingMessageSchema = z.discriminatedUnion("type", [
   hostLocalMediaPreviewPathAuthorizeResultMessageSchema,
   hostCuaPipFocusChangedMessageSchema,
   hostProviderProvisioningExecuteMessageSchema,
+  hostSessionExecutionWatchMessageSchema,
 ]);
 
 export const hostRemoteWorkspaceConnectedResponseSchema = z
@@ -769,6 +790,22 @@ export const hostTaskRunLeaseReleaseResponseSchema = z.object({
   target: taskRunLeaseTargetSchema,
 });
 
+/**
+ * SRC-373/T-521: the terminal half of the watch. The Host reports the run's
+ * start and terminal from the session's own stream/task-index events.
+ */
+export const hostSessionExecutionObservedResponseSchema = z.object({
+  type: z.literal("session-execution-observed"),
+  requestId: nonEmptyStringSchema,
+  sessionId: nonEmptyStringSchema,
+  workspaceKey: nonEmptyStringSchema,
+  kind: z.enum(["started", "terminal"]),
+  executionId: nonEmptyStringSchema,
+  at: z.number().int().nonnegative(),
+  outcome: z.enum(["succeeded", "failed", "cancelled"]).optional(),
+  reason: z.string().optional(),
+});
+
 export const hostTaskOwnerCommandRequestResponseSchema = z.object({
   type: z.literal("task-owner-command-request"),
   command: taskOwnerCommandRequestSchema,
@@ -900,11 +937,25 @@ export const hostProviderProvisioningExecutionResultResponseSchema = z
 export const hostResourceUsageProcessSchema = z
   .object({
     pid: z.number().int().positive(),
+    sampledAt: z.number().int().nonnegative().optional(),
+    parentPid: z.number().int().nonnegative().optional(),
+    creationIdentity: nonEmptyStringSchema.optional(),
+    ownership: z.object({
+      workspacePath: nonEmptyStringSchema,
+      workspaceIdentity: nonEmptyStringSchema.optional(),
+      hostGeneration: nonEmptyStringSchema,
+      runtimePid: z.number().int().positive(),
+      runtimeInstanceId: nonEmptyStringSchema.optional(),
+      provider: nonEmptyStringSchema,
+      execution: z.enum(["local", "remote-client"]),
+      role: z.enum(["agent", "agent-child", "mcp", "director-inference", "shared"]),
+    }).strict().optional(),
     name: nonEmptyStringSchema,
     category: z.enum(["base", "builtin-plugin", "community-plugin"]),
     groupKey: nonEmptyStringSchema,
     groupLabel: nonEmptyStringSchema,
     cpuPercent: z.number().finite().nonnegative(),
+    cpuSampled: z.boolean().optional(),
     memoryBytes: z.number().finite().nonnegative(),
   })
   .strict();
@@ -914,6 +965,7 @@ export const hostResourceUsageSnapshotResultResponseSchema = z
     type: z.literal("resource-usage-snapshot-result"),
     requestId: nonEmptyStringSchema,
     sampledAt: z.number().int().nonnegative(),
+    available: z.boolean().optional(),
     processes: z.array(hostResourceUsageProcessSchema).max(10_000),
   })
   .strict();
@@ -964,6 +1016,7 @@ export const hostResponseMessageSchema = z.discriminatedUnion("type", [
   hostNetworkTelemetryBatchResponseSchema,
   hostProviderProvisioningSourceChangedResponseSchema,
   hostProviderProvisioningExecutionResultResponseSchema,
+  hostSessionExecutionObservedResponseSchema,
   hostCronRunResultResponseSchema,
   hostOffPeakRunResultResponseSchema,
   hostCronSchedulerWakeRequestResponseSchema,

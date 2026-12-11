@@ -21,7 +21,16 @@ import type { ZaicodeAuditLoopOwnershipAnswer } from "./zaicodeAuditLoopService.
  * 8. Recheck authority immediately before source-changing remediation.
  */
 
-export const SAIPEN_STATUS_TIMEOUT_MS = 15_000;
+/**
+ * `saipen status` is not a cheap call: the engine validates the checkpoint and
+ * walks the board. Measured on the canonical ZAICODE workspace on 2026-12-10:
+ * 12.2 s, 17.5 s and 37.8 s for the same command (207 KB of JSON), so a 15 s cap
+ * timed out on a HEALTHY engine under ordinary load. Both readers of this call
+ * (persistent grant, ownership) treat a timeout as "no authority", so the cap
+ * made the audit autopilot stand down at random. The budget is deliberately
+ * generous: it bounds a hang, not a slow machine.
+ */
+export const SAIPEN_STATUS_TIMEOUT_MS = 120_000;
 export const SAIPEN_STATUS_MAX_OUTPUT_BYTES = 2 * 1024 * 1024;
 
 export interface ZaicodeSaipenOwnershipDeps {

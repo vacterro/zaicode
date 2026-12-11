@@ -126,6 +126,12 @@ export function ZaicodeSidebarSettings() {
           }))}
           onChange={(iconSize) => prefs.update({ iconSize })}
         />
+        <ZaicodePrefCheck
+          checked={prefs.showSubscriptionQuotas}
+          onChange={(showSubscriptionQuotas) => prefs.update({ showSubscriptionQuotas })}
+          label="Show Subscription quotas"
+          hint="The LIMISAW quota panel under the engine bar; hiding it here leaves the quota reading itself untouched"
+        />
       </Block>
 
       <Block

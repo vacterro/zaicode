@@ -57,6 +57,28 @@ class V4HeldQueueConfirmationStaleError extends Error {
   }
 }
 
+/**
+ * §9 (SAIHANDOFF MODE-2): the held queue is a deliberate operator pause
+ * (durable fact pauseOrigin=user / stopped / manual). An unattended sender
+ * (agent_runtime/import) must not start a turn on it — its keepQueueAndSend
+ * would keep the queued items but still auto-start work the operator parked.
+ * The sender parks truthfully instead; error-held queues (pauseOrigin=system)
+ * keep today's deliver-and-repair behavior.
+ */
+class V4HeldQueueOperatorHoldRefusedError extends Error {
+  readonly reasonCode = "heldQueueOperatorHoldRefused";
+  constructor(sessionId: string) {
+    super(`held queue is an operator pause; unattended sender refused: ${sessionId}`);
+    this.name = "V4HeldQueueOperatorHoldRefusedError";
+  }
+}
+
+/** §9: only a declared machine provenance is unattended; legacy senders and real_user stay attended. */
+function isUnattendedQueueSender(provenance: { origin?: unknown } | undefined): boolean {
+  const origin = provenance?.origin;
+  return origin === "agent_runtime" || origin === "import";
+}
+
 export async function enqueueDeferredInputForBusyWork(
   record: V4SessionRecordView,
   text: string,
@@ -108,11 +130,33 @@ export async function applyHeldQueueDisposition(
   record: V4SessionRecordView,
   disposition: "clearQueueAndSend" | "keepQueueAndSend" | undefined,
   expectedQueueItemIds?: readonly string[],
+  provenance?: { origin?: unknown },
 ): Promise<void> {
   const routing = host.getInputRoutingMode?.(record.app.sessionId) ?? null;
   if (routing !== "choice") return;
   if (!disposition) {
     throw new V4HeldQueueDispositionRequiredError();
+  }
+  // §9 cause-aware admission: keepQueueAndSend from an unattended producer on an
+  // operator-held queue is a masked auto-start. The durable fact decides the
+  // cause; missing/unreadable facts fail closed as operator holds, while a
+  // system/error hold (or a durable autoDrain=true) keeps the unattended path
+  // that §8 relies on to repair error-paused sessions.
+  if (disposition === "keepQueueAndSend" && isUnattendedQueueSender(provenance)) {
+    const fact = (await host.getQueueAutoDrainFact?.(record.app.sessionId)) ?? null;
+    const operatorHold =
+      fact === null ||
+      (!fact.autoDrain &&
+        (fact.pauseOrigin === "user" ||
+          fact.pauseReason === "stopped" ||
+          fact.pauseReason === "manual" ||
+          // A pause fact with no cause markers at all is a legacy/partial row:
+          // fail closed as an operator hold. Technical holds always name their
+          // cause (error/system_error), so they never land here.
+          (fact.pauseOrigin === undefined && fact.pauseReason === undefined)));
+    if (operatorHold) {
+      throw new V4HeldQueueOperatorHoldRefusedError(record.app.sessionId);
+    }
   }
   if (expectedQueueItemIds) {
     const expected = new Set(expectedQueueItemIds);
@@ -203,18 +247,26 @@ async function sendText(
       ...(payload.inputProvenance ? { inputProvenance: payload.inputProvenance } : {}),
     });
   const routingMode = host.getInputRoutingMode?.(envelope.sessionId ?? "") ?? null;
-  const forceStartNow = payload.requestedDelivery === "startNow";
+  // P0 (operator rule): a deliberate mid-turn message must never cancel the
+  // agent's current action. A running turn (`enqueue`/`guide` routing) therefore
+  // DOWNGRADES an explicit startNow to the deferred lane: the message is admitted
+  // now and starts at the next turn boundary. Only the Stop command aborts a
+  // turn -- sending, however deliberate, never does.
+  const turnBusy = routingMode === "enqueue" || routingMode === "guide";
+  const requestedStartNow = payload.requestedDelivery === "startNow";
+  const forceStartNow = requestedStartNow && !turnBusy;
+  const effectiveDelivery = requestedStartNow && turnBusy ? "queue" : payload.requestedDelivery;
   const foregroundPromotionLeaseId = forceStartNow ? `send-now:${envelope.commandId}` : undefined;
   let foregroundPromotionLeaseAcquired = false;
-  let preempted = false;
   const releaseForegroundPromotionLease = () => {
     if (!foregroundPromotionLeaseAcquired || !foregroundPromotionLeaseId) return;
     record.app.runtime.releaseForegroundPromotionLease(foregroundPromotionLeaseId);
     foregroundPromotionLeaseAcquired = false;
   };
   if (forceStartNow) {
-    // 修饰键的“立即发送”若先进入 Core busy admission 会短暂创建 queue item。
-    // 先取得唯一前台租约并抢占当前轮，再交给 Core 以 idle start_turn 原子启动。
+    // Idle session: the "send now" lease only keeps the start atomic. There is no
+    // turn to preempt here -- a busy send was downgraded to the queue above, so
+    // this branch can never abort an action the agent is running.
     const leaseResult = record.app.runtime.acquireForegroundPromotionLease({
       leaseId: foregroundPromotionLeaseId!,
       mode: "after-current",
@@ -236,12 +288,8 @@ async function sendText(
         record,
         payload.heldQueueDisposition,
         payload.expectedHeldQueueItemIds,
+        payload.inputProvenance,
       );
-      preempted = await preemptActiveTurnAndWait(host, record, {
-        abortMessage: "v4 sendText startNow preempts active turn",
-        goalPausedMutationReason: "send_now_goal_paused",
-        preserveQueueAutoDrainOnCancel: true,
-      });
     } catch (error) {
       releaseForegroundPromotionLease();
       throw error;
@@ -253,6 +301,7 @@ async function sendText(
       record,
       payload.heldQueueDisposition,
       payload.expectedHeldQueueItemIds,
+      payload.inputProvenance,
     );
   }
   // T-284 (SAIHANDOFF F-04): a recognized mechanical continuation is never a
@@ -273,7 +322,7 @@ async function sendText(
     const intent = submissionIntent({
       text: payload.text,
       requestedDelivery:
-        payload.requestedDelivery ??
+        effectiveDelivery ??
         (routingMode === "guide" ? "guide" : routingMode === "enqueue" ? "queue" : "startNow"),
       ...(routingMode === "guide" && attachments?.length
         ? { fallbackReasonCode: "guide.attachmentsUnsupported" }
@@ -287,11 +336,9 @@ async function sendText(
         ? { browserAmbientContext: payload.browserAmbientContext }
         : {}),
       inputId: envelope.commandId,
-      // 立即发送切换了 runtime turn，导致运行中用户输入遗漏 human 提示。
-      // 只按 Core 的实际抢占回执标记纯文本；空闲及附件输入保留原路径。
-      ...(preempted && !attachments?.length ? { inputPresentation: "user_steer" as const } : {}),
       intent,
       ...(payload.context_refs ? { sharedContextRefs: payload.context_refs } : {}),
+      ...(payload.auditCampaignId ? { auditCampaignId: payload.auditCampaignId } : {}),
       ...turnBackgroundAttributionOf(payload),
       toolDisallowlist: payload.toolDisallowlist,
       ...(payload.modelExecution
@@ -336,8 +383,14 @@ async function stop(
 ): Promise<CommandResult | undefined> {
   const record = requireRecord(host, envelope.sessionId);
   const payload = envelope.payload as CommandPayloadMap["stop"];
+  // T-776: when the next queued turn is the operator's own prompt, the Stop
+  // cancels only the current response. The core must carry the same fact into
+  // TurnComplete(cancelled), or the projection holds the queue anyway.
+  const operatorAuthoredQueueHead = queueHeadIsOperatorAuthored(host, record.app.sessionId);
   const runtimeStop = record.app.runtime?.stopActiveForegroundExecution?.({
     expectedForegroundExecutionId: payload.expectedForegroundExecutionId,
+    operatorStop: true,
+    preserveQueueAutoDrainOnCancel: operatorAuthoredQueueHead,
     reason: "v4 session stopped",
   });
   host.logger?.info?.("v4 stop foreground execution inspected", {
@@ -357,48 +410,101 @@ async function stop(
     payload.expectedForegroundExecutionId !== undefined &&
     (runtimeStop?.kind === "idle" || runtimeStop?.kind === "mismatch")
   ) {
-    // Stop 从 renderer 到 host 有异步窗口；若 verifier 已结束且下一轮已启动，
-    // 继续 abort 外层 controller 会误杀用户没看到的新执行。execution id 不匹配只能 noop。
+    // T-710: the Stop raced a newly started execution (usually an automatic
+    // continuation/retry). Killing that unseen run would be wrong, but doing
+    // nothing made Stop look broken: the goal stayed open and the next
+    // continuation started at once. The operator's gesture still takes effect
+    // on FUTURE automation -- hold the queue and pause the goal -- then report
+    // the no-op so the renderer can refresh its expected execution id.
+    await holdQueueAndPauseGoal(host, record);
     throw new V4CommandNoopError("guard.stopTargetChanged");
   }
   if (runtimeStop?.kind === "stopped") {
     // 先打断 runtime-owned verifier/continuation，再等待 goal pause；否则 verifier 可能在
     // pause RPC 完成前通过并接入下一次 continuation。
     record.activeAbortController?.abort(new Error("v4 session stopped"));
-    if ((host.getQueueLength?.(record.app.sessionId) ?? 0) > 0) {
-      try {
-        // verifier 已越过普通 turn catch，不能依赖 TurnComplete(cancelled)
-        // 翻转 runtime queue gate；显式写入 false，确保 future queue 原位 held。
-        await record.app.setQueueAutoDrain(false);
-      } catch (error) {
-        host.logger?.warn?.("v4 stop failed to hold following queue", {
-          error: error instanceof Error ? error.message : String(error),
-          sessionId: record.app.sessionId,
-        });
-      }
-    }
-    const pausedGoal = await pauseActiveGoal(host, record);
-    if (pausedGoal) {
-      await host.afterLegacyStateMutation?.(record, "session_stop_goal_paused");
-    }
+    await holdQueueAndPauseGoal(host, record);
     return undefined;
   }
-
   // 兼容 compact 与旧客户端：它们没有 runtime foreground execution token，仍由
   // bootstrap 外层 controller 提供取消窗口。
-  const hadActivePrompt = Boolean(record.activeAbortController);
-  let pausedGoal = false;
-  if (hadActivePrompt) {
-    pausedGoal = await pauseActiveGoal(host, record);
-  }
-  record.activeAbortController?.abort(new Error("v4 session stopped"));
-  if (pausedGoal) {
-    await host.afterLegacyStateMutation?.(record, "session_stop_goal_paused");
-  }
+  const activePrompt = record.activeAbortController;
+  if (!activePrompt) return undefined;
+  // 先提交暂停请求，再立即取消计算；目标库延迟只影响命令确认。
+  const settleStop = holdQueueAndPauseGoal(host, record);
+  activePrompt.abort(new Error("v4 session stopped"));
+  await settleStop;
   return undefined;
 }
 
-/** goal-pause barrier 共用件：stop 与 sendQueuedNow（抢占重发）复用，不复制。 */
+/**
+ * The part of Stop that outlives the racing execution identity (T-710): a held
+ * queue and a paused goal are what make the operator's gesture stick.
+ *
+ * T-776: a queue whose head is an operator-authored message is NOT held. The
+ * operator stopped the CURRENT response; the prompt they queued before pressing
+ * Stop is their own next turn and must proceed. Only automation-class heads
+ * (goal continuation, retry, background automation) keep the queue gate closed.
+ * The durable goal is still paused by the same gesture.
+ *
+ * Written BEFORE the abort is fully observable elsewhere, so a later
+ * TurnComplete(cancelled) finds the queue already proven operator-paused
+ * (T-559) and cannot rewrite the attribution.
+ */
+async function holdQueueAndPauseGoal(
+  host: V4CommandCoreHost,
+  record: V4SessionRecordView,
+): Promise<void> {
+  const queueLength = host.getQueueLength?.(record.app.sessionId) ?? 0;
+  if (queueLength > 0 && !queueHeadIsOperatorAuthored(host, record.app.sessionId)) {
+    try {
+      // verifier 已越过普通 turn catch，不能依赖 TurnComplete(cancelled)
+      // 翻转 runtime queue gate；显式写入 false，确保 future queue 原位 held。
+      // T-559: 这条事實是操作者的手勢，必須帶自己的 provenance。無歸因的
+      // setAutoDrain(false) 會被投影默認成 manual/user，banner 於是只能說一句
+      // 泛泛的「隊列已暫停」，而恢復分類也拿不到 operator_stopped 這個權威事實。
+      await record.app.setQueueAutoDrain(false, {
+        pauseReason: "stopped",
+        pauseOrigin: "user",
+        pauseReasonCode: "operator_stopped",
+      });
+    } catch (error) {
+      host.logger?.warn?.("v4 stop failed to hold following queue", {
+        error: error instanceof Error ? error.message : String(error),
+        sessionId: record.app.sessionId,
+      });
+    }
+  }
+  const pausedGoal = await pauseActiveGoal(host, record);
+  if (pausedGoal) {
+    await host.afterLegacyStateMutation?.(record, "session_stop_goal_paused");
+  }
+}
+
+/**
+ * Whether the next queued turn was authored by the operator.
+ *
+ * Unknown provenance keeps the old safety behavior (hold the queue): only a
+ * positive `real_user` / `operator_ingress` fact proves the head is the
+ * operator's own queued prompt rather than automation the Stop must stop.
+ */
+function queueHeadIsOperatorAuthored(host: V4CommandCoreHost, sessionId: string): boolean {
+  const head = host.listQueueItems?.(sessionId)?.[0];
+  if (!head) return false;
+  const provenance = head.provenance;
+  return (
+    provenance?.origin === "real_user" ||
+    provenance?.humanAuthored === true ||
+    provenance?.source === "operator_ingress"
+  );
+}
+
+/**
+ * An explicit operator Stop pauses the durable goal. Nothing else does: a
+ * technical preemption only holds the execution attempt (see
+ * `preemptActiveTurnAndWait`), because a persisted PAUSED used as a temporary
+ * mutex outlives a crash and parks the goal forever (T-620 §5).
+ */
 async function pauseActiveGoal(
   host: V4CommandCoreHost,
   record: V4SessionRecordView,
@@ -409,7 +515,7 @@ async function pauseActiveGoal(
     return false;
   }
   try {
-    // T-478: stop / sendQueuedNow preemption are operator gestures.
+    // T-478: only the operator's own gesture stamps the operator origin.
     const paused = await record.app.updateTargetStatus("paused", "operator");
     return Boolean(paused);
   } catch (error) {
@@ -428,6 +534,15 @@ async function waitForSessionIdle(record: V4SessionRecordView): Promise<void> {
     record.activeAbortController !== undefined ||
     record.app.runtime?.getActiveForegroundExecutionId?.() !== undefined
   ) {
+    const runtimeActive =
+      record.app.runtime?.getActiveForegroundExecutionId?.() !== undefined;
+    if (!runtimeActive && record.activeAbortController?.signal.aborted) {
+      // T-780: the Core execution is gone and the bootstrap turn was aborted.
+      // A continuation wrapper that never settles post-abort must not keep the
+      // session busy forever; the wrapper's own finally is identity-guarded.
+      record.activeAbortController = undefined;
+      continue;
+    }
     if (Date.now() >= deadline) {
       throw new V4SessionIdleTimeoutError(record.app.sessionId);
     }
@@ -441,8 +556,12 @@ export async function preemptActiveTurnAndWait(
   record: V4SessionRecordView,
   options: {
     abortMessage: string;
-    goalPausedMutationReason: string;
     preserveQueueAutoDrainOnCancel?: boolean;
+    /**
+     * Set only when the caller IS the operator's own gesture (CLEAR drops the
+     * goal). A technical preemption must never park the durable goal.
+     */
+    operatorGoalPause?: { mutationReason: string };
   },
 ): Promise<boolean> {
   const bootstrapAbortController = record.activeAbortController;
@@ -454,11 +573,17 @@ export async function preemptActiveTurnAndWait(
     reason: options.abortMessage,
   });
   if (bootstrapAbortController || runtimeStop?.kind === "stopped") {
-    const pausedGoal = await pauseActiveGoal(host, record);
-    bootstrapAbortController?.abort(new Error(options.abortMessage));
-    if (pausedGoal) {
-      await host.afterLegacyStateMutation?.(record, options.goalPausedMutationReason);
+    // T-620 §5: stop THIS attempt only. The goal stays ACTIVE; the barrier below
+    // plus the foreground promotion lease keep a parallel continuation out until
+    // the old execution has released authority, so no durable PAUSED is needed
+    // as a mutex. Only an explicit operator gesture may pause the goal.
+    if (options.operatorGoalPause) {
+      const pausedGoal = await pauseActiveGoal(host, record);
+      if (pausedGoal) {
+        await host.afterLegacyStateMutation?.(record, options.operatorGoalPause.mutationReason);
+      }
     }
+    bootstrapAbortController?.abort(new Error(options.abortMessage));
   }
   await waitForSessionIdle(record);
   return runtimeStop?.kind === "stopped";

@@ -2,7 +2,7 @@ import type { AssistantTextRow, ReasoningRow, ToolCallRow } from "@zcode/shared/
 import type { TaskChatToolCallTreeNode } from "@/lib/toolCallTree.js";
 import type { AssistantWorkRow } from "@/v4/conversationTurnRenderUnits.js";
 import type { ConversationTurnFlowItem } from "@/v4/conversationTurnFlowItems.js";
-import { toolCallRowToLegacyNode } from "@/v4/toolCallRowAdapter.js";
+import { resolveToolGroupTimingSpan, toolCallRowToLegacyNode } from "@/v4/toolCallRowAdapter.js";
 
 export type ConversationCuaGroupEvent =
   | { kind: "tool"; row: ToolCallRow; node: TaskChatToolCallTreeNode }
@@ -52,6 +52,7 @@ function buildCuaGroup(
     ? `cua-response:${assistantResponseId}`
     : `cua:${firstRow?.rowId ?? "unknown"}`;
   const virtualToolId = assistantResponseId ? identity : `cua:${firstRow?.toolCallId ?? "unknown"}`;
+  const span = resolveToolGroupTimingSpan(rows, active);
   return {
     kind: "cuaGroup",
     // 以首个 ToolCall 为身份无法在正文流式阶段表达 response，也会让工具到达时
@@ -71,7 +72,7 @@ function buildCuaGroup(
         title: "Computer Use",
         input: {},
         status: active ? "in_progress" : "completed",
-        startedAt: typeof firstRow?.startedAt === "number" ? firstRow.startedAt : undefined,
+        ...span,
       },
       childToolCalls: rows.map(toolCallRowToLegacyNode),
     },

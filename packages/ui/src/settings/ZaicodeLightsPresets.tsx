@@ -174,7 +174,9 @@ export function ZaicodeLightsPresetsBlock() {
             const file = event.target.files?.[0];
             event.target.value = "";
             if (!file) return;
-            void file.text().then((text) => setMessage(importZaicodeLightsPresets(text).message));
+            void file.text()
+              .then((text) => setMessage(importZaicodeLightsPresets(text).message))
+              .catch(() => setMessage("That file could not be read."));
           }}
         />
       </div>

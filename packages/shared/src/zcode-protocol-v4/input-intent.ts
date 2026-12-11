@@ -83,7 +83,17 @@ export const conversationInputIntentSchema = z
         humanAuthored: z.boolean().optional(),
         originalUserIntentId: z.string().min(1).optional(),
         goalIntentId: z.string().min(1).optional(),
+        // Wave 1 terminal fence: host-derived, never wire-declared (the claim
+        // schema has no such field). Absent = admitted against no goal.
+        goalGenerationId: z.string().min(1).optional(),
+        goalGenerationStatus: z
+          .enum(["active", "paused", "budget_limited", "complete"])
+          .optional(),
         producerId: z.string().min(1).optional(),
+        // Wave 1 P1: host-derived over-terminal authority (a later real_user
+        // human ingress), never wire-declared: the claim schema has no such
+        // field, so a producer cannot name one.
+        overTerminalHumanInputID: z.string().min(1).optional(),
       })
       .strict()
       .optional(),

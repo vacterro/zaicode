@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { readZaicodeSetting } from "./zaicodeSettingsSnapshot.js";
 import { ensureZaicodeMotionStyles } from "./zaicodeMotionCss.js";
+import { migrateImplicitKeepMoving } from "./zaicodeLightsMigration.js";
 import { zaicodeHighlightAttrs, type ZaicodeLightAttrs } from "./zaicodeHighlightStyle.js";
 import {
   ZAICODE_DEFAULT_CURVE,
@@ -125,7 +126,12 @@ export interface ZaicodeHighlightRule {
   strength: number;
   /** One effect cycle, 0.1..10 s. */
   seconds: number;
-  /** Keeps moving while the calm interface (no animations) or the OS reduced-motion setting is on. */
+  /**
+   * Keeps moving while the calm interface (no animations) or the OS reduced-motion
+   * setting is on. Explicit opt-in only (T-584 / SRC-424): a rule that carries the
+   * old implicit `true` made the whole project row strobe every second inside a
+   * calm interface that promises nothing moves.
+   */
   keepMoving: boolean;
   /** Own speed / easing / depth / phase per combined effect (SRC-048); absent = the common one. */
   tuning: Partial<Record<ZaicodeHighlightEffect, ZaicodeEffectTuning>>;
@@ -148,7 +154,7 @@ const rule = (
     custom: "#f0c040",
     strength: 70,
     seconds: 2.4,
-    keepMoving: true,
+    keepMoving: false,
     tuning: {},
     shapeTuning: {},
     ...rest,
@@ -289,7 +295,7 @@ export const ZAICODE_WORKING_ICON_DEFAULTS: ZaicodeWorkingIconPrefs = {
   color: "text",
   custom: "#f0c040",
   glow: false,
-  keepMoving: true,
+  keepMoving: false,
   curve: [...ZAICODE_DEFAULT_CURVE],
   tuning: {},
   layers: {},
@@ -425,7 +431,10 @@ const STORAGE_KEY = "zaicode-lights-v1";
 
 function load(): ZaicodeLightsPrefs {
   try {
-    return normalizeZaicodeLights(JSON.parse(readZaicodeSetting(STORAGE_KEY) ?? "null"));
+    return migrateImplicitKeepMoving(
+      normalizeZaicodeLights(JSON.parse(readZaicodeSetting(STORAGE_KEY) ?? "null")),
+      ZAICODE_HIGHLIGHT_TARGETS,
+    );
   } catch {
     return normalizeZaicodeLights(null);
   }

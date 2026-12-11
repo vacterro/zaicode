@@ -102,3 +102,33 @@ export function zaicodeSessionStalled(
 export function zaicodeSessionWorking(task: ZCodeTaskMeta, now: number): boolean {
   return isTaskListRowActive(task, now) && !zaicodeSessionStalled(task, now);
 }
+
+/**
+ * T-628: the runtime still claims background work for this session. The
+ * projection already drops the flag once the work's execution lease is not
+ * running, so this is "there is a live claim", never a stale record. It stays
+ * separate from WORKING: a background tool/subagent/build is shown as its own
+ * compact BG indicator, not as the agent executing a turn.
+ */
+export function zaicodeSessionBackgroundActive(task: ZCodeTaskMeta): boolean {
+  return getTaskListRowActivity(task)?.hasBackgroundWork === true;
+}
+
+/**
+ * T-633 / SRC-471 §11: the agent itself is executing a turn. A background-only
+ * claim must never keep this true — `isTaskListRowActive` is deliberately broader
+ * and stays the ordering/dependency predicate.
+ */
+export function zaicodeSessionForegroundActive(task: ZCodeTaskMeta, now: number): boolean {
+  const activity = getTaskListRowActivity(task);
+  const foreground =
+    activity !== null &&
+    activity.sessionEnded !== true &&
+    (activity.phase === "running" || activity.phase === "prewarming");
+  return foreground && !zaicodeSessionStalled(task, now);
+}
+
+/** A live background claim whose silence window has passed: reported, never "working". */
+export function zaicodeSessionBackgroundStale(task: ZCodeTaskMeta, now: number): boolean {
+  return zaicodeSessionBackgroundActive(task) && zaicodeSessionStalled(task, now);
+}

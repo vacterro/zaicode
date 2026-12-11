@@ -1,4 +1,7 @@
+import { DesktopCommandIds } from "@zcode/shared";
+import { openAIDirectorForWorkspace } from "./zaicodeActions.js";
 import type { ZaicodeAuditProgress } from "./zaicodeAuditStore.js";
+import type { ZaicodeDirectorWatching } from "./zaicodeDirectorWatching.js";
 
 /**
  * T-288 (SRC-201): the "A3 x/y" audit-wave chip on a project row.
@@ -20,12 +23,58 @@ export function ZaicodeAuditProgressChip({
   running,
   projectOff,
   showMarks,
+  watching,
+  workspaceKey,
+  workspacePath,
 }: {
   progress: ZaicodeAuditProgress | null;
   running: boolean;
   projectOff: boolean;
   showMarks: boolean;
+  watching?: ZaicodeDirectorWatching | null;
+  /** Canonical identity of the row this chip sits on; sent with the open request. */
+  workspaceKey?: string | null;
+  workspacePath?: string | null;
 }) {
+  // T-607: a Director campaign is often planned or waiting with no audit wave
+  // yet, so the old A3-progress-only visibility would hide the one fact the
+  // operator asked for — what the Director is doing on this project.
+  //
+  // T-620 (SRC-457): this is an INTERACTIVE control, so it must never live in a
+  // zone that hides on row hover. The row renders it outside the status zone.
+  if (watching) {
+    return (
+      <button
+        type="button"
+        className="inline-flex min-w-[78px] shrink-0 cursor-pointer items-center justify-center whitespace-nowrap border border-[#a06a20] bg-[#2b2111] px-1 text-[10px] leading-3 text-[#f0c040] hover:bg-[#3a2c16] focus-visible:outline focus-visible:outline-1 focus-visible:outline-[#f0c040]"
+        title={`${watching.detail} Click to open AI Director on this project.`}
+        aria-label={`AI Director on this project: ${watching.detail}. Open the AI Director workspace.`}
+        data-zaicode-director-watching={watching.kind}
+        data-zaicode-director-audits={watching.openAudits}
+        data-zaicode-director-workspace={workspaceKey ?? undefined}
+        onClick={() => {
+          // T-620: Director lives INSIDE ZAICODE. Prefer the in-app navigation;
+          // the legacy standalone window is only a fallback for a renderer that
+          // has no embedded workspace (for example the console window itself).
+          if (openAIDirectorForWorkspace(workspaceKey ?? "", workspacePath ?? "")) return;
+          const bridge = (window as unknown as {
+            zcode?: {
+              executeDesktopCommand?: (
+                id: string,
+                options?: { directorWorkspaceKey?: string; directorWorkspacePath?: string },
+              ) => void;
+            };
+          }).zcode;
+          bridge?.executeDesktopCommand?.(DesktopCommandIds.OpenDirectorLiveConsole, {
+            ...(workspaceKey ? { directorWorkspaceKey: workspaceKey } : {}),
+            ...(workspacePath ? { directorWorkspacePath: workspacePath } : {}),
+          });
+        }}
+      >
+        {watching.label}
+      </button>
+    );
+  }
   if (!showMarks || !progress || (!running && projectOff)) return null;
   return (
     <span
@@ -34,11 +83,13 @@ export function ZaicodeAuditProgressChip({
           ? "border border-[#a06a20] bg-[#2b2111] px-0.5 text-[10px] leading-3 text-[#f0c040]"
           : "border border-border px-0.5 text-[10px] leading-3 text-foreground-subtlest"
       }
-      title={`${progress.campaigns} A3 campaign(s): ${progress.complete}/${progress.total} audit waves complete or reviewed${running ? " · running now" : " · planned: nothing runs until you press Start in the audit centre"}`}
-      data-zaicode-a3-progress={`${progress.complete}/${progress.total}`}
+      title={`${progress.currentComplete}/${progress.currentTotal} waves in the current A3${progress.otherCampaigns > 0 ? ` · ${progress.otherCampaigns} other nonterminal campaign(s): ${progress.complete}/${progress.total} waves total` : ""}${running ? " · running now" : " · planned: nothing runs until you press Start in the audit centre"}`}
+      data-zaicode-a3-progress={`${progress.currentComplete}/${progress.currentTotal}`}
+      data-zaicode-a3-other-campaigns={progress.otherCampaigns}
       data-zaicode-a3-running={running ? "1" : "0"}
     >
-      A3 {progress.complete}/{progress.total}
+      A3 {progress.currentComplete}/{progress.currentTotal}
+      {progress.otherCampaigns > 0 ? ` +${progress.otherCampaigns}` : ""}
     </span>
   );
 }

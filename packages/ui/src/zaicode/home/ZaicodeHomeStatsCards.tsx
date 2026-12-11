@@ -332,10 +332,11 @@ export function zaicodeHomeTimeline(
     };
   });
   for (const event of journal) {
+    const repeats = event.count && event.count > 1 ? ` ×${event.count}` : "";
     lines.push({
       key: `j-${event.scenario}-${event.at}`,
       at: event.at,
-      text: `${JOURNAL_LABEL[event.scenario] ?? event.scenario} · ${event.title}`,
+      text: `${JOURNAL_LABEL[event.scenario] ?? event.scenario} · ${event.title}${repeats}`,
       detail: event.body,
       bad: event.scenario === "agent.failed" || event.scenario === "autostart.missed" || event.scenario === "limits.low",
       duration: null,

@@ -158,8 +158,9 @@
     <script type="module">
       const startupLogoShell = document.querySelector(".startup-logo-shell");
       const startupLoading = document.getElementById("loading");
-      const isUpdateStatusWindow =
-        new URLSearchParams(window.location.search).get("windowKind") === "update-status";
+      const windowKindParam = new URLSearchParams(window.location.search).get("windowKind");
+      const isAuxiliaryWindow =
+        windowKindParam === "update-status" || windowKindParam === "director-live-console";
       const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       let finished = false;
       let animationDone = false;
@@ -190,9 +191,9 @@
       // React's first frame, which is the grey start-up screen. The main process
       // keeps the window hidden until this page says ready.
       const splashBoot = window.__ZAICODE_SPLASH_BOOT__ ?? { hold: true, maxWaitMs: 60000 };
-      if (isUpdateStatusWindow) {
-        // 更新状态窗口本身就是一个轻量弹窗，复用主入口 HTML 时不应再显示启动壳。
-        // 否则透明独立窗口里的启动 logo 会短暂或持续盖在更新按钮上，看起来像弹窗 UI 异常。
+      if (isAuxiliaryWindow) {
+        // 独立轻量窗口（更新状态、AI Director Live Console）复用主入口 HTML 时不应显示启动壳，
+        // 否则 #loading 会覆盖整个窗口并拦截全部点击事件。
         finished = true;
         document.body.classList.add("zcode-startup-ready");
         startupLoading?.remove();
@@ -204,14 +205,14 @@
         );
       }
 
-      if (isUpdateStatusWindow || reduceMotion || !startupLogoShell) {
+      if (isAuxiliaryWindow || reduceMotion || !startupLogoShell) {
         markAnimationDone();
       } else {
         startupLogoShell.addEventListener("animationend", markAnimationDone, { once: true });
         window.setTimeout(markAnimationDone, 1000);
       }
 
-      if (!isUpdateStatusWindow) {
+      if (!isAuxiliaryWindow) {
         window.setTimeout(markReactReady, splashBoot.hold ? splashBoot.maxWaitMs : 3000);
       }
     </script>

@@ -18,6 +18,7 @@
 // not passed, so the launcher can never swap a window that cannot start.
 const assert = require("node:assert/strict");
 const { execFileSync } = require("node:child_process");
+const { createHash } = require("node:crypto");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -29,6 +30,17 @@ const { checkCustomization } = require("./verify-zaicode-customization.cjs");
 const { checkWorkflowControls, chooseLocale } = require("./verify-zaicode-workflows.cjs");
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Streaming digest so a 380 MB app.asar never lands in memory. */
+function sha256File(file) {
+  return new Promise((resolve, reject) => {
+    const hash = createHash("sha256");
+    const stream = fs.createReadStream(file);
+    stream.on("data", (chunk) => hash.update(chunk));
+    stream.on("error", reject);
+    stream.on("end", () => resolve(hash.digest("hex")));
+  });
+}
 
 function option(name) {
   const at = process.argv.indexOf(name);
@@ -43,7 +55,7 @@ const executablePath = path.resolve(
 const outDir = option("--out") ?? process.env.ZAICODE_BOOT_OUT_DIR;
 const receiptPath =
   option("--receipt") ?? path.join(path.dirname(path.dirname(executablePath)), "boot-receipt.json");
-const tempBase = path.join(process.env.LOCALAPPDATA ?? os.tmpdir(), "Temp");
+const tempBase = os.tmpdir();
 fs.mkdirSync(tempBase, { recursive: true });
 const profile = fs.mkdtempSync(path.join(tempBase, "zaicode-boot-"));
 // Windows 凭据库不随 HOME 隔离；启动前禁用测试 profile 的付费窗口启动，避免 smoke 消耗真实账号额度。
@@ -239,11 +251,31 @@ async function main() {
     assert.deepEqual(narrowBoundaries, [], "no error card after resizing");
     checks.narrowWindow = true;
 
+    // Settings labels below are asserted in en-US. The disposable profile
+    // otherwise inherits the machine locale (ru-RU here), so pin the locale
+    // before walking Settings; the preference persists for the restart checks.
+    await page.evaluate(() => localStorage.setItem("zcode-locale-preference", "en-US"));
+    await page.reload();
+    await page.waitForFunction(
+      () => Boolean(document.querySelector('[data-workspace-shell="true"]')),
+      null,
+      { timeout: 120_000 },
+    );
+    await sleep(1500);
+
     // Settings: every navigation entry that opens inside the app.
     await page.setViewportSize({ width: 1200, height: 800 });
     await requiet();
     await sleep(300);
-    await page.locator("button[aria-label='Settings']").first().click({ timeout: 10_000 });
+    // The default ZAICODE layout does not pin a Settings button into the
+    // header or footer; Ctrl+, is the documented entry and stays reachable on
+    // a fresh profile. Use the visible control when the operator kept it.
+    const settingsButton = page.locator("button[aria-label='Settings']").first();
+    if ((await settingsButton.count()) > 0) {
+      await settingsButton.click({ timeout: 10_000 });
+    } else {
+      await page.keyboard.press("Control+,");
+    }
     const nav = page.locator("nav").filter({ hasText: "Keyboard Shortcuts" }).first();
     await nav.waitFor({ timeout: 15_000 });
     const entries = await nav
@@ -406,14 +438,41 @@ async function main() {
     );
 
     const asar = path.join(path.dirname(executablePath), "resources", "app.asar");
+    assert.ok(fs.existsSync(asar), "the booted build carries resources/app.asar");
+    // T-591: a size/mtime pair cannot identify bytes. The launcher's receipt-based
+    // swap demands the exact digest of the package and executable it boots.
+    const appAsarSha256 = await sha256File(asar);
+    const executableSha256 = await sha256File(executablePath);
+    let buildMeta = null;
+    try {
+      buildMeta = JSON.parse(
+        fs.readFileSync(path.join(path.dirname(executablePath), "resources", "build-meta.json"), "utf8"),
+      );
+    } catch {
+      buildMeta = null;
+    }
     const receipt = {
-      schema: "zaicode-boot-receipt/1",
+      schema: "zaicode-boot-receipt/2",
       ok: true,
+      bootAction: "passed",
       at: new Date().toISOString(),
       executable: executablePath,
+      executableSha256,
       executableMtimeMs: fs.statSync(executablePath).mtimeMs,
-      appAsarBytes: fs.existsSync(asar) ? fs.statSync(asar).size : null,
-      appAsarMtimeMs: fs.existsSync(asar) ? fs.statSync(asar).mtimeMs : null,
+      appAsarBytes: fs.statSync(asar).size,
+      appAsarMtimeMs: fs.statSync(asar).mtimeMs,
+      appAsarSha256,
+      buildMeta:
+        buildMeta && typeof buildMeta === "object"
+          ? {
+              appVersion: buildMeta.appVersion ?? null,
+              buildCommitId: buildMeta.buildCommitId ?? null,
+              sourceRevision: buildMeta.sourceRevision ?? null,
+              sourceFingerprint: buildMeta.sourceFingerprint ?? null,
+              buildTime: buildMeta.buildTime ?? null,
+              runtimePackageIdentity: buildMeta.runtimePackageIdentity ?? null,
+            }
+          : null,
       checks,
       consoleErrorCount: consoleErrors.length,
     };

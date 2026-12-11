@@ -99,7 +99,13 @@ test("pure: the opened-letter parser carries the body only when the CLI says ok"
   assert.equal(refused.ok, false);
   assert.equal(refused.body, null);
   assert.equal(refused.state, null);
+  assert.equal(refused.code, null);
   assert.equal(refused.message, "ENVELOPE_UNKNOWN");
+  // T-676: the refusal's machine identity survives the parse so the caller can
+  // pick the command that matches the durable state.
+  const alreadyRead = parseZaicodeSaimailOpenedLetter({ ok: false, status: "ALREADY_READ", detail: "in read/" });
+  assert.equal(alreadyRead.code, "ALREADY_READ");
+  assert.equal(ok.code, null);
 });
 
 test("pure: listing never decrypts -- a malformed items array is refused, not guessed", () => {
@@ -131,6 +137,98 @@ test("real CLI, mock runner: the widget cannot smuggle a non-canonical command o
   const noMailbox = await listZaicodeSaimailReadLetters({ workspace: null, run });
   assert.equal(noMailbox.ok, false);
   assert.equal(seen.length, 0);
+});
+
+test("real CLI, mock runner: a stale UNREAD listing still opens through the canonical reopen", async () => {
+  // T-676: the operator's "Open" used to die on "already read" whenever the
+  // widget's list was stale. The durable state is the CLI's fact, so the first
+  // command's refusal picks the command that matches it.
+  const seen: string[][] = [];
+  const run: SaimailCliRunner = async (args) => {
+    seen.push([...args]);
+    if (args[0] === "open") {
+      return {
+        missing: false,
+        code: 1,
+        stdout: "",
+        stderr: "",
+        json: { ok: false, status: "ALREADY_READ", detail: "envelope X is already in read/; no second transition" },
+      };
+    }
+    return {
+      missing: false,
+      code: 0,
+      stdout: "",
+      stderr: "",
+      json: { ok: true, status: "READ", message: { state: "READ" }, record: { claim: "the letter body" } },
+    };
+  };
+  const opened = await openZaicodeSaimailLetter({
+    workspace: "X:\\mb",
+    envelopeId: "sha256:" + "d".repeat(64),
+    state: "UNREAD",
+    run,
+  });
+  assert.deepEqual(seen.map((args) => args[0]), ["open", "reopen"], "exactly one corrective call");
+  assert.equal(opened.ok, true, opened.message);
+  assert.equal(opened.body, "the letter body");
+  assert.equal(opened.state, "READ");
+});
+
+test("real CLI, mock runner: a stale READ listing opens through the canonical first read", async () => {
+  const seen: string[][] = [];
+  const run: SaimailCliRunner = async (args) => {
+    seen.push([...args]);
+    if (args[0] === "reopen") {
+      return {
+        missing: false,
+        code: 1,
+        stdout: "",
+        stderr: "",
+        json: { ok: false, status: "REOPEN_NOT_READ", detail: "Message is UNREAD; open it explicitly first." },
+      };
+    }
+    return {
+      missing: false,
+      code: 0,
+      stdout: "",
+      stderr: "",
+      json: { ok: true, status: "READ", message: { state: "READ" }, record: { claim: "first read" } },
+    };
+  };
+  const opened = await openZaicodeSaimailLetter({
+    workspace: "X:\\mb",
+    envelopeId: "sha256:" + "e".repeat(64),
+    state: "READ",
+    run,
+  });
+  assert.deepEqual(seen.map((args) => args[0]), ["reopen", "open"]);
+  assert.equal(opened.ok, true, opened.message);
+  assert.equal(opened.body, "first read");
+});
+
+test("real CLI, mock runner: a refusal with no corrective command is reported, never retried blindly", async () => {
+  const seen: string[][] = [];
+  const run: SaimailCliRunner = async (args) => {
+    seen.push([...args]);
+    return {
+      missing: false,
+      code: 1,
+      stdout: "",
+      stderr: "",
+      json: { ok: false, status: "OPEN_BUDGET_EXHAUSTED", detail: "this session has spent its 1 open attempts" },
+    };
+  };
+  const opened = await openZaicodeSaimailLetter({
+    workspace: "X:\\mb",
+    envelopeId: "sha256:" + "f".repeat(64),
+    state: "UNREAD",
+    run,
+  });
+  assert.equal(seen.length, 1, "no second attempt for an unrelated refusal");
+  assert.equal(opened.ok, false);
+  assert.equal(opened.code, "OPEN_BUDGET_EXHAUSTED");
+  assert.match(opened.message, /open attempts/);
 });
 
 test("real CLI, mock runner: a missing CLI is a readable degraded state, not a crash", async () => {
@@ -181,8 +279,22 @@ test("real CLI: Reopen keeps durable READ and returns the body again", { ...real
   });
 });
 
-test("real CLI: a failed open leaves the letter unread and reports the refusal", { ...real, skip: !installed && "saimail-local is not installed" } as never, async () => {
+test("real CLI: a letter read elsewhere still opens from a stale UNREAD list (T-676)", { ...real, skip: !installed && "saimail-local is not installed" } as never, async () => {
   await scratch(async (root) => {
+    const claim = "stale listing still opens";
+    const { operatorPath, envelopeId } = await mailboxWithLetter(root, "reader-stale", claim);
+    // The operator read it in another window: the durable state is READ now.
+    const direct = await runSaimailCli(["open", "--workspace", operatorPath, "--envelope", envelopeId, "--json"]);
+    assert.equal(direct.json?.ok, true, "the first read landed through the canonical command");
+    // The widget still believes UNREAD and asks for the first read.
+    const opened = await openZaicodeSaimailLetter({ workspace: operatorPath, envelopeId, state: "UNREAD" });
+    assert.equal(opened.ok, true, opened.message);
+    assert.equal(opened.body, claim, "the body arrives through the corrective reopen");
+    assert.equal(opened.state, "READ");
+  });
+});
+
+test("real CLI: a failed open leaves the letter unread and reports the refusal", { ...real, skip: !installed && "saimail-local is not installed" } as never, async () => {  await scratch(async (root) => {
     const { operatorPath, seat, envelopeId } = await mailboxWithLetter(root, "reader-fail", "never opened by this test");
     const wrongId = "sha256:" + "0".repeat(64);
     const failed = await openZaicodeSaimailLetter({ workspace: operatorPath, envelopeId: wrongId, state: "UNREAD" });

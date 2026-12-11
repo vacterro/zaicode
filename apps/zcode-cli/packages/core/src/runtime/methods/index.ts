@@ -1,3 +1,4 @@
+import { reconcileHostBackgroundTasks } from "./background-hygiene.js";
 import { grantPermissionFullAccess } from "../permission-full-access.js";
 import { getExecutionLiveness } from "./execution-liveness.js";
 import {
@@ -74,6 +75,11 @@ import {
   setQueueAutoDrain,
 } from "./steering.js";
 import { replaceQueueItemAttachments } from "./queue-attachment-replace.js";
+import {
+  beginPendingInputEdit,
+  endPendingInputEdit,
+  setPendingInputDelivery,
+} from "./queue-delivery.js";
 import { recoverPersistedPendingSteerInputs } from "./pending-input-recovery.js";
 import { restorePersistedQueueAutoDrain } from "./queue-state-restore.js";
 import { createDefaultSubagentPort } from "./subagent.js";
@@ -268,6 +274,9 @@ export function installAgentRuntimeMethods(ctor: AgentRuntimeConstructor): void 
   proto.markPendingInputPromoting = markPendingInputPromoting;
   proto.releasePendingInputReservation = releasePendingInputReservation;
   proto.editPendingInputById = editPendingInputById;
+  proto.setPendingInputDelivery = setPendingInputDelivery;
+  proto.beginPendingInputEdit = beginPendingInputEdit;
+  proto.endPendingInputEdit = endPendingInputEdit;
   proto.reorderPendingInput = reorderPendingInput;
   proto.replaceQueueItemAttachments = replaceQueueItemAttachments;
   proto.setQueueAutoDrain = setQueueAutoDrain;
@@ -370,6 +379,7 @@ export function installAgentRuntimeMethods(ctor: AgentRuntimeConstructor): void 
   proto.cancelRunningRuntimeBackgroundTasks = cancelRunningRuntimeBackgroundTasks;
   proto.hasRunningBackgroundTasks = hasRunningBackgroundTasks;
   proto.getExecutionLiveness = getExecutionLiveness;
+  proto.reconcileHostBackgroundTasks = reconcileHostBackgroundTasks;
   proto.buildBackgroundTaskPayload = buildBackgroundTaskPayload;
   proto.createEvent = createEvent;
   proto.appendEvent = appendEvent;

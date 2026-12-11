@@ -599,7 +599,7 @@ async function main() {
   result.checks.revisionMatchesWorkspaceHead =
     underTest.metadata?.sourceRevision === result.identity.workspaceHead;
 
-  const tempBase = path.join(process.env.LOCALAPPDATA ?? os.tmpdir(), "Temp");
+  const tempBase = os.tmpdir();
   fs.mkdirSync(tempBase, { recursive: true });
   const profile = fs.mkdtempSync(path.join(tempBase, "zaicode-t419-"));
   const disposableWorkspace = path.join(profile, "workspace");

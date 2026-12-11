@@ -82,6 +82,7 @@ import { ZaicodeLightsSettings } from "@/settings/ZaicodeLightsSettings.js";
 import { ZaicodeTimersSettings } from "@/settings/ZaicodeTimersSettings.js";
 import { ZaicodeHotkeysSettings } from "@/settings/ZaicodeHotkeysSettings.js";
 import { ZaicodeHelpSection } from "@/settings/ZaicodeHelpSection.js";
+import { ZaicodeStorageSettingsSection } from "@/settings/ZaicodeStorageSettingsSection.js";
 import { ZaicodeSessionTextSettings } from "@/settings/ZaicodeSessionTextSettings.js";
 import { ZaicodeProtrailSettings } from "@/settings/protrail/ZaicodeProtrailSettings.js";
 import { openZaicodeSaipeggle } from "@/zaicode/saipeggle/ZaicodeSaipeggleView.js";
@@ -2147,6 +2148,8 @@ export function SettingsPage({
                           <ZaicodeHotkeysSettings />
                         ) : activeSection === "zaicodeHelp" ? (
                           <ZaicodeHelpSection />
+                        ) : activeSection === "zaicodeStorage" ? (
+                          <ZaicodeStorageSettingsSection />
                         ) : activeSection === "automations" ? (
                           <AutomationsSection
                             workspacePath={activeWorkspacePath}

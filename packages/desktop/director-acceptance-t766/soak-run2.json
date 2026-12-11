@@ -1,0 +1,358 @@
+{
+  "ticket": "T-767-DIRECTOR-SOAK",
+  "scenario": "director-on + repeated operator work + mid-cycle cold restart + OFF",
+  "classification": [
+    "controlled fixture SAIPEN settlement",
+    "distinct controlled Director model (t427-stub/SAIFREN-DIRECTOR); executor turns on t427-stub/SAIFREN",
+    "genuine packaged product model/tool execution; loopback provider",
+    "NOT live-provider evidence"
+  ],
+  "executablePath": "V:\\___VAC\\__K\\__CODE\\_AI_STUFF_AGENTIC\\_ZAICODE\\zcode\\packages\\desktop\\dist-next\\win-unpacked\\ZAICODE.exe",
+  "executableSha256": "c2f56f35312de752f5898cb7e4e2e146ee96c78a6fe1a5f3c22a9b25f0c27f84",
+  "asarSha256": "a76ba2aca2fd42899835bf9209ab6b1f15d1713fb2b616d5418ee5b62172cbe4",
+  "buildMetadata": {
+    "appVersion": "0.0.3",
+    "buildCommitId": "6a293bdc",
+    "sourceRevision": "6a293bdc3cda2af459bc7d4a24770c23a0c42815",
+    "sourceFingerprint": "bc485ff71c227c734c05e5ef012f013ff966f572c7c3a239eb3c4d725833464d",
+    "workingTreeDirty": true,
+    "buildTime": "2026-12-08T06:28:28.970Z",
+    "updateChannel": "local",
+    "runtimePackageIdentity": "zaicode-1cb353807327f01ed0a5c758a9964f0fce220e3be56b55f3550a19e742e32df9",
+    "electronBuilderVersion": "26.8.1"
+  },
+  "driverNodeVersion": "v26.13.1",
+  "checks": {
+    "bootstrapCycleConverged": true,
+    "newWorkReopenedAndConverged": true
+  },
+  "cycles": [
+    {
+      "cycle": 1,
+      "kind": "bootstrap",
+      "receipts": {
+        "tag": "c1",
+        "identity": "content:6387bd961cf5d6187772c8ac12447937c6862f914437e537b66da6e1c76f933a",
+        "verificationCycleKey": "953ca7e5c67787a143c919ba5aeb3a9f65cc19ab5e01d202ba47bf6d8ffce41f",
+        "testRef": "test-r2",
+        "buildRef": "build-r2"
+      },
+      "source": "content:6387bd961cf5d6187772c8ac12447937c6862f914437e537b66da6e1c76f933a"
+    },
+    {
+      "cycle": 2,
+      "kind": "new-work",
+      "task": "Add multiply(a, b) to calc.js returning a * b. Report when done.",
+      "source": "content:3a239f00ba1d8b466291fbae67a3eb282f3c94ecb4b6f95f2f59d5df81a1cb1e",
+      "receipts": {
+        "tag": "c2",
+        "identity": "content:3a239f00ba1d8b466291fbae67a3eb282f3c94ecb4b6f95f2f59d5df81a1cb1e",
+        "verificationCycleKey": "349fca32ea4d732a26f17664c967b7e716d03ccfc3c2d2eefc50ea7b68d45145",
+        "testRef": "test-soak",
+        "buildRef": "build-soak"
+      }
+    },
+    {
+      "cycle": 3,
+      "kind": "new-work + mid-cycle cold restart",
+      "task": "Add square(a) to calc.js returning a * a. Report when done.",
+      "source": "content:2395990b7deaaed455af5d7d525b04967b659eb34fdacc485e14cd09e6dbc20d",
+      "receipts": {
+        "tag": "c3",
+        "identity": "content:2395990b7deaaed455af5d7d525b04967b659eb34fdacc485e14cd09e6dbc20d",
+        "verificationCycleKey": "7e32cf60d622565b4150533038bb93cf330f8653445e59e00d8097aa971e2c7a",
+        "testRef": "test-soak",
+        "buildRef": "build-soak"
+      }
+    }
+  ],
+  "observations": {
+    "profile": "V:\\_TEMP_\\zaicode-director-soak-zdMgLw",
+    "directorEnabledAt": "2026-12-08T07:31:34.978Z",
+    "autopilotId": "f5d4ca68-9075-4327-a5f8-8be03fb75d63",
+    "projectKey": "V:\\_TEMP_\\zaicode-director-soak-zdMgLw\\ActualExecutorRepo",
+    "executorSessionId": "sess_5fe82c03-c152-4eb8-b3bf-93dc919b3b3c",
+    "multiplyReopenState": "RUNNING",
+    "squareReopenState": "RUNNING",
+    "providerRequests": [
+      {
+        "at": 1796715098158,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796715103227,
+        "kind": "audit"
+      },
+      {
+        "at": 1796715103425,
+        "kind": "audit"
+      },
+      {
+        "at": 1796715103562,
+        "kind": "audit"
+      },
+      {
+        "at": 1796715104613,
+        "kind": "executor"
+      },
+      {
+        "at": 1796715104834,
+        "kind": "executor"
+      },
+      {
+        "at": 1796715105320,
+        "kind": "executor"
+      },
+      {
+        "at": 1796715106537,
+        "kind": "executor"
+      },
+      {
+        "at": 1796715109038,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796715111580,
+        "kind": "audit"
+      },
+      {
+        "at": 1796715111840,
+        "kind": "audit"
+      },
+      {
+        "at": 1796715111953,
+        "kind": "audit"
+      },
+      {
+        "at": 1796715112427,
+        "kind": "executor"
+      },
+      {
+        "at": 1796715112540,
+        "kind": "executor"
+      },
+      {
+        "at": 1796715113221,
+        "kind": "executor"
+      },
+      {
+        "at": 1796715113548,
+        "kind": "executor"
+      },
+      {
+        "at": 1796715115911,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796715118560,
+        "kind": "audit"
+      },
+      {
+        "at": 1796715118666,
+        "kind": "audit"
+      },
+      {
+        "at": 1796715118772,
+        "kind": "audit"
+      },
+      {
+        "at": 1796715155206,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796715157374,
+        "kind": "audit"
+      },
+      {
+        "at": 1796715157472,
+        "kind": "audit"
+      },
+      {
+        "at": 1796715157579,
+        "kind": "audit"
+      },
+      {
+        "at": 1796715163941,
+        "kind": "executor"
+      },
+      {
+        "at": 1796715164063,
+        "kind": "executor"
+      },
+      {
+        "at": 1796715164196,
+        "kind": "executor"
+      },
+      {
+        "at": 1796715164875,
+        "kind": "executor"
+      },
+      {
+        "at": 1796715165135,
+        "kind": "executor"
+      },
+      {
+        "at": 1796715165412,
+        "kind": "executor"
+      },
+      {
+        "at": 1796715167954,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796715170291,
+        "kind": "audit"
+      },
+      {
+        "at": 1796715170391,
+        "kind": "audit"
+      },
+      {
+        "at": 1796715170524,
+        "kind": "audit"
+      },
+      {
+        "at": 1796715214842,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796715216715,
+        "kind": "audit"
+      },
+      {
+        "at": 1796715216805,
+        "kind": "audit"
+      },
+      {
+        "at": 1796715216904,
+        "kind": "audit"
+      },
+      {
+        "at": 1796715219116,
+        "kind": "executor"
+      },
+      {
+        "at": 1796715219218,
+        "kind": "executor"
+      },
+      {
+        "at": 1796715219331,
+        "kind": "executor"
+      },
+      {
+        "at": 1796715219966,
+        "kind": "executor"
+      },
+      {
+        "at": 1796715220194,
+        "kind": "executor"
+      },
+      {
+        "at": 1796715220423,
+        "kind": "executor"
+      },
+      {
+        "at": 1796715222197,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796715223901,
+        "kind": "audit"
+      },
+      {
+        "at": 1796715223981,
+        "kind": "audit"
+      },
+      {
+        "at": 1796715224072,
+        "kind": "audit"
+      },
+      {
+        "at": 1796715274528,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796715276121,
+        "kind": "audit"
+      },
+      {
+        "at": 1796715276235,
+        "kind": "audit"
+      },
+      {
+        "at": 1796715276381,
+        "kind": "audit"
+      },
+      {
+        "at": 1796715334871,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796715336909,
+        "kind": "audit"
+      },
+      {
+        "at": 1796715337003,
+        "kind": "audit"
+      },
+      {
+        "at": 1796715337109,
+        "kind": "audit"
+      },
+      {
+        "at": 1796715395065,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796715397006,
+        "kind": "audit"
+      },
+      {
+        "at": 1796715397095,
+        "kind": "audit"
+      },
+      {
+        "at": 1796715397198,
+        "kind": "audit"
+      },
+      {
+        "at": 1796715454911,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796715456799,
+        "kind": "audit"
+      },
+      {
+        "at": 1796715456900,
+        "kind": "audit"
+      },
+      {
+        "at": 1796715457011,
+        "kind": "audit"
+      },
+      {
+        "at": 1796715514709,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796715516562,
+        "kind": "audit"
+      },
+      {
+        "at": 1796715516659,
+        "kind": "audit"
+      },
+      {
+        "at": 1796715516761,
+        "kind": "audit"
+      }
+    ],
+    "fixtureSaipenLayers": 0
+  },
+  "startedAt": "2026-12-08T07:31:25.378Z",
+  "pass": false,
+  "error": "AssertionError [ERR_ASSERTION]: cycle 3: one clean review landed before the restart\n    at main (V:\\___VAC\\__K\\__CODE\\_AI_STUFF_AGENTIC\\_ZAICODE\\zcode\\packages\\desktop\\scripts\\verify-director-soak-e2e.cjs:413:12)",
+  "finishedAt": "2026-12-08T07:38:47.279Z",
+  "durationMs": 441901
+}

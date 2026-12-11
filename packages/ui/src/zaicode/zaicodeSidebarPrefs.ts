@@ -45,6 +45,22 @@ export const ZAICODE_LIVE_HOLD_MS: readonly number[] = [0, 30_000, 120_000, 600_
 /** Project freshness read-out (SRC-051): nothing, a leading dot, or a tint of the label. */
 export type ZaicodeProjectFreshness = "off" | "dot" | "tint";
 export const ZAICODE_PROJECT_FRESHNESS: readonly ZaicodeProjectFreshness[] = ["off", "dot", "tint"];
+export const ZAICODE_RESOURCE_INDICATOR_MODES = ["off", "cpu", "cpu-ram", "detailed"] as const;
+export type ZaicodeResourceIndicatorMode = (typeof ZAICODE_RESOURCE_INDICATOR_MODES)[number];
+/**
+ * Conversation timeline timing columns (SRC-551 §14). `start-elapsed` is the
+ * operator's recommended default; `detailed` adds the date inline. The choice
+ * only decides which recorded fields are painted, never how they are measured.
+ */
+export const ZAICODE_TIMING_DISPLAY_MODES = ["off", "start", "elapsed", "start-elapsed", "detailed"] as const;
+export type ZaicodeTimingDisplayMode = (typeof ZAICODE_TIMING_DISPLAY_MODES)[number];
+export const ZAICODE_RESOURCE_PRESETS = ["balanced", "performance", "eco"] as const;
+export type ZaicodeResourcePreset = (typeof ZAICODE_RESOURCE_PRESETS)[number];
+export const ZAICODE_RESOURCE_REFRESH_MS: Readonly<Record<ZaicodeResourcePreset, { monitor: number; sidebar: number }>> = {
+  balanced: { monitor: 10_000, sidebar: 20_000 },
+  performance: { monitor: 10_000, sidebar: 15_000 },
+  eco: { monitor: 30_000, sidebar: 60_000 },
+};
 
 export type ZaicodeProjectTitleFont = "ui" | "verdana" | "terminus" | "consolas";
 export const ZAICODE_PROJECT_TITLE_FONTS: readonly ZaicodeProjectTitleFont[] = [
@@ -92,6 +108,12 @@ export const ZAICODE_FRESHNESS_COLORS: Readonly<Record<ZaicodeFreshnessBucket, s
 };
 
 export interface ZaicodeSidebarPrefs {
+  resourceIndicators: ZaicodeResourceIndicatorMode;
+  resourcePreset: ZaicodeResourcePreset;
+  resourceIdleCpuThreshold: number;
+  resourceIdleSeconds: number;
+  /** Per-event timeline timing display: cheap, local, never a timer per row. */
+  timingDisplay: ZaicodeTimingDisplayMode;
   sidebarsSwapped: boolean;
   navOpen: boolean;
   /** Project view where the project row stands for its MAIN session (SRC-044). */
@@ -160,6 +182,8 @@ export interface ZaicodeSidebarPrefs {
   slotColors: Partial<Record<ZaicodeSlotGroup | "LIVE", string>>;
   /** When session rows are listed under a project. */
   sessionsCondition: ZaicodeSessionsCondition;
+  /** Subscription quotas panel under the engine bar (LIMISAW snapshot). */
+  showSubscriptionQuotas: boolean;
 }
 
 export type ZaicodeSidebarTextSize = 11 | 12 | 13 | 14;
@@ -187,6 +211,11 @@ export function normalizeZaicodeSidebarColor(value: unknown): string | undefined
 
 const STORAGE_KEY = "zaicode-sidebar-prefs-v1";
 export const ZAICODE_SIDEBAR_DEFAULT_PREFS: ZaicodeSidebarPrefs = {
+  resourceIndicators: "off",
+  resourcePreset: "balanced",
+  resourceIdleCpuThreshold: 5,
+  resourceIdleSeconds: 60,
+  timingDisplay: "start-elapsed",
   sidebarsSwapped: false,
   navOpen: true,
   projectIsMain: true,
@@ -224,6 +253,7 @@ export const ZAICODE_SIDEBAR_DEFAULT_PREFS: ZaicodeSidebarPrefs = {
   iconSize: "normal",
   slotColors: {},
   sessionsCondition: "always",
+  showSubscriptionQuotas: true,
 };
 
 export function isZaicodeSlotGroup(value: unknown): value is ZaicodeSlotGroup {
@@ -277,6 +307,13 @@ export function normalizeZaicodeSidebarPrefs(raw: unknown): ZaicodeSidebarPrefs 
       : d.liveHoldMs,
     liveRemainInPosition: flag(r.liveRemainInPosition, d.liveRemainInPosition),
     projectFreshness: pick(r.projectFreshness, ZAICODE_PROJECT_FRESHNESS, d.projectFreshness),
+    resourceIndicators: pick(r.resourceIndicators, ZAICODE_RESOURCE_INDICATOR_MODES, d.resourceIndicators),
+    timingDisplay: pick(r.timingDisplay, ZAICODE_TIMING_DISPLAY_MODES, d.timingDisplay),
+    resourcePreset: pick(r.resourcePreset, ZAICODE_RESOURCE_PRESETS, d.resourcePreset),
+    resourceIdleCpuThreshold: typeof r.resourceIdleCpuThreshold === "number" && Number.isFinite(r.resourceIdleCpuThreshold)
+      ? Math.min(100, Math.max(1, r.resourceIdleCpuThreshold)) : d.resourceIdleCpuThreshold,
+    resourceIdleSeconds: typeof r.resourceIdleSeconds === "number" && Number.isFinite(r.resourceIdleSeconds)
+      ? Math.min(3600, Math.max(30, r.resourceIdleSeconds)) : d.resourceIdleSeconds,
     showAuditMarks: flag(r.showAuditMarks, d.showAuditMarks),
     projectTitleAlign: pick(
       r.projectTitleAlign,
@@ -322,6 +359,7 @@ export function normalizeZaicodeSidebarPrefs(raw: unknown): ZaicodeSidebarPrefs 
           )
         : {},
     sessionsCondition: pick(r.sessionsCondition, ZAICODE_SESSIONS_CONDITIONS, d.sessionsCondition),
+    showSubscriptionQuotas: flag(r.showSubscriptionQuotas, d.showSubscriptionQuotas),
   };
 }
 

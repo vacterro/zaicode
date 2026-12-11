@@ -125,6 +125,16 @@ interface ManagedZCodeAgentProcess {
   };
 }
 
+type AgentProcessStartReason =
+  | "execution"
+  | "initialize"
+  | "read-only"
+  | "storage"
+  | "plugin-control"
+  | "mcp-status"
+  | "director-inference"
+  | "unspecified";
+
 type AgentProcessCleanupReason =
   | "idle-timeout"
   | "idle-timeout-retry"
@@ -829,10 +839,10 @@ export class ZCodeAgentProcessManager {
     }
   }
 
-  async getClient(params: {
-    workspacePath: string;
-    workspaceIdentity?: string;
-  }): Promise<ZCodeProtocolClient> {
+  async getClient(
+    params: { workspacePath: string; workspaceIdentity?: string },
+    startReason: AgentProcessStartReason = "unspecified",
+  ): Promise<ZCodeProtocolClient> {
     if (this.disposed) {
       throw new Error("ZCode agent process manager is disposed.");
     }
@@ -871,6 +881,7 @@ export class ZCodeAgentProcessManager {
       workspaceKey,
       startGeneration,
       admissionAbortController.signal,
+      startReason,
     );
     this.startingByWorkspaceKey.set(workspaceKey, startPromise);
     try {
@@ -903,6 +914,8 @@ export class ZCodeAgentProcessManager {
     workspacePath: string;
     workspaceIdentity?: string;
     lane?: string;
+    startedAt: number;
+    runtimeInstanceId: string;
     client: ZCodeProtocolClient;
   }> {
     const result: Array<{
@@ -910,12 +923,16 @@ export class ZCodeAgentProcessManager {
       workspacePath: string;
       workspaceIdentity?: string;
       lane?: string;
+      startedAt: number;
+      runtimeInstanceId: string;
       client: ZCodeProtocolClient;
     }> = [];
     for (const managed of this.processesByWorkspaceKey.values()) {
       if (managed.exited || managed.child.killed || typeof managed.child.pid !== "number") continue;
       result.push({
         pid: managed.child.pid,
+        startedAt: managed.startedAt,
+        runtimeInstanceId: managed.runtimeInstanceId,
         workspacePath: managed.workspace.workspacePath,
         ...(managed.workspace.workspaceIdentity
           ? { workspaceIdentity: managed.workspace.workspaceIdentity }
@@ -950,6 +967,7 @@ export class ZCodeAgentProcessManager {
     workspaceKey: string,
     startGeneration: number,
     admissionSignal: AbortSignal,
+    startReason: AgentProcessStartReason,
   ): Promise<ZCodeProtocolClient> {
     const startStartedAt = Date.now();
     const resolveCommandStartedAt = Date.now();
@@ -1021,6 +1039,7 @@ export class ZCodeAgentProcessManager {
       // agent 可能再派生实际 runtime/MCP 子进程。POSIX 下让 wrapper 进入独立进程组，
       // 关闭时才能按进程树整体回收；Windows 保持非 detached，交给 taskkill /T 处理。
       detached: shouldSpawnInDetachedProcessGroup(),
+      windowsHide: true,
       env: {
         ...sanitizeZCodeRuntimeEnv(process.env),
         [ZCODE_RUNTIME_ENV_KEY]: runtimeEnv,
@@ -1076,6 +1095,9 @@ export class ZCodeAgentProcessManager {
         debugLog(line);
       },
       ownedProcessStartedAtMs: spawnRequestedAt,
+      // 监督 worker 可同时回收多棵树；Windows 在打包或重负载下的 taskkill
+      // 可能超过交互会话关闭使用的 1 秒窗口。容量须等实际清理确认。
+      ...(this.lane === "director-inference" ? { windowsTaskkillTimeoutMs: 8_000 } : {}),
       // POSIX 下 child 由本 manager 以 detached=true 启动，pid 同时就是 Host
       // 拥有的独立 PGID；异常 root exit 后 cleanup 仍可按组回收同组后代。
       ...(process.platform !== "win32" && child.pid ? { ownedProcessGroupId: child.pid } : {}),
@@ -1174,6 +1196,10 @@ export class ZCodeAgentProcessManager {
         command: effectiveCommand.command,
         cwd: spawnPreflight.cwd,
         pid: child.pid,
+        lane: this.lane ?? (startReason === "plugin-control" ? "plugin-control" : "primary"),
+        startReason,
+        runtimeGeneration,
+        runtimeInstanceId,
         durationMs: Date.now() - startStartedAt,
       });
     });

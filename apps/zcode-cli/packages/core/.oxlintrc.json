@@ -11,7 +11,7 @@
         "max-lines": [
           "error",
           {
-            "max": 426,
+            "max": 442,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -41,7 +41,7 @@
         "max-lines": [
           "error",
           {
-            "max": 424,
+            "max": 426,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -71,7 +71,7 @@
         "max-lines": [
           "error",
           {
-            "max": 611,
+            "max": 641,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -86,7 +86,7 @@
         "max-lines": [
           "error",
           {
-            "max": 588,
+            "max": 604,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -116,7 +116,7 @@
         "max-lines": [
           "error",
           {
-            "max": 446,
+            "max": 440,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -146,7 +146,7 @@
         "max-lines": [
           "error",
           {
-            "max": 679,
+            "max": 676,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -161,7 +161,7 @@
         "max-lines": [
           "error",
           {
-            "max": 466,
+            "max": 465,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -176,7 +176,7 @@
         "max-lines": [
           "error",
           {
-            "max": 435,
+            "max": 444,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -221,7 +221,7 @@
         "max-lines": [
           "error",
           {
-            "max": 473,
+            "max": 472,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -236,7 +236,7 @@
         "max-lines": [
           "error",
           {
-            "max": 417,
+            "max": 403,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -251,7 +251,7 @@
         "max-lines": [
           "error",
           {
-            "max": 442,
+            "max": 469,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -266,7 +266,7 @@
         "max-lines": [
           "error",
           {
-            "max": 1386,
+            "max": 1384,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -281,7 +281,7 @@
         "max-lines": [
           "error",
           {
-            "max": 1223,
+            "max": 1306,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -296,7 +296,7 @@
         "max-lines": [
           "error",
           {
-            "max": 415,
+            "max": 412,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -311,7 +311,7 @@
         "max-lines": [
           "error",
           {
-            "max": 751,
+            "max": 749,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -326,7 +326,7 @@
         "max-lines": [
           "error",
           {
-            "max": 502,
+            "max": 474,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -341,7 +341,7 @@
         "max-lines": [
           "error",
           {
-            "max": 809,
+            "max": 846,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -371,7 +371,7 @@
         "max-lines": [
           "error",
           {
-            "max": 950,
+            "max": 874,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -451,6 +451,35 @@
             "skipComments": true
           }
         ]
+      }
+    },
+    {
+      "files": [
+        "src/runtime/methods/target.ts"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 402,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      // T-771: measured at the current tree; cap equals the counted lines.
+      "files": ["src/runtime/internal-methods.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 410, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      // T-771: measured at the current tree; cap equals the counted lines.
+      "files": ["src/runtime/methods/index.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 405, "skipBlankLines": true, "skipComments": true }]
       }
     }
   ]

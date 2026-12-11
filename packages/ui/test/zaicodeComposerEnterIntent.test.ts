@@ -6,6 +6,10 @@ import {
   describeComposerSendBlocker,
   resolveComposerEnterIntent,
 } from "../src/shortcuts/composerShortcuts.js";
+import {
+  resolveFollowupModifierTooltip,
+  resolveOppositeFollowupDelivery,
+} from "../src/v4/composer/followupModeSettings.js";
 
 // SAIHANDOFF: Enter has two independent meanings. "Enter is newline" is a user
 // binding; "Enter is send but submission is blocked" must not insert a newline
@@ -13,6 +17,16 @@ import {
 
 const SOURCE = (path: string) =>
   readFileSync(join(import.meta.dirname, "..", "src", path), "utf8").replace(/\r\n/g, "\n");
+
+test("the busy composer modifier toggles between non-interrupting guide and queue delivery", () => {
+  assert.equal(resolveOppositeFollowupDelivery("queue"), "guide");
+  assert.equal(resolveOppositeFollowupDelivery("guide"), "queue");
+  assert.deepEqual(resolveFollowupModifierTooltip({
+    enabled: true, canSend: true, modifierPressed: true, followupMode: "queue", isApplePlatform: false,
+  }), {
+    delivery: "guide", shortcut: "Ctrl + Enter", titleId: "chat.followup.guideCurrent",
+  });
+});
 
 test("a user binding that makes Enter a newline keeps the newline", () => {
   assert.equal(

@@ -130,6 +130,22 @@ export type { PermissionConfig } from "./permission/index.js";
 
 // Runtime
 export { AgentRuntime } from "./runtime.js";
+export {
+  challengerReceiptToEvidenceReceipts,
+  discoverDurableDirectorChallengeReceipts,
+  resolveWorkspaceSourceFingerprint,
+} from "./runtime/methods/independent-challenger.js";
+export type {
+  IndependentChallengerCommandReceipt,
+  IndependentChallengerFinding,
+  IndependentChallengerPort,
+  IndependentChallengerReceipt,
+  IndependentChallengerRequest,
+  QualityEvidenceResolverInput,
+  QualityEvidenceResolverPort,
+} from "./runtime/methods/independent-challenger.js";
+export { resolveAndValidateQualityEvidence } from "./runtime/methods/completion-quality-evidence.js";
+export { mergeSaipenAndModelVerification } from "./runtime/methods/completion-quality.js";
 export { createExternalTurnFaultError } from "./runtime/helpers/turn-errors.js";
 export { repairPersistedRemoteSessionPaths } from "./runtime/helpers/persisted-remote-session-path-repair.js";
 // 「按值把一段转录复制进另一个会话」的克隆器。fork 之外的第二个消费者是 dwf 的 amend-resume

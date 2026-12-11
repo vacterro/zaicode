@@ -1,4 +1,4 @@
-import type { TurnInputIntentMetadata, TurnInputProvenance } from "@zcode/contracts";
+import type { GoalStatus, TurnInputIntentMetadata, TurnInputProvenance } from "@zcode/contracts";
 import { INPUT_PROVENANCE_ORIGINS, INPUT_PROVENANCE_SOURCES } from "@zcode/contracts";
 import type { ModelSelection } from "@zcode/shared";
 import type {
@@ -8,7 +8,7 @@ import type {
   QueueItem,
 } from "@zcode/shared/zcode-protocol-v4";
 import type { SubmissionMode } from "@zcode/shared/zcode-protocol-v4";
-import { commandAdmissionOf } from "./executor.js";
+import { commandAdmissionOf } from "./command-admission.js";
 import { resolveSessionResponseContract } from "../response-contract-admission.js";
 
 interface CanonicalCommandIntent {
@@ -47,6 +47,30 @@ interface CanonicalCommandIntent {
 
 /** The product's own automatic-continuation command namespace. */
 export const AUTO_GOAL_COMMAND_PREFIX = "auto-goal:";
+
+/**
+ * Whether a provenance block on an input command is the HOST's canonical
+ * provenance rather than a producer's declaration.
+ *
+ * The discriminator is `sourceCommandId`: `inputProvenanceClaimSchema` has no
+ * such field, so a wire declaration can never satisfy this whatever `origin` it
+ * names. Only provenances the host itself built (edit/retry folded from a
+ * canonical intent) carry it, and only those may be reused as-is; a declaration
+ * must go through `admittedInputProvenance`, which stamps the admission-owned
+ * lineage on it. Reusing a declaration directly writes an intent with no
+ * `sourceCommandId`, which `conversationInputIntentSchema` then rejects and the
+ * whole command fails admission.
+ */
+export function isCanonicalTurnInputProvenance(
+  value: unknown,
+): value is TurnInputProvenance {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    typeof (value as { sourceCommandId?: unknown }).sourceCommandId === "string" &&
+    (value as { sourceCommandId: string }).sourceCommandId.length > 0
+  );
+}
 
 const PROVENANCE_ORIGINS: ReadonlySet<string> = new Set(INPUT_PROVENANCE_ORIGINS);
 const PROVENANCE_SOURCES: ReadonlySet<string> = new Set(INPUT_PROVENANCE_SOURCES);
@@ -102,6 +126,15 @@ export function admittedInputProvenance(input: {
   queueItemId?: string;
   clientId?: string;
   declared?: InputProvenanceClaim | undefined;
+  /** Wave 1: the durable goal generation the host read at admission. */
+  goalGeneration?: { id: string; status: GoalStatus };
+  /**
+   * Wave 1 P1: the durable human ingress that admitted this command may ride
+   * OVER an already-terminal goal, read by the host from the `session_input`
+   * ledger. Only a non-human producer may carry one; a human command never
+   * needs it, and a declared fact is never accepted.
+   */
+  overTerminalHumanInputID?: string;
 }): TurnInputProvenance {
   const declared = input.declared;
   const declaredOrigin = knownOrigin(declared?.origin);
@@ -129,17 +162,31 @@ export function admittedInputProvenance(input: {
         ? "goal_autocontinuation"
         : "operator_ingress");
 
+  const human = origin === "real_user";
   return {
     sourceCommandId: input.sourceCommandId,
     ...(input.queueItemId ? { queueItemId: input.queueItemId } : {}),
     ...(input.clientId ? { clientId: input.clientId } : {}),
     origin,
     source,
-    humanAuthored: origin === "real_user",
+    humanAuthored: human,
     ...(declared?.originalUserIntentId
       ? { originalUserIntentId: declared.originalUserIntentId }
       : {}),
     ...(declared?.goalIntentId ? { goalIntentId: declared.goalIntentId } : {}),
+    // 代次绑定只来自 store 的当前行：wire 声明它等于让生产者指定自己的栅栏条件。
+    ...(input.goalGeneration
+      ? {
+          goalGenerationId: input.goalGeneration.id,
+          goalGenerationStatus: input.goalGeneration.status,
+        }
+      : {}),
+    // Over-terminal authority is a durable ledger fact the HOST read, never a
+    // wire claim; a human command already owns its own write. Stamping it on a
+    // human command would imply the operator needed permission from someone.
+    ...(!human && input.overTerminalHumanInputID
+      ? { overTerminalHumanInputID: input.overTerminalHumanInputID }
+      : {}),
     ...(declared?.producerId ? { producerId: declared.producerId } : {}),
   };
 }
@@ -200,6 +247,14 @@ export function inputIntentMetadata(
     sharedContextRefs?: TurnInputIntentMetadata["sharedContextRefs"];
     /** T-283: producer-declared provenance carried on the input command payload. */
     inputProvenance?: InputProvenanceClaim | undefined;
+    /** Wave 1: the durable goal generation the host read at admission (never declared). */
+    goalGeneration?: { id: string; status: GoalStatus };
+    /**
+     * Wave 1 P1: the durable human ingress that let an AUTOMATIC command write
+     * over an already-terminal generation, read by the host from the
+     * `session_input` ledger. Never declared on the wire.
+     */
+    overTerminalHumanInputID?: string;
     /** T-286: the caller may supply the session's response contract instead of resolving it. */
     responseContract?: TurnInputIntentMetadata["responseContract"];
   },
@@ -245,6 +300,10 @@ export function inputIntentMetadata(
       queueItemId: admission.queueItemId,
       clientId,
       ...(options.inputProvenance ? { declared: options.inputProvenance } : {}),
+      ...(options.goalGeneration ? { goalGeneration: options.goalGeneration } : {}),
+      ...(options.overTerminalHumanInputID
+        ? { overTerminalHumanInputID: options.overTerminalHumanInputID }
+        : {}),
     }),
     responseContract,
   };

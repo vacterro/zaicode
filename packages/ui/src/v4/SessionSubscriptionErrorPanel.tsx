@@ -11,6 +11,7 @@ import type {
   SubscriptionDiagnosticsSnapshot,
   SubscriptionFaultCategory,
 } from "@/v4/subscriptionDiagnostics.js";
+import { isSessionNotFoundSubscriptionFault } from "@/v4/subscriptionDiagnostics.js";
 
 /**
  * 可复制的诊断文本：只有标识、类别、首个底层原因与计数，没有载荷内容。
@@ -88,6 +89,11 @@ interface SessionSubscriptionErrorPanelProps {
   workspacePath: string;
   onReconnect: () => void;
   /**
+   * T-678: start a fresh draft in place of a session the Host does not have.
+   * Without it the panel keeps only the truthful error and Reconnect.
+   */
+  onStartFreshSession?: () => void;
+  /**
    * "banner"：last-good 历史仍在屏幕上，只在其上方压一条断开提示，不再占据正文区。
    */
   variant?: "panel" | "banner";
@@ -96,6 +102,16 @@ interface SessionSubscriptionErrorPanelProps {
    * 绝不假装知道原因。
    */
   diagnostics?: SubscriptionDiagnosticsSnapshot | null;
+  /**
+   * Handoff 31 (§3): surviving task/SAIPEN metadata shown read-only when live
+   * session persistence is absent or runtime activation fails.
+   */
+  survivingMetadata?: {
+    title?: string | null;
+    updatedAt?: number | null;
+    saipenPhase?: string | null;
+    saipenTicket?: string | null;
+  } | null;
 }
 
 /**
@@ -120,8 +136,10 @@ export function SessionSubscriptionErrorPanel({
   sessionId,
   workspacePath,
   onReconnect,
+  onStartFreshSession,
   variant = "panel",
   diagnostics = null,
+  survivingMetadata = null,
 }: SessionSubscriptionErrorPanelProps) {
   const { intl } = useZCodeIntl();
   const openFeedbackSubmit = useFeedbackStore((state) => state.openSubmit);
@@ -197,7 +215,10 @@ export function SessionSubscriptionErrorPanel({
             data-testid="v4-subscription-copy-diagnostics"
             onClick={handleCopyDiagnostics}
           >
-            {intl.formatMessage({ id: "chat.error.feedback" })}
+            {intl.formatMessage({
+              id: "chat.error.copyDiagnostics",
+              defaultMessage: "Copy diagnostics",
+            })}
           </Button>
         ) : null}
         <Button type="button" variant="outline" size="sm" onClick={handleOpenFeedback}>
@@ -215,8 +236,54 @@ export function SessionSubscriptionErrorPanel({
     );
   }
 
+  const sessionNotFound = isSessionNotFoundSubscriptionFault(error);
+
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-3 p-4 text-ui-base">
+      {sessionNotFound ? (
+        // T-735: a missing record is exactly the incident where diagnostics
+        // matter most. Never hide the report actions behind this fault class.
+        <p
+          data-testid="v4-session-not-found-hint"
+          className="max-w-md text-center text-[var(--color-foreground-subtle)]"
+        >
+          {intl.formatMessage({
+            id: "chat.error.sessionNotFoundDiagnosticsHint",
+            defaultMessage:
+              "This Host has no live or persisted record for this session. The diagnostics below name what it answered; reopening alone cannot restore history the Host does not hold.",
+          })}
+        </p>
+      ) : null}
+      {sessionNotFound && survivingMetadata ? (
+        <div
+          data-testid="v4-session-surviving-metadata"
+          className="max-w-lg rounded border border-[var(--color-border)] bg-[var(--color-surface-hover)] px-3 py-2 text-left text-ui-xs text-[var(--color-foreground-subtle)]"
+        >
+          <p className="font-medium text-foreground">
+            {intl.formatMessage({
+              id: "chat.error.survivingMetadataTitle",
+              defaultMessage: "Surviving local metadata (read-only)",
+            })}
+          </p>
+          {survivingMetadata.title ? <p>Session: {survivingMetadata.title}</p> : null}
+          {survivingMetadata.saipenTicket || survivingMetadata.saipenPhase ? (
+            <p>
+              SAIPEN: {survivingMetadata.saipenTicket ?? "—"}
+              {survivingMetadata.saipenPhase ? ` (${survivingMetadata.saipenPhase})` : ""}
+            </p>
+          ) : null}
+          {survivingMetadata.updatedAt ? (
+            <p>Last seen: {new Date(survivingMetadata.updatedAt).toISOString()}</p>
+          ) : null}
+          <p className="mt-1">
+            {intl.formatMessage({
+              id: "chat.error.survivingMetadataNote",
+              defaultMessage:
+                "Persisted transcript rows were not found in the active or alternate storage roots. Reconnect retries recovery across storage roots; your original session ID was not overwritten.",
+            })}
+          </p>
+        </div>
+      ) : null}
       <p className="max-w-full break-words text-center font-mono text-destructive">{error}</p>
       {diagnostics ? (
         <div
@@ -243,7 +310,10 @@ export function SessionSubscriptionErrorPanel({
             data-testid="v4-subscription-copy-diagnostics"
             onClick={handleCopyDiagnostics}
           >
-            {intl.formatMessage({ id: "chat.error.feedback" })}
+            {intl.formatMessage({
+              id: "chat.error.copyDiagnostics",
+              defaultMessage: "Copy diagnostics",
+            })}
           </Button>
         ) : null}
         <Button type="button" variant="outline" onClick={handleOpenFeedback}>
@@ -256,12 +326,27 @@ export function SessionSubscriptionErrorPanel({
             data-testid="v4-subscription-feedback-with-logs"
             onClick={handleOpenFeedbackWithLogs}
           >
-            {intl.formatMessage({ id: "chat.error.feedback" })}
+            {intl.formatMessage({
+              id: "chat.error.feedbackWithLogs",
+              defaultMessage: "Report issue with logs",
+            })}
           </Button>
         ) : null}
         <Button type="button" data-testid={TID_V4_RETRY_SUBSCRIBE} onClick={onReconnect}>
           {intl.formatMessage({ id: "workspaceSidebar.reconnect" })}
         </Button>
+        {onStartFreshSession ? (
+          // Explicit only: a subscription fault is not operator intent to
+          // abandon the conversation, so this is the last, clearly optional action.
+          <Button
+            type="button"
+            variant="outline"
+            data-testid="v4-session-not-found-start-fresh"
+            onClick={onStartFreshSession}
+          >
+            {intl.formatMessage({ id: "workspaceSidebar.newConversation" })}
+          </Button>
+        ) : null}
       </div>
     </div>
   );

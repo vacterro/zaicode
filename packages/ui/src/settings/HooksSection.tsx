@@ -4,7 +4,6 @@ import { Plus } from "lucide-react";
 import type { Hook, HookConfig, ZCodeInstalledPluginSummary, ZCodePluginInfo } from "@zcode/shared";
 import { Button } from "@/components/ui/button.js";
 import { toast } from "@/components/ui/toast.js";
-import { useConfirmDialog } from "@/hooks/useConfirmDialog.js";
 import { useWorkspaceServicesResolution } from "@/hooks/useWorkspaceServices.js";
 import { useZCodeSessionService } from "@/hooks/useZCodeSessionService.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
@@ -139,7 +138,6 @@ function filterPluginHooksByScope(
 
 export function HooksSection({ workspacePath, workspaceIdentity }: HooksSectionProps) {
   const { intl, locale } = useZCodeIntl();
-  const confirmDialog = useConfirmDialog();
   const hooksState = useHooksStore();
   const plugins = usePluginManagementStore((state) => state.plugins);
   const availablePlugins = usePluginManagementStore((state) => state.availablePlugins);
@@ -387,15 +385,6 @@ export function HooksSection({ workspacePath, workspaceIdentity }: HooksSectionP
 
   const handleDelete = useCallback(
     async (hook: Hook) => {
-      const confirmed = await confirmDialog({
-        title: intl.formatMessage({ id: "settings.hooks.delete" }),
-        description: intl.formatMessage(
-          { id: "settings.hooks.deleteDescription" },
-          { event: hook.event },
-        ),
-        confirmLabel: intl.formatMessage({ id: "common.delete" }),
-      });
-      if (!confirmed) return;
       try {
         await hooksState.deleteHook(hook.id, hooksService);
         await invalidateDraft("hook-deleted");
@@ -405,7 +394,7 @@ export function HooksSection({ workspacePath, workspaceIdentity }: HooksSectionP
         toast(error instanceof Error ? error.message : String(error));
       }
     },
-    [confirmDialog, hooksService, hooksState.deleteHook, intl, invalidateDraft],
+    [hooksService, hooksState.deleteHook, invalidateDraft],
   );
 
   const handleToggle = useCallback(

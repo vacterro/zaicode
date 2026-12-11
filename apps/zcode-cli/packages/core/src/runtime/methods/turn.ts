@@ -1,5 +1,6 @@
 import { beginLocalTurnPreparation, type LocalTtftDetail } from "@zcode/contracts";
 import { runtimeInputMetadata } from "../../agent/runtime-input-presentation.js";
+import type { RuntimeMessageMetadata } from "../../agent/message-history.js";
 import {
   CoreErrorType,
   HookEventName,
@@ -35,6 +36,7 @@ import {
   buildRuntimeUserEntriesFromTurn,
   buildUserContentFromTurn,
   logResolvedTurnAttachments,
+  resolveOperatorTaskTransportMetadata,
   resolveTurnAttachments,
   summarizeTurnAttachmentsForEvent,
   runtimeMetadataForSyntheticUserMessageSource,
@@ -503,12 +505,32 @@ export async function executeTurnCommand(
             visibility: "model-only",
           });
         } else if (options?.skipInputRecord !== true) {
+          const operatorTaskTransport = resolveOperatorTaskTransportMetadata(
+            this.workingDirectory,
+            options?.intent?.queueItemId ?? userMessageId,
+          );
+          const { operatorTaskFile, operatorTaskDelivery } = operatorTaskTransport;
+          const operatorTaskMetadata =
+            operatorTaskFile !== undefined
+              ? {
+                  operatorTaskFile,
+                  ...(operatorTaskDelivery ? { operatorTaskDelivery } : {}),
+                }
+              : {};
           this.messageHistory.addEntries(
             buildRuntimeUserEntriesFromTurn(input, resolvedAttachments, {
               browserAmbientContext: options?.browserAmbientContext,
             }).map((entry) => {
-              const metadata = runtimeInputMetadata(options?.inputPresentation);
-              return entry.kind !== "attachment" && metadata ? { ...entry, metadata } : entry;
+              if (entry.kind === "attachment") return entry;
+              const runtimeMetadata = runtimeInputMetadata(options?.inputPresentation);
+              const baseMetadata = entry.metadata ?? runtimeMetadata;
+              if (!baseMetadata) return entry;
+              const metadata: RuntimeMessageMetadata = {
+                ...baseMetadata,
+                ...runtimeMetadata,
+                ...operatorTaskMetadata,
+              };
+              return { ...entry, metadata };
             }),
           );
           // /init 和自定义 slash command 会把模型输入展开成较长的内部
@@ -720,18 +742,29 @@ export async function executeTurnCommand(
         const preserveQueueAutoDrainOnCancel =
           coreError.type === CoreErrorType.TurnCancelled &&
           this.activeForegroundExecution?.preserveQueueAutoDrainOnCancel === true;
+        // CAMPAIGN XXVIII D2: only the operator's own Stop is a decision about the
+        // durable goal. A cancelled turn reached any other way (shutdown, provider
+        // loss, preemption, compaction) ends this execution attempt and nothing
+        // more, so the goal stays active and the recovery route keeps the same goal.
+        const operatorStopped =
+          coreError.type === CoreErrorType.TurnCancelled &&
+          this.activeForegroundExecution?.operatorStopped === true;
         const finishedTarget = await this.finishTargetTurnAccounting({
           endedAtMs: Date.now(),
           inputID: targetRunInputID,
           startedTarget,
-          status: coreError.type === CoreErrorType.TurnCancelled ? "paused" : undefined,
+          status: operatorStopped ? "paused" : undefined,
+          ...(operatorStopped ? { pauseOrigin: "operator" as const } : {}),
           traceContext: turnTraceContext,
         });
         if (finishedTarget?.targetID === startedTarget?.targetID) {
           startedTarget = finishedTarget;
         }
         if (coreError.type === CoreErrorType.TurnCancelled) {
-          await this.pauseActiveTargetForCancellation(turnTraceContext);
+          await this.pauseActiveTargetForCancellation(
+            turnTraceContext,
+            operatorStopped ? "operator" : "system",
+          );
           if (activeTurn) {
             await this.fallbackPendingGuidesToQueue({
               activeTurn,
@@ -749,20 +782,30 @@ export async function executeTurnCommand(
           if (pendingInputs.length > 0) {
             this.queueAutoDrain = false;
             this.queueExternalDrainActive = false;
-            await persistImplicitQueuePause.call(this, turnTraceContext);
+            // SAIHANDOFF MODE-2-3 D4: keep the typed failure cause. Without it
+            // the durable pause said only "the response failed", and recovery
+            // had to re-derive a classification from the banner.
+            await persistImplicitQueuePause.call(this, turnTraceContext, {
+              reasonCode: coreError.type,
+            });
           }
         } else if (
           activeTurn &&
           coreError.type === CoreErrorType.TurnCancelled &&
           !preserveQueueAutoDrainOnCancel &&
+          this.activeForegroundExecution?.operatorStopped !== true &&
           activeTurn.pendingInputs.length > 0
         ) {
           // runtime 授权位与投影同步：投影在 TurnComplete(cancelled)+queue>0 时把
           // queue.autoDrain 置 false（held），runtime 的 drain 门也必须同步翻转，
           // 否则 held 期间新起的 turn 会把后续入队项 drain 掉，与投影语义分叉。
+          // 操作者 Stop 已经在 abort 之前写了自己的 operator_stopped 事实，
+          // 这里不能再用 system_error 覆盖它（T-592）。
           this.queueAutoDrain = false;
           this.queueExternalDrainActive = false;
-          await persistImplicitQueuePause.call(this, turnTraceContext);
+          await persistImplicitQueuePause.call(this, turnTraceContext, {
+            reasonCode: coreError.type,
+          });
         }
 
         // background wake 可能在 loopState 初始化前取消；此时仍要保留已 dequeue 的结果事实。

@@ -191,17 +191,20 @@ test("T-240: expiry withdraws running from project/continue/cleanup consumers an
   t.mock.timers.enable({ apis: ["Date"], now });
   const projected = task(proof());
   assert.equal(isTaskListRowActive(projected), true);
-  assert.equal(zaicodeSessionStateOf(projected), "running");
+  // T-633: fresh background work keeps the broad predicate and the BG claim,
+  // but the AGENT is idle -- the row owns the background fact separately.
+  assert.equal(zaicodeSessionWorking(projected, Date.now()), true);
+  assert.equal(zaicodeSessionStateOf(projected), "idle");
   t.mock.timers.tick(EXECUTION_LIVENESS_TTL_MS + 1);
   assert.equal(isTaskListRowActive(projected), false);
   assert.equal(zaicodeSessionStalled(projected, Date.now()), true);
   assert.equal(
     zaicodeSessionStateOf(projected),
-    "interrupted",
-    "expired work cannot be cleared as done",
+    "idle",
+    "an expired background claim never becomes a fake foreground turn",
   );
   const brief = zaicodeSessionBriefOf(projected, "workspace", { workspacePath: "C:/fixture" });
   assert.equal(brief.running, false);
-  assert.equal(brief.crashCut, true);
+  assert.equal(brief.crashCut, false, "the foreground turn ended cleanly; only its background claim expired");
   assert.equal(brief.manuallyStopped, false);
 });

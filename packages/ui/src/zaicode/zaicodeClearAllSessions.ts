@@ -1,4 +1,4 @@
-import type { IZCodeTaskService } from "@zcode/services";
+import type { IZCodeAgentService, IZCodeTaskService } from "@zcode/services";
 import { logger } from "@/logger.js";
 import { buildTaskWorkspaceKey } from "@/lib/taskQueryCache.js";
 import {
@@ -12,6 +12,7 @@ import { stopZaicodeGoalIntents } from "./zaicodeGoalSupervisor.js";
 import { useZaicodeRetryLedger, clearZaicodeQuotaWall } from "./zaicodeRetryPolicy.js";
 import { useZaicodeMainSessions } from "./zaicodeMainSession.js";
 import { pendingCommandRegistry } from "@/v4/pendingCommandRegistry.js";
+import { sweepAndReclaimClearAllStorage } from "./zaicodeClearAllStorageSweep.js";
 import {
   type ZaicodeClearPolicy,
   type SessionIdleCheckContext,
@@ -35,6 +36,13 @@ export interface ZaicodeClearAllSessionsDeps {
   context?: SessionIdleCheckContext;
   resolveHandle?: (projectKey: string, workspacePath: string, workspaceIdentity?: string) => ZaicodeProjectContinueHandle | null;
   taskService?: Pick<IZCodeTaskService, "deleteTask" | "deleteTasks" | "deleteArchivedTasks" | "listArchivedTasks" | "cancelTaskCommand" | "listTasks">;
+  /**
+   * Storage maintenance after the task-level deletion. Task rows alone do not
+   * prove the session store was emptied: sessions without a task-index row
+   * (orphans) and the SQLite free pages left by every deleted row survive
+   * otherwise, which is exactly the "deleted but still on disk" behaviour.
+   */
+  agentService?: Pick<IZCodeAgentService, "cleanStorageNow" | "optimizeStorage" | "getStorageStatus">;
   sessionDataLayer?: { clearWarmPool?: () => void; invalidateSession?: (sessionId: string) => void };
   remaining?: () => readonly ZaicodeSessionBrief[];
   onDeselectActiveSession?: () => void;
@@ -53,6 +61,8 @@ export async function runZaicodeClearAllSessions(
   let cancelledCommands = 0;
   let cleared = 0;
   let preservedActive = 0;
+  let storagePurgedSessions = 0;
+  let reclaimedBytes = 0;
   const failedOrUnreachable: string[] = [];
   const problems: string[] = [];
 
@@ -404,6 +414,16 @@ export async function runZaicodeClearAllSessions(
     releaseZaicodeCleanupEpoch(epoch);
   }
 
+  if (deps.agentService && (cleared > 0 || policy === "ALL_SESSIONS")) {
+    const sweep = await sweepAndReclaimClearAllStorage(
+      deps.agentService,
+      policy === "ALL_SESSIONS",
+      problems,
+    );
+    storagePurgedSessions = sweep.storagePurgedSessions;
+    reclaimedBytes = sweep.reclaimedBytes;
+  }
+
   const remainingBriefs = deps.remaining ? deps.remaining() : [];
 
   return {
@@ -414,6 +434,8 @@ export async function runZaicodeClearAllSessions(
     cleared,
     preservedActive,
     stillActive: remainingBriefs.length,
+    storagePurgedSessions,
+    reclaimedBytes,
     failedOrUnreachable,
     problems,
   };

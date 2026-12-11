@@ -31,7 +31,10 @@ test("T-396: a thought change on a bound session dispatches switchModelConfig", 
     src.indexOf("const handleSelectThought = useCallback("),
     src.indexOf("const handleRecoverCustomModelSelection"),
   );
-  assert.ok(handler.includes('dispatchConfigCas("switchModelConfig"'), "the Effort picker must send the config command for a bound session");
+  assert.ok(
+    handler.includes('dispatchConfigCas("switchModelConfig"'),
+    "the Effort picker must send the config command for a bound session",
+  );
   assert.ok(
     /configCommandBarrier\s*\.enqueue/.test(handler),
     "the command must ride the same barrier as sendText, so a send cannot overtake it",
@@ -129,10 +132,7 @@ test("T-396: a level the model does not offer is refused before any CAS", () => 
 
 test("T-396: the strip reports runtime truth, not the ACK", () => {
   const base = { requested: "high", unsupported: false, error: null, effectiveThought: "low" };
-  assert.equal(
-    zaicodeEffortSwitchPhase({ ...base, acknowledged: false }),
-    "REQUESTED",
-  );
+  assert.equal(zaicodeEffortSwitchPhase({ ...base, acknowledged: false }), "REQUESTED");
   assert.equal(
     zaicodeEffortSwitchPhase({ ...base, acknowledged: true }),
     "APPLYING",
@@ -166,13 +166,16 @@ test("T-396: a stale ACK cannot overwrite a newer request", () => {
 test("T-396: the strip renders the runtime's effective level, not the request", () => {
   const src = SOURCE("v4/SessionPane.tsx");
   const strip = src.slice(
-    src.indexOf('data-zaicode-live-effort={phase.toLowerCase()}'),
+    src.indexOf("data-zaicode-live-effort={phase.toLowerCase()}"),
     src.indexOf("data-zaicode-live-effort-effective"),
   );
-  assert.ok(strip.length > 0, "the strip must carry a phase attribute for the operator and the tests");
+  assert.ok(
+    strip.length > 0,
+    "the strip must carry a phase attribute for the operator and the tests",
+  );
   const block = src.slice(
     src.indexOf("const phase = zaicodeEffortSwitchPhase({"),
-    src.indexOf('data-zaicode-live-effort={phase.toLowerCase()}'),
+    src.indexOf("data-zaicode-live-effort={phase.toLowerCase()}"),
   );
   assert.match(
     block,
@@ -225,8 +228,13 @@ test("T-396: a pick right after a model switch targets the model just picked", (
 test("T-396: a late model-switch ACK cannot repaint a newer switch's strip", () => {
   const src = SOURCE("v4/SessionPane.tsx");
   const modelSwitch = src.slice(
-    src.indexOf("const switchFlight = dispatchConfigCas"),
+    src.indexOf("const switchFlight = configCommandBarrier.enqueue"),
     src.indexOf("const handleSelectThought = useCallback("),
+  );
+  assert.match(
+    modelSwitch,
+    /dispatchConfigCas\("switchModelConfig"/,
+    "the barrier callback must dispatch the model switch",
   );
   assert.match(
     modelSwitch,
@@ -282,5 +290,23 @@ test("T-396: the strip says where a deferred switch applies", () => {
       error: "config.unchanged",
     }),
     /config\.unchanged/,
+  );
+});
+
+test("T-778: the live model switch rides the shared config CAS barrier", () => {
+  const src = SOURCE("v4/SessionPane.tsx");
+  const modelSwitch = src.slice(
+    src.indexOf("const switchFlight = configCommandBarrier.enqueue"),
+    src.indexOf("const handleSelectThought = useCallback("),
+  );
+  assert.match(
+    modelSwitch,
+    /configCommandBarrier\.enqueue\(\(\) =>\s*dispatchConfigCas\("switchModelConfig"/,
+    "a model pick must serialize with the effort/prewarm config commands",
+  );
+  assert.match(
+    src,
+    /\[\s*configCommandBarrier,\s*dispatchConfigCas,\s*draftConfigRef,\s*handleDraftSelectModel,\s*readOnly,\s*sessionId,?\s*\]/,
+    "the barrier instance is part of the callback identity",
   );
 });

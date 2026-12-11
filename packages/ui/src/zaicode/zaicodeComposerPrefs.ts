@@ -19,6 +19,8 @@ export interface ZaicodeComposerPrefs {
   showLast: boolean;
   showBlocker: boolean;
   showEngineRoute: boolean;
+  /** The two composer Director buttons (supervision toggle + one-shot audit). */
+  showDirectorControls: boolean;
   /** Compact row parts. */
   compactModes: boolean;
   compactPhase: boolean;
@@ -39,6 +41,7 @@ export const ZAICODE_COMPOSER_DEFAULT_PREFS: ZaicodeComposerPrefs = {
   showLast: true,
   showBlocker: true,
   showEngineRoute: true,
+  showDirectorControls: true,
   compactModes: true,
   compactPhase: true,
   compactNext: false,
@@ -56,6 +59,7 @@ export const ZAICODE_COMPOSER_PARTS: readonly { key: keyof ZaicodeComposerPrefs;
   { key: "showNext", label: "NEXT line", hint: "SAIPEN's next exact action" },
   { key: "showThen", label: "THEN line", hint: "The ticket after this one" },
   { key: "showLast", label: "LAST line", hint: "The last LOG event" },
+  { key: "showDirectorControls", label: "DIRECTOR buttons", hint: "DIRECTOR: supervision on/off here · AUDIT 1x: one-shot audit + repair (Ctrl+click: run now, click: queue after this turn)" },
   { key: "compactModes", label: "Mode squares", hint: "Compact: the MODES as small squares", compact: true },
   { key: "compactPhase", label: "Phase chip", hint: "Compact: the phase chip at the end of the row", compact: true },
   { key: "compactNext", label: "NEXT line", hint: "Compact: one NEXT line under the row", compact: true },

@@ -44,11 +44,28 @@ export async function handleTargetCommand(
   }
 
   if (action === "resume") {
-    const target = await app.updateTargetStatus("active");
-    if (!target) {
+    const existing = await app.readTarget();
+    if (!existing) {
       return {
         mode: deps.getMode?.(),
         response: "No goal to resume.",
+      };
+    }
+    if (existing.status === "complete" || existing.status === "budget_limited") {
+      return {
+        mode: deps.getMode?.(),
+        response: `The goal is ${existing.status}: submit a new /goal for new work.`,
+      };
+    }
+    const target = await app.updateTargetStatus("active", undefined, {
+      targetID: existing.targetID,
+      status: existing.status,
+      updatedAt: existing.time.updated,
+    });
+    if (!target || target.targetID !== existing.targetID || target.status !== "active") {
+      return {
+        mode: deps.getMode?.(),
+        response: "The durable goal changed before resume; resend the command.",
       };
     }
     return continueTargetAfterChange("Goal resumed", target, app, deps, options);
@@ -71,18 +88,32 @@ export async function handleTargetCommand(
     };
   }
 
-  if (!forceReplace) {
-    const existing = await app.readTarget();
-    if (existing) {
-      return {
-        mode: deps.getMode?.(),
-        response: "A goal already exists. Confirm replacement to overwrite it.",
-        selection: buildTargetReplaceSelection(existing, objective),
-      };
-    }
+  const existing = await app.readTarget();
+  if (!forceReplace && existing) {
+    return {
+      mode: deps.getMode?.(),
+      response: "A goal already exists. Confirm replacement to overwrite it.",
+      selection: buildTargetReplaceSelection(existing, objective),
+    };
   }
 
-  const target = await app.setTarget({ objective, status: "active" });
+  const target = await app.setTarget({
+    objective,
+    status: "active",
+    ...(existing
+      ? {
+          expectedTargetID: existing.targetID,
+          expectedTargetStatus: existing.status,
+          expectedTargetUpdatedAt: existing.time.updated,
+        }
+      : {}),
+  });
+  if (existing && target.targetID === existing.targetID) {
+    return {
+      mode: deps.getMode?.(),
+      response: "The durable goal changed before replacement; resend the command.",
+    };
+  }
   return continueTargetAfterChange("Goal active", target, app, deps, options);
 }
 

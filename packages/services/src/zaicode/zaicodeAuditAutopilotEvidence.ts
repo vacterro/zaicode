@@ -1,8 +1,10 @@
 import {
   ZAICODE_AUDIT_QUICK3_PROFILE,
+  ZAICODE_AUDIT_WAVE_ATTEMPT_LIMIT,
   validateZaicodeAuditArtifact,
   type ZaicodeAuditAutopilotFoundFinding,
   type ZaicodeAuditCampaign,
+  type ZaicodeDirectorHandoffFinding,
 } from "@zcode/shared";
 import { createHash } from "node:crypto";
 
@@ -39,16 +41,50 @@ export type AuditAutopilotEvidence =
         /** The dispatch whose output never landed; the budget is counted from here. */
         attempt: number;
       };
+      /**
+       * T-686 §10 (SAIHANDOFF §10): a report that LANDED and was refused is a
+       * formatting defect, not an audit verdict. While the wave's own attempt
+       * counter is still under the limit, the audit service's retry preserves
+       * the refused bytes and re-dispatches the SAME wave with the validator's
+       * refusal in its prompt -- a bounded correction inside the SAME
+       * iteration, instead of closing the iteration and orphaning the
+       * corrected campaign under a duplicate re-audit.
+       */
+      correctable?: {
+        waveId: "core" | "second" | "performance";
+        /** The refused dispatch's attempt; the corrective re-dispatch is +1. */
+        attempt: number;
+        /** The validator's refusal detail that will be fed back into the prompt. */
+        reason: string;
+      };
     }
   | {
       kind: "audited";
       waveArtifacts: Record<string, string>;
       combinedSha256: string;
       findings: ZaicodeAuditAutopilotFoundFinding[];
+      /** Structured verified findings parsed by the canonical Quick3 validator (never a second parser). */
+      verifiedFindings: ZaicodeDirectorHandoffFinding[];
+      /** Verified wave markdown bytes keyed by waveId. */
+      waveReports: Record<string, string>;
+      /** Verified combined A3 markdown bytes when readable through the audit port. */
+      combinedMarkdown: string | null;
+      /** Exact on-disk combined artifact path when exposed by the audit port. */
+      combinedArtifactPath: string | null;
+      /** Exact on-disk wave artifact paths keyed by waveId when exposed by the audit port. */
+      waveArtifactPaths: Record<string, string>;
+      /** Frozen audited source identity from the audit campaign. */
+      auditedSourceIdentity: string;
     };
 
 export interface AuditAutopilotEvidenceDeps {
   readReport(campaignId: string, waveId: string): Promise<string | null>;
+  readCombined?(campaignId: string): Promise<string | null>;
+  getArtifactPaths?(campaignId: string): Promise<{
+    dir: string;
+    combinedPath: string | null;
+    wavePaths: Record<string, string>;
+  } | null>;
 }
 
 export async function readAuditAutopilotEvidence(
@@ -81,12 +117,27 @@ export async function readAuditAutopilotEvidence(
       ...(stuck && known && !stuck.resultSha256 && nothingLanded
         ? { recoverable: { waveId: known.id, attempt: stuck.attempt ?? 0 } }
         : {}),
+      ...(stuck &&
+      known &&
+      !stuck.resultSha256 &&
+      !nothingLanded &&
+      (stuck.attempt ?? 0) < ZAICODE_AUDIT_WAVE_ATTEMPT_LIMIT
+        ? {
+            correctable: {
+              waveId: known.id,
+              attempt: stuck.attempt ?? 0,
+              reason: rejected ?? "the report was refused",
+            },
+          }
+        : {}),
     };
   }
   if (audit.status !== "complete") return { kind: "waiting" };
 
   const waveArtifacts: Record<string, string> = {};
+  const waveReports: Record<string, string> = {};
   const findings: ZaicodeAuditAutopilotFoundFinding[] = [];
+  const verifiedFindings: ZaicodeDirectorHandoffFinding[] = [];
   let predecessor: string | undefined;
 
   for (const wave of ZAICODE_AUDIT_QUICK3_PROFILE.waves) {
@@ -114,15 +165,62 @@ export async function readAuditAutopilotEvidence(
       return { kind: "blocked", reason: `the ${wave.id} artifact no longer passes its gate: ${verdict.detail}` };
     }
     waveArtifacts[wave.id] = saved.resultSha256;
+    waveReports[wave.id] = text;
     predecessor = saved.resultSha256;
     for (const ticket of verdict.tickets) findings.push({ waveId: wave.id, ticket });
+    for (const parsed of verdict.parsedFindings ?? []) {
+      const missingParts: string[] = [];
+      if (parsed.affectedFiles.length === 0) missingParts.push("affected file paths");
+      if (parsed.reproduction.length === 0) missingParts.push("explicit reproduction steps");
+      verifiedFindings.push({
+        id: `${wave.id}:${parsed.ticketKey}`,
+        waveId: wave.id,
+        ticket: parsed.ticket,
+        severity: parsed.severity,
+        title: parsed.title,
+        evidence: parsed.evidence.length > 0 ? parsed.evidence : [`wave ${wave.id}: ${parsed.ticket}`],
+        affectedFiles: parsed.affectedFiles,
+        reproduction: parsed.reproduction,
+        requiredFixes: parsed.requiredFixes.length > 0 ? parsed.requiredFixes : [`Verify and resolve ${parsed.ticket}`],
+        acceptanceTests: parsed.acceptanceTests,
+        classification: parsed.classification,
+        investigationRequired:
+          missingParts.length > 0
+            ? `Audit report omitted ${missingParts.join(" and ")}; inspect source and confirm reproduction before patching.`
+            : null,
+      });
+    }
   }
 
   const combinedSha256 = audit.combined?.sha256;
   if (!combinedSha256) {
     return { kind: "blocked", reason: "the campaign is complete without a combined handoff" };
   }
-  return { kind: "audited", waveArtifacts, combinedSha256, findings };
+  let combinedMarkdown: string | null = null;
+  if (deps.readCombined) {
+    const rawCombined = await deps.readCombined(audit.campaignId);
+    if (rawCombined !== null) {
+      if (sha256Hex(rawCombined) !== combinedSha256) {
+        return { kind: "blocked", reason: "the combined handoff artifact changed after the campaign validated it" };
+      }
+      combinedMarkdown = rawCombined;
+    }
+  }
+  const artifactPaths = deps.getArtifactPaths
+    ? await deps.getArtifactPaths(audit.campaignId).catch(() => null)
+    : null;
+  return {
+    kind: "audited",
+    waveArtifacts,
+    combinedSha256,
+    findings,
+    verifiedFindings,
+    waveReports,
+    combinedMarkdown,
+    combinedArtifactPath: artifactPaths?.combinedPath ?? null,
+    waveArtifactPaths: artifactPaths?.wavePaths ?? {},
+    auditedSourceIdentity: audit.sourceIdentity ?? "unknown",
+  };
 }
 
 export function sha256Hex(text: string): string {

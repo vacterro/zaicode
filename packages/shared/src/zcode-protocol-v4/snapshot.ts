@@ -2,6 +2,7 @@
 // ConversationSnapshot A 区。
 // A 区更新语义 = 字段级整体替换（state.updated），绝不深合并——深合并是错乱之母。
 import { z } from "zod";
+import { RECONCILIATION_STATE, TURN_COMMIT_PROVENANCE } from "../replay-safety.js";
 import { sharedContextImportStateSchema } from "./shared-context-import.js";
 export { sharedContextImportStateSchema } from "./shared-context-import.js";
 import { conversationInputDispatchSchema, conversationInputIntentSchema } from "./input-intent.js";
@@ -108,6 +109,10 @@ export const errorAttributionSchema = z
     upstreamModelId: z.string().optional(),
     upstreamProviderId: z.string().optional(),
     upstreamConnectionId: z.string().optional(),
+    connectionId: z.string().optional(),
+    accountId: z.string().optional(),
+    routerUrl: z.string().optional(),
+    routerInstanceId: z.string().optional(),
     attempt: z.number().int().optional(),
     retryAfterMs: z.number().optional(),
     providerErrorMessage: z.string().optional(),
@@ -115,6 +120,25 @@ export const errorAttributionSchema = z
     streamedContent: z.boolean().optional(),
     candidateTried: z.boolean().optional(),
     fallbackReason: z.string().optional(),
+    /**
+     * T-500: visible output was already emitted when this request failed. The
+     * replay-safety gate reads it; without it a post-commit stream failure looks
+     * like an ordinary pre-commit one and is resent as a whole turn.
+     */
+    streamOutputCommitted: z.boolean().optional(),
+    /**
+     * T-501: what the failed turn actually committed, in the one vocabulary both
+     * retry owners decide on. The boolean above proves SOMETHING was committed and
+     * nothing more, so a committed tool result had to be read as an unknown side
+     * effect and could never reach the anchor/reconcile branches.
+     */
+    commitProvenance: z.enum(TURN_COMMIT_PROVENANCE).optional(),
+    /** T-501: a durable, validated recovery anchor the turn may be resumed from. */
+    durableRecoveryAnchorId: z.string().min(1).max(200).optional(),
+    /** T-501: a committed tool result the model step never consumed. */
+    awaitingToolResultReconciliation: z.boolean().optional(),
+    /** T-505 / SRC-358: Authoritative multi-state reconciliation status. */
+    reconciliationState: z.enum(RECONCILIATION_STATE).optional(),
   })
   .strict();
 export type ErrorAttribution = z.infer<typeof errorAttributionSchema>;

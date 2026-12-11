@@ -179,8 +179,11 @@ async function harness(argv: string[]): Promise<number> {
     const helper = join(mail, "helper");
     const saimail = (args: string[]) => run("saimail-local", [...args, "--json"], { cwd: base });
     const init = await saimail(["init", "--workspace", main, "--seat", SEAT]);
-    if (init.code !== 0 && /ENOENT|not recognized|not found/i.test(init.stderr + init.stdout)) {
-      throw new SkipStep("saimail-local is not installed on this machine");
+    // A missing OR unusable installation is this machine's environment, not a
+    // ZAICODE defect: the reader below needs a CLI that can create a mailbox.
+    const brokenInstall = !init.stdout.trim() && /ModuleNotFoundError|Traceback|ImportError/i.test(init.stderr);
+    if (init.code !== 0 && (/ENOENT|not recognized|not found/i.test(init.stderr + init.stdout) || brokenInstall)) {
+      throw new SkipStep("saimail-local is not usable on this machine");
     }
     check(init.code === 0, `saimail init: ${init.stdout.slice(-300)}`);
     check((await saimail(["init", "--workspace", helper, "--seat", HELPER_SEAT])).code === 0, "saimail init helper failed");

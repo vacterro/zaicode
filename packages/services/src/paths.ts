@@ -1,18 +1,27 @@
 /* path 规则集中维护：旧 task 快照与 provider 配置路径仍在这里收口。 */
-import { lstatSync } from "node:fs";
-import { cp } from "node:fs/promises";
+import { existsSync, lstatSync } from "node:fs";
+import { copyFile, cp, mkdir, rename, rm } from "node:fs/promises";
 import { createHash } from "node:crypto";
-import { basename, join, win32 } from "node:path";
-import { homedir } from "node:os";
+import { createRequire } from "node:module";
+import { basename, join, resolve, win32 } from "node:path";
+import { homedir, tmpdir } from "node:os";
 import {
   DATA_BASE_DIR_FORBIDDEN_WINDOWS_INSTALL_DIR_ERROR_CODE,
   isZaicodeProductMode,
 } from "@zcode/shared";
 
 let _dataBaseDir: string | null = null;
+let _sessionsStorageDir: string | null = null;
+let _inkwellDir: string | null = null;
 export const ZCODE_WINDOWS_APP_INSTALL_DIR_ENV = "ZCODE_WINDOWS_APP_INSTALL_DIR";
+export const ZCODE_SESSIONS_STORAGE_DIR_ENV = "ZCODE_SESSIONS_STORAGE_DIR";
+export const ZCODE_SESSION_DB_PATH_ENV = "ZCODE_SESSION_DB_PATH";
+/** Points agents at the scratch/temp root they may write into (the "inkwell"). */
+export const ZCODE_INKWELL_DIR_ENV = "ZCODE_INKWELL_DIR";
 const envDataBaseDir = process.env.ZCODE_DATA_BASE_DIR?.trim() || null;
+const envSessionsStorageDir = process.env.ZCODE_SESSIONS_STORAGE_DIR?.trim() || null;
 const defaultDataBaseDir = process.env.HOME?.trim() || homedir();
+const nodeRequire = createRequire(import.meta.url);
 
 interface DataBaseDirTargetValidationOptions {
   platform?: NodeJS.Platform | string;
@@ -31,6 +40,60 @@ type DataBaseDirTargetValidationResult =
 /** Set the base directory for app data (replaces homedir() prefix). */
 export function setDataBaseDir(dir: string | null): void {
   _dataBaseDir = dir?.trim() || null;
+}
+
+/** Set a custom directory for the SQLite sessions database (db.sqlite, -wal, -shm). */
+export function setSessionsStorageDir(dir: string | null): void {
+  _sessionsStorageDir = dir?.trim() || null;
+}
+
+/**
+ * Set the agent inkwell: the scratch/temp root agents write disposable work
+ * into. Empty means the default under the system temp directory.
+ */
+export function setInkwellDir(dir: string | null): void {
+  _inkwellDir = dir?.trim() || null;
+}
+
+/**
+ * The configured custom inkwell directory, or null when the default applies.
+ * The environment is read per call: a host that exports its own value (or a
+ * test that isolates one) must not be pinned to the value at module load.
+ */
+export function getInkwellDir(): string | null {
+  if (_inkwellDir) return _inkwellDir;
+  const fromEnv = process.env[ZCODE_INKWELL_DIR_ENV]?.trim();
+  return fromEnv || null;
+}
+
+/**
+ * The effective inkwell root. Default: `<system temp>/zcode-inkwell` on the
+ * system drive, which keeps the setting optional while giving agents one
+ * stable place to write. The sessions database is a separate setting and is
+ * never derived from this path.
+ */
+export function resolveInkwellDir(): string {
+  return getInkwellDir() ?? join(tmpdir(), "zcode-inkwell");
+}
+
+/** Get the configured custom sessions storage directory, or null when using the default ~/.zcode/cli/db location. */
+export function getSessionsStorageDir(): string | null {
+  if (_sessionsStorageDir) return _sessionsStorageDir;
+  if (envSessionsStorageDir) return envSessionsStorageDir;
+  return null;
+}
+
+/** Resolve the effective SQLite sessions database path. */
+export function resolveSessionsDbPath(
+  env: Record<string, string | undefined> = process.env,
+): string {
+  const configuredDir = getSessionsStorageDir();
+  if (configuredDir) return join(configuredDir, "db.sqlite");
+  const explicitPath = env[ZCODE_SESSION_DB_PATH_ENV]?.trim() || env.ZCODE_SESSION_DB?.trim();
+  if (explicitPath) return explicitPath;
+  const envDir = env[ZCODE_SESSIONS_STORAGE_DIR_ENV]?.trim();
+  if (envDir) return join(envDir, "db.sqlite");
+  return join(homedir(), ".zcode", "cli", "db", "db.sqlite");
 }
 
 /** Get the current base directory. Priority: setDataBaseDir() > env ZCODE_DATA_BASE_DIR > homedir(). */
@@ -233,8 +296,12 @@ export function getLegacyDeletedTaskSessionSnapshotPath(
  * state must only live at the default homedir location.
  */
 export async function copyDataDirectory(oldBaseDir: string, newBaseDir: string): Promise<void> {
-  const oldDir = join(oldBaseDir, ".zcode", "v2");
-  const newDir = join(newBaseDir, ".zcode", "v2");
+  const rootName =
+    isZaicodeProductMode() && existsSync(join(oldBaseDir, ".zaicode", "v2"))
+      ? ".zaicode"
+      : ".zcode";
+  const oldDir = join(oldBaseDir, rootName, "v2");
+  const newDir = join(newBaseDir, rootName, "v2");
   await cp(oldDir, newDir, {
     recursive: true,
     force: false,
@@ -256,4 +323,60 @@ export async function copyDataDirectory(oldBaseDir: string, newBaseDir: string):
       return true;
     },
   });
+}
+
+/**
+ * Safely copy the SQLite sessions database into a custom target directory.
+ * Never overwrites an existing db.sqlite at the destination so re-pointing to
+ * a drive that already holds sessions preserves them intact.
+ */
+export async function copySessionsDatabase(
+  sourceDbPath: string,
+  targetDir: string,
+): Promise<{ targetDbPath: string; copied: boolean; reusedExisting: boolean }> {
+  const resolvedTargetDir = resolve(targetDir);
+  await mkdir(resolvedTargetDir, { recursive: true });
+  const targetDbPath = join(resolvedTargetDir, "db.sqlite");
+  if (resolve(sourceDbPath) === resolve(targetDbPath)) {
+    return { targetDbPath, copied: false, reusedExisting: existsSync(targetDbPath) };
+  }
+  if (existsSync(targetDbPath)) {
+    return { targetDbPath, copied: false, reusedExisting: true };
+  }
+  if (!existsSync(sourceDbPath)) {
+    return { targetDbPath, copied: false, reusedExisting: false };
+  }
+
+  const tempDbPath = `${targetDbPath}.migrating-${process.pid}-${Date.now()}`;
+  let vacuumSucceeded = false;
+  try {
+    const { DatabaseSync } = nodeRequire("node:sqlite") as typeof import("node:sqlite");
+    const db = new DatabaseSync(sourceDbPath, { readOnly: true });
+    try {
+      db.exec("PRAGMA busy_timeout = 3000");
+      const escaped = tempDbPath.replace(/'/g, "''");
+      db.exec(`VACUUM INTO '${escaped}'`);
+      vacuumSucceeded = true;
+    } finally {
+      db.close();
+    }
+  } catch {
+    await rm(tempDbPath, { force: true }).catch(() => undefined);
+  }
+
+  if (vacuumSucceeded) {
+    await rename(tempDbPath, targetDbPath);
+    return { targetDbPath, copied: true, reusedExisting: false };
+  }
+
+  // Fallback when VACUUM INTO is unavailable: copy db.sqlite and any live WAL/SHM siblings.
+  await copyFile(sourceDbPath, tempDbPath);
+  await rename(tempDbPath, targetDbPath);
+  for (const suffix of ["-wal", "-shm"] as const) {
+    const srcSidecar = `${sourceDbPath}${suffix}`;
+    if (existsSync(srcSidecar)) {
+      await copyFile(srcSidecar, `${targetDbPath}${suffix}`);
+    }
+  }
+  return { targetDbPath, copied: true, reusedExisting: false };
 }

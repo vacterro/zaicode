@@ -33,7 +33,8 @@ function harness(options: {
   autoAudits?: boolean;
   admitFails?: { code: string; reason: string };
   resumeThrows?: boolean;
-  campaigns?: { autopilotId: string; state: string; workspaceKey: string }[];
+  campaigns?: { autopilotId: string; state: string; workspaceKey: string; directorEnabled?: boolean }[];
+  admitSchedulesReview?: boolean;
   autopilotStepThrows?: boolean;
   withoutAutopilot?: boolean;
 } = {}) {
@@ -42,6 +43,7 @@ function harness(options: {
   const resumed: { workspaceKey: string; jobId: string; terminalDisposition: string }[] = [];
   const warnings: string[] = [];
   const autopilotSteps: string[] = [];
+  const directorAdmissions: { autopilotId: string; kind: string; eventId: string; outcome?: string | null; sourceOrigin?: string }[] = [];
   const loops = {
     admit: async (input: AdmittedInput) => {
       if (options.admitFails) return { ok: false as const, ...options.admitFails };
@@ -61,10 +63,15 @@ function harness(options: {
   const campaigns = (options.campaigns ?? []).map((entry) => ({
     autopilotId: entry.autopilotId,
     state: entry.state,
-    projects: [{ workspaceKey: entry.workspaceKey }],
+    ...(entry.directorEnabled ? { directorConfig: { enabled: true } } : {}),
+    projects: [{ workspaceKey: entry.workspaceKey, sourceIdentity: "git:head-1" }],
   }));
   const autopilots = {
     list: async () => campaigns,
+    admitDirectorLifecycle: async (autopilotId: string, ev: { kind: string; eventId: string; outcome?: string | null; sourceOrigin?: string }) => {
+      directorAdmissions.push({ autopilotId, kind: ev.kind, eventId: ev.eventId, outcome: ev.outcome, sourceOrigin: ev.sourceOrigin });
+      return { admitted: true, reason: "ok", scheduledReview: options.admitSchedulesReview === true };
+    },
     step: async (autopilotId: string) => {
       autopilotSteps.push(autopilotId);
       if (options.autopilotStepThrows) throw new Error("step failed");
@@ -86,7 +93,7 @@ function harness(options: {
     resolveServices: () => services,
     logWarn: (message) => warnings.push(message),
   });
-  return { admit, admitted, advanced, resumed, warnings, autopilotSteps };
+  return { admit, admitted, advanced, resumed, warnings, autopilotSteps, directorAdmissions };
 }
 
 function event(overrides: Partial<ZaicodeTerminalOutcomeEvent> = {}): ZaicodeTerminalOutcomeEvent {
@@ -270,4 +277,53 @@ test("a campaign waiting on another harness's executor is observed, not skipped"
   h.admit(event());
   await tick();
   assert.deepEqual(h.autopilotSteps, ["auto-1"], "the wait must not be stranded by the event path either");
+});
+
+test("D1/R1: successful ordinary job admits JOB_TERMINAL, never TICKET_TERMINAL", async () => {
+  const h = harness({
+    campaigns: [{ autopilotId: "dir-1", state: "RUNNING", workspaceKey: "ws-1", directorEnabled: true }],
+  });
+  h.admit(event({ jobId: "shell-job-1", title: "run npm test", outcome: "succeeded" }));
+  await tick();
+  assert.equal(h.directorAdmissions.length, 1);
+  assert.equal(h.directorAdmissions[0]?.kind, "JOB_TERMINAL");
+  assert.equal(h.directorAdmissions[0]?.sourceOrigin, "job_queue");
+});
+
+test("D1 #6: audit worker job completion advances step() without self-admitting a new Director review", async () => {
+  const h = harness({
+    campaigns: [{ autopilotId: "dir-1", state: "RUNNING", workspaceKey: "ws-1", directorEnabled: true }],
+  });
+  h.admit(event({ jobId: "wave-job-1", title: "Quick3 core wave", isAuditJob: true, auditCampaignId: "camp-1" }));
+  await tick();
+  assert.equal(h.directorAdmissions.length, 0, "audit wave completion must never self-admit");
+  assert.deepEqual(h.autopilotSteps, ["dir-1"], "audit wave completion still advances the active campaign");
+  assert.equal(h.admitted.length, 0, "audit wave does not trigger generic AuditLoop admission");
+});
+
+test("D2/R2/R4/R14: Director CLEAN_VERIFIED project reopens on eligible terminal job, while PAUSED/STOPPED and other workspaces stay untouched", async () => {
+  const h = harness({
+    admitSchedulesReview: true,
+    campaigns: [
+      { autopilotId: "dir-clean", state: "CLEAN_VERIFIED", workspaceKey: "ws-1", directorEnabled: true },
+      { autopilotId: "dir-paused", state: "PAUSED", workspaceKey: "ws-1", directorEnabled: true },
+      { autopilotId: "dir-stopped", state: "STOPPED", workspaceKey: "ws-1", directorEnabled: true },
+      { autopilotId: "dir-other", state: "CLEAN_VERIFIED", workspaceKey: "ws-2", directorEnabled: true },
+    ],
+  });
+  h.admit(event({ jobId: "impl-done-2", outcome: "succeeded" }));
+  await tick();
+  assert.deepEqual(h.directorAdmissions.map((a) => a.autopilotId), ["dir-clean"]);
+  assert.deepEqual(h.autopilotSteps, ["dir-clean"]);
+});
+
+test("D1 #5: failed job never reopens a converged Director campaign", async () => {
+  const h = harness({
+    admitSchedulesReview: true,
+    campaigns: [{ autopilotId: "dir-clean", state: "CLEAN_VERIFIED", workspaceKey: "ws-1", directorEnabled: true }],
+  });
+  h.admit(event({ jobId: "failed-job", outcome: "failed" }));
+  await tick();
+  assert.equal(h.directorAdmissions.length, 0);
+  assert.deepEqual(h.autopilotSteps, []);
 });

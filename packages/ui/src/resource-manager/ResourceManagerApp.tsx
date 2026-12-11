@@ -37,7 +37,7 @@ const TAB_LABEL_IDS: Record<ResourceManagerTab, string> = {
   storage: "resourceManager.storage",
 };
 
-const DEFAULT_REFRESH_INTERVAL_MS = 1_000;
+const DEFAULT_REFRESH_INTERVAL_MS = 10_000;
 const CATEGORY_LABEL_IDS: Record<ResourceUsageCategory, string> = {
   base: "resourceManager.category.base",
   "builtin-plugin": "resourceManager.category.builtinPlugin",
@@ -57,8 +57,15 @@ export function ResourceManagerApp({
 }: ResourceManagerAppProps) {
   const { intl } = useZCodeIntl();
   const [tab, setTab] = useState<ResourceManagerTab>(initialTab);
+  const [visible, setVisible] = useState(() => typeof document !== "undefined" && !document.hidden);
+  useEffect(() => {
+    const updateVisibility = () => setVisible(!document.hidden);
+    document.addEventListener("visibilitychange", updateVisibility);
+    updateVisibility();
+    return () => document.removeEventListener("visibilitychange", updateVisibility);
+  }, []);
   // CPU / 内存共用一份进程快照；存储 tab 激活时停止轮询，避免和扫盘争抢 IO。
-  const pollingActive = tab !== "storage";
+  const pollingActive = tab !== "storage" && visible;
   const [snapshot, setSnapshot] = useState<ResourceUsageSnapshot | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<Record<ResourceUsageCategory, boolean>>({
@@ -199,7 +206,8 @@ function UsageTabContent({
               label={intl.formatMessage({ id: "resourceManager.cpu" })}
               appValue={snapshot ? formatPercent(snapshot.app.cpuPercent) : UNSAMPLED_PLACEHOLDER}
               systemValue={
-                snapshot ? formatPercent(snapshot.system.cpuPercent) : UNSAMPLED_PLACEHOLDER
+                snapshot && snapshot.system.cpuSampled !== false
+                  ? formatPercent(snapshot.system.cpuPercent) : UNSAMPLED_PLACEHOLDER
               }
               appPercent={snapshot ? clampPercent(snapshot.app.cpuPercent) : 0}
               systemPercent={snapshot ? clampPercent(snapshot.system.cpuPercent) : 0}

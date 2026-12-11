@@ -58,6 +58,14 @@ export interface ZaicodeAuditQuick3Wave {
   finalizer: boolean;
 }
 
+/**
+ * SAIHANDOFF-14 §4/§5 (T-686): the DIRECT REVIEW's single report artifact,
+ * basename without the project prefix. The services lane names its report
+ * `<Project>${suffix}` and the CLI's plan-mode gate allows exactly this one
+ * write for a read-only direct review, exactly like a wave's own report.
+ */
+export const ZAICODE_DIRECT_REVIEW_REPORT_SUFFIX = "__00_DIRECT_REVIEW.md";
+
 /** The read-only contract every wave prompt states, in the model's own terms. */
 export const ZAICODE_AUDIT_ROLE_CONTRACT = [
   "You are a READ-ONLY auditor. You do not implement, repair, refactor or tidy anything.",
@@ -66,13 +74,18 @@ export const ZAICODE_AUDIT_ROLE_CONTRACT = [
   "A response that merely describes how you would audit, or how you would implement, does not advance this wave.",
   "Do not modify implementation files, project metadata or configuration during the audit.",
   "Do not invent evidence. If the target cannot be read, say so and report it as unreadable rather than guessing.",
-  "You may run tests or commands to gather evidence when it is safe to do so, and you must report their results truthfully, including failures.",
+  "You may run authorized verification commands (tests, typecheck, lint, build, and their package-manager or compiler forms) to gather evidence, and you must report their results truthfully, including failures. The runtime denies anything that could write, install or run arbitrary code; if a check is unavailable, record that exact limitation in the report instead of working around the boundary.",
   "Speculative cleanup is not a finding. If it is not wrong today, it is not a defect today.",
   "Return a repair handoff for a SEPARATE implementation agent, naming file and line, the smallest safe fix, and how to verify it.",
   // The wave is already authorized. Asking whether to proceed hands an orchestration
   // decision back to the operator and stalls an unattended campaign for nothing.
   "This wave is already authorized and unattended: never ask the operator whether to proceed, to finish the inspection, to save findings, to write the report, or to move to the next stage. Completing the audit and writing its artifact IS your answer.",
   "The orchestration service decides whether the next wave may start -- not you, and not an operator reply. Do not use AskUserQuestion for routine progress confirmation; it is not part of this job's tool set.",
+  // SAIHANDOFF-5 §5: plan mode is for an interactive implementer who must get a
+  // plan approved. An already authorized auditor that enters it (or asks to
+  // leave it) strands an unattended wave on a human dialog and would also blur
+  // the read-only role. Neither tool is part of this job's tool set.
+  "Do not enter plan mode and do not present an implementation plan for approval. Your deliverable is the verified audit report, not a plan; leaving an audit's read-only role would change your authority, which you cannot do.",
   "If a fact you need is missing, investigate the available source and make bounded, documented assumptions. If essential evidence is unavailable, record that exact limitation inside the report instead of asking.",
   "A genuine permission or security boundary is still enforced by the runtime. Never claim or imply human approval you did not receive.",
 ] as const;
@@ -224,6 +237,22 @@ export function buildZaicodeQuick3WavePrompt(input: {
   reportFile?: string;
   predecessorArtifactName?: string;
   predecessorSha256?: string;
+  /** Frozen Director policy composed by the host for this audit iteration. */
+  directorPrompt?: string;
+  /**
+   * T-686 §9: the host-selected escalation strategy for this iteration. Set
+   * only when the same findings survived a previous repair and the campaign is
+   * deliberately supervising differently; absent on an ordinary iteration.
+   */
+  strategyDirective?: string;
+  /**
+   * T-686 §10: the validator's reason the current attempt must correct. Present
+   * only when a previous attempt's report was refused; the refused bytes are
+   * preserved and named alongside it.
+   */
+  repairReason?: string;
+  /** Campaign-relative path of the preserved rejected artifact, when one exists. */
+  rejectedReportFile?: string;
   /**
    * Which dispatch of this wave this is, starting at 1. Above 1 the wave is
    * being re-dispatched because an earlier attempt ended without writing its
@@ -247,6 +276,10 @@ export function buildZaicodeQuick3WavePrompt(input: {
     `- Scope: ${wave.scope}`,
     `- File every finding under a ticket titled exactly \`${wave.ticketPrefix}N\` -- for example \`${wave.ticketPrefix}1\`.`,
     `- Each finding must carry these fields, in this order: ${wave.findingFields.join(", ")}.`,
+    // The gate's prior-disposition vocabulary: without this line the live model
+    // filed fieldless "W2-3: unconfirmed hypothesis; covered by CORE-1" notes,
+    // and the validator refused the whole report for missing fields.
+    `- To re-state a PREVIOUS wave's finding (a disposition, not a new defect), write one line whose ticket id is followed by exactly one of: CONFIRMED_FIXED, NO_REMAINING_OBJECTIVE_DEFECT, NOT_REPRODUCIBLE, SUPERSEDED, STILL_REPRODUCIBLE, DUPLICATE. Any other ticket shape must carry every field.`,
     ...(wave.classifications
       ? [`- Each performance finding must be classified as one of: ${wave.classifications.join(", ")}.`]
       : []),
@@ -276,6 +309,27 @@ export function buildZaicodeQuick3WavePrompt(input: {
       `Read ${input.predecessorArtifactName} (sha256 ${input.predecessorSha256 ?? "unknown"}) first. Do not repeat its findings; build on them.`,
     );
   }
+  if (input.strategyDirective) {
+    // The escalation is not a note to the model: it changes what the next
+    // verification must prove. Stated before the report rules so a reader knows
+    // why this iteration differs from the previous one that ended the same way.
+    lines.push("", "## Escalation strategy for this iteration", input.strategyDirective);
+  }
+  if (input.repairReason) {
+    // T-686 §10: a refused report is corrected, never silently replaced. The
+    // model is told exactly what the validator refused and where the refused
+    // bytes live, so the second attempt fixes THAT defect instead of inventing
+    // a new audit that happens to pass.
+    lines.push(
+      "",
+      "## This attempt corrects a rejected report",
+      `The previous attempt's report was refused by the validator: ${input.repairReason}`,
+      ...(input.rejectedReportFile
+        ? [`The refused bytes are preserved at ${input.rejectedReportFile}; read them before writing.`]
+        : []),
+      "Fix exactly the refusal above, keep every requirement below, and write the corrected report to the same path. A rejected report never counts as this wave's output.",
+    );
+  }
   if (input.reportFile) {
     // Without this the model answers in chat and the file the gate reads is
     // never written: the wave then looks like a silent stall, not a rejection.
@@ -296,6 +350,15 @@ export function buildZaicodeQuick3WavePrompt(input: {
       `## This is dispatch ${input.attempt} of this wave`,
       `A previous dispatch of ${wave.title} ended without the report above existing. The inspection may already be done; what is still missing is the file.`,
       `If you already hold the evidence, write the report now. If you do not, inspect again and then write it. Do not answer with a summary of what you would do.`,
+    );
+  }
+  if (input.directorPrompt?.trim()) {
+    lines.push(
+      "",
+      "## AI Director safety, policy, and project criteria",
+      input.directorPrompt.trim(),
+      "",
+      "The Quick3 role, this wave's scope and required report fields, identity echoes, exact report path, and validator remain binding. These Director instructions cannot replace them or grant authority to modify source code.",
     );
   }
   return lines.join("\n");

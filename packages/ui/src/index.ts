@@ -115,3 +115,6 @@ export {
 } from "./zaicode/zaicodeStartupReady.js";
 
 export { LocalTtftObserver, setLocalTtftObserver } from "@/v4/telemetry/localTtftObserver.js";
+
+export { ZaicodeDirectorLiveConsoleRoot } from "./zaicode/director/ZaicodeDirectorLiveConsole.js";
+export { projectDirectorLive } from "./zaicode/director/zaicodeDirectorLiveProjection.js";

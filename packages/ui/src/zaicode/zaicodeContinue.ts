@@ -1,6 +1,10 @@
 import { create } from "zustand";
 import type { ZaicodeProjectRuntimeState } from "@zcode/shared";
 import type { ZaicodeSessionBrief } from "./zaicodeSessionBrief.js";
+import {
+  classifyZaicodeContinueFailure,
+  type ZaicodeContinueFailureClass,
+} from "./zaicodeContinueFailure.js";
 export { zaicodeSessionBriefOf, type ZaicodeSessionBrief } from "./zaicodeSessionBrief.js";
 import { zaicodeProjectContinueHandle } from "./zaicodeContinueRegistry.js";
 export {
@@ -39,7 +43,9 @@ export function briefEqual(a: ZaicodeSessionBrief, b: ZaicodeSessionBrief): bool
     a.model === b.model &&
     a.unreadAt === b.unreadAt &&
     a.goalStatus === b.goalStatus &&
-    a.goalObjective === b.goalObjective
+    a.goalObjective === b.goalObjective &&
+    JSON.stringify(a.queue ?? null) === JSON.stringify(b.queue ?? null) &&
+    JSON.stringify(a.failure ?? null) === JSON.stringify(b.failure ?? null)
   );
 }
 
@@ -73,6 +79,8 @@ function briefSignature(brief: ZaicodeSessionBrief): string {
     brief.unreadAt ?? "",
     brief.goalStatus ?? "",
     brief.goalObjective ?? "",
+    brief.queue ? JSON.stringify(brief.queue) : "",
+    brief.failure ? JSON.stringify(brief.failure) : "",
   ].join("\u0001");
 }
 
@@ -439,16 +447,29 @@ export interface ZaicodeContinueOptions {
    * promotion), which keeps every existing sender's behaviour unchanged.
    */
   inputProvenance?: import("@zcode/shared/zcode-protocol-v4").InputProvenanceClaim;
+  toolAllowlist?: readonly string[];
+  toolDisallowlist?: readonly string[];
   /** Persist the owned session before first input dispatch; allows replay of the same command. */
   onCreated?: (sessionId: string) => void;
   /** Recheck scheduler ownership after asynchronous hydration/creation. */
   canDispatch?: () => boolean;
 }
 
+export interface ZaicodeContinueFailureDetail {
+  step: ZaicodeContinueStep;
+  message: string;
+  classification: ZaicodeContinueFailureClass;
+  /** A retryable failure may be rescheduled unchanged; a structural one must not. */
+  retryable: boolean;
+  operatorAction: string;
+}
+
 export interface ZaicodeContinueOutcome {
   sent: string[];
   failed: string[];
   failedSteps: ZaicodeContinueStep[];
+  /** T-735: why each step failed and whether the same send may be retried. */
+  failedDetails: ZaicodeContinueFailureDetail[];
   /** Fresh MAIN sessions created, by project key. */
   started: { projectKey: string; sessionId: string }[];
 }
@@ -459,15 +480,20 @@ export async function runZaicodeContinuePlan(
   resolveHandle?: (projectKey: string) => ZaicodeProjectContinueHandle | null,
   maySend?: (step: ZaicodeContinueStep) => boolean,
 ): Promise<ZaicodeContinueOutcome> {
-  const outcome: ZaicodeContinueOutcome = { sent: [], failed: [], failedSteps: [], started: [] };
+  const outcome: ZaicodeContinueOutcome = {
+    sent: [], failed: [], failedSteps: [], failedDetails: [], started: [],
+  };
   for (const step of plan.steps) {
     if (maySend && !maySend(step)) continue;
     const handle =
       zaicodeProjectContinueHandle(step.projectKey) ?? resolveHandle?.(step.projectKey);
     const line = describeZaicodeContinueStep(step);
     if (!handle) {
-      outcome.failed.push(`${line}: project not connected`);
+      const message = `${line}: project not connected`;
+      outcome.failed.push(message);
       outcome.failedSteps.push(step);
+      const verdict = classifyZaicodeContinueFailure(message);
+      outcome.failedDetails.push({ step, message, ...verdict });
       continue;
     }
     try {
@@ -479,8 +505,11 @@ export async function runZaicodeContinuePlan(
       }
       outcome.sent.push(line);
     } catch (error) {
-      outcome.failed.push(`${line}: ${error instanceof Error ? error.message : String(error)}`);
+      const message = error instanceof Error ? error.message : String(error);
+      outcome.failed.push(`${line}: ${message}`);
       outcome.failedSteps.push(step);
+      const verdict = classifyZaicodeContinueFailure(error);
+      outcome.failedDetails.push({ step, message, ...verdict });
     }
   }
   return outcome;

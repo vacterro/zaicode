@@ -6,6 +6,30 @@ import { VIDEO_INPUT_MAX_BYTES } from "../zcode-media-policy.js";
 /** V4 物理 wire 协议版本；projection snapshot 继续独立使用 protocolVersion=1。 */
 export const V4_WIRE_PROTOCOL_VERSION = 3 as const;
 
+/**
+ * V4 逻辑 schema 兼容标识。
+ *
+ * 物理 wire 版本（envelope/fragment/checksum）不变、但 logical frame 契约变化时，
+ * 这个标识必须变化。终端 schema 失败原先只比较 `v4:wire=N` 字面量，而该字面量
+ * 在同一目录树下永远相等——于是「生产者已修复、消费者未变」的兼容部署也被
+ * 当成同一个不兼容运行时，永久压制重连（T-535）。
+ *
+ * 生产者（CLI runtime）在 subscribe ACK 里报告自己的值；消费者用它组成
+ * runtimeFingerprint。缺失（旧生产者）= "legacy"：不可证明兼容，保持 fail-closed。
+ */
+export const V4_LOGICAL_SCHEMA_COMPATIBILITY = "logical-1" as const;
+
+/**
+ * 运行时代际指纹：wire 版本 + 生产者逻辑 schema 兼容标识。
+ *
+ * 该值必须由「真实对端报告的事实」组成，不能由本地常量推断——否则它证明不了
+ * 任何东西。`legacy` 代表对端太旧、未报告兼容标识。
+ */
+export function formatV4RuntimeFingerprint(schemaCompatibility?: string | null): string {
+  const reported = schemaCompatibility?.trim();
+  return `v4:wire=${V4_WIRE_PROTOCOL_VERSION}:schema=${reported || "legacy"}`;
+}
+
 /** V3 row target：display row 与稳定实体必须成对提交并由同一权威投影校验。 */
 export const conversationRowTargetSchema = z
   .object({

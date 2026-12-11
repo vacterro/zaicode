@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { ZAICODE_UI_DEFAULT_PREFS, type ZaicodeUiPrefs } from "../src/zaicode/zaicodeUiPrefs.js";
 import { zaicodeAutoRetryToggle, zaicodeEffectiveAutoRetry } from "../src/zaicode/zaicodeRetryPolicy.js";
+import { zaicodeAutoRetryBlockFor } from "../src/zaicode/zaicodeAutoRetry.js";
 import type { ZaicodeAutoContinueMode } from "../src/zaicode/zaicodeAutoContinue.js";
 
 // SRC-162: "auto retry works badly and unpredictably" and "whatever I switch, the tooltip says
@@ -71,8 +72,18 @@ test("SRC-162: turning ON while only inherited writes a project override, never 
 
 test("SRC-162: the pane banner and the button read one block", () => {
   const pane = readFileSync(new URL("../src/zaicode/zaicodeAutoRetry.ts", import.meta.url), "utf8");
-  assert.match(pane, /effective\.block === "session-off"/);
+  // T-494: the block→banner mapping moved into one pure projection so the pane and
+  // this test cannot drift apart. The invariant is unchanged and now stronger: the
+  // pane reads the effective block and delegates, it never invents a second answer.
+  assert.match(pane, /effective\.block/);
+  assert.match(pane, /zaicodeAutoRetryBlockFor\(error, \{/);
   assert.doesNotMatch(pane, /masterOn|master-off/, "Audits has no retry authority");
+  const blockFor = (effectiveBlock: "session-off" | "switch-off" | null, quotaWall = false) =>
+    zaicodeAutoRetryBlockFor(null, { effectiveBlock, quotaWall });
+  assert.equal(blockFor("session-off"), "auto-off");
+  assert.equal(blockFor("switch-off"), "switch-off");
+  assert.equal(blockFor(null), null, "an unblocked error arms the countdown");
+  assert.equal(blockFor(null, true), "quota");
 });
 
 test("SRC-162: a double-click on a panel edge never snaps the panel back to its default size", () => {

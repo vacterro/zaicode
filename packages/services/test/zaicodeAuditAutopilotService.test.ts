@@ -6,9 +6,12 @@ import { join } from "node:path";
 import test from "node:test";
 import {
   ZAICODE_AUDIT_QUICK3_PROFILE,
+  zaicodeAuditAutopilotWatchable,
   type ZaicodeAuditAutopilotCampaign,
+  type ZaicodeAuditAutopilotIteration,
   type ZaicodeAuditCampaign,
   type ZaicodeAuditCampaignWaveState,
+  type ZaicodeDirectorConfig,
 } from "@zcode/shared";
 import { createZaicodeAuditAutopilotStore } from "../src/zaicode/zaicodeAuditAutopilotStore.js";
 import {
@@ -82,6 +85,11 @@ interface FakeState {
   reports: Map<string, Map<string, string>>;
   jobs: Map<string, string>;
   generated: ZaicodeAuditCampaign[];
+  generatedOptions: {
+    modelPolicy?: unknown;
+    directorPrompt?: { text: string; binding: { fingerprint: string } };
+    strategyDirective?: string;
+  }[];
   fixes: string[];
   retries: string[];
   workCalls: string[];
@@ -106,6 +114,7 @@ interface FakeState {
   layerPhase?: "pending" | "working" | "closed" | "unknown";
   layerWorkRef?: string | null;
   layerReads: { layerRel: string; sourceIdentity: string }[];
+  directorDeliveries?: { sessionId: string; text: string }[];
 }
 
 function fakeAudit(state: FakeState): ZaicodeAuditAutopilotAuditPort {
@@ -113,7 +122,7 @@ function fakeAudit(state: FakeState): ZaicodeAuditAutopilotAuditPort {
     async settle() {
       state.settleCalls += 1;
     },
-    async generate(project) {
+    async generate(project, options) {
       if (state.failGenerate) return null;
       const runId = `run-${state.generated.length + 1}`;
       const campaign: ZaicodeAuditCampaign = {
@@ -146,9 +155,13 @@ function fakeAudit(state: FakeState): ZaicodeAuditAutopilotAuditPort {
         fixJobId: null,
         postAuditPolicy: "REPORTS_ONLY",
       } as ZaicodeAuditCampaign;
+      if (options?.modelPolicy) campaign.modelPolicy = options.modelPolicy;
+      if (options?.directorPrompt) campaign.directorPrompt = options.directorPrompt;
+      if (options?.strategyDirective) campaign.strategyDirective = options.strategyDirective;
       state.campaigns.set(campaign.campaignId, campaign);
       state.reports.set(campaign.campaignId, new Map());
       state.generated.push(campaign);
+      state.generatedOptions.push(options ?? {});
       return campaign;
     },
     async work(campaignId) {
@@ -247,6 +260,7 @@ function harness(): Harness {
     reports: new Map(),
     jobs: new Map(),
     generated: [],
+    generatedOptions: [],
     fixes: [],
     retries: [],
     workCalls: [],
@@ -283,6 +297,20 @@ function harness(): Harness {
         detail: `fake layer ${state.layerPhase ?? "unknown"}`,
         at: NOW,
       };
+    },
+    resolveDirectorSession: async () => ({
+      status: "RESOLVED" as const,
+      workspaceIdentity: "wk",
+      sessionId: "executor-session-1",
+      executorIdentity: "agent-1",
+      goalGeneration: "goal-1",
+      relatedWorkId: "CORE-1",
+      resolutionSource: "work_executor_session" as const,
+    }),
+    postDirectorSessionMessage: async (message) => {
+      state.directorDeliveries ??= [];
+      state.directorDeliveries.push({ sessionId: message.sessionId, text: message.text });
+      return { queued: true, admissionState: "ADMITTED" as const, authoritativeCommandId: "cmd-1" };
     },
     now: () => new Date(NOW),
   };
@@ -335,6 +363,132 @@ test("A. one Start opens exactly one Quick3 iteration and works it", async (t) =
   assert.equal(project.sourceIdentity, "git:aaa:1111");
 });
 
+test("A1. Director model override and frozen prompt reach the existing Quick3 campaign", async (t) => {
+  const h = harness();
+  t.after(() => rmSync(h.root, { recursive: true, force: true }));
+  const directorConfig: ZaicodeDirectorConfig = {
+    enabled: true,
+    modelId: "provider/default-model",
+    mode: "BOUNDED",
+    policy: { kind: "custom", text: "Check the published acceptance criteria.", version: "custom-1" },
+    modelPolicy: {
+      projectModelIds: { wk: "provider/project-model" },
+      reasoningEffort: null,
+      fallback: { mode: "fallback", modelId: "provider/fallback-model" },
+    },
+    projects: [{
+      workspaceKey: "wk",
+      workspacePath: "/repo",
+      projectName: PROJECT,
+      watching: true,
+      acceptanceCriteria: "The selected project criteria pass.",
+    }],
+    budgets: { auditDepth: "deep", maxConcurrency: 1, maxIterations: 2, costCeiling: null },
+    triggers: {
+      onGoalVerifiedComplete: false,
+      onTicketCompleted: false,
+      onExecutorHandback: false,
+      manualReaudit: true,
+    },
+  };
+  const campaign = await h.service.start({
+    operatorActionId: "director-op-1",
+    mode: "BOUNDED",
+    maxIterations: 2,
+    projects: [{ workspaceKey: "wk", workspacePath: "/repo", projectName: PROJECT }],
+    directorConfig,
+  });
+
+  const audit = h.state.generated[0]!;
+  const options = h.state.generatedOptions[0]!;
+  assert.equal((await h.service.load(campaign.autopilotId))?.directorConfig?.modelId, "provider/default-model");
+  assert.deepEqual(options.modelPolicy, {
+    defaultModel: "provider/project-model",
+    allowFallback: true,
+    fallbackModel: "provider/fallback-model",
+  });
+  assert.ok(audit.directorPrompt?.text.includes("IMMUTABLE DIRECTOR SAFETY & EVIDENCE CONTRACT"));
+  assert.ok(audit.directorPrompt?.text.includes("Check the published acceptance criteria."));
+  assert.ok(audit.directorPrompt?.text.includes("The selected project criteria pass."));
+  assert.equal(
+    audit.directorPrompt?.binding.fingerprint,
+    createHash("sha256").update(audit.directorPrompt?.text ?? "", "utf8").digest("hex"),
+  );
+});
+
+test("A1b. Director concurrency cap limits first dispatch and settings update persists", async (t) => {
+  const h = harness();
+  t.after(() => rmSync(h.root, { recursive: true, force: true }));
+  const peer = { workspaceKey: "wk-peer", workspacePath: "/peer", projectName: "Peer" };
+  const directorConfig: ZaicodeDirectorConfig = {
+    enabled: true,
+    modelId: "provider/default-model",
+    mode: "BOUNDED",
+    policy: { kind: "custom", text: "Inspect each project carefully.", version: "custom-1" },
+    modelPolicy: {
+      projectModelIds: {},
+      reasoningEffort: null,
+      fallback: { mode: "fail_closed", modelId: null },
+    },
+    projects: [
+      { workspaceKey: "wk", workspacePath: "/repo", projectName: PROJECT, watching: true, acceptanceCriteria: "" },
+      { ...peer, watching: true, acceptanceCriteria: "" },
+    ],
+    budgets: { auditDepth: "deep", maxConcurrency: 1, maxIterations: 2, costCeiling: null },
+    triggers: {
+      onGoalVerifiedComplete: false,
+      onTicketCompleted: false,
+      onExecutorHandback: false,
+      manualReaudit: true,
+    },
+  };
+  const campaign = await h.service.start({
+    operatorActionId: "director-op-concurrency",
+    mode: "BOUNDED",
+    maxIterations: 2,
+    projects: [{ workspaceKey: "wk", workspacePath: "/repo", projectName: PROJECT }, peer],
+    directorConfig,
+  });
+
+  assert.equal(h.state.generated.length, 1, "the first step respects maxConcurrency too");
+  assert.equal((await h.service.load(campaign.autopilotId))?.projects[1]?.campaignId, null);
+  const changed = {
+    ...directorConfig,
+    policy: { kind: "custom" as const, text: "Use the refreshed criteria next time.", version: "custom-1" },
+    budgets: { ...directorConfig.budgets, maxConcurrency: 2 },
+  };
+  const updated = await h.service.updateDirectorConfig(campaign.autopilotId, changed);
+  assert.equal(updated?.directorConfig?.budgets.maxConcurrency, 2);
+  assert.equal(updated?.directorConfig?.policy.kind, "custom");
+  assert.equal((await h.service.load(campaign.autopilotId))?.directorConfig?.policy.kind, "custom");
+});
+
+test("A2. Director Start refuses a missing model when fallback is disabled", async (t) => {
+  const h = harness();
+  t.after(() => rmSync(h.root, { recursive: true, force: true }));
+  const directorConfig: ZaicodeDirectorConfig = {
+    enabled: true,
+    modelId: null,
+    mode: "UNTIL_CLEAN",
+    policy: { kind: "default", version: "1.0.0" },
+    modelPolicy: {
+      projectModelIds: {},
+      reasoningEffort: null,
+      fallback: { mode: "fail_closed", modelId: null },
+    },
+    projects: [{ workspaceKey: "wk", workspacePath: "/repo", projectName: PROJECT, watching: true, acceptanceCriteria: "" }],
+    budgets: { auditDepth: "deep", maxConcurrency: 1, maxIterations: null, costCeiling: null },
+    triggers: { onGoalVerifiedComplete: false, onTicketCompleted: false, onExecutorHandback: false, manualReaudit: true },
+  };
+  await assert.rejects(h.service.start({
+    operatorActionId: "director-op-no-model",
+    mode: "UNTIL_CLEAN",
+    projects: [{ workspaceKey: "wk", workspacePath: "/repo", projectName: PROJECT }],
+    directorConfig,
+  }), /no selected, fail-closed model/);
+  assert.equal(h.state.generated.length, 0);
+});
+
 test("B. a second tick never dispatches a duplicate audit for the same iteration", async (t) => {
   const h = harness();
   t.after(() => rmSync(h.root, { recursive: true, force: true }));
@@ -382,6 +536,22 @@ test("D. a clean audit is recorded, and a second clean audit converges", async (
   assert.equal(project.state, "CLEAN_VERIFIED");
 });
 
+test("D1. source drift during Quick3 blocks its verdict before convergence", async (t) => {
+  const h = harness();
+  t.after(() => rmSync(h.root, { recursive: true, force: true }));
+  const campaign = await started(h);
+  finishCampaign(h.state, "camp-1");
+  h.state.identity = "git:bbb:2222";
+  const result = await h.service.step(campaign.autopilotId);
+  const current = await h.service.load(campaign.autopilotId);
+
+  assert.equal(current?.projects[0]?.state, "BLOCKED");
+  assert.equal(current?.projects[0]?.stop?.code, "SOURCE_DRIFT");
+  assert.equal(current?.projects[0]?.consecutiveClean, 0);
+  assert.equal(h.state.generated.length, 1, "stale audit findings never dispatch repair or another audit");
+  assert.ok(result?.actions.some((action) => action.includes("source identity changed during the audit")));
+});
+
 test("E. findings dispatch exactly one repair and never count as clean", async (t) => {
   const h = harness();
   t.after(() => rmSync(h.root, { recursive: true, force: true }));
@@ -397,6 +567,52 @@ test("E. findings dispatch exactly one repair and never count as clean", async (
   assert.equal(project.findings[0]!.id, "core:CORE-1");
   // The repair job is still running, so the iteration stays open.
   assert.equal(project.campaignId, "camp-1");
+});
+
+test("E2. Director findings reach the authoritative executor automatically on repair", async (t) => {
+  const h = harness();
+  t.after(() => rmSync(h.root, { recursive: true, force: true }));
+  const campaign = await h.service.start({
+    operatorActionId: "director-op",
+    mode: "UNTIL_CLEAN",
+    projects: [{ workspaceKey: "wk", workspacePath: "/repo", projectName: PROJECT }],
+    directorConfig: {
+      enabled: true,
+      modelId: "provider/model",
+      mode: "UNTIL_CLEAN",
+      policy: { kind: "default", version: "1.0.0" },
+      modelPolicy: {
+        projectModelIds: {},
+        reasoningEffort: null,
+        fallback: { mode: "fail_closed", modelId: null },
+      },
+      projects: [{ workspaceKey: "wk", workspacePath: "/repo", projectName: PROJECT, watching: true, acceptanceCriteria: "" }],
+      budgets: { auditDepth: "deep", maxConcurrency: 1, maxIterations: 2, costCeiling: null },
+      triggers: { onGoalVerifiedComplete: true, onTicketCompleted: true, onExecutorHandback: true, manualReaudit: true },
+    },
+  });
+  h.state.grantAnswer = {
+    granted: true,
+    detail: "SAIPEN verified a persistent operator grant",
+    grant: {
+      authoritySource: "E-6774",
+      scope: "continuous_maintenance",
+      goalIngress: "goal-0123456789abcdef",
+      checkpointDue: false,
+      detail: "SAIPEN verified a persistent operator grant",
+    },
+  };
+  await h.service.refreshGrant(campaign.autopilotId, "wk", "/repo");
+  await h.service.step(campaign.autopilotId);
+  finishCampaign(h.state, "camp-1", { core: ["CORE-1"] });
+  await h.service.step(campaign.autopilotId);
+
+  assert.equal(h.state.directorDeliveries?.length, 1, "A3 delivered one Director finding automatically");
+  const delivery = h.state.directorDeliveries![0]!;
+  assert.equal(delivery.sessionId, "executor-session-1");
+  assert.match(delivery.text, /AI Director · Independent Audit/);
+  assert.match(delivery.text, /CORE-1/);
+  assert.deepEqual(h.state.fixes, ["camp-1"], "SAIPEN still owns the single remediation");
 });
 
 test("F. a finished repair forces a fresh audit on the NEW revision", async (t) => {
@@ -525,7 +741,7 @@ test("L. pause stops dispatch and resume lets the next iteration open", async (t
   assert.equal(h.state.generated.length, 2);
 });
 
-test("M. a blocked audit with a rejected report is recorded once, and never re-dispatched", async (t) => {
+test("M. a landed rejected report gets one bounded corrective re-dispatch", async (t) => {
   const h = harness();
   t.after(() => rmSync(h.root, { recursive: true, force: true }));
   const campaign = await started(h);
@@ -533,17 +749,35 @@ test("M. a blocked audit with a rejected report is recorded once, and never re-d
   const record = h.state.campaigns.get("camp-1")!;
   record.status = "blocked";
   record.waves[0]!.rejectReason = "the report does not contain \"STATUS: AUDIT_CORE: COMPLETE\"";
-  // The report LANDED and was refused. Re-running the wave would either produce
-  // the same rejection or pass on different text and bury why the first report
-  // was refused, so this must never be retried.
+  // The report LANDED and was refused. T-686 §10: the audit service preserves
+  // those bytes under `rejected/` and re-dispatches the SAME wave with the
+  // refusal in its prompt -- a bounded correction, never a silent replay.
   h.state.reports.get("camp-1")!.set("core", "# AUDIT CORE\nHere is how I would audit this project.\n");
 
   await h.service.step(campaign.autopilotId);
   await h.service.step(campaign.autopilotId);
   const project = (await h.service.load(campaign.autopilotId))!.projects[0]!;
+  assert.equal(project.state, "RUNNING");
+  assert.equal(project.stop, null);
+  assert.deepEqual(h.state.retries, ["camp-1"], "the landed rejection is corrected by one bounded attempt");
+});
+
+test("M3. a rejected report whose corrective attempts are spent stays blocked", async (t) => {
+  const h = harness();
+  t.after(() => rmSync(h.root, { recursive: true, force: true }));
+  const campaign = await started(h);
+  await h.service.step(campaign.autopilotId);
+  const record = h.state.campaigns.get("camp-1")!;
+  record.status = "blocked";
+  record.waves[0]!.rejectReason = "the report does not contain \"STATUS: AUDIT_CORE: COMPLETE\"";
+  record.waves[0]!.attempt = 3;
+  h.state.reports.get("camp-1")!.set("core", "# AUDIT CORE\nStill not the required shape.\n");
+
+  await h.service.step(campaign.autopilotId);
+  await h.service.step(campaign.autopilotId);
+  const project = (await h.service.load(campaign.autopilotId))!.projects[0]!;
   assert.equal(project.state, "BLOCKED");
-  assert.equal(project.iterations.length, 1, "the failure is not a new iteration");
-  assert.deepEqual(h.state.retries, [], "a rejected report is a real stop, not a missing artifact");
+  assert.deepEqual(h.state.retries, [], "the attempt budget is durable and final");
 });
 
 test("M2. a wave that finished without writing its report is re-dispatched, then reported as a bounded failure", async (t) => {
@@ -607,7 +841,7 @@ test("M3. a late report on a retried wave is accepted, so recovery ends in a rea
   assert.equal(project.state, "RUNNING");
 });
 
-test("N. findings repeated verbatim stop as NO_PROGRESS instead of re-auditing", async (t) => {
+test("N. findings repeated verbatim escalate through the ladder before NO_PROGRESS", async (t) => {
   const h = harness();
   t.after(() => rmSync(h.root, { recursive: true, force: true }));
   const campaign = await started(h);
@@ -625,8 +859,20 @@ test("N. findings repeated verbatim stop as NO_PROGRESS instead of re-auditing",
   await cycle();
   await cycle();
 
-  const project = (await h.service.load(campaign.autopilotId))!.projects[0]!;
+  // T-686 §9: the first repetition must open a materially different strategy,
+  // not end supervision.
+  let project = (await h.service.load(campaign.autopilotId))!.projects[0]!;
+  assert.equal(project.state, "RUNNING");
+  assert.equal(project.strategyLevel, 1);
+  assert.match(project.strategyDirective ?? "", /ESCALATION LEVEL 1/u);
+
+  // Levels 2 and 3, then the exhausted ladder: only then is NO_PROGRESS honest.
+  await cycle();
+  await cycle();
+  await cycle();
+  project = (await h.service.load(campaign.autopilotId))!.projects[0]!;
   assert.equal(project.state, "NO_PROGRESS");
+  assert.match(project.stop?.reason ?? "", /escalation strateg/u);
 });
 
 test("O. multi-project campaigns advance independently", async (t) => {
@@ -994,7 +1240,7 @@ test("Z2. a working executor is observed, and an unreachable one is never read a
   assert.equal(h.state.generated.length, 1, "no new audit is dispatched while the outcome is unknown");
 });
 
-test("Z3. a closed layer whose bytes did not move blocks instead of re-auditing identical source", async (t) => {
+test("Z3. a closed layer whose bytes did not move opens a bounded verified recovery", async (t) => {
   const h = harness();
   t.after(() => rmSync(h.root, { recursive: true, force: true }));
   const campaign = await waiting(h);
@@ -1003,11 +1249,17 @@ test("Z3. a closed layer whose bytes did not move blocks instead of re-auditing 
   // The tree is byte-identical to the revision the audit already judged.
   await h.service.step(campaign.autopilotId);
 
+  // T-686 §8: one unproven closure is not a verdict. A fresh verified attempt
+  // is opened with a directive that says exactly what must be established;
+  // only the bounded budget's exhaustion parks the project.
   const project = (await h.service.load(campaign.autopilotId))!.projects[0]!;
-  assert.equal(project.state, "BLOCKED");
-  assert.equal(project.stop?.code, "EXECUTOR_NO_SOURCE_CHANGE");
-  assert.equal(h.state.generated.length, 1, "re-auditing unchanged bytes would prove nothing");
-});
+  assert.equal(project.state, "RUNNING");
+  assert.equal(project.stop, null);
+  assert.equal(project.noChangeRecoveries, 1);
+  assert.match(project.strategyDirective ?? "", /EXECUTOR CLOSED WITHOUT MOVING THE SOURCE/u);
+  assert.equal(h.state.generated.length, 2, "the recovery attempt is a real audit iteration");
+  const generated = h.state.generated.at(-1)!;
+  assert.match(generated.strategyDirective ?? "", /EXECUTOR CLOSED WITHOUT MOVING THE SOURCE/u);});
 
 test("Z4. a closed layer on moved bytes opens a fresh full Quick3 iteration", async (t) => {
   const h = harness();
@@ -1185,4 +1437,844 @@ test("Z11. Brick A: setProjectAutopilotEnabled false pauses active scheduling wh
   assert.equal(toggledOff.effectiveStatus.effectiveStatus, "DISABLED");
   assert.equal(toggledOff.effectiveStatus.precedence, "PROJECT_OFF");
   assert.equal(toggledOff.campaign.projects[0]!.state, "PAUSED");
+});
+
+test("Z12. Composer start: a pinned executorSessionId is born bound and admission never re-binds it", async (t) => {
+  const h = harness();
+  t.after(() => rmSync(h.root, { recursive: true, force: true }));
+  const directorConfig: ZaicodeDirectorConfig = {
+    enabled: true,
+    modelId: "provider/default-model",
+    mode: "UNTIL_CLEAN",
+    policy: { kind: "default", version: "default-1" },
+    modelPolicy: {
+      projectModelIds: {},
+      reasoningEffort: null,
+      fallback: { mode: "fail_closed", modelId: null },
+    },
+    projects: [
+      { workspaceKey: "wk", workspacePath: "/repo", projectName: PROJECT, watching: true, acceptanceCriteria: "" },
+    ],
+    budgets: { auditDepth: "deep", maxConcurrency: 1, maxIterations: null, costCeiling: null },
+    triggers: {
+      onGoalVerifiedComplete: true,
+      onTicketCompleted: true,
+      onExecutorHandback: true,
+      manualReaudit: true,
+    },
+  };
+  const campaign = await h.service.start({
+    operatorActionId: "op-composer-pin",
+    mode: "UNTIL_CLEAN",
+    projects: [
+      { workspaceKey: "wk", workspacePath: "/repo", projectName: PROJECT, executorSessionId: "sess-pinned" },
+    ],
+    directorConfig,
+  });
+  const project = (await h.service.load(campaign.autopilotId))!.projects[0]!;
+  assert.equal(project.lastExecutorSessionId, "sess-pinned", "the campaign is born with the pinned session bound");
+  // SAIHANDOFF §7: the pin is a candidate hint until canonical Host facts
+  // validate it; birth alone must not claim BOUND_ACTIVE.
+  assert.equal(project.bindingReconciliationStatus?.status, "BOUND_CANDIDATE");
+  assert.equal(project.bindingReconciliationStatus?.sessionId, "sess-pinned");
+  assert.equal(
+    project.bindingReconciliationStatus?.reason,
+    "pinned executor session hint from composer start — awaiting canonical Host validation",
+  );
+
+  // A later admission of the SAME pinned session's genuine completion validates
+  // the candidate: canonical Host facts now answer for the hint.
+  await h.service.admitDirectorLifecycle(campaign.autopilotId, {
+    eventId: "evt-composer-pin-0",
+    at: NOW,
+    kind: "EXECUTOR_HAND_BACK",
+    workspaceKey: "wk",
+    sourceIdentity: "content:abc",
+    evidence: ["sessionTurn turn.completed session=sess-pinned"],
+    executorSessionId: "sess-pinned",
+    executorReplyId: "msg-pinned",
+    executorReplySummary: "done",
+  });
+  const validated = (await h.service.load(campaign.autopilotId))!.projects[0]!;
+  assert.equal(validated.bindingReconciliationStatus?.status, "BOUND_ACTIVE",
+    "a genuine completion of the pinned session promotes the candidate to active");
+  assert.equal(validated.lastExecutorSessionId, "sess-pinned");
+
+  // A later admission of a DIFFERENT session's completion fills nothing: the
+  // binding is operator-pinned and admission only fills a null.
+  const admitted = await h.service.admitDirectorLifecycle(campaign.autopilotId, {
+    eventId: "evt-composer-pin-1",
+    at: NOW,
+    kind: "EXECUTOR_HAND_BACK",
+    workspaceKey: "wk",
+    sourceIdentity: "content:abc",
+    evidence: ["sessionTurn turn.completed session=sess-other"],
+    executorSessionId: "sess-other",
+    executorReplyId: "msg-other",
+    executorReplySummary: "done",
+  });
+  assert.equal(admitted.admitted, true, "the handback is still admitted as a lifecycle fact");
+  const after = (await h.service.load(campaign.autopilotId))!.projects[0]!;
+  assert.equal(after.lastExecutorSessionId, "sess-pinned", "admission did not re-bind the pinned session");
+  assert.equal(after.bindingReconciliationStatus?.status, "BOUND_ACTIVE");
+  assert.equal(after.bindingReconciliationStatus?.sessionId, "sess-pinned");
+});
+
+test("Z13. Composer start without a pin stays null until admission binds a real handback", async (t) => {
+  const h = harness();
+  t.after(() => rmSync(h.root, { recursive: true, force: true }));
+  const directorConfig: ZaicodeDirectorConfig = {
+    enabled: true,
+    modelId: "provider/default-model",
+    mode: "UNTIL_CLEAN",
+    policy: { kind: "default", version: "default-1" },
+    modelPolicy: {
+      projectModelIds: {},
+      reasoningEffort: null,
+      fallback: { mode: "fail_closed", modelId: null },
+    },
+    projects: [
+      { workspaceKey: "wk", workspacePath: "/repo", projectName: PROJECT, watching: true, acceptanceCriteria: "" },
+    ],
+    budgets: { auditDepth: "deep", maxConcurrency: 1, maxIterations: null, costCeiling: null },
+    triggers: {
+      onGoalVerifiedComplete: true,
+      onTicketCompleted: true,
+      onExecutorHandback: true,
+      manualReaudit: true,
+    },
+  };
+  const campaign = await h.service.start({
+    operatorActionId: "op-composer-nopin",
+    mode: "UNTIL_CLEAN",
+    projects: [{ workspaceKey: "wk", workspacePath: "/repo", projectName: PROJECT }],
+    directorConfig,
+  });
+  const project = (await h.service.load(campaign.autopilotId))!.projects[0]!;
+  assert.ok(!project.lastExecutorSessionId, "no pin means no binding at birth");
+  assert.equal(project.bindingReconciliationStatus, undefined);
+
+  await h.service.admitDirectorLifecycle(campaign.autopilotId, {
+    eventId: "evt-composer-nopin-1",
+    at: NOW,
+    kind: "EXECUTOR_HAND_BACK",
+    workspaceKey: "wk",
+    sourceIdentity: "content:def",
+    evidence: ["sessionTurn turn.completed session=sess-real"],
+    executorSessionId: "sess-real",
+    executorReplyId: "msg-real",
+    executorReplySummary: "done",
+  });
+  const after = (await h.service.load(campaign.autopilotId))!.projects[0]!;
+  assert.equal(after.lastExecutorSessionId, "sess-real", "admission binds when no pin exists");
+});
+
+test("Z14. SAIHANDOFF §4: local Director OFF detaches one project of a multi-project campaign", async (t) => {
+  const h = harness();
+  t.after(() => rmSync(h.root, { recursive: true, force: true }));
+  // Four projects under one campaign -- the composer's stop-scope scenario.
+  const campaign = await h.service.start({
+    operatorActionId: "op-four",
+    mode: "UNTIL_CLEAN",
+    projects: [
+      { workspaceKey: "wkA", workspacePath: "/repoA", projectName: "A" },
+      { workspaceKey: "wkB", workspacePath: "/repoB", projectName: "B" },
+      { workspaceKey: "wkC", workspacePath: "/repoC", projectName: "C" },
+      { workspaceKey: "wkD", workspacePath: "/repoD", projectName: "D" },
+    ],
+  });
+  const res = await h.service.setProjectAutopilotEnabled(
+    "wkB", "/repoB", "B", false, "op-local-off-b", campaign.autopilotId,
+  );
+  assert.equal(res.campaign.autopilotId, campaign.autopilotId, "the toggle stays on the pinned campaign");
+  const after = (await h.service.load(campaign.autopilotId))!;
+  assert.equal(after.state, "RUNNING", "the campaign itself keeps running");
+  const byKey = new Map(after.projects.map((project) => [project.workspaceKey, project]));
+  assert.equal(byKey.get("wkB")!.state, "PAUSED", "the detached project pauses");
+  assert.equal(byKey.get("wkB")!.autopilotEnabled, false, "the detach is explicit and durable");
+  for (const key of ["wkA", "wkC", "wkD"]) {
+    assert.equal(byKey.get(key)!.state, "RUNNING", `sibling ${key} keeps its supervision`);
+    assert.notEqual(byKey.get(key)!.autopilotEnabled, false);
+  }
+  // The single declaration of who a tick looks at drops only B.
+  const watched = zaicodeAuditAutopilotWatchable(after).map((project) => project.workspaceKey);
+  assert.deepEqual([...watched].sort(), ["wkA", "wkC", "wkD"]);
+
+  // Re-ON with authority resumes exactly the detached project.
+  h.state.grantAnswer = {
+    granted: true,
+    detail: "SAIPEN verified a persistent operator grant",
+    grant: {
+      authoritySource: "E-6774",
+      scope: "continuous_maintenance",
+      goalIngress: "goal-0123456789abcdef",
+      checkpointDue: false,
+      detail: "SAIPEN verified a persistent operator grant",
+    },
+  };
+  const resumed = await h.service.setProjectAutopilotEnabled(
+    "wkB", "/repoB", "B", true, "op-local-on-b", campaign.autopilotId,
+  );
+  const resumedProject = resumed.campaign.projects.find((project) => project.workspaceKey === "wkB")!;
+  assert.equal(resumedProject.state, "RUNNING");
+  assert.notEqual(resumedProject.autopilotEnabled, false);
+});
+
+test("Z15. SAIHANDOFF §4: local OFF detaches an open executor wait; a late completion cannot reopen it", async (t) => {
+  const h = harness();
+  t.after(() => rmSync(h.root, { recursive: true, force: true }));
+  const campaign = await h.service.start({
+    operatorActionId: "op-wait-detach",
+    mode: "UNTIL_CLEAN",
+    projects: [
+      { workspaceKey: "wkA", workspacePath: "/repoA", projectName: "A" },
+      { workspaceKey: "wkB", workspacePath: "/repoB", projectName: "B" },
+    ],
+  });
+  // Put B into a durable executor wait, as a published repair handoff does.
+  await h.deps.store.withCampaign(campaign.autopilotId, () => {
+    const live = h.deps.store.load(campaign.autopilotId)!;
+    const project = live.projects.find((entry) => entry.workspaceKey === "wkB")!;
+    project.state = "WAITING_EXECUTOR";
+    project.executorWait = {
+      iteration: 1,
+      layerRel: "SAIHANDOFF.md",
+      layerSha256: sha("handoff-001"),
+      workRef: null,
+      auditedSourceIdentity: "git:aaa:1111",
+      since: NOW,
+      lastCheckAt: NOW,
+      checks: 0,
+      unanswered: 0,
+    };
+    h.deps.store.save(live);
+  });
+  const res = await h.service.setProjectAutopilotEnabled(
+    "wkB", "/repoB", "B", false, "op-local-off-b", campaign.autopilotId,
+  );
+  const detached = res.campaign.projects.find((entry) => entry.workspaceKey === "wkB")!;
+  assert.equal(detached.state, "PAUSED", "the executor wait is detached, not left watchable");
+  assert.ok(detached.executorWait, "the wait record survives so re-ON resumes the observation");
+  const watched = zaicodeAuditAutopilotWatchable(res.campaign).map((project) => project.workspaceKey);
+  assert.deepEqual(watched, ["wkA"], "a late executor completion has nothing to reopen");
+
+  // Re-ON with authority resumes the SAME executor wait instead of re-auditing.
+  h.state.grantAnswer = {
+    granted: true,
+    detail: "SAIPEN verified a persistent operator grant",
+    grant: {
+      authoritySource: "E-6774",
+      scope: "continuous_maintenance",
+      goalIngress: "goal-0123456789abcdef",
+      checkpointDue: false,
+      detail: "SAIPEN verified a persistent operator grant",
+    },
+  };
+  const resumed = await h.service.setProjectAutopilotEnabled(
+    "wkB", "/repoB", "B", true, "op-local-on-b", campaign.autopilotId,
+  );
+  const resumedProject = resumed.campaign.projects.find((entry) => entry.workspaceKey === "wkB")!;
+  assert.equal(resumedProject.state, "WAITING_EXECUTOR", "re-ON resumes the open wait, not a fresh audit");
+});
+
+test("Z16. SAIHANDOFF §4: a stale pinned campaign is refused, never silently re-created", async (t) => {
+  const h = harness();
+  t.after(() => rmSync(h.root, { recursive: true, force: true }));
+  await h.service.start({
+    operatorActionId: "op-live",
+    mode: "UNTIL_CLEAN",
+    projects: [{ workspaceKey: "wk", workspacePath: "/repo", projectName: PROJECT }],
+  });
+  const before = (await h.service.list()).length;
+  await assert.rejects(
+    h.service.setProjectAutopilotEnabled("wk", "/repo", PROJECT, false, "op-stale", "no-such-campaign"),
+    /not found/,
+  );
+  assert.equal((await h.service.list()).length, before, "no second campaign appears for the project");
+});
+
+
+test("Z17. SAIHANDOFF §7: a nonexistent pinned session is refused at dispatch, recorded, and recoverable", async (t) => {
+  const h = harness();
+  t.after(() => rmSync(h.root, { recursive: true, force: true }));
+  const directorConfig: ZaicodeDirectorConfig = {
+    enabled: true,
+    modelId: "provider/default-model",
+    mode: "UNTIL_CLEAN",
+    policy: { kind: "default", version: "default-1" },
+    modelPolicy: {
+      projectModelIds: {},
+      reasoningEffort: null,
+      fallback: { mode: "fail_closed", modelId: null },
+    },
+    projects: [
+      { workspaceKey: "wk", workspacePath: "/repo", projectName: PROJECT, watching: true, acceptanceCriteria: "" },
+    ],
+    budgets: { auditDepth: "deep", maxConcurrency: 1, maxIterations: null, costCeiling: null },
+    triggers: {
+      onGoalVerifiedComplete: true,
+      onTicketCompleted: true,
+      onExecutorHandback: true,
+      manualReaudit: true,
+    },
+  };
+  const campaign = await h.service.start({
+    operatorActionId: "op-ghost-pin",
+    mode: "UNTIL_CLEAN",
+    directorConfig,
+    projects: [
+      { workspaceKey: "wk", workspacePath: "/repo", projectName: PROJECT, executorSessionId: "sess-ghost" },
+    ],
+  });
+  const born = (await h.service.load(campaign.autopilotId))!.projects[0]!;
+  assert.equal(born.bindingReconciliationStatus?.status, "BOUND_CANDIDATE", "birth labels a hint, not a fact");
+
+  // The canonical Host resolver testifies the pinned session does not exist.
+  h.deps.resolveDirectorSession = async () => ({
+    status: "NOT_FOUND" as const,
+    reason: "explicit target session was not found in this workspace",
+  });
+  const refused = await h.service.deliverDirectorSessionFinding({
+    autopilotId: campaign.autopilotId,
+    workspaceKey: "wk",
+    workspacePath: "/repo",
+    sessionId: "sess-ghost",
+    auditCampaignId: "camp-x",
+    auditRunId: "run-x",
+    modelIdentity: "provider/model",
+    finding: {
+      goalIdentity: "goal",
+      checkedSummary: "summary",
+      findings: [{
+        severity: "high", title: "broken", evidence: ["e"], affectedFiles: ["f"], reproduction: ["r"],
+      }],
+      requiredFixes: ["fix it"],
+      acceptanceTests: ["test it"],
+      linkedWork: null,
+      fullReportRef: null,
+    },
+    at: NOW,
+  });
+  assert.equal(refused.delivered, false, "no dispatch against an unvalidated pin");
+  assert.match(refused.reason, /NOT_FOUND/);
+  const refusedProject = (await h.service.load(campaign.autopilotId))!.projects[0]!;
+  assert.equal(refusedProject.lastExecutorSessionId, null, "the dead pin is released");
+  assert.equal(refusedProject.bindingReconciliationStatus?.status, "UNBOUND");
+  assert.match(refusedProject.bindingReconciliationStatus?.reason ?? "", /NOT_FOUND/);
+  assert.ok(
+    !(h.state.directorDeliveries ?? []).some((entry) => entry.sessionId === "sess-ghost"),
+    "nothing was posted to the dead pin",
+  );
+
+  // Restart recovery: a genuine completion event binds a real session.
+  await h.service.admitDirectorLifecycle(campaign.autopilotId, {
+    eventId: "evt-ghost-pin-real",
+    at: NOW,
+    kind: "EXECUTOR_HAND_BACK",
+    workspaceKey: "wk",
+    sourceIdentity: "content:abc",
+    evidence: ["sessionTurn turn.completed session=sess-real"],
+    executorSessionId: "sess-real",
+    executorReplyId: "msg-real",
+    executorReplySummary: "done",
+  });
+  const recovered = (await h.service.load(campaign.autopilotId))!.projects[0]!;
+  assert.equal(recovered.lastExecutorSessionId, "sess-real");
+  assert.equal(recovered.bindingReconciliationStatus?.status, "BOUND_ACTIVE");
+});
+
+test("Z18. SAIHANDOFF §7: an authority refusal keeps the pin; a canonical resolution promotes it", async (t) => {
+  const h = harness();
+  t.after(() => rmSync(h.root, { recursive: true, force: true }));
+  const directorConfig: ZaicodeDirectorConfig = {
+    enabled: true,
+    modelId: "provider/default-model",
+    mode: "UNTIL_CLEAN",
+    policy: { kind: "default", version: "default-1" },
+    modelPolicy: {
+      projectModelIds: {},
+      reasoningEffort: null,
+      fallback: { mode: "fail_closed", modelId: null },
+    },
+    projects: [
+      { workspaceKey: "wk", workspacePath: "/repo", projectName: PROJECT, watching: true, acceptanceCriteria: "" },
+    ],
+    budgets: { auditDepth: "deep", maxConcurrency: 1, maxIterations: null, costCeiling: null },
+    triggers: {
+      onGoalVerifiedComplete: true,
+      onTicketCompleted: true,
+      onExecutorHandback: true,
+      manualReaudit: true,
+    },
+  };
+  const campaign = await h.service.start({
+    operatorActionId: "op-pin-authority",
+    mode: "UNTIL_CLEAN",
+    directorConfig,
+    projects: [
+      { workspaceKey: "wk", workspacePath: "/repo", projectName: PROJECT, executorSessionId: "sess-pinned" },
+    ],
+  });
+
+  // AUTHORITY_BLOCKED says nothing about the session itself: the pin survives.
+  h.deps.resolveDirectorSession = async () => ({
+    status: "AUTHORITY_BLOCKED" as const,
+    reason: "no verified authority for the audited Work",
+  });
+  const blocked = await h.service.deliverDirectorSessionFinding({
+    autopilotId: campaign.autopilotId,
+    workspaceKey: "wk",
+    workspacePath: "/repo",
+    sessionId: "sess-pinned",
+    auditCampaignId: "camp-x",
+    auditRunId: "run-x",
+    modelIdentity: "provider/model",
+    finding: {
+      goalIdentity: "goal",
+      checkedSummary: "summary",
+      findings: [{
+        severity: "high", title: "broken", evidence: ["e"], affectedFiles: ["f"], reproduction: ["r"],
+      }],
+      requiredFixes: ["fix it"],
+      acceptanceTests: ["test it"],
+      linkedWork: null,
+      fullReportRef: null,
+    },
+    at: NOW,
+  });
+  assert.equal(blocked.delivered, false);
+  assert.match(blocked.reason, /AUTHORITY_BLOCKED/);
+  const kept = (await h.service.load(campaign.autopilotId))!.projects[0]!;
+  assert.equal(kept.lastExecutorSessionId, "sess-pinned", "an authority refusal does not unbind the pin");
+  assert.equal(kept.bindingReconciliationStatus?.status, "BOUND_CANDIDATE");
+
+  // Once the canonical resolver answers RESOLVED for the pin, it is validated.
+  h.deps.resolveDirectorSession = async () => ({
+    status: "RESOLVED" as const,
+    workspaceIdentity: "wk",
+    sessionId: "sess-pinned",
+    executorIdentity: "agent-1",
+    goalGeneration: null,
+    relatedWorkId: null,
+    resolutionSource: "explicit_target" as const,
+  });
+  const delivered = await h.service.deliverDirectorSessionFinding({
+    autopilotId: campaign.autopilotId,
+    workspaceKey: "wk",
+    workspacePath: "/repo",
+    sessionId: "sess-pinned",
+    auditCampaignId: "camp-x",
+    auditRunId: "run-x",
+    modelIdentity: "provider/model",
+    finding: {
+      goalIdentity: "goal",
+      checkedSummary: "summary",
+      findings: [{
+        severity: "high", title: "broken", evidence: ["e"], affectedFiles: ["f"], reproduction: ["r"],
+      }],
+      requiredFixes: ["fix it"],
+      acceptanceTests: ["test it"],
+      linkedWork: null,
+      fullReportRef: null,
+    },
+    at: NOW,
+  });
+  assert.equal(delivered.sessionId, "sess-pinned");
+  assert.ok(
+    (h.state.directorDeliveries ?? []).some((entry) => entry.sessionId === "sess-pinned"),
+    "the validated pin receives the finding",
+  );
+  const promoted = (await h.service.load(campaign.autopilotId))!.projects[0]!;
+  assert.equal(promoted.bindingReconciliationStatus?.status, "BOUND_ACTIVE",
+    "canonical resolution promotes the candidate to active");
+  assert.match(promoted.bindingReconciliationStatus?.reason ?? "", /validated the pinned executor session/);
+});
+
+test("Z19. SAIHANDOFF §3: a one-shot request is durable, idempotent, and survives a Host restart", async (t) => {
+  const h = harness();
+  t.after(() => rmSync(h.root, { recursive: true, force: true }));
+  const first = await h.service.enqueueDirectorOneshot({
+    operatorActionId: "op-oshot-durable",
+    workspaceKey: "wk", workspacePath: "/repo", projectName: PROJECT,
+    executorSessionId: "sess-1",
+  });
+  assert.equal(first.state, "QUEUED");
+  const repeat = await h.service.enqueueDirectorOneshot({
+    operatorActionId: "op-oshot-durable",
+    workspaceKey: "wk", workspacePath: "/repo", projectName: PROJECT,
+    executorSessionId: "sess-1",
+  });
+  assert.equal(repeat.id, first.id, "the same operator action never queues twice");
+
+  // A NEW store instance over the same root is a Host restart: the queue reads back.
+  const restartedStore = createZaicodeAuditAutopilotStore({ rootDir: () => h.root });
+  const after = restartedStore.listDirectorOneshots();
+  assert.equal(after.length, 1);
+  assert.equal(after[0]!.id, first.id);
+  assert.equal(after[0]!.state, "QUEUED");
+  assert.equal(after[0]!.executorSessionId, "sess-1");
+});
+
+test("Z20. SAIHANDOFF §3: admission fires on the pinned session's settled turn and coalesces duplicates", async (t) => {
+  const h = harness();
+  t.after(() => rmSync(h.root, { recursive: true, force: true }));
+  // Seed the saved Director policy the one-shot must inherit (§6 host-side).
+  const seed = await h.service.start({
+    operatorActionId: "op-oshot-seed",
+    mode: "UNTIL_CLEAN",
+    projects: [{ workspaceKey: "wk", workspacePath: "/repo", projectName: PROJECT }],
+    directorConfig: {
+      enabled: true,
+      modelId: "provider/saved-director",
+      mode: "UNTIL_CLEAN",
+      policy: { kind: "default", version: "default-1" },
+      modelPolicy: { projectModelIds: {}, reasoningEffort: null, fallback: { mode: "fail_closed", modelId: null } },
+      projects: [{ workspaceKey: "wk", workspacePath: "/repo", projectName: PROJECT, watching: true, acceptanceCriteria: "" }],
+      budgets: { auditDepth: "deep", maxConcurrency: 2, maxIterations: null, costCeiling: 5 },
+      triggers: { onGoalVerifiedComplete: true, onTicketCompleted: true, onExecutorHandback: true, manualReaudit: true },
+    },
+  });
+  await h.service.stop(seed.autopilotId, "seed policy recorded; one-shot test");
+
+  const record = await h.service.enqueueDirectorOneshot({
+    operatorActionId: "op-oshot-1",
+    workspaceKey: "wk", workspacePath: "/repo", projectName: PROJECT,
+    executorSessionId: "sess-1",
+  });
+
+  // Another session's turn must not consume this record.
+  const other = await h.service.admitDirectorOneshots({ sessionId: "sess-other" });
+  assert.deepEqual(other, { admitted: 0, settled: 0, refused: 0 });
+
+  const admitted = await h.service.admitDirectorOneshots({ sessionId: "sess-1" });
+  assert.equal(admitted.admitted, 1);
+  const records = await h.service.listDirectorOneshots();
+  const mine = records.find((entry) => entry.id === record.id)!;
+  assert.equal(mine.state, "ADMITTED");
+  assert.ok(mine.campaignId, "the record carries the started campaign identity");
+  const campaign = (await h.service.load(mine.campaignId!))!;
+  // SAIHANDOFF-12 §10: AUDIT 1x is one mission that may need several audit
+  // iterations. The campaign declares the enforced policy -- mission-bounded
+  // UNTIL_CLEAN with no iteration cap -- instead of a contradictory BOUNDED/1
+  // label that two runtime branches had to bypass.
+  assert.equal(campaign.mode, "UNTIL_CLEAN", "the one-shot campaign is exactly one mission");
+  assert.equal(campaign.maxIterations, null);
+  assert.equal(campaign.directorOneshotId, mine.id, "the campaign is bound to this request");
+  assert.equal(campaign.directorConfig?.mode, "UNTIL_CLEAN");
+  assert.equal(campaign.directorConfig?.budgets.maxIterations, null);
+  assert.equal(campaign.directorConfig?.budgets.unlimitedModelCalls, false, "the mission's spend stays bounded");
+  assert.equal(campaign.directorConfig?.modelId, "provider/saved-director", "§6: the saved policy's model is inherited");
+  assert.equal(campaign.directorConfig?.budgets.costCeiling, 5, "§6: the saved cost ceiling is inherited");
+  assert.equal(campaign.projects[0]!.bindingReconciliationStatus?.status, "BOUND_CANDIDATE", "§7: the pin starts as a candidate");
+
+  // SAIHANDOFF-6 §4 (T-686) + SAIHANDOFF-12 §10: without a completed-turn
+  // identity the second request cannot prove equivalence, so it never competes
+  // with the live workspace owner. It coalesces into the SAME live mission --
+  // one mission owns the workspace, and its eventual verification carries both
+  // requests -- rather than starting a second campaign or being dropped.
+  const second = await h.service.enqueueDirectorOneshot({
+    operatorActionId: "op-oshot-2",
+    workspaceKey: "wk", workspacePath: "/repo", projectName: PROJECT,
+    executorSessionId: "sess-1",
+  });
+  const secondAdmission = await h.service.admitDirectorOneshots({ sessionId: "sess-1" });
+  assert.equal(secondAdmission.settled, 0, "no coverage is claimed before it exists");
+  const after = await h.service.listDirectorOneshots();
+  const coalesced = after.find((entry) => entry.id === second.id)!;
+  assert.equal(coalesced.state, "ADMITTED", "the concurrent request is admitted into the live mission");
+  assert.equal(coalesced.campaignId, mine.campaignId, "no competing campaign while the workspace is owned");
+  assert.equal(coalesced.verification?.sourceMode, "LATEST", "the coalesced request follows the live mission's source");
+  const liveCampaigns = (await h.service.list()).filter((entry) => entry.directorOneshotId);
+  assert.equal(liveCampaigns.length, 1, "still exactly one one-shot campaign");
+  assert.equal(liveCampaigns[0]!.autopilotId, mine.campaignId);
+});
+
+test("Z21. SAIHANDOFF §3: cancellation frees a queued request; a started one belongs to its campaign", async (t) => {
+  const h = harness();
+  t.after(() => rmSync(h.root, { recursive: true, force: true }));
+  const queued = await h.service.enqueueDirectorOneshot({
+    operatorActionId: "op-oshot-cancel",
+    workspaceKey: "wk", workspacePath: "/repo", projectName: PROJECT,
+  });
+  const cancelled = await h.service.cancelDirectorOneshot(queued.id);
+  assert.equal(cancelled.cancelled, true);
+  assert.equal((await h.service.listDirectorOneshots())[0]!.state, "CANCELLED");
+
+  // An ADMITTED record is the campaign's fact now; it is stopped through campaign controls.
+  await h.service.start({
+    operatorActionId: "op-oshot-seed21",
+    mode: "UNTIL_CLEAN",
+    projects: [{ workspaceKey: "wk", workspacePath: "/repo", projectName: PROJECT }],
+    directorConfig: {
+      enabled: true, modelId: "provider/m", mode: "UNTIL_CLEAN",
+      policy: { kind: "default", version: "default-1" },
+      modelPolicy: { projectModelIds: {}, reasoningEffort: null, fallback: { mode: "fail_closed", modelId: null } },
+      projects: [{ workspaceKey: "wk", workspacePath: "/repo", projectName: PROJECT, watching: true, acceptanceCriteria: "" }],
+      budgets: { auditDepth: "deep", maxConcurrency: 1, maxIterations: null, costCeiling: null },
+      triggers: { onGoalVerifiedComplete: true, onTicketCompleted: true, onExecutorHandback: true, manualReaudit: true },
+    },
+  });
+  await h.service.stop((await h.service.list())[0]!.autopilotId, "seed for admission");
+  const record = await h.service.enqueueDirectorOneshot({
+    operatorActionId: "op-oshot-admitted",
+    workspaceKey: "wk", workspacePath: "/repo", projectName: PROJECT,
+    executorSessionId: "sess-1",
+  });
+  await h.service.admitDirectorOneshots({ sessionId: "sess-1" });
+  const refused = await h.service.cancelDirectorOneshot(record.id);
+  assert.equal(refused.cancelled, false);
+  assert.match(refused.reason, /ADMITTED/);
+});
+
+test("Z22. SAIHANDOFF §3+§5: a one-shot attaches to an existing live mission instead of competing", async (t) => {
+  const h = harness();
+  t.after(() => rmSync(h.root, { recursive: true, force: true }));
+  const live = await h.service.start({
+    operatorActionId: "op-oshot-live-mission",
+    mode: "UNTIL_CLEAN",
+    projects: [{ workspaceKey: "wk", workspacePath: "/repo", projectName: PROJECT }],
+    directorConfig: {
+      enabled: true, modelId: "provider/m", mode: "UNTIL_CLEAN",
+      policy: { kind: "default", version: "default-1" },
+      modelPolicy: { projectModelIds: {}, reasoningEffort: null, fallback: { mode: "fail_closed", modelId: null } },
+      projects: [{ workspaceKey: "wk", workspacePath: "/repo", projectName: PROJECT, watching: true, acceptanceCriteria: "" }],
+      budgets: { auditDepth: "deep", maxConcurrency: 1, maxIterations: null, costCeiling: null },
+      triggers: { onGoalVerifiedComplete: true, onTicketCompleted: true, onExecutorHandback: true, manualReaudit: true },
+    },
+  });
+  const record = await h.service.enqueueDirectorOneshot({
+    operatorActionId: "op-oshot-attach",
+    workspaceKey: "wk", workspacePath: "/repo", projectName: PROJECT,
+    executorSessionId: "sess-1",
+  });
+  // SAIHANDOFF-6 §4 (T-686): a mission merely WATCHING the workspace is not
+  // coverage. The mission has not bound this executor session, so the
+  // request durably waits for a mission that can actually verify it.
+  const result = await h.service.admitDirectorOneshots({ sessionId: "sess-1" });
+  assert.equal(result.settled, 0, "watching alone must not consume the request");
+  assert.equal(result.admitted, 0);
+  const after = (await h.service.listDirectorOneshots()).find((entry) => entry.id === record.id)!;
+  assert.equal(after.state, "QUEUED");
+  assert.equal(after.dependency, "WORKSPACE");
+  assert.equal((await h.service.list()).length, 1, "no competing second campaign was created");
+});
+
+test("Z23. SAIHANDOFF-6 §5: a missing Director policy durably waits for configuration instead of consuming the request", async (t) => {
+  const h = harness();
+  t.after(() => rmSync(h.root, { recursive: true, force: true }));
+  const record = await h.service.enqueueDirectorOneshot({
+    operatorActionId: "op-oshot-nopolicy",
+    workspaceKey: "wk", workspacePath: "/repo", projectName: PROJECT,
+  });
+  for (let attempt = 1; attempt <= 6; attempt += 1) {
+    const result = await h.service.admitDirectorOneshots({ immediateRecordId: record.id });
+    assert.equal(result.refused, 1);
+    assert.equal(result.admitted, 0);
+    assert.equal(result.settled, 0, "a recoverable configuration dependency never terminates the request");
+  }
+  const after = (await h.service.listDirectorOneshots()).find((entry) => entry.id === record.id)!;
+  assert.equal(after.state, "QUEUED", "the durable intent survives repeated admission attempts");
+  assert.equal(after.dependency, "MODEL_CONFIG");
+  assert.match(after.lastAdmissionReason ?? "", /no saved Director policy/);
+});
+
+/**
+ * SAIHANDOFF §10 / T-686 §10: a wave report that LANDED and was refused is a
+ * bounded corrective case. The run-7 live E2E parked the iteration on the
+ * FIRST refusal, orphaned the corrected campaign, and opened a duplicate
+ * re-audit -- ten iterations of the same rejection. The iteration must stay
+ * open while the wave's own attempt budget lasts.
+ */
+function refuseCoreReport(h: Harness, attempt: number): void {
+  const campaign = h.state.campaigns.get("camp-1")!;
+  const reports = h.state.reports.get("camp-1")!;
+  // The bytes exist but fail the gate: the exact run-7 shape.
+  reports.set("core", `# AUDIT CORE\nProject: ${PROJECT}\nRun: ${campaign.runId}\nDONE every finding is complete.\n### CORE-1 Something is wrong\nEVIDENCE: a file and a line\nDEFECT: it is broken\nAUDIT_CORE_WAVE_DONE — all sections accounted for\n`);
+  campaign.status = "blocked";
+  campaign.waves[0] = {
+    ...campaign.waves[0]!,
+    status: "partial",
+    jobId: "job-core-1",
+    rejectReason: "CORE-1 is missing REPAIR, VERIFY",
+    resultSha256: null,
+    attempt,
+  };
+}
+
+test("Z24. §10: a refused-but-landed wave report is corrected inside the SAME open iteration", async (t) => {
+  const h = harness();
+  t.after(() => rmSync(h.root, { recursive: true, force: true }));
+  const campaign = await started(h);
+  await h.service.step(campaign.autopilotId);
+
+  refuseCoreReport(h, 1);
+  await h.service.step(campaign.autopilotId);
+
+  assert.equal(h.state.retries.length, 1, "the corrective re-dispatch is driven immediately");
+  assert.equal(h.state.retries[0], "camp-1");
+  assert.equal(h.state.generated.length, 1, "no duplicate re-audit is generated");
+  const project = (await h.service.load(campaign.autopilotId))!.projects[0]!;
+  assert.equal(project.state, "RUNNING", "the project is not parked by a formatting refusal");
+  assert.equal(project.stop, null);
+  assert.equal(project.iterations.at(-1)!.outcome, "open", "the iteration stays open for the corrected artifact");
+
+  // The corrected campaign's evidence must land in the SAME iteration, never
+  // orphaned: this is the exact outcome run-7 lost ten times.
+  finishCampaign(h.state, "camp-1", { core: ["CORE-1"] });
+  await h.service.step(campaign.autopilotId);
+  const mid = (await h.service.load(campaign.autopilotId))!.projects[0]!;
+  assert.equal(mid.iterations.length, 1, "no duplicate iteration opened for the corrected campaign");
+  // The A3 lane runs remediation as a job; the fake answers "running" until the
+  // test completes it, exactly like a live fix turn.
+  assert.equal(h.state.fixes.length, 1, "the corrected campaign's findings dispatch their remediation");
+  assert.equal(mid.iterations.at(-1)!.outcome, "open", "the iteration stays open while the fix job runs");
+
+  h.state.jobs.set("fix-camp-1", "completed");
+  await h.service.step(campaign.autopilotId);
+  const settled = (await h.service.load(campaign.autopilotId))!.projects[0]!;
+  const open = settled.iterations.at(-1)!;
+  assert.equal(settled.iterations.length, 1, "the corrected campaign closes the iteration it started in");
+  assert.equal(open.outcome, "findings", "the iteration records the corrected audit's findings");
+  assert.deepEqual(open.findingIds, ["core:CORE-1"]);
+  assert.equal(h.state.generated.length, 1, "exactly one audit campaign was ever generated");
+});
+
+test("Z25. §10: an exhausted corrective budget is a real AUDIT_INCOMPLETE, not a retry loop", async (t) => {
+  const h = harness();
+  t.after(() => rmSync(h.root, { recursive: true, force: true }));
+  const campaign = await started(h);
+  await h.service.step(campaign.autopilotId);
+
+  refuseCoreReport(h, 3);
+  await h.service.step(campaign.autopilotId);
+
+  assert.equal(h.state.retries.length, 0, "no re-dispatch happens once the wave budget is spent");
+  const project = (await h.service.load(campaign.autopilotId))!.projects[0]!;
+  assert.equal(project.state, "BLOCKED");
+  assert.equal(project.stop?.code, "AUDIT_INCOMPLETE");
+  assert.match(project.stop?.reason ?? "", /missing REPAIR/);
+  assert.equal(project.iterations.at(-1)!.outcome, "failed");
+});
+
+/** A Director-config campaign whose supervisor always proposes ENTER_WATCHING. */
+async function watchingHarness(): Promise<Harness> {
+  const h = harness();
+  const directorConfig: ZaicodeDirectorConfig = {
+    enabled: true,
+    modelId: "provider/default-model",
+    mode: "UNTIL_CLEAN",
+    policy: { kind: "default", version: "1.0.0" },
+    modelPolicy: {
+      projectModelIds: {},
+      reasoningEffort: null,
+      fallback: { mode: "fallback", modelId: "provider/fallback-model" },
+    },
+    projects: [{
+      workspaceKey: "wk",
+      workspacePath: "/repo",
+      projectName: PROJECT,
+      watching: true,
+      // Empty on purpose: this harness has no verification-receipt dep, and a
+      // non-empty criterion without a trusted receipt is REQUIREMENTS_UNVERIFIED
+      // by design. The AUDIT_ONLY convergence here rests on two clean passes.
+      acceptanceCriteria: "",
+    }],
+    budgets: { auditDepth: "deep", maxConcurrency: 1, maxIterations: null, costCeiling: null },
+    triggers: { onGoalVerifiedComplete: false, onTicketCompleted: false, onExecutorHandback: true, manualReaudit: true },
+  };
+  (h.deps as { generateDirectorText?: unknown }).generateDirectorText = async () => ({
+    modelIdentity: "provider/default-model",
+    text: JSON.stringify({
+      action: "ENTER_WATCHING",
+      rationale: "nothing actionable at the moment",
+      evidenceRefs: [],
+      directive: null,
+      verificationScope: null,
+      strategyChange: null,
+    }),
+  });
+  const campaign = await h.service.start({
+    operatorActionId: "op-watch",
+    mode: "UNTIL_CLEAN",
+    projects: [{ workspaceKey: "wk", workspacePath: "/repo", projectName: PROJECT }],
+    directorConfig,
+  });
+  h.state.grantAnswer = {
+    granted: true,
+    detail: "SAIPEN verified a persistent operator grant",
+    grant: {
+      authoritySource: "E-6774",
+      scope: "continuous_maintenance",
+      goalIngress: "goal-0123456789abcdef",
+      checkpointDue: false,
+      detail: "SAIPEN verified a persistent operator grant",
+    },
+  };
+  await h.service.refreshGrant(campaign.autopilotId, "wk", "/repo");
+  return h;
+}
+
+test("Z26. §11: ENTER_WATCHING on an unexamined project never certifies quiescence", async (t) => {
+  const h = await watchingHarness();
+  t.after(() => rmSync(h.root, { recursive: true, force: true }));
+  const campaign = await h.service.load((await h.service.list())[0]!.autopilotId) ?? (await h.service.list())[0]!;
+
+  await h.service.step(campaign.autopilotId);
+
+  const project = (await h.service.load(campaign.autopilotId))!.projects[0]!;
+  assert.equal(project.state, "RUNNING", "a watching proposal on zero findings is not convergence");
+  assert.notEqual(project.state, "QUIESCENT");
+  assert.ok(project.lastSupervisoryDecision?.dispatchedActionId?.startsWith("watch-audit:"),
+    "the proposal is honored by dispatching an audit, not by parking");
+  assert.equal(h.state.generated.length, 1, "the unexamined source gets an audit iteration");
+  assert.equal(project.stop, null);
+});
+
+test("Z27. §11: ENTER_WATCHING after a canonical CLEAN_VERIFIED conclusion enters watching", async (t) => {
+  const h = await watchingHarness();
+  t.after(() => rmSync(h.root, { recursive: true, force: true }));
+  const listed = (await h.service.list())[0]!;
+  const campaign = listed;
+
+  // Two clean passes on the same source: the canonical convergence path.
+  await h.service.step(campaign.autopilotId); // opens camp-1 (via watch-audit dispatch)
+  finishCampaign(h.state, "camp-1");
+  await h.service.step(campaign.autopilotId); // clean pass 1 recorded
+  await h.service.step(campaign.autopilotId); // watch-audit dispatch opens camp-2
+  finishCampaign(h.state, "camp-2");
+  await h.service.step(campaign.autopilotId); // clean pass 2 -> canonical CLEAN_VERIFIED
+
+  let project = (await h.service.load(campaign.autopilotId))!.projects[0]!;
+  assert.equal(project.state, "CLEAN_VERIFIED", "two clean passes converge through the canonical path");
+  assert.equal(project.directorConclusionStatus, "CLEAN_VERIFIED");
+
+  // D2: a new executor completion fact reopens the converged project.
+  const admitted = await h.service.admitDirectorLifecycle(campaign.autopilotId, {
+    eventId: "exec-handback-z27",
+    at: NOW,
+    kind: "EXECUTOR_HAND_BACK",
+    workspaceKey: "wk",
+    sourceIdentity: h.state.identity,
+    evidence: ["sessionTurn turn.completed session=executor-session-1"],
+    executorSessionId: "executor-session-1",
+    executorReplyId: "msg-z27",
+    executorReplySummary: "All checks green.",
+    outcome: "succeeded",
+  });
+  assert.equal(admitted.admitted, true, `handback must be admitted (${admitted.reason})`);
+  assert.equal(admitted.scheduledReview, true, "a completed handback schedules a fresh review");
+  project = (await h.service.load(campaign.autopilotId))!.projects[0]!;
+  assert.equal(project.state, "RUNNING");
+
+  // §11: the reopen RESET the canonical conclusion status and scheduled a
+  // review, so the Director's watching proposal must NOT rest the project on
+  // the stale certified verdict. The proposal is honored by re-examining the
+  // source: idle-after-a-new-fact is not objectively verified clean.
+  await h.service.step(campaign.autopilotId);
+  project = (await h.service.load(campaign.autopilotId))!.projects[0]!;
+  assert.equal(project.state, "RUNNING", "a review scheduled by a new completion fact is not restable by a watching proposal");
+  assert.notEqual(project.state, "QUIESCENT");
+  assert.equal(h.state.generated.length, 3, "the watching proposal dispatches a fresh audit instead of parking");
+  assert.ok(project.lastSupervisoryDecision?.dispatchedActionId?.startsWith("watch-audit:"),
+    "the proposal is consumed by the re-examination dispatch");
 });

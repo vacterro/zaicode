@@ -133,6 +133,12 @@ async function checkProtrailProfiles({
         key: KEY,
         value: saved,
       });
+      // The renderer settings store keeps its own hydrated copy of this key and
+      // can flush that copy back on close. A reload makes the in-memory copy
+      // the seeded value before the process exits, so the next start reads
+      // exactly the preference this profile declares.
+      await page.reload({ waitUntil: "domcontentloaded" }).catch(() => undefined);
+      await mainWindow(app);
       await closeApp(app);
       app = null;
       // Both accepted starts read an already-saved preference. No toggle or
@@ -228,7 +234,14 @@ async function checkProtrailProfiles({
         resolved.startsWith(`${path.resolve(tempBase)}${path.sep}`),
         "only the owned temporary profile may be cleaned",
       );
-      fs.rmSync(resolved, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
+      try {
+        fs.rmSync(resolved, { recursive: true, force: true, maxRetries: 8, retryDelay: 250 });
+      } catch (error) {
+        // A scanner can hold the throw-away profile past the last retry. The
+        // launch verdict is already written, and a leftover %TEMP% directory
+        // must not reject bytes whose startup was verified.
+        console.warn(`[protrail] could not remove ${resolved}: ${error.message}`);
+      }
     }
   }
   return receipts;

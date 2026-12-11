@@ -1,0 +1,321 @@
+(node:20016) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ a stalled Director consultation leaves executor observation, audit dispatch and a one-shot responsive (109.8579ms)
+[2026-12-08 07:07:33.727] [pid:20016] [zcode-agent] ZCode agent command resolved {
+  workspaceKey: 'V:\\_TEMP_\\zaicode-sup-worker-Mzq4wT\\a',
+  command: 'C:\\Program Files\\nodejs\\node.exe',
+  effectiveCommand: 'C:\\Program Files\\nodejs\\node.exe',
+  resolveCommandDurationMs: 2
+}
+[2026-12-08 07:07:33.730] [pid:20016] [zcode-agent] ZCode agent command resolved {
+  workspaceKey: 'V:\\_TEMP_\\zaicode-sup-worker-Mzq4wT\\b',
+  command: 'C:\\Program Files\\nodejs\\node.exe',
+  effectiveCommand: 'C:\\Program Files\\nodejs\\node.exe',
+  resolveCommandDurationMs: 2
+}
+[2026-12-08 07:07:33.732] [pid:20016] [zcode-agent] ZCode agent command resolved {
+  workspaceKey: 'V:\\_TEMP_\\zaicode-sup-worker-Mzq4wT\\c',
+  command: 'C:\\Program Files\\nodejs\\node.exe',
+  effectiveCommand: 'C:\\Program Files\\nodejs\\node.exe',
+  resolveCommandDurationMs: 1
+}
+[2026-12-08 07:07:33.735] [pid:20016] [zcode-agent] ZCode agent command resolved {
+  workspaceKey: 'V:\\_TEMP_\\zaicode-sup-worker-Mzq4wT\\d',
+  command: 'C:\\Program Files\\nodejs\\node.exe',
+  effectiveCommand: 'C:\\Program Files\\nodejs\\node.exe',
+  resolveCommandDurationMs: 2
+}
+[2026-12-08 07:07:33.735] [pid:20016] [zcode-agent] ZCode agent command resolved {
+  workspaceKey: 'V:\\_TEMP_\\zaicode-sup-worker-Mzq4wT\\healthy',
+  command: 'C:\\Program Files\\nodejs\\node.exe',
+  effectiveCommand: 'C:\\Program Files\\nodejs\\node.exe',
+  resolveCommandDurationMs: 0
+}
+✔ project OFF fences its late decision while a sibling can still land once (30.9195ms)
+[2026-12-08 07:07:33.736] [pid:20016] [zcode-agent] ZCode agent spawn preflight {
+  workspaceKey: 'V:\\_TEMP_\\zaicode-sup-worker-Mzq4wT\\a',
+  spawnPreflight: {
+    command: 'C:\\Program Files\\nodejs\\node.exe',
+    args: [ 'V:\\_TEMP_\\zaicode-sup-worker-Mzq4wT\\worker.cjs', '63188' ],
+    requestedCwd: 'V:\\_TEMP_\\zaicode-sup-worker-Mzq4wT\\a',
+    cwd: 'V:\\_TEMP_\\zaicode-sup-worker-Mzq4wT\\a',
+    cwdSource: 'workspace',
+    commandPathKind: 'absolute',
+    commandExists: true,
+    cwdExists: true
+  }
+}
+[2026-12-08 07:07:33.746] [pid:20016] [zcode-agent] ZCode agent process started {
+  workspaceKey: 'V:\\_TEMP_\\zaicode-sup-worker-Mzq4wT\\a',
+  command: 'C:\\Program Files\\nodejs\\node.exe',
+  cwd: 'V:\\_TEMP_\\zaicode-sup-worker-Mzq4wT\\a',
+  pid: 9004,
+  lane: 'director-inference',
+  startReason: 'director-inference',
+  runtimeGeneration: 1,
+  runtimeInstanceId: 'agent-f4310383-53e3-4f4d-8f61-14ef28070a46',
+  durationMs: 22
+}
+[2026-12-08 07:07:33.746] [pid:20016] [zcode-agent] ZCode agent spawn preflight {
+  workspaceKey: 'V:\\_TEMP_\\zaicode-sup-worker-Mzq4wT\\b',
+  spawnPreflight: {
+    command: 'C:\\Program Files\\nodejs\\node.exe',
+    args: [ 'V:\\_TEMP_\\zaicode-sup-worker-Mzq4wT\\worker.cjs', '63188' ],
+    requestedCwd: 'V:\\_TEMP_\\zaicode-sup-worker-Mzq4wT\\b',
+    cwd: 'V:\\_TEMP_\\zaicode-sup-worker-Mzq4wT\\b',
+    cwdSource: 'workspace',
+    commandPathKind: 'absolute',
+    commandExists: true,
+    cwdExists: true
+  }
+}
+[2026-12-08 07:07:33.752] [pid:20016] [zcode-agent] ZCode agent process started {
+  workspaceKey: 'V:\\_TEMP_\\zaicode-sup-worker-Mzq4wT\\b',
+  command: 'C:\\Program Files\\nodejs\\node.exe',
+  cwd: 'V:\\_TEMP_\\zaicode-sup-worker-Mzq4wT\\b',
+  pid: 26600,
+  lane: 'director-inference',
+  startReason: 'director-inference',
+  runtimeGeneration: 1,
+  runtimeInstanceId: 'agent-e680f801-91d0-4253-b15b-9710cc6c0034',
+  durationMs: 24
+}
+[2026-12-08 07:07:33.752] [pid:20016] [zcode-agent] ZCode agent spawn preflight {
+  workspaceKey: 'V:\\_TEMP_\\zaicode-sup-worker-Mzq4wT\\c',
+  spawnPreflight: {
+    command: 'C:\\Program Files\\nodejs\\node.exe',
+    args: [ 'V:\\_TEMP_\\zaicode-sup-worker-Mzq4wT\\worker.cjs', '63188' ],
+    requestedCwd: 'V:\\_TEMP_\\zaicode-sup-worker-Mzq4wT\\c',
+    cwd: 'V:\\_TEMP_\\zaicode-sup-worker-Mzq4wT\\c',
+    cwdSource: 'workspace',
+    commandPathKind: 'absolute',
+    commandExists: true,
+    cwdExists: true
+  }
+}
+[2026-12-08 07:07:33.758] [pid:20016] [zcode-agent] ZCode agent process started {
+  workspaceKey: 'V:\\_TEMP_\\zaicode-sup-worker-Mzq4wT\\c',
+  command: 'C:\\Program Files\\nodejs\\node.exe',
+  cwd: 'V:\\_TEMP_\\zaicode-sup-worker-Mzq4wT\\c',
+  pid: 28688,
+  lane: 'director-inference',
+  startReason: 'director-inference',
+  runtimeGeneration: 1,
+  runtimeInstanceId: 'agent-f7fdeb84-866b-43fc-b639-ead0b252f34a',
+  durationMs: 27
+}
+[2026-12-08 07:07:33.758] [pid:20016] [zcode-agent] ZCode agent spawn preflight {
+  workspaceKey: 'V:\\_TEMP_\\zaicode-sup-worker-Mzq4wT\\d',
+  spawnPreflight: {
+    command: 'C:\\Program Files\\nodejs\\node.exe',
+    args: [ 'V:\\_TEMP_\\zaicode-sup-worker-Mzq4wT\\worker.cjs', '63188' ],
+    requestedCwd: 'V:\\_TEMP_\\zaicode-sup-worker-Mzq4wT\\d',
+    cwd: 'V:\\_TEMP_\\zaicode-sup-worker-Mzq4wT\\d',
+    cwdSource: 'workspace',
+    commandPathKind: 'absolute',
+    commandExists: true,
+    cwdExists: true
+  }
+}
+[2026-12-08 07:07:33.763] [pid:20016] [zcode-agent] ZCode agent process started {
+  workspaceKey: 'V:\\_TEMP_\\zaicode-sup-worker-Mzq4wT\\d',
+  command: 'C:\\Program Files\\nodejs\\node.exe',
+  cwd: 'V:\\_TEMP_\\zaicode-sup-worker-Mzq4wT\\d',
+  pid: 26240,
+  lane: 'director-inference',
+  startReason: 'director-inference',
+  runtimeGeneration: 1,
+  runtimeInstanceId: 'agent-a0f4afb9-0c60-4f4b-bd62-80d3418f755f',
+  durationMs: 30
+}
+[2026-12-08 07:07:33.763] [pid:20016] [zcode-agent] ZCode agent spawn preflight {
+  workspaceKey: 'V:\\_TEMP_\\zaicode-sup-worker-Mzq4wT\\healthy',
+  spawnPreflight: {
+    command: 'C:\\Program Files\\nodejs\\node.exe',
+    args: [ 'V:\\_TEMP_\\zaicode-sup-worker-Mzq4wT\\worker.cjs', '63188' ],
+    requestedCwd: 'V:\\_TEMP_\\zaicode-sup-worker-Mzq4wT\\healthy',
+    cwd: 'V:\\_TEMP_\\zaicode-sup-worker-Mzq4wT\\healthy',
+    cwdSource: 'workspace',
+    commandPathKind: 'absolute',
+    commandExists: true,
+    cwdExists: true
+  }
+}
+[2026-12-08 07:07:33.769] [pid:20016] [zcode-agent] ZCode agent process started {
+  workspaceKey: 'V:\\_TEMP_\\zaicode-sup-worker-Mzq4wT\\healthy',
+  command: 'C:\\Program Files\\nodejs\\node.exe',
+  cwd: 'V:\\_TEMP_\\zaicode-sup-worker-Mzq4wT\\healthy',
+  pid: 25508,
+  lane: 'director-inference',
+  startReason: 'director-inference',
+  runtimeGeneration: 1,
+  runtimeInstanceId: 'agent-d645f8c5-3a0b-46a9-8f0a-757691faccc3',
+  durationMs: 34
+}
+[2026-12-08 07:07:34.941] [pid:20016] [zcode-agent] ZCode agent process exited {
+  workspaceKey: 'V:\\_TEMP_\\zaicode-sup-worker-Mzq4wT\\healthy',
+  pid: 25508,
+  runtimeIdentity: 'V:\\_TEMP_\\zaicode-sup-worker-Mzq4wT\\healthy:1:25508:director-inference',
+  code: 0,
+  signal: null,
+  terminationKind: 'expected',
+  terminationReason: 'manager-dispose'
+}
+[2026-12-08 07:07:34.942] [pid:20016] [zcode-agent] ZCode agent process cleanup completed {
+  workspaceKey: 'V:\\_TEMP_\\zaicode-sup-worker-Mzq4wT\\healthy',
+  pid: 25508,
+  runtimeIdentity: 'V:\\_TEMP_\\zaicode-sup-worker-Mzq4wT\\healthy:1:25508:director-inference',
+  reason: 'manager-dispose'
+}
+[2026-12-08 07:07:42.103] [pid:20016] [zcode-agent-process-tree] 请求 runtime 进程树退出失败 pid=26600 status=128: Error: Command failed: taskkill /PID 26600 /T
+ERROR: The process with PID 13948 (child process of PID 26600) could not be terminated.
+Reason: This process can only be terminated forcefully (with /F option).
+ERROR: The process with PID 26600 (child process of PID 20016) could not be terminated.
+Reason: One or more child processes of this process were still running.
+
+    at genericNodeError (node:internal/errors:999:15)
+    at wrappedFn (node:internal/errors:544:14)
+    at ChildProcess.exithandler (node:child_process:420:12)
+    at ChildProcess.emit (node:events:514:20)
+    at maybeClose (node:internal/child_process:1156:16)
+    at ChildProcess._handle.onexit (node:internal/child_process:334:5) {
+  code: 128,
+  killed: false,
+  signal: null,
+  cmd: 'taskkill /PID 26600 /T'
+} ERROR: The process with PID 13948 (child process of PID 26600) could not be terminated.
+Reason: This process can only be terminated forcefully (with /F option).
+ERROR: The process with PID 26600 (child process of PID 20016) could not be terminated.
+Reason: One or more child processes of this process were still running.
+
+[2026-12-08 07:07:42.209] [pid:20016] [zcode-agent] ZCode agent process exited {
+  workspaceKey: 'V:\\_TEMP_\\zaicode-sup-worker-Mzq4wT\\b',
+  pid: 26600,
+  runtimeIdentity: 'V:\\_TEMP_\\zaicode-sup-worker-Mzq4wT\\b:1:26600:director-inference',
+  code: 1,
+  signal: null,
+  terminationKind: 'expected',
+  terminationReason: 'manager-dispose'
+}
+[2026-12-08 07:07:42.210] [pid:20016] [zcode-agent] ZCode agent process cleanup completed {
+  workspaceKey: 'V:\\_TEMP_\\zaicode-sup-worker-Mzq4wT\\b',
+  pid: 26600,
+  runtimeIdentity: 'V:\\_TEMP_\\zaicode-sup-worker-Mzq4wT\\b:1:26600:director-inference',
+  reason: 'manager-dispose'
+}
+[2026-12-08 07:07:42.222] [pid:20016] [zcode-agent-process-tree] 请求 runtime 进程树退出失败 pid=28688 status=128: Error: Command failed: taskkill /PID 28688 /T
+ERROR: The process with PID 24616 (child process of PID 28688) could not be terminated.
+Reason: This process can only be terminated forcefully (with /F option).
+ERROR: The process with PID 28688 (child process of PID 20016) could not be terminated.
+Reason: One or more child processes of this process were still running.
+
+    at genericNodeError (node:internal/errors:999:15)
+    at wrappedFn (node:internal/errors:544:14)
+    at ChildProcess.exithandler (node:child_process:420:12)
+    at ChildProcess.emit (node:events:514:20)
+    at maybeClose (node:internal/child_process:1156:16)
+    at ChildProcess._handle.onexit (node:internal/child_process:334:5) {
+  code: 128,
+  killed: false,
+  signal: null,
+  cmd: 'taskkill /PID 28688 /T'
+} ERROR: The process with PID 24616 (child process of PID 28688) could not be terminated.
+Reason: This process can only be terminated forcefully (with /F option).
+ERROR: The process with PID 28688 (child process of PID 20016) could not be terminated.
+Reason: One or more child processes of this process were still running.
+
+[2026-12-08 07:07:42.258] [pid:20016] [zcode-agent-process-tree] 请求 runtime 进程树退出失败 pid=26240 status=128: Error: Command failed: taskkill /PID 26240 /T
+ERROR: The process with PID 18256 (child process of PID 26240) could not be terminated.
+Reason: This process can only be terminated forcefully (with /F option).
+ERROR: The process with PID 26240 (child process of PID 20016) could not be terminated.
+Reason: One or more child processes of this process were still running.
+
+    at genericNodeError (node:internal/errors:999:15)
+    at wrappedFn (node:internal/errors:544:14)
+    at ChildProcess.exithandler (node:child_process:420:12)
+    at ChildProcess.emit (node:events:514:20)
+    at maybeClose (node:internal/child_process:1156:16)
+    at ChildProcess._handle.onexit (node:internal/child_process:334:5) {
+  code: 128,
+  killed: false,
+  signal: null,
+  cmd: 'taskkill /PID 26240 /T'
+} ERROR: The process with PID 18256 (child process of PID 26240) could not be terminated.
+Reason: This process can only be terminated forcefully (with /F option).
+ERROR: The process with PID 26240 (child process of PID 20016) could not be terminated.
+Reason: One or more child processes of this process were still running.
+
+[2026-12-08 07:07:42.290] [pid:20016] [zcode-agent] ZCode agent process exited {
+  workspaceKey: 'V:\\_TEMP_\\zaicode-sup-worker-Mzq4wT\\a',
+  pid: 9004,
+  runtimeIdentity: 'V:\\_TEMP_\\zaicode-sup-worker-Mzq4wT\\a:1:9004:director-inference',
+  code: 1,
+  signal: null,
+  terminationKind: 'expected',
+  terminationReason: 'manager-dispose'
+}
+[2026-12-08 07:07:42.290] [pid:20016] [zcode-agent] ZCode agent process cleanup completed {
+  workspaceKey: 'V:\\_TEMP_\\zaicode-sup-worker-Mzq4wT\\a',
+  pid: 9004,
+  runtimeIdentity: 'V:\\_TEMP_\\zaicode-sup-worker-Mzq4wT\\a:1:9004:director-inference',
+  reason: 'manager-dispose'
+}
+[2026-12-08 07:07:42.319] [pid:20016] [zcode-agent] ZCode agent process exited {
+  workspaceKey: 'V:\\_TEMP_\\zaicode-sup-worker-Mzq4wT\\d',
+  pid: 26240,
+  runtimeIdentity: 'V:\\_TEMP_\\zaicode-sup-worker-Mzq4wT\\d:1:26240:director-inference',
+  code: 1,
+  signal: null,
+  terminationKind: 'expected',
+  terminationReason: 'manager-dispose'
+}
+[2026-12-08 07:07:42.319] [pid:20016] [zcode-agent] ZCode agent process cleanup completed {
+  workspaceKey: 'V:\\_TEMP_\\zaicode-sup-worker-Mzq4wT\\d',
+  pid: 26240,
+  runtimeIdentity: 'V:\\_TEMP_\\zaicode-sup-worker-Mzq4wT\\d:1:26240:director-inference',
+  reason: 'manager-dispose'
+}
+[2026-12-08 07:07:42.323] [pid:20016] [zcode-agent] ZCode agent process exited {
+  workspaceKey: 'V:\\_TEMP_\\zaicode-sup-worker-Mzq4wT\\c',
+  pid: 28688,
+  runtimeIdentity: 'V:\\_TEMP_\\zaicode-sup-worker-Mzq4wT\\c:1:28688:director-inference',
+  code: 1,
+  signal: null,
+  terminationKind: 'expected',
+  terminationReason: 'manager-dispose'
+}
+[2026-12-08 07:07:42.323] [pid:20016] [zcode-agent] ZCode agent process cleanup completed {
+  workspaceKey: 'V:\\_TEMP_\\zaicode-sup-worker-Mzq4wT\\c',
+  pid: 28688,
+  runtimeIdentity: 'V:\\_TEMP_\\zaicode-sup-worker-Mzq4wT\\c:1:28688:director-inference',
+  reason: 'manager-dispose'
+}
+✔ four abort-ignoring workers close their sockets before a healthy Director request is admitted (8646.7392ms)
+✔ pending AUDIT 1x follows changed source across a Host restart (43.387ms)
+✔ an initial completion lost from the Host event stream supplies real task and response (18.0429ms)
+✔ the executor event reader accepts runtime start and tool capability evidence (3.3722ms)
+✔ cold handback reconstructs the terminal turn from bound session records (336.0577ms)
+✔ executor waits scan source only after a closure signal and recheck the layer (13.8559ms)
+✔ partial evidence permits diagnostics while withholding audit dispatch and convergence (25.4912ms)
+✔ an expired supervisory source read is aborted and a later read can dispatch (53.7414ms)
+✔ a missing provider configuration retries after restoration with the same source and no uncertain charge (27.2671ms)
+✔ a replacement Host charges the outstanding consultation before a later retry (30017.725ms)
+✔ one-shot transaction preserves a concurrent enqueue (58.8791ms)
+✔ one-shot transaction preserves pre-commit cancellation (119.9323ms)
+✔ one-shot projection surfaces corrupt bytes without rewriting them as an empty queue (2.5698ms)
+✔ Supervisory loop: independent Director model reasons, validates, and dispatches focused verification (18.0343ms)
+✔ Supervisory revalidation rejects a decision when the cached source changes during inference (10.6721ms)
+✔ Supervisory loop R03: invalid JSON enters bounded correction and recovers without failing campaign (15.1336ms)
+✔ Supervisory loop R20: explicit Stop during pending inference does not deadlock and discards late reply (13.9792ms)
+✔ Supervisory loop R02/R18: HTTP 429 enters durable provider cooldown and recovers once cooldown expires (22.3963ms)
+✔ Mixed-state admission (§7) + session rebinding (§8) + heartbeat recovery gaps (§10) (7.1168ms)
+✔ Interactive Director Chat: dispatches Host-validated executor instructions and project reviews from natural operator commands (9.1375ms)
+✔ Rejected report preservation (§11), diagnostic no-change (§16), parser/validator guards, and slot fencing (§13) (6.0521ms)
+ℹ tests 23
+ℹ suites 0
+ℹ pass 23
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 41443.3459

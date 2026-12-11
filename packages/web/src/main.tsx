@@ -29,6 +29,7 @@ import {
   resolveConversationShareCodeFromPath,
 } from "./share/conversationShareRoute.js";
 import type { IPlatformService, RemoteTarget, ServerRemoteInfo } from "@zcode/shared";
+import { refuseWebRemoteConnect } from "./webRemoteWorkspaceSupport.js";
 import { WEB_DEFAULT_THEME, resolveWebInitialTheme } from "./webThemeSeed.js";
 
 function resolveWebThemePreference(defaultTheme: Theme = WEB_DEFAULT_THEME): Theme {
@@ -207,14 +208,12 @@ function createWebPlatform(): IPlatformService {
     onRemoteSessionClosed: () => () => {},
     // Web 端无多窗口管理
     activateOrSetWorkspace: () => Promise.resolve({ activated: false }),
-    // TODO(web-remote-workspace): 普通 Web 模式先只保证 server 本地工作区可用。
-    // 远程 WebSocket 只暴露部分 service，与 Root/RemoteServiceAccess 需要的完整
-    // accessor 不匹配，直接打开 ?remote=<id> 会在项目向导或首屏卡住。
+    // T-554 (STD ENGINEERING CHOICE): Web mode is permanently server-local.
+    // connectViaWebSocket exposes only part of the service surface Root needs for
+    // RemoteServiceAccess, so ?remote=<id> would hang the wizard/first screen.
+    // Fail closed and point to Desktop; see webRemoteWorkspaceSupport.ts.
     connectRemote(options: RemoteTarget) {
-      return Promise.resolve({
-        success: false,
-        error: `Remote connect is not supported in Web mode yet: ${options.kind}`,
-      });
+      return Promise.resolve(refuseWebRemoteConnect(options));
     },
     cancelPendingRemoteConnection: (_requestId?: string) => Promise.resolve(),
     disposeRemoteSession: () => Promise.resolve(),

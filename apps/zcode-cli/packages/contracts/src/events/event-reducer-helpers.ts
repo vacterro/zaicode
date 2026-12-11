@@ -12,6 +12,7 @@ import type {
   SessionProjection,
   SessionStatus,
 } from "../interfaces/session.port.js";
+import { SessionEventType, type SessionEvent } from "./session.events.js";
 import type {
   BackgroundTaskCompletedPayload,
   BackgroundTaskStartedPayload,
@@ -229,4 +230,67 @@ function mergeBackgroundTask(
     ...current,
     ...Object.fromEntries(Object.entries(next).filter(([, value]) => value !== undefined)),
   } as SessionProjection["backgroundTasks"][number];
+}
+
+export function reduceSessionEventsFrom(
+  base: SessionProjection,
+  events: readonly SessionEvent[],
+  handlers: Readonly<Record<string, (projection: SessionProjection, event: SessionEvent) => SessionProjection>>,
+): SessionProjection {
+  if (events.length === 0) return base;
+  let projection = base;
+  let pendingUpdatedAt: Date | undefined;
+  let ledger: SessionProjection["streamingToolLedger"] | null = null;
+  let ledgerIndex: Map<string, number> | null = null;
+
+  const flushLedger = () => {
+    if (ledger !== null) {
+      projection = {
+        ...projection,
+        streamingToolLedger: ledger,
+        ...(pendingUpdatedAt !== undefined ? { updatedAt: pendingUpdatedAt } : {}),
+      };
+      pendingUpdatedAt = undefined;
+      ledger = null;
+      ledgerIndex = null;
+    } else if (pendingUpdatedAt !== undefined) {
+      projection = { ...projection, updatedAt: pendingUpdatedAt };
+      pendingUpdatedAt = undefined;
+    }
+  };
+
+  for (let i = 0; i < events.length; i += 1) {
+    const event = events[i]!;
+    if (event.type === SessionEventType.StreamingToolLedgerUpdated) {
+      const payload = event.payload as StreamingToolLedgerPayload;
+      if (ledger === null) {
+        ledger = [...projection.streamingToolLedger];
+        ledgerIndex = new Map<string, number>();
+        for (let j = 0; j < ledger.length; j += 1) {
+          const item = ledger[j]!;
+          ledgerIndex.set(`${item.attemptId}\u0000${item.toolCallId}`, j);
+        }
+      }
+      const key = `${payload.attemptId}\u0000${payload.toolCallId}`;
+      const existingIndex = ledgerIndex!.get(key);
+      const next = { ...payload, updatedAt: event.timestamp };
+      if (existingIndex !== undefined) {
+        ledger[existingIndex] = { ...ledger[existingIndex]!, ...next };
+      } else {
+        ledgerIndex!.set(key, ledger.length);
+        ledger.push(next);
+      }
+      pendingUpdatedAt = event.timestamp;
+      continue;
+    }
+    const handler = handlers[event.type];
+    if (!handler) {
+      pendingUpdatedAt = event.timestamp;
+      continue;
+    }
+    flushLedger();
+    projection = handler(projection, event);
+  }
+  flushLedger();
+  return projection;
 }

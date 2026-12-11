@@ -15,6 +15,8 @@ import {
 } from "./server-types.js";
 import { runSessionModelConfigMutation } from "../zcode-protocol-v4/model-config-mutation.js";
 import { createProviderRuntimeHeadersPort } from "./provider-runtime-headers.js";
+import { createHostQualityEvidenceResolver } from "./quality-evidence-bridge.js";
+import { resolveQualityPolicyForSession } from "./quality-policy.js";
 
 export async function readWorkspacePresentation(
   context: ZCodeProtocolAgentServerContext,
@@ -73,12 +75,43 @@ export async function createWorkspaceZCodeApp(
 ): Promise<ZCodeApp> {
   const providerRuntimeHeadersPort =
     options.providerRuntimeHeadersPort ?? createProviderRuntimeHeadersPort(context, workspace);
+  // T-650: resolve the effective quality policy once per session app, with the
+  // stored project so a project override applies. Absent/none keeps legacy
+  // completion semantics; the core gate only enforces an explicit policy.
+  const storedSession =
+    options.sessionId && context.deps.sessionStore?.getSession
+      ? await context.deps.sessionStore.getSession(options.sessionId)
+      : null;
+  const qualityPolicy = resolveQualityPolicyForSession(context, {
+    sessionID: options.sessionId ?? null,
+    projectID: storedSession?.projectID ?? null,
+    workspacePath: workspace.workspacePath,
+    taskKey: options.sessionId ?? null,
+  });
+  const qualityEvidenceResolver = createHostQualityEvidenceResolver({
+    sessionStore: context.deps.sessionStore,
+    workspacePath: workspace.workspacePath,
+  });
+  // T-659: the stored session id is not the task. Re-resolve against the goal's
+  // objective at verdict time so substantive engineering reaches QUALITY_MAX and
+  // a short question stays FAST, while a live policy change is read immediately.
+  const resolveQualityPolicyForObjective = (objective: string) =>
+    resolveQualityPolicyForSession(context, {
+      sessionID: options.sessionId ?? null,
+      projectID: storedSession?.projectID ?? null,
+      workspacePath: workspace.workspacePath,
+      taskKey: options.sessionId ?? null,
+      objective,
+    });
   return context.deps.createZCodeApp({
     ...options,
     platform: context.deps.platform,
     providerRuntimeHeadersPort,
     runtimeConfig: {
       ...options.runtimeConfig,
+      qualityPolicy,
+      resolveQualityPolicyForObjective,
+      qualityEvidenceResolver,
       // createZCodeApp 会把 workingDirectory 规范化为执行 cwd。把协议入口的
       // workspacePath 单独注入 runtime，session 持久化才能保留本地 workspaceKey 的路径表示。
       workspacePath: workspace.workspacePath,

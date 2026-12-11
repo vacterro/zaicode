@@ -19,7 +19,14 @@ import {
 
 const clean = { doing: 0, todo: 0, done: 12, blocked: 0 };
 const done = { state: "done" as const };
-const progress = { campaigns: 1, complete: 1, total: 3 };
+const progress = {
+  campaigns: 1,
+  complete: 1,
+  total: 3,
+  currentComplete: 1,
+  currentTotal: 3,
+  otherCampaigns: 0,
+};
 
 const chip = (props: Parameters<typeof ZaicodeAuditProgressChip>[0]) =>
   renderToStaticMarkup(createElement(ZaicodeAuditProgressChip, props));

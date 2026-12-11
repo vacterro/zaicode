@@ -8,7 +8,7 @@ const GATEWAY_DISPOSED_FAULT = "fault.gateway.disposed";
  */
 export class SessionsIndexPublisherRegistry {
   private readonly publishers = new Map<string, SessionsIndexPublisher>();
-  private readonly inFlight = new Map<string, Promise<SessionsIndexPublisher>>();
+  private readonly inFlight = new Map<string, Promise<unknown>>();
   private disposed = false;
 
   get(workspaceId: string): SessionsIndexPublisher | undefined {
@@ -28,10 +28,10 @@ export class SessionsIndexPublisherRegistry {
     if (this.disposed) throw new Error(GATEWAY_DISPOSED_FAULT);
   }
 
-  async runExclusive(
+  async runExclusive<T>(
     workspaceId: string,
-    operation: () => Promise<SessionsIndexPublisher>,
-  ): Promise<SessionsIndexPublisher> {
+    operation: () => Promise<T>,
+  ): Promise<T> {
     this.ensureActive();
     const pending = this.inFlight.get(workspaceId);
     if (pending) {

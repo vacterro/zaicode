@@ -123,6 +123,10 @@ export function shouldContinueAfterStopHooks(
 ): boolean {
   return (
     result.stopShouldContinue === true &&
+    // SAIHANDOFF XXVII: a gated continuation is not runnable work. The host
+    // yields and resumes on the background job's own completion event; it must
+    // not spend a model request re-reading the same refusal.
+    result.saipenAwait === undefined &&
     result.additionalContexts.length > 0 &&
     continuationCount < MAX_STOP_HOOK_CONTINUATIONS
   );

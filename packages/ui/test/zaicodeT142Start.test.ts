@@ -119,7 +119,12 @@ test("a refused clear never fires the goal into the session that was to be wiped
   const chain = pane.slice(dispatch, pane.indexOf(".catch(", dispatch));
   const rejection = chain.indexOf('ack.status !== "accepted"');
   const bail = chain.indexOf("return;", rejection);
-  const armed = chain.indexOf("armZaicodeAfterClear(sessionId, after)");
+  // T-562 moved the follow-up onto the session-scoped clear operation; the
+  // ordering guarantee is unchanged: no arming before the refusal bails out.
+  // T-562 C4: the follow-up is read from the live operation at ACK time, so a
+  // Shift+START that arrived after the claim is not dropped.
+  const armed = chain.indexOf("armZaicodeAfterClear(sessionId, followUpAfterClear)");
+  assert.ok(chain.includes("operations[sessionId]?.after ?? claimed.after"));
   assert.ok(rejection > 0, "the ack is inspected");
   assert.ok(bail > rejection, "a rejected clear bails out");
   assert.ok(armed > bail, "only an accepted clear arms the follow-up");
@@ -130,8 +135,9 @@ test("the follow-up is delivered to the composer that owns the session, not to t
   assert.match(strip, /takeAfterClear\(sessionId\)/, "the composer submits it like any command");
   assert.match(strip, /afterClear\.sessionId !== sessionId/, "another session's follow-up is not stolen");
   assert.doesNotMatch(strip, /fresh MAIN session/, "the copy no longer promises a new session");
+  const operation = src("zaicode/zaicodeClearSession.ts");
+  assert.match(operation, /after\?: string;/, "the clear operation can carry the command that follows it");
   const store = src("zaicode/zaicodeSaipen.ts");
-  assert.match(store, /after\?: string;/, "the clear request can carry the command that follows it");
   assert.match(store, /export const useZaicodeAfterClear = create</, "the follow-up has its own channel");
   assert.match(store, /current\.sessionId !== sessionId/, "the channel is scoped to one session");
 });

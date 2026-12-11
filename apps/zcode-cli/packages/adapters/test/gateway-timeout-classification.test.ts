@@ -113,3 +113,45 @@ test("honestly leaves missing upstream model attribution undefined (never guesse
   assert.equal(adapterError.context.upstreamProviderId, undefined);
 });
 
+test("Section 8: classifies HTTP 200 SSE stream transport failure as network_error, never invalid_request", () => {
+  const error = new Error("SSE stream broken unexpectedly");
+  (error as any).code = ModelErrorCode.InvalidModelResponse;
+  (error as any).statusCode = 200;
+
+  const classified = classifyModelFailure(error);
+  assert.equal(classified.code, ModelErrorCode.InvalidModelResponse);
+  assert.equal(classified.reason, ModelFailureReason.NetworkError);
+  assert.equal(classified.retryable, true);
+});
+
+test("Section 6: classifies HTTP 200 malformed JSON as non-retryable invalid_request", () => {
+  const error = new Error("SyntaxError: Malformed JSON response body");
+  (error as any).code = ModelErrorCode.InvalidModelResponse;
+  (error as any).statusCode = 200;
+
+  const classified = classifyModelFailure(error);
+  assert.equal(classified.code, ModelErrorCode.InvalidModelResponse);
+  assert.equal(classified.reason, ModelFailureReason.InvalidRequest);
+  assert.equal(classified.retryable, false, "Deterministic malformed JSON must NOT be marked retryable");
+});
+
+test("Section 6: classifies HTTP 200 invalid tool response and schema mismatch as non-retryable invalid_request", () => {
+  const toolError = new Error("Invalid tool call: schema mismatch on parameters");
+  (toolError as any).code = ModelErrorCode.InvalidModelResponse;
+  (toolError as any).statusCode = 200;
+
+  const classifiedTool = classifyModelFailure(toolError);
+  assert.equal(classifiedTool.reason, ModelFailureReason.InvalidRequest);
+  assert.equal(classifiedTool.retryable, false, "Schema mismatch must NOT be marked retryable");
+});
+
+test("Section 8: classifies stream_transport_error as network_error, never invalid_request", () => {
+  const error = new Error("stream_transport_error: connection prematurely closed by server");
+  (error as any).code = "stream_transport_error";
+
+  const classified = classifyModelFailure(error);
+  assert.equal(classified.reason, ModelFailureReason.NetworkError);
+  assert.equal(classified.retryable, true);
+});
+
+

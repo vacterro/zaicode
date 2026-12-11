@@ -29,6 +29,12 @@ export interface ZaicodeSaimailReadLetterList {
 
 export interface ZaicodeSaimailOpenedLetter {
   ok: boolean;
+  /**
+   * Machine identity of a refusal (`ALREADY_READ`, `REOPEN_NOT_READ`, ...).
+   * Present only when the CLI said no, so the caller can pick the canonical
+   * command that matches the durable state instead of showing a dead end.
+   */
+  code: string | null;
   /** The durable state AFTER the canonical command ran. */
   state: ZaicodeSaimailLetterState | null;
   /** Decrypted body. Present only after an explicit open/reopen succeeded. */
@@ -81,6 +87,7 @@ export function parseZaicodeSaimailOpenedLetter(json: Record<string, unknown> | 
   if (!json || json.ok !== true) {
     return {
       ok: false,
+      code: text(json?.status),
       state: null,
       body: null,
       message: text(json?.detail) ?? text(json?.status) ?? "saimail-local refused to open the letter.",
@@ -92,6 +99,7 @@ export function parseZaicodeSaimailOpenedLetter(json: Record<string, unknown> | 
   const body = text(record?.claim);
   return {
     ok: true,
+    code: null,
     state,
     body,
     message: body === null ? "Opened, but the letter carries no readable body." : text(json.detail) ?? "",

@@ -8,11 +8,12 @@ import type {
 } from "@zcode/shared/zcode-protocol-v4";
 import { mapAttachmentRefsToTurnAttachments } from "../attachment-refs.js";
 import { inputIntentMetadata } from "../input-intent.js";
-import { commandAdmissionOf } from "../executor.js";
+import { commandAdmissionOf } from "../command-admission.js";
 import { startPromptTurn } from "../prompt-turn.js";
 import { requireRecord } from "../record-access.js";
 import type { V4CommandCoreHost } from "../types.js";
 import { applyRequestedSessionConfig } from "./model-config.js";
+import { V4CapabilityUnsupportedError } from "./interaction-background.js";
 import {
   hasPromptInput,
   V4InputAdmissionRejectedError,
@@ -49,6 +50,8 @@ async function createSession(
   }
   const { sessionId } = await host.createSessionRecord({
     workspaceId: payload.workspaceId,
+    ...(payload.parentSessionId ? { parentSessionId: payload.parentSessionId } : {}),
+    ...(payload.recoveryReplacement === true ? { recoveryReplacement: true } : {}),
     mcpServers: payload.mcpServers,
     offPeakToolEnabled: payload.offPeakToolEnabled,
     dynamicWorkflowEnabled: payload.dynamicWorkflowEnabled,
@@ -151,23 +154,42 @@ async function renameSession(
   return undefined;
 }
 
-/**
- * deleteSession：语义 = closeSession（关闭 + 清理运行时资源），非真删 record——
- * message 库无删除 API，与旧协议路径一致（旧协议的“删除”同样只是 close，历史仍在库里，
- * 只是不再出现在活跃注册表）。
- * 会话注册表仍归宿主，实际关闭走 host.closeSession 过渡钩子（归宿：v4 自持会话注册表，见 ../types.ts）。
- */
-async function deleteSession(
+/** closeSession 仅释放运行时资源、保留历史；显式 deleteSession 单独提交持久删除。 */
+async function closeSession(
   host: V4CommandCoreHost,
   envelope: CommandEnvelope,
 ): Promise<CommandResult | undefined> {
   const record = requireRecord(host, envelope.sessionId);
   if (!host.closeSession) {
-    // 关闭不能静默降级：钩子缺失说明 binder 接线不完整，直接失败（ACK failed）。
-    throw new Error("v4 deleteSession requires host.closeSession capability");
+    throw new Error("v4 closeSession requires host.closeSession capability");
   }
   await host.closeSession(record.app.sessionId);
   return undefined;
+}
+
+async function deleteSession(
+  host: V4CommandCoreHost,
+  envelope: CommandEnvelope,
+): Promise<CommandResult | undefined> {
+  const sessionId = envelope.sessionId;
+  if (!sessionId) {
+    throw new Error("deleteSession requires a sessionId");
+  }
+  if (host.isSessionExecuting?.(sessionId)) {
+    throw new V4InputAdmissionRejectedError(
+      "fault.command.sessionBusy",
+      "cannot delete session while work is actively executing",
+    );
+  }
+  if (!host.deleteSessionRecord) {
+    throw new V4CapabilityUnsupportedError("deleteSessionRecord", sessionId);
+  }
+  // 旧路径先 close/驱逐，再吞掉 storage false，导致拒删也返回成功且历史从索引消失。
+  const outcome = await host.deleteSessionRecord(sessionId);
+  if (outcome !== "deleted" && outcome !== "alreadyAbsent") {
+    throw new Error("deleteSession returned no durable deletion acknowledgement");
+  }
+  return { type: "deleteSession", sessionId, outcome };
 }
 
 async function discardSharedContext(
@@ -191,6 +213,7 @@ async function discardSharedContext(
 export const sessionMgmtHandlers = {
   createSession,
   renameSession,
+  closeSession,
   deleteSession,
   discardSharedContext,
 };

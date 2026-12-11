@@ -1,0 +1,857 @@
+(node:3036) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ A. one Start opens exactly one Quick3 iteration and works it (58.4485ms)
+✔ A1. Director model override and frozen prompt reach the existing Quick3 campaign (56.65ms)
+✔ A1b. Director concurrency cap limits first dispatch and settings update persists (11.2562ms)
+✔ A2. Director Start refuses a missing model when fallback is disabled (1.2178ms)
+✔ B. a second tick never dispatches a duplicate audit for the same iteration (45.8422ms)
+✔ C. a restart resumes from the store instead of starting over (16.5971ms)
+✔ D. a clean audit is recorded, and a second clean audit converges (17.9393ms)
+✔ D1. source drift during Quick3 blocks its verdict before convergence (14.1094ms)
+✔ E. findings dispatch exactly one repair and never count as clean (17.6536ms)
+✔ E2. Director findings reach the authoritative executor automatically on repair (32.5702ms)
+✔ F. a finished repair forces a fresh audit on the NEW revision (15.1215ms)
+✔ G. a repair that leaves the source byte-identical is refused (18.6814ms)
+✔ H. without a grant the audit still runs but no repair is dispatched (26.2344ms)
+✔ I. an artifact edited after validation is refused, not absorbed (10.0328ms)
+✔ J. a report that fails its gate is refused even with a matching digest (8.6067ms)
+✔ K. an audit campaign that never materialised blocks instead of looping (8.0918ms)
+✔ L. pause stops dispatch and resume lets the next iteration open (12.1885ms)
+✔ M. a landed rejected report gets one bounded corrective re-dispatch (9.4174ms)
+✔ M3. a rejected report whose corrective attempts are spent stays blocked (10.9433ms)
+✔ M2. a wave that finished without writing its report is re-dispatched, then reported as a bounded failure (14.8504ms)
+✔ M3. a late report on a retried wave is accepted, so recovery ends in a real audit (68.2859ms)
+✔ N. findings repeated verbatim escalate through the ladder before NO_PROGRESS (91.1359ms)
+✔ O. multi-project campaigns advance independently (108.0409ms)
+✔ P. a grant smuggled into the start request is ignored, not recorded (9.3631ms)
+✔ Q. stop cancels the in-flight audit and ends the campaign for good (10.7619ms)
+✔ R. a stop that cannot interrupt the worker says so instead of claiming success (6.7034ms)
+✔ S. pause keeps the in-flight audit alive and resume does not duplicate it (31.099ms)
+✔ T. refreshGrant takes authority from SAIPEN and can withdraw it (11.6994ms)
+✔ U. a granted campaign may repair, and the grant survives a checkpoint (60.6983ms)
+✔ U2. a repair verifies authority with SAIPEN itself, not with the campaign's memory (10.2128ms)
+✔ U3. authority revoked in SAIPEN stops a repair the campaign had already recorded (12.482ms)
+✔ V. a second campaign over a workspace another one is working dispatches nothing (22.5894ms)
+✔ W. the claim is released when the rival campaign stops (39.8811ms)
+✔ X. a paused campaign still holds its workspace claim (44.2192ms)
+✔ Y. authority verified for one project never covers another in the same campaign (15.8733ms)
+✔ Z. a published SAIPEN handoff enters a durable wait on the layer it published (33.8854ms)
+✔ Z2. a working executor is observed, and an unreachable one is never read as closed (44.2212ms)
+✔ Z3. a closed layer whose bytes did not move opens a bounded verified recovery (11.9974ms)
+✔ Z4. a closed layer on moved bytes opens a fresh full Quick3 iteration (31.2827ms)
+✔ Z5. the wait is durable: a restart in the waiting state keeps observing the same layer (11.212ms)
+✔ Z6. a waiting campaign still holds its workspace claim (15.4902ms)
+✔ Z7. pausing a waiting campaign stops observation, and resume continues it (42.431ms)
+✔ Z8. a delivered audit never also starts a local fix, whatever policy it recorded (27.4963ms)
+✔ Z9. Brick A: setProjectAutopilotEnabled without authority reports WAITING_AUTHORIZATION (3.4566ms)
+✔ Z10. Brick A: setProjectAutopilotEnabled with authority advances project to RUNNING (8.5548ms)
+✔ Z11. Brick A: setProjectAutopilotEnabled false pauses active scheduling while preserving records (236.1389ms)
+✔ Z12. Composer start: a pinned executorSessionId is born bound and admission never re-binds it (16.5657ms)
+✔ Z13. Composer start without a pin stays null until admission binds a real handback (20.6687ms)
+✔ Z14. SAIHANDOFF §4: local Director OFF detaches one project of a multi-project campaign (42.6511ms)
+✔ Z15. SAIHANDOFF §4: local OFF detaches an open executor wait; a late completion cannot reopen it (67.1322ms)
+✔ Z16. SAIHANDOFF §4: a stale pinned campaign is refused, never silently re-created (5.096ms)
+✔ Z17. SAIHANDOFF §7: a nonexistent pinned session is refused at dispatch, recorded, and recoverable (13.638ms)
+✔ Z18. SAIHANDOFF §7: an authority refusal keeps the pin; a canonical resolution promotes it (74.9696ms)
+✔ Z19. SAIHANDOFF §3: a one-shot request is durable, idempotent, and survives a Host restart (8.3936ms)
+✔ Z20. SAIHANDOFF §3: admission fires on the pinned session's settled turn and coalesces duplicates (830.5886ms)
+✔ Z21. SAIHANDOFF §3: cancellation frees a queued request; a started one belongs to its campaign (253.8721ms)
+✔ Z22. SAIHANDOFF §3+§5: a one-shot attaches to an existing live mission instead of competing (216.3662ms)
+✔ Z23. SAIHANDOFF-6 §5: a missing Director policy durably waits for configuration instead of consuming the request (573.4241ms)
+✔ Z24. §10: a refused-but-landed wave report is corrected inside the SAME open iteration (79.92ms)
+✔ Z25. §10: an exhausted corrective budget is a real AUDIT_INCOMPLETE, not a retry loop (44.9172ms)
+✔ Z26. §11: ENTER_WATCHING on an unexamined project never certifies quiescence (75.5932ms)
+✔ Z27. §11: ENTER_WATCHING after a canonical CLEAN_VERIFIED conclusion enters watching (182.5106ms)
+(node:19464) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ a saved campaign reads back with its iteration history intact (25.5935ms)
+✔ a truncated record reads as absent rather than as a fresh campaign (4.7182ms)
+✔ a campaign of another schema version is not adopted silently (4.8936ms)
+✔ a record under the wrong directory is not adopted as that campaign (3.7289ms)
+✔ list skips unreadable records and returns the newest first (5.5053ms)
+✔ concurrent writers for one campaign are serialised, so a read-modify-write cannot interleave (51.5064ms)
+✔ a writer that arrives while the queue is draining still waits its turn (138.1794ms)
+✔ a failing writer does not wedge the queue for the next one (69.5002ms)
+(node:9064) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ Quick3 Batch: creation and idempotent admission accounting (109.9925ms)
+✔ Quick3 Batch: global worker capacity limits concurrent dispatches across workspaces (102.4193ms)
+✔ Quick3 Batch: batch lifecycle (pause, resume, stop, retry) (76.1388ms)
+✔ Quick3 Batch: getActiveWorkers reports running worker identities truthfully (69.8286ms)
+✔ Quick3 Batch: pause establishes dispatch fence and resume releases it (286.4355ms)
+✔ Quick3 Batch: policy isolation between batches and global settings (120.3584ms)
+✔ Quick3 Batch: the post-audit choice is recorded on the batch and reaches every campaign (60.1262ms)
+✔ Quick3 Batch: request idempotency and write-ahead admission recovery (56.5775ms)
+✔ Quick3 Batch: 40 completed campaigns reconcile to COMPLETE without history cap truncation (746.6074ms)
+✔ Quick3 Batch: per-wave model policy resolves distinct models across waves (73.2331ms)
+✔ Quick3 Batch: repeated launch creates new batch and detects request conflicts (107.022ms)
+✔ Quick3 Batch: crash-safe admission reconciliation adopts existing and completes missing members (114.8653ms)
+✔ Quick3 Batch: batch pause fence holds after job title is renamed (184.5033ms)
+✔ Quick3 Batch: blocked project does not prevent other batch members from dispatching (139.174ms)
+✔ Quick3 Batch: model policy fails honestly without dispatch and respects fallback when enabled (121.7934ms)
+✔ Quick3 Batch: admission locks memory remains bounded after settlement (118.8977ms)
+✔ Quick3 Batch DEFECT A1: pause during in-flight admission preserves PAUSED and prevents dispatch (130.1103ms)
+✔ Quick3 Batch DEFECT A2: reconciliation preserves PAUSED and CANCELLED without resurrecting work (78.1986ms)
+✔ Quick3 Batch DEFECT A3: terminal status is PARTIAL when selected projects are rejected or blocked (109.8708ms)
+✔ Quick3 Batch SRC-280:R001: CAS lifecycle revision prevents stale resume continuation from overriding newer pause or stop (221.766ms)
+✔ Quick3 Batch SRC-280:R002: idempotent createBatch retry during admitting adopts existing campaigns without duplicate generation (87.3748ms)
+✔ Quick3 Batch SRC-280:R004: canDispatchJob fails closed on orphaned batch jobs (94.2266ms)
+✔ Quick3 Batch SRC-280:R005: complete request fingerprint detects changed project workspacePath on same requestId (58.3166ms)
+✔ Quick3 Batch SRC-281:R001: truthful termination lifecycle and stopDetails reporting (114.2009ms)
+✔ Quick3 Batch SRC-281:R003: strict lineage and attempt validation in canDispatchJob (97.9866ms)
+✔ Quick3 Batch SRC-281:R004: authoritative worker projections with batchId, campaignId, generation (62.7702ms)
+✔ Quick3 Batch SRC-281:R005: authoritative aggregated batch stats for large batch (40 projects) (709.9536ms)
+✔ Quick3 Batch SRC-282:R001: stopping reconciliation tracks confirmed Host execution state and preserves stop_partial/stop_failed across restarts (106.4319ms)
+✔ Quick3 Batch SRC-282:R002: atomic capacity reservation prevents oversubscription races across pump, pumpAll, and direct dispatch (170.2172ms)
+✔ Quick3 Batch SRC-282:R003 & R004: bounded reconciliation cost and indexed worker projections (205.5767ms)
+[2026-12-09 13:41:32.567] [pid:18000] [zcode-task-service] [zcode-task-service] 历史快照读取完成 {
+  clientMode: 'desktop-continuous',
+  durationMs: 2,
+  indexDurationMs: 0,
+  messageLimit: null,
+  projectionDurationMs: 1,
+  resumeDurationMs: 1,
+  snapshotKind: 'session',
+  stats: {
+    assistantMessages: 0,
+    bodyRefs: 0,
+    contentChars: 0,
+    fileChanges: 0,
+    historyTotalMessages: 0,
+    messages: 0,
+    slashCommands: 0,
+    thoughtChars: 0,
+    toolCalls: 0,
+    toolSliceMessages: 0,
+    truncatedBefore: false,
+    userMessages: 0
+  },
+  taskId: 'audit-task',
+  workspaceIdentity: null,
+  workspacePath: 'V:/audit-fixture'
+}
+[2026-12-09 13:41:32.569] [pid:18000] [zcode-task-service][trace:e242df0e-bfa2-4a92-aca3-bfb11ca2a563] ZCode task facade sendPrompt 开始 {
+  attachmentCount: 0,
+  queryId: null,
+  reason: 'direct',
+  taskId: 'audit-task',
+  textLength: 22,
+  workspaceIdentity: null,
+  workspaceKey: 'V:/audit-fixture',
+  workspacePath: 'V:/audit-fixture'
+}
+[2026-12-09 13:41:32.569] [pid:18000] [zcode-task-service][trace:e242df0e-bfa2-4a92-aca3-bfb11ca2a563] ZCode task facade sendPrompt ACK {
+  durationMs: 0,
+  queryId: null,
+  reason: 'direct',
+  taskId: 'audit-task',
+  workspaceIdentity: null,
+  workspaceKey: 'V:/audit-fixture',
+  workspacePath: 'V:/audit-fixture'
+}
+(node:18000) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ task service forwards audit campaign identity in the V4 sendText payload (14.6971ms)
+(node:28312) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ TEST-01/TEST-02: one completed Quick3 audit publishes exactly one complete handoff (751.1153ms)
+✔ TEST-07: repeated controller passes never publish a second layer (923.6741ms)
+✔ TEST-08/TEST-18: an offline recipient keeps the pending handoff and a restart retries the same operation (1206.4235ms)
+✔ TEST-10: a new audit run is a new generation with its own operation and layer (500.7361ms)
+✔ TEST-15: a clean audit is published and invents no repair ticket (245.9571ms)
+✔ TEST-14: an incomplete campaign never publishes anything (630.3295ms)
+✔ TEST-09: the layer comes from SAIPEN's answer, never from a number this app computed (216.2717ms)
+✔ TEST-11: SAIPEN consuming the inbox layer does not remove the master evidence (327.0482ms)
+✔ TEST-13: command-shaped prose in a report stays data (489.3297ms)
+✔ TEST-12: a SAIPEN-owned delivery refuses a parallel ZAICODE fix job (552.6807ms)
+✔ a workspace SAIPEN does not govern keeps the pre-T-430 handoff and records no failed delivery (430.0796ms)
+(node:17096) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ TEST-06/TEST-16: an ordinary `saipen continue` routes to a pending layer with no ZAICODE at all (15256.0156ms)
+✔ §11 cross-harness: ZAICODE publishes into a real SAIPEN project, and SAIPEN alone consumes it (5045.6795ms)
+✔ §12 real inbox: the layer reader maps a live SAIPEN answer, never guessing closure (4002.3962ms)
+✔ §13 real grant boundary: a freshly governed project grants nothing, and the reader says so (3974.6091ms)
+(node:13924) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ a resolution written by one process is visible to the next one (189.0716ms)
+✔ a stored record names the workflow policy as the decider, never a human (117.7938ms)
+✔ appending after a torn tail keeps both the old and the new entry (10.8141ms)
+✔ an unreadable line is skipped and the rest of the journal still reads (4.56ms)
+(node:27252) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ 1. a completed executor admits exactly one review (1312.236ms)
+✔ 2. an executor that is still running admits nothing (62.4189ms)
+✔ 3. a reload does not produce a second review (1232.4126ms)
+✔ 4. a host restart resumes the pending review instead of restarting it (2143.9676ms)
+✔ 5. validated findings produce exactly one remediation dispatch (445.3808ms)
+✔ 6. a completed remediation starts the next cycle (1218.506ms)
+✔ end to end: REVIEW -> FINDINGS -> FIX -> REVIEW -> CLEAN, on real files (903.7074ms)
+✔ 8. a clean claim without deterministic evidence is UNVERIFIED, never clean (378.7545ms)
+✔ 9. the same findings twice stop the loop instead of cycling forever (639.0081ms)
+✔ 10. a cancellation dispatches nothing afterwards (741.8569ms)
+✔ 11. an unavailable reviewer agent parks the run recoverably, not silently (257.177ms)
+✔ 12. foreign SAIPEN ownership delivers findings but mutates no source (408.7123ms)
+✔ 13. evidence that cannot be written never reaches a reviewer (435.0938ms)
+✔ 14. a review artifact from another identity is rejected, never reconciled (325.1469ms)
+✔ 15. the source identity moves when bytes move, even with an identical file list (0.6031ms)
+✔ 16. audit feedback carries agent provenance and grants no human authorization (1117.3327ms)
+✔ 17. the cycle limit is terminal, never extended by itself (757.7342ms)
+✔ 17b. ten cycles end in STOPPED_LIMIT with the counter intact (3659.1775ms)
+✔ 18. a crash during remediation reconciles the existing job and never duplicates it (1005.6176ms)
+✔ recovery: reconcile advances every non-terminal run once (226.889ms)
+✔ admission refuses a conflicting loop for the same workspace (189.2334ms)
+✔ admission refuses when the project's automatic audit mode is off, and audit-now still works (149.6606ms)
+✔ evidence packaging excludes secrets, build output and local state by policy (279.7618ms)
+✔ operator settings clamp cycles to the supported range (63.1988ms)
+✔ an external reviewer without consent parks instead of silently self-auditing (247.1939ms)
+✔ an external reviewer with consent falls back to a self-audit and says so (543.0322ms)
+✔ a malformed reviewer result is retried and then bounded (314.1586ms)
+✔ 19. a finding the fix never reports stays STILL_OPEN and blocks a clean verdict (1107.0247ms)
+✔ 20. a fix claim without evidence is UNVERIFIED, never FIXED_VERIFIED (876.7954ms)
+✔ 21. a failing acceptance gate downgrades a fixed claim to UNVERIFIED (716.7485ms)
+✔ 22. an unavailable original executor is an explicit fallback, never a continuation (429.7756ms)
+✔ 23. a tampered evidence package is refused before findings are acted on (697.6648ms)
+✔ 24. a governed project with no canonical ownership query refuses to mutate source (407.2948ms)
+✔ 25. an incomplete source scan is recorded and refuses a clean verdict (1.3788ms)
+✔ 26. the terminal event of the loop's own jobs advances the cycle with no poller (554.7762ms)
+✔ 27. two concurrent admission events for one workspace produce exactly one loop (176.3972ms)
+✔ 28. an unavailable gate set is not a pass: no gate, no clean verdict (349.0325ms)
+✔ 29. the gate runner refuses an unusable configuration and keeps real gate evidence (161.3879ms)
+✔ 30. Brick B: admission refuses duplicate loop when A3 autopilot controller is active for the workspace (1.0117ms)
+(node:25352) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ a planned campaign says which project, where it is, and that it is waiting (1.1804ms)
+✔ a running campaign names the wave and the agent it runs on (0.2312ms)
+✔ a partial wave is called out as partial, not just as running (0.1683ms)
+✔ a blocked campaign is not counted as spare reserve (0.1417ms)
+✔ a finished campaign says so and has no wave left to point at (0.1456ms)
+✔ elapsed is measured from generation and never goes negative (0.1453ms)
+✔ a campaign written by an older build still reads (0.1268ms)
+✔ elapsed formats the way a person reads it (0.1766ms)
+(node:3340) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ unlimited admission takes slots beyond four without duplicates (32.8007ms)
+✔ a released slot is reused by the next admitted project (10.0983ms)
+✔ a campaign cannot exceed its own configured concurrency (5.1541ms)
+✔ two campaigns request admission and both win under unlimited mode (7.0622ms)
+✔ a lease bound to a stopped campaign is reclaimed instead of blocking a slot (8.1607ms)
+✔ a lease whose audit campaign is still open survives reconciliation (4.3155ms)
+✔ a fresh unbound lease is protected by the admission settle window (1.753ms)
+(node:20820) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ T-337: project AUTO overrides survive reopen and preserve peers, defaults and run identity (346.391ms)
+✔ T-337: global OFF admits only an enabled project, including its A3 override (146.9077ms)
+✔ T-337: global ON respects an OFF project while admitting its enabled peer (214.453ms)
+✔ T-337: disabling a project during queue inspection rejects stale automatic admission (108.6702ms)
+✔ generate is generate-first: planned, no job dispatched (346.3328ms)
+✔ work dispatches wave 1 and the campaign starts running (411.6663ms)
+✔ Director prompt is persisted and reaches the real Quick3 job instructions (646.7824ms)
+✔ a campaign is bound to one run, one profile manifest and one source identity (452.0601ms)
+✔ full A3: three valid reports chain to complete AND write the combined handoff (324.8418ms)
+✔ the combined handoff is byte-stable: its recorded digest IS the file on disk (513.3558ms)
+✔ a report missing the terminal line blocks the campaign and never advances (155.0725ms)
+✔ T-133 a blocked wave is re-checked quietly: one warning, no rewrite, and a report fixed later still advances it (746.5344ms)
+✔ T-629: a saved CORE report with a heading-form done marker is accepted on the first pass (515.7732ms)
+✔ T-629: a Director-style campaign keeps its own wave policy when the manual switch is off (873.8466ms)
+✔ plan-shaped output is rejected by name and does not advance the wave (184.1327ms)
+✔ a report from another run cannot satisfy this campaign (135.7627ms)
+✔ a chained wave must carry its predecessor's hash (219.0873ms)
+✔ retry re-runs the SAME wave and never moves the wave index (620.3394ms)
+✔ a restart before dispatch produces exactly one Core (160.5787ms)
+✔ a restart after dispatch never duplicates the Core (360.0226ms)
+✔ cancel stops a running campaign and its wave job (193.7556ms)
+✔ a cancelled campaign keeps the artifacts it already proved (227.7384ms)
+✔ SRC-058: a reconcile queued behind cancel does not turn the cancelled campaign into blocked (125.2209ms)
+✔ Fix with SAIPEN consumes the exact combined artifact and records the drift (199.2042ms)
+✔ Fix with SAIPEN refuses before the combined artifact exists (119.9419ms)
+✔ an old campaign's artifacts cannot satisfy a new run (171.5348ms)
+✔ SRC-060: getState says who audits, on which model, and where the running wave is (141.7096ms)
+✔ T-398: getState reads the wave's activity from the session projection, not the host lease (192.0132ms)
+✔ smart mode: empty board + nothing running starts a campaign; a full board does not (118.5016ms)
+✔ parallel: an audit campaign runs alongside other queue work (own jobs, shared queue) (115.4974ms)
+✔ state persists to campaign.json under the audit root (88.2958ms)
+✔ T-141: archiving a planned audit preserves its files and hides the entry across reloads (114.7648ms)
+✔ T-141: archiving refuses a running wave and keeps it visible (87.622ms)
+✔ T-141: a cancelled audit with a failed runtime stop cannot be archived (94.2671ms)
+✔ T-244: a rejected cancel leaves the campaign running and launches nothing (267.3395ms)
+✔ T-244: a rejected cancel inside retry never launches a replacement wave (115.4684ms)
+✔ T-403: a reconcile failure is logged and marked, siblings still reconcile (237.0337ms)
+✔ T-438: a rejected jobService.get for fixJobId or remediationJobId is recorded as a read failure (217.6784ms)
+✔ T-67: the campaign history is capped; every active campaign always reconciles (315.6258ms)
+✔ R008: the wave switch is on when nothing has ever written it (115.9049ms)
+✔ R008: with the switch off a valid wave 1 parks instead of generating wave 2 (144.5843ms)
+✔ R008: the operator's own Continue starts the next wave even with the switch off (270.1578ms)
+✔ R008: turning the switch back on releases the held campaign by itself (275.0546ms)
+✔ R008: the switch does NOT start a campaign the operator planned by hand (214.0538ms)
+✔ R008: the switch is persisted per install, not per session (86.2334ms)
+✔ E2: with the wave switch off Auto Continue admits ZERO automatic campaigns (110.2403ms)
+✔ E2: with the switch off the sweep does not resume a hand-planned campaign by itself (126.2775ms)
+✔ E2: re-enabling the switch resumes automatic admission without duplicates (106.9327ms)
+✔ AUTO audit opt-out persists independently and manual audits still complete all three waves (389.3722ms)
+✔ T-628: Auto Collect persists independently and defaults OFF (150.927ms)
+✔ AUTO audit opt-out admits no campaigns and re-enabling starts exactly one (154.5679ms)
+✔ AUTO audit opt-out leaves a previously planned automatic campaign waiting (110.1133ms)
+✔ AUTO audit opt-out during a pending sweep read prevents later admission (110.4228ms)
+✔ T-737: per-project Reviewer mode persists beside AUTO and leaves AUTO untouched (152.7649ms)
+✔ T-737: a global Reviewer default is overridden per project (188.1995ms)
+✔ T-737: REV OFF blocks automatic A3 admission; ADVISORY admits reports only (210.3017ms)
+✔ T-737: AUTO keeps the automatic repair policy; ADVISORY changes only the follow-up (110.621ms)
+✔ T-737: switching REV OFF cancels an already running automatic review (107.7153ms)
+(node:932) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ the private Director audit session is readable by ID but absent from chat lists and search counts (79.5667ms)
+(node:19428) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ Quick3 reserves exactly three wave dispatches per iteration and exposes the wave count as the reservation unit (1.8686ms)
+✔ a retried wave is a separate reservation and is charged once (0.5697ms)
+✔ a dispatch that failed before any wave started releases its reservation (0.2201ms)
+✔ a crash after reservation survives restart without double-charging or losing the reservation (0.2143ms)
+✔ a crash after the first dispatched wave settles only the waves that actually ran (0.2215ms)
+✔ a legacy budget without reservation arrays normalizes to a conservative commitment (0.2513ms)
+✔ several projects keep independent reservations and share one global call limit (0.2873ms)
+✔ lowering the operator limit mid-run stops the next dispatch without rewriting spent calls (0.2611ms)
+✔ an exhausted budget refuses with the exact reason and never opens another iteration (0.2274ms)
+✔ unknown monetary cost never fabricates an enforced cost ceiling; the call budget still binds (0.3468ms)
+✔ wave dispatch counting ignores pending waves and includes every retry attempt (0.1604ms)
+(node:18160) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ turn completion needs no objective evidence (0.9091ms)
+✔ a claimed DONE with only a code delta is demoted to TASK_COMPLETED (0.2918ms)
+✔ a ticket checkbox alone never proves a verified goal (0.1666ms)
+✔ verified goal needs code delta, tests, build and terminal ticket (0.1456ms)
+✔ audit acceptance additionally needs an independent audit verdict (0.2088ms)
+✔ no stage is ever promoted above what was claimed (0.1585ms)
+(node:9316) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ SAIHANDOFF XXVI: unlimited is the default and the legacy 4 migrates to it (1.1308ms)
+✔ a legacy 1..3 value is a deliberate operator limit, not the old ceiling (0.1504ms)
+✔ CUSTOM accepts any positive limit within the safe-integer representation, never four (0.184ms)
+✔ ADAPTIVE takes a live resource capacity and is unbounded without one (0.1059ms)
+✔ start config accepts unlimited/adaptive and bounds only a CUSTOM number (0.9359ms)
+✔ unlimited: no number of open audits blocks the next eligible project (1.0129ms)
+✔ CUSTOM still blocks at its own limit, and the wait is explainable (0.2924ms)
+✔ the dispatch gate forwards the global count without imposing a product ceiling (0.3617ms)
+(node:9836) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ crash after the projection write is repaired into the journal on the next guarded read (20.8604ms)
+✔ crash after the journal append replays the admission into the projection exactly once (5.7464ms)
+✔ an explicit operator stop is never undone by journal replay (3.3134ms)
+✔ a partially written trailing journal line is ignored and never becomes evidence (5.393ms)
+(node:26752) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ trusted execution receipts for another objective cannot certify Direct Review on identical source (6.529ms)
+✔ A: two clean audits plus an arbitrary workspace JSON never reach CLEAN_VERIFIED (4.9897ms)
+✔ B: implementation work without a verified build receipt is BUILD_UNVERIFIED, even when buildMatches is true or null (2.4966ms)
+✔ C: ticketTerminal:true in the workspace JSON cannot close a ticket the authoritative board still lists as open (4.9679ms)
+✔ D: two unrelated verifiedCriteria never satisfy two acceptance criteria (4.0281ms)
+✔ E: one criterion repeated twice is never counted as two (9.9969ms)
+✔ F: trusted test and build receipts plus a terminal SAIPEN ticket reach CLEAN_VERIFIED (39.5076ms)
+✔ G: an audit-only task without a code delta keeps its legitimate no-code completion path (1.5172ms)
+✔ a receipt ref pointing outside the trusted root is not trusted, and a mismatched receipt is a proven failure (7.5612ms)
+✔ stale and absent receipts resolve to UNVERIFIED/FAILED source identity, never to a pass (1.4587ms)
+✔ evaluateDirectorCompletion distinguishes unknown from false for mandatory build and ticket gates (0.3221ms)
+(node:24236) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ project model override wins over the global model (1.0469ms)
+✔ an unwatched project falls back to the global model (0.1797ms)
+✔ fail-closed disallows silent fallback (0.1472ms)
+✔ a watched project with no model and no fallback fails closed (0.1461ms)
+✔ metrics-only models are not selectable (0.1431ms)
+(node:2648) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ composed prompt always starts with the immutable safety contract (1.4801ms)
+✔ a custom policy cannot remove the safety contract or host authority rule (0.3754ms)
+✔ fingerprint is deterministic for identical inputs and changes with the policy (0.3484ms)
+✔ fingerprint is 64 hex chars and version is preserved (0.2717ms)
+(node:31024) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ Primary recursive acceptance: 2 substantive corrective rounds + real disk repairs + restart + negative control (1436.4639ms)
+(node:19876) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ D1 a rejected report block is re-opened through the audit retry route (2.8127ms)
+✔ D2 operator blocks and paused projects are never re-opened (0.3622ms)
+✔ D3 a landed rejected report receives one bounded corrective re-dispatch (0.3791ms)
+✔ D3b a rejected report whose attempts are exhausted stays blocked (0.4403ms)
+✔ D4 an unread report is not proof that no report landed (35.6267ms)
+✔ D5 a hung audit campaign read releases its caller and dispatches nothing (95.3777ms)
+✔ D6 a hung settle defers the tick without duplicating the mutation (55.7116ms)
+(node:24812) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ host capacity rejection does not permanently suppress retry (28.622ms)
+✔ restart after accepted admission keeps the same durable state (15.326ms)
+✔ stop prevents future retry and records terminal rejection (92.578ms)
+✔ lifecycle states stay distinct from event-key presence (0.2972ms)
+(node:31080) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ D1/T2: one terminal event admits exactly one review (1.8624ms)
+✔ D1/T3: ten re-deliveries still produce one logical review (0.3962ms)
+✔ D1: a disabled trigger refuses admission (0.1756ms)
+✔ D1: different events on a different source have different keys (0.1877ms)
+✔ D2/T4: false DONE without tests is sent back for verification (0.2631ms)
+✔ D2/T5: a valid audit-only task needs no code delta (0.1708ms)
+✔ D2: blockers and unresolved findings are never accepted (0.1572ms)
+✔ D4/T11: replaying one clean record does not count as two passes (0.2211ms)
+✔ D4/T12: two distinct clean runs on the same source verify clean (0.2165ms)
+✔ D4: source drift does not verify clean (0.283ms)
+✔ D5/T14: model-call ceiling stops dispatch before another paid call (0.2588ms)
+✔ D5: unknown cost still has a bounded call limit (0.1843ms)
+✔ D4: no-progress distinguishes a repeated finding from active work (0.2402ms)
+✔ T-686 §9: an active escalation replaces the NO_PROGRESS stop with stronger supervision (0.1302ms)
+✔ R5/D1: GOAL_CLAIMED_COMPLETE, TICKET_TERMINAL, and JOB_TERMINAL have distinct trigger semantics (0.1296ms)
+✔ R11/D5: concurrency wait returns WAITING_FOR_AUDIT_SLOT, never MODEL_CALL_LIMIT (0.1534ms)
+✔ R12/D5: directorStopForCampaign reads real post-remediation finding history and skips NO_PROGRESS while executor works (0.6459ms)
+✔ R6/R7/R8/R16/D3: buildCleanConclusion never fabricates test/build/criteria verification (4.5824ms)
+(node:14712) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ T2/T3: ten terminal events reach the service and admit exactly one durable review (31.0912ms)
+✔ D6: onDidChange fires only after a durable campaign write (50.6263ms)
+✔ D4/R9/R10: budget accounts 3 per-wave calls per Quick3 iteration, persists reservations across restart, and stops durably at limit (18.9671ms)
+✔ T16: a restart keeps the admitted event and the budget counters (11.012ms)
+✔ R2/D2: admitted completion event transitions a finished CLEAN_VERIFIED project to RUNNING and step() opens a new Quick3 audit (55.2768ms)
+✔ R4: PAUSED and STOPPED campaigns refuse admission and never dispatch (18.2716ms)
+✔ R6/R7/R17/R18: multi-project closed-loop remediation (Project A repaired + verified CLEAN_VERIFIED; Project B hard-wait BLOCKED without interrupting A) (79.5351ms)
+✔ R6/D3 integration: two clean post-remediation passes WITHOUT passing test receipt downgrade CLEAN_VERIFIED to BLOCKED (VERIFICATION_PENDING) (32.5536ms)
+✔ P1: campaign.directorEvents stays bounded while full NDJSON history preserves O(1) dedup across restarts (421.125ms)
+✔ D3 host receipt reader: fails closed on missing, stale, or provenance-less receipts and returns exact matching receipts (3.0934ms)
+(node:20876) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ resolves the Work's executor session with full provenance (1.2578ms)
+✔ explicit target wins; an admission-bound session needs no Work job (0.315ms)
+✔ foreign workspace and side sessions are refused (0.1514ms)
+✔ stale source generation, ambiguity, inactivity and no authority are distinct (0.226ms)
+✔ empty workspace is create-eligible, never a guessed session (0.1254ms)
+✔ host adapter binds the Work only to the audited campaign's fix job (0.8006ms)
+(node:28164) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ explicit operator stop wins over everything (0.9622ms)
+✔ SAIPEN hard-wait stops the Director (0.1545ms)
+✔ two clean passes on the same source identity verify clean (0.1628ms)
+✔ two clean passes on DIFFERENT source identities do not count (0.1321ms)
+✔ identical repeated findings trigger NO_PROGRESS (0.1699ms)
+✔ different findings do not trigger NO_PROGRESS (0.1285ms)
+✔ iteration limit stops a bounded run (0.1364ms)
+(node:22196) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ a stalled Director consultation leaves executor observation, audit dispatch and a one-shot responsive (139.0665ms)
+[2026-12-09 13:41:40.673] [pid:22196] [zcode-agent] ZCode agent command resolved {
+  workspaceKey: 'V:\\_TEMP_\\zaicode-sup-worker-fspB2Z\\a',
+  command: 'C:\\Program Files\\nodejs\\node.exe',
+  effectiveCommand: 'C:\\Program Files\\nodejs\\node.exe',
+  resolveCommandDurationMs: 1
+}
+[2026-12-09 13:41:40.675] [pid:22196] [zcode-agent] ZCode agent command resolved {
+  workspaceKey: 'V:\\_TEMP_\\zaicode-sup-worker-fspB2Z\\b',
+  command: 'C:\\Program Files\\nodejs\\node.exe',
+  effectiveCommand: 'C:\\Program Files\\nodejs\\node.exe',
+  resolveCommandDurationMs: 2
+}
+[2026-12-09 13:41:40.678] [pid:22196] [zcode-agent] ZCode agent command resolved {
+  workspaceKey: 'V:\\_TEMP_\\zaicode-sup-worker-fspB2Z\\c',
+  command: 'C:\\Program Files\\nodejs\\node.exe',
+  effectiveCommand: 'C:\\Program Files\\nodejs\\node.exe',
+  resolveCommandDurationMs: 3
+}
+[2026-12-09 13:41:40.680] [pid:22196] [zcode-agent] ZCode agent command resolved {
+  workspaceKey: 'V:\\_TEMP_\\zaicode-sup-worker-fspB2Z\\d',
+  command: 'C:\\Program Files\\nodejs\\node.exe',
+  effectiveCommand: 'C:\\Program Files\\nodejs\\node.exe',
+  resolveCommandDurationMs: 2
+}
+[2026-12-09 13:41:40.681] [pid:22196] [zcode-agent] ZCode agent command resolved {
+  workspaceKey: 'V:\\_TEMP_\\zaicode-sup-worker-fspB2Z\\healthy',
+  command: 'C:\\Program Files\\nodejs\\node.exe',
+  effectiveCommand: 'C:\\Program Files\\nodejs\\node.exe',
+  resolveCommandDurationMs: 0
+}
+✔ project OFF fences its late decision while a sibling can still land once (36.5627ms)
+[2026-12-09 13:41:40.682] [pid:22196] [zcode-agent] ZCode agent spawn preflight {
+  workspaceKey: 'V:\\_TEMP_\\zaicode-sup-worker-fspB2Z\\a',
+  spawnPreflight: {
+    command: 'C:\\Program Files\\nodejs\\node.exe',
+    args: [ 'V:\\_TEMP_\\zaicode-sup-worker-fspB2Z\\worker.cjs', '60442' ],
+    requestedCwd: 'V:\\_TEMP_\\zaicode-sup-worker-fspB2Z\\a',
+    cwd: 'V:\\_TEMP_\\zaicode-sup-worker-fspB2Z\\a',
+    cwdSource: 'workspace',
+    commandPathKind: 'absolute',
+    commandExists: true,
+    cwdExists: true
+  }
+}
+[2026-12-09 13:41:40.691] [pid:22196] [zcode-agent] ZCode agent process started {
+  workspaceKey: 'V:\\_TEMP_\\zaicode-sup-worker-fspB2Z\\a',
+  command: 'C:\\Program Files\\nodejs\\node.exe',
+  cwd: 'V:\\_TEMP_\\zaicode-sup-worker-fspB2Z\\a',
+  pid: 10412,
+  lane: 'director-inference',
+  startReason: 'director-inference',
+  runtimeGeneration: 1,
+  runtimeInstanceId: 'agent-fbc6f464-12f9-43ac-85bd-3c85dc17857e',
+  durationMs: 20
+}
+[2026-12-09 13:41:40.691] [pid:22196] [zcode-agent] ZCode agent spawn preflight {
+  workspaceKey: 'V:\\_TEMP_\\zaicode-sup-worker-fspB2Z\\b',
+  spawnPreflight: {
+    command: 'C:\\Program Files\\nodejs\\node.exe',
+    args: [ 'V:\\_TEMP_\\zaicode-sup-worker-fspB2Z\\worker.cjs', '60442' ],
+    requestedCwd: 'V:\\_TEMP_\\zaicode-sup-worker-fspB2Z\\b',
+    cwd: 'V:\\_TEMP_\\zaicode-sup-worker-fspB2Z\\b',
+    cwdSource: 'workspace',
+    commandPathKind: 'absolute',
+    commandExists: true,
+    cwdExists: true
+  }
+}
+[2026-12-09 13:41:40.697] [pid:22196] [zcode-agent] ZCode agent process started {
+  workspaceKey: 'V:\\_TEMP_\\zaicode-sup-worker-fspB2Z\\b',
+  command: 'C:\\Program Files\\nodejs\\node.exe',
+  cwd: 'V:\\_TEMP_\\zaicode-sup-worker-fspB2Z\\b',
+  pid: 20848,
+  lane: 'director-inference',
+  startReason: 'director-inference',
+  runtimeGeneration: 1,
+  runtimeInstanceId: 'agent-4060c760-d8c8-4713-8f8b-7c23fe8d9dfd',
+  durationMs: 24
+}
+[2026-12-09 13:41:40.697] [pid:22196] [zcode-agent] ZCode agent spawn preflight {
+  workspaceKey: 'V:\\_TEMP_\\zaicode-sup-worker-fspB2Z\\c',
+  spawnPreflight: {
+    command: 'C:\\Program Files\\nodejs\\node.exe',
+    args: [ 'V:\\_TEMP_\\zaicode-sup-worker-fspB2Z\\worker.cjs', '60442' ],
+    requestedCwd: 'V:\\_TEMP_\\zaicode-sup-worker-fspB2Z\\c',
+    cwd: 'V:\\_TEMP_\\zaicode-sup-worker-fspB2Z\\c',
+    cwdSource: 'workspace',
+    commandPathKind: 'absolute',
+    commandExists: true,
+    cwdExists: true
+  }
+}
+[2026-12-09 13:41:40.703] [pid:22196] [zcode-agent] ZCode agent process started {
+  workspaceKey: 'V:\\_TEMP_\\zaicode-sup-worker-fspB2Z\\c',
+  command: 'C:\\Program Files\\nodejs\\node.exe',
+  cwd: 'V:\\_TEMP_\\zaicode-sup-worker-fspB2Z\\c',
+  pid: 23800,
+  lane: 'director-inference',
+  startReason: 'director-inference',
+  runtimeGeneration: 1,
+  runtimeInstanceId: 'agent-170cb462-c997-47b4-9248-bf188aad53e9',
+  durationMs: 28
+}
+[2026-12-09 13:41:40.703] [pid:22196] [zcode-agent] ZCode agent spawn preflight {
+  workspaceKey: 'V:\\_TEMP_\\zaicode-sup-worker-fspB2Z\\d',
+  spawnPreflight: {
+    command: 'C:\\Program Files\\nodejs\\node.exe',
+    args: [ 'V:\\_TEMP_\\zaicode-sup-worker-fspB2Z\\worker.cjs', '60442' ],
+    requestedCwd: 'V:\\_TEMP_\\zaicode-sup-worker-fspB2Z\\d',
+    cwd: 'V:\\_TEMP_\\zaicode-sup-worker-fspB2Z\\d',
+    cwdSource: 'workspace',
+    commandPathKind: 'absolute',
+    commandExists: true,
+    cwdExists: true
+  }
+}
+[2026-12-09 13:41:40.709] [pid:22196] [zcode-agent] ZCode agent process started {
+  workspaceKey: 'V:\\_TEMP_\\zaicode-sup-worker-fspB2Z\\d',
+  command: 'C:\\Program Files\\nodejs\\node.exe',
+  cwd: 'V:\\_TEMP_\\zaicode-sup-worker-fspB2Z\\d',
+  pid: 2184,
+  lane: 'director-inference',
+  startReason: 'director-inference',
+  runtimeGeneration: 1,
+  runtimeInstanceId: 'agent-6f3f080a-daba-49be-a7da-62796cc8186c',
+  durationMs: 31
+}
+[2026-12-09 13:41:40.710] [pid:22196] [zcode-agent] ZCode agent spawn preflight {
+  workspaceKey: 'V:\\_TEMP_\\zaicode-sup-worker-fspB2Z\\healthy',
+  spawnPreflight: {
+    command: 'C:\\Program Files\\nodejs\\node.exe',
+    args: [ 'V:\\_TEMP_\\zaicode-sup-worker-fspB2Z\\worker.cjs', '60442' ],
+    requestedCwd: 'V:\\_TEMP_\\zaicode-sup-worker-fspB2Z\\healthy',
+    cwd: 'V:\\_TEMP_\\zaicode-sup-worker-fspB2Z\\healthy',
+    cwdSource: 'workspace',
+    commandPathKind: 'absolute',
+    commandExists: true,
+    cwdExists: true
+  }
+}
+[2026-12-09 13:41:40.723] [pid:22196] [zcode-agent] ZCode agent process started {
+  workspaceKey: 'V:\\_TEMP_\\zaicode-sup-worker-fspB2Z\\healthy',
+  command: 'C:\\Program Files\\nodejs\\node.exe',
+  cwd: 'V:\\_TEMP_\\zaicode-sup-worker-fspB2Z\\healthy',
+  pid: 19572,
+  lane: 'director-inference',
+  startReason: 'director-inference',
+  runtimeGeneration: 1,
+  runtimeInstanceId: 'agent-098a9a84-93c7-41b1-8c53-b4375ed0890d',
+  durationMs: 42
+}
+[2026-12-09 13:41:41.777] [pid:22196] [zcode-agent] ZCode agent process exited {
+  workspaceKey: 'V:\\_TEMP_\\zaicode-sup-worker-fspB2Z\\healthy',
+  pid: 19572,
+  runtimeIdentity: 'V:\\_TEMP_\\zaicode-sup-worker-fspB2Z\\healthy:1:19572:director-inference',
+  code: 0,
+  signal: null,
+  terminationKind: 'expected',
+  terminationReason: 'manager-dispose'
+}
+[2026-12-09 13:41:41.778] [pid:22196] [zcode-agent] ZCode agent process cleanup completed {
+  workspaceKey: 'V:\\_TEMP_\\zaicode-sup-worker-fspB2Z\\healthy',
+  pid: 19572,
+  runtimeIdentity: 'V:\\_TEMP_\\zaicode-sup-worker-fspB2Z\\healthy:1:19572:director-inference',
+  reason: 'manager-dispose'
+}
+[2026-12-09 13:41:47.849] [pid:22196] [zcode-agent-process-tree] 请求 runtime 进程树退出失败 pid=10412 status=128: Error: Command failed: taskkill /PID 10412 /T
+ERROR: The process with PID 28176 (child process of PID 10412) could not be terminated.
+Reason: This process can only be terminated forcefully (with /F option).
+ERROR: The process with PID 10412 (child process of PID 22196) could not be terminated.
+Reason: One or more child processes of this process were still running.
+
+    at genericNodeError (node:internal/errors:999:15)
+    at wrappedFn (node:internal/errors:544:14)
+    at ChildProcess.exithandler (node:child_process:420:12)
+    at ChildProcess.emit (node:events:514:20)
+    at maybeClose (node:internal/child_process:1156:16)
+    at ChildProcess._handle.onexit (node:internal/child_process:334:5) {
+  code: 128,
+  killed: false,
+  signal: null,
+  cmd: 'taskkill /PID 10412 /T'
+} ERROR: The process with PID 28176 (child process of PID 10412) could not be terminated.
+Reason: This process can only be terminated forcefully (with /F option).
+ERROR: The process with PID 10412 (child process of PID 22196) could not be terminated.
+Reason: One or more child processes of this process were still running.
+
+[2026-12-09 13:41:48.043] [pid:22196] [zcode-agent-process-tree] 请求 runtime 进程树退出失败 pid=20848 status=128: Error: Command failed: taskkill /PID 20848 /T
+ERROR: The process with PID 25184 (child process of PID 20848) could not be terminated.
+Reason: This process can only be terminated forcefully (with /F option).
+ERROR: The process with PID 20848 (child process of PID 22196) could not be terminated.
+Reason: One or more child processes of this process were still running.
+
+    at genericNodeError (node:internal/errors:999:15)
+    at wrappedFn (node:internal/errors:544:14)
+    at ChildProcess.exithandler (node:child_process:420:12)
+    at ChildProcess.emit (node:events:514:20)
+    at maybeClose (node:internal/child_process:1156:16)
+    at ChildProcess._handle.onexit (node:internal/child_process:334:5) {
+  code: 128,
+  killed: false,
+  signal: null,
+  cmd: 'taskkill /PID 20848 /T'
+} ERROR: The process with PID 25184 (child process of PID 20848) could not be terminated.
+Reason: This process can only be terminated forcefully (with /F option).
+ERROR: The process with PID 20848 (child process of PID 22196) could not be terminated.
+Reason: One or more child processes of this process were still running.
+
+[2026-12-09 13:41:48.101] [pid:22196] [zcode-agent] ZCode agent process exited {
+  workspaceKey: 'V:\\_TEMP_\\zaicode-sup-worker-fspB2Z\\a',
+  pid: 10412,
+  runtimeIdentity: 'V:\\_TEMP_\\zaicode-sup-worker-fspB2Z\\a:1:10412:director-inference',
+  code: 1,
+  signal: null,
+  terminationKind: 'expected',
+  terminationReason: 'manager-dispose'
+}
+[2026-12-09 13:41:48.101] [pid:22196] [zcode-agent] ZCode agent process cleanup completed {
+  workspaceKey: 'V:\\_TEMP_\\zaicode-sup-worker-fspB2Z\\a',
+  pid: 10412,
+  runtimeIdentity: 'V:\\_TEMP_\\zaicode-sup-worker-fspB2Z\\a:1:10412:director-inference',
+  reason: 'manager-dispose'
+}
+[2026-12-09 13:41:48.123] [pid:22196] [zcode-agent-process-tree] 请求 runtime 进程树退出失败 pid=2184 status=128: Error: Command failed: taskkill /PID 2184 /T
+ERROR: The process with PID 28948 (child process of PID 2184) could not be terminated.
+Reason: This process can only be terminated forcefully (with /F option).
+ERROR: The process with PID 2184 (child process of PID 22196) could not be terminated.
+Reason: One or more child processes of this process were still running.
+
+    at genericNodeError (node:internal/errors:999:15)
+    at wrappedFn (node:internal/errors:544:14)
+    at ChildProcess.exithandler (node:child_process:420:12)
+    at ChildProcess.emit (node:events:514:20)
+    at maybeClose (node:internal/child_process:1156:16)
+    at ChildProcess._handle.onexit (node:internal/child_process:334:5) {
+  code: 128,
+  killed: false,
+  signal: null,
+  cmd: 'taskkill /PID 2184 /T'
+} ERROR: The process with PID 28948 (child process of PID 2184) could not be terminated.
+Reason: This process can only be terminated forcefully (with /F option).
+ERROR: The process with PID 2184 (child process of PID 22196) could not be terminated.
+Reason: One or more child processes of this process were still running.
+
+[2026-12-09 13:41:48.185] [pid:22196] [zcode-agent-process-tree] 请求 runtime 进程树退出失败 pid=23800 status=128: Error: Command failed: taskkill /PID 23800 /T
+ERROR: The process with PID 20908 (child process of PID 23800) could not be terminated.
+Reason: This process can only be terminated forcefully (with /F option).
+ERROR: The process with PID 23800 (child process of PID 22196) could not be terminated.
+Reason: One or more child processes of this process were still running.
+
+    at genericNodeError (node:internal/errors:999:15)
+    at wrappedFn (node:internal/errors:544:14)
+    at ChildProcess.exithandler (node:child_process:420:12)
+    at ChildProcess.emit (node:events:514:20)
+    at maybeClose (node:internal/child_process:1156:16)
+    at ChildProcess._handle.onexit (node:internal/child_process:334:5) {
+  code: 128,
+  killed: false,
+  signal: null,
+  cmd: 'taskkill /PID 23800 /T'
+} ERROR: The process with PID 20908 (child process of PID 23800) could not be terminated.
+Reason: This process can only be terminated forcefully (with /F option).
+ERROR: The process with PID 23800 (child process of PID 22196) could not be terminated.
+Reason: One or more child processes of this process were still running.
+
+[2026-12-09 13:41:48.245] [pid:22196] [zcode-agent] ZCode agent process exited {
+  workspaceKey: 'V:\\_TEMP_\\zaicode-sup-worker-fspB2Z\\b',
+  pid: 20848,
+  runtimeIdentity: 'V:\\_TEMP_\\zaicode-sup-worker-fspB2Z\\b:1:20848:director-inference',
+  code: 1,
+  signal: null,
+  terminationKind: 'expected',
+  terminationReason: 'manager-dispose'
+}
+[2026-12-09 13:41:48.256] [pid:22196] [zcode-agent] ZCode agent process exited {
+  workspaceKey: 'V:\\_TEMP_\\zaicode-sup-worker-fspB2Z\\c',
+  pid: 23800,
+  runtimeIdentity: 'V:\\_TEMP_\\zaicode-sup-worker-fspB2Z\\c:1:23800:director-inference',
+  code: 1,
+  signal: null,
+  terminationKind: 'expected',
+  terminationReason: 'manager-dispose'
+}
+[2026-12-09 13:41:48.256] [pid:22196] [zcode-agent] ZCode agent process cleanup completed {
+  workspaceKey: 'V:\\_TEMP_\\zaicode-sup-worker-fspB2Z\\c',
+  pid: 23800,
+  runtimeIdentity: 'V:\\_TEMP_\\zaicode-sup-worker-fspB2Z\\c:1:23800:director-inference',
+  reason: 'manager-dispose'
+}
+[2026-12-09 13:41:48.257] [pid:22196] [zcode-agent] ZCode agent process exited {
+  workspaceKey: 'V:\\_TEMP_\\zaicode-sup-worker-fspB2Z\\d',
+  pid: 2184,
+  runtimeIdentity: 'V:\\_TEMP_\\zaicode-sup-worker-fspB2Z\\d:1:2184:director-inference',
+  code: 1,
+  signal: null,
+  terminationKind: 'expected',
+  terminationReason: 'manager-dispose'
+}
+[2026-12-09 13:41:48.257] [pid:22196] [zcode-agent] ZCode agent process cleanup completed {
+  workspaceKey: 'V:\\_TEMP_\\zaicode-sup-worker-fspB2Z\\d',
+  pid: 2184,
+  runtimeIdentity: 'V:\\_TEMP_\\zaicode-sup-worker-fspB2Z\\d:1:2184:director-inference',
+  reason: 'manager-dispose'
+}
+[2026-12-09 13:41:53.763] [pid:22196] [zcode-agent-service] Director inference worker cleanup attempt failed {
+  operationId: 'director-supervise:sup-dec:c6679e48-f75c-4dfe-806c-9e799b8812a0:1',
+  attempt: 1,
+  error: Error: worker cleanup attempt 1 did not settle within 10000ms
+      at Timeout.<anonymous> (V:\___VAC\__K\__CODE\_AI_STUFF_AGENTIC\_ZAICODE\zcode\packages\services\src\zaicode\zaicodeDirectorWorkerCleanup.ts:39:28)
+      at listOnTimeout (node:internal/timers:685:17)
+      at process.processTimers (node:internal/timers:618:7)
+}
+[2026-12-09 13:41:54.017] [pid:22196] [zcode-agent-process-tree] runtime 进程树绝对 deadline 后仍有残留 pid=24292
+[2026-12-09 13:41:54.018] [pid:22196] [zcode-agent] ZCode agent process cleanup retrying during manager dispose {
+  workspaceKey: 'V:\\_TEMP_\\zaicode-sup-worker-fspB2Z\\b',
+  pid: 20848,
+  runtimeIdentity: 'V:\\_TEMP_\\zaicode-sup-worker-fspB2Z\\b:1:20848:director-inference',
+  cleanupStage: 'manager-dispose',
+  errorName: 'Error',
+  error: Error: runtime process tree cleanup incomplete; remaining pid=24292
+      at ZCodeStdioTransport.disposeAndWaitOnce (V:\___VAC\__K\__CODE\_AI_STUFF_AGENTIC\_ZAICODE\zcode\packages\services\src\zcode-agent\zcodeStdioTransport.ts:205:13)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async ZCodeProtocolClient.disposeAndWait (V:\___VAC\__K\__CODE\_AI_STUFF_AGENTIC\_ZAICODE\zcode\packages\services\src\zcode-agent\zcodeProtocolClient.ts:258:7)
+      at async ZCodeAgentProcessManager.cleanupManagedProcessWithRetry (V:\___VAC\__K\__CODE\_AI_STUFF_AGENTIC\_ZAICODE\zcode\packages\services\src\zcode-agent\zcodeAgentProcessManager.ts:811:7)
+      at async ZCodeAgentProcessManager.cleanupManagedProcessForShutdown (V:\___VAC\__K\__CODE\_AI_STUFF_AGENTIC\_ZAICODE\zcode\packages\services\src\zcode-agent\zcodeAgentProcessManager.ts:794:5)
+      at async Promise.all (index 0)
+      at async ZCodeAgentProcessManager.disposeAllAndWait (V:\___VAC\__K\__CODE\_AI_STUFF_AGENTIC\_ZAICODE\zcode\packages\services\src\zcode-agent\zcodeAgentProcessManager.ts:1490:7)
+}
+[2026-12-09 13:42:02.279] [pid:22196] [zcode-agent-process-tree] runtime 进程树绝对 deadline 后仍有残留 pid=24292
+[2026-12-09 13:42:02.280] [pid:22196] [zcode-agent] ZCode agent process cleanup failed {
+  workspaceKey: 'V:\\_TEMP_\\zaicode-sup-worker-fspB2Z\\b',
+  pid: 20848,
+  runtimeIdentity: 'V:\\_TEMP_\\zaicode-sup-worker-fspB2Z\\b:1:20848:director-inference',
+  reason: 'manager-dispose-retry',
+  retryScope: 'manager dispose',
+  error: Error: runtime process tree cleanup incomplete; remaining pid=24292
+      at ZCodeStdioTransport.disposeAndWaitOnce (V:\___VAC\__K\__CODE\_AI_STUFF_AGENTIC\_ZAICODE\zcode\packages\services\src\zcode-agent\zcodeStdioTransport.ts:205:13)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async ZCodeProtocolClient.disposeAndWait (V:\___VAC\__K\__CODE\_AI_STUFF_AGENTIC\_ZAICODE\zcode\packages\services\src\zcode-agent\zcodeProtocolClient.ts:258:7)
+      at async ZCodeAgentProcessManager.cleanupManagedProcessWithRetry (V:\___VAC\__K\__CODE\_AI_STUFF_AGENTIC\_ZAICODE\zcode\packages\services\src\zcode-agent\zcodeAgentProcessManager.ts:827:9)
+      at async ZCodeAgentProcessManager.cleanupManagedProcessForShutdown (V:\___VAC\__K\__CODE\_AI_STUFF_AGENTIC\_ZAICODE\zcode\packages\services\src\zcode-agent\zcodeAgentProcessManager.ts:794:5)
+      at async Promise.all (index 0)
+      at async ZCodeAgentProcessManager.disposeAllAndWait (V:\___VAC\__K\__CODE\_AI_STUFF_AGENTIC\_ZAICODE\zcode\packages\services\src\zcode-agent\zcodeAgentProcessManager.ts:1490:7)
+}
+[2026-12-09 13:42:02.280] [pid:22196] [zcode-agent-service] Director inference worker cleanup attempt failed {
+  operationId: 'director-supervise:sup-dec:c6679e48-f75c-4dfe-806c-9e799b8812a0:1',
+  attempt: 2,
+  error: Error: runtime process tree cleanup incomplete; remaining pid=24292
+      at ZCodeStdioTransport.disposeAndWaitOnce (V:\___VAC\__K\__CODE\_AI_STUFF_AGENTIC\_ZAICODE\zcode\packages\services\src\zcode-agent\zcodeStdioTransport.ts:205:13)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async ZCodeProtocolClient.disposeAndWait (V:\___VAC\__K\__CODE\_AI_STUFF_AGENTIC\_ZAICODE\zcode\packages\services\src\zcode-agent\zcodeProtocolClient.ts:258:7)
+      at async ZCodeAgentProcessManager.cleanupManagedProcessWithRetry (V:\___VAC\__K\__CODE\_AI_STUFF_AGENTIC\_ZAICODE\zcode\packages\services\src\zcode-agent\zcodeAgentProcessManager.ts:827:9)
+      at async ZCodeAgentProcessManager.cleanupManagedProcessForShutdown (V:\___VAC\__K\__CODE\_AI_STUFF_AGENTIC\_ZAICODE\zcode\packages\services\src\zcode-agent\zcodeAgentProcessManager.ts:794:5)
+      at async Promise.all (index 0)
+      at async ZCodeAgentProcessManager.disposeAllAndWait (V:\___VAC\__K\__CODE\_AI_STUFF_AGENTIC\_ZAICODE\zcode\packages\services\src\zcode-agent\zcodeAgentProcessManager.ts:1490:7)
+}
+[2026-12-09 13:42:15.566] [pid:22196] [zcode-agent-process-tree] runtime 进程树绝对 deadline 后仍有残留 pid=24292
+[2026-12-09 13:42:15.567] [pid:22196] [zcode-agent] ZCode agent process cleanup retrying during manager dispose {
+  workspaceKey: 'V:\\_TEMP_\\zaicode-sup-worker-fspB2Z\\b',
+  pid: 20848,
+  runtimeIdentity: 'V:\\_TEMP_\\zaicode-sup-worker-fspB2Z\\b:1:20848:director-inference',
+  cleanupStage: 'manager-dispose',
+  errorName: 'Error',
+  error: Error: runtime process tree cleanup incomplete; remaining pid=24292
+      at ZCodeStdioTransport.disposeAndWaitOnce (V:\___VAC\__K\__CODE\_AI_STUFF_AGENTIC\_ZAICODE\zcode\packages\services\src\zcode-agent\zcodeStdioTransport.ts:205:13)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async ZCodeProtocolClient.disposeAndWait (V:\___VAC\__K\__CODE\_AI_STUFF_AGENTIC\_ZAICODE\zcode\packages\services\src\zcode-agent\zcodeProtocolClient.ts:258:7)
+      at async ZCodeAgentProcessManager.cleanupManagedProcessWithRetry (V:\___VAC\__K\__CODE\_AI_STUFF_AGENTIC\_ZAICODE\zcode\packages\services\src\zcode-agent\zcodeAgentProcessManager.ts:811:7)
+      at async ZCodeAgentProcessManager.cleanupManagedProcessForShutdown (V:\___VAC\__K\__CODE\_AI_STUFF_AGENTIC\_ZAICODE\zcode\packages\services\src\zcode-agent\zcodeAgentProcessManager.ts:794:5)
+      at async Promise.all (index 0)
+      at async ZCodeAgentProcessManager.disposeAllAndWait (V:\___VAC\__K\__CODE\_AI_STUFF_AGENTIC\_ZAICODE\zcode\packages\services\src\zcode-agent\zcodeAgentProcessManager.ts:1490:7)
+      at async <anonymous> (V:\___VAC\__K\__CODE\_AI_STUFF_AGENTIC\_ZAICODE\zcode\packages\services\src\zaicode\zaicodeDirectorWorkerCleanup.ts:35:9)
+}
+[2026-12-09 13:42:17.336] [pid:22196] [zcode-agent-service] Director inference worker cleanup attempt failed {
+  operationId: 'director-supervise:sup-dec:c6679e48-f75c-4dfe-806c-9e799b8812a0:1',
+  attempt: 3,
+  error: Error: worker cleanup attempt 3 did not settle within 10000ms
+      at Timeout.<anonymous> (V:\___VAC\__K\__CODE\_AI_STUFF_AGENTIC\_ZAICODE\zcode\packages\services\src\zaicode\zaicodeDirectorWorkerCleanup.ts:39:28)
+      at listOnTimeout (node:internal/timers:685:17)
+      at process.processTimers (node:internal/timers:618:7)
+}
+[2026-12-09 13:42:17.337] [pid:22196] [zcode-agent-service] Director inference worker cleanup is unconfirmed; the worker stays quarantined and its capacity stays accounted {
+  operationId: 'director-supervise:sup-dec:c6679e48-f75c-4dfe-806c-9e799b8812a0:1',
+  failedAttempts: [ 1, 2, 3 ]
+}
+✖ four abort-ignoring workers close their sockets before a healthy Director request is admitted (36694.7236ms)
+✔ pending AUDIT 1x follows changed source across a Host restart (711.7959ms)
+✔ an initial completion lost from the Host event stream supplies real task and response (118.2423ms)
+✔ the executor event reader accepts runtime start and tool capability evidence (3.5065ms)
+✔ cold handback reconstructs the terminal turn from bound session records (278.0341ms)
+✔ executor waits scan source only after a closure signal and recheck the layer (17.5497ms)
+✔ partial evidence permits diagnostics while withholding audit dispatch and convergence (29.4318ms)
+✔ an expired supervisory source read is aborted and a later read can dispatch (60.8104ms)
+✔ a missing provider configuration retries after restoration with the same source and no uncertain charge (23.8712ms)
+[2026-12-09 13:42:23.824] [pid:22196] [zcode-agent-process-tree] runtime 进程树绝对 deadline 后仍有残留 pid=24292
+[2026-12-09 13:42:23.826] [pid:22196] [zcode-agent] ZCode agent process cleanup failed {
+  workspaceKey: 'V:\\_TEMP_\\zaicode-sup-worker-fspB2Z\\b',
+  pid: 20848,
+  runtimeIdentity: 'V:\\_TEMP_\\zaicode-sup-worker-fspB2Z\\b:1:20848:director-inference',
+  reason: 'manager-dispose-retry',
+  retryScope: 'manager dispose',
+  error: Error: runtime process tree cleanup incomplete; remaining pid=24292
+      at ZCodeStdioTransport.disposeAndWaitOnce (V:\___VAC\__K\__CODE\_AI_STUFF_AGENTIC\_ZAICODE\zcode\packages\services\src\zcode-agent\zcodeStdioTransport.ts:205:13)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async ZCodeProtocolClient.disposeAndWait (V:\___VAC\__K\__CODE\_AI_STUFF_AGENTIC\_ZAICODE\zcode\packages\services\src\zcode-agent\zcodeProtocolClient.ts:258:7)
+      at async ZCodeAgentProcessManager.cleanupManagedProcessWithRetry (V:\___VAC\__K\__CODE\_AI_STUFF_AGENTIC\_ZAICODE\zcode\packages\services\src\zcode-agent\zcodeAgentProcessManager.ts:827:9)
+      at async ZCodeAgentProcessManager.cleanupManagedProcessForShutdown (V:\___VAC\__K\__CODE\_AI_STUFF_AGENTIC\_ZAICODE\zcode\packages\services\src\zcode-agent\zcodeAgentProcessManager.ts:794:5)
+      at async Promise.all (index 0)
+      at async ZCodeAgentProcessManager.disposeAllAndWait (V:\___VAC\__K\__CODE\_AI_STUFF_AGENTIC\_ZAICODE\zcode\packages\services\src\zcode-agent\zcodeAgentProcessManager.ts:1490:7)
+}
+✔ a replacement Host charges the outstanding consultation before a later retry (30032.8806ms)
+✔ one-shot transaction preserves a concurrent enqueue (25.363ms)
+✔ one-shot transaction preserves pre-commit cancellation (13.2372ms)
+✔ one-shot projection surfaces corrupt bytes without rewriting them as an empty queue (1.5926ms)
+✔ Supervisory loop: independent Director model reasons, validates, and dispatches focused verification (11.8089ms)
+✔ Supervisory revalidation rejects a decision when the cached source changes during inference (9.3119ms)
+✔ Supervisory loop R03: invalid JSON enters bounded correction and recovers without failing campaign (13.1076ms)
+✔ Supervisory loop R20: explicit Stop during pending inference does not deadlock and discards late reply (8.5395ms)
+✔ Supervisory loop R02/R18: HTTP 429 enters durable provider cooldown and recovers once cooldown expires (20.4322ms)
+✔ Mixed-state admission (§7) + session rebinding (§8) + heartbeat recovery gaps (§10) (6.546ms)
+✔ Interactive Director Chat: dispatches Host-validated executor instructions and project reviews from natural operator commands (7.3684ms)
+✔ Rejected report preservation (§11), diagnostic no-change (§16), parser/validator guards, and slot fencing (§13) (5.1506ms)

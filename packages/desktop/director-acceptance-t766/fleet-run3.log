@@ -1,0 +1,25 @@
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'README.md', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'calc.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'calc.test.mjs', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'README.md', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'calc.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'calc.test.mjs', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'README.md', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'calc.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'calc.test.mjs', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'README.md', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'calc.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'calc.test.mjs', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'README.md', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'calc.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'calc.test.mjs', LF will be replaced by CRLF the next time Git touches it
+{
+  "pass": false,
+  "receiptPath": "packages/desktop/director-acceptance-t766/fleet-run3.json",
+  "error": "AssertionError [ERR_ASSERTION]: V:\\_TEMP_\\zaicode-director-fleet-pPAp0z\\FleetDelta: first corrective handoff admitted\n    at V:\\___VAC\\__K\\__CODE\\_AI_STUFF_AGENTIC\\_ZAICODE\\zcode\\packages\\desktop\\scripts\\verify-director-fleet-e2e.cjs:302:14\n    at async Promise.all (index 3)\n    at async main (V:\\___VAC\\__K\\__CODE\\_AI_STUFF_AGENTIC\\_ZAICODE\\zcode\\packages\\desktop\\scripts\\verify-director-fleet-e2e.cjs:338:21)"
+}

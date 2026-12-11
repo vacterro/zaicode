@@ -11,7 +11,6 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu.js";
 import { ControlHintTooltip } from "@/ControlHintTooltip.js";
-import { useConfirmDialog } from "@/hooks/useConfirmDialog.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import {
   collectArchivedTaskDeletion,
@@ -37,7 +36,6 @@ export function DeleteAllArchivedTasksButton({
   onRefresh?: () => Promise<void>;
 }) {
   const { intl } = useZCodeIntl();
-  const confirmDialog = useConfirmDialog();
   const inFlight = useRef(false);
   const [busy, setBusy] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -61,21 +59,6 @@ export function DeleteAllArchivedTasksButton({
         setResultMessage(unavailable || intl.formatMessage({ id: "taskList.noArchivedTasks" }));
         return;
       }
-      const confirmed = await confirmDialog({
-        title: intl.formatMessage(
-          { id: "taskList.deleteAllArchivedTitle" },
-          { count: selection.count },
-        ),
-        description: [
-          intl.formatMessage({ id: "confirmDialog.archivedTaskDeleteDescription" }),
-          unavailable,
-        ]
-          .filter(Boolean)
-          .join("\n\n"),
-        confirmLabel: intl.formatMessage({ id: "taskList.deleteAllArchived" }),
-        confirmVariant: "destructive",
-      });
-      if (!confirmed) return;
       const result = await deleteArchivedTaskSelection(selection, onDeleted);
       setResultMessage(
         [

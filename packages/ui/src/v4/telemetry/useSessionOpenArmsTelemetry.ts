@@ -5,6 +5,7 @@ import {
   reportSessionOpenResult,
   reportSessionOpenStart,
   getSessionClickStartedAt,
+  getSessionClickAttempt,
   clearSessionClick,
   type SessionOpenIdentity,
   type SessionOpenKind,
@@ -98,6 +99,12 @@ function finishSessionOpen(
         ? Math.max(0, rendererTiming.snapshotAppliedAt - clickStartedAt)
         : Math.max(0, currentNow - clickStartedAt)
       : undefined;
+  // 「权威投影已落地」与「首个可见历史行已上屏」是两个不同事实：前者可以没有行
+  // （真实空会话），后者必须有行。两个字段分别填，不再让其中任何一个空着。
+  const clickToAuthoritativeMs =
+    clickStartedAt !== undefined && rendererTiming?.snapshotAppliedAt !== undefined
+      ? Math.max(0, rendererTiming.snapshotAppliedAt - clickStartedAt)
+      : undefined;
 
   reportSessionOpenResult(
     {
@@ -107,6 +114,8 @@ function finishSessionOpen(
       clickToShellMs,
       clickToFirstMessageMs,
       clickToInteractiveMs,
+      clickToAuthoritativeMs,
+      clickToHistoryMs: clickToFirstMessageMs,
       errorPhase: status === "EVENTUAL_SUCCESS" ? undefined : "conversation_subscribe",
       errorCode: errorCodeFromMessage(options.errorMessage ?? null),
       rendererPrepareMs: rendererTiming?.rendererPrepareMs,
@@ -186,6 +195,8 @@ export function useSessionOpenArmsTelemetry({
         openTrigger: openTrigger ?? "pane",
         openKind: resolvedOpenKind,
         clientMode: "desktop-continuous",
+        // T-561 S1: 同一会话的第几次导航尝试；快速 A/B/A 不再被合并成一次。
+        attemptCount: getSessionClickAttempt(sessionId),
       },
       startedAt: startedAt ?? now(),
       finished: false,

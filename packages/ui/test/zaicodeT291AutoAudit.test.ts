@@ -50,9 +50,10 @@ test("T-291 R001: the automatic-admission gate respects the persisted opt-out", 
     "utf8",
   );
   assert.ok(
-    service.includes("return policy.smartMode && policy.autoAudits && !project.disabled;") &&
+    service.includes("return policy.smartMode && reviewerAdmits(project.workspaceKey) && !project.disabled;") &&
+      service.includes("resolveZaicodeReviewerPolicy") &&
       service.includes("if (!stillEnabled(project.workspaceKey)) continue;"),
-    "the effective per-project AUTO and audit opt-outs gate automatic admission, including fresh rechecks",
+    "the effective per-project AUTO and Reviewer opt-outs gate automatic admission, including fresh rechecks",
   );
   assert.ok(
     service.includes("autoAudits: enabled"),

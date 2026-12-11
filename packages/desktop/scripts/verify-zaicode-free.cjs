@@ -32,7 +32,7 @@ const executablePath = path.resolve(positional[0] ?? path.resolve(__dirname, "..
 const outDir = option("--out");
 const prompt = option("--prompt") ?? "Reply with one short sentence that contains the word PONG.";
 const routerPackage = option("--router-package");
-const tempBase = path.join(process.env.LOCALAPPDATA ?? os.tmpdir(), "Temp");
+const tempBase = os.tmpdir();
 fs.mkdirSync(tempBase, { recursive: true });
 const profile = fs.mkdtempSync(path.join(tempBase, "zaicode-free-"));
 const project = path.join(profile, "first-project");

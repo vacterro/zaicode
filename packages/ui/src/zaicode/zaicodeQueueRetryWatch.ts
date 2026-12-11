@@ -18,6 +18,7 @@ import { useZaicodeUiPrefs } from "./zaicodeUiPrefs.js";
 import { useZaicodeLiveRuns } from "./zaicodeLiveRuns.js";
 import {
   currentZaicodeRetrySafety,
+  zaicodeRecoveryClaimed,
   type ZaicodeQueueRetryEpisode,
 } from "./zaicodeRetrySafety.js";
 import {
@@ -25,6 +26,7 @@ import {
   recordZaicodeQueueResumeAttempt,
   zaicodeQueueResumeAttempts,
 } from "./zaicodeQueueAutoResume.js";
+import { zaicodeReplaySafetyAllowsQueuePromotion } from "./zaicodeReplaySafety.js";
 import { isZaicodeCleanupInProgress, isSessionRetired } from "./zaicodeCleanupFence.js";
 
 /**
@@ -50,8 +52,24 @@ export interface BackgroundQueueRetryCandidate {
   queueHeadId: string;
   attempts: number;
   pauseReasonCode: string | null;
+  /** T-493: true when the brief, not an old episode, is what named this session. */
+  discoveredFromBrief: boolean;
 }
 
+/**
+ * T-493 (SAIHANDOFF 2026-11-04, handoff 1): the enumeration authority.
+ *
+ * The old picker walked `queueEpisodes` only -- episodes are written when the
+ * engine classifies a pause, and the pane was the only thing that ever created
+ * one. A hidden session whose queue newly paused on an error therefore had no
+ * episode, never entered the candidate set, and only a pane mount armed recovery.
+ *
+ * Now the sessions-index projection is the authority: every error-paused queue
+ * arrives through `brief.queue`, whatever is mounted. Episodes stay as the
+ * durable per-head attempt budget, adopted when a session is admitted, never as
+ * the discovery gate. A session with a queue but no episode is a first-class
+ * candidate, and an episode whose head item no longer matches starts over.
+ */
 export function pickZaicodeBackgroundQueueRetrySessions(
   episodes: Record<string, ZaicodeQueueRetryEpisode>,
   briefs: readonly ZaicodeSessionBrief[],
@@ -66,37 +84,64 @@ export function pickZaicodeBackgroundQueueRetrySessions(
 ): BackgroundQueueRetryCandidate[] {
   const briefsById = new Map(briefs.map((b) => [b.sessionId, b]));
   const candidates: BackgroundQueueRetryCandidate[] = [];
+  // Union, ordered by session id so the sweep is deterministic: every session the
+  // live projection shows with an error-paused queue, plus every session an old
+  // episode still remembers (so a queue the projection stopped reporting -- a
+  // dropped connection, a hidden project -- does not silently lose its budget).
+  const sessionIds = new Set<string>([...Object.keys(episodes), ...briefsById.keys()]);
 
-  for (const [sessionId, episode] of Object.entries(episodes)) {
+  for (const sessionId of sessionIds) {
+    const episode = episodes[sessionId];
+    const brief = briefsById.get(sessionId);
+    const queue = brief?.queue;
+    // The projection is the authority. No queue view (a scope not subscribed yet,
+    // or an episode whose session the sidebar no longer lists) proves nothing, and
+    // resuming blind is exactly what T-493 forbids -- wait for the projection.
+    if (!queue || queue.itemCount === 0 || queue.autoDrain) continue;
+
     if (isSessionRetired(sessionId)) continue;
     if (options.isLocal(sessionId)) continue;
     if (options.isStopped(sessionId)) continue;
     if (options.isQuotaWall(sessionId)) continue;
+    // The current turn must settle first: a live turn owns the queue, and the
+    // operator's own pause/stop decisions are read from the same projection.
+    if (brief?.running || brief?.waiting || brief?.manuallyStopped) continue;
 
-    const brief = briefsById.get(sessionId);
-    const projectKey = episode.projectKey ?? brief?.projectKey ?? "";
-    const workspacePath = brief?.workspacePath ?? "";
-    if (!projectKey || options.isProjectDisabled(projectKey)) continue;
+    const projectKey = brief?.projectKey ?? episode?.projectKey ?? "";
+    const workspacePath = brief?.workspacePath?.trim() ?? "";
+    const workspaceIdentity = brief?.workspaceIdentity ?? episode?.workspaceIdentity;
+    // Fail closed: never dispatch a resume for a session whose workspace this
+    // window cannot name. An empty path used to reach `zaicodeContinueHandleFor`
+    // and there is no correct project to send into.
+    if (!projectKey || !workspacePath) continue;
+    if (options.isProjectDisabled(projectKey)) continue;
     if (!options.mayAutoSend(projectKey, sessionId)) continue;
 
     const classification = classifyQueuePause({
-      pauseReason: "error",
-      pauseOrigin: "system",
-      pauseReasonCode: episode.lastReasonCode,
+      pauseReason: queue.pauseReason ?? "error",
+      pauseOrigin: queue.pauseOrigin ?? "system",
+      pauseReasonCode: queue.pauseReasonCode ?? null,
     });
     if (classification !== "transient") continue;
+    // Exclude sessions where recovery is actively claimed/pending to prevent races between recovery and queue
+    if (brief && zaicodeRecoveryClaimed(sessionId, brief.updatedAt)) continue;
+    if (!zaicodeReplaySafetyAllowsQueuePromotion(brief?.failure)) continue;
 
-    const attempts = episode.attempts ?? 0;
+    const queueHeadId = queue.headItemId ?? episode?.queueHeadId ?? "unknown";
+    // A new head item is a new episode: its own budget, not the old one's.
+    const sameHead = episode !== undefined && episode.queueHeadId === queueHeadId;
+    const attempts = sameHead ? (episode.attempts ?? 0) : 0;
     if (attempts >= options.maxAttempts) continue;
 
     candidates.push({
       sessionId,
       projectKey,
       workspacePath,
-      ...(episode.workspaceIdentity ? { workspaceIdentity: episode.workspaceIdentity } : {}),
-      queueHeadId: episode.queueHeadId,
+      ...(workspaceIdentity ? { workspaceIdentity } : {}),
+      queueHeadId,
       attempts,
-      pauseReasonCode: episode.lastReasonCode ?? null,
+      pauseReasonCode: queue.pauseReasonCode ?? episode?.lastReasonCode ?? null,
+      discoveredFromBrief: episode === undefined,
     });
   }
 
@@ -149,26 +194,55 @@ export function useZaicodeQueueRetryWatch(): void {
       }
 
       inFlight.add(candidate.sessionId);
+      // T-493: the episode is adopted HERE, at admission, not by a pane. A hidden
+      // session's first recovery attempt is what writes its durable episode, so the
+      // budget exists even though no pane ever saw the pause.
       const nextAttempts = recordZaicodeQueueResumeAttempt(candidate.sessionId, {
         projectKey: candidate.projectKey,
         workspaceIdentity: candidate.workspaceIdentity,
         queueHeadId: candidate.queueHeadId,
         attempts: currentAttempts + 1,
         pauseReasonCode: candidate.pauseReasonCode,
+        lastOutcome: "pending",
       });
 
       logger.info("[zaicode] background queue auto-resume dispatched", {
         sessionId: candidate.sessionId,
         queueHeadId: candidate.queueHeadId,
         attempt: nextAttempts,
+        discoveredFromBrief: candidate.discoveredFromBrief,
       });
 
       void handle
         .resumeQueue(candidate.sessionId)
+        .then(() => {
+          // setAutoDrain ACK is permission to drain, never proof that promotion
+          // happened (T-360). Mark the episode accepted-pending; the projection
+          // remains the authority, and a queue still paused next sweep keeps the
+          // episode and its budget so the attempt is retried, not silently lost.
+          recordZaicodeQueueResumeAttempt(candidate.sessionId, {
+            projectKey: candidate.projectKey,
+            workspaceIdentity: candidate.workspaceIdentity,
+            queueHeadId: candidate.queueHeadId,
+            attempts: nextAttempts,
+            pauseReasonCode: candidate.pauseReasonCode,
+            lastOutcome: "accepted",
+          });
+        })
         .catch((error: unknown) => {
           logger.warn("[zaicode] background queue auto-resume failed to send", {
             sessionId: candidate.sessionId,
             error: error instanceof Error ? error.message : String(error),
+          });
+          // The attempt never left this window: release the budget slot so the next
+          // sweep can try again instead of burning it on a transport failure.
+          recordZaicodeQueueResumeAttempt(candidate.sessionId, {
+            projectKey: candidate.projectKey,
+            workspaceIdentity: candidate.workspaceIdentity,
+            queueHeadId: candidate.queueHeadId,
+            attempts: Math.max(0, currentAttempts),
+            pauseReasonCode: candidate.pauseReasonCode,
+            lastOutcome: "rejected",
           });
         })
         .finally(() => {

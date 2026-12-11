@@ -10,12 +10,15 @@ type WindowsJobHandle = object;
 export interface WindowsJobObjectController {
   terminate(): void;
   close(): void;
+  /** Clear KILL_ON_JOB_CLOSE before closing handle so intentionally detached children survive normal exit. */
+  detachAndClose(): void;
 }
 
 interface WindowsJobObjectApi {
   create(): WindowsJobHandle | undefined;
   assign(job: WindowsJobHandle, pid: number): boolean;
   terminate(job: WindowsJobHandle): void;
+  detach?(job: WindowsJobHandle): void;
   close(job: WindowsJobHandle): void;
 }
 
@@ -60,6 +63,16 @@ export async function attachProcessToWindowsJobObject(
     close() {
       if (closed) return;
       closed = true;
+      api.close(job);
+    },
+    detachAndClose() {
+      if (closed) return;
+      closed = true;
+      try {
+        api.detach?.(job);
+      } catch {
+        // Fallback to plain handle close if limit reset fails.
+      }
       api.close(job);
     },
   };
@@ -133,35 +146,37 @@ async function createWindowsJobObjectApi(): Promise<WindowsJobObjectApi | undefi
     ]);
     const closeHandle = kernel32.func("__stdcall", "CloseHandle", "bool", [handleType]);
 
+    const buildLimits = (limitFlags: number) => ({
+      BasicLimitInformation: {
+        PerProcessUserTimeLimit: 0,
+        PerJobUserTimeLimit: 0,
+        LimitFlags: limitFlags,
+        MinimumWorkingSetSize: 0,
+        MaximumWorkingSetSize: 0,
+        ActiveProcessLimit: 0,
+        Affinity: 0,
+        PriorityClass: 0,
+        SchedulingClass: 0,
+      },
+      IoInfo: {
+        ReadOperationCount: 0,
+        WriteOperationCount: 0,
+        OtherOperationCount: 0,
+        ReadTransferCount: 0,
+        WriteTransferCount: 0,
+        OtherTransferCount: 0,
+      },
+      ProcessMemoryLimit: 0,
+      JobMemoryLimit: 0,
+      PeakProcessMemoryUsed: 0,
+      PeakJobMemoryUsed: 0,
+    });
+
     return {
       create() {
         const job = createJobObject(null, null) as WindowsJobHandle | null;
         if (!job) return undefined;
-        const limits = {
-          BasicLimitInformation: {
-            PerProcessUserTimeLimit: 0,
-            PerJobUserTimeLimit: 0,
-            LimitFlags: JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-            MinimumWorkingSetSize: 0,
-            MaximumWorkingSetSize: 0,
-            ActiveProcessLimit: 0,
-            Affinity: 0,
-            PriorityClass: 0,
-            SchedulingClass: 0,
-          },
-          IoInfo: {
-            ReadOperationCount: 0,
-            WriteOperationCount: 0,
-            OtherOperationCount: 0,
-            ReadTransferCount: 0,
-            WriteTransferCount: 0,
-            OtherTransferCount: 0,
-          },
-          ProcessMemoryLimit: 0,
-          JobMemoryLimit: 0,
-          PeakProcessMemoryUsed: 0,
-          PeakJobMemoryUsed: 0,
-        };
+        const limits = buildLimits(JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE);
         if (
           !setInformationJobObject(
             job,
@@ -190,6 +205,14 @@ async function createWindowsJobObjectApi(): Promise<WindowsJobObjectApi | undefi
       },
       terminate(job) {
         terminateJobObject(job, 1);
+      },
+      detach(job) {
+        setInformationJobObject(
+          job,
+          JOB_OBJECT_EXTENDED_LIMIT_INFORMATION,
+          buildLimits(0),
+          koffi.sizeof(extendedLimitInformation),
+        );
       },
       close(job) {
         closeHandle(job);

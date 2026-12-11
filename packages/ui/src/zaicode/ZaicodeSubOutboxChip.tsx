@@ -1,10 +1,11 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { resolveWorkspaceKey, resolveZaicodeAutoPolicy } from "@zcode/shared";
 import { Inbox } from "lucide-react";
 import { cn } from "@/components/lib/utils.js";
 import { toast } from "@/components/ui/toast.js";
 import { useZaicodeAuditStore } from "./zaicodeAuditStore.js";
-import { zaicodeOutboxCollectGuard } from "./zaicodeSubOutbox.js";
+import { zaicodeCollectCommand, zaicodeOutboxCollectGuard } from "./zaicodeSubOutbox.js";
+import { useOptionalPlatform } from "@/hooks/usePlatform.js";
 import { useZaicodeSubOutbox } from "./useZaicodeSubOutbox.js";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover.js";
 
@@ -36,19 +37,11 @@ export function ZaicodeSubOutboxChip({
   className?: string;
 }) {
   const outbox = useZaicodeSubOutbox(workspacePath, workspaceIdentity);
+  const platform = useOptionalPlatform();
   const workspaceKey = resolveWorkspaceKey({ workspacePath, workspaceIdentity });
   const auto = useZaicodeAuditStore((state) => !state.policySaving && resolveZaicodeAutoPolicy(state, workspaceKey).smartMode);
   const [open, setOpen] = useState(false);
   const producers = outbox?.producers ?? [];
-
-  useEffect(() => {
-    if (!auto || disabled || !outbox || outbox.readError) return;
-    // 输入框暂时禁用不能清除已投递代；多个 composer 也共享同一工作区的保护。
-    // T-412: the guard now waits for the host ACK; a refusal keeps the
-    // generation, so the next poll delivers it again.
-    const delivery = zaicodeOutboxCollectGuard.collect(workspaceKey, outbox.packages, onCommand);
-    void delivery.catch(() => undefined);
-  }, [auto, disabled, onCommand, outbox, workspaceKey]);
 
   if (!outbox) return null;
   const { counts } = outbox;
@@ -97,6 +90,40 @@ export function ZaicodeSubOutboxChip({
           disabled={disabled}
           title={`Collect ${producers.join(", ")} -- the canonical saipen collect command; SAIPEN keeps admission and decides what becomes a ticket.`}
           onClick={() => {
+            // T-635: the Host can run the canonical collect itself and answer
+            // with SAIPEN's own terminal class, so this generation's outcome is
+            // recorded and never re-sent. Older hosts keep the chat route.
+            const collectDirect = platform?.collectSaipenProducer;
+            if (collectDirect) {
+              const known = producers.filter((producer) => zaicodeCollectCommand(producer));
+              void (async () => {
+                for (const producer of known) {
+                  const generations = outbox.packages
+                    .filter((entry) => entry.status === "ready" && entry.producer === producer)
+                    .map((entry) => entry.generation);
+                  const result = await collectDirect({ workspacePath, producer });
+                  for (const generation of generations) {
+                    zaicodeOutboxCollectGuard.recordCollectOutcome(
+                      workspaceKey,
+                      producer,
+                      generation,
+                      { status: result.outcome, reason: result.code ?? null },
+                    );
+                  }
+                  const integrated =
+                    result.outcome === "INTEGRATED" || result.outcome === "ALREADY_CONSUMED";
+                  toast(
+                    `${producer}: ${result.outcome}${result.code ? ` (${result.code})` : ""}`,
+                    integrated ? { durationMs: 5000 } : { variant: "warning", durationMs: 8000 },
+                  );
+                }
+              })().catch((error: unknown) => {
+                toast(error instanceof Error ? error.message : "The collect command failed.", {
+                  variant: "warning",
+                });
+              });
+              return;
+            }
             // T-412: the toast follows the host ACK, not the click.
             const delivery = zaicodeOutboxCollectGuard.collect(
               workspaceKey,

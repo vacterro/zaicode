@@ -244,6 +244,7 @@ async function executeDuringStream(
     name: toolName,
   };
   const partID = createPartId();
+  const initializedAt = Date.now();
   const input = toRecordInput(toolCall.input);
   const metadata = mcpToolPartMetadata(
     runtime.registry.getMetadata(toolCall.name)?.mcpPresentation,
@@ -330,6 +331,7 @@ async function executeDuringStream(
   if (!result) return undefined;
   return {
     input,
+    initializedAt,
     ledgerRecorded: true,
     partID,
     result,

@@ -208,10 +208,20 @@ test("T-234: the owner sends through the canonical continue path, not its own", 
   assert.match(owner, /import \{ zaicodeContinueHandleFor \} from "\.\/zaicodeContinueHost\.js"/);
   assert.match(owner, /zaicodeContinueHandleFor\(\{/);
   assert.match(owner, /decideZaicodeSessionContinue\(/);
-  assert.match(owner, /claimZaicodeGoalContinuation\(current\.intentId\)/);
+  assert.match(
+    owner,
+    /claimZaicodeGoalContinuation\(\s*current\.intentId,[\s\S]*zaicodeGoalContinuationLimitFor\([\s\S]*zaicodeGoalAuthorizedElapsedMsFor\(/,
+    "T-650/MODE-2: the canonical claim carries both derived allowance and real elapsed-time budget",
+  );
   assert.match(owner, /settleZaicodeGoalContinuation\(intentId\)/);
   assert.match(owner, /failZaicodeGoalContinuation\(intentId\)/);
   assert.match(owner, /zaicodeGoalContinuationAllowed\(\{/);
+  // SRC-373/T-521: this autonomous owner admits a Host execution lease before it
+  // sends, and a sent continuation keeps it until the executor's own terminal.
+  assert.match(owner, /import \{ admitHostExecutionLease \} from "\.\/zaicodeBackgroundSupervisor\.js"/);
+  assert.match(owner, /admitHostExecutionLease\(intent\.projectKey, brief\.sessionId, commandId, 0\)/);
+  assert.match(owner, /if \(!dispatched\) await admission\.release\(\)/);
+  assert.match(owner, /await admission\.accepted\(\)/);
   // Mounted exactly once, outside the render path, beside the other automatic owners.
   const runtime = source("zaicode/ZaicodeAppRuntime.tsx");
   assert.match(runtime, /useZaicodeGoalContinuation\(\)/);

@@ -7,6 +7,7 @@ import {
   type ModelInvocationContext,
   type ModelRequest,
 } from "../deps.js";
+import type { ModelRetryBudget } from "@zcode/contracts";
 import type { AgentRuntimeInternal } from "../internal.js";
 import type { RuntimeModelFactoryInput } from "../types.js";
 import { resolveModelRetryBudgetFromTaskType } from "./model-request-session-type.js";
@@ -16,6 +17,7 @@ export function createRuntimeModel(
   input: Omit<RuntimeModelFactoryInput, "selection"> & {
     selection: RuntimeModelFactoryInput["selection"] | undefined;
   },
+  retryBudget?: ModelRetryBudget,
 ): Model {
   // 未绑定 Session 可恢复历史；仅在执行入口拒绝缺失选择，Factory 契约仍严格。
   if (!input.selection) {
@@ -26,6 +28,7 @@ export function createRuntimeModel(
   return withRuntimeInvocationLayer(
     runtime,
     runtime.modelFactory({ ...input, selection: input.selection }),
+    retryBudget,
   );
 }
 
@@ -39,9 +42,9 @@ export function createRuntimeModel(
  * 工厂绑定一次；`withModelInvocationContext` 的合并顺序让本层压过调用层，没有逐调用退出口：
  * 想不受闸门约束的 runtime 本来就不带准入端口。
  */
-function withRuntimeInvocationLayer(runtime: AgentRuntimeInternal, model: Model): Model {
+function withRuntimeInvocationLayer(runtime: AgentRuntimeInternal, model: Model, retryBudget?: ModelRetryBudget): Model {
   const layer: ModelInvocationContext = {
-    modelRetryBudget: resolveModelRetryBudgetFromTaskType(runtime.config.taskType),
+    modelRetryBudget: retryBudget ?? resolveModelRetryBudgetFromTaskType(runtime.config.taskType),
     ...(runtime.modelRequestAdmission === undefined
       ? {}
       : { modelRequestAdmission: runtime.modelRequestAdmission }),

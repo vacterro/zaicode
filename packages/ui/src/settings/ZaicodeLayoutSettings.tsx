@@ -14,6 +14,7 @@ import {
   type ZaicodeSlotLabelAlign,
 } from "@/zaicode/zaicodeSidebarPrefs.js";
 import { ZaicodeFancyZonesSettings } from "./ZaicodeFancyZonesSettings.js";
+import { ZaicodeResourceMonitorSettings } from "./ZaicodeResourceMonitorSettings.js";
 import { ZaicodeComposerPartsPanel } from "@/zaicode/ZaicodeComposerPartsPanel.js";
 import { ZaicodeHeaderTitleSettingsPanel } from "@/zaicode/ZaicodeHeaderProjectTitle.js";
 import { ZaicodePrefCheck, ZaicodePrefSegment } from "@/zaicode/ZaicodePrefControls.js";
@@ -145,6 +146,9 @@ export function ZaicodeLayoutSettings() {
         testId="saihome"
       >
         <ZaicodeHomeSettingsPanel />
+      </Block>
+      <Block title="Project Resource Monitor" hint="Live sidebar values, sampling cadence and idle CPU flags." testId="resources">
+        <ZaicodeResourceMonitorSettings />
       </Block>
       <section
         className="border border-border bg-card p-4 text-ui-xs text-foreground-subtle"

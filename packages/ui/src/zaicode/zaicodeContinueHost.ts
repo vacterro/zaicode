@@ -7,6 +7,18 @@ import { zaicodeProjectContinueHandle, type ZaicodeContinueCommand, type Zaicode
 import { readZaicodeLocalServices } from "./home/zaicodeHomeFeed.js";
 
 /**
+ * T-558: the Host's admission coalesced this automatic goal onto the operation
+ * that is already pending or already running. That IS the outcome the producer
+ * asked for -- one pending decision, not a second queue row -- so it must not be
+ * reported as a failed send (a failure makes the owner retry at the next turn
+ * end and produce the very duplicate admission just refused).
+ */
+export const ZAICODE_GOAL_COALESCED_ACK_REASONS: ReadonlySet<string> = new Set([
+  "goal.automaticCoalesced",
+  "goal.automaticAlreadyOwned",
+]);
+
+/**
  * How a project row reaches its own host to continue a session it does not
  * show (SRC-043). Same path as the off-peak "resume" dispatch: resumeTask
  * hydrates a cold session, then one v4 command goes in -- `sendGoalCommand`
@@ -54,6 +66,10 @@ export function createZaicodeContinueHandle(target: {
 
   const sendCommand = async (sessionId: string, command: ZaicodeContinueCommand, options?: ZaicodeContinueOptions): Promise<void> => {
     const selection = options?.modelSelection ? { modelSelection: options.modelSelection, mode: "yolo" as const, planEnabled: false } : {};
+    const tools = {
+      ...(options?.toolAllowlist ? { toolAllowlist: [...options.toolAllowlist] } : {}),
+      ...(options?.toolDisallowlist ? { toolDisallowlist: [...options.toolDisallowlist] } : {}),
+    };
     const envelope: CommandEnvelope =
       command.kind === "goal"
         ? createCommandEnvelope({
@@ -77,6 +93,7 @@ export function createZaicodeContinueHandle(target: {
               heldQueueDisposition: "keepQueueAndSend",
               ...(options?.idleOnly ? { idleOnly: true } : {}),
               ...selection,
+              ...tools,
               // T-283: a declared provenance rides the unchanged transport envelope.
               ...(options?.inputProvenance ? { inputProvenance: options.inputProvenance } : {}),
             },
@@ -101,6 +118,10 @@ export function createZaicodeContinueHandle(target: {
     }
     pendingCommandRegistry.applyAck(envelope, ack);
     if (ack.status !== "accepted" && ack.status !== "duplicate") {
+      // T-558: admission coalesced this operation onto the one already owned.
+      if (ack.status === "noop" && ZAICODE_GOAL_COALESCED_ACK_REASONS.has(ack.reasonCode ?? "")) {
+        return;
+      }
       throw new Error(ack.reasonCode ?? `host answered ${ack.status}`);
     }
   };
@@ -125,6 +146,49 @@ export function createZaicodeContinueHandle(target: {
     if (ack.status !== "accepted" && ack.status !== "duplicate" && (guarded || ack.status !== "noop")) {
       throw new Error(ack.reasonCode ?? `host answered ${ack.status}`);
     }
+  };
+
+  /**
+   * T-493: `setAutoDrain` is a CAS command. The pane sends it with the projection's
+   * own revision, but this host has no pane and no snapshot, so it starts at 0 and
+   * converges on the host's `revisionAtDecision` — the same stale-retry the pane's
+   * config CAS uses. Without this the envelope factory throws inside the renderer,
+   * the command never leaves the window, and a hidden session's queue is never
+   * promoted (the episode dies as "rejected").
+   */
+  const sendSetAutoDrain = async (sessionId: string): Promise<void> => {
+    let baseRevision = 0;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const envelope = createCommandEnvelope({
+        type: "setAutoDrain",
+        sessionId,
+        payload: { autoDrain: true },
+        baseRevision,
+      });
+      pendingCommandRegistry.record(envelope);
+      await ensureAgentV4ConnectionHandshake(target.agentService);
+      let ack: CommandAck;
+      try {
+        ack = await target.agentService.sendConversationCommandV4({
+          ...scope,
+          ...(target.remoteSessionId ? { remoteSessionId: target.remoteSessionId } : {}),
+          envelope,
+        });
+      } catch (error) {
+        pendingCommandRegistry.settle(envelope.sessionId, envelope.commandId);
+        throw error;
+      }
+      pendingCommandRegistry.applyAck(envelope, ack);
+      if (ack.status === "stale") {
+        baseRevision = ack.revisionAtDecision;
+        continue;
+      }
+      if (ack.status !== "accepted" && ack.status !== "duplicate" && ack.status !== "noop") {
+        throw new Error(ack.reasonCode ?? `host answered ${ack.status}`);
+      }
+      return;
+    }
+    throw new Error("setAutoDrain stayed stale after 3 attempts");
   };
 
   return {
@@ -156,13 +220,7 @@ export function createZaicodeContinueHandle(target: {
     },
     resumeQueue: async (sessionId: string) => {
       await resumeInScope(sessionId);
-      await sendControl(
-        createCommandEnvelope({
-          type: "setAutoDrain",
-          sessionId,
-          payload: { autoDrain: true },
-        }),
-      );
+      await sendSetAutoDrain(sessionId);
     },
   };
 }

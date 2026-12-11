@@ -9,6 +9,9 @@ import type {
   ZaicodeAuditsReport,
   ZaicodeAutoPolicy,
   ZaicodeAutoProjects,
+  ZaicodeDirectorPolicyBinding,
+  ZaicodeReviewerEnabledMode,
+  ZaicodeReviewerMode,
 } from "@zcode/shared";
 import { createServiceDescriptor } from "../descriptors.js";
 
@@ -31,6 +34,11 @@ export interface IZaicodeAuditService {
     autoProjects: ZaicodeAutoProjects;
     /** SRC-193: admit automatic A3 audits independently of ordinary AUTO continuation. */
     autoAudits: boolean;
+    /** T-737: explicit global independent-Reviewer mode; null = legacy autoAudits rung. */
+    reviewerMode: ZaicodeReviewerMode | null;
+    reviewerLastEnabledMode: ZaicodeReviewerEnabledMode | null;
+    /** T-628: automatic SubSAIPEN collect, independent of the AUTO switch and OFF by default. */
+    autoCollect: boolean;
     maxCycles: number;
     runId: string | null;
     /** SRC-151:R008: global "generate the next wave by itself" switch; true unless turned off. */
@@ -40,7 +48,20 @@ export interface IZaicodeAuditService {
   /** A project's newest campaign, or null. */
   getCampaign(campaignId: string): Promise<ZaicodeAuditCampaign | null>;
   /** Generate a campaign into the review queue as `planned`; nothing is dispatched. */
-  generate(input: { workspaceKey: string; workspacePath: string; projectName: string }): Promise<ZaicodeAuditCampaign | null>;
+  generate(
+    input: { workspaceKey: string; workspacePath: string; projectName: string },
+    smartRunId?: string,
+    batchOptions?: {
+      modelPolicy?: ZaicodeAuditBatchModelPolicy;
+      directorPrompt?: { text: string; binding: ZaicodeDirectorPolicyBinding };
+      /**
+       * T-629: campaign-scoped wave policy. `true` marks an autonomous campaign
+       * whose CORE->SECOND->PERFORMANCE progression does not consult the manual
+       * A3 switch; absent keeps the batch/global policy.
+       */
+      batchAutoWaves?: boolean;
+    },
+  ): Promise<ZaicodeAuditCampaign | null>;
   /** Start working a planned campaign (dispatch wave 1). */
   work(campaignId: string): Promise<ZaicodeAuditCampaign | null>;
   /** Generate and immediately work (explicit "audit now", `/a3`, and smart mode). */
@@ -58,6 +79,46 @@ export interface IZaicodeAuditService {
   /** The synthesized `__00_AUDIT_ALL_3.md`, or null before it is durable. */
   readCombined(campaignId: string): Promise<string | null>;
   /**
+   * SAIHANDOFF-14 §4/§5 (T-686): dispatch ONE bounded read-only DIRECT REVIEW
+   * in the Director's mirror lane. Returns null when the queue refuses it.
+   */
+  dispatchDirectReview(input: {
+    reviewId: string;
+    workspaceKey: string;
+    workspacePath: string;
+    projectName: string;
+    scope: string;
+    directive: string | null;
+    autopilotId: string;
+    sourceIdentity: string;
+    modelId: string;
+    fallbackModelId: string | null;
+    goal: string | null;
+    criteria: string;
+    requirements: readonly string[];
+    priorFindings: readonly { id: string; ticket: string }[];
+    at: string;
+  }): Promise<{ reviewId: string; jobId: string; modelId?: string } | null>;
+  /** A completed direct review's report artifact (null until it lands). */
+  readDirectReviewReport(reviewId: string): Promise<string | null>;
+  /** A direct review's durable record, including the source identity it examined. */
+  readDirectReviewRecord(reviewId: string): Promise<{
+    reviewId: string;
+    jobId: string | null;
+    scope: string;
+    startedAt: string;
+    autopilotId: string;
+    modelId?: string;
+    sourceIdentity: string | null;
+    reportFile: string;
+  } | null>;
+  /** Exact on-disk artifact paths for a campaign's verified wave and combined reports. */
+  getArtifactPaths?(campaignId: string): Promise<{
+    dir: string;
+    combinedPath: string | null;
+    wavePaths: Record<string, string>;
+  } | null>;
+  /**
    * "Fix with SAIPEN": one implementation job that consumes the exact combined
    * artifact by path and digest, records the source drift since the audit, and
    * leaves the read-only audit artifacts untouched. Refuses before 3/3.
@@ -67,7 +128,21 @@ export interface IZaicodeAuditService {
   setSmartMode(enabled: boolean): Promise<{ smartMode: boolean }>;
   /** Partial project policy; null restores global inheritance for only this identity. */
   setProjectAutoSettings(workspaceKey: string, patch: Partial<ZaicodeAutoPolicy> | null): Promise<{ autoProjects: ZaicodeAutoProjects }>;
+  /**
+   * T-737: the independent Reviewer's admission mode for one project (or the
+   * global default). `null` clears the explicit value and returns to the
+   * legacy `autoAudits` rung; it never changes AUTO or DIR.
+   */
+  setReviewerMode(
+    mode: ZaicodeReviewerMode | null,
+    workspaceKey?: string | null,
+  ): Promise<{
+    reviewerMode: ZaicodeReviewerMode | null;
+    reviewerLastEnabledMode: ZaicodeReviewerEnabledMode | null;
+  }>;
   setAutoAudits(enabled: boolean): Promise<{ autoAudits: boolean }>;
+  /** T-628: automatic collect preference; the explicit COLLECT action never asks. */
+  setAutoCollect(enabled: boolean): Promise<{ autoCollect: boolean }>;
   /**
    * SRC-151:R008: the global wave switch. Off, a validated wave does not generate
    * the next one — the campaign parks in the review queue and only the
@@ -98,6 +173,8 @@ export interface IZaicodeAuditService {
   stopBatch(batchId: string, actionId?: string): Promise<ZaicodeAuditBatch | null>;
   retryBatch(batchId: string, mode?: "all_failed" | "blocked_only", actionId?: string): Promise<ZaicodeAuditBatch | null>;
   getActiveWorkers(): Promise<ZaicodeAuditWorker[]>;
+  /** Drop a cached source observation after a known mutation (executor handback). */
+  invalidateSourceIdentity?(workspacePath?: string): void;
   dispose(): void;
 }
 

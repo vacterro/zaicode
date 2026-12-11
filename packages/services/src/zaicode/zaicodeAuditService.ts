@@ -1,11 +1,10 @@
 /* oxlint-disable eslint(max-lines) -- A3 活动、wave 队列和 Auto 恢复共用持久化锁与原子写入边界；拆开会增加重复调度风险。 */
 import { createHash, randomUUID } from "node:crypto";
-import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { promisify } from "node:util";
 import {
   ZAICODE_AUDIT_PROFILE,
+  ZAICODE_AUDIT_WAVE_ATTEMPT_LIMIT,
   ZAICODE_JOB_GLOBAL_CONCURRENCY_DEFAULT,
   ZAICODE_AUDIT_DELIVERY_MAX_BYTES,
   ZAICODE_AUDIT_DELIVERY_PRODUCER,
@@ -16,11 +15,15 @@ import {
   countZaicodeOpenBoardTickets,
   createZaicodeAuditBatchId,
   formatZaicodeModelLabel,
+  formatModelPickerValue,
   normalizeZaicodeAutoProjects,
+  normalizeZaicodeReviewerEnabledMode,
+  normalizeZaicodeReviewerMode,
   parseZaicodeAuditEnqueueAnswer,
   parseModelPickerValue,
   renderZaicodeAuditEnvelope,
   resolveZaicodeAutoPolicy,
+  resolveZaicodeReviewerPolicy,
   shouldStartZaicodeAuditCampaign,
   synthesizeZaicodeAuditCombined,
   zaicodeAuditCampaignIsActive,
@@ -37,13 +40,13 @@ import {
   zaicodeAuditRemediationOwner,
   zaicodeAuditWaveFileName,
   validateZaicodeAuditArtifact,
+  ZAICODE_AUDIT_ROLE_CONTRACT,
+  ZAICODE_DIRECT_REVIEW_REPORT_SUFFIX,
   type ModelSelection,
   type ZaicodeAuditBatch,
   type ZaicodeAuditDeliveryFailureClass,
-  type ZaicodeAuditDeliveryReceipt,
   type ZaicodeAuditEnqueueAnswer,
   type ZaicodeAuditPostAuditPolicy,
-  type ZaicodeAuditRemediationOwner,
   type ZaicodeAuditBatchAdmissionResult,
   type ZaicodeAuditBatchModelPolicy,
   type ZaicodeAuditBatchProjectAdmission,
@@ -54,12 +57,17 @@ import {
   type ZaicodeAuditsReport,
   type ZaicodeAutoPolicy,
   type ZaicodeAutoProjects,
+  type ZaicodeReviewerEnabledMode,
+  type ZaicodeReviewerMode,
   type ZaicodeJob,
 } from "@zcode/shared";
+import { collectWorkspaceSourceIdentity } from "@zcode/shared/node";
 import { getAppConfigDir } from "../paths.js";
 import type { IZaicodeAgentService } from "./zaicodeAgents.js";
 import type { IZaicodeAuditService } from "./zaicodeAudits.js";
 import type { IZaicodeJobService } from "./zaicodeJobs.js";
+import { preserveRejectedAuditReport } from "./zaicodeAuditRejectedReports.js";
+import { SourceObservationCache } from "./sourceObservationCache.js";
 import {
   resolveSaipenHome,
   resolveSaipenLauncher,
@@ -88,7 +96,6 @@ import {
  *    failure -- progress is the count of saved, hash-verified artifacts.
  */
 
-const execFileAsync = promisify(execFile);
 
 /**
  * A publication writes a whole audit through one launcher call, so it gets
@@ -111,8 +118,25 @@ interface ZaicodeAuditServiceDeps {
     workspaceIdentity?: string;
     sessionId: string;
   }) => number | null;
+  /**
+   * T-619: optional read-only session live signal reader so `live` carries
+   * provider-level inference and active tool evidence rather than only job status.
+   */
+  sessionLiveSignals?: (target: {
+    workspacePath: string;
+    workspaceIdentity?: string;
+    sessionId: string;
+  }) => Promise<{
+    providerRequestInFlight: boolean;
+    providerSignal?: import("@zcode/shared").ZaicodeDirectorProviderSignal;
+    activeToolName: string | null;
+    activeToolCallId: string | null;
+    modelOutputPreview: string | null;
+    lastEventAt: number | null;
+  } | null>;
   /** Test/host hook: where campaign state and reports live. */
   rootDir?: () => string;
+  directReviewAdmission?: (input: { autopilotId: string; workspaceKey: string; reviewId: string }) => boolean;
   /** Test hook for the SAIPEN board reader. */
   readBoard?: (workspacePath: string) => string | null;
   /**
@@ -160,6 +184,11 @@ interface SmartSettings {
   smartMode: boolean;
   autoProjects: ZaicodeAutoProjects;
   autoAudits: boolean;
+  /** T-737: explicit global Reviewer mode; null keeps the legacy autoAudits rung. */
+  reviewerMode: ZaicodeReviewerMode | null;
+  reviewerLastEnabledMode: ZaicodeReviewerEnabledMode | null;
+  /** T-628: automatic SubSAIPEN collect; OFF unless the operator turns it on. */
+  autoCollect: boolean;
   maxCycles: number;
   runId: string | null;
   /**
@@ -179,8 +208,47 @@ export class ZaicodeAuditService implements IZaicodeAuditService {
   private readonly batchAdmissionLocks = new Map<string, Promise<unknown>>();
   private smartProjects: SmartProject[] = [];
   private auditAgentId: string | null = null;
+
+  /** Completed source-identity scans per workspace, and how many were partial. */
+  private readonly sourceScanCounts = new Map<string, { scans: number; partial: number }>();
+  // T-723 §4/§5: an unchanged authoritative workspace is re-observed after a
+  // bounded age, not on every heartbeat. A partial observation is probed
+  // against its own limitation paths and rescans the moment one changes.
+  private readonly sourceObservations = new SourceObservationCache(async (workspacePath, signal, fresh) => {
+    const started = performance.now();
+    const work = { filesEnumerated: 0, statOperations: 0, bytesHashed: 0, bytesReused: 0 };
+    const identity = await collectWorkspaceSourceIdentity(workspacePath, { signal, fresh, withDirty: false, work });
+    const counts = this.sourceScanCounts.get(workspacePath) ?? { scans: 0, partial: 0 };
+    counts.scans += 1;
+    if (!identity.authoritative) counts.partial += 1;
+    this.sourceScanCounts.delete(workspacePath);
+    this.sourceScanCounts.set(workspacePath, counts);
+    if (this.sourceScanCounts.size > 128) {
+      const oldest = this.sourceScanCounts.keys().next().value;
+      if (oldest !== undefined) this.sourceScanCounts.delete(oldest);
+    }
+    if (!identity.authoritative && (counts.partial & (counts.partial - 1)) === 0) {
+      this.deps.logger?.warn("ZAICODE audit source identity is partial", {
+        workspacePath, limitations: identity.limitations.slice(0, 32),
+        fresh, durationMs: Math.round(performance.now() - started), ...work,
+        scans: counts.scans, partialScans: counts.partial,
+      });
+    }
+    if (!identity.identity) {
+      return { identity: "unknown", authoritative: false, limitations: identity.limitations };
+    }
+    return {
+      identity: identity.authoritative ? identity.identity : `partial:${identity.identity}`,
+      authoritative: identity.authoritative,
+      limitations: identity.limitations,
+    };
+  });
   private remediationAgentId: string | null = null;
   private smartSweepRunning = false;
+  private readonly reviewerDisabledListeners = new Set<
+    (workspaceKey: string | null) => Promise<void> | void
+  >();
+  private auditLoopDispatchFilter: ((job: ZaicodeJob) => Promise<boolean> | boolean) | null = null;
 
   constructor(private readonly deps: ZaicodeAuditServiceDeps) {
     this.deps.jobService.setDispatchFilter?.((job) => this.canDispatchJob(job));
@@ -188,6 +256,29 @@ export class ZaicodeAuditService implements IZaicodeAuditService {
       const batch = this.findBatchDirect(batchId);
       return batch?.workerCapacity ?? null;
     });
+  }
+
+  /**
+   * T-752: allow sibling Host services (such as ZaicodeAuditLoopService) to stop
+   * active automatic Reviewer runs whenever project or global policy flips to OFF.
+   */
+  setReviewerDisabledListener(
+    listener: (workspaceKey: string | null) => Promise<void> | void,
+  ): () => void {
+    this.reviewerDisabledListeners.add(listener);
+    return () => {
+      this.reviewerDisabledListeners.delete(listener);
+    };
+  }
+
+  /**
+   * T-752: extend the single authoritative Host job-dispatch filter so automatic
+   * AuditLoop jobs are also refused at dispatch when REV is OFF.
+   */
+  setAuditLoopDispatchFilter(
+    filter: ((job: ZaicodeJob) => Promise<boolean> | boolean) | null,
+  ): void {
+    this.auditLoopDispatchFilter = filter;
   }
 
   private root(): string {
@@ -333,16 +424,47 @@ export class ZaicodeAuditService implements IZaicodeAuditService {
   }
 
   private async canDispatchJob(job: ZaicodeJob): Promise<boolean> {
+    if (job.title.startsWith("AuditLoop ") && this.auditLoopDispatchFilter) {
+      return await this.auditLoopDispatchFilter(job);
+    }
     const meta = job.auditMetadata ?? (() => {
       const match = /\[([a-zA-Z0-9_-]+)#\d+\]/.exec(job.title);
       return match?.[1] ? { campaignId: match[1], waveId: "core", attempt: 0, batchId: undefined } : null;
     })();
     if (!meta || !meta.campaignId) return true;
     const campaignId = meta.campaignId;
+    if (meta.waveId === "direct" || campaignId.startsWith("direct-")) {
+      // SAIHANDOFF-14 §4/§5 (T-686): the DIRECT REVIEW lane has no A3 campaign
+      // on disk; the durable direct-review record is its dispatch owner.
+      // Refuse only when the record is missing or names a different job --
+      // a stale replay of a superseded review must not run.
+      const record = await this.readDirectReviewRecord(campaignId);
+      if (!record || (record.jobId !== job.id &&
+          (record.jobId !== null || record.workspaceKey !== job.workspaceKey || record.agentId !== job.agentId))) {
+        this.deps.logger?.warn(
+          `ZAICODE audits: direct review job ${job.id} refused dispatch (record ${campaignId} missing or stale).`,
+        );
+        return false;
+      }
+      if (this.deps.directReviewAdmission?.({ autopilotId: record.autopilotId, workspaceKey: job.workspaceKey, reviewId: campaignId }) === false) return false;
+      return Boolean(record.sourceIdentity && record.sourceIdentity !== "unknown" &&
+        !record.sourceIdentity.startsWith("partial:") &&
+        record.sourceIdentity === await this.sourceIdentityOf(job.workspacePath, undefined, { fresh: true }));
+    }
     const campaign = this.findCampaign(campaignId);
     if (!campaign) {
       this.deps.logger?.warn(
         `ZAICODE audits: audit job ${job.id} refused dispatch. Campaign ${campaignId} missing from disk.`,
+      );
+      return false;
+    }
+
+    if (
+      campaign.smartRunId &&
+      resolveZaicodeReviewerPolicy(this.readSmartSettings(), campaign.workspaceKey).mode === "off"
+    ) {
+      this.deps.logger?.info?.(
+        `ZAICODE audits: automatic Reviewer job ${job.id} refused dispatch because REV is OFF for ${campaign.projectName}.`,
       );
       return false;
     }
@@ -467,6 +589,10 @@ export class ZaicodeAuditService implements IZaicodeAuditService {
       smartMode: raw?.smartMode === true,
       autoProjects: normalizeZaicodeAutoProjects(raw?.autoProjects),
       autoAudits: raw?.autoAudits !== false,
+      reviewerMode: normalizeZaicodeReviewerMode(raw?.reviewerMode) ?? null,
+      reviewerLastEnabledMode: normalizeZaicodeReviewerEnabledMode(raw?.reviewerLastEnabledMode) ?? null,
+      // T-628: an older settings file has no such field and means OFF.
+      autoCollect: (raw as { autoCollect?: unknown } | null)?.autoCollect === true,
       maxCycles,
       runId: typeof raw?.runId === "string" && raw.runId ? raw.runId : null,
       autoWaves: (raw as { autoWaves?: unknown } | null)?.autoWaves !== false,
@@ -501,19 +627,30 @@ export class ZaicodeAuditService implements IZaicodeAuditService {
    * Public so the autopilot parent compares revisions with exactly this notion
    * instead of growing a second, subtly different one.
    */
-  async sourceIdentityOf(workspacePath: string): Promise<string> {
-    const git = async (args: string[]): Promise<string | null> => {
-      try {
-        const { stdout } = await execFileAsync("git", args, { cwd: workspacePath, timeout: 5000, windowsHide: true });
-        return stdout.trim();
-      } catch {
-        return null;
-      }
-    };
-    const head = await git(["rev-parse", "HEAD"]);
-    if (!head) return `no-git:${workspacePath}`;
-    const status = await git(["status", "--porcelain"]);
-    return `git:${head}:${sha256Of(status ?? "").slice(0, 16)}`;
+  async sourceIdentityOf(
+    workspacePath: string,
+    signal?: AbortSignal,
+    options: { fresh?: boolean } = {},
+  ): Promise<string> {
+    // T-659: content identity, not `git status`. The same dirty file list prints
+    // the same status line for every content, so the old `git:<head>:<status>`
+    // value could not invalidate stale audit evidence. The shared helper hashes
+    // the actual source bytes (nested repositories included); a partial scan is
+    // reported as `partial:` and can never satisfy a goal-scoped audit binding.
+    // SAIHANDOFF-14 §4: `fresh` is the consequential-verification path and
+    // bypasses both this cache and the per-file digest cache.
+    try {
+      const observation = await this.sourceObservations.observe(workspacePath, { signal, fresh: options.fresh });
+      return observation.identity;
+    } catch {
+      signal?.throwIfAborted();
+      return "unknown";
+    }
+  }
+
+  /** A known source mutation: the next observation may not reuse this one. */
+  invalidateSourceIdentity(workspacePath?: string): void {
+    this.sourceObservations.invalidate(workspacePath);
   }
 
   /** Resolve (once) the agent that runs audit waves: an existing auditor, or one from the template. */
@@ -538,8 +675,9 @@ export class ZaicodeAuditService implements IZaicodeAuditService {
   private async resolveAuditAgentForModel(
     requestedModel?: string | null,
     policy?: ZaicodeAuditBatchModelPolicy | null,
+    requireExactSelection = false,
   ): Promise<{ ok: true; agentId: string; effectiveModel: string } | { ok: false; reason: string }> {
-    const defaultAgentId = await this.ensureAuditAgent();
+    const defaultAgentId = requireExactSelection ? null : await this.ensureAuditAgent();
     if (!requestedModel) {
       if (!defaultAgentId) return { ok: false, reason: "No default auditor agent available" };
       return { ok: true, agentId: defaultAgentId, effectiveModel: "default" };
@@ -553,7 +691,8 @@ export class ZaicodeAuditService implements IZaicodeAuditService {
       const existing = agents.find(
         (agent) =>
           agent.role === "auditor" &&
-          (agent.modelRef === requestedModel ||
+          (requireExactSelection ? formatModelPickerValue(agent.modelSelection) === requestedModel :
+            agent.modelRef === requestedModel ||
             formatZaicodeModelLabel(agent.modelSelection, agent) === requestedModel ||
             agent.modelSelection?.modelId === requestedModel),
       );
@@ -573,6 +712,7 @@ export class ZaicodeAuditService implements IZaicodeAuditService {
       } catch {
         // Not a slash-delimited picker string; use bare modelRef
       }
+      if (requireExactSelection && !modelSelection) throw new Error("Missing qualified Director model selection");
 
       const created = await this.deps.agentService.createFromTemplate(
         "zaicode-template:auditor",
@@ -657,6 +797,20 @@ export class ZaicodeAuditService implements IZaicodeAuditService {
     const wave = state ? zaicodeAuditQuick3Wave(state.waveId) : null;
     if (!state || !wave) return;
 
+    if (
+      campaign.smartRunId &&
+      resolveZaicodeReviewerPolicy(this.readSmartSettings(), campaign.workspaceKey).mode === "off"
+    ) {
+      if (state.jobId && !(await this.stopWaveJob(state.jobId, state))) {
+        this.saveCampaign(campaign);
+        return;
+      }
+      state.rejectReason = "independent Reviewer is OFF";
+      campaign.status = "cancelled";
+      this.saveCampaign(campaign);
+      return;
+    }
+
     if (campaign.batchId) {
       const batch = this.findBatchDirect(campaign.batchId);
       if (batch && batch.status === "paused") {
@@ -717,6 +871,15 @@ export class ZaicodeAuditService implements IZaicodeAuditService {
       reportFile: join(dir, reportFile),
       ...(predecessor?.reportFile ? { predecessorArtifactName: predecessor.reportFile } : {}),
       ...(predecessor?.resultSha256 ? { predecessorSha256: predecessor.resultSha256 } : {}),
+      ...(campaign.directorPrompt?.text ? { directorPrompt: campaign.directorPrompt.text } : {}),
+      ...(campaign.strategyDirective ? { strategyDirective: campaign.strategyDirective } : {}),
+      // T-686 §10: a corrective attempt is told what was refused and where the
+      // refused bytes are preserved, so it fixes that defect instead of
+      // re-deriving an audit that merely happens to pass.
+      ...(state.repairReason ? { repairReason: state.repairReason } : {}),
+      ...(state.rejectedReports?.length
+        ? { rejectedReportFile: state.rejectedReports.at(-1)!.file }
+        : {}),
       attempt,
     });
 
@@ -741,6 +904,7 @@ export class ZaicodeAuditService implements IZaicodeAuditService {
         instructions: prompt,
         auditMetadata: {
           campaignId: campaign.campaignId,
+          ...(campaign.directorPrompt ? { directorMirror: true as const } : {}),
           batchId: campaign.batchId ?? null,
           waveId: wave.id,
           attempt,
@@ -1169,7 +1333,11 @@ export class ZaicodeAuditService implements IZaicodeAuditService {
    */
   private async reconcileCampaign(campaign: ZaicodeAuditCampaign): Promise<void> {
     if (campaign.status === "cancelled") return;
+    const automaticReviewerOff =
+      Boolean(campaign.smartRunId) &&
+      resolveZaicodeReviewerPolicy(this.readSmartSettings(), campaign.workspaceKey).mode === "off";
     if (campaign.status === "complete") {
+      if (automaticReviewerOff) return;
       // T-430: a finished audit whose handoff is not yet in the project's own
       // inbox is still outstanding work -- the campaign is done, the DELIVERY is
       // not. Retried here rather than only at completion so a restart, an
@@ -1181,6 +1349,30 @@ export class ZaicodeAuditService implements IZaicodeAuditService {
       }
       return;
     }
+    if (automaticReviewerOff) {
+      if (campaign.status === "planned") {
+        // Leave a planned campaign parked without starting or enqueueing any wave while REV is OFF.
+        return;
+      }
+      const currentState = campaign.waves[campaign.currentWaveIndex];
+      if (currentState?.jobId) {
+        const runningJob = await this.deps.jobService.get(currentState.jobId).catch(() => null);
+        if (
+          runningJob &&
+          !["completed", "failed", "cancelled"].includes(runningJob.status) &&
+          !(await this.stopWaveJob(currentState.jobId, currentState))
+        ) {
+          this.saveCampaign(campaign);
+          return;
+        }
+      }
+      if (currentState) {
+        currentState.rejectReason = "independent Reviewer is OFF";
+      }
+      campaign.status = "cancelled";
+      this.saveCampaign(campaign);
+      return;
+    }
     // Generate-first: a planned campaign waits in the review queue until work().
     // The one exception is a campaign the wave switch parked (R008): the
     // switch going back on releases it. A campaign the operator planned by hand
@@ -1188,7 +1380,10 @@ export class ZaicodeAuditService implements IZaicodeAuditService {
     if (campaign.status === "planned") {
       const batch = campaign.batchId ? this.findBatchDirect(campaign.batchId) : null;
       if (batch && batch.status === "paused") return;
-      const autoWaves = batch ? batch.autoWaves : this.readSmartSettings().autoWaves;
+      // T-629: a campaign-scoped policy wins over the batch and the global
+      // switch. A Director-owned autonomous campaign must not be parked by an
+      // unrelated manual A3 preference.
+      const autoWaves = campaign.batchAutoWaves ?? (batch ? batch.autoWaves : this.readSmartSettings().autoWaves);
       if (!campaign.autoAdvanceHeld || !autoWaves) return;
       campaign.autoAdvanceHeld = false;
       campaign.status = "running";
@@ -1239,6 +1434,9 @@ export class ZaicodeAuditService implements IZaicodeAuditService {
       state.status = "complete";
       state.resultSha256 = sha256Of(text);
       state.rejectReason = null;
+      // The correction succeeded: this attempt no longer carries a repair
+      // instruction, and a later rejection must name its own reason.
+      state.repairReason = null;
       state.completedAt = new Date().toISOString();
       state.findings = verdict.tickets.length;
       campaign.findings = campaign.waves.reduce((sum, wave) => sum + (wave.findings ?? 0), 0);
@@ -1260,7 +1458,8 @@ export class ZaicodeAuditService implements IZaicodeAuditService {
         // -- the state that already means "waiting in the review queue" -- so the
         // card's own Continue is what starts the next wave, and nothing else
         // changes: the finished artifact stays exactly as validated.
-        const autoWaves = batch ? batch.autoWaves : this.readSmartSettings().autoWaves;
+        // T-629: campaign-scoped policy outranks the batch and the global switch.
+        const autoWaves = campaign.batchAutoWaves ?? (batch ? batch.autoWaves : this.readSmartSettings().autoWaves);
         if (!autoWaves) {
           campaign.currentWaveIndex = nextIndex;
           campaign.autoAdvanceHeld = true;
@@ -1392,6 +1591,9 @@ export class ZaicodeAuditService implements IZaicodeAuditService {
     smartMode: boolean;
     autoProjects: ZaicodeAutoProjects;
     autoAudits: boolean;
+    reviewerMode: ZaicodeReviewerMode | null;
+    reviewerLastEnabledMode: ZaicodeReviewerEnabledMode | null;
+    autoCollect: boolean;
     maxCycles: number;
     runId: string | null;
     autoWaves: boolean;
@@ -1441,6 +1643,23 @@ export class ZaicodeAuditService implements IZaicodeAuditService {
         const job = await this.deps.jobService.get(jobId).catch(() => null);
         if (job) {
           const agent = agentById.get(job.agentId);
+          const terminal =
+            job.status === "completed" ||
+            job.status === "failed" ||
+            job.status === "cancelled" ||
+            job.status === "blocked";
+          const signals =
+            !terminal && job.sessionId && this.deps.sessionLiveSignals
+              ? await this.deps.sessionLiveSignals({
+                  workspacePath: campaign.workspacePath,
+                  sessionId: job.sessionId,
+                }).catch(() => null)
+              : null;
+          const baseActivity = this.readSessionActivityAt(campaign, job);
+          const lastActivityAt =
+            signals?.lastEventAt != null
+              ? Math.max(baseActivity ?? 0, signals.lastEventAt)
+              : baseActivity;
           next = {
             ...next,
             live: {
@@ -1449,10 +1668,20 @@ export class ZaicodeAuditService implements IZaicodeAuditService {
               sessionId: job.sessionId ?? null,
               startedAt: job.startedAt ?? null,
               heartbeatAt: job.heartbeatAt ?? null,
-              lastActivityAt: this.readSessionActivityAt(campaign, job),
+              lastActivityAt,
               attempt: job.attempt,
               agentName: agent?.name ?? null,
               model: formatZaicodeModelLabel(job.actualModelSelection) ?? modelOf(agent),
+              terminal,
+              ...(signals
+                ? {
+                    providerRequestInFlight: signals.providerRequestInFlight,
+                    ...(signals.providerSignal ? { providerSignal: signals.providerSignal } : {}),
+                    activeToolName: signals.activeToolName,
+                    activeToolCallId: signals.activeToolCallId,
+                    modelOutputPreview: signals.modelOutputPreview,
+                  }
+                : {}),
             },
           };
         }
@@ -1471,14 +1700,154 @@ export class ZaicodeAuditService implements IZaicodeAuditService {
     return this.findCampaign(campaignId);
   }
 
+  /**
+   * SAIHANDOFF-14 §4/§5 (T-686): dispatch ONE bounded read-only DIRECT REVIEW
+   * investigation into the Director's private mirror lane. Genuinely distinct
+   * from generate(): no 3-wave campaign, no iteration, no convergence counting.
+   * The report follows the CORE wave conventions (same validator, same finding
+   * fields), so its tickets enter the ordinary finding-admission path; the
+   * ledger namespaces them under the `direct` wave id. Read-only by instruction
+   * AND by tool policy: the audit lane's policy already removes session tools,
+   * and the prompt forbids workspace mutation -- the only sanctioned write is
+   * the report artifact beside this review's own record.
+   */
+  async dispatchDirectReview(input: Parameters<IZaicodeAuditService["dispatchDirectReview"]>[0]) {
+    if (!/^direct-[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u.test(input.reviewId)) return null;
+    return this.withCampaign(input.reviewId, () => this.dispatchDirectReviewLocked(input));
+  }
+
+  private async dispatchDirectReviewLocked(input: Parameters<IZaicodeAuditService["dispatchDirectReview"]>[0]) {
+    const { reviewId } = input;
+    if (this.deps.directReviewAdmission?.(input) === false) return null;
+    const dir = this.campaignDir(reviewId);
+    const recordPath = join(dir, "direct-review.json");
+    const existing = await this.readDirectReviewRecord(reviewId);
+    if (existing && (existing.autopilotId !== input.autopilotId || existing.sourceIdentity !== input.sourceIdentity ||
+        existing.scope !== input.scope)) return null;
+    const { jobs } = await this.deps.jobService.list({ workspaceKey: input.workspaceKey });
+    const admitted = jobs.find((job) => job.auditMetadata?.campaignId === reviewId && job.auditMetadata.waveId === "direct");
+    if (admitted && existing) {
+      ZaicodeAuditService.writeJsonAtomic(recordPath, { ...existing, jobId: admitted.id, status: "running" });
+      return { reviewId, jobId: admitted.id, modelId: existing.modelId };
+    }
+    if (admitted || existing?.jobId) return null;
+    let agent = await this.resolveAuditAgentForModel(input.modelId, null, true);
+    if (!agent.ok && input.fallbackModelId && input.fallbackModelId !== input.modelId) {
+      agent = await this.resolveAuditAgentForModel(input.fallbackModelId, null, true);
+    }
+    if (!agent.ok) return null;
+    const sourceIdentity = await this.sourceIdentityOf(input.workspacePath, undefined, { fresh: true });
+    if (sourceIdentity !== input.sourceIdentity || !sourceIdentity ||
+        sourceIdentity === "unknown" || sourceIdentity.startsWith("partial:")) return null;
+    const reportFile = `${ZaicodeAuditService.safeName(input.projectName)}${ZAICODE_DIRECT_REVIEW_REPORT_SUFFIX}`;
+    const reportPath = join(dir, reportFile);
+    const wave = zaicodeAuditQuick3Wave("core")!;
+    const prompt = [
+      "# DIRECT REVIEW (read-only)",
+      "",
+      "## Your role",
+      ...ZAICODE_AUDIT_ROLE_CONTRACT.map((line) => `- ${line}`),
+      "- You are NOT running a three-wave audit. This is ONE bounded direct review of the scope below.",
+      "- Investigate by reading: source files, diffs, existing reports, regression results, prior corrective instructions.",
+      "- Do not modify the audited workspace. The ONLY file you may write is the report named below.",
+      "",
+      "## This review",
+      `- Project: ${input.projectName} (${input.workspacePath})`,
+      `- Source identity: ${sourceIdentity}`,
+      `- Run id: ${reviewId}`,
+      `- Focused scope: ${input.scope}`,
+      ...(input.directive ? [`- Director directive: ${input.directive}`] : []),
+      ...(input.goal ? [`- Current objective: ${input.goal}`] : []),
+      ...(input.criteria ? [`- Acceptance criteria: ${input.criteria}`] : []),
+      ...input.requirements.map((requirement, index) => `- Requirement ${index + 1}: ${requirement}`),
+      ...input.priorFindings.map(({ id, ticket }) => `- Prior finding ${id}: ${ticket}`),
+      "",
+      "## How the report is judged",
+      // The artifact gate is the CORE wave's, so tickets carry the CORE prefix;
+      // the finding ledger still namespaces them under the `direct` wave id,
+      // which keeps their origin distinct from a full A3 iteration's waves.
+      `- File every finding under a ticket titled exactly \`${wave.ticketPrefix}N\` -- for example \`${wave.ticketPrefix}1\`.`,
+      `- Each finding must carry these fields, in this order: ${wave.findingFields.join(", ")}.`,
+      `- If you verify nothing, the report must contain exactly this line: \`${wave.noFindingsMarker}\`, so the artifact gate that judges the CORE report accepts it verbatim.`,
+      `- The report must state the run id \`${reviewId}\` verbatim, or it is rejected as the wrong run.`,
+      `- It must contain the line \`${wave.terminalLine}\` -- the last line of the report.`,
+      `- It must contain \`${wave.doneMarker}\` followed by what would make this review provably complete.`,
+      "- For each prior finding, add a separate line `PRIOR_FINDING <id> <disposition>: <evidence>` before the final STATUS. Use CONFIRMED_FIXED, STILL_REPRODUCIBLE, NOT_REPRODUCED_WITH_APPLICABLE_EVIDENCE, NOT_EXAMINED, or INSUFFICIENT_EVIDENCE. Closing evidence must name the inspected file and line and explain what that source or an observed test result proves.",
+      "- On a clean report, add `VERIFIED_REQUIREMENT <number>: <file:line and applicable verification evidence>` for each numbered requirement independently verified within this scope. Omit unexamined requirements.",
+      "Write the report to this exact file, creating it, as markdown:",
+      reportPath,
+      "",
+    ].join("\n");
+    const title = `DIRECT REVIEW — ${input.projectName} [${reviewId}]`;
+    const intent = {
+      schema: "zaicode-direct-review/1",
+      reviewId,
+      jobId: null,
+      workspaceKey: input.workspaceKey,
+      agentId: agent.agentId,
+      scope: input.scope,
+      startedAt: input.at,
+      autopilotId: input.autopilotId,
+      sourceIdentity,
+      modelId: agent.effectiveModel,
+      reportFile,
+      status: "admitting",
+    };
+    ZaicodeAuditService.writeJsonAtomic(recordPath, intent);
+    const job = await this.deps.jobService.create({
+      workspaceKey: input.workspaceKey,
+      workspacePath: input.workspacePath,
+      agentId: agent.agentId,
+      title,
+      instructions: prompt,
+      auditMetadata: {
+        campaignId: reviewId,
+        directorMirror: true,
+        batchId: null,
+        waveId: "direct",
+        attempt: 1,
+      },
+    });
+    ZaicodeAuditService.writeJsonAtomic(recordPath, { ...intent, jobId: job.id, status: "running" });
+    return { reviewId, jobId: job.id, modelId: agent.effectiveModel };
+  }
+
+  /** Read a direct review's durable record (null when the id is unknown). */
+  async readDirectReviewRecord(reviewId: string): Promise<{
+    reviewId: string; jobId: string | null; scope: string; startedAt: string;
+    autopilotId: string; sourceIdentity: string | null; reportFile: string; modelId?: string;
+    workspaceKey?: string; agentId?: string;
+  } | null> {
+    const metaPath = join(this.campaignDir(reviewId), "direct-review.json");
+    if (!existsSync(metaPath)) return null;
+    try {
+      return JSON.parse(readFileSync(metaPath, "utf8"));
+    } catch {
+      return null;
+    }
+  }
+
+  /** Read a completed direct review's report artifact (null until it lands). */
+  async readDirectReviewReport(reviewId: string): Promise<string | null> {
+    const record = await this.readDirectReviewRecord(reviewId);
+    if (!record) return null;
+    const reportPath = join(this.campaignDir(reviewId), record.reportFile);
+    return existsSync(reportPath) ? readFileSync(reportPath, "utf8") : null;
+  }
+
   async generate(
     input: SmartProject,
     smartRunId?: string,
     batchOptions?: {
       batchId?: string;
       modelPolicy?: ZaicodeAuditBatchModelPolicy;
+      directorPrompt?: { text: string; binding: import("@zcode/shared").ZaicodeDirectorPolicyBinding };
       batchAutoWaves?: boolean;
       postAuditPolicy?: ZaicodeAuditPostAuditPolicy;
+      /** T-659: the goal this campaign audits, so its verdict is goal-scoped. */
+      goalBinding?: { goalId: string; objective: string; objectiveSha256: string };
+      /** T-686 §9: host-selected escalation strategy carried by every wave. */
+      strategyDirective?: string;
     },
   ): Promise<ZaicodeAuditCampaign | null> {
     const now = new Date().toISOString();
@@ -1501,13 +1870,23 @@ export class ZaicodeAuditService implements IZaicodeAuditService {
       runId: randomUUID(),
       // Frozen now, judged against it for all three waves: a mid-campaign edit
       // cannot retroactively excuse a report that was invalid all along.
-      sourceIdentity: await this.sourceIdentityOf(input.workspacePath),
+      sourceIdentity: await this.sourceIdentityOf(input.workspacePath, undefined, { fresh: true }),
       modelIdentity,
       ...(smartRunId ? { smartRunId } : {}),
       ...(batchOptions?.batchId ? { batchId: batchOptions.batchId } : {}),
       ...(batchOptions?.modelPolicy ? { modelPolicy: batchOptions.modelPolicy } : {}),
+      ...(batchOptions?.directorPrompt ? { directorPrompt: batchOptions.directorPrompt } : {}),
+      ...(batchOptions?.strategyDirective ? { strategyDirective: batchOptions.strategyDirective } : {}),
+      ...(batchOptions?.goalBinding ? { goalBinding: batchOptions.goalBinding } : {}),
       ...(typeof batchOptions?.batchAutoWaves === "boolean" ? { batchAutoWaves: batchOptions.batchAutoWaves } : {}),
-      ...(batchOptions?.postAuditPolicy ? { postAuditPolicy: batchOptions.postAuditPolicy } : { postAuditPolicy: smartRunId ? "FIX_WITH_SAIPEN" : "REPORTS_ONLY" }),
+      ...(batchOptions?.postAuditPolicy ? { postAuditPolicy: batchOptions.postAuditPolicy } : {
+        // T-737: an automatic campaign repairs only in AUTO. ADVISORY admits
+        // the read-only review and leaves the findings as a report.
+        postAuditPolicy:
+          smartRunId && resolveZaicodeReviewerPolicy(this.readSmartSettings(), input.workspaceKey).mode === "auto"
+            ? "FIX_WITH_SAIPEN"
+            : "REPORTS_ONLY",
+      }),
       projectName: input.projectName,
       workspaceKey: input.workspaceKey,
       workspacePath: input.workspacePath,
@@ -1569,10 +1948,47 @@ export class ZaicodeAuditService implements IZaicodeAuditService {
       if (!campaign || campaign.status !== "blocked") return campaign;
       const state = campaign.waves[campaign.currentWaveIndex];
       if (!state) return campaign;
+      if (
+        campaign.smartRunId &&
+        resolveZaicodeReviewerPolicy(this.readSmartSettings(), campaign.workspaceKey).mode === "off"
+      ) {
+        if (state.jobId && !(await this.stopWaveJob(state.jobId, state))) {
+          this.saveCampaign(campaign);
+          return this.findCampaign(campaignId) ?? campaign;
+        }
+        state.rejectReason = "independent Reviewer is OFF";
+        campaign.status = "cancelled";
+        this.saveCampaign(campaign);
+        return this.findCampaign(campaignId) ?? campaign;
+      }
+      const lastAttempt = state.attempt ?? 0;
+      // T-686 §10: bounded corrective repair. Attempts count 1..LIMIT; a report
+      // refused on the last admissible attempt is a real terminal block, named.
+      if (lastAttempt >= ZAICODE_AUDIT_WAVE_ATTEMPT_LIMIT) {
+        state.rejectReason = `${state.rejectReason ?? "rejected"} (corrective attempts exhausted: ${lastAttempt}/${ZAICODE_AUDIT_WAVE_ATTEMPT_LIMIT})`;
+        this.saveCampaign(campaign);
+        return this.findCampaign(campaignId) ?? campaign;
+      }
       if (state.jobId && !(await this.stopWaveJob(state.jobId, state))) {
         this.saveCampaign(campaign);
         return this.findCampaign(campaignId) ?? campaign;
       }
+      // A refused report that reached disk is preserved FIRST: the corrective
+      // attempt writes the canonical report path, so the evidence must exist
+      // under `rejected/` before this call can overwrite it.
+      const preserved = preserveRejectedAuditReport({
+        campaignDir: this.campaignDir(campaign.campaignId),
+        reportFile: state.reportFile,
+        attempt: lastAttempt,
+        reason: state.rejectReason ?? "the validator refused the previous report",
+        at: new Date().toISOString(),
+      });
+      if (preserved) {
+        state.rejectedReports = [...(state.rejectedReports ?? []), preserved];
+      }
+      state.repairReason = preserved
+        ? `${preserved.reason} (the refused report is preserved at ${preserved.file})`
+        : (state.rejectReason ?? "the validator refused the previous report");
       state.status = "pending";
       state.jobId = null;
       state.rejectReason = null;
@@ -1636,6 +2052,29 @@ export class ZaicodeAuditService implements IZaicodeAuditService {
     return existsSync(path) ? readFileSync(path, "utf8") : null;
   }
 
+  /** Exact durable artifact paths on disk for verified wave reports and the combined handoff. */
+  async getArtifactPaths(campaignId: string): Promise<{
+    dir: string;
+    combinedPath: string | null;
+    wavePaths: Record<string, string>;
+  } | null> {
+    const campaign = this.findCampaign(campaignId);
+    if (!campaign) return null;
+    const dir = this.campaignDir(campaignId);
+    const wavePaths: Record<string, string> = {};
+    for (const wave of campaign.waves) {
+      if (!wave.reportFile) continue;
+      const p = join(dir, wave.reportFile);
+      if (existsSync(p)) wavePaths[wave.waveId] = p;
+    }
+    const combinedCandidate = campaign.combined?.file ? join(dir, campaign.combined.file) : null;
+    return {
+      dir,
+      combinedPath: combinedCandidate && existsSync(combinedCandidate) ? combinedCandidate : null,
+      wavePaths,
+    };
+  }
+
   /**
    * "Fix with SAIPEN": the audit is over, the repair is a SEPARATE step, and it
    * consumes the exact combined artifact by path AND digest. The audit
@@ -1678,7 +2117,7 @@ export class ZaicodeAuditService implements IZaicodeAuditService {
       if (!agentId) throw new Error("no implementer agent is available for the fix");
 
       const reportPath = join(this.campaignDir(campaignId), campaign.combined.file);
-      const atFix = await this.sourceIdentityOf(campaign.workspacePath);
+      const atFix = await this.sourceIdentityOf(campaign.workspacePath, undefined, { fresh: true });
       const audited = campaign.sourceIdentity ?? "unknown";
       campaign.sourceDrift = { audited, atFix, changed: audited !== atFix, recordedAt: new Date().toISOString() };
 
@@ -1722,6 +2161,16 @@ export class ZaicodeAuditService implements IZaicodeAuditService {
   private async smartRemediationGate(campaign: ZaicodeAuditCampaign): Promise<"ready" | "waiting" | "stop"> {
     if (campaign.status !== "complete" || !campaign.combined) return "stop";
     if ((campaign.findings ?? 0) === 0) return "stop";
+    // T-737: the live Reviewer mode is authoritative, not the mode a campaign
+    // was born under. ADVISORY/OFF keep the completed report and dispatch no
+    // automatic repair, even for an old FIX_WITH_SAIPEN campaign.
+    const reviewer = resolveZaicodeReviewerPolicy(this.readSmartSettings(), campaign.workspaceKey);
+    if (reviewer.mode !== "auto") {
+      this.deps.logger?.info?.(
+        `ZAICODE audits: ${campaign.projectName} keeps ${campaign.findings} finding(s) as a report (REV ${reviewer.mode.toUpperCase()})`,
+      );
+      return "stop";
+    }
     // REPORTS_ONLY is the explicit post-audit default: repair is never inherited
     // silently; the operator must press "Fix with SAIPEN" on the combined handoff.
     const batch = campaign.batchId ? this.findBatchDirect(campaign.batchId) : null;
@@ -1768,7 +2217,15 @@ export class ZaicodeAuditService implements IZaicodeAuditService {
   async setAutoAudits(enabled: boolean): Promise<{ autoAudits: boolean }> {
     // AUTO 的项目续跑与 A3 审计准入必须分开，关闭审计不能关闭已有工作。
     ZaicodeAuditService.writeJsonAtomic(this.settingsPath(), { ...this.readSmartSettings(), autoAudits: enabled });
+    if (!enabled) await this.enforceReviewerOff(null);
     return { autoAudits: enabled };
+  }
+
+  async setAutoCollect(enabled: boolean): Promise<{ autoCollect: boolean }> {
+    // T-628: Collect has its own switch. Turning AUTO off, or turning this off,
+    // never touches goal continuation, retry or the A3 admission above.
+    ZaicodeAuditService.writeJsonAtomic(this.settingsPath(), { ...this.readSmartSettings(), autoCollect: enabled });
+    return { autoCollect: enabled };
   }
 
   async setProjectAutoSettings(
@@ -1780,7 +2237,9 @@ export class ZaicodeAuditService implements IZaicodeAuditService {
     if (patch !== null && (!patch || typeof patch !== "object" || Array.isArray(patch) ||
       Object.entries(patch).some(([field, value]) =>
         field === "maxCycles" ? typeof value !== "number" || !Number.isInteger(value) :
-          !["smartMode", "autoAudits"].includes(field) || typeof value !== "boolean")))
+          field === "reviewerMode" ? normalizeZaicodeReviewerMode(value) === undefined :
+            field === "reviewerLastEnabledMode" ? normalizeZaicodeReviewerEnabledMode(value) === undefined :
+              !["smartMode", "autoAudits", "autoCollect"].includes(field) || typeof value !== "boolean")))
       throw new Error("Invalid project AUTO settings.");
     const current = this.readSmartSettings();
     if (patch && !Object.hasOwn(current.autoProjects, key) && Object.keys(current.autoProjects).length >= 200)
@@ -1788,14 +2247,129 @@ export class ZaicodeAuditService implements IZaicodeAuditService {
     const autoProjects = { ...current.autoProjects };
     if (patch === null) delete autoProjects[key];
     else {
-      const normalized = normalizeZaicodeAutoProjects({ [key]: { ...autoProjects[key], ...patch } });
+      const mergedPatch: Partial<ZaicodeAutoPolicy> = { ...patch };
+      if (patch.reviewerMode !== undefined && patch.autoAudits === undefined) {
+        mergedPatch.autoAudits = patch.reviewerMode !== "off";
+      }
+      const normalized = normalizeZaicodeAutoProjects({ [key]: { ...autoProjects[key], ...mergedPatch } });
       if (normalized[key]) autoProjects[key] = normalized[key];
     }
     const next = { ...current, autoProjects };
     // 项目单独启用不能重置其他项目的审计配额，也不能把全局 OFF 改成 ON。
     if (!next.runId && resolveZaicodeAutoPolicy(next, key).smartMode) next.runId = randomUUID();
     ZaicodeAuditService.writeJsonAtomic(this.settingsPath(), next);
+    if (resolveZaicodeReviewerPolicy(next, key).mode === "off") {
+      await this.enforceReviewerOff(key);
+    }
     return { autoProjects };
+  }
+
+  /**
+   * T-737: the independent Reviewer's admission mode. Writing it is a pure
+   * policy change: AUTO (smartMode), DIR (autopilotEnabled) and every running
+   * executor keep their own state. The legacy `autoAudits` boolean is mirrored
+   * only so older admission readers see the same "review allowed" fact; the
+   * richer OFF/ADVISORY/AUTO decision is read from `reviewerMode`.
+   */
+  async setReviewerMode(
+    mode: ZaicodeReviewerMode | null,
+    workspaceKey?: string | null,
+  ): Promise<{
+    reviewerMode: ZaicodeReviewerMode | null;
+    reviewerLastEnabledMode: ZaicodeReviewerEnabledMode | null;
+  }> {
+    const key = workspaceKey?.trim() ?? "";
+    const current = this.readSmartSettings();
+    const normalized = mode === null ? null : normalizeZaicodeReviewerMode(mode) ?? "off";
+    const lastEnabled = normalized === null || normalized === "off" ? null : normalized;
+    if (key) {
+      const autoProjects = { ...current.autoProjects };
+      const project = { ...autoProjects[key] };
+      if (normalized === null) {
+        project.reviewerMode = undefined;
+        project.reviewerLastEnabledMode = undefined;
+        // The REV mirror goes with the override; a stale `autoAudits:false`
+        // would silently keep review off after the operator cleared REV.
+        project.autoAudits = undefined;
+      } else if (normalized === "off") {
+        // OFF keeps the last enabled mode so the compact control can restore it.
+        project.reviewerMode = "off";
+        project.autoAudits = false;
+      } else {
+        project.reviewerMode = normalized;
+        project.reviewerLastEnabledMode = normalized;
+        // Legacy mirror: `autoAudits` means "review may run at all", not "repair".
+        project.autoAudits = true;
+      }
+      if (Object.values(project).some((value) => value !== undefined)) autoProjects[key] = project;
+      else delete autoProjects[key];
+      const updated = { ...current, autoProjects };
+      ZaicodeAuditService.writeJsonAtomic(this.settingsPath(), updated);
+      if (resolveZaicodeReviewerPolicy(updated, key).mode === "off") {
+        await this.enforceReviewerOff(key);
+      }
+      return {
+        reviewerMode: normalized,
+        reviewerLastEnabledMode:
+          lastEnabled ?? normalizeZaicodeReviewerEnabledMode(project.reviewerLastEnabledMode) ?? null,
+      };
+    }
+    const next = { ...current };
+    if (normalized === null) {
+      next.reviewerMode = null;
+      next.reviewerLastEnabledMode = null;
+    } else if (normalized === "off") {
+      next.reviewerMode = "off";
+      next.autoAudits = false;
+    } else {
+      next.reviewerMode = normalized;
+      next.reviewerLastEnabledMode = normalized;
+      next.autoAudits = true;
+    }
+    ZaicodeAuditService.writeJsonAtomic(this.settingsPath(), next);
+    if (normalized === "off" || normalized === null) {
+      await this.enforceReviewerOff(null);
+    }
+    return {
+      reviewerMode: normalized,
+      reviewerLastEnabledMode: lastEnabled ?? next.reviewerLastEnabledMode ?? null,
+    };
+  }
+
+  private async enforceReviewerOff(workspaceKey: string | null): Promise<void> {
+    await this.cancelAutomaticReviewCampaigns(workspaceKey);
+    for (const listener of this.reviewerDisabledListeners) {
+      try {
+        await listener(workspaceKey);
+      } catch (error) {
+        this.deps.logger?.warn("ZAICODE audits: reviewer-disabled listener failed", error);
+      }
+    }
+  }
+
+  /**
+   * T-737: when REV goes OFF, stop the automatic review work that is already
+   * running for the affected projects. Only `smartRunId` campaigns are the
+   * optional independent Reviewer; a Director-owned audit (`smartRunId` absent)
+   * belongs to DIR and is left alone. Completed reports and an accepted
+   * corrective job are historical facts and are never rolled back here.
+   */
+  private async cancelAutomaticReviewCampaigns(workspaceKey: string | null): Promise<void> {
+    for (const campaign of this.loadCampaigns()) {
+      if (!campaign.smartRunId || !zaicodeAuditCampaignIsActive(campaign)) continue;
+      if (campaign.status === "planned") continue;
+      if (workspaceKey && campaign.workspaceKey !== workspaceKey) continue;
+      if (!workspaceKey &&
+        resolveZaicodeReviewerPolicy(this.readSmartSettings(), campaign.workspaceKey).mode !== "off") continue;
+      try {
+        await this.cancel(campaign.campaignId);
+      } catch (error) {
+        this.deps.logger?.warn(
+          `ZAICODE audits: could not cancel the automatic review for ${campaign.projectName}`,
+          error,
+        );
+      }
+    }
   }
 
   /**
@@ -1826,9 +2400,11 @@ export class ZaicodeAuditService implements IZaicodeAuditService {
   async smartSweep(): Promise<ZaicodeAuditsReport> {
     if (this.smartSweepRunning) return { started: [] };
     const settings = this.readSmartSettings();
+    const reviewerAdmits = (workspaceKey: string): boolean =>
+      resolveZaicodeReviewerPolicy(settings, workspaceKey).mode !== "off";
     if (!this.smartProjects.some((project) => {
       const policy = resolveZaicodeAutoPolicy(settings, project.workspaceKey);
-      return policy.smartMode && policy.autoAudits && !project.disabled;
+      return policy.smartMode && reviewerAdmits(project.workspaceKey) && !project.disabled;
     })) return { started: [] };
     // Fresh E2 (SRC-153 R013): the global wave switch gates automatic ADMISSION,
     // not just wave progression. Disabled means Auto Continue / Continue All
@@ -1845,8 +2421,10 @@ export class ZaicodeAuditService implements IZaicodeAuditService {
       const stillEnabled = (workspaceKey?: string) => {
         const current = this.readSmartSettings();
         const policy = workspaceKey ? resolveZaicodeAutoPolicy(current, workspaceKey) : null;
-        return current.autoWaves && current.runId === settings.runId &&
-          (!policy || (policy.smartMode && policy.autoAudits));
+        const reviewerAllows = !workspaceKey ||
+          resolveZaicodeReviewerPolicy(current, workspaceKey).mode !== "off";
+        return current.autoWaves && current.runId === settings.runId && reviewerAllows &&
+          (!policy || policy.smartMode);
       };
       const campaigns = this.loadCampaigns(true);
       const running = await this.runningJobCount();

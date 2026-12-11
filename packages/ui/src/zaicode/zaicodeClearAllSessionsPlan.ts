@@ -116,6 +116,10 @@ export interface ZaicodeClearAllSessionsRun {
   cleared: number;
   preservedActive: number;
   stillActive: number;
+  /** Idle sessions removed by the storage sweep after task-level deletion. */
+  storagePurgedSessions: number;
+  /** Bytes actually returned to the filesystem by compaction. */
+  reclaimedBytes: number;
   failedOrUnreachable: string[];
   problems: string[];
 }
@@ -290,6 +294,7 @@ export function formatZaicodeClearAllSessionsRun(run: ZaicodeClearAllSessionsRun
     if (run.failedOrUnreachable.length > 0) {
       lines.push(`Failed: ${run.failedOrUnreachable.length} session${run.failedOrUnreachable.length === 1 ? "" : "s"}`);
     }
+    appendStorageLines(lines, run);
     for (const problem of run.problems) {
       lines.push(problem);
     }
@@ -311,8 +316,27 @@ export function formatZaicodeClearAllSessionsRun(run: ZaicodeClearAllSessionsRun
   if (run.failedOrUnreachable.length > 0) {
     lines.push(`Failed or unreachable: ${run.failedOrUnreachable.length}`);
   }
+  appendStorageLines(lines, run);
   for (const problem of run.problems) {
     lines.push(problem);
   }
   return lines.join("\n");
+}
+
+function appendStorageLines(lines: string[], run: ZaicodeClearAllSessionsRun): void {
+  if (run.storagePurgedSessions > 0) {
+    lines.push(
+      `Storage purged: ${run.storagePurgedSessions} additional session${run.storagePurgedSessions === 1 ? "" : "s"}`,
+    );
+  }
+  if (run.reclaimedBytes > 0) {
+    lines.push(`Disk space reclaimed: ${formatReclaimedBytes(run.reclaimedBytes)}`);
+  }
+}
+
+function formatReclaimedBytes(bytes: number): string {
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  const index = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
+  const value = bytes / Math.pow(1024, index);
+  return `${value.toFixed(value >= 100 || index === 0 ? 0 : 1)} ${units[index]}`;
 }

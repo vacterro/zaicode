@@ -113,7 +113,7 @@ test("SRC-112: only ready packages are collect targets, sorted and de-duplicated
 });
 
 test("SRC-112: the Collect button sends the canonical command, not its own protocol", () => {
-  assert.equal(zaicodeCollectCommand("saihunt"), "saipen collect saihunt");
+  assert.equal(zaicodeCollectCommand("saihunt"), "saipen sub collect saihunt");
 });
 
 test("SRC-112: a SubSaipen role is a plain directory, not _shared and not hidden", () => {
@@ -171,8 +171,10 @@ test("SRC-112: auto-continuation reuses the sidebar Auto switch, off by default"
   assert.match(chip, /useZaicodeAuditStore/);
   // The switch is read, never written: one meaning for "nothing acts by itself".
   assert.equal(/useZaicodeAuditStore[\s\S]{0,120}\.update\(/.test(chip), false);
-  // Delivery across busy cycles and remounts is covered by T-186's behavioral tests.
-  assert.match(chip, /zaicodeOutboxCollectGuard\.collect\(workspaceKey, outbox\.packages/);
+  // Auto-collect moved to background supervisor (T-505): composer no longer owns the effect.
+  // The chip only provides the manual Collect button; background supervisor handles auto.
+  assert.equal(chip.includes("useEffect"), false);
+  assert.equal(/zaicodeOutboxCollectGuard\.collect\(workspaceKey, outbox\.packages/.test(chip), false);
 });
 
 test("SRC-113: Full shows a ticked entry whatever its own condition says", () => {
@@ -226,12 +228,14 @@ test("SRC-113: every call site passes the preference, so the switch reaches the 
   }
 });
 
-test("SRC-113: the toggle sits in the header next to the buttons it governs", () => {
-  assert.match(
-    sourceOf("../src/zaicode/ZaicodeActionViewToggle.tsx"),
-    /actionView: full \? "compact" : "full"/,
+test("T-630: the inert Compact/Full toggle is gone from the header", () => {
+  // The operator removed it: with no conditional entries configured it changed
+  // nothing on screen, so it read as a dead button. The preference and its call
+  // sites stay (Compact is still the behaviour); only the control is gone.
+  assert.doesNotMatch(
+    sourceOf("../src/zaicode/ZaicodeHeaderToolbar.tsx"),
+    /ZaicodeActionViewToggle/,
   );
-  assert.match(sourceOf("../src/zaicode/ZaicodeHeaderToolbar.tsx"), /ZaicodeActionViewToggle/);
 });
 
 test("SRC-113: an unknown condition is 'always', so nothing hides behind a bad value", () => {

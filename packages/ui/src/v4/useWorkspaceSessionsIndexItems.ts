@@ -4,7 +4,7 @@
 // scope 携带 endpoint 维度与该 endpoint 的 agentService（resolveWorkspaceServices 产物），
 // remote shard（web/手机远控/SSH workspace）经 @zcode/rpc proxy 走同一条 sessions-index 链路。
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { ZCodeTaskMeta } from "@zcode/shared";
+import { isDirectorAuditSession, type ZCodeTaskMeta } from "@zcode/shared";
 import { useBaseWorkspaceServices } from "@/hooks/useWorkspaceServices.js";
 import { compareZCodeTaskListItems } from "@/lib/taskListOrdering.js";
 import { mapSessionSummaryToTaskMeta } from "@/v4/mapSessionSummaryToTaskMeta.js";
@@ -181,6 +181,7 @@ export function useWorkspaceSessionsIndexItems(
         hydratingEndpointKeys.add(scope.endpointKey ?? LOCAL_SESSIONS_INDEX_ENDPOINT);
       }
       for (const summary of store.getSessions()) {
+        if (isDirectorAuditSession(summary.sessionId)) continue;
         metas.push(
           mapSessionSummaryToTaskMeta(summary, {
             livenessReceivedAt: store.getLivenessReceivedAt(summary.sessionId),

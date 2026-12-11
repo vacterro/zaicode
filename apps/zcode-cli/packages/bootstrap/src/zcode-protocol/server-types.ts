@@ -15,6 +15,8 @@ import type { WorkspaceHookPolicyProvider } from "@zcode/core";
 import type { AccountProviderConfigSnapshot } from "@zcode/provider";
 import {
   zcodeProtocolErrorCodes,
+  type ZCodeAutoRetryPolicySnapshot,
+  type ZaicodeQualityPolicySnapshot,
   type ZCodeDeliveryKind,
   type ModelSelection,
   type ZCodeModelContextBudgetStrategy,
@@ -120,23 +122,37 @@ export interface ZCodeProtocolClientRequestOptions {
   reannounceIntervalMs?: number;
 }
 
+export interface ZCodeProtocolAppRuntimePreferences {
+  askUserQuestionAutoResolutionEnabled: boolean;
+  modelIoFullRetentionEnabled: boolean;
+  /** host 同步的 Off-Peak 工具面门禁；缺省 false（fail-closed），供 v4 冷恢复等无 host 参数的路径读取。 */
+  offPeakToolEnabled: boolean;
+  /** host 同步的动态工作流灰度门；缺省 false（fail-closed）。 */
+  dynamicWorkflowEnabled: boolean;
+  /** T-653: host-readable Auto Retry projection; null = built-in default. */
+  autoRetryPolicy: ZCodeAutoRetryPolicySnapshot | null;
+  /** T-650: durable quality policy; null = legacy ceiling and completion. */
+  qualityPolicy: ZaicodeQualityPolicySnapshot | null;
+}
+
+/** The fail-closed initial projection; the Host may replace it through its methods. */
+export function createDefaultAppRuntimePreferences(): ZCodeProtocolAppRuntimePreferences {
+  return {
+    askUserQuestionAutoResolutionEnabled: true,
+    modelIoFullRetentionEnabled: false,
+    offPeakToolEnabled: false,
+    dynamicWorkflowEnabled: false,
+    autoRetryPolicy: null,
+    qualityPolicy: null,
+  };
+}
+
 export interface ZCodeProtocolAgentServerContext {
   /** 进程退出期间，迟到的异步物化不能重新登记 session。 */
   assertServing?: () => void;
   deps: ZCodeProtocolAgentResolvedDependencies;
   logger?: Logger;
-  appRuntimePreferences: {
-    askUserQuestionAutoResolutionEnabled: boolean;
-    modelIoFullRetentionEnabled: boolean;
-    /** host 同步的 Off-Peak 工具面门禁；缺省 false（fail-closed），供 v4 冷恢复等无 host 参数的路径读取。 */
-    offPeakToolEnabled: boolean;
-    /**
-     * host 同步的动态工作流灰度门。
-     * 缺省 false（fail-closed）：不认识该方法的旧 Host 或还没来得及同步的启动窗口里，
-     * 工作流工具面、`/workflow` 与 dynamic-workflows 技能一律不露出。
-     */
-    dynamicWorkflowEnabled: boolean;
-  };
+  appRuntimePreferences: ZCodeProtocolAppRuntimePreferences;
   // 竖切：v4 conversation 通道（订阅/帧/命令），与旧 session/* 方法并存。
   // 构造顺序问题（gateway 闭包持有 context）用可选字段收口，server 构造完立即赋值。
   v4Gateway?: ConversationV4Gateway;

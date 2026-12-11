@@ -37,6 +37,7 @@ interface PersistedConversationMaterializationStore {
     };
   } | null>;
   messages(input: { sessionID: import("@zcode/contracts").SessionId }): Promise<MessageWithParts[]>;
+  activeBranchMessages?(input: { sessionID: import("@zcode/contracts").SessionId; branchCutAfterMessageID: import("@zcode/contracts").MessageId; keptMessageIDs: readonly import("@zcode/contracts").MessageId[]; limit?: number }): Promise<MessageWithParts[]>;
   readTarget(input: {
     sessionID: import("@zcode/contracts").SessionId;
   }): Promise<SessionGoal | null>;
@@ -69,18 +70,15 @@ export async function loadPersistedConversationMaterialization(input: {
     };
   }
   const sessionID = input.sessionId as import("@zcode/contracts").SessionId;
-  const [session, allMessages, target, entries] = await Promise.all([
-    input.store.getSession(sessionID),
-    input.persistedMessages ?? input.store.messages({ sessionID }),
+  const session = await input.store.getSession(sessionID);
+  const revert = session?.revert;
+  const useActiveBranchQuery = Boolean(!input.persistedMessages && input.store.activeBranchMessages && revert?.branchCutAfterMessageID && revert.keptMessageIDs && !revert.createdMessageID);
+  const [rawMessages, target, entries] = await Promise.all([
+    input.persistedMessages ?? (useActiveBranchQuery ? input.store.activeBranchMessages!({ sessionID, branchCutAfterMessageID: revert!.branchCutAfterMessageID!, keptMessageIDs: revert!.keptMessageIDs! }) : input.store.messages({ sessionID })),
     input.store.readTarget({ sessionID }),
     input.store.sessionEntries ? input.store.sessionEntries({ sessionID }) : Promise.resolve([]),
   ]);
-  const messages = selectActiveConversationBranch(allMessages, {
-    branchCutAfterMessageId: session?.revert?.branchCutAfterMessageID,
-    rewindCreatedMessageId: session?.revert?.createdMessageID,
-    rewindKeptMessageIds: session?.revert?.keptMessageIDs,
-    rewindTargetMessageId: session?.revert?.targetMessageID,
-  });
+  const messages = useActiveBranchQuery ? rawMessages : selectActiveConversationBranch(rawMessages, { branchCutAfterMessageId: revert?.branchCutAfterMessageID, rewindCreatedMessageId: revert?.createdMessageID, rewindKeptMessageIds: revert?.keptMessageIDs, rewindTargetMessageId: revert?.targetMessageID });
   const sharedContextMessage = messages.find(
     (message) =>
       message.info.role === "user" &&

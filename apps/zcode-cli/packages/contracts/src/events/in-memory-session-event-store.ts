@@ -19,6 +19,7 @@ export interface InMemorySessionEventStoreOptions {
 interface SessionEventState {
   events: SessionEvent[];
   latestSequenceNumber: number;
+  monotonicSequence: boolean;
   policy: SessionEventRetentionPolicy;
   evictedEvents: number;
 }
@@ -50,6 +51,7 @@ export class InMemorySessionEventStore implements SessionEventStorePort {
       state = {
         events: [],
         latestSequenceNumber: 0,
+        monotonicSequence: true,
         policy: this.createPolicy(),
         evictedEvents: 0,
       };
@@ -65,6 +67,10 @@ export class InMemorySessionEventStore implements SessionEventStorePort {
     // 计数器只增不减：淘汰不能让后续 getLatestSequenceNumber()+1 生成重复 seq。
     state.latestSequenceNumber = Math.max(state.latestSequenceNumber, sequenceNumber);
     const storedEvent = { ...event, sequenceNumber };
+    const prevSeq = state.events.length > 0 ? state.events[state.events.length - 1]!.sequenceNumber : 0;
+    if (state.monotonicSequence && sequenceNumber < prevSeq) {
+      state.monotonicSequence = false;
+    }
     state.events.push(storedEvent);
     const evictTurnIds = state.policy.onAppend(storedEvent, this.now());
     if (evictTurnIds.length > 0) {
@@ -111,9 +117,22 @@ export class InMemorySessionEventStore implements SessionEventStorePort {
   }
 
   async getEventsAfter(sessionId: SessionId, sequenceNumber: number): Promise<SessionEvent[]> {
-    return (this.sessions.get(sessionId)?.events ?? []).filter(
-      (event) => event.sequenceNumber > sequenceNumber,
-    );
+    const state = this.sessions.get(sessionId);
+    if (!state || state.events.length === 0) return [];
+    const events = state.events;
+    if (!state.monotonicSequence) {
+      return events.filter((event) => event.sequenceNumber > sequenceNumber);
+    }
+    if (events[events.length - 1]!.sequenceNumber <= sequenceNumber) return [];
+    if (events[0]!.sequenceNumber > sequenceNumber) return [...events];
+    let lo = 0;
+    let hi = events.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (events[mid]!.sequenceNumber <= sequenceNumber) lo = mid + 1;
+      else hi = mid;
+    }
+    return events.slice(lo);
   }
 
   async getLatestSequenceNumber(sessionId: SessionId): Promise<number> {

@@ -338,6 +338,11 @@ function buildApplicationMenuTemplate(options: {
           label: getLabel(desktopMenuMessageIds.helpResourceManager),
           click: () => void options.executeDesktopCommand(DesktopCommandIds.OpenResourceManager),
         },
+        {
+          id: "help.director-live-console",
+          label: "AI Director · Live Console",
+          click: () => void options.executeDesktopCommand(DesktopCommandIds.OpenDirectorLiveConsole),
+        },
         ...(ZCODE_PRODUCT_FLAVOR === "zaicode"
           ? []
           : [

@@ -160,6 +160,7 @@ export const assistantTextRowSchema = z.object({
   assistantResponseId: z.string().min(1).optional(),
   text: z.string(),
   state: z.enum(["streaming", "complete", "interrupted", "failed"]),
+  endedAt: timestampSchema.optional(),
   model: z.string().optional(),
   feedback: z.enum(["like", "dislike"]).optional(),
 });
@@ -172,6 +173,7 @@ export const reasoningRowSchema = z.object({
   assistantResponseId: z.string().min(1).optional(),
   text: z.string(),
   state: z.enum(["streaming", "complete", "interrupted"]),
+  endedAt: timestampSchema.optional(),
   durationMs: z.number().optional(),
 });
 export type ReasoningRow = z.infer<typeof reasoningRowSchema>;
@@ -408,6 +410,8 @@ export type TimelineMarkerLane = z.infer<typeof timelineMarkerLaneSchema>;
 export const timelineMarkerRowSchema = z.object({
   ...rowBaseFields,
   kind: z.literal("timelineMarker"),
+  startedAt: timestampSchema.optional(),
+  endedAt: timestampSchema.optional(),
   // 用户触发的 marker 必带。
   sourceCommandId: z.string().optional(),
   lane: timelineMarkerLaneSchema.optional(),

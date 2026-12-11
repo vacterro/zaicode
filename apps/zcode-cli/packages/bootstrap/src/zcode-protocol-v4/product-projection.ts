@@ -247,6 +247,10 @@ interface ContextWindowProjectionState {
   maxTokens: number | null;
   touchedByEvent: boolean;
   usedTokens: number;
+  /** T-566: a confirmed rewind cleared the stale high-water mark; the next
+   * usage seed carries the new branch's true count and must be accepted even
+   * though a previous event had already touched context usage. */
+  awaitingRewindSeed: boolean;
 }
 
 export interface SessionSubagentsSeed {
@@ -474,6 +478,7 @@ export class ProductProjection {
     maxTokens: null,
     touchedByEvent: false,
     usedTokens: 0,
+    awaitingRewindSeed: false,
   };
   // modelChange marker 在「下一个 turn 开始时」生成。
   // silentInitial 保持普通 Main 首轮静默；sourceLess 表示显式 ∅→X；known 保存上一轮
@@ -641,11 +646,14 @@ export class ProductProjection {
   seedUsage(seed: SessionUsageSeed): void {
     const current = this.snapshot.usage;
     const currentContextWindow = current.contextWindow;
-    if (currentContextWindow) {
+    const awaitingRewindSeed = this.contextWindowState.awaitingRewindSeed;
+    if (currentContextWindow && !awaitingRewindSeed) {
       this.contextWindowState.usedTokens = currentContextWindow.usedTokens;
     }
     // 未知容量也有内部用量事实；迟到的恢复种子不能覆盖真实 ModelComplete/Compact 水位。
-    if (this.contextWindowState.usedTokens > 0) {
+    // T-566: 已确认的 conversation rewind 清掉了旧分支水位，下一颗种子携带新分支真实
+    // 用量，必须越过该守卫；成功后清除标记，更晚的迟到种子仍被挡住。
+    if (this.contextWindowState.usedTokens > 0 && !awaitingRewindSeed) {
       return;
     }
     const seededContextWindow = seed.contextWindow;
@@ -662,6 +670,7 @@ export class ProductProjection {
       // 同类守卫：显式 ModelSelected.contextWindow（含 null）是日志权威容量，
       // hydration seed 只能补回更准确的 token 事实，不得覆盖 maxTokens 或重新显示 null。
       this.contextWindowState.usedTokens = seededContextWindow.usedTokens;
+      this.contextWindowState.awaitingRewindSeed = false;
       this.snapshot = {
         ...this.snapshot,
         usage: {
@@ -685,6 +694,7 @@ export class ProductProjection {
 
     // 合成历史事件只有零用量占位；种子补真实水位，未知容量不妨碍内部保留 token。
     this.contextWindowState.usedTokens = seededContextWindow.usedTokens;
+    this.contextWindowState.awaitingRewindSeed = false;
     this.contextWindowState.maxTokens = seededContextWindow.maxTokens;
     this.snapshot = {
       ...this.snapshot,
@@ -1790,22 +1800,22 @@ export class ProductProjection {
       (payload.branchGeneration !== undefined && payload.branchCutAfterMessageId !== undefined) ||
       payload.createdMessageId !== undefined;
     if ((payload.scope !== "conversation" && payload.scope !== "both") || !applied) return [];
-    const targetMessageId = payload.targetMessageId;
-    if (!targetMessageId) return [];
-    const targetRowId = this.rowIdForMessageId(targetMessageId);
-    if (targetRowId === null) return [];
-    const targetRow = this.findRow(targetRowId);
-    if (!targetRow) return [];
-    // 从该行所属 turn 的首行起移除（整段 turn 被 rewind/edit/retry 替换）。
-    const turnHeaderRowId = this.turnHeaderRowIdByTurnId.get(targetRow.turnId) ?? targetRowId;
-    const fromRowId = Math.min(turnHeaderRowId, targetRowId);
-    // 清理被移除行的 messageId/tool 索引，避免悬挂映射。
-    for (const [rowId] of this.messageIdByRowId) {
-      if (rowId >= fromRowId) this.messageIdByRowId.delete(rowId);
+    const isConversationClear = payload.reason === "conversation_cleared";
+    let fromRowId = 0;
+    if (!isConversationClear) {
+      const targetMessageId = payload.targetMessageId;
+      if (!targetMessageId) return [];
+      const targetRowId = this.rowIdForMessageId(targetMessageId);
+      if (targetRowId === null) return [];
+      const targetRow = this.findRow(targetRowId);
+      if (!targetRow) return [];
+      // 从该行所属 turn 的首行起移除（整段 turn 被 rewind/edit/retry 替换）。
+      const turnHeaderRowId = this.turnHeaderRowIdByTurnId.get(targetRow.turnId) ?? targetRowId;
+      fromRowId = Math.min(turnHeaderRowId, targetRowId);
     }
-    for (const [messageId, rowId] of this.outputContinuationRowIdByMessageId) {
-      if (rowId >= fromRowId) this.outputContinuationRowIdByMessageId.delete(messageId);
-    }
+    // 清理被移除行的 messageId/tool/turn 索引，避免悬挂映射。
+    for (const [rowId] of this.messageIdByRowId) if (rowId >= fromRowId) this.messageIdByRowId.delete(rowId);
+    for (const [messageId, rowId] of this.outputContinuationRowIdByMessageId) if (rowId >= fromRowId) this.outputContinuationRowIdByMessageId.delete(messageId);
     for (const [rowId, entityId] of this.entityIdByRowId) {
       if (rowId >= fromRowId) {
         this.entityIdByRowId.delete(rowId);
@@ -1818,7 +1828,40 @@ export class ProductProjection {
         this.hookRowIdByInvocationId.delete(hookInvocationId);
       }
     }
-    return [{ op: "row.removed", fromRowId }];
+    for (const [turnId, rowId] of this.turnHeaderRowIdByTurnId) if (rowId >= fromRowId) this.turnHeaderRowIdByTurnId.delete(turnId);
+    for (const [callId, rowId] of this.toolRowIdByCallId) if (rowId >= fromRowId) this.toolRowIdByCallId.delete(callId);
+    for (const [agentId, rowId] of this.subagentRowIdByAgentId) if (rowId >= fromRowId) this.subagentRowIdByAgentId.delete(agentId);
+    for (const [opId, rowId] of this.compactMarkerRowIdByOperationId) if (rowId >= fromRowId) this.compactMarkerRowIdByOperationId.delete(opId);
+    for (const [key, rowId] of this.goalVerifyMarkerRowIdByLifecycleKey) if (rowId >= fromRowId) this.goalVerifyMarkerRowIdByLifecycleKey.delete(key);
+    if (this.streamingTextRowId !== null && this.streamingTextRowId >= fromRowId) this.streamingTextRowId = null;
+    if (this.streamingReasoningRowId !== null && this.streamingReasoningRowId >= fromRowId) this.streamingReasoningRowId = null;
+    if (this.outputContinuationTextRowId !== null && this.outputContinuationTextRowId >= fromRowId) this.outputContinuationTextRowId = null;
+    if (this.stableCompactCoverageBoundaryRowId !== null && this.stableCompactCoverageBoundaryRowId >= fromRowId) this.stableCompactCoverageBoundaryRowId = null;
+    if (isConversationClear) {
+      this.currentEditableEntityId = null;
+      this.openForegroundToolCallIds.clear();
+    }
+    // T-566: 已确认的 conversation rewind 截断旧分支，但事件不携带新的 token 水位。
+    // 先把展示用 contextWindow 用量同步到 0（cumulative 是历史花费，绝不回退），并标记
+    // 下一颗 usage seed 携带的是新分支真实用量，允许越过 usedTokens>0 的陈旧守卫。
+    this.contextWindowState.usedTokens = 0;
+    this.contextWindowState.awaitingRewindSeed = true;
+    const currentUsage = this.snapshot.usage;
+    const currentContextWindow = currentUsage.contextWindow;
+    return [
+      { op: "row.removed", fromRowId },
+      {
+        op: "state.updated",
+        patch: {
+          usage: {
+            contextWindow: currentContextWindow
+              ? { ...currentContextWindow, usedTokens: 0 }
+              : null,
+            cumulative: { ...currentUsage.cumulative },
+          },
+        },
+      },
+    ];
   }
 
   /** messageId → rowId 反查（messageIdByRowId 的逆向线性扫描；行数有界，无需额外索引）。 */
@@ -2176,14 +2219,28 @@ export class ProductProjection {
     // （还有 app 退出、session 收口、抢占重发），来源由写库的那条路径决定：
     // 操作者手势写 operator，runtime park 写 system，这里原样带过去。
     const goal = this.snapshot.goal;
+    // SAIHANDOFF MODE-2-3 D1/D2: only an effective operator Stop on THIS
+    // execution may pause the goal or claim the operator's attribution. A
+    // `pauseOrigin: "user"` left over from an older episode (the queue was
+    // resumed, or paused for another reason) is not evidence about this
+    // cancellation; the runtime's own cancellation keeps the objective alive.
+    const operatorStopInEffect =
+      this.snapshot.queue.pauseOrigin === "user" && this.snapshot.queue.pauseReason === "stopped";
     const pausedGoal: GoalState | undefined =
       payload.resultType === "cancelled" &&
+      operatorStopInEffect &&
       (goal?.status === "active" || goal?.status === "verifying")
-        ? { ...goal, status: "paused", pauseOrigin: goal.pauseOrigin ?? null }
+        ? { ...goal, status: "paused", pauseOrigin: "operator" as const }
         : undefined;
 
     // stopKeepsQueueAndDisablesAutoDrain（stop 效果）：中断后 queue 原样保留
     // 且不自动消费 → 形成暂停队列；pauseReason 只用于 UI 解释原因，不参与路由裁决。
+    // T-559: 這裡不能借用操作者的歸因。操作者 Stop 在 abort 之前就寫下了自己的
+    // 事實（session-flow.stop → stopped/user/operator_stopped），所以能走到這裡的
+    // cancelled 是應用退出、session 收口、或 runtime 側取消——不是操作者手勢。
+    // 舊代碼把這些全部寫成 pauseReason "stopped" 而不寫 origin，UI 於是說
+    // 「你暫停了當前回覆」，恢復分類也把它當永久裁決。
+    const heldQueueOrigin: "user" | "system" = operatorStopInEffect ? "user" : "system";
     const heldQueue =
       payload.resultType === "cancelled" &&
       payload.preserveQueueAutoDrainOnCancel !== true &&
@@ -2192,12 +2249,20 @@ export class ProductProjection {
         ? {
             ...this.snapshot.queue,
             autoDrain: false,
-            pauseReason: "stopped" as const,
+            pauseOrigin: heldQueueOrigin,
+            pauseReason: heldQueueOrigin === "user" ? ("stopped" as const) : ("error" as const),
+            // A cancelled turn used to pause the queue with no reason code, so
+            // the banner said only "the response failed". The operator's own
+            // Stop keeps its authority; a runtime cancellation names itself.
+            pauseReasonCode:
+              heldQueueOrigin === "user"
+                ? "operator_stopped"
+                : (payload.pauseReasonCode ?? "turn_cancelled"),
           }
         : undefined;
 
     const deltas: ConversationDelta[] = [
-      ...this.closeStreamingRows(streamClose),
+      ...this.closeStreamingRows(event, streamClose),
       // turn 终态一并收口在飞的 foreground tool row（收口不变量：被 profile
       // 过滤的 inputText 流必须被不可过滤的 row.upserted 蕴含，见 profiles.ts）。
       ...this.closeOpenToolRows(event, payload.resultType === "cancelled" ? "cancelled" : "error"),
@@ -2284,10 +2349,14 @@ export class ProductProjection {
             ...this.snapshot.queue,
             autoDrain: false,
             pauseReason: "error" as const,
+            // T-493: 这里是 TurnError 引发的暂停，来源是 runtime，不是操作者手势。
+            // 不写 pauseOrigin 会让下游把「系统暂停」误判成用户裁决（banner 无法归因，
+            // 后台恢复也拿不到 system 证据），旧投影只带 pauseReason，留下这个洞。
+            pauseOrigin: "system" as const,
           }
         : undefined;
     return [
-      ...this.closeStreamingRows("interrupted"),
+      ...this.closeStreamingRows(event, "interrupted"),
       ...this.closeOpenToolRows(event, "error"),
       ...this.upsertTurnHeader(event, "failed"),
       {
@@ -2400,7 +2469,7 @@ export class ProductProjection {
     // toolCallId 再开一行，UI 于是并排出现两张「正在编写工作流」。已提交（running /
     // pendingApproval）的行不在此列，它们的终态由 executor 自己发布。
     return [
-      ...this.closeStreamingRows("interrupted"),
+      ...this.closeStreamingRows(event, "interrupted"),
       ...this.closeOpenToolRows(event, "cancelled", (row) => row.status === "inputStreaming"),
     ];
   }
@@ -2502,7 +2571,7 @@ export class ProductProjection {
         ];
       }
       case "text_end":
-        return this.closeTextRow("complete");
+        return this.closeTextRow(event, "complete");
       case "reasoning_start":
         return this.openReasoningRow(event, fact);
       case "reasoning_delta": {
@@ -2519,7 +2588,7 @@ export class ProductProjection {
         ];
       }
       case "reasoning_end":
-        return this.closeReasoningRow();
+        return this.closeReasoningRow(event);
       case "tool_input_start":
         return this.openToolRow(event, payload, fact.entityId);
       case "tool_input_delta": {
@@ -2538,7 +2607,7 @@ export class ProductProjection {
     event: SessionEvent,
     fact: CanonicalAssistantSegmentFact,
   ): ConversationDelta[] {
-    const close = this.closeTextRow("complete");
+    const close = this.closeTextRow(event, "complete");
     const continuationRowId = this.outputContinuationTextRowId;
     this.outputContinuationTextRowId = null;
     const continuationRow =
@@ -2558,6 +2627,7 @@ export class ProductProjection {
         actions: _actions,
         assistantResponseId: _assistantResponseId,
         feedback: _feedback,
+        endedAt: _endedAt,
         ...continuedBase
       } = continuationRow;
       const row: AssistantTextRow = {
@@ -2599,12 +2669,12 @@ export class ProductProjection {
     return [...close, { op: "row.appended", row }];
   }
 
-  private closeTextRow(state: "complete" | "interrupted"): ConversationDelta[] {
+  private closeTextRow(event: SessionEvent, state: "complete" | "interrupted"): ConversationDelta[] {
     if (this.streamingTextRowId === null) return [];
     const row = this.findRow(this.streamingTextRowId);
     this.streamingTextRowId = null;
     if (row?.kind !== "assistantText") return [];
-    return [{ op: "row.upserted", row: { ...row, state } }];
+    return [{ op: "row.upserted", row: { ...row, state, endedAt: this.ms(event) } }];
   }
 
   private onAssistantFeedbackUpdated(event: SessionEvent): ConversationDelta[] {
@@ -2627,7 +2697,7 @@ export class ProductProjection {
     event: SessionEvent,
     fact: CanonicalAssistantSegmentFact,
   ): ConversationDelta[] {
-    const close = this.closeReasoningRow();
+    const close = this.closeReasoningRow(event);
     const row: ReasoningRow = {
       ...this.rowBase(event, this.turnIdOf(event), fact.entityId),
       kind: "reasoning",
@@ -2644,16 +2714,17 @@ export class ProductProjection {
     return [...close, { op: "row.appended", row }];
   }
 
-  private closeReasoningRow(state: "complete" | "interrupted" = "complete"): ConversationDelta[] {
+  private closeReasoningRow(event: SessionEvent, state: "complete" | "interrupted" = "complete"): ConversationDelta[] {
     if (this.streamingReasoningRowId === null) return [];
     const row = this.findRow(this.streamingReasoningRowId);
     this.streamingReasoningRowId = null;
     if (row?.kind !== "reasoning") return [];
-    return [{ op: "row.upserted", row: { ...row, state } }];
+    const endedAt = this.ms(event);
+    return [{ op: "row.upserted", row: { ...row, state, endedAt } }];
   }
 
-  private closeStreamingRows(state: "complete" | "interrupted"): ConversationDelta[] {
-    return [...this.closeTextRow(state), ...this.closeReasoningRow(state)];
+  private closeStreamingRows(event: SessionEvent, state: "complete" | "interrupted"): ConversationDelta[] {
+    return [...this.closeTextRow(event, state), ...this.closeReasoningRow(event, state)];
   }
 
   // turn 终态收口所有 foreground 未终态 tool row（迟到终态不复活由 isRunning 闸保证）；
@@ -3385,7 +3456,7 @@ export class ProductProjection {
         queuePosition:
           payload.intent?.queuePosition ??
           existing?.order.queuePosition ??
-          Math.max(0, (payload.queueLength ?? 1) - 1),
+          this.snapshot.queue.items.length,
       },
       steer:
         !payload.intent && !payload.delivery && existing
@@ -3467,12 +3538,28 @@ export class ProductProjection {
                   delivery: {
                     requested: payload.requestedDelivery,
                     admitted: payload.admittedDelivery,
-                    fallbackReasonCode: payload.fallbackReasonCode,
+                    ...(payload.fallbackReasonCode
+                      ? { fallbackReasonCode: payload.fallbackReasonCode }
+                      : {}),
                   },
-                  steer: {
-                    state: "fellBack",
-                    reasonCode: payload.fallbackReasonCode,
-                  },
+                  // T-748: promotion to the guide lane is a PENDING delivery, not
+                  // a fallback. `fellBack` is reserved for the ordinary-queue
+                  // disposition (natural turn end / interruption), where the
+                  // message is truthfully "queued for next turn".
+                  steer:
+                    payload.admittedDelivery === "queue"
+                      ? {
+                          state: "fellBack",
+                          ...(payload.fallbackReasonCode
+                            ? { reasonCode: payload.fallbackReasonCode }
+                            : {}),
+                        }
+                      : {
+                          state: "steering",
+                          ...(payload.deferReasonCode
+                            ? { reasonCode: payload.deferReasonCode }
+                            : {}),
+                        },
                 }
               : item,
           ),
@@ -4558,6 +4645,7 @@ export class ProductProjection {
     const usage = payload.usage as ModelUsage;
     const usedTokens = getModelUsageContextTokens(usage) ?? 0;
     this.contextWindowState.usedTokens = usedTokens;
+    this.contextWindowState.awaitingRewindSeed = false;
     const maxTokens = payload.contextWindow ?? this.contextWindowState.maxTokens;
     const cumulative = this.snapshot.usage.cumulative;
     deltas.push({
@@ -4610,6 +4698,7 @@ export class ProductProjection {
         : undefined;
 
     const status = mapCompactMarkerStatus(payload.status);
+    const observedAt = this.ms(event);
     if (status === "success") {
       const coverageMessageId = payload.tailStartMessageId ?? payload.anchorMessageId;
       const coverageRowId = coverageMessageId ? this.rowIdForMessageId(coverageMessageId) : null;
@@ -4659,6 +4748,7 @@ export class ProductProjection {
         row: {
           ...existingRow,
           marker,
+          ...(status !== "running" ? { endedAt: observedAt } : {}),
           ...(payload.sourceCommandId ? { sourceCommandId: payload.sourceCommandId } : {}),
         },
       });
@@ -4668,6 +4758,7 @@ export class ProductProjection {
         kind: "timelineMarker",
         lane: "assistantWork",
         marker,
+        ...(status === "running" ? { startedAt: observedAt } : { endedAt: observedAt }),
         ...(payload.sourceCommandId ? { sourceCommandId: payload.sourceCommandId } : {}),
       };
       this.compactMarkerRowIdByOperationId.set(payload.operationId, row.rowId);
@@ -4706,6 +4797,7 @@ export class ProductProjection {
     // compact 成功 → context 水位立即回落（usage.contextWindow 更新）。
     if (status === "success" && tokensAfter !== undefined) {
       this.contextWindowState.usedTokens = tokensAfter;
+      this.contextWindowState.awaitingRewindSeed = false;
       const maxTokens =
         this.snapshot.usage.contextWindow?.maxTokens ?? this.contextWindowState.maxTokens;
       deltas.push({

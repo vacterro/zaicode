@@ -11,6 +11,7 @@ import {
   commitTurnRequestEntries,
 } from "./turn-output-token-continuation.js";
 import { createRuntimeAssistantEntry } from "../../agent/message-history.js";
+import { readSaipenBackgroundAwait } from "../saipen-inflight.js";
 
 interface AssistantPersistenceAnchor {
   latestAssistantMessageId: AgentRuntimeInternal["latestAssistantMessageId"];
@@ -96,6 +97,7 @@ export async function persistCompletedAssistantStep(
       completed: Date.now(),
       finish: options.result.finishReason,
       tokens: persistedTokens,
+      timing: options.result.timing,
     },
     options.modelTraceContext,
     model,
@@ -205,6 +207,18 @@ export async function finishModelStepWithoutToolCalls(
     state.turnAbortSignal,
     state.stopHookContinuationCount > 0,
   );
+  // SAIHANDOFF XXVII: a gated continuation is not runnable work. The hook may
+  // carry the canonical disposition; if it does not, the host reads the
+  // SAIPEN `inflight` lane itself (read-only, fail-open). Either way the turn
+  // yields and the existing background-job completion event resumes it.
+  if (stopHookResult.stopShouldContinue && !stopHookResult.saipenAwait) {
+    const awaitDisposition = await readSaipenBackgroundAwait(
+      this.executionPort,
+      this.workingDirectory,
+      state.turnAbortSignal,
+    );
+    if (awaitDisposition) stopHookResult.saipenAwait = awaitDisposition;
+  }
   if (this.shouldContinueAfterStopHooks(stopHookResult, state.stopHookContinuationCount)) {
     state.stopHookContinuationCount += 1;
     const hookEntry = this.injectHookAdditionalContextIntoMessageHistory(

@@ -26,7 +26,11 @@ test("a pane that is counting down owns the retry", () => {
   assert.equal(zaicodeAutoRetryPaneClaims({ ...base, armed: true }), true);
 });
 
-test("an operator Stop or an error retrying cannot fix keeps everyone from retrying", () => {
+test("an operator Stop keeps everyone from retrying; a non-retryable error no longer claims ownership", () => {
   assert.equal(zaicodeAutoRetryPaneClaims({ ...base, stoppedThisError: true }), true);
-  assert.equal(zaicodeAutoRetryPaneClaims({ ...base, retryable: false }), true);
+  // R5: an error classified non-retryable locally but safely repairable through a
+  // different recovery action (route switch / request repair) must not block the
+  // compatible safe background repair. The background owner's own mayAct/mayReplay
+  // gates still enforce authorization and policy refusals.
+  assert.equal(zaicodeAutoRetryPaneClaims({ ...base, retryable: false }), false);
 });

@@ -21,6 +21,8 @@ interface StartPromptTurnParamsBase {
   /** 标准 Selection 的单次执行约束；不会改写 Session Selection。 */
   modelExecution?: SendInputOptions["modelExecution"];
   sharedContextRefs?: SendInputOptions["sharedContextRefs"];
+  /** Narrow permission context for a durable AI audit campaign report. */
+  auditCampaignId?: string;
   toolDisallowlist?: readonly string[];
   /** sendQueuedNow 已持有 Core promotion lease，要求这次 admission 只能占用空闲位。 */
   requireIdle?: boolean;
@@ -38,12 +40,38 @@ interface PromptTurnStartResult {
   messageId?: string;
 }
 
+export type V4PromptRejectReasonCode =
+  | "restoreWarning"
+  | "activePrompt"
+  | "activePrompt.turn_not_steerable"
+  | "activePrompt.no_active_turn";
+
+/**
+ * A refused admission keeps its typed Core cause on the wire. Only the two
+ * busy-session reasons name a settlement race the queue may retry; every other
+ * refusal stays the bare `activePrompt` and remains unresumable.
+ */
+export function v4PromptRejectReasonCode(
+  reason: string,
+): { code: V4PromptRejectReasonCode; temporary: boolean } {
+  if (reason === "turn_not_steerable" || reason === "no_active_turn") {
+    return { code: `activePrompt.${reason}`, temporary: true };
+  }
+  return { code: "activePrompt", temporary: false };
+}
+
 export class V4PromptRejectedError extends Error {
   readonly turnStartUncertain = false;
 
   constructor(
-    readonly reasonCode: "restoreWarning" | "activePrompt",
+    readonly reasonCode: V4PromptRejectReasonCode,
     message: string,
+    /**
+     * The typed Core admission reason. The queue classifier may only treat a
+     * rejection as a temporary settlement race when this names one; an
+     * untyped `activePrompt` stays non-retryable.
+     */
+    readonly admissionReason?: string,
   ) {
     super(message);
     this.name = "V4PromptRejectedError";
@@ -126,6 +154,7 @@ export async function startPromptTurn(
         intent: params.intent,
         ...(params.modelExecution ? { modelExecution: params.modelExecution } : {}),
         ...(params.sharedContextRefs ? { sharedContextRefs: params.sharedContextRefs } : {}),
+        ...(params.auditCampaignId ? { auditCampaignId: params.auditCampaignId } : {}),
         ...(turnToolDisallowlist ? { toolDisallowlist: turnToolDisallowlist } : {}),
         ...(params.requireIdle ? { requireIdle: true } : {}),
         queryId: params.inputId as SendInputOptions["queryId"],
@@ -139,9 +168,13 @@ export async function startPromptTurn(
 
   if (admission.kind === "rejected") {
     clearPromptRecordState(record, previousAutomationId, previousOffPeakTaskId);
+    // A busy session is a settlement race, not a semantic refusal: keep the
+    // typed cause so the queue owner can resume after the execution releases.
+    const reject = v4PromptRejectReasonCode(admission.reason);
     throw new V4PromptRejectedError(
-      "activePrompt",
+      reject.code,
       `Core prompt admission rejected: ${admission.reason}`,
+      admission.reason,
     );
   }
 

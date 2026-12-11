@@ -16,6 +16,7 @@ export const ZCODE_KNOWN_TOOL_NAMES = [
   "AskUserQuestion",
   "SendMessage",
   "RespondToCoordinator",
+  "TaskList",
   "TaskOutput",
   "TaskStop",
   "js",
@@ -72,6 +73,7 @@ const TOOL_FAMILY_BY_NAME: Record<ZCodeKnownToolName, ZCodeToolFamily> = {
   AskUserQuestion: "ask-user-question",
   SendMessage: "message",
   RespondToCoordinator: "message",
+  TaskList: "task-control",
   TaskOutput: "task-control",
   // TaskStop 未登记时 UI identity 会退回 unknown，最终落到 raw fallback renderer。
   TaskStop: "task-control",

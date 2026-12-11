@@ -20,6 +20,7 @@ export type {
   ResourceUsageCategory,
   ResourceUsageBaseGroupKey,
   ResourceUsageProcess,
+  ResourceUsageOwnership,
   HostResourceUsageProcess,
   ResourceUsageSnapshot,
   RemoteTargetSnapshot,
@@ -79,6 +80,7 @@ export * from "./rendererActionTrace.js";
 export * from "./validation.js";
 export * from "./api.js";
 export * from "./zcode-protocol/index.js";
+export * from "./zcode-protocol/storage.js";
 export * from "./account-provider-state.js";
 // re-home：旧协议承重面的幸存文件（消费者继续走 barrel，零感知）
 export * from "./zcode-protocol-legacy-types.js";
@@ -92,6 +94,7 @@ export * from "./official-mcp-auth.js";
 export * from "./official-mcp-tool-error.js";
 export * from "./conversation-message-projection-policy.js";
 export * from "./conversation-share.js";
+export * from "./zcode-attachment-preview.js";
 export * from "./conversation-preview-artifacts.js";
 export * from "./zcode-session-task-status.js";
 export * from "./zcode-tool-projection-memory.js";
@@ -122,6 +125,8 @@ export * from "./zaicode-audit-autopilot.js";
 export * from "./zaicode-audit-autopilot-executor.js";
 export * from "./zaicode-audit-autopilot-transitions.js";
 export * from "./zaicode-audit-autopilot-wait.js";
+export * from "./zaicode-audit-strategy.js";
+export * from "./zaicode-ai-director.js";
 export * from "./zaicode-audit-interaction-policy.js";
 export * from "./zaicode-audit-interaction-decision.js";
 export * from "./zaicode-audit-interaction-record.js";
@@ -133,8 +138,16 @@ export * from "./zaicode-saimail-read.js";
 export * from "./zaicode-routing.js";
 export * from "./provider-quota-circuit.js";
 export * from "./provider-failure-classifier.js";
+export * from "./invalid-request-recovery.js";
+export * from "./replay-safety.js";
 export * from "./runtimeHealthSnapshot.js";
 export * from "./zaicode-engines.js";
+export * from "./zaicode-host-execution-lease.js";
+export * from "./zaicode-host-retry.js";
+export * from "./zaicode-host-budget.js";
+export * from "./zaicode-auto-retry-policy.js";
+export * from "./zaicode-quality-policy.js";
+export * from "./zaicode-host-execution-lifecycle.js";
 export * from "./zaicode-router.js";
 export * from "./zaicode-free-catalog.js";
 export * from "./zaicode-runtime-snapshot.js";
@@ -148,6 +161,7 @@ export * from "./zaicode-protrail.js";
 export * from "./zaicode-screen.js";
 export * from "./zaicode-customization.js";
 export * from "./zaicode-updates.js";
+export * from "./zaicode-shared-limits.js";
 export * from "./zaicode-reset-credits.js";
 
 export interface ICredentialStore {
@@ -235,6 +249,11 @@ export type {
   CreateTempTextAttachmentResult,
   SaveFileRequest,
   SaveFileResult,
+  RegisterSaipenSourceRequest,
+  RegisterSaipenSourceResult,
+  SaipenCollectOutcome,
+  CollectSaipenProducerRequest,
+  CollectSaipenProducerResult,
   WriteClipboardFilesResult,
   PrintPageToPdfResult,
   DesktopCommandId,
@@ -360,4 +379,11 @@ export * from "./zaicode-optimization.js";
 export * from "./execution-liveness.js";
 export * from "./zaicode-router-circuit-breaker.js";
 export * from "./zaicodeSessionHealth.js";
+export * from "./zaicodeToolLatencyLedger.js";
+export * from "./zaicodeToolLatencyWatchdog.js";
+export * from "./zaicodeToolLatencySession.js";
 
+export * from "./zaicode-project-resources.js";
+export * from "./zaicode-project-resource-history.js";
+
+export * from "./zaicode-operator-task-carrier.js";

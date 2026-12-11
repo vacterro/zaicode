@@ -6,6 +6,11 @@ import {
   isAuditReportWrite,
   resolveZaicodAuditStoreRoot,
 } from "../src/permission/audit-report-path.js";
+import {
+  AUDIT_DIAGNOSTIC_REFUSED_RULE_ID,
+  AUDIT_DIAGNOSTIC_RULE_ID,
+  isZaicodAuditDiagnosticCommand,
+} from "../src/permission/audit-diagnostic-policy.js";
 import { PermissionService } from "../src/permission/service.js";
 import { isZaicodeProductMode } from "@zcode/shared";
 
@@ -197,6 +202,35 @@ test("plan mode lets an audit wave write its own report and names the rule", () 
   assert.equal(decision.ruleId, AUDIT_REPORT_PREAPPROVED_RULE_ID);
 });
 
+test("plan mode admits a Direct Review report in its own run directory", () => {
+  const service = new PermissionService({
+    allowedTools: new Set(),
+    disallowedTools: new Set(),
+    autoApproveHighRisk: false,
+    allowMediumRiskInAutoMode: false,
+    auditStoreRoot: () => ROOT,
+  });
+  const review = `direct-${CAMPAIGN}`;
+  const report = `${ROOT}\\${review}\\Repo__00_DIRECT_REVIEW.md`;
+  const check = (filePath: string, auditCampaignId: string) => service.checkPermission(
+    {
+      mode: "plan",
+      workingDirectory: "V:\\repo",
+      riskLevel: "medium",
+      auditCampaignId,
+      ...write(filePath),
+    },
+    { readOnly: false },
+  );
+
+  assert.equal(check(report, review).ruleId, AUDIT_REPORT_PREAPPROVED_RULE_ID);
+  assert.equal(check(report, CAMPAIGN).decision, "deny");
+  assert.equal(check(`${ROOT}\\${CAMPAIGN}\\Repo__00_DIRECT_REVIEW.md`, CAMPAIGN).decision, "deny");
+  assert.equal(check(`${ROOT}\\${review}\\Repo__01_AUDIT_CORE.md`, review).decision, "deny");
+  assert.equal(check(`${ROOT}\\${review}\\direct-review.json`, review).decision, "deny");
+  assert.equal(check("V:\\repo\\Repo__00_DIRECT_REVIEW.md", review).decision, "deny");
+});
+
 test("a project deny rule still wins over the audit report allowance", () => {
   const service = new PermissionService({
     allowedTools: new Set(),
@@ -306,4 +340,138 @@ test("T-428: isAuditReportWrite requires matching campaignId and fails closed on
     isAuditReportWrite({ ...write(target), auditRoot: ROOT, workingDirectory: "V:\\repo", campaignId: "  " }),
     false,
   );
+});
+
+// ---------------------------------------------------------------------------
+// T-686 / SAIHANDOFF MODE 2 §5: the audit may run verification commands
+// ---------------------------------------------------------------------------
+
+test("T-686: the audit diagnostic policy accepts real verification commands", () => {
+  for (const command of [
+    "pnpm typecheck",
+    "pnpm test",
+    "cd packages/ui && pnpm typecheck",
+    "pnpm --filter @zcode/ui exec node --import tsx --test test/zaicodeT686.test.ts",
+    "node --import tsx --test test/zaicodeAuditAutopilot.test.ts",
+    "node --test --test-concurrency=4 test/foo.test.ts",
+    "npx tsc --noEmit -p packages/ui/tsconfig.json",
+    "cargo test",
+    "cargo fmt --check",
+    "go test ./...",
+    "pytest -q",
+    "python -m pytest tests/",
+    "dotnet test",
+    "make check",
+  ]) {
+    assert.equal(isZaicodAuditDiagnosticCommand(command), true, command);
+  }
+});
+
+test("T-686: the audit diagnostic policy refuses commands that could write or run arbitrary code", () => {
+  for (const command of [
+    "rm -rf src",
+    "pnpm add left-pad",
+    "pnpm install",
+    "git reset --hard",
+    "git checkout -- src",
+    "node -e \"require('fs').writeFileSync('src/x.ts','')\"",
+    "node scripts/bundle-zaicode.mjs",
+    "python -c \"open('src/x','w')\"",
+    "pnpm typecheck > report.txt",
+    "pnpm test && rm -rf src",
+    "echo hi; pnpm add left-pad",
+    "pnpm test | tee out.txt",
+    "cat $(echo secret)",
+    "cat `whoami`",
+    "bash -lc 'pnpm test'",
+    "pnpm lint --fix",
+    "pnpm test -u",
+    "pnpm test --updateSnapshot",
+    "pnpm test --write",
+    "pnpm typecheck && git commit -m sneaky",
+    "",
+  ]) {
+    assert.equal(isZaicodAuditDiagnosticCommand(command), false, command);
+  }
+});
+
+test("T-686: an audit turn may run an authorized verification command in plan mode", () => {
+  const service = new PermissionService({
+    allowedTools: new Set(),
+    disallowedTools: new Set(),
+    autoApproveHighRisk: false,
+    allowMediumRiskInAutoMode: false,
+    auditStoreRoot: () => ROOT,
+  });
+  const decision = service.checkPermission(
+    {
+      mode: "plan",
+      workingDirectory: "V:\\repo",
+      riskLevel: "medium",
+      auditCampaignId: CAMPAIGN,
+      toolName: "Bash",
+      input: { command: "pnpm typecheck" },
+    },
+    { readOnly: false },
+  );
+  assert.equal(decision.decision, "allow");
+  assert.equal(decision.ruleId, AUDIT_DIAGNOSTIC_RULE_ID);
+});
+
+test("T-686: an audit turn's source-mutating command is refused with its own rule", () => {
+  const service = new PermissionService({
+    allowedTools: new Set(),
+    disallowedTools: new Set(),
+    autoApproveHighRisk: false,
+    allowMediumRiskInAutoMode: false,
+    auditStoreRoot: () => ROOT,
+  });
+  const bash = service.checkPermission(
+    {
+      mode: "plan",
+      workingDirectory: "V:\\repo",
+      riskLevel: "medium",
+      auditCampaignId: CAMPAIGN,
+      toolName: "Bash",
+      input: { command: "rm -rf src" },
+    },
+    { readOnly: false, destructive: true },
+  );
+  assert.equal(bash.decision, "deny");
+  assert.equal(bash.ruleId, AUDIT_DIAGNOSTIC_REFUSED_RULE_ID);
+
+  const sourceWrite = service.checkPermission(
+    {
+      mode: "plan",
+      workingDirectory: "V:\\repo",
+      riskLevel: "medium",
+      auditCampaignId: CAMPAIGN,
+      ...write("V:\\repo\\src\\index.ts"),
+    },
+    { readOnly: false },
+  );
+  assert.equal(sourceWrite.decision, "deny");
+  assert.equal(sourceWrite.ruleId, "mode.plan.nonReadOnly");
+});
+
+test("T-686: a plain plan-mode session (no audit campaign) still cannot run the same command", () => {
+  const service = new PermissionService({
+    allowedTools: new Set(),
+    disallowedTools: new Set(),
+    autoApproveHighRisk: false,
+    allowMediumRiskInAutoMode: false,
+    auditStoreRoot: () => ROOT,
+  });
+  const decision = service.checkPermission(
+    {
+      mode: "plan",
+      workingDirectory: "V:\\repo",
+      riskLevel: "medium",
+      toolName: "Bash",
+      input: { command: "pnpm typecheck" },
+    },
+    { readOnly: false },
+  );
+  assert.equal(decision.decision, "deny");
+  assert.equal(decision.ruleId, "mode.plan.nonReadOnly");
 });

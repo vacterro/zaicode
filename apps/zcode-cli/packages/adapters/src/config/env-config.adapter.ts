@@ -1,5 +1,6 @@
 // Env Config Adapter - Parse the intentionally small ZCODE_* environment surface.
 
+import { join } from "node:path";
 import type { RuntimeConfigPatch } from "@zcode/contracts";
 
 interface EnvConfigOptions {
@@ -29,6 +30,11 @@ export function parseEnvConfig(
     } else if (configKey === "SESSION_DB_PATH" || configKey === "SESSION_DB") {
       if (!config.storage) config.storage = {};
       config.storage.sessionDbPath = value;
+    } else if (configKey === "SESSIONS_STORAGE_DIR" && value.trim()) {
+      if (!config.storage) config.storage = {};
+      if (!config.storage.sessionDbPath) {
+        config.storage.sessionDbPath = join(value.trim(), "db.sqlite");
+      }
     }
 
     // Network config

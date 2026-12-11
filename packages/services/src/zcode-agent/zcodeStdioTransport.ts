@@ -22,6 +22,7 @@ interface ZCodeStdioTransportOptions {
   onStderrLine?: (line: string) => void;
   ownedProcessGroupId?: number;
   ownedProcessStartedAtMs?: number;
+  windowsTaskkillTimeoutMs?: number;
 }
 
 const STDIO_EOF_EXIT_WAIT_MS = 1_800;
@@ -135,6 +136,7 @@ export class ZCodeStdioTransport implements ZCodeProtocolTransport {
     this.cleanupAttemptCount += 1;
     const cleanupStartedAtMs = Date.now();
     const forceBudgetMs = this.cleanupAttemptCount > 1 ? 0 : PROCESS_TREE_FORCE_AFTER_MS;
+    const taskkillTimeoutMs = this.options?.windowsTaskkillTimeoutMs ?? PROCESS_TREE_WINDOWS_TASKKILL_TIMEOUT_MS;
     // 只扣减 forceAfterMs 无法约束慢 CIM；force 触底为 0 后 waiter 还会重新
     // 获得 taskkill + exit 宽限。Windows 必须从 cleanup 起点固定同一个绝对 deadline，
     // 并贯穿快照、EOF 和 waiter，才能稳定落在 Host 3.5s service phase 内。
@@ -142,7 +144,7 @@ export class ZCodeStdioTransport implements ZCodeProtocolTransport {
       process.platform === "win32"
         ? cleanupStartedAtMs +
           forceBudgetMs +
-          PROCESS_TREE_WINDOWS_TASKKILL_TIMEOUT_MS +
+          taskkillTimeoutMs +
           PROCESS_TREE_WINDOWS_EXIT_OBSERVATION_GRACE_MS
         : undefined;
     this.cleanupProcessTreeSnapshot ??= await this.captureCleanupSnapshot(
@@ -182,7 +184,7 @@ export class ZCodeStdioTransport implements ZCodeProtocolTransport {
       log: processTreeLogger,
       // Windows 等待式清理的绝对 deadline 是 force 余量 + taskkill 上限 + exit 宽限。
       // 将命令上限控制在 1s，使完整 cleanup 仍落在 Host service phase 的 3.5s 内。
-      windowsTaskkillTimeoutMs: PROCESS_TREE_WINDOWS_TASKKILL_TIMEOUT_MS,
+      windowsTaskkillTimeoutMs: taskkillTimeoutMs,
       ...(windowsCleanupDeadlineAtMs === undefined ? {} : { windowsCleanupDeadlineAtMs }),
       // 前一次 cleanup 若报告残留，app quit 的最终重试不能再等待完整
       // graceful 窗口；直接进入 force，确保仍落在 main 给 Host 的退出预算内。

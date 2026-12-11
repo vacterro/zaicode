@@ -3,7 +3,6 @@ import { ArchiveX, Cloud, CloudDownload, Folder, Smartphone, Trash2 } from "luci
 import { Button } from "@/components/ui/button.js";
 import { cn } from "@/components/lib/utils.js";
 import { ControlHintTooltip } from "@/ControlHintTooltip.js";
-import { useConfirmDialog } from "@/hooks/useConfirmDialog.js";
 import { useGlobalTaskList } from "@/hooks/useGlobalTaskList.js";
 import { useBaseWorkspaceServices } from "@/hooks/useWorkspaceServices.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
@@ -11,6 +10,8 @@ import { formatTaskRelativeTime } from "@/lib/taskListItemPresentation.js";
 import { getTaskChangeSummary } from "@/lib/taskChangeSummary.js";
 import { getPathLeaf } from "@/lib/path.js";
 import { logger } from "@/logger.js";
+import { retireSessions } from "@/zaicode/zaicodeCleanupFence.js";
+import { stopZaicodeGoalIntents } from "@/zaicode/zaicodeGoalSupervisor.js";
 import { useRemoteWorkspaceSessionStore } from "@/store/remoteWorkspaceSessionStore.js";
 import type { WorkspaceTabState } from "@/store/tabStore.js";
 import { buildTaskWorkspaceKey } from "@/lib/taskQueryCache.js";
@@ -43,7 +44,6 @@ export function WorkspaceArchivedTasksFlatSection({
   ) => void;
 }) {
   const { intl } = useZCodeIntl();
-  const confirmDialog = useConfirmDialog();
   const baseServices = useBaseWorkspaceServices();
   const sessionsById = useRemoteWorkspaceSessionStore((state) => state.sessionsById);
   const sessionIdByWorkspaceIdentity = useRemoteWorkspaceSessionStore(
@@ -280,19 +280,6 @@ export function WorkspaceArchivedTasksFlatSection({
                         event.preventDefault();
                         event.stopPropagation();
                         void (async () => {
-                          const confirmed = await confirmDialog({
-                            title: intl.formatMessage({
-                              id: "confirmDialog.archivedTaskDeleteTitle",
-                            }),
-                            description: intl.formatMessage({
-                              id: "confirmDialog.archivedTaskDeleteDescription",
-                            }),
-                            confirmLabel: deleteLabel,
-                          });
-                          if (!confirmed) {
-                            return;
-                          }
-
                           setDeletingTaskKeys((current) => new Set(current).add(taskKey));
                           try {
                             await services.zcodeTaskService.deleteTask({
@@ -302,6 +289,11 @@ export function WorkspaceArchivedTasksFlatSection({
                                 ? { workspaceIdentity: task.workspaceIdentity }
                                 : {}),
                             });
+                            retireSessions([task.taskId]);
+                            stopZaicodeGoalIntents(
+                              task.workspaceIdentity || task.workspacePath,
+                              task.taskId,
+                            );
                             // 删除只发生在归档列表，不能把它当成“取消归档”写回普通列表。
                             // 这里直接从 task caches 移除目标项，避免失效整表 query cache 导致列表闪空。
                             removeTaskFromTaskCaches({

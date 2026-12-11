@@ -46,6 +46,37 @@ const PROJECTION = (over: Partial<SaipenGoalProjection> = {}): SaipenGoalProject
   ...over,
 });
 
+test("a projection with no open work completes even when the AUDIT closure is not current", async () => {
+  // SRC-556-era regression: `closure_complete` is SAIPEN's audit-convergence gate
+  // (C3/C4/C6) and stays false on a project that finished every ticket but never
+  // ran the convergence pass. The goal's own evidence requirement is the hashed
+  // board plus a projection that names no work, not that audit gate.
+  const root = workspace({ board: CLEAR_BOARD });
+  const verdict = await saipenGoalVerdict({
+    workspaceRoot: root,
+    objective: "cc all",
+    projection: PROJECTION({ closureComplete: false }),
+  });
+  assert.equal(verdict?.passed, true);
+  assert.equal(verdict?.disposition, "complete");
+  assert.equal(verdict?.evidence?.projection?.closureComplete, false);
+  assert.equal(verdict?.evidence?.board.actionable, 0);
+});
+
+test("a projection whose board still lists actionable work stays unverified when closure is incomplete", async () => {
+  // The projection may clear a stale board line (T-41), but a completion claim
+  // never rides on that: the bytes a reader can hash must agree there is no work.
+  const root = workspace({ board: STALE_BOARD });
+  const verdict = await saipenGoalVerdict({
+    workspaceRoot: root,
+    objective: "cc all",
+    projection: PROJECTION({ closureComplete: false }),
+  });
+  assert.equal(verdict?.passed, false);
+  assert.equal(verdict?.disposition, "invalid_or_unverified");
+  assert.match(verdict?.reason ?? "", /actionable ticket/);
+});
+
 test("a clear board completes with a receipt a reader recomputes from the records", async () => {
   const root = workspace({ board: CLEAR_BOARD });
   const objective = "cc all";

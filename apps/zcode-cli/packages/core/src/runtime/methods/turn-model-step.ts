@@ -1,4 +1,4 @@
-import { beginLocalTurnPreparation } from "@zcode/contracts";
+import { beginLocalTurnPreparation, type AssistantTiming } from "@zcode/contracts";
 import {
   CompactTrigger,
   CoreErrorType,
@@ -37,6 +37,7 @@ import type {
   RuntimeModelTextResult,
 } from "../types.js";
 import type { AgentRuntimeInternal } from "../internal.js";
+import { resolvePersistedReasoningTime } from "./reasoning-stream.js";
 import { executeToolCallsForModelStep } from "./turn-tools.js";
 import {
   captureAssistantPersistenceAnchor,
@@ -82,6 +83,8 @@ import {
   hasAssistantReasoningContent,
   OUTPUT_TOKEN_LIMIT_ERROR_MESSAGE,
 } from "./turn-output-token-continuation.js";
+import { buildModelCompleteSettlement, buildModelRequestSettlement, readModelStepSettledToolCallIds, recordProviderTiming } from "./turn-model-step-settlement.js";
+import { buildAutomationCreateLimitFallback } from "./turn-model-step-automation-limit.js";
 
 type ModelStepResult = "continue" | "output_continuation" | "break";
 
@@ -147,7 +150,6 @@ async function runModelBackedTurnStepImpl(
   const model = state.model;
   const modelStepIndex = state.modelStepCount;
   const modelStartedAt = Date.now();
-  const assistantCreatedAt = modelStartedAt;
   const assistantPersistenceAnchor = captureAssistantPersistenceAnchor(this);
   const querySource = querySourceForTask(this.config.taskType);
   const executionModelSelection = { providerId: model.providerId, modelId: model.modelId };
@@ -175,7 +177,7 @@ async function runModelBackedTurnStepImpl(
   await this.persistAssistantMessage(
     assistantMessageId,
     state.currentUserMessageId,
-    assistantCreatedAt,
+    modelStartedAt,
     undefined,
     modelTraceContext,
     model,
@@ -189,7 +191,7 @@ async function runModelBackedTurnStepImpl(
     },
     modelTraceContext,
   );
-
+  const settledToolCallIds = readModelStepSettledToolCallIds(options.recordedMessages);
   const modelRequestEvent = this.createEvent(
     SessionEventType.ModelRequest,
     {
@@ -200,6 +202,7 @@ async function runModelBackedTurnStepImpl(
       querySource,
       toolCount: options.tools.length,
       iteration: state.toolCallCount === 0 ? 0 : Math.ceil(state.toolCallCount / 10),
+      ...buildModelRequestSettlement(String(modelTraceContext.traceId), String(state.turnTraceContext.turnId), settledToolCallIds),
     },
     modelTraceContext,
   );
@@ -217,7 +220,9 @@ async function runModelBackedTurnStepImpl(
   state.pendingStreamRecoveryRequest = undefined;
   let latestModelRequestId: string | undefined;
   let latestFailedModelRequestId: string | undefined;
+  const provider: NonNullable<AssistantTiming["provider"]>[number][] = [];
   const recordModelNetworkStatus = (event: ModelNetworkStatusEvent): void => {
+    recordProviderTiming(provider, event);
     if (event.type === "model_request_started") {
       latestModelRequestId = event.requestId;
       return;
@@ -277,7 +282,7 @@ async function runModelBackedTurnStepImpl(
     if (
       await streamingToolCoordinator.recoverFromModelFailure(
         error,
-        assistantCreatedAt,
+        modelStartedAt,
         failedRequestId ? { failedRequestId } : undefined,
       )
     ) {
@@ -319,7 +324,7 @@ async function runModelBackedTurnStepImpl(
       await this.persistAssistantMessage(
         assistantMessageId,
         state.userMessageId,
-        assistantCreatedAt,
+        modelStartedAt,
         {
           completed: Date.now(),
           finish: "start_plan_admission_retry_discarded",
@@ -370,7 +375,7 @@ async function runModelBackedTurnStepImpl(
       isTurnCancellationError(finalError, state.turnAbortSignal)
     ) {
       await persistCancelledStreamSnapshot(this, {
-        assistantCreatedAt,
+        assistantCreatedAt: modelStartedAt,
         assistantMessageId,
         snapshot: latestStreamSnapshot,
         traceContext: modelTraceContext,
@@ -405,7 +410,7 @@ async function runModelBackedTurnStepImpl(
     await this.persistAssistantMessage(
       assistantMessageId,
       state.userMessageId,
-      assistantCreatedAt,
+      modelStartedAt,
       {
         completed: Date.now(),
         error: {
@@ -441,6 +446,7 @@ async function runModelBackedTurnStepImpl(
     throw finalError;
   }
 
+  if (provider.length > 0) result.timing = { provider };
   state.modelResponse = result.text;
   state.modelStepCount += 1;
   state.tokenCount += getModelUsageTotalTokens(result.usage);
@@ -558,10 +564,7 @@ async function runModelBackedTurnStepImpl(
         type: "reasoning",
         text: reasoning.text,
         metadata: reasoning.providerOptions,
-        time: {
-          start: modelStartedAt,
-          end: Date.now(),
-        },
+        time: resolvePersistedReasoningTime(reasoning, modelStartedAt, Date.now()),
       },
       modelTraceContext,
     );
@@ -611,6 +614,7 @@ async function runModelBackedTurnStepImpl(
         ? { contextUsageBreakdown: result.contextUsageBreakdown }
         : {}),
       toolCallCount: toolCalls.length,
+      ...buildModelCompleteSettlement(String(modelTraceContext.traceId), String(state.turnTraceContext.turnId), settledToolCallIds, this.sessionId),
     },
     modelTraceContext,
   );
@@ -650,7 +654,7 @@ async function runModelBackedTurnStepImpl(
     state.turnRequestState.entries = options.requestEntries;
     const assistantCommitted = await persistCompletedAssistantStep(this, state, {
       assistantPersistenceAnchor,
-      assistantCreatedAt,
+      assistantCreatedAt: modelStartedAt,
       assistantMessageId,
       includeEmptyAssistant: false,
       modelTraceContext,
@@ -708,7 +712,7 @@ async function runModelBackedTurnStepImpl(
   if (executableToolCalls.length === 0) {
     return await finishModelStepWithoutToolCalls.call(this, state, {
       assistantPersistenceAnchor,
-      assistantCreatedAt,
+      assistantCreatedAt: modelStartedAt,
       assistantMessageId,
       modelTraceContext,
       result,
@@ -721,22 +725,14 @@ async function runModelBackedTurnStepImpl(
   if (commitAssistantToTurnRequest(this, state, result, executableToolCalls)) {
     recordModelHistoryRound(state);
   }
-  const toolStepResult = await executeToolCallsForModelStep.call(this, state, {
-    assistantCreatedAt,
+  return executeToolCallsForModelStep.call(this, state, {
+    assistantCreatedAt: modelStartedAt,
     assistantMessageId,
     modelTraceContext,
     result,
     toolCalls: executableToolCalls,
     streamedToolResults,
   });
-  return toolStepResult;
-}
-
-function buildAutomationCreateLimitFallback(input: string): string {
-  if (/\p{Script=Han}/u.test(input)) {
-    return "定时任务已达到 20 个上限，本次未创建。请前往“自动化”手动删除一个已有任务后重试。";
-  }
-  return "The limit of 20 scheduled tasks has been reached, so no task was created. Manually delete an existing task on the Automations page, then try again.";
 }
 
 async function recoverModelStepAfterContextExceeded(

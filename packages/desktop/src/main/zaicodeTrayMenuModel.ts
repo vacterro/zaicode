@@ -97,5 +97,11 @@ export const ZAICODE_TRAY_MENU: readonly ZaicodeTrayMenuEntry[] = [
   { id: "timers", label: "Timers" },
   { id: "settings", label: "Settings" },
   "separator",
+  // T-735: these run in main, so they still work when the window renderer
+  // comes back frozen from the tray.
+  { id: "reloadInterface", label: "Reload interface" },
+  { id: "copyReport", label: "Copy diagnostic report" },
+  { id: "openDiagnostics", label: "Open diagnostic folder" },
+  "separator",
   { id: "quit", label: "Quit ZAICODE" },
 ];

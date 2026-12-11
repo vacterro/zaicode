@@ -204,10 +204,15 @@ test("the states that will not move on their own need the operator; RUNNING and 
   assert.equal(needs("CLEAN_VERIFIED"), false);
 });
 
-test("only a running or paused campaign is offered as live", () => {
+test("every campaign holding its workspace is offered as live", () => {
   const live = (state: ZaicodeAuditAutopilotState) => zaicodeAuditAutopilotIsLive(campaign({ state }));
   assert.equal(live("RUNNING"), true);
+  assert.equal(live("PUBLISHING"), true);
+  assert.equal(live("RE_AUDITING"), true);
+  assert.equal(live("WAITING_EXECUTOR"), true);
+  assert.equal(live("WAITING_AUTHORIZATION"), true);
   assert.equal(live("PAUSED"), true);
+  assert.equal(live("QUIESCENT"), false);
   assert.equal(live("CLEAN_VERIFIED"), false);
   assert.equal(live("NO_PROGRESS"), false);
   assert.equal(live("STOPPED"), false);

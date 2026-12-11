@@ -1,5 +1,20 @@
 [
   {
+    "path": "packages/services/src/zaicode/zaicodeAuditAutopilotService.ts",
+    "max": 5230,
+    "blob": "cebf45d9831a5ddb087bc05ca2fb9d2cd1da3977"
+  },
+  {
+    "path": "packages/services/src/zaicode/zaicodeDirectorConversations.ts",
+    "max": 637,
+    "blob": "d847595eb3be5d987c2c36eac7786cc0569b21d3"
+  },
+  {
+    "path": "packages/ui/src/zaicode/director/ZaicodeDirectorLiveConsole.tsx",
+    "max": 647,
+    "blob": "68732ec0c88f688f862593edd0bba71e3eef655e"
+  },
+  {
     "path": "apps/zcode-cli/packages/adapters/src/browser/index.ts",
     "max": 414,
     "blob": "e7699de069438e1acb0c13768cd9639f2ec118a7"
@@ -21,8 +36,8 @@
   },
   {
     "path": "apps/zcode-cli/packages/adapters/src/mcp/index.ts",
-    "max": 1642,
-    "blob": "49ff5f9612fc9991a52c00917c19fdd69d64a9c7"
+    "max": 1641,
+    "blob": "ef29c7fd49158ac19528f472055442c96847bdbf"
   },
   {
     "path": "apps/zcode-cli/packages/adapters/src/mcp/oauth-interactive.ts",
@@ -41,8 +56,8 @@
   },
   {
     "path": "apps/zcode-cli/packages/adapters/src/model/failure-classifier.ts",
-    "max": 562,
-    "blob": "6e670105cc99dbcdf83cde8bd075f14866265d5f"
+    "max": 556,
+    "blob": "3b62b2eb88970effb902da0cfb68312bd6eebc9e"
   },
   {
     "path": "apps/zcode-cli/packages/adapters/src/model/runner-debug.ts",
@@ -56,18 +71,18 @@
   },
   {
     "path": "apps/zcode-cli/packages/adapters/src/model/runner-generate.ts",
-    "max": 621,
-    "blob": "543f24976b4e879cc79632673ab673537bf46a9b"
+    "max": 590,
+    "blob": "e5d36e384d81bafe1a47b64befb30c40d8a69d7e"
   },
   {
     "path": "apps/zcode-cli/packages/adapters/src/model/runner-stream.ts",
-    "max": 1534,
-    "blob": "fab1bdcab06d185a6895e36c93f36efa06638330"
+    "max": 1535,
+    "blob": "e9441515766cf5898c8b25ee3cf229dcce9dcadf"
   },
   {
     "path": "apps/zcode-cli/packages/adapters/src/model/transform.ts",
     "max": 440,
-    "blob": "18c6afef2bbff5e0e81926d5001fda3eedabcea1"
+    "blob": "178d6ec12b1d6a0ab776515ef96a1aac2e5fee55"
   },
   {
     "path": "apps/zcode-cli/packages/adapters/src/plugins/index.ts",
@@ -101,8 +116,8 @@
   },
   {
     "path": "apps/zcode-cli/packages/adapters/src/storage/session-store/migrations.ts",
-    "max": 821,
-    "blob": "a6ccefc5fc438f0824ae2790f4b285dc4f86a6ee"
+    "max": 805,
+    "blob": "2e23072dfc1caa89db2f35eb7694f369b21ec165"
   },
   {
     "path": "apps/zcode-cli/packages/adapters/src/storage/session-store/repositories/session-inputs.ts",
@@ -116,13 +131,13 @@
   },
   {
     "path": "apps/zcode-cli/packages/adapters/src/storage/session-store/sqlite-session-store.ts",
-    "max": 922,
-    "blob": "dacb5ebaedde7037c13ae6c5ab67d248832bd1e7"
+    "max": 955,
+    "blob": "ed047654d000c1cc15d7994e3f5b38b1414b238e"
   },
   {
     "path": "apps/zcode-cli/packages/adapters/src/storage/session-target.ts",
-    "max": 422,
-    "blob": "f39234b0fcfd7d0eafd0d752648d57d3f857f19c"
+    "max": 549,
+    "blob": "e84da9091e1c45379bc7570f9ed63200b59d7582"
   },
   {
     "path": "apps/zcode-cli/packages/adapters/src/storage/workspace-hook-trust-store.ts",
@@ -132,22 +147,22 @@
   {
     "path": "apps/zcode-cli/packages/bootstrap/src/app/bundled-plugins.ts",
     "max": 601,
-    "blob": "08335c99d21f9564e5523657664c19745b6b55bb"
+    "blob": "a8041522d8e46ca6ddf22d0c26e41c03c227228f"
   },
   {
     "path": "apps/zcode-cli/packages/bootstrap/src/app/create-app.ts",
-    "max": 1148,
-    "blob": "596df226216c162ae15c6a05c61cac98f2f32a1d"
+    "max": 1145,
+    "blob": "2ff7563d693d32bb4c1d626b3af69f13bcdf5d32"
   },
   {
     "path": "apps/zcode-cli/packages/bootstrap/src/app/session-facade.ts",
-    "max": 654,
-    "blob": "3a3b18795c635e62c89fd6e1e2ead3867d28fb5b"
+    "max": 737,
+    "blob": "1da1ec2c2f3e487fbf6ee563a3dfacb0ed6b20cf"
   },
   {
     "path": "apps/zcode-cli/packages/bootstrap/src/app/types.ts",
-    "max": 605,
-    "blob": "4934c613b8bdcada570813252575a516e4dc6385"
+    "max": 609,
+    "blob": "3c65f12328bf87104cd22699a7ea59561aa02dec"
   },
   {
     "path": "apps/zcode-cli/packages/bootstrap/src/app/workspace-hook-review-controller.ts",
@@ -161,43 +176,43 @@
   },
   {
     "path": "apps/zcode-cli/packages/bootstrap/src/zcode-protocol-v4/cold-event-merge.ts",
-    "max": 797,
-    "blob": "ea69f54f15ff33b499dbd8fce9af89e93a17c9c3"
+    "max": 795,
+    "blob": "3f67f55289b1729227b6eb686476da12946d0124"
   },
   {
     "path": "apps/zcode-cli/packages/bootstrap/src/zcode-protocol-v4/command-inbox.ts",
-    "max": 432,
-    "blob": "13b42ad9721e9e3e720ec869a7aee5478cb8e409"
+    "max": 422,
+    "blob": "b9a4bcf5d575d3946975f00da50f6f2f88f82e09"
   },
   {
     "path": "apps/zcode-cli/packages/bootstrap/src/zcode-protocol-v4/commands/handlers/goal-compact.ts",
-    "max": 408,
-    "blob": "6c05db5db68a1372150f822f8e4b0c1dbd2f2dd0"
+    "max": 415,
+    "blob": "a5c8a018096054615b61aa82479dbefc11b10a53"
   },
   {
     "path": "apps/zcode-cli/packages/bootstrap/src/zcode-protocol-v4/conversation-telemetry-facts.ts",
-    "max": 692,
-    "blob": "a208dfe2a8a904870662688de2f049d80a092088"
+    "max": 696,
+    "blob": "0bfa8c5551f828eceaf5ec25d5b8059edae9c0e9"
   },
   {
     "path": "apps/zcode-cli/packages/bootstrap/src/zcode-protocol-v4/conversation-topic-publisher.ts",
-    "max": 863,
-    "blob": "4f12e7cb34cc215eeb54d1a0a4faf05903dacc5c"
+    "max": 871,
+    "blob": "066db8cd3c5ac14fb069525edcb497945fb06b78"
   },
   {
     "path": "apps/zcode-cli/packages/bootstrap/src/zcode-protocol-v4/product-projection.ts",
-    "max": 4713,
-    "blob": "a6d4e734da23cabf11c08dd1403df9fed5a9b642"
+    "max": 4719,
+    "blob": "1b72db3165a755246c2f04992ae3beacd16e0b59"
   },
   {
     "path": "apps/zcode-cli/packages/bootstrap/src/zcode-protocol-v4/transcript-hydration.ts",
-    "max": 1669,
-    "blob": "5c70c73a4021c6ef5b7ed9fdf08d5e16f8ddf36c"
+    "max": 1651,
+    "blob": "c589fa1194dfb908e4c641eb9c649d308f2be5d4"
   },
   {
     "path": "apps/zcode-cli/packages/bootstrap/src/zcode-protocol-v4/v4-gateway.ts",
-    "max": 2767,
-    "blob": "43ea6c7ca5a8cd512aefb97d5792d8e45968b80c"
+    "max": 2721,
+    "blob": "b14ed53b4947a15e2006aabc1bf941750cde823f"
   },
   {
     "path": "apps/zcode-cli/packages/bootstrap/src/zcode-protocol/interaction-broker.ts",
@@ -211,13 +226,13 @@
   },
   {
     "path": "apps/zcode-cli/packages/bootstrap/src/zcode-protocol/server.ts",
-    "max": 827,
-    "blob": "5dee835694ffa52928d231c9c2b956e7d156bcb2"
+    "max": 825,
+    "blob": "edccdb3293ccee294f064538b417b3e165eaa2b8"
   },
   {
     "path": "apps/zcode-cli/packages/bootstrap/src/zcode-protocol/session-mapper.ts",
     "max": 1368,
-    "blob": "008547261dfdba7c3e40eaf3c11fd5191c35b804"
+    "blob": "61ae0705abe55c2ff33ed0e6b06ea59d1643bbcb"
   },
   {
     "path": "apps/zcode-cli/packages/bootstrap/src/zcode-protocol/subagent-session-query.ts",
@@ -226,8 +241,8 @@
   },
   {
     "path": "apps/zcode-cli/packages/bootstrap/src/zcode-protocol/v4-bridge.ts",
-    "max": 1760,
-    "blob": "6439d13dca09170f40d2b2c2c3bdcb91829f6b85"
+    "max": 2027,
+    "blob": "f86132327a89ed580d08c8734fb6ecfca6fead6b"
   },
   {
     "path": "apps/zcode-cli/packages/cli/src/prompt-command.ts",
@@ -241,8 +256,8 @@
   },
   {
     "path": "apps/zcode-cli/packages/contracts/src/events/event-reducer.ts",
-    "max": 517,
-    "blob": "f252b55d91d4b88bad19e43ee0a70fc2298f210e"
+    "max": 516,
+    "blob": "3a1a5d2cdd53c25c532fab78d32f82ef8b501954"
   },
   {
     "path": "apps/zcode-cli/packages/contracts/src/interfaces/browser-control.port.ts",
@@ -256,13 +271,13 @@
   },
   {
     "path": "apps/zcode-cli/packages/contracts/src/interfaces/session-store.port.ts",
-    "max": 1090,
-    "blob": "8f430e1c08549382d33302cbde0ea1fda34fe593"
+    "max": 1014,
+    "blob": "eda9ac0c99920c63728461c09ec59d482d24a4ca"
   },
   {
     "path": "apps/zcode-cli/packages/contracts/src/model/index.ts",
     "max": 874,
-    "blob": "58a71923fefc6447da6d56521749c88dbc203362"
+    "blob": "ae5943cda925269185571e65266a9af3f71faed5"
   },
   {
     "path": "apps/zcode-cli/packages/contracts/src/workflow/index.ts",
@@ -271,8 +286,8 @@
   },
   {
     "path": "apps/zcode-cli/packages/core/src/agent/message-history.ts",
-    "max": 426,
-    "blob": "3f270cfe978467eff893aeef896b49160da1cef6"
+    "max": 442,
+    "blob": "8473c052429ccd79e5f7c5c022af878de2ebfb11"
   },
   {
     "path": "apps/zcode-cli/packages/core/src/agent/session-history-hydrator.ts",
@@ -281,8 +296,8 @@
   },
   {
     "path": "apps/zcode-cli/packages/core/src/hooks/runner.ts",
-    "max": 424,
-    "blob": "ad4a03c027665c957bd714c8e32c05ae36ea4848"
+    "max": 426,
+    "blob": "50561f3e81c9828b6b8d39d6080cded0a2e26ec7"
   },
   {
     "path": "apps/zcode-cli/packages/core/src/mcp/index.ts",
@@ -291,13 +306,13 @@
   },
   {
     "path": "apps/zcode-cli/packages/core/src/permission/service.ts",
-    "max": 611,
-    "blob": "a3d88df8c57d1504bb53930d598989b49833b1fe"
+    "max": 641,
+    "blob": "317a7d8414fd4450df3ec71d026551e733b49150"
   },
   {
     "path": "apps/zcode-cli/packages/core/src/runtime/agent-runtime.ts",
-    "max": 588,
-    "blob": "28b72e4187ccff59b2eb8f5cf12899518dca011f"
+    "max": 604,
+    "blob": "f3564490930335742beb0f685eb0fe19d58a8596"
   },
   {
     "path": "apps/zcode-cli/packages/core/src/runtime/helpers/attachment-media-resolver.ts",
@@ -306,8 +321,8 @@
   },
   {
     "path": "apps/zcode-cli/packages/core/src/runtime/internal-turn-methods.ts",
-    "max": 446,
-    "blob": "075c8552f33c7bb4bb4e37744e2cc131dfcd0165"
+    "max": 440,
+    "blob": "fc6bcc516c73e717d6771b81fda01bf294c95bd8"
   },
   {
     "path": "apps/zcode-cli/packages/core/src/runtime/methods/background.ts",
@@ -316,23 +331,23 @@
   },
   {
     "path": "apps/zcode-cli/packages/core/src/runtime/methods/compact-active.ts",
-    "max": 679,
-    "blob": "7b3c707d580919ef233c67a99c3fa6dbe75cea0a"
+    "max": 676,
+    "blob": "6e480dcb78935ba6a6f079ec6f1e8a80f0548a2a"
   },
   {
     "path": "apps/zcode-cli/packages/core/src/runtime/methods/compact-persistence.ts",
-    "max": 466,
-    "blob": "9ec08dae0f643fd11956bba9f7eb52e967a4ba09"
+    "max": 465,
+    "blob": "bc26b3005131818eb3775d5c21e24898ff746304"
   },
   {
     "path": "apps/zcode-cli/packages/core/src/runtime/methods/compact.ts",
-    "max": 435,
-    "blob": "9998df4e0c8bfeb809a24941500e753e2f4e1b7b"
+    "max": 444,
+    "blob": "6ca1975a6af0e614f1384605fcef9639dc776253"
   },
   {
     "path": "apps/zcode-cli/packages/core/src/runtime/methods/events.ts",
     "max": 604,
-    "blob": "55c3db1de29fe0fc93d5738cce7a954784923e2b"
+    "blob": "3940d7dba086e294432ec7ae5958680efe01117c"
   },
   {
     "path": "apps/zcode-cli/packages/core/src/runtime/methods/file-rewind.ts",
@@ -341,48 +356,48 @@
   },
   {
     "path": "apps/zcode-cli/packages/core/src/runtime/methods/model.ts",
-    "max": 473,
-    "blob": "fc8721ea1b135731d56ade75bb10f51bbb35be67"
+    "max": 472,
+    "blob": "6bbeb6c97e79681586d1084ba74837f835c94e62"
   },
   {
     "path": "apps/zcode-cli/packages/core/src/runtime/methods/resume.ts",
-    "max": 417,
-    "blob": "959d36f0c9fa79f14be212f58b9595fa5502e82a"
+    "max": 403,
+    "blob": "fbe26702a97e7e0e50e5b025ab03b563c20e2de8"
   },
   {
     "path": "apps/zcode-cli/packages/core/src/runtime/methods/runtime-command-queue.ts",
-    "max": 442,
-    "blob": "32c138dcee14fd7180bee3e8530f337721796042"
+    "max": 469,
+    "blob": "f281239be07053ed4cfbc1aa5c26905891a761e7"
   },
   {
     "path": "apps/zcode-cli/packages/core/src/runtime/methods/session-fork.ts",
-    "max": 1386,
-    "blob": "525d24afed33d889f7edd4f520739c90375736d8"
+    "max": 1384,
+    "blob": "ad6f6c3397583c2a5aa1825229bc01a5a5dacbd5"
   },
   {
     "path": "apps/zcode-cli/packages/core/src/runtime/methods/steering.ts",
-    "max": 1223,
-    "blob": "67249900200d5baabe7b58abb2a79cf1660a068b"
+    "max": 1306,
+    "blob": "39f20fea0ea21fb9f47c9b80858c579ac5f949cf"
   },
   {
     "path": "apps/zcode-cli/packages/core/src/runtime/methods/target-completion-verification.ts",
-    "max": 415,
-    "blob": "70109cc20b8cc926aab938819f3b086353cd4dd3"
+    "max": 412,
+    "blob": "a95267949c0eb31df439639988919a5e2af39786"
   },
   {
     "path": "apps/zcode-cli/packages/core/src/runtime/methods/turn-model-step.ts",
-    "max": 751,
-    "blob": "37c53c25c47a8d04a07eba1406d386ecc20e5a76"
+    "max": 749,
+    "blob": "9cb70d236642f83c29d3a86893fee154d496cee2"
   },
   {
     "path": "apps/zcode-cli/packages/core/src/runtime/methods/turn-tools.ts",
-    "max": 502,
-    "blob": "c3863c194b04dc35b221f7bafd91c9a48ce3a269"
+    "max": 474,
+    "blob": "13040ce5bf85e7758209cacc3ddbec53779c1c9b"
   },
   {
     "path": "apps/zcode-cli/packages/core/src/runtime/methods/turn.ts",
-    "max": 809,
-    "blob": "e68e50a360f518c0a96fc2775a97b31b9e9f4f96"
+    "max": 846,
+    "blob": "482c0a3626241eeeaf0d0d07867ce936196f4ff2"
   },
   {
     "path": "apps/zcode-cli/packages/core/src/runtime/methods/usage-observability.ts",
@@ -391,8 +406,8 @@
   },
   {
     "path": "apps/zcode-cli/packages/core/src/tool/executor/background-tasks.ts",
-    "max": 950,
-    "blob": "3fb41377739a96eb9c3a503a72162941042c7511"
+    "max": 874,
+    "blob": "3f50f348743af8c168973a3b7d52e0373777f49c"
   },
   {
     "path": "apps/zcode-cli/packages/core/src/tool/executor/call-runner.ts",
@@ -438,5 +453,40 @@
     "path": "apps/zcode-cli/packages/telemetry/src/model-api-recorder.ts",
     "max": 410,
     "blob": "a7a3618a3f8b5ac97ac3bd3dd95353cef97b1a30"
+  },
+  {
+    "path": "packages/services/src/zaicode/zaicodeAuditAutopilotStore.ts",
+    "max": 602,
+    "blob": "8d9a48576cae9435dcab941150b2855bd2307d5b"
+  },
+  {
+    "path": "packages/shared/src/zaicode-audit-autopilot.ts",
+    "max": 877,
+    "blob": "b8f5fc0a49eb79959392dc10edc6587cd0ab3bc4"
+  },
+  {
+    "path": "apps/zcode-cli/packages/bootstrap/src/zcode-protocol-v4/commands/handlers/session-flow.ts",
+    "max": 449,
+    "blob": "0bb3ecaaa7d569655fbbadea77f0513abdbd65bd"
+  },
+  {
+    "path": "packages/ui/src/zaicode/director/ZaicodeDirectorConsolePanels.tsx",
+    "max": 544,
+    "blob": "1da361dc68304c7346130aecdfa5fcea65ee7234"
+  },
+  {
+    "path": "packages/services/src/zaicode/zaicodeDirectorSupervisor.ts",
+    "max": 997,
+    "blob": "84caddd19303b5281c7504186ea22cbe9690163f"
+  },
+  {
+    "path": "packages/services/src/zaicode/zaicodeDirectorAutopilotHelpers.ts",
+    "max": 575,
+    "blob": "2f2bde84695202f3a6c7dc6c51b6eef5af859fde"
+  },
+  {
+    "path": "packages/shared/src/zaicode-queue-failure.ts",
+    "max": 572,
+    "blob": "e94a212388299398e145e7e06ee1a8e6aec6419b"
   }
 ]

@@ -34,6 +34,12 @@ test("bad or missing T-65 values fall back to defaults, never to undefined", () 
   assert.deepEqual(fromNothing.slotColors, {});
 });
 
+test("showSubscriptionQuotas defaults to true and honours a stored false", () => {
+  assert.equal(normalizeZaicodeSidebarPrefs(null).showSubscriptionQuotas, true);
+  assert.equal(normalizeZaicodeSidebarPrefs({ showSubscriptionQuotas: false }).showSubscriptionQuotas, false);
+  assert.equal(normalizeZaicodeSidebarPrefs({ showSubscriptionQuotas: "no" }).showSubscriptionQuotas, true);
+});
+
 test("slot colour validation: 3- and 6-digit hex pass, everything else drops", () => {
   assert.equal(normalizeZaicodeSidebarColor("#D4C89A"), "#D4C89A");
   assert.equal(normalizeZaicodeSidebarColor("#abc"), "#abc");

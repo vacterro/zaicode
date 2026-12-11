@@ -4,8 +4,10 @@ import {
   providerQuotaCircuit,
   getRouteHealth,
   selectNextEligibleComboModel,
+  parseModelPickerValue,
   ZAICODE_FAILOVER_POOL_ORDER,
   type RouteHealthState,
+  type FallbackRouteCapabilityRequirements,
 } from "@zcode/shared";
 
 /**
@@ -22,16 +24,44 @@ export const ZAICODE_FALLBACK_QUOTA_KINDS: ReadonlySet<string> = new Set([
   "concurrent-limit",
 ]);
 
-export { ZAICODE_FAILOVER_POOL_ORDER };
+export { ZAICODE_FAILOVER_POOL_ORDER, type FallbackRouteCapabilityRequirements };
 
 export const isOfficialGlmProvider = isOfficialGlmAccountProviderId;
 
-interface FallbackView {
+export interface FallbackModelCandidate {
+  readonly modelId: string;
+  readonly config?: any;
+}
+
+export interface FallbackView {
   readonly preferredSelection?: { readonly providerId: string; readonly modelId: string };
   readonly providers: readonly {
     readonly providerId: string;
-    readonly models: readonly { readonly modelId: string }[];
+    readonly models: readonly FallbackModelCandidate[];
   }[];
+}
+
+export function isCandidateCapabilityCompatible(
+  model: FallbackModelCandidate,
+  requirements?: FallbackRouteCapabilityRequirements,
+): boolean {
+  if (!requirements) return true;
+  const props = model.config?.properties;
+  const specs = model.config?.optionSpecs;
+  if (requirements.requiresToolCall && props?.supportsToolCall !== true) return false;
+  if (requirements.requiresJsonSchema && props?.supportsJsonSchemaOutput !== true) return false;
+  if (requirements.minContextWindow && (typeof props?.contextWindow !== "number" || props.contextWindow < requirements.minContextWindow)) return false;
+  if (requirements.requiresImage && props?.inputFormat?.supportsImage !== true) return false;
+  if (requirements.requiresVideo && props?.inputFormat?.supportsVideo !== true) return false;
+  if (requirements.requiresAudio && props?.inputFormat?.supportsAudio !== true) return false;
+  if (requirements.requiresPdf && props?.inputFormat?.supportsPdf !== true) return false;
+  if (requirements.requiresReasoning) {
+    const levels = specs?.reasoningLevel?.values;
+    if (!Array.isArray(levels) || levels.length === 0) return false;
+    const hasThinking = levels.some((lvl: string) => lvl !== "off" && lvl !== "none" && lvl !== "disabled");
+    if (!hasThinking) return false;
+  }
+  return true;
 }
 
 /**
@@ -77,13 +107,35 @@ export function pickZaicodeRouterComboFailover(params: {
  */
 export function pickZaicodeFallbackModel(
   view: FallbackView | null,
-  exclude?: string | { providerId: string; modelId?: string },
+  exclude?: string | { providerId?: string; modelId?: string },
   now = Date.now(),
   pools?: readonly string[],
+  requirements?: FallbackRouteCapabilityRequirements,
 ): { providerId: string; modelId: string } | null {
-  if (!view) return null;
-  const excludeProviderId = typeof exclude === "string" ? exclude : exclude?.providerId;
-  const excludeModelId = typeof exclude === "object" ? exclude?.modelId : undefined;
+  if (!view || !view.providers || view.providers.length === 0) return null;
+  const effectiveView: FallbackView = view;
+  let excludeProviderId: string | undefined;
+  let excludeModelId: string | undefined;
+
+  if (typeof exclude === "string") {
+    const slashIndex = exclude.indexOf("/");
+    if (slashIndex > 0) {
+      excludeProviderId = exclude.slice(0, slashIndex);
+      excludeModelId = exclude.slice(slashIndex + 1);
+    } else {
+      const matchesModel = effectiveView.providers.some((p) =>
+        p.models.some((m) => m.modelId === exclude),
+      );
+      if (matchesModel) {
+        excludeModelId = exclude;
+      } else {
+        excludeProviderId = exclude;
+      }
+    }
+  } else if (exclude && typeof exclude === "object") {
+    excludeProviderId = exclude.providerId;
+    excludeModelId = exclude.modelId;
+  }
 
   const usable = (providerId: string): boolean => {
     if (isOfficialGlmProvider(providerId)) return false;
@@ -92,7 +144,7 @@ export function pickZaicodeFallbackModel(
     return true;
   };
 
-  const providers = view.providers.filter((provider) => usable(provider.providerId));
+  const providers = effectiveView.providers.filter((provider) => usable(provider.providerId));
   const effectivePools =
     pools ??
     (/opencode/i.test(excludeProviderId ?? "")
@@ -102,30 +154,34 @@ export function pickZaicodeFallbackModel(
   const pool = pickZaicodeFallbackPool(providers, effectivePools, {
     excludeProviderId,
     excludeModelId,
+    requirements,
     now,
   });
   if (pool) return pool;
 
-  const preferred = view.preferredSelection;
+  const preferred = effectiveView.preferredSelection;
   if (
     preferred &&
-    !(preferred.providerId === excludeProviderId && preferred.modelId === excludeModelId) &&
-    !providerQuotaCircuit(preferred.providerId, preferred.modelId, now) &&
-    providers.some(
-      (provider) =>
-        provider.providerId === preferred.providerId &&
-        provider.models.some((model) => model.modelId === preferred.modelId),
-    )
+    !((!excludeProviderId || preferred.providerId === excludeProviderId) &&
+      (!excludeModelId || preferred.modelId === excludeModelId)) &&
+    !providerQuotaCircuit(preferred.providerId, preferred.modelId, now)
   ) {
-    const health = getRouteHealth({ comboId: preferred.providerId, modelId: preferred.modelId }, now);
-    if (health.state !== "QUARANTINED" && health.state !== "PERMANENTLY_INVALID" && health.state !== "COOLDOWN") {
-      return { providerId: preferred.providerId, modelId: preferred.modelId };
+    const preferredCandidate = providers
+      .find((provider) => provider.providerId === preferred.providerId)
+      ?.models.find((model) => model.modelId === preferred.modelId);
+    if (preferredCandidate && isCandidateCapabilityCompatible(preferredCandidate, requirements)) {
+      const health = getRouteHealth({ comboId: preferred.providerId, modelId: preferred.modelId }, now);
+      if (health.state !== "QUARANTINED" && health.state !== "PERMANENTLY_INVALID" && health.state !== "COOLDOWN") {
+        return { providerId: preferred.providerId, modelId: preferred.modelId };
+      }
     }
   }
 
   for (const provider of providers) {
     const model = provider.models.find((m) => {
-      if (provider.providerId === excludeProviderId && m.modelId === excludeModelId) return false;
+      if ((!excludeProviderId || provider.providerId === excludeProviderId) && m.modelId === excludeModelId) return false;
+      if (provider.providerId === excludeProviderId && !excludeModelId) return false;
+      if (!isCandidateCapabilityCompatible(m, requirements)) return false;
       if (providerQuotaCircuit(provider.providerId, m.modelId, now)) return false;
       const h = getRouteHealth({ comboId: provider.providerId, modelId: m.modelId }, now);
       return h.state !== "QUARANTINED" && h.state !== "PERMANENTLY_INVALID" && h.state !== "COOLDOWN";

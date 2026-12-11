@@ -45,6 +45,16 @@ export interface WorkspaceInitState {
 
 export type GroupedDraftTaskPlacement = { type: "top" } | { type: "group"; groupId: string };
 
+/**
+ * T-755: the draft was opened for a confirmed-missing session. The original id
+ * becomes the durable session `parent_id`; the incident id is the explicit
+ * authority the renderer carries until the session is created.
+ */
+export interface DraftRecoveryIncident {
+  incidentId: string;
+  originalSessionId: string;
+}
+
 export interface GroupedDraftTaskState {
   draftId: string;
   workspacePath: string;
@@ -191,6 +201,8 @@ export interface WorkspaceZCodeUIState {
   groupedDraftTask: GroupedDraftTaskState | null;
   /** 用户发起当前草稿的入口；预热不改变来源。 */
   draftCreateSource: SessionCreateSource;
+  /** T-755: confirmed-missing recovery lineage carried by this draft, if any. */
+  draftRecoveryIncident: DraftRecoveryIncident | null;
   /** 首发创建后、grouped sqlite order 落地前，真实 task 继承草稿锚点的本地定位。 */
   promotedGroupedDraftTaskByTaskId: Record<string, GroupedDraftTaskState>;
   /** 当前 workspace 选中的 ZCode Agent provider */
@@ -267,6 +279,7 @@ export interface ZCodeSessionStoreState {
     options?: {
       groupedDraftPlacement?: GroupedDraftTaskPlacement;
       createSource?: SessionCreateSource;
+      recoveryIncident?: DraftRecoveryIncident | null;
     },
   ) => void;
   clearGroupedDraftTask: (workspacePath: string, workspaceIdentity?: string) => void;
@@ -535,6 +548,7 @@ export function createDefaultWorkspaceState(
     optimisticTaskListByTaskId: {},
     groupedDraftTask: null,
     draftCreateSource: "session",
+    draftRecoveryIncident: null,
     promotedGroupedDraftTaskByTaskId: {},
     selectedProvider,
     selectedSupplierKey: buildNativeSupplierKey(selectedProvider),

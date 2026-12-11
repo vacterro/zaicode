@@ -41,6 +41,7 @@ import { SessionDataLayer } from "@/v4/sessionDataLayer.js";
 import { acquireWorkspaceConnection } from "@/v4/workspaceConnectionRegistry.js";
 import type { AttachmentUploadOptions } from "@/v4/attachmentUploadTransaction.js";
 import { ConversationTelemetryPaneAttachment } from "@/v4/telemetry/ConversationTelemetryAttachment.js";
+import { registerT540Probe } from "@/lib/t540SchemaProbeBridge.js";
 
 export interface V4ConversationContextValue {
   layer: SessionDataLayer;
@@ -346,7 +347,13 @@ function ReadyV4PaneConversationProvider({
   }, [bundle]);
 
   useEffect(() => {
+    // T-540: on a dual-gated E2E renderer only, expose the producer probe so the
+    // packaged harness can drive the real assembler/store failure and recovery.
+    // registerT540Probe is a no-op on ordinary builds and when transport lacks
+    // the test-only seam.
+    const unregister = registerT540Probe(bundle.lease.layer, bundle.lease.transport);
     return () => {
+      unregister();
       bundle.lease.release();
     };
   }, [bundle]);

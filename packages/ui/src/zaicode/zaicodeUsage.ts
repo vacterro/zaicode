@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { ZAICODE_ROUTER_DEFAULT_URL, zaicodeSubscriptionConnectionOf } from "@zcode/shared";
 import type { ProviderSettingsView } from "@zcode/services";
+import { logger } from "@/logger.js";
 
 export const ZAICODE_USAGE_PERIODS = ["today", "24h", "7d", "30d", "60d", "all"] as const;
 export type ZaicodeUsagePeriod = (typeof ZAICODE_USAGE_PERIODS)[number];
@@ -58,7 +59,12 @@ export function writeStoredRecentTimeFormat(format: ZaicodeRecentTimeFormat): vo
     if (storage) {
       storage.setItem(ZAICODE_USAGE_RECENT_TIME_KEY, format);
     }
-  } catch {}
+  } catch (error) {
+    // T-603: a blocked localStorage silently discarded the operator's choice.
+    // The writer still fails closed (in-memory state stays consistent) but the
+    // refusal is now observable in the renderer log.
+    logger.warn("ZAICODE usage: could not persist recent time format", error);
+  }
 }
 
 /** Detailed per-request diagnostics, default OFF, persisted as user pref. */
@@ -85,7 +91,9 @@ export function writeStoredUsageDiagnostics(on: boolean): void {
     if (storage) {
       storage.setItem(ZAICODE_USAGE_DIAGNOSTICS_KEY, on ? "on" : "off");
     }
-  } catch {}
+  } catch (error) {
+    logger.warn("ZAICODE usage: could not persist diagnostics preference", error);
+  }
 }
 
 /** Actionable failure only: whole request failed, fallback exhausted, or route rejected. Missing upstream attribution alone is not failure. */

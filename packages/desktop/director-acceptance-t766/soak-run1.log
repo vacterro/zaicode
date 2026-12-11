@@ -1,0 +1,9 @@
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'README.md', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'calc.test.mjs', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'calc.js', LF will be replaced by CRLF the next time Git touches it
+{
+  "pass": false,
+  "receiptPath": "packages/desktop/director-acceptance-t766/soak-run1.json",
+  "error": "AssertionError [ERR_ASSERTION]: cycle 1 converged to verified WATCHING\n    at main (V:\\___VAC\\__K\\__CODE\\_AI_STUFF_AGENTIC\\_ZAICODE\\zcode\\packages\\desktop\\scripts\\verify-director-soak-e2e.cjs:355:12)"
+}

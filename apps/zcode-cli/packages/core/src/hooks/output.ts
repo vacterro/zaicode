@@ -47,6 +47,12 @@ export function processHookOutput(
   }
   if (output.additionalContext) result.additionalContexts.push(output.additionalContext);
   if (output.additional_context) result.additionalContexts.push(output.additional_context);
+  // SAIHANDOFF XXVII: the canonical SAIPEN background-wait disposition. It is
+  // carried even when the hook also asked to continue: the wait wins, and the
+  // host must subscribe to the named job instead of re-entering the model.
+  if (output.saipenAwait && expectedEvent === HookEventName.Stop) {
+    result.saipenAwait = output.saipenAwait;
+  }
 
   const specific = output.hookSpecificOutput;
   if (!specific) return result;
@@ -77,6 +83,9 @@ export function mergeHookRunResult(target: HookRunResult, next: HookRunResult): 
   if (next.stopShouldContinue !== undefined) {
     target.stopShouldContinue = next.stopShouldContinue;
     target.stopReason = next.stopReason ?? target.stopReason;
+  }
+  if (next.saipenAwait !== undefined) {
+    target.saipenAwait = next.saipenAwait;
   }
   if (next.updatedInput !== undefined) {
     target.updatedInput = next.updatedInput;

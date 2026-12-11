@@ -316,9 +316,8 @@ export async function runModelTextRequest(
 
         case "reasoning_end": {
           const block = reasoningById.get(event.id);
-          if (block && event.providerMetadata) {
-            block.providerOptions = event.providerMetadata;
-          }
+          if (block && event.providerMetadata) block.providerOptions = event.providerMetadata;
+          if (block) block.endedAt = Date.now();
           reasoningById.delete(event.id);
           await enqueueStreamingEvent({
             assistantMessageId: options.assistantMessageId,

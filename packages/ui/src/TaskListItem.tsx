@@ -50,6 +50,9 @@ import { useFeedbackStore } from "@/feedback/feedbackStore.js";
 import { useModelTrajectoryStore } from "@/store/modelTrajectoryStore.js";
 import { buildTaskFeedbackDescription } from "@/lib/taskFeedbackDraft.js";
 import { toast } from "@/components/ui/toast.js";
+import { resolveZaicodeTaskRowMiddleClick } from "@/zaicode/zaicodeTaskRowMiddleClick.js";
+import { useBaseWorkspaceServices } from "@/hooks/useWorkspaceServices.js";
+import { invalidateSessionAcrossWorkspaceConnections } from "@/v4/workspaceConnectionRegistry.js";
 import { buildTaskWorkspaceKey } from "@/lib/taskQueryCache.js";
 import { useV4SplitPaneEntry } from "@/v4/splitPaneEntryContext.js";
 import { buildWorkbenchSessionKey, useWorkbenchGroupStore } from "@/v4/workbenchGroupStore.js";
@@ -413,6 +416,7 @@ export const MemoTaskItem = memo(function TaskListItem({
     [onOpenFileTree, task, workspaceActionsDisabled],
   );
 
+
   const handleArchive = useCallback(
     (event: React.MouseEvent) => {
       if (workspaceActionsDisabled) {
@@ -428,6 +432,43 @@ export const MemoTaskItem = memo(function TaskListItem({
       });
     },
     [onArchiveTaskInline, task.taskId, workspaceActionsDisabled],
+  );
+
+  // T-669: a middle-click DELETES instead of accumulating archived rows.
+  // Without a task service the old archive behaviour stays, so no host loses
+  // the affordance.
+  const baseServices = useBaseWorkspaceServices();
+  const handleMiddleClickDelete = useCallback(
+    async (event: React.MouseEvent) => {
+      if (workspaceActionsDisabled) {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
+      const taskService = baseServices?.zcodeTaskService;
+      const intent = resolveZaicodeTaskRowMiddleClick({
+        productMode: true,
+        button: 1,
+        actionsDisabled: workspaceActionsDisabled,
+        hasPendingInteraction: false,
+        isRenaming: false,
+        canDelete: Boolean(taskService?.deleteTask),
+      });
+      if (intent === "archive") {
+        handleArchive(event);
+        return;
+      }
+      if (intent === "ignore" || !taskService?.deleteTask) return;
+      const label = task.title || task.taskId;
+      try {
+        await taskService.deleteTask({ workspacePath, taskId: task.taskId });
+        invalidateSessionAcrossWorkspaceConnections(task.taskId);
+        toast(`Deleted ${label}`);
+      } catch (error) {
+        toast(`Could not delete ${label}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    },
+    [baseServices, handleArchive, task.taskId, task.title, workspaceActionsDisabled, workspacePath],
   );
   const handleTogglePin = useCallback(
     (event: React.MouseEvent) => {
@@ -687,7 +728,7 @@ export const MemoTaskItem = memo(function TaskListItem({
         handleSelect();
       }}
       onMouseDown={(event) => {
-        // ZAICODE：中键按下时阻止浏览器自动滚动图标，松开（auxclick）时归档。
+        // ZAICODE (T-669): middle-down is suppressed so the browser never starts autoscroll.
         if (event.button === 1 && isZaicodeProductMode()) event.preventDefault();
       }}
       onAuxClick={(event) => {
@@ -695,8 +736,8 @@ export const MemoTaskItem = memo(function TaskListItem({
         event.preventDefault();
         event.stopPropagation();
         if (workspaceActionsDisabled || hasPendingInteraction || isRenamingInline) return;
-        // ZAICODE：中键点会话 = 归档（Ctrl+Z / 通知里的 Undo 可恢复）。
-        handleArchive(event);
+        // T-669: middle-click deletes, never archives.
+        void handleMiddleClickDelete(event);
       }}
       onContextMenu={handleContextMenu}
       draggable={canDragToWorkbench && !isRenamingInline}

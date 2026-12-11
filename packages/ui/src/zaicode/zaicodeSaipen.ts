@@ -689,35 +689,23 @@ export const useZaicodeFreshSession = create<ZaicodeFreshSessionState>((set, get
 
 /**
  * CLEAR in place: the composer strip asks the session pane that shows
- * `sessionId` to empty it (v4 `clearConversation`). The pane owns the
- * command channel, so the request is published here and consumed there once.
+ * `sessionId` to empty it (v4 `clearConversation`). The pane owns the command
+ * channel, so the operation lives in `zaicodeClearSession` -- one operationId
+ * per click, session-scoped, claimed once, settled only by the Host-confirmed
+ * projection.
  */
-export interface ZaicodeClearSessionRequest {
-  id: number;
-  sessionId: string;
-  /**
-   * T-318: Shift+START clears the session and THEN sends the goal in it. The
-   * clear is an async dispatch owned by the pane, so the command rides along
-   * and is handed to the composer only after the clear is acknowledged --
-   * sending it up front would race the goal against the wipe.
-   */
-  after?: string;
-}
-
-interface ZaicodeClearSessionState {
-  request: ZaicodeClearSessionRequest | null;
-  clear: (sessionId: string, after?: string) => void;
-  consume: (id: number) => void;
-}
-
-export const useZaicodeClearSession = create<ZaicodeClearSessionState>((set, get) => ({
-  request: null,
-  clear: (sessionId, after) =>
-    set({ request: { id: (get().request?.id ?? 0) + 1, sessionId, after } }),
-  consume: (id) => {
-    if (get().request?.id === id) set({ request: null });
-  },
-}));
+export {
+  CLEAR_CLAIM_DEADLINE_MS,
+  CLEAR_VERIFY_DEADLINE_MS,
+  expireClearOperations,
+  isZaicodeClearInFlight,
+  isZaicodeClearProjectionVerified,
+  useZaicodeClearSession,
+  zaicodeClearFailureCopy,
+  type ZaicodeClearFailureReason,
+  type ZaicodeClearOperation,
+  type ZaicodeClearPhase,
+} from "./zaicodeClearSession.js";
 
 /**
  * The follow-up of a CLEAR-then-run (T-318), armed by the session pane once the

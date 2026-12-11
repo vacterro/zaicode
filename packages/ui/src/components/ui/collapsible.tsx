@@ -14,8 +14,22 @@ function CollapsibleTrigger({
 function CollapsibleContent({
   className,
   children,
+  animationEnabled = true,
+  style,
   ...props
-}: React.ComponentProps<typeof CollapsiblePrimitive.CollapsibleContent>) {
+}: React.ComponentProps<typeof CollapsiblePrimitive.CollapsibleContent> & {
+  /**
+   * T-546: a Radix content that mounts while already open replays its `open`
+   * keyframe animation, because the keyframes are bound to `data-state=open`
+   * and a fresh mount is a fresh animation. The sidebar remounts rows for
+   * reasons the operator never asked for (section regroups, folder filters,
+   * reconnect recovery), and every remount used to read as "this folder
+   * expanded again". Callers that can tell a real toggle from a remount pass
+   * `false` until the state has actually changed.
+   */
+  animationEnabled?: boolean;
+}) {
+  const contentStyle = animationEnabled ? style : { ...style, animationName: "none" };
   return (
     <CollapsiblePrimitive.CollapsibleContent
       data-slot="collapsible-content"
@@ -25,6 +39,7 @@ function CollapsibleContent({
         className,
       )}
       {...props}
+      style={contentStyle}
     >
       <div
         className={cn(
@@ -32,6 +47,7 @@ function CollapsibleContent({
           "group-data-[state=open]/collapsible-content:animate-in group-data-[state=open]/collapsible-content:fade-in-0",
           "group-data-[state=closed]/collapsible-content:animate-out group-data-[state=closed]/collapsible-content:fade-out-0 group-data-[state=closed]/collapsible-content:[animation-fill-mode:forwards]",
         )}
+        style={animationEnabled ? undefined : { animationName: "none" }}
       >
         {/* 大会话 resize trace 显示 collapsible 动画层只设置 duration/ease 时，
             浏览器会用默认 transition-property: all 动画 scrollbar-color，拖拽窗口时触发非合成动画。

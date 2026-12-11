@@ -9,7 +9,7 @@ import { isZaicodeLayoutEntryShown, useZaicodeLayout, type ZaicodeNavItemId } fr
 import { useZaicodeRunningSessions } from "./zaicodeSidebarPrefs.js";
 import { ZAICODE_HELP_ATTRIBUTE, isZaicodeHelpTopicId, ZAICODE_NAV_HELP_TOPICS } from "./zaicodeHelpTopics.js";
 import { useZaicodeTimers } from "./zaicodeTimerStore.js";
-import { openZaicodeHelp, openZaicodeHomeView, openZaicodeSettings, useZaicodeActions } from "./zaicodeActions.js";
+import { openAIDirectorView, openZaicodeHelp, openZaicodeHomeView, openZaicodeSettings, useZaicodeActions } from "./zaicodeActions.js";
 import { toggleZaicodeWorkersDock, useZaicodeWorkersSelector } from "./zaicodeWorkers.js";
 import { ZaicodeSchedulerNavButton } from "./ZaicodeSchedulerBits.js";
 import { useZaicodeWorkspaceTab } from "./zaicodeScheduler.js";
@@ -59,6 +59,7 @@ export function ZaicodeSidebarNavBlock({
   // Only the dock flag: the menu must not re-render when a worker window moves (SRC-043).
   const workersOpen = useZaicodeWorkersSelector((state) => state.open);
   const homeActive = useZaicodeActions((state) => state.mainView === "saihome");
+  const directorActive = useZaicodeActions((state) => state.mainView === "ai-director");
   const label = useZaicodeNavLabels();
   const line = (active: boolean) =>
     cn("w-full justify-start gap-2 text-foreground hover:bg-surface-hover hover:text-foreground", active && "bg-selected text-foreground");
@@ -101,6 +102,23 @@ export function ZaicodeSidebarNavBlock({
         );
       case "scheduler":
         return <ZaicodeSchedulerNavButton key={id} className={line(false)} {...(onOpenZaicode ? { onOpenZaicode } : {})} />;
+      case "aiDirector":
+        return (
+          <Button
+            key={id}
+            variant="ghost"
+            size="lg"
+            data-icon="inline-start"
+            data-testid="zaicode-sidebar-ai-director"
+            aria-pressed={directorActive}
+            className={line(directorActive)}
+            title="AI Director: independent quality auditor and night-shift supervisor"
+            onClick={() => void openAIDirectorView()}
+          >
+            <ZaicodeIcon slot="nav.aiDirector" />
+            {label("aiDirector", "AI DIRECTOR")}
+          </Button>
+        );
       case "plugins":
         return (
           <Button key={id} variant="ghost" size="lg" data-icon="inline-start" data-testid="plugin-store-sidebar-open" aria-pressed={pluginStoreActive} className={line(pluginStoreActive)} onClick={onOpenPluginStore}>

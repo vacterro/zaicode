@@ -36,6 +36,8 @@ export interface ZaicodeGoalIntent {
   outcome: ZaicodeGoalOutcome;
   /** How many automatic continuations this intent has already spent. */
   continuations: number;
+  /** Epoch ms when this goal campaign began (survives restart via durable ledger). */
+  startedAtMs?: number;
   /** Set once the operator stopped it: no owner may resurrect this intent. */
   stopped: boolean;
   /**
@@ -140,11 +142,10 @@ export function registerZaicodeGoalIntent(input: {
   // other creation -- the observation feed re-registering a goal it finds in a
   // brief after a reload, a restored session -- resumes what that goal already
   // spent, so a reload can never hand the same objective a second full budget.
-  const continuations = input.fresh ? 0 : spentZaicodeGoalContinuations(intentId);
-  if (input.fresh) writeZaicodeGoalContinuationLedger(intentId, 0);
+  const { continuations, startedAtMs } = resolveInitialZaicodeGoalBudget(intentId, Boolean(input.fresh));
   // T-282: a new human instruction is a qualifying change -- the old wall is gone.
   if (input.fresh) clearZaicodeGoalHandback(intentId);
-  const intent: ZaicodeGoalIntent = { intentId, projectKey, sessionId, objective, seq, outcome: "active", continuations, stopped: false };
+  const intent: ZaicodeGoalIntent = { intentId, projectKey, sessionId, objective, seq, outcome: "active", continuations, startedAtMs, stopped: false };
   sawRunning.delete(intentId);
   restoredGoals.delete(intentId);
   intents.set(intentId, intent);
@@ -213,15 +214,26 @@ export function observeZaicodeGoalIntent(intentId: string, observation: ZaicodeG
  * and an intent whose previous send has not settled answer no: a blocked state is
  * exposed, not hammered, and a pending send is not sent twice.
  */
-export function mayContinueZaicodeGoal(intentId: string): { send: boolean; reason: string } {
+export type { ZaicodeGoalContinuationBudgetSpec } from "./zaicodeGoalBudgetGate.js";
+
+export function mayContinueZaicodeGoal(
+  intentId: string,
+  /** T-650/MODE-2 §13: continuation safety cap or full elapsed-time resource envelope. */
+  continuationLimitOrBudget?: number | ZaicodeGoalContinuationBudgetSpec,
+): { send: boolean; reason: string } {
   const intent = intents.get(intentId);
   if (!intent) return { send: false, reason: "no such goal intent" };
   if (intent.stopped) return { send: false, reason: "the operator stopped this goal" };
   if (intent.outcome === "complete") return { send: false, reason: "the goal is complete" };
   if (intent.outcome === "blocked") return { send: false, reason: "the goal is blocked on a real dependency" };
-  // The budget is asked before the in-flight mark: when both hold, "exhausted" is the
-  // durable truth and "in flight" is only what the last claim left behind.
-  if (intent.continuations >= ZAICODE_GOAL_MAX_CONTINUATIONS) return { send: false, reason: "continuation budget exhausted" };
+  const budgetCheck = checkZaicodeGoalContinuationBudget({
+    intentId,
+    continuations: intent.continuations,
+    startedAtMs: intent.startedAtMs,
+    defaultLimit: ZAICODE_GOAL_MAX_CONTINUATIONS,
+    continuationLimitOrBudget,
+  });
+  if (!budgetCheck.allowed) return { send: false, reason: budgetCheck.reason ?? "continuation budget exhausted" };
   if (intent.pending) return { send: false, reason: "a continuation is already in flight" };
   return { send: true, reason: "the goal is still open" };
 }
@@ -230,12 +242,14 @@ export function mayContinueZaicodeGoal(intentId: string): { send: boolean; reaso
 export function recordZaicodeGoalContinuation(intentId: string, now: number = Date.now()): ZaicodeGoalIntent | null {
   const intent = intents.get(intentId);
   if (!intent) return null;
-  // T-242: this is the durable count that a reload has to preserve.
+  // T-242/MODE-2 §13: persist both continuation count and campaign start anchor.
   const spent = intent.continuations + 1;
+  const startedAtMs = intent.startedAtMs ?? now;
   writeZaicodeGoalContinuationLedger(intentId, spent);
   const next: ZaicodeGoalIntent = {
     ...intent,
     continuations: spent,
+    startedAtMs,
     outcome: "recovering",
     pending: true,
     lastContinuationAt: now,
@@ -255,8 +269,15 @@ export function recordZaicodeGoalContinuation(intentId: string, now: number = Da
 export function claimZaicodeGoalContinuation(
   intentId: string,
   now: number = Date.now(),
+  /** T-650/MODE-2 §13: derived allowance or elapsed-time budget envelope. */
+  continuationLimitOrBudget?: number | ZaicodeGoalContinuationBudgetSpec,
 ): { claimed: true; intent: ZaicodeGoalIntent } | { claimed: false; reason: string } {
-  const gate = mayContinueZaicodeGoal(intentId);
+  const gate = mayContinueZaicodeGoal(
+    intentId,
+    typeof continuationLimitOrBudget === "object" && continuationLimitOrBudget !== null
+      ? { nowMs: now, ...continuationLimitOrBudget }
+      : continuationLimitOrBudget,
+  );
   if (!gate.send) return { claimed: false, reason: gate.reason };
   const intent = recordZaicodeGoalContinuation(intentId, now);
   if (!intent) return { claimed: false, reason: "no such goal intent" };
@@ -338,14 +359,18 @@ export function describeZaicodeGoalState(autoGoalEnabled: boolean, intent: Zaico
 }
 
 import { useSyncExternalStore } from "react";
-
-// The durable goal records (T-242 budget, T-282 handback) are read and written here.
+import {
+  checkZaicodeGoalContinuationBudget,
+  resolveInitialZaicodeGoalBudget,
+  type ZaicodeGoalContinuationBudgetSpec,
+} from "./zaicodeGoalBudgetGate.js";
 import {
   clearZaicodeGoalHandback,
   resetZaicodeGoalLedgersForTest,
-  spentZaicodeGoalContinuations,
   writeZaicodeGoalContinuationLedger,
 } from "./zaicodeGoalLedgers.js";
+
+export { zaicodeGoalHandbackRevision } from "./zaicodeGoalLedgers.js";
 
 /** Extract the goal objective the outgoing prompt actually carries. */
 export function zaicodeGoalObjectiveOf(text: string, fallback = "cc all"): string | null {

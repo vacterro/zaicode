@@ -86,14 +86,11 @@ export async function replaceQueueItemAttachments(
     await this.appendEvent(event, options.traceContext);
     return true;
   }
-  const delivery = pendingInput.delivery ?? pendingInput.intent?.admittedDelivery;
-  // Admission never admits an attachment-bearing guide: `admitPrompt` routes any
-  // input with attachments to `queue`, and the protocol bridge records
-  // `guide.attachmentsUnsupported` when it falls one back. Adding files to a
-  // guide here would create a delivery state no admission path has ever
-  // validated, and the next inline drain would send them mid-turn. Refuse the
-  // state rather than invent it.
-  if (delivery === "guide") return false;
+  // T-738: a queue item may be promoted to GUIDE with its attachments, and a
+  // pending guide must stay editable. An attachment-bearing guide is a real
+  // state now: the next safe drain resolves the same attachment array. The
+  // reserved/edit guards above still prevent replacing bytes under an
+  // in-flight dispatch or a combined edit.
   // Same reasoning as the held branch: without intent the re-emitted event
   // cannot carry the new refs into the projection.
   if (!pendingInput.intent) return false;

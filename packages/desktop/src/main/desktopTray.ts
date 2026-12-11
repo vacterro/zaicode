@@ -1,4 +1,5 @@
 import { app, Menu, Tray } from "electron";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import {
   DesktopCommandIds,
@@ -28,10 +29,23 @@ export function setWindowsDesktopTrayLimits(line: string): void {
   desktopTray.setToolTip(next ? `${desktopTrayBaseLabel}\n${next}`.slice(0, 127) : desktopTrayBaseLabel);
 }
 
+export function hasWindowsDesktopTray(): boolean {
+  return Boolean(desktopTray && !desktopTray.isDestroyed());
+}
+
 function resolveDesktopTrayIconPath() {
-  return app.isPackaged
-    ? join(process.resourcesPath, "tray_icon.ico")
-    : join(import.meta.dirname, "../../build/icon.ico");
+  const candidates = app.isPackaged
+    ? [
+        join(process.resourcesPath, "tray_icon.ico"),
+        join(process.resourcesPath, "icon_windows.png"),
+        join(process.resourcesPath, "icon.png"),
+      ]
+    : [
+        join(import.meta.dirname, "../../build/icon.ico"),
+        join(import.meta.dirname, "../../build/icon_windows.png"),
+        join(import.meta.dirname, "../../build/icon.png"),
+      ];
+  return candidates.find((candidate) => existsSync(candidate)) ?? candidates[0]!;
 }
 
 export function createWindowsDesktopTray(options: {
@@ -39,6 +53,13 @@ export function createWindowsDesktopTray(options: {
   showCurrentWindow: () => Promise<void> | void;
   executeDesktopCommand: (command: DesktopCommandId) => Promise<unknown>;
   quitApp: () => void;
+  /**
+   * T-735: recovery actions that must not go through the (possibly frozen)
+   * renderer. They run in the main process straight from the tray pick.
+   */
+  reloadInterface?: () => Promise<void> | void;
+  copyDiagnosticReport?: () => Promise<void> | void;
+  openDiagnosticFolder?: () => Promise<void> | void;
   logger: { warn: (...args: unknown[]) => void };
 }) {
   if (process.platform !== "win32") {
@@ -119,10 +140,19 @@ export function createWindowsDesktopTray(options: {
   };
 
   if (isZaicodeProductMode()) {
+    const runNativeRecovery = (label: string, action?: () => Promise<void> | void) => {
+      if (!action) return;
+      void Promise.resolve(action()).catch((error) =>
+        options.logger.warn(`[desktop-tray] ${label} failed`, error),
+      );
+    };
     const runTrayPick = (id: string) => {
       if (id === "open") showTrayWindow();
       else if (id === "quit") options.quitApp();
       else if (id === "newTask") executeTrayCommand(DesktopCommandIds.NewTask);
+      else if (id === "reloadInterface") runNativeRecovery("reload interface", options.reloadInterface);
+      else if (id === "copyReport") runNativeRecovery("copy diagnostic report", options.copyDiagnosticReport);
+      else if (id === "openDiagnostics") runNativeRecovery("open diagnostic folder", options.openDiagnosticFolder);
       else {
         void Promise.resolve(options.showCurrentWindow())
           .then(() => runZaicodeWindowAction(`tray.${id}`))

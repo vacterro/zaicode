@@ -39,7 +39,6 @@ import {
 import { cn } from "@/components/lib/utils.js";
 import { logger } from "@/logger.js";
 import { settingsResourceRowInteraction } from "@/settings/settingsResourceRowInteraction.js";
-import { useConfirmDialog } from "@/hooks/useConfirmDialog.js";
 import { useModelSelectionServiceView } from "@/hooks/useModelSelectionView.js";
 import { useBaseWorkspaceServices } from "@/hooks/useWorkspaceServices.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
@@ -1265,7 +1264,6 @@ function SubagentForm({
 
 export function SubagentsSection({ onManageModels }: SubagentsSectionProps) {
   const { intl, locale } = useZCodeIntl();
-  const confirmDialog = useConfirmDialog();
   const plugins = usePluginManagementStore((state) => state.plugins);
   const availablePlugins = usePluginManagementStore((state) => state.availablePlugins);
   const initializePlugins = usePluginManagementStore((state) => state.initialize);
@@ -1455,17 +1453,6 @@ export function SubagentsSection({ onManageModels }: SubagentsSectionProps) {
       if (!isEditableUserAgent(agent)) {
         return;
       }
-      const confirmed = await confirmDialog({
-        title: intl.formatMessage({ id: "settings.subagents.delete.title" }),
-        description: intl.formatMessage(
-          { id: "settings.subagents.delete.description" },
-          { name: agent.name },
-        ),
-        confirmLabel: intl.formatMessage({ id: "common.delete" }),
-      });
-      if (!confirmed) {
-        return;
-      }
       setOperatingAgentId(agent.id);
       try {
         await subagentsService.deleteAgent({
@@ -1481,7 +1468,7 @@ export function SubagentsSection({ onManageModels }: SubagentsSectionProps) {
         setOperatingAgentId(null);
       }
     },
-    [confirmDialog, intl, refresh, refreshMentionStore, subagentsService],
+    [refresh, refreshMentionStore, subagentsService],
   );
 
   const handleToggle = useCallback(

@@ -105,6 +105,20 @@ const HUMAN_ONLY_PATTERNS: readonly RegExp[] = [
   /legal|licen[cs]e (approval|decision)|copyright|gdpr|juriidil|litsents|юридическ|лицензи/i,
   // explicitly an operator-only action
   /only (the )?(operator|human|user) can|operator must|human must|needs? (an? )?(operator|human)|operaator peab|kasutaja peab ise|только (оператор|пользователь)|оператор должен/i,
+  // canonical SAIPEN machine markers for a human-only wait. These are the exact
+  // codes the engine writes into BOARD `blocker:`; they were missing, so `cc all`
+  // pushed operator/vendor tickets back to the agent as engineering choices.
+  /\bOPERATOR_REQUIRED\b|\bWAIT_USER(?:_DECISION)?\b|\bVENDOR_ACCEPTANCE_BLOCKED\b|\bLIVE_VENDOR\b/i,
+  // external resources only an operator can supply: a paid/subscribed account,
+  // a real vendor clock roll, or a live paid quota exhaustion.
+  /\bEXTERNAL_(?:PAID_RESOURCE|VENDOR_CLOCK|PAID_SUBSCRIPTION)\b/i,
+  // a genuinely fresh/clean Windows machine for installer acceptance is an
+  // operator-provided environment (a VM, Windows Sandbox or a dedicated profile),
+  // not something an agent can conjure on the developer's own machine. SRC-110:R003
+  // is exactly this: running the installer on a clean VM needs a human handover.
+  /\bFRESH_MACHINE_ACCEPTANCE_UNAVAILABLE\b|\b(?:clean|fresh)\s+(?:windows\s+)?(?:vm|machine|profile|environment)\b|first[- ]time user can install|no developer setup|UNAVAILABLE_ENVIRONMENT/i,
+  // a paid generation request is a spend decision the agent may not make alone
+  /\bpaid[\s_-]?(request|subscription|resource)\b/i,
 ];
 
 export function isHumanOnlyBlocker(text: string): boolean {
@@ -325,11 +339,14 @@ export async function saipenGoalVerdict(input: {
   if (actionable.length > 0 || stateBusy) {
     const next = actionable[0];
     // T-309: with no projection this is the only reading of SAIPEN there is, and it
-    // cannot tell a long ticket from a wall. The bound is the identity of the STATE
-    // itself -- board, phase, next action and SAIPEN's own event counter -- never
-    // elapsed time and never a retry count: two full turns that moved no SAIPEN byte
-    // and wrote no event are the same attempt repeated. A denied push suspends
-    // (parks) instead of falling through to a completion claim the board contradicts.
+    // cannot tell a long ticket from a wall. The bound is the identity of the WORK
+    // itself -- ticket, blocker, how much is actionable, phase, next action -- never
+    // elapsed time and never a retry count. It also excludes SAIPEN's event counter:
+    // every automatic turn writes its own checkpoint, so a counter that a repeated
+    // `cc` advances by itself would make each identical attempt look new and buy the
+    // next one (T-557). Two turns that moved no board, phase or next action are the
+    // same attempt repeated. A denied push suspends (parks) instead of falling
+    // through to a completion claim the board contradicts.
     const identity = [
       input.workspaceRoot,
       next?.id ?? phase,
@@ -337,7 +354,6 @@ export async function saipenGoalVerdict(input: {
       actionable.length,
       phase,
       nextAction,
-      frontMatterValue(state, "last_event"),
     ].join("|");
     if (!takeAutonomousPush(identity)) {
       return withGoalCompletionEvidence(

@@ -51,6 +51,8 @@ export interface RouteHealthRecord {
   lastSuccessAt?: number;
   cooldownUntil?: number;
   halfOpenProbeInFlight?: boolean;
+  probeOwnerToken?: string;
+  probeGeneration?: number;
   quarantineReason?: string;
   quarantinedAt?: number;
   retryAfterMs?: number;
@@ -106,16 +108,16 @@ export const ROUTE_COOLDOWN_TIERS_MS = [
 
 export function buildRouteKey(route: RouteIdentity): string {
   const url = (route.routerUrl ?? "default").trim().toLowerCase();
+  const instance = route.routerInstanceId ? `::${route.routerInstanceId.trim().toLowerCase()}` : "";
   const combo = route.comboId.trim().toLowerCase();
   const model = route.modelId.trim();
   const conn = route.connectionId ? `::${route.connectionId.trim()}` : "";
-  return `${url}::${combo}::${model}${conn}`;
+  return `${url}${instance}::${combo}::${model}${conn}`;
 }
 
 const routeRecords = new Map<string, RouteHealthRecord>();
 let activeRouterFailureMode: RouterFailureMode = "local_exclusion";
-let lastGlobalRouterFailureAt: number | null = null;
-let globalRouterDown = false;
+let _lastGlobalRouterFailureAt: number | null = null, globalRouterDown = false;
 
 export function getRouterFailureMode(): RouterFailureMode {
   return activeRouterFailureMode;
@@ -132,7 +134,7 @@ export function isGlobalRouterDown(): boolean {
 export function setGlobalRouterDown(down: boolean, now = Date.now()): void {
   globalRouterDown = down;
   if (down) {
-    lastGlobalRouterFailureAt = now;
+    _lastGlobalRouterFailureAt = now;
   }
 }
 
@@ -166,7 +168,8 @@ export function classifyRouteFailure(input: {
     rawCode === "rate_limit_error" ||
     rawCode === "model_rate_limited" ||
     rawCode === "insufficient_quota" ||
-    rawCode.includes("quota")
+    rawCode.includes("quota") ||
+    rawCode.includes("rate_limit")
   ) {
     return "RATE_LIMITED";
   }
@@ -209,7 +212,10 @@ export function classifyRouteFailure(input: {
     rawCode === "provider_overloaded" ||
     rawCode === "overloaded" ||
     rawCode === "engine_overloaded_error" ||
-    rawCode === "server_error"
+    rawCode === "server_error" ||
+    rawCode === "probe_exception" ||
+    rawCode === "probe_failed" ||
+    /timeout|network|drop|reset/i.test(input.message ?? "")
   ) {
     return "TRANSIENT";
   }
@@ -294,6 +300,7 @@ export function recordRouteFailure(
   record.lastFailureMessage = error.message;
   record.lastFailureAt = now;
   record.halfOpenProbeInFlight = false;
+  record.probeOwnerToken = undefined;
 
   if (failureClass === "PERMANENT_MODEL_FAILURE") {
     record.state = "QUARANTINED";
@@ -303,7 +310,7 @@ export function recordRouteFailure(
   } else if (failureClass === "CONFIGURATION_FAILURE") {
     record.state = "DEGRADED";
     record.cooldownUntil = undefined;
-  } else if (failureClass === "TRANSIENT" || failureClass === "RATE_LIMITED") {
+  } else if (failureClass === "TRANSIENT" || failureClass === "RATE_LIMITED" || record.state === "HALF_OPEN") {
     // A temporary gateway timeout is NEVER permanent death, regardless of how many times it occurs.
     const cooldownMs = calculateRouteCooldown(record.consecutiveFailures, error.retryAfterMs);
     record.state = "COOLDOWN";
@@ -323,18 +330,46 @@ export function recordRouteSuccess(route: RouteIdentity, now = Date.now()): Rout
   record.lastSuccessAt = now;
   record.cooldownUntil = undefined;
   record.halfOpenProbeInFlight = false;
+  record.probeOwnerToken = undefined;
   routeRecords.set(key, record);
   return record;
 }
 
-export function permitHalfOpenProbe(route: RouteIdentity): boolean {
+export function permitHalfOpenProbe(route: RouteIdentity, ownerToken?: string): boolean {
   const record = getRouteHealth(route);
   if (record.state === "HALF_OPEN" && !record.halfOpenProbeInFlight) {
     record.halfOpenProbeInFlight = true;
+    if (ownerToken) {
+      record.probeOwnerToken = ownerToken;
+    }
+    record.probeGeneration = (record.probeGeneration ?? 0) + 1;
     routeRecords.set(record.id, record);
     return true;
   }
   return false;
+}
+
+export function relinquishHalfOpenProbe(
+  route: RouteIdentity,
+  cooldownMs?: number,
+  now = Date.now(),
+  ownerToken?: string,
+): RouteHealthRecord {
+  const key = buildRouteKey(route);
+  const record = getRouteHealth(route, now);
+  if (ownerToken && record.probeOwnerToken && record.probeOwnerToken !== ownerToken) {
+    // Stale or non-matching owner cannot modify an active replacement probe
+    return record;
+  }
+  record.halfOpenProbeInFlight = false;
+  record.probeOwnerToken = undefined;
+  if (record.state === "HALF_OPEN") {
+    const bound = cooldownMs ?? calculateRouteCooldown(Math.max(1, record.consecutiveFailures));
+    record.state = "COOLDOWN";
+    record.cooldownUntil = now + Math.min(bound, 30_000);
+  }
+  routeRecords.set(key, record);
+  return record;
 }
 
 export function quarantineRoute(route: RouteIdentity, reason: string, now = Date.now()): RouteHealthRecord {
@@ -345,6 +380,7 @@ export function quarantineRoute(route: RouteIdentity, reason: string, now = Date
   record.quarantineReason = reason;
   record.cooldownUntil = undefined;
   record.halfOpenProbeInFlight = false;
+  record.probeOwnerToken = undefined;
   routeRecords.set(key, record);
   return record;
 }
@@ -358,6 +394,7 @@ export function restoreRoute(route: RouteIdentity): RouteHealthRecord {
   record.quarantineReason = undefined;
   record.cooldownUntil = undefined;
   record.halfOpenProbeInFlight = false;
+  record.probeOwnerToken = undefined;
   routeRecords.set(key, record);
   return record;
 }
@@ -378,7 +415,7 @@ export function listQuarantinedRoutes(comboId?: string): RouteHealthRecord[] {
 export function resetAllRouteHealth(): void {
   routeRecords.clear();
   globalRouterDown = false;
-  lastGlobalRouterFailureAt = null;
+  _lastGlobalRouterFailureAt = null;
 }
 
 export interface RouteSelectionResult {

@@ -30,6 +30,7 @@ export function ZaicodeAutoSettingsPanel({ audits, workspaceKey = "", projectNam
       if (editingProject) await auto.setProjectAutoSettings(audits, key, patch);
       else if (patch.smartMode !== undefined) await auto.setSmartMode(audits, patch.smartMode);
       else if (patch.autoAudits !== undefined) await auto.setAutoAudits(audits, patch.autoAudits);
+      else if (patch.autoCollect !== undefined) await auto.setAutoCollect(audits, patch.autoCollect);
       else if (patch.maxCycles !== undefined) await auto.setMaxCycles(audits, patch.maxCycles);
     });
   };
@@ -79,6 +80,13 @@ export function ZaicodeAutoSettingsPanel({ audits, workspaceKey = "", projectNam
           {Array.from({ length: 10 }, (_, index) => index + 1).map((count) => <option key={count} value={count}>{count}</option>)}
         </select>
       </label>
+      <ZaicodePrefCheck
+        label="Auto collect SubSAIPEN packages"
+        hint="Off: nothing collects by itself; the OUTBOX COLLECT button stays available. Needs AUTO to be ON."
+        checked={values.autoCollect}
+        disabled={disabled}
+        onChange={(autoCollect) => update({ autoCollect })}
+      />
       {editingProject && key ? <button
         type="button"
         className="min-h-6 border border-border px-1 text-left text-foreground hover:bg-hover"

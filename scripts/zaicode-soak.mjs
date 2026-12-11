@@ -22,6 +22,8 @@
 //   node scripts/zaicode-soak.mjs --minutes 8                  # churn window
 //   node scripts/zaicode-soak.mjs --minutes 90 --soak-hours 12  # the real thing
 //   node scripts/zaicode-soak.mjs --minutes 2 --accelerated 20  # 20x the churn rate
+//   node scripts/zaicode-soak.mjs --keep-soak-runs 3           # retain more than the newest run
+//   node scripts/zaicode-soak.mjs --keep-old-runs              # disable retention for this run
 import { spawn } from "node:child_process";
 import { mkdir, readFile, writeFile, rm } from "node:fs/promises";
 import { existsSync, statSync } from "node:fs";
@@ -284,6 +286,23 @@ async function main() {
   }
   if (!existsSync(APP)) {
     throw new Error(`packaged app not found: ${APP}\nBuild it first, or pass --app <path>.`);
+  }
+  // T-692: keep `.soak/` bounded before a new run adds to it. The pass keeps
+  // the newest run, every unfinished run and any run an active process still
+  // references; only finished older harness runs are pruned, with a receipt.
+  if (!REPLAY && args["keep-old-runs"] !== true) {
+    const { retainSoakRuns } = await import("./zaicode-soak-retention.mjs");
+    try {
+      const cleanup = await retainSoakRuns(path.dirname(OUT_DIR), {
+        keepNewest: Number(args["keep-soak-runs"] ?? 1),
+      });
+      if (cleanup.pruned.length > 0) {
+        console.log(`soak retention: pruned ${cleanup.pruned.length} finished run(s), ${cleanup.prunedBytes} bytes -> ${cleanup.receiptPath}`);
+      }
+    } catch (error) {
+      // Retention is hygiene, never a reason to lose the run that follows.
+      console.log(`soak retention skipped: ${error?.message ?? error}`);
+    }
   }
   await mkdir(OUT_DIR, { recursive: true });
   const userDataDir = path.join(OUT_DIR, "profile");

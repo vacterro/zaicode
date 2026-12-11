@@ -200,15 +200,32 @@ export type ResourceUsageCategory = "base" | "builtin-plugin" | "community-plugi
 /** 基础服务分组键；插件分组键为插件名或 MCP server name */
 export type ResourceUsageBaseGroupKey = "main" | "gpu" | "renderer" | "host" | "cli" | "utility";
 
+export interface ResourceUsageOwnership {
+  workspacePath: string;
+  workspaceIdentity?: string;
+  hostGeneration: string;
+  runtimePid: number;
+  runtimeInstanceId?: string;
+  runtimeLane?: string;
+  provider: string;
+  execution: "local" | "remote-client";
+  role: "agent" | "agent-child" | "mcp" | "director-inference" | "shared";
+}
+
 /** 资源管理器中的一个进程行（CPU 为整机归一化百分比，内存为字节） */
 export interface ResourceUsageProcess {
   pid: number;
+  sampledAt?: number;
+  parentPid?: number;
+  creationIdentity?: string;
+  ownership?: ResourceUsageOwnership;
   /** 进程显示名，如 zcode-main / zcode-agent-zcode-demo / node_repl */
   name: string;
   category: ResourceUsageCategory;
   groupKey: string;
   groupLabel: string;
   cpuPercent: number;
+  cpuSampled?: boolean;
   memoryBytes: number;
   /** false 表示只知道拓扑，指标尚未采到（显示为 —） */
   sampled: boolean;
@@ -223,6 +240,7 @@ export interface ResourceUsageSnapshot {
   logicalCpuCount: number;
   system: {
     cpuPercent: number;
+    cpuSampled?: boolean;
     memoryTotalBytes: number;
     memoryUsedBytes: number;
   };
@@ -234,6 +252,7 @@ export interface ResourceUsageSnapshot {
 }
 
 export interface AppSettings {
+  zaicodeDirectorPreferences?: import("./zaicode-ai-director.js").ZaicodeDirectorConfig;
   /** 当前 App/Host 不再显示提交前体验套餐推荐；不改变任何入口的模型选择。 */
   startPlanRecommendationDismissed?: boolean;
   recentProjects: string[]; // 最近项目列表，最多保留 10 个
@@ -316,6 +335,12 @@ export interface AppSettings {
   askUserQuestionAutoResolutionEnabled?: boolean;
   /** 是否完整保留 Model I/O；开启后不轮转、不限额重置、不压缩或裁剪，鉴权信息仍会脱敏。 */
   modelIoFullRetentionEnabled?: boolean;
+  /**
+   * ZAICODE 自动压缩按多大窗口规划，单位 token；只会把模型自身窗口调小，不会调大。
+   * 0 / 未设置 = 跟随模型自身窗口（不设上限），>= 32000 = 显式上限。
+   * spawn agent 时注入子进程 env，改动后下次启动 agent 生效。
+   */
+  compactContextCeilingTokens?: number;
   /** 设置页中每个 Provider Family 当前唯一的结构化连接选择。 */
   providerFamilyConnectionSelections?: ProviderFamilyConnectionSelectionSettings;
   /** 用户通过 WelcomeScreen 成功连接后确认的 ZAI / BigModel provider family 运行域。 */
@@ -353,6 +378,9 @@ export interface AppSettings {
   lastActiveTaskByWorkspace?: Record<string, string>;
   /** 数据目录的根路径（替代 homedir），默认为 os.homedir()；.zcode/v2 后缀不变 */
   dataBaseDir?: string;
+  /** 自定义会话数据库存储目录（可配置到其他磁盘/目录），为空时使用 ~/.zcode/cli/db/db.sqlite */
+  sessionsStorageDir?: string;
+  inkwellDir?: string;
   /** 自动更新安装完成后，等待首次启动展示的版本说明 */
   pendingPostUpdateReleaseNotes?: {
     version: string;

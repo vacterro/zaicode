@@ -238,6 +238,9 @@ async function admitSaipenProjectContinue(
     answer = await host.continueSaipenProject(record, params.operatorText, {
       sessionId: record.app.sessionId,
       messageId: params.inputId,
+      // T-749: the boundary that seals bytes must see the same provenance the
+      // admission already classified; it never trusts the caller's word.
+      provenance: params.intent?.provenance ?? null,
     });
   } catch (error) {
     if (error instanceof SaipenContinueUnavailableError) {

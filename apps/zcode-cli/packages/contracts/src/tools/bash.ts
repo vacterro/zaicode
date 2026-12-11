@@ -68,6 +68,20 @@ export const BashInputSchema = z
       .describe(
         "Set this to true to dangerously override sandbox mode and run commands without sandboxing.",
       ),
+    /**
+     * T-636: explicit retry identity for a repeated operation. Give the SAME
+     * value to a second attempt of an operation you are replacing (for example
+     * the third rerun of the same verification); the Host then marks the older
+     * attempts superseded once they have no remaining consumers. Omit it for a
+     * one-off command -- equivalence is never inferred from the text.
+     */
+    logicalOperationId: z
+      .string()
+      .min(1)
+      .optional()
+      .describe(
+        "Same value = same logical operation retried; a later attempt supersedes earlier ones. Omit for a one-off command.",
+      ),
   })
   .strict();
 

@@ -21,6 +21,7 @@ import {
   hostResponseMessageSchema,
 } from "@zcode/shared";
 import { logger as defaultLogger } from "./logger.js";
+import type { HostExecutionLifecycle } from "./hostExecutionLifecycle.js";
 
 const STREAM_MIRROR_FLUSH_INTERVAL_MS = 1000;
 const STREAM_MIRROR_MAX_REPLAY_BATCHES = 60;
@@ -118,6 +119,12 @@ interface TaskRealtimeBusLogger {
 interface TaskRealtimeBusOptions {
   logger?: TaskRealtimeBusLogger;
   seenEventLimit?: number;
+  /**
+   * SRC-373/T-521: authoritative execution lifecycle. The bus is where the Host
+   * utility process asks to run a task and reports that its run ended, so it is
+   * the only place the main process can learn real execution facts.
+   */
+  executionLifecycle?: HostExecutionLifecycle;
 }
 
 export class TaskRealtimeBus {
@@ -135,9 +142,49 @@ export class TaskRealtimeBus {
     PendingSessionMessageDelivery
   >();
 
+  private readonly executionLifecycle: HostExecutionLifecycle | undefined;
+  /** Strictly increasing per-execution sequence for the lifecycle recorder. */
+  private readonly executionSeq = new Map<string, number>();
+  /** Monotonic generation per session, so an older attempt cannot win. */
+  private readonly sessionGenerations = new Map<string, number>();
+
   constructor(options: TaskRealtimeBusOptions = {}) {
     this.logger = options.logger ?? defaultLogger;
     this.seenEventLimit = options.seenEventLimit ?? 1000;
+    this.executionLifecycle = options.executionLifecycle;
+  }
+
+  /**
+   * Feeds one lifecycle fact for a task run. The identity is the run id, the
+   * owner is the host that runs it, and the fencing token binds that run to
+   * that host so a foreign or replayed event is refused by the recorder.
+   */
+  private observeExecution(
+    kind: "running" | "settling" | "terminal" | "unknown",
+    target: { workspaceKey: string; taskId: string; runId: string; ownerClientId?: string },
+    hostId: string,
+    extra?: { outcome?: "succeeded" | "failed" | "cancelled"; reason?: string },
+  ): void {
+    const lifecycle = this.executionLifecycle;
+    if (!lifecycle) return;
+    const seq = (this.executionSeq.get(target.runId) ?? 0) + 1;
+    this.executionSeq.set(target.runId, seq);
+    const generation = this.sessionGenerations.get(target.taskId) ?? 1;
+    this.executionLifecycle.observe({
+      kind,
+      executionId: target.runId,
+      sessionId: target.taskId,
+      taskId: target.taskId,
+      workspaceKey: target.workspaceKey,
+      ownerId: target.ownerClientId ?? hostId,
+      fencingToken: `${hostId}:${target.runId}`,
+      hostId,
+      processEpoch: lifecycle.processEpoch,
+      sessionGeneration: generation,
+      seq,
+      ...(extra?.outcome ? { outcome: extra.outcome } : {}),
+      ...(extra?.reason ? { reason: extra.reason } : {}),
+    });
   }
 
   registerHost(params: {
@@ -196,6 +243,9 @@ export class TaskRealtimeBus {
     this.failPendingOwnerCommandsForHost(hostId, "Owner command host exited.");
     this.unregisterSessionRoutesForHost(hostId);
     this.failPendingSessionMessagesForHost(hostId, "Session message host exited.");
+    // The executor disappeared: its runs may still have committed external
+    // effects, so they become uncertain instead of settled (SRC-373/T-521).
+    this.executionLifecycle?.markHostLost(hostId, "executor exited");
     const releasedLeases = this.releaseLeasesForHost(hostId);
     for (const lease of releasedLeases) {
       this.deliverSnapshotInvalidation(lease, hostId, "stream_mirror_owner_lost");
@@ -225,6 +275,39 @@ export class TaskRealtimeBus {
       hostId,
       [...next].filter((workspaceKey) => !previous.has(workspaceKey)),
     );
+  }
+
+  /**
+   * SRC-373/T-521: ask the executor Host to report the next real run of a
+   * session main has just leased. The report is answered with
+   * `SessionExecutionObserved`; those records are the Host's own execution
+   * evidence, and the only thing a terminal may settle a lease with.
+   */
+  watchSessionExecution(
+    hostId: string,
+    request: {
+      requestId: string;
+      sessionId: string;
+      workspaceKey: string;
+      workspacePath?: string;
+      timeoutMs?: number;
+    },
+  ): boolean {
+    const registered = this.hosts.get(hostId);
+    if (!registered) {
+      this.logger.warn("[task-realtime] execution watch for unknown host", { hostId });
+      return false;
+    }
+    registered.child.postMessage({
+      type: HostMessageTypes.SessionExecutionWatch,
+      ...request,
+    });
+    this.logger.info("[task-realtime] execution watch armed", {
+      hostId,
+      sessionId: request.sessionId,
+      workspaceKey: request.workspaceKey,
+    });
+    return true;
   }
 
   getHostDeliveryKindForTest(hostId: string): TaskRealtimeHostDeliveryKind | undefined {
@@ -278,6 +361,41 @@ export class TaskRealtimeBus {
       case HostResponseTypes.SessionRouteAnnounce:
         this.rememberSessionRoute(origin, parsed.data.route);
         break;
+      case HostResponseTypes.SessionExecutionObserved: {
+        // SRC-373/T-521: the executor Host's own reading of a run it watched.
+        // `started` is what binds an admitted lease to a real run id; `terminal`
+        // is what settles it, through the same lifecycle the run lease uses.
+        const report = parsed.data as {
+          sessionId: string;
+          workspaceKey: string;
+          kind: "started" | "terminal";
+          executionId: string;
+          outcome?: "succeeded" | "failed" | "cancelled";
+          reason?: string;
+        };
+        this.observeExecution(
+          report.kind === "started" ? "running" : "terminal",
+          {
+            workspaceKey: report.workspaceKey,
+            taskId: report.sessionId,
+            runId: report.executionId,
+          },
+          hostId,
+          report.kind === "terminal"
+            ? {
+                outcome: report.outcome ?? "failed",
+                reason: report.reason ?? "session_execution_terminal",
+              }
+            : undefined,
+        );
+        this.logger.info("[task-realtime] session execution observed", {
+          hostId,
+          sessionId: report.sessionId,
+          kind: report.kind,
+          executionId: report.executionId,
+        });
+        break;
+      }
       case HostResponseTypes.SessionMessageDeliverResult:
         this.handleSessionMessageDeliverResult(origin, parsed.data.result);
         break;
@@ -348,6 +466,11 @@ export class TaskRealtimeBus {
       acquiredAt: existing?.acquiredAt ?? now,
       updatedAt: now,
     });
+    this.sessionGenerations.set(
+      request.taskId,
+      (this.sessionGenerations.get(request.taskId) ?? 0) + 1,
+    );
+    this.observeExecution("running", request, hostId);
     this.logger.info("[task-realtime] task run lease acquired", {
       hostId,
       workspaceKey: request.workspaceKey,
@@ -369,16 +492,44 @@ export class TaskRealtimeBus {
   private releaseLease(hostId: string, target: TaskRunLeaseTarget): void {
     const key = this.getLeaseKey(target.workspaceKey, target.taskId);
     const existing = this.leases.get(key);
-    if (!existing || existing.ownerHostId !== hostId || existing.runId !== target.runId) {
-      return;
+    // A terminal stream batch already removed the run lease, so the release
+    // request often finds no in-memory lease. Ownership of the run was proven
+    // when the lease was acquired, so the lifecycle transition is decided from
+    // the recorded execution (fenced by hostId) and not from this map.
+    if (existing) {
+      if (existing.ownerHostId !== hostId || existing.runId !== target.runId) {
+        return;
+      }
+      this.flushBatch(this.getBatchKey(target.workspaceKey, target.taskId, target.runId), true);
+      this.leases.delete(key);
     }
-    this.flushBatch(this.getBatchKey(target.workspaceKey, target.taskId, target.runId), true);
-    this.leases.delete(key);
+    this.observeExecutionReleased(hostId, target);
     this.logger.info("[task-realtime] task run lease released", {
       hostId,
       workspaceKey: target.workspaceKey,
       taskId: target.taskId,
       runId: target.runId,
+    });
+  }
+
+  /**
+   * The host released its own run lease: its runner is done. The outcome comes
+   * from the terminal stream batch the executor actually reported
+   * (`pendingOutcome`), never from the release order: a `task_error` terminal
+   * released without a further batch is still a failure. An attempt that is
+   * already terminal or uncertain is left alone.
+   */
+  private observeExecutionReleased(hostId: string, target: TaskRunLeaseTarget): void {
+    const live = this.executionLifecycle?.get(target.runId);
+    if (!live || live.hostId !== hostId) return;
+    if (live.state !== "running" && live.state !== "settling") return;
+    const succeeded = live.state === "settling" ? (live.pendingOutcome ?? "succeeded") : "failed";
+    this.observeExecution("terminal", target, hostId, {
+      outcome: succeeded,
+      reason:
+        live.state === "settling"
+          ? `terminal_stream_batch:${succeeded}`
+          : "run_lease_released_without_terminal_batch",
     });
   }
 
@@ -521,8 +672,20 @@ export class TaskRealtimeBus {
     this.deliverStreamBatch(batch, event);
 
     if (event.terminal) {
+      this.observeExecution("settling", batch, batch.ownerHostId, {
+        outcome: this.terminalOutcomeOfEvent(event),
+        reason: "terminal_stream_batch",
+      });
       this.streamBatches.delete(batchKey);
     }
+  }
+
+  /** The outcome the executor's terminal stream event actually reported. */
+  private terminalOutcomeOfEvent(event: TaskStreamMirrorBatchEvent): "succeeded" | "failed" {
+    const failed = event.ops.some(
+      (op) => op.kind === "stream_event" && op.event.type === "task_error",
+    );
+    return failed ? "failed" : "succeeded";
   }
 
   private deliverOversizedStreamBatchFallback(
@@ -545,6 +708,12 @@ export class TaskRealtimeBus {
       { runId: event.runId, opSeq: event.toSeq },
     );
     if (event.terminal) {
+      // An oversized payload takes the same lifecycle path as an ordinary
+      // batch: a large terminal must not remove the execution evidence.
+      this.observeExecution("settling", batch, batch.ownerHostId, {
+        outcome: this.terminalOutcomeOfEvent(event),
+        reason: "terminal_stream_batch",
+      });
       this.streamBatches.delete(batch.batchKey);
     }
   }

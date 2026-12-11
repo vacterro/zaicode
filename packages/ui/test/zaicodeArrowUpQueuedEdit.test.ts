@@ -417,7 +417,11 @@ test("the CLI handler reports a missed or reserved item instead of success", () 
     "utf8",
   ).replace(/\r\n/g, "\n");
   const body = handler.slice(handler.indexOf("async function editQueueItem("));
-  assert.match(body, /if \(queueItem === null\) \{[\s\S]*?V4CommandNoopError\("queue\.itemMissing"\)/);
+  assert.match(
+    body,
+    /if \(queueItem === null\) \{[\s\S]*?(?:V4CommandNoopError\("queue\.itemMissing"\)|buildAuthoritativeQueueItemNoop\()/,
+  );
+  assert.match(handler, /async function buildAuthoritativeQueueItemNoop[\s\S]*?V4CommandNoopError/);
   assert.match(body, /if \(queueItem\.dispatch\.state !== "queued"\) \{[\s\S]*?V4QueueItemEditReservedError/);
   assert.match(handler, /class V4QueueItemEditReservedError[\s\S]*?reasonCode = "guard\.queueItemReserved"/);
   assert.match(body, /if \(!edited\) \{[\s\S]*?V4QueueItemNotEditableError/);

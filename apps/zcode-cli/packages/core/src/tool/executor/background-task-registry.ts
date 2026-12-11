@@ -45,6 +45,31 @@ export function isDynamicWorkflowRunDispatchToolName(name: string): boolean {
   );
 }
 
+/**
+ * T-636: the explicit retry identity a tool call may carry. Same
+ * `logicalOperationId` on a later call = a replacement attempt; the Host assigns
+ * the monotonic sequence. Nothing here reads the command text: equivalence is
+ * only ever the caller's explicit statement.
+ */
+function explicitAttemptIdentity(
+  registry: { all(): Record<string, RuntimeTaskSnapshot> } | undefined,
+  toolCall: ExecutableToolCall,
+): Pick<RuntimeTaskSnapshot, "logicalOperationId" | "attemptId" | "attemptSequence"> {
+  if (!registry) return {};
+  const input = isRecord(toolCall.input) ? toolCall.input : null;
+  const raw = input?.logicalOperationId;
+  const logicalOperationId = typeof raw === "string" ? raw.trim() : "";
+  if (!logicalOperationId) return {};
+  let highest = 0;
+  for (const task of Object.values(registry.all())) {
+    if (task.logicalOperationId !== logicalOperationId) continue;
+    if (typeof task.attemptSequence === "number" && task.attemptSequence > highest) {
+      highest = task.attemptSequence;
+    }
+  }
+  return { logicalOperationId, attemptId: toolCall.id, attemptSequence: highest + 1 };
+}
+
 export function registerRuntimeBackgroundTask(
   deps: ToolExecutorDeps,
   toolCall: ExecutableToolCall,
@@ -83,6 +108,7 @@ export function registerRuntimeBackgroundTask(
   // runtime-command-generation 的 stale-branch fencing 当旧分支残留整体丢弃（终态通知再次失踪）。
   // 仍在 running 的既有条目不是新生命，维持 update 的合并语义与它自己的分支代。
   const newLife = rearm && existing !== undefined && isTerminalRuntimeTask(existing);
+  const identity = explicitAttemptIdentity(deps.runtimeTaskRegistry, toolCall);
   const next: RuntimeTaskSnapshot = {
     ...existing,
     agentId: existing?.agentId ?? taskId,
@@ -97,6 +123,10 @@ export function registerRuntimeBackgroundTask(
     taskId,
     taskType,
     type: taskType,
+    // T-636: identity is the caller's explicit statement, never a title guess.
+    logicalOperationId: existing?.logicalOperationId ?? identity.logicalOperationId,
+    attemptId: existing?.attemptId ?? identity.attemptId,
+    attemptSequence: existing?.attemptSequence ?? identity.attemptSequence,
     turnId: existing?.turnId ?? turnId,
     // —— 结算面复位（仅重臂 = 新的一轮生命周期；非重臂的重挂载保留既有结算面）——
     notified: rearm ? false : (existing?.notified ?? false),

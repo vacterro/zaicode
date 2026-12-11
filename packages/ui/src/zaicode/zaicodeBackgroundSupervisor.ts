@@ -2,13 +2,42 @@
 import { useEffect } from "react";
 import { logger } from "@/logger.js";
 import { useZaicodeHomeProjects } from "./home/ZaicodeHomeFleet.js";
-import { useZaicodeSessionBriefs, type ZaicodeSessionBrief } from "./zaicodeContinue.js";
+import {
+  useZaicodeSessionBriefs,
+  ZAICODE_CONTINUE_PLAIN_TEXT,
+  ZAICODE_CONTINUE_SAIPEN_TEXT,
+  type ZaicodeSessionBrief,
+  type ZaicodeContinueCommand,
+  type ZaicodeProjectContinueHandle,
+} from "./zaicodeContinue.js";
 import { useZaicodeAutoGoal, zaicodeAutoGoalEnabled } from "./zaicodeAutoGoal.js";
-import { useZaicodeRetryLedger, isZaicodeQuotaWall, zaicodeRetryLimit } from "./zaicodeRetryPolicy.js";
+import {
+  useZaicodeRetryLedger,
+  isZaicodeQuotaWall,
+  clearZaicodeQuotaWall,
+  zaicodeRetryLimit,
+  type ZaicodePendingRetry,
+} from "./zaicodeRetryPolicy.js";
 import { useZaicodeLiveRuns } from "./zaicodeLiveRuns.js";
 import { useZaicodeUiPrefs } from "./zaicodeUiPrefs.js";
-import { type ZaicodeSubOutboxSnapshot, getZaicodeSubOutboxSnapshot } from "./useZaicodeSubOutbox.js";
-import { resolveWorkspaceKey } from "@zcode/shared";
+import { type ZaicodeSubOutboxSnapshot } from "./useZaicodeSubOutbox.js";
+import {
+  resolveWorkspaceKey,
+  resolveZaicodeAutoPolicy,
+  getRouteHealth,
+  permitHalfOpenProbe,
+  relinquishHalfOpenProbe,
+  recordRouteFailure,
+  recordRouteSuccess,
+  buildRouteKey,
+  parseModelPickerValue,
+  type RouteIdentity,
+  type ZaicodeHostExecutionLease,
+  type ZaicodeHostExecutionLeaseAdmitRequest,
+  type ZaicodeHostExecutionLeaseMutationRequest,
+  type ZaicodeHostExecutionLeaseResult,
+  type ZaicodeHostExecutionLeaseState,
+} from "@zcode/shared";
 import { useOptionalBaseWorkspaceServices } from "@/hooks/useWorkspaceServices.js";
 import { zaicodeOutboxCollectGuard, type ZaicodeOutboxCollectGuard } from "./zaicodeSubOutbox.js";
 import {
@@ -16,6 +45,7 @@ import {
   releaseZaicodeRecovery,
   zaicodeRecoveryClaimed,
   currentZaicodeRetrySafety,
+  zaicodeInvalidRequestFailure,
   type ZaicodeQueueRetryEpisode,
 } from "./zaicodeRetrySafety.js";
 import {
@@ -26,6 +56,7 @@ import {
   zaicodeReplayRecoveryAllowsContinuation,
 } from "./zaicodeReplayRecovery.js";
 import { isZaicodeCutOffForRecovery } from "./zaicodeTurnRetryWatch.js";
+import { zaicodeGoalContinuationLimitFor } from "./zaicodeQualityPolicy.js";
 import { pickZaicodeBackgroundQueueRetrySessions } from "./zaicodeQueueRetryWatch.js";
 import {
   zaicodeGoalContinuationAllowed,
@@ -35,24 +66,32 @@ import {
   spendZaicodeGoalSawRunning,
   zaicodeGoalHandbackStands,
   zaicodeGoalHandbackKind,
+  zaicodeGoalHandbackRevision,
   noteZaicodeGoalHandback,
   failZaicodeGoalContinuation,
   zaicodeGoalIntentId,
 } from "./zaicodeGoalSupervisor.js";
 import { zaicodeContinueHandleFor } from "./zaicodeContinueHost.js";
-import { zaicodeEffectiveAutoRetryFor, type ZaicodePendingRetry } from "./zaicodeRetryPolicy.js";
+import { zaicodeEffectiveAutoRetryFor } from "./zaicodeRetryPolicy.js";
 import { isZaicodeCleanupInProgress } from "./zaicodeCleanupFence.js";
 import {
   isZaicodeAutoRetryLocal,
   isZaicodeAutoRetryStoppedForSession,
   zaicodeAutoRetryAttempts,
+  bumpZaicodeAutoRetryAttempt,
+  resetZaicodeAutoRetryAttempt,
 } from "./zaicodeAutoRetry.js";
 import {
   recordZaicodeQueueResumeAttempt,
   zaicodeQueueResumeAttempts,
 } from "./zaicodeQueueAutoResume.js";
-import { pickZaicodeFallbackModel } from "./zaicodeModelFallback.js";
-import type { ZaicodeContinueCommand, ZaicodeProjectContinueHandle } from "./zaicodeContinue.js";
+import { pickZaicodeFallbackModel, type FallbackRouteCapabilityRequirements } from "./zaicodeModelFallback.js";
+import { readZaicodeLocalServices } from "./home/zaicodeHomeFeed.js";
+import {
+  pickZaicodeBackgroundInvalidRequestSessions,
+} from "./zaicodeInvalidRequestRecovery.js";
+import { acquireHostOutboxReadModel, zaicodeCanDispatchCollect } from "./zaicodeHostOutbox.js";
+import { useZaicodeAuditStore } from "./zaicodeAuditStore.js";
 
 /**
  * T-505: Single canonical background supervisor for ALL automatic dispatches.
@@ -69,41 +108,39 @@ import type { ZaicodeContinueCommand, ZaicodeProjectContinueHandle } from "./zai
  */
 
 export type ZaicodeProjectIdleState =
+  | "UNKNOWN"
+  | "MANUALLY_PAUSED"
+  | "STOPPED"
   | "PRIMARY_RUNNING"
-  | "PRIMARY_QUEUED"
-  | "PRIMARY_RECOVERING"
-  | "PRIMARY_READY_TO_CONTINUE"
-  | "WAITING_RETRY"
-  | "SWITCHING_ROUTE"
-  | "WAITING_PROVIDER"
-  | "WAITING_QUOTA_RESET"
   | "WAITING_AUTHORIZATION"
   | "WAITING_USER"
   | "BLOCKED_UNSAFE_REPLAY"
   | "BLOCKED_UNKNOWN_OUTCOME"
-  | "MANUALLY_PAUSED"
-  | "STOPPED"
+  | "WAITING_QUOTA_RESET"
+  | "WAITING_PROVIDER"
+  | "PRIMARY_RECOVERING"
+  | "PRIMARY_READY_TO_CONTINUE"
+  | "PRIMARY_QUEUED"
   | "QUIESCENT_ELIGIBLE"
   | "QUIESCENT_BLOCKED"
-  | "DONE"
-  | "UNKNOWN";
+  | "DONE";
 
 export interface ZaicodeProjectIdleClassification {
   projectKey: string;
   state: ZaicodeProjectIdleState;
   reason: string;
-  /** The MAIN session if one exists. */
   mainSessionId: string | null;
-  /** Whether there is any executable primary work. */
   hasExecutablePrimaryWork: boolean;
-  /** Whether a recovery is already in progress. */
   recoveryInProgress: boolean;
-  /** Whether an auto goal is eligible for continuation. */
   autoGoalEligible: boolean;
-  /** Whether a queue is ready to resume. */
   queueReady: boolean;
-  /** Whether SubSAIPEN packages are ready for collection. */
   collectReady: boolean;
+  /**
+   * T-628: a ready OUTBOX package may be dispatched right now (no primary work,
+   * no recovery, no known blocker). Explicitly separate from `collectReady`,
+   * which stays a "packages wait in the OUTBOX" fact and never project work.
+   */
+  collectEligible?: boolean;
 }
 
 export type ZaicodeSessionRecoveryStatus =
@@ -120,10 +157,497 @@ export type ZaicodeSessionRecoveryStatus =
   | "STOPPED_BY_USER"
   | "DONE";
 
-function isAuthorizationRefusal(code: string | undefined, reason: string | undefined): boolean {
+const OPERATOR_REQUIRED_REASON_CODES = new Set([
+  "guard.recognizedContinueSaipenOperator",
+  "guard.recognizedContinueOperatorAuthorizationRequired",
+  "guard.recognizedContinueAuthorizationExpired",
+]);
+
+export function isAuthorizationRefusal(code: string | undefined, reason: string | undefined): boolean {
+  if (code) {
+    if (OPERATOR_REQUIRED_REASON_CODES.has(code)) return true;
+    if (
+      code === "guard.recognizedContinueAuthorizationExpired" ||
+      code === "guard.recognizedContinueSaipenOperator" ||
+      code === "guard.recognizedContinueOperatorAuthorizationRequired" ||
+      code.startsWith("auth.") ||
+      code.startsWith("security.") ||
+      code.includes("Authorization") ||
+      code.includes("authorization")
+    ) {
+      return true;
+    }
+  }
   const text = `${code ?? ""} ${reason ?? ""}`;
-  return /policy|refus|forbidden|unauthor|401|403/i.test(text) && !/auth_?missing/i.test(text);
+  return /policy|refus|forbidden|unauthor|401|403|authorization/i.test(text) && !/auth_?missing/i.test(text);
 }
+
+export const PROJECT_SWEEP_TIMEOUT_MS = 10_000;
+export const HOST_EXECUTION_LEASE_TTL_MS = 60_000;
+export const HOST_EXECUTION_LEASE_STORAGE_KEY = "zaicode:host_execution_leases_v1";
+
+export interface HostExecutionLease {
+  readonly leaseId: string;
+  readonly projectKey: string;
+  readonly sessionId: string;
+  readonly commandId: string;
+  readonly startedAt: number;
+  expiresAt: number;
+  readonly sweepGeneration: number;
+  state: "attempted" | "accepted" | "settled" | "released";
+}
+export const globalHostExecutionLeases = new Map<string, HostExecutionLease>();
+
+function readDurableHostLeases(): Record<string, HostExecutionLease> {
+  try {
+    if (typeof localStorage === "undefined" || !localStorage?.getItem) return {};
+    const raw = localStorage.getItem(HOST_EXECUTION_LEASE_STORAGE_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeDurableHostLease(lease: HostExecutionLease): void {
+  try {
+    if (typeof localStorage === "undefined" || !localStorage?.setItem) return;
+    const leases = readDurableHostLeases();
+    leases[lease.projectKey] = lease;
+    leases[lease.sessionId] = lease;
+    localStorage.setItem(HOST_EXECUTION_LEASE_STORAGE_KEY, JSON.stringify(leases));
+  } catch {
+    // storage disabled
+  }
+}
+
+function removeDurableHostLease(target: string, leaseId?: string): void {
+  try {
+    if (typeof localStorage === "undefined" || !localStorage?.setItem) return;
+    const leases = readDurableHostLeases();
+    const existing = leases[target];
+    if (existing && (!leaseId || existing.leaseId === leaseId)) {
+      delete leases[existing.projectKey];
+      delete leases[existing.sessionId];
+      localStorage.setItem(HOST_EXECUTION_LEASE_STORAGE_KEY, JSON.stringify(leases));
+    }
+  } catch {
+    // storage disabled
+  }
+}
+
+/**
+ * Renderer-local fallback admission. It is only authoritative in environments
+ * with no Host lease surface (web/SSR, tests); the desktop supervisor admits
+ * through {@link admitHostExecutionLease} instead.
+ */
+export function acquireHostExecutionLease(
+  projectKey: string,
+  sessionId: string,
+  commandId: string,
+  sweepGeneration: number,
+  ttlMs = HOST_EXECUTION_LEASE_TTL_MS,
+): HostExecutionLease | null {
+  const now = Date.now();
+  const existingMem = globalHostExecutionLeases.get(sessionId) || globalHostExecutionLeases.get(projectKey);
+  const durableLeases = readDurableHostLeases();
+  const existingDurable = durableLeases[sessionId] || durableLeases[projectKey];
+  const existing = existingMem || existingDurable;
+
+  if (existing && existing.state !== "released" && existing.state !== "settled" && now < existing.expiresAt) {
+    // Reject competing contender if existing active lease is not expired and contender is not a strictly newer replacement owner
+    if (sweepGeneration <= existing.sweepGeneration) {
+      return null;
+    }
+  }
+
+  const leaseId = `${sessionId}:${commandId}:${now}:${Math.random().toString(36).slice(2, 7)}`;
+  const lease: HostExecutionLease = {
+    leaseId,
+    projectKey,
+    sessionId,
+    commandId,
+    startedAt: now,
+    expiresAt: now + ttlMs,
+    sweepGeneration,
+    state: "attempted",
+  };
+  globalHostExecutionLeases.set(projectKey, lease);
+  globalHostExecutionLeases.set(sessionId, lease);
+  writeDurableHostLease(lease);
+  return lease;
+}
+
+export function markHostExecutionAccepted(projectKey: string, sessionId: string, leaseId?: string, extensionMs = HOST_EXECUTION_LEASE_TTL_MS): void {
+  const lease = getHostExecutionLease(sessionId) || getHostExecutionLease(projectKey);
+  if (lease && (!leaseId || lease.leaseId === leaseId)) {
+    lease.state = "accepted";
+    lease.expiresAt = Date.now() + extensionMs;
+    globalHostExecutionLeases.set(projectKey, lease);
+    globalHostExecutionLeases.set(sessionId, lease);
+    writeDurableHostLease(lease);
+  }
+}
+
+export function releaseHostExecutionLease(projectKey: string, sessionId: string, leaseId?: string): void {
+  const existing = globalHostExecutionLeases.get(sessionId) || globalHostExecutionLeases.get(projectKey);
+  if (existing && leaseId && existing.leaseId !== leaseId) {
+    // Avoid unconditional deletion that can erase another owner's newer lease
+    return;
+  }
+  globalHostExecutionLeases.delete(projectKey);
+  globalHostExecutionLeases.delete(sessionId);
+  removeDurableHostLease(projectKey, leaseId);
+  removeDurableHostLease(sessionId, leaseId);
+}
+
+export function isHostExecutionInFlight(target: string, now = Date.now()): boolean {
+  const memLease = globalHostExecutionLeases.get(target);
+  if (memLease && memLease.state !== "released" && memLease.state !== "settled" && now < memLease.expiresAt) {
+    return true;
+  }
+  const durable = readDurableHostLeases()[target];
+  if (durable && durable.state !== "released" && durable.state !== "settled" && now < durable.expiresAt) {
+    return true;
+  }
+  return false;
+}
+
+export function getHostExecutionLease(target: string, now = Date.now()): HostExecutionLease | undefined {
+  const memLease = globalHostExecutionLeases.get(target);
+  if (memLease && memLease.state !== "released" && memLease.state !== "settled" && now < memLease.expiresAt) {
+    return memLease;
+  }
+  const durable = readDurableHostLeases()[target];
+  if (durable && durable.state !== "released" && durable.state !== "settled" && now < durable.expiresAt) {
+    return durable;
+  }
+  return undefined;
+}
+
+interface ZaicodeHostExecutionLeaseBridge {
+  acquireHostExecutionLease?(
+    request: ZaicodeHostExecutionLeaseAdmitRequest,
+  ): Promise<ZaicodeHostExecutionLeaseResult>;
+  markHostExecutionAccepted?(
+    request: ZaicodeHostExecutionLeaseMutationRequest,
+  ): Promise<ZaicodeHostExecutionLeaseResult>;
+  markHostExecutionRunning?(
+    request: ZaicodeHostExecutionLeaseMutationRequest,
+  ): Promise<ZaicodeHostExecutionLeaseResult>;
+  settleHostExecutionLease?(
+    request: ZaicodeHostExecutionLeaseMutationRequest,
+  ): Promise<ZaicodeHostExecutionLeaseResult>;
+  releaseHostExecutionLease?(
+    request: ZaicodeHostExecutionLeaseMutationRequest,
+  ): Promise<ZaicodeHostExecutionLeaseResult>;
+}
+
+/**
+ * The preload bridge, read without the desktop renderer's window declaration:
+ * this module is also bundled for web/SSR, where no Host exists.
+ */
+function zaicodeHostExecutionLeaseBridge(): ZaicodeHostExecutionLeaseBridge | null {
+  if (typeof window === "undefined") return null;
+  const bridge = (window as { zcode?: ZaicodeHostExecutionLeaseBridge }).zcode;
+  return bridge && typeof bridge.acquireHostExecutionLease === "function" ? bridge : null;
+}
+
+/**
+ * SRC-372/T-520 P0-C: which admission authority this environment actually has.
+ * `host` is the desktop shell with a capable preload; `hostless` is a runtime
+ * with no desktop shell at all (web, SSR, unit tests), where the renderer-local
+ * lease stays authoritative; `unavailable` is a desktop shell whose preload has
+ * no Host lease surface (an older build, or a bridge that failed to load).
+ * Desktop atomic admission is never silently downgraded to localStorage
+ * arbitration: `unavailable` refuses every autonomous dispatch.
+ */
+export type ZaicodeHostAdmissionCapability = "host" | "hostless" | "unavailable";
+
+export type ZaicodeHostAdmissionRefusal =
+  | "bridge_missing"
+  | "bridge_incompatible"
+  | "bridge_error"
+  | "host_refused";
+
+export interface ZaicodeHostAdmissionStatus {
+  capability: ZaicodeHostAdmissionCapability;
+  lastRefusal: {
+    at: number;
+    kind: ZaicodeHostAdmissionRefusal;
+    detail: string;
+  } | null;
+  refusalCount: number;
+}
+
+let hostAdmissionStatus: ZaicodeHostAdmissionStatus = {
+  capability: "hostless",
+  lastRefusal: null,
+  refusalCount: 0,
+};
+
+function resolveHostAdmissionCapability(): ZaicodeHostAdmissionCapability {
+  if (typeof window === "undefined") return "hostless";
+  const shell = (window as { zcode?: unknown }).zcode;
+  // No desktop preload object at all: a web/test runtime, not a degraded desktop.
+  if (!shell) return "hostless";
+  return typeof (shell as ZaicodeHostExecutionLeaseBridge).acquireHostExecutionLease === "function"
+    ? "host"
+    : "unavailable";
+}
+
+function recordHostAdmissionRefusal(kind: ZaicodeHostAdmissionRefusal, detail: string): void {
+  hostAdmissionStatus = {
+    capability: resolveHostAdmissionCapability(),
+    lastRefusal: { at: Date.now(), kind, detail },
+    refusalCount: hostAdmissionStatus.refusalCount + 1,
+  };
+  logger.warn("[zaicode] host execution admission refused", {
+    kind,
+    detail,
+    capability: hostAdmissionStatus.capability,
+  });
+}
+
+/** Observable admission health: a fail-closed refusal is never silent. */
+export function getZaicodeHostAdmissionStatus(): ZaicodeHostAdmissionStatus {
+  const capability = resolveHostAdmissionCapability();
+  if (capability !== hostAdmissionStatus.capability) {
+    hostAdmissionStatus = { ...hostAdmissionStatus, capability };
+  }
+  return hostAdmissionStatus;
+}
+
+export function resetZaicodeHostAdmissionStatus(): void {
+  hostAdmissionStatus = {
+    capability: resolveHostAdmissionCapability(),
+    lastRefusal: null,
+    refusalCount: 0,
+  };
+}
+
+const HOST_LEASE_STATE_TO_LOCAL: Record<ZaicodeHostExecutionLeaseState, HostExecutionLease["state"]> = {
+  attempted: "attempted",
+  accepted: "accepted",
+  executing: "accepted",
+  terminal: "settled",
+  reconciled: "settled",
+  released: "released",
+};
+
+/** Keeps the renderer's in-flight readers in step with the Host's decision. */
+function mirrorHostExecutionLease(lease: ZaicodeHostExecutionLease): HostExecutionLease {
+  const mirror: HostExecutionLease = {
+    leaseId: lease.leaseId,
+    projectKey: lease.projectKey,
+    sessionId: lease.sessionId,
+    commandId: lease.commandId,
+    startedAt: lease.requestedAt,
+    expiresAt: lease.expiresAt,
+    sweepGeneration: lease.sweepGeneration,
+    state: HOST_LEASE_STATE_TO_LOCAL[lease.state],
+  };
+  globalHostExecutionLeases.set(lease.projectKey, mirror);
+  globalHostExecutionLeases.set(lease.sessionId, mirror);
+  writeDurableHostLease(mirror);
+  return mirror;
+}
+
+function dropHostExecutionLeaseMirror(lease: ZaicodeHostExecutionLease): void {
+  releaseHostExecutionLease(lease.projectKey, lease.sessionId, lease.leaseId);
+}
+
+/**
+ * An admission the supervisor must settle: `accepted()` after a Host ACK,
+ * `running()` when the executor observes the run actually started (that is
+ * what makes the lease unstealable), `settle()` on authoritative terminal
+ * evidence, and `release()` when the dispatch never produced an execution.
+ */
+export interface ZaicodeHostExecutionAdmission {
+  readonly leaseId: string;
+  accepted(): Promise<void>;
+  running(): Promise<void>;
+  settle(): Promise<void>;
+  release(): Promise<void>;
+}
+
+function localHostExecutionAdmission(lease: HostExecutionLease): ZaicodeHostExecutionAdmission {
+  return {
+    leaseId: lease.leaseId,
+    accepted: async () => {
+      markHostExecutionAccepted(lease.projectKey, lease.sessionId, lease.leaseId);
+    },
+    running: async () => {
+      markHostExecutionAccepted(lease.projectKey, lease.sessionId, lease.leaseId);
+    },
+    settle: async () => {
+      releaseHostExecutionLease(lease.projectKey, lease.sessionId, lease.leaseId);
+    },
+    release: async () => {
+      releaseHostExecutionLease(lease.projectKey, lease.sessionId, lease.leaseId);
+    },
+  };
+}
+
+/**
+ * SRC-358/T-510: admission is the Host's decision when a Host lease surface
+ * exists; the local read-modify-write is only a fallback for hostless runtimes.
+ * A Host refusal or bridge failure admits nothing: the caller stays held.
+ */
+export async function admitHostExecutionLease(
+  projectKey: string,
+  sessionId: string,
+  commandId: string,
+  sweepGeneration: number,
+  ttlMs = HOST_EXECUTION_LEASE_TTL_MS,
+): Promise<ZaicodeHostExecutionAdmission | null> {
+  const capability = resolveHostAdmissionCapability();
+  if (capability === "unavailable") {
+    // A desktop shell without the Host lease surface must not arbitrate with
+    // localStorage: two windows would both believe they own the episode.
+    recordHostAdmissionRefusal(
+      "bridge_incompatible",
+      "desktop preload exposes no acquireHostExecutionLease",
+    );
+    return null;
+  }
+  if (capability === "hostless") {
+    const local = acquireHostExecutionLease(projectKey, sessionId, commandId, sweepGeneration, ttlMs);
+    if (local) {
+      hostAdmissionStatus = { ...hostAdmissionStatus, capability };
+      return localHostExecutionAdmission(local);
+    }
+    recordHostAdmissionRefusal("host_refused", "renderer-local lease is already live");
+    return null;
+  }
+
+  const bridge = zaicodeHostExecutionLeaseBridge();
+  if (!bridge?.acquireHostExecutionLease) {
+    recordHostAdmissionRefusal("bridge_incompatible", "host bridge disappeared during admission");
+    return null;
+  }
+
+  let admitted: ZaicodeHostExecutionLeaseResult;
+  try {
+    admitted = await bridge.acquireHostExecutionLease({
+      projectKey,
+      sessionId,
+      commandId,
+      sweepGeneration,
+      ttlMs,
+    });
+  } catch (error) {
+    // A disconnected bridge is a refusal, not a licence to fall back locally.
+    recordHostAdmissionRefusal(
+      "bridge_error",
+      error instanceof Error ? error.message : String(error),
+    );
+    return null;
+  }
+  if (admitted.outcome === "REFUSED_STATE_UNAVAILABLE") {
+    recordHostAdmissionRefusal(
+      "host_refused",
+      "host execution lease state is unavailable (durability fail-closed)",
+    );
+    return null;
+  }
+  if (!admitted.lease) return null;
+
+  const lease = admitted.lease;
+  mirrorHostExecutionLease(lease);
+  return {
+    leaseId: lease.leaseId,
+    accepted: async () => {
+      try {
+        const result = await bridge.markHostExecutionAccepted?.({ leaseId: lease.leaseId });
+        if (result?.lease) mirrorHostExecutionLease(result.lease);
+      } catch (error) {
+        logger.warn("[zaicode] host execution acceptance was not recorded", {
+          leaseId: lease.leaseId,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    },
+    running: async () => {
+      try {
+        const result = await bridge.markHostExecutionRunning?.({ leaseId: lease.leaseId });
+        if (result?.lease) mirrorHostExecutionLease(result.lease);
+      } catch (error) {
+        recordHostAdmissionRefusal(
+          "bridge_error",
+          error instanceof Error ? error.message : String(error),
+        );
+      }
+    },
+    settle: async () => {
+      try {
+        const result = await bridge.settleHostExecutionLease?.({ leaseId: lease.leaseId });
+        if (result?.lease) mirrorHostExecutionLease(result.lease);
+        if (result?.outcome === "REFUSED_STALE_OWNER") {
+          recordHostAdmissionRefusal("host_refused", "settlement came from a stale owner");
+        }
+      } catch (error) {
+        recordHostAdmissionRefusal(
+          "bridge_error",
+          error instanceof Error ? error.message : String(error),
+        );
+      }
+    },
+    release: async () => {
+      try {
+        const result = await bridge.releaseHostExecutionLease?.({ leaseId: lease.leaseId });
+        if (result?.lease) mirrorHostExecutionLease(result.lease);
+        else dropHostExecutionLeaseMirror(lease);
+      } catch (error) {
+        logger.warn("[zaicode] host execution release was not recorded", {
+          leaseId: lease.leaseId,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    },
+  };
+}
+
+interface ProjectSweepLease {
+  acquiredAt: number;
+  generation: number;
+  controller?: AbortController;
+}
+const globalProjectsInFlightLeases = new Map<string, ProjectSweepLease>();
+let supervisorSweepGeneration = 0;
+
+export const globalProjectsInFlight = {
+  has(key: string): boolean {
+    if (isHostExecutionInFlight(key)) return true;
+    const active = globalProjectsInFlightLeases.get(key);
+    if (!active) return false;
+    if (Date.now() - active.acquiredAt >= PROJECT_SWEEP_TIMEOUT_MS) {
+      globalProjectsInFlightLeases.delete(key);
+      return false;
+    }
+    return true;
+  },
+  add(key: string): void {
+    globalProjectsInFlightLeases.set(key, { acquiredAt: Date.now(), generation: ++supervisorSweepGeneration });
+  },
+  delete(key: string): boolean {
+    if (isHostExecutionInFlight(key)) return false;
+    return globalProjectsInFlightLeases.delete(key);
+  },
+  clear(): void {
+    globalProjectsInFlightLeases.clear();
+    globalHostExecutionLeases.clear();
+    try {
+      if (typeof localStorage !== "undefined" && localStorage?.removeItem) {
+        localStorage.removeItem(HOST_EXECUTION_LEASE_STORAGE_KEY);
+      }
+    } catch {
+      // ignore
+    }
+  },
+  get size(): number {
+    return globalProjectsInFlightLeases.size + globalHostExecutionLeases.size;
+  },
+};
 
 /**
  * Classify a project's true idle state based on authoritative host facts.
@@ -245,12 +769,53 @@ export function classifyZaicodeProjectIdle(
   }
 
   // P2: Recoverable failed/cutoff MAIN work
+  const invalidSessions = pickZaicodeBackgroundInvalidRequestSessions(ownSessions, {
+    isLocal: (sid) => isZaicodeAutoRetryLocal(sid),
+    isProjectDisabled: () => projectDisabled,
+    isStopped: (sid) => isZaicodeAutoRetryStoppedForSession(sid),
+    isQuotaWall: (sid) => isZaicodeQuotaWall(sid),
+    attemptsOf: (sid, fp) =>
+      zaicodeInvalidRequestFailure(sid)?.fingerprint === fp
+        ? zaicodeInvalidRequestFailure(sid)?.attempts ?? 0
+        : 0,
+    maxAttempts: zaicodeRetryLimit(useZaicodeUiPrefs.getState().autoRetryMaxAttempts),
+    mayAutoSend: (pk, sid) => zaicodeEffectiveAutoRetryFor(pk, sid).enabled,
+  });
+
+  if (invalidSessions.length > 0) {
+    const firstInvalid = invalidSessions[0]!;
+    return {
+      projectKey,
+      state: "PRIMARY_READY_TO_CONTINUE",
+      reason: `MAIN session eligible for invalid-request recovery: ${firstInvalid.verdict.classification.decision}`,
+      mainSessionId: firstInvalid.brief.sessionId,
+      hasExecutablePrimaryWork: true,
+      recoveryInProgress: false,
+      autoGoalEligible: false,
+      queueReady: false,
+      collectReady: false,
+    };
+  }
+
   const recoverableSession = ownSessions.find(
     (s) => s.failed || isZaicodeCutOffForRecovery(s),
   );
   if (recoverableSession) {
     if (recoverableSession.failed) {
       const plan = planZaicodeReplayRecovery(recoverableSession);
+      if (plan?.action === "switch-route" || plan?.action === "repair") {
+        return {
+          projectKey,
+          state: "PRIMARY_READY_TO_CONTINUE",
+          reason: `MAIN session eligible for ${plan.action}: ${plan.decision}`,
+          mainSessionId: mainSession.sessionId,
+          hasExecutablePrimaryWork: true,
+          recoveryInProgress: false,
+          autoGoalEligible: false,
+          queueReady: false,
+          collectReady: false,
+        };
+      }
       if (plan?.action === "block") {
         const state: ZaicodeProjectIdleState =
           plan.decision === "BLOCK_UNSAFE_WHOLE_TURN_REPLAY"
@@ -339,8 +904,8 @@ export function classifyZaicodeProjectIdle(
   const autoGoalSession = ownSessions.find(
     (s) => s.goalObjective && s.goalStatus === "active" && !s.running && !s.waiting,
   );
-  if (autoGoalSession && autoGoalOn) {
-    const intentId = autoGoalSession.sessionId + "::" + autoGoalSession.goalObjective;
+  if (autoGoalSession && autoGoalSession.goalObjective && autoGoalOn) {
+    const intentId = zaicodeGoalIntentId(projectKey, autoGoalSession.sessionId, autoGoalSession.goalObjective);
     const sawRunning = zaicodeGoalSawRunning(intentId);
     const restored = zaicodeGoalRestoredOpportunity(intentId);
     if (sawRunning || restored) {
@@ -370,7 +935,10 @@ export function classifyZaicodeProjectIdle(
       recoveryInProgress: false,
       autoGoalEligible: false,
       queueReady: false,
-      collectReady: true,
+      // T-628: a READY OUTBOX package is an explicit user action, not
+      // evidence that this project is running background work.
+      collectReady: false,
+      collectEligible: true,
     };
   }
 
@@ -396,7 +964,10 @@ export interface DispatchBackgroundRecoveryOptions {
   inFlight: Set<string>;
   handle?: Pick<ZaicodeProjectContinueHandle, "send"> | null;
   liveRuns?: Record<string, unknown>;
+  modelSelectionView?: any;
   onStatusUpdate?: (sessionId: string, status: string, details?: Record<string, unknown>) => void;
+  signal?: AbortSignal;
+  sweepGeneration?: number;
 }
 
 /**
@@ -439,6 +1010,14 @@ export async function dispatchBackgroundRecovery(options: DispatchBackgroundReco
     }
 
     if (isZaicodeReplayRecoverySend(plan)) {
+      if (brief.manuallyStopped) {
+        options.onStatusUpdate?.(brief.sessionId, "BLOCKED", {
+          decision: "BLOCK_OPERATOR_STOP",
+          reason: "Session was stopped by operator",
+        });
+        return { action: "blocked", decision: "BLOCK_OPERATOR_STOP", reason: "Session was stopped by operator" };
+      }
+
       if (project.hasSaipen && !brief.goalObjective) {
         options.onStatusUpdate?.(brief.sessionId, "WAITING_AUTHORIZATION", {
           decision: "BLOCK_AUTHORIZATION",
@@ -450,16 +1029,164 @@ export async function dispatchBackgroundRecovery(options: DispatchBackgroundReco
           reason: "SAIPEN project requires operator authorization",
         };
       }
-      const command: ZaicodeContinueCommand = brief.goalObjective
+
+      const attempts = zaicodeAutoRetryAttempts(brief.sessionId);
+      const prefs = useZaicodeUiPrefs.getState();
+      const limit = zaicodeRetryLimit(prefs.autoRetryMaxAttempts);
+
+      if (plan.action === "switch-route" || attempts >= limit) {
+        let view = options.modelSelectionView ?? null;
+        if (!view) {
+          try {
+            const services = readZaicodeLocalServices();
+            if (services?.modelSelectionService) {
+              view = await services.modelSelectionService.getView();
+            }
+          } catch {
+            view = null;
+          }
+        }
+
+        let exclude: string | { providerId?: string; modelId?: string } | undefined;
+        if (brief.failure?.providerId || brief.failure?.modelId) {
+          exclude = {
+            providerId: brief.failure.providerId,
+            modelId: brief.failure.modelId,
+          };
+        } else if (brief.model) {
+          const slashIdx = brief.model.indexOf("/");
+          if (slashIdx > 0) {
+            exclude = { providerId: brief.model.slice(0, slashIdx), modelId: brief.model.slice(slashIdx + 1) };
+          } else {
+            exclude = brief.model;
+          }
+        }
+
+        const requirements: FallbackRouteCapabilityRequirements = {
+          requiresToolCall: true,
+          ...(brief.failure?.providerFailureClass === "MEDIA_CAPABILITY_MISMATCH" ||
+             brief.failure?.reason === "media_capability_mismatch"
+            ? { requiresImage: true }
+            : {}),
+          ...(brief.failure?.providerFailureClass === "UNSUPPORTED_REASONING_MODE"
+            ? { requiresReasoning: false }
+            : {}),
+        };
+        const fallback = pickZaicodeFallbackModel(view, exclude, Date.now(), undefined, requirements);
+        if (fallback) {
+          const canDispatch = (): boolean => {
+            if (options.signal?.aborted) return false;
+            const latest = allBriefs.find((s) => s.sessionId === brief.sessionId);
+            return Boolean(latest && !liveRuns[brief.sessionId] && latest.updatedAt === brief.updatedAt && !latest.running);
+          };
+
+          if (!canDispatch()) {
+            return { action: "held", reason: "session state changed before fallback dispatch" };
+          }
+
+          if (!claimZaicodeRecovery(brief.sessionId, brief.updatedAt)) {
+            return { action: "held", reason: "recovery already claimed for this episode" };
+          }
+
+          logger.info("[zaicode] background recovery switching route to fallback", {
+            sessionId: brief.sessionId,
+            currentModel: brief.model,
+            fallback,
+          });
+          const command: ZaicodeContinueCommand = (brief.goalObjective && !project.hasSaipen)
+            ? { kind: "goal", objective: brief.goalObjective }
+            : {
+                kind: "text",
+                text: project.hasSaipen ? ZAICODE_CONTINUE_SAIPEN_TEXT : ZAICODE_CONTINUE_PLAIN_TEXT,
+              };
+
+          const commandId = `fallback-switch-${brief.sessionId}-${brief.updatedAt}-${fallback.providerId}-${fallback.modelId}`;
+
+          inFlight.add(brief.sessionId);
+          const admission = await admitHostExecutionLease(projectKey, brief.sessionId, commandId, options.sweepGeneration ?? 0);
+          if (!admission) {
+            releaseZaicodeRecovery(brief.sessionId);
+            inFlight.delete(brief.sessionId);
+            return { action: "held", reason: "host execution lease active" };
+          }
+          let dispatched = false;
+          try {
+            await handle.send(brief.sessionId, command, {
+              idleOnly: true,
+              canDispatch,
+              modelSelection: {
+                providerId: fallback.providerId,
+                modelId: fallback.modelId,
+              },
+              commandId,
+              inputProvenance: {
+                origin: "agent_runtime",
+                source: "background_automation",
+                producerId: "zaicode-background-supervisor",
+                ...(brief.goalObjective ? {
+                  originalUserIntentId: zaicodeGoalIntentId(projectKey, brief.sessionId, brief.goalObjective),
+                  goalIntentId: zaicodeGoalIntentId(projectKey, brief.sessionId, brief.goalObjective),
+                } : {}),
+              },
+            });
+            dispatched = true;
+            await admission.accepted();
+            resetZaicodeAutoRetryAttempt(brief.sessionId);
+            bumpZaicodeAutoRetryAttempt(brief.sessionId);
+            return { action: "dispatched", decision: `SWITCH_ROUTE_${fallback.modelId}` };
+          } catch (error) {
+            releaseZaicodeRecovery(brief.sessionId);
+            logger.warn("[zaicode] background recovery fallback send failed", {
+              sessionId: brief.sessionId,
+              error: error instanceof Error ? error.message : String(error),
+            });
+            return {
+              action: "held",
+              reason: error instanceof Error ? error.message : String(error),
+            };
+          } finally {
+            // A dispatched fallback keeps its lease until the executor's own
+            // terminal settles it (SRC-373/T-521).
+            if (!dispatched) await admission.release();
+            inFlight.delete(brief.sessionId);
+          }
+        }
+
+        if (plan.action === "switch-route") {
+          options.onStatusUpdate?.(brief.sessionId, "WAITING_PROVIDER", {
+            decision: "SWITCH_COMPATIBLE_ROUTE",
+            reason: "No compatible fallback route available in catalog",
+          });
+          return { action: "waiting", decision: "SWITCH_COMPATIBLE_ROUTE", reason: "no fallback model available" };
+        }
+
+        options.onStatusUpdate?.(brief.sessionId, "WAITING_PROVIDER", {
+          reason: `Route attempt budget exhausted (${attempts}/${limit}); waiting for provider recovery`,
+        });
+        return { action: "waiting", reason: `attempt budget exhausted (${attempts}/${limit})` };
+      }
+
+      const command: ZaicodeContinueCommand = (brief.goalObjective && !project.hasSaipen)
         ? { kind: "goal", objective: brief.goalObjective }
-        : { kind: "text", text: "continue" };
+        : {
+            kind: "text",
+            text: project.hasSaipen ? ZAICODE_CONTINUE_SAIPEN_TEXT : ZAICODE_CONTINUE_PLAIN_TEXT,
+          };
 
       const canDispatch = (): boolean => {
+        if (options.signal?.aborted) return false;
         const latest = allBriefs.find((s) => s.sessionId === brief.sessionId);
         return Boolean(latest && !liveRuns[brief.sessionId] && latest.updatedAt === brief.updatedAt && !latest.running);
       };
 
       inFlight.add(brief.sessionId);
+      const commandId = `replay-recovery-${brief.sessionId}`;
+      const admission = await admitHostExecutionLease(projectKey, brief.sessionId, commandId, options.sweepGeneration ?? 0);
+      if (!admission) {
+        inFlight.delete(brief.sessionId);
+        return { action: "held", reason: "host execution lease active" };
+      }
+      let dispatched = false;
       try {
         const outcome = await dispatchZaicodeReplayRecovery({
           brief,
@@ -476,14 +1203,22 @@ export async function dispatchBackgroundRecovery(options: DispatchBackgroundReco
             } : {}),
           },
         });
-        return outcome.status === "dispatched"
-          ? { action: "dispatched", decision: outcome.decision }
-          : { action: "held", decision: outcome.decision };
+        if (outcome.status === "dispatched") {
+          dispatched = true;
+          await admission.accepted();
+          bumpZaicodeAutoRetryAttempt(brief.sessionId);
+          return { action: "dispatched", decision: outcome.decision };
+        }
+        return { action: "held", decision: "decision" in outcome ? outcome.decision : undefined };
       } finally {
+        // A dispatched recovery keeps its Host-owned lease: the executor's
+        // terminal settles it, and releasing at the dispatch acknowledgement
+        // would let the next sweep start a duplicate run (SRC-373/T-521).
+        if (!dispatched) await admission.release();
         inFlight.delete(brief.sessionId);
       }
     }
-    return { action: "held", decision: plan.decision, reason: plan.why };
+    return { action: "held", reason: "no eligible replay plan" };
   }
 
   // Cutoff recovery (crashCut / interrupted)
@@ -494,28 +1229,39 @@ export async function dispatchBackgroundRecovery(options: DispatchBackgroundReco
     return { action: "blocked", reason: "replay safety disallows plain continuation" };
   }
 
-  if (!claimZaicodeRecovery(brief.sessionId, brief.updatedAt)) {
-    return { action: "held", reason: "recovery already claimed for this episode" };
-  }
-
-  if (project.hasSaipen && !brief.goalObjective) {
-    return { action: "held", reason: "SAIPEN project requires operator authorization" };
-  }
-
-  const command: ZaicodeContinueCommand = brief.goalObjective
-    ? { kind: "goal", objective: brief.goalObjective }
-    : { kind: "text", text: "continue" };
-
   const canDispatch = (): boolean => {
+    if (options.signal?.aborted) return false;
     const latest = allBriefs.find((s) => s.sessionId === brief.sessionId);
     return Boolean(latest && !liveRuns[brief.sessionId] && latest.updatedAt === brief.updatedAt && !latest.running);
   };
 
+  if (!canDispatch()) {
+    return { action: "held", reason: "session state changed before dispatch" };
+  }
+
+  if (!claimZaicodeRecovery(brief.sessionId, brief.updatedAt)) {
+    return { action: "held", reason: "recovery already claimed for this episode" };
+  }
+
+  const command: ZaicodeContinueCommand = (brief.goalObjective && !project.hasSaipen)
+    ? { kind: "goal", objective: brief.goalObjective }
+    : {
+        kind: "text",
+        text: project.hasSaipen ? ZAICODE_CONTINUE_SAIPEN_TEXT : ZAICODE_CONTINUE_PLAIN_TEXT,
+      };
+
   inFlight.add(brief.sessionId);
+  const commandId = `auto-recover-${brief.sessionId}-${brief.updatedAt}`;
+  const admission = await admitHostExecutionLease(projectKey, brief.sessionId, commandId, options.sweepGeneration ?? 0);
+  if (!admission) {
+    inFlight.delete(brief.sessionId);
+    releaseZaicodeRecovery(brief.sessionId);
+    return { action: "held", reason: "host execution lease active" };
+  }
   try {
     await handle.send(brief.sessionId, command, {
       idleOnly: true,
-      commandId: `auto-recover-${brief.sessionId}-${brief.updatedAt}`,
+      commandId,
       canDispatch,
       inputProvenance: {
         origin: "agent_runtime",
@@ -527,11 +1273,14 @@ export async function dispatchBackgroundRecovery(options: DispatchBackgroundReco
         } : {}),
       },
     });
+    await admission.accepted();
+    bumpZaicodeAutoRetryAttempt(brief.sessionId);
     return { action: "dispatched", decision: "CUTOFF_RECOVERY" };
   } catch (err) {
     releaseZaicodeRecovery(brief.sessionId);
     throw err;
   } finally {
+    await admission.release();
     inFlight.delete(brief.sessionId);
   }
 }
@@ -543,6 +1292,8 @@ export interface DispatchCollectOptions {
   mainSessionId: string | null;
   handle?: Pick<ZaicodeProjectContinueHandle, "send"> | null;
   guard?: ZaicodeOutboxCollectGuard;
+  signal?: AbortSignal;
+  sweepGeneration?: number;
 }
 
 /**
@@ -568,20 +1319,29 @@ export async function dispatchCollect(options: DispatchCollectOptions): Promise<
   const guard = options.guard ?? zaicodeOutboxCollectGuard;
 
   const send = async (command: string): Promise<boolean> => {
+    const commandId = `collect-${workspaceKey}-${Date.now()}`;
+    const admission = await admitHostExecutionLease(projectKey, mainSessionId, commandId, options.sweepGeneration ?? 0);
+    if (!admission) {
+      logger.warn("[zaicode] background collect held: host execution admission refused", { projectKey });
+      return false;
+    }
     try {
       await handle.send(mainSessionId, { kind: "text", text: command }, {
         idleOnly: true,
-        commandId: `collect-${workspaceKey}-${Date.now()}`,
+        commandId,
         inputProvenance: {
           origin: "agent_runtime",
           source: "subsaipen_collect",
           producerId: "zaicode-background-supervisor",
         },
       });
+      await admission.accepted();
       return true;
     } catch (error) {
       logger.warn("[zaicode] background collect send rejected or failed", { projectKey, command, error });
       return false;
+    } finally {
+      await admission.release();
     }
   };
 
@@ -594,11 +1354,13 @@ export interface DispatchQueueRetryOptions {
   allBriefs: readonly ZaicodeSessionBrief[];
   ownSessions: readonly ZaicodeSessionBrief[];
   inFlight: Set<string>;
-  episodes?: Record<string, ZaicodeQueueRetryEpisode>;
   liveRuns?: Record<string, unknown>;
   halted?: boolean;
+  episodes?: Record<string, ZaicodeQueueRetryEpisode>;
   maxAttempts?: number;
   handle?: Pick<ZaicodeProjectContinueHandle, "resumeQueue"> | null;
+  signal?: AbortSignal;
+  sweepGeneration?: number;
 }
 
 /**
@@ -653,7 +1415,13 @@ export async function dispatchQueueRetry(options: DispatchQueueRetryOptions): Pr
     if (!handle?.resumeQueue) continue;
 
     inFlight.add(candidate.sessionId);
-    const currentAttempts = zaicodeQueueResumeAttempts(candidate.sessionId, candidate.queueHeadId);
+    const commandId = `queue-resume-${candidate.sessionId}`;
+    const admission = await admitHostExecutionLease(candidate.projectKey, candidate.sessionId, commandId, options.sweepGeneration ?? 0);
+    if (!admission) {
+      inFlight.delete(candidate.sessionId);
+      continue;
+    }
+    const currentAttempts = zaicodeQueueResumeAttempts(candidate.sessionId);
     const nextAttempts = recordZaicodeQueueResumeAttempt(candidate.sessionId, {
       projectKey: candidate.projectKey,
       workspaceIdentity: candidate.workspaceIdentity,
@@ -665,6 +1433,7 @@ export async function dispatchQueueRetry(options: DispatchQueueRetryOptions): Pr
 
     try {
       await handle.resumeQueue(candidate.sessionId);
+      await admission.accepted();
       recordZaicodeQueueResumeAttempt(candidate.sessionId, {
         projectKey: candidate.projectKey,
         workspaceIdentity: candidate.workspaceIdentity,
@@ -685,6 +1454,7 @@ export async function dispatchQueueRetry(options: DispatchQueueRetryOptions): Pr
         lastOutcome: "rejected",
       });
     } finally {
+      await admission.release();
       inFlight.delete(candidate.sessionId);
     }
   }
@@ -700,6 +1470,8 @@ export interface DispatchAutoGoalOptions {
   halted?: boolean;
   liveRuns?: Record<string, unknown>;
   handle?: Pick<ZaicodeProjectContinueHandle, "send"> | null;
+  signal?: AbortSignal;
+  sweepGeneration?: number;
 }
 
 /**
@@ -717,10 +1489,12 @@ export async function dispatchAutoGoalContinuation(options: DispatchAutoGoalOpti
   const autoGoalOn = options.autoGoalOn ?? zaicodeAutoGoalEnabled(autoGoalState, projectKey);
   const halted = options.halted ?? useZaicodeRetryLedger.getState().halted;
 
-  const intentId = autoGoalSession.sessionId + "::" + autoGoalSession.goalObjective;
+  const intentId = zaicodeGoalIntentId(projectKey, autoGoalSession.sessionId, autoGoalSession.goalObjective);
+  // T-557: the wall is keyed to the goal's published disposition, never to the
+  // tasks-index activity stamp this turn advances by itself.
   const handbackState = {
     objective: autoGoalSession.goalObjective,
-    revision: String(autoGoalSession.updatedAt),
+    revision: zaicodeGoalHandbackRevision(autoGoalSession.goalStatus),
   };
   const facts = {
     autoGoalOn,
@@ -757,7 +1531,11 @@ export async function dispatchAutoGoalContinuation(options: DispatchAutoGoalOpti
   });
   if (!handle) return false;
 
-  const claim = claimZaicodeGoalContinuation(intentId);
+  const claim = claimZaicodeGoalContinuation(
+    intentId,
+    Date.now(),
+    zaicodeGoalContinuationLimitFor(projectKey, autoGoalSession.sessionId),
+  );
   if (!claim.claimed) return false;
 
   spendZaicodeGoalSawRunning(intentId);
@@ -767,6 +1545,7 @@ export async function dispatchAutoGoalContinuation(options: DispatchAutoGoalOpti
     : { kind: "goal", objective: autoGoalSession.goalObjective };
 
   const canDispatch = (): boolean => {
+    if (options.signal?.aborted) return false;
     const latest = useZaicodeSessionBriefs.getState().sessions.find((s) => s.sessionId === autoGoalSession.sessionId);
     return Boolean(
       latest &&
@@ -778,11 +1557,18 @@ export async function dispatchAutoGoalContinuation(options: DispatchAutoGoalOpti
     );
   };
 
+  const commandId = `auto-goal:${intentId}:${autoGoalSession.updatedAt}`;
   inFlight.add(autoGoalSession.sessionId);
+  const admission = await admitHostExecutionLease(projectKey, autoGoalSession.sessionId, commandId, options.sweepGeneration ?? 0);
+  if (!admission) {
+    inFlight.delete(autoGoalSession.sessionId);
+    return false;
+  }
+  let sent = false;
   try {
     await handle.send(autoGoalSession.sessionId, command, {
       idleOnly: true,
-      commandId: `auto-goal:${intentId}:${autoGoalSession.updatedAt}`,
+      commandId,
       inputProvenance: {
         origin: "agent_runtime",
         source: "goal_autocontinuation",
@@ -792,13 +1578,402 @@ export async function dispatchAutoGoalContinuation(options: DispatchAutoGoalOpti
       },
       canDispatch,
     });
+    sent = true;
+    await admission.accepted();
     return true;
   } catch (error) {
     failZaicodeGoalContinuation(intentId);
     throw error;
   } finally {
+    // A sent continuation keeps its Host-owned lease: ownership outlives the
+    // dispatch acknowledgement and only the Host settles or expires it.
+    if (!sent) await admission.release();
     inFlight.delete(autoGoalSession.sessionId);
   }
+}
+
+export const PROBE_SCHEDULE_STORAGE_KEY = "zaicode:recovery_probe_schedule";
+
+export function getPersistedProbeTime(sessionId: string): number | null {
+  try {
+    const raw = localStorage.getItem(PROBE_SCHEDULE_STORAGE_KEY);
+    if (!raw) return null;
+    const map = JSON.parse(raw) as Record<string, number>;
+    return typeof map[sessionId] === "number" ? map[sessionId] : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setPersistedProbeTime(sessionId: string, nextAt: number): void {
+  try {
+    const raw = localStorage.getItem(PROBE_SCHEDULE_STORAGE_KEY);
+    const map = raw ? (JSON.parse(raw) as Record<string, number>) : {};
+    map[sessionId] = nextAt;
+    localStorage.setItem(PROBE_SCHEDULE_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    // ignore
+  }
+}
+
+export function clearPersistedProbeTime(sessionId: string): void {
+  try {
+    const raw = localStorage.getItem(PROBE_SCHEDULE_STORAGE_KEY);
+    if (!raw) return;
+    const map = JSON.parse(raw) as Record<string, number>;
+    delete map[sessionId];
+    localStorage.setItem(PROBE_SCHEDULE_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    // ignore
+  }
+}
+
+export function resolveAuthoritativeProbeTime(sessionId: string, cooldownDurationMs: number, now: number): number {
+  const existing = getPersistedProbeTime(sessionId);
+  if (existing && existing > now) {
+    return existing;
+  }
+  const nextAt = now + cooldownDurationMs;
+  setPersistedProbeTime(sessionId, nextAt);
+  return nextAt;
+}
+
+/**
+ * T-505 / SRC-358 Section 3 & Section 9: Headless probe scheduling.
+ * Schedules an authoritative probe directly from classified failure or route cooldown,
+ * without requiring any React widget to mount. Deduplicates across sessions sharing the same route.
+ */
+export function scheduleHeadlessProviderProbe(
+  session: ZaicodeSessionBrief,
+  now: number,
+  allBriefs?: readonly ZaicodeSessionBrief[],
+): number {
+  const route = resolveSessionRouteIdentity(session);
+  if (route) {
+    const health = getRouteHealth(route, now);
+    const outcome = getPersistedProbeOutcome(session.sessionId);
+    const failureAt = session.failure?.at ?? 0;
+    // Section 7: Stale failure recovery gate: if route is already HEALTHY from an evidence point newer
+    // than this failure and quota wall is clear, or current failure episode was already probed successfully, suppress probe
+    const healthIsNewerThanFailure =
+      health.state === "HEALTHY" &&
+      health.lastSuccessAt !== undefined &&
+      health.lastSuccessAt >= failureAt &&
+      !isZaicodeQuotaWall(session.sessionId);
+    const probeOutcomeIsNewerThanFailure = outcome?.success === true && outcome.at >= failureAt;
+    if (healthIsNewerThanFailure || probeOutcomeIsNewerThanFailure) {
+      clearPersistedProbeTime(session.sessionId);
+      return 0;
+    }
+  }
+
+  const existing = getPersistedProbeTime(session.sessionId);
+  if (existing && existing > now) {
+    return existing;
+  }
+
+  let nextAt = now + 60_000;
+
+  if (route) {
+    const health = getRouteHealth(route, now);
+    if (health.cooldownUntil && health.cooldownUntil > now) {
+      nextAt = health.cooldownUntil;
+    } else if (allBriefs) {
+      // Deduplicate schedules for multiple sessions sharing one exhausted route
+      const targetRouteKey = buildRouteKey(route);
+      for (const other of allBriefs) {
+        if (other.sessionId === session.sessionId) continue;
+        const otherRoute = resolveSessionRouteIdentity(other);
+        if (otherRoute && buildRouteKey(otherRoute) === targetRouteKey) {
+          const otherProbeAt = getPersistedProbeTime(other.sessionId);
+          if (otherProbeAt && otherProbeAt > now) {
+            nextAt = otherProbeAt;
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  setPersistedProbeTime(session.sessionId, nextAt);
+  return nextAt;
+}
+
+export const PROBE_OUTCOME_STORAGE_KEY = "zaicode:recovery_probe_outcome";
+
+export interface ZaicodeProbeOutcome {
+  at: number;
+  success: boolean;
+  state?: string;
+  error?: string;
+}
+
+export function getPersistedProbeOutcome(sessionId: string): ZaicodeProbeOutcome | null {
+  try {
+    const raw = localStorage.getItem(PROBE_OUTCOME_STORAGE_KEY);
+    if (!raw) return null;
+    const outcomes = JSON.parse(raw) as Record<string, ZaicodeProbeOutcome>;
+    return outcomes[sessionId] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export function setPersistedProbeOutcome(sessionId: string, outcome: ZaicodeProbeOutcome): void {
+  try {
+    const raw = localStorage.getItem(PROBE_OUTCOME_STORAGE_KEY);
+    const outcomes = raw ? (JSON.parse(raw) as Record<string, ZaicodeProbeOutcome>) : {};
+    outcomes[sessionId] = outcome;
+    localStorage.setItem(PROBE_OUTCOME_STORAGE_KEY, JSON.stringify(outcomes));
+  } catch {
+    // ignore
+  }
+}
+
+export function clearPersistedProbeOutcome(sessionId: string): void {
+  try {
+    const raw = localStorage.getItem(PROBE_OUTCOME_STORAGE_KEY);
+    if (!raw) return;
+    const outcomes = JSON.parse(raw) as Record<string, ZaicodeProbeOutcome>;
+    delete outcomes[sessionId];
+    localStorage.setItem(PROBE_OUTCOME_STORAGE_KEY, JSON.stringify(outcomes));
+  } catch {
+    // ignore
+  }
+}
+
+export function resolveSessionRouteIdentity(
+  session: ZaicodeSessionBrief,
+  options?: { connectionId?: string; accountId?: string; routerUrl?: string; routerInstanceId?: string },
+): RouteIdentity | null {
+  const providerId = session.failure?.providerId;
+  const modelId = session.failure?.modelId;
+  const connectionId =
+    session.failure?.connectionId ??
+    session.failure?.accountId ??
+    options?.connectionId ??
+    options?.accountId;
+  const routerUrl = session.failure?.routerUrl ?? options?.routerUrl;
+  const routerInstanceId = session.failure?.routerInstanceId ?? options?.routerInstanceId;
+  if (providerId && modelId) {
+    return {
+      comboId: providerId,
+      modelId,
+      ...(connectionId ? { connectionId } : {}),
+      ...(routerUrl ? { routerUrl } : {}),
+      ...(routerInstanceId ? { routerInstanceId } : {}),
+    };
+  }
+  if (session.model) {
+    const parsed = parseModelPickerValue(session.model);
+    if (parsed.providerId && parsed.modelId) {
+      return {
+        comboId: parsed.providerId,
+        modelId: parsed.modelId,
+        ...(connectionId ? { connectionId } : {}),
+        ...(routerUrl ? { routerUrl } : {}),
+        ...(routerInstanceId ? { routerInstanceId } : {}),
+      };
+    }
+  }
+  return null;
+}
+
+const routeProbeGenerations = new Map<string, number>();
+
+export async function executeZaicodeProviderProbe(
+  session: ZaicodeSessionBrief,
+  project: { path: string; identity?: string },
+  now: number,
+  options?: {
+    testConnectivity?: (input: {
+      workspacePath: string;
+      workspaceIdentity?: string;
+      providerId: string;
+      modelId: string;
+      signal?: AbortSignal;
+    }) => Promise<{ success: boolean; error?: { code?: string; message?: string } }>;
+    allBriefs?: readonly ZaicodeSessionBrief[];
+    signal?: AbortSignal;
+    sweepGeneration?: number;
+  },
+): Promise<boolean> {
+  const route = resolveSessionRouteIdentity(session);
+  if (!route) return false;
+
+  const targetRouteKey = buildRouteKey(route);
+
+  if (
+    options?.signal?.aborted ||
+    (options?.sweepGeneration !== undefined && options.sweepGeneration !== supervisorSweepGeneration)
+  ) {
+    logger.warn("[zaicode] background supervisor probe aborted before dispatch", {
+      sessionId: session.sessionId,
+      route,
+    });
+    return false;
+  }
+
+  const health = getRouteHealth(route, now);
+  if (health.state === "COOLDOWN") {
+    return false;
+  }
+  if (health.state === "QUARANTINED" || health.state === "PERMANENTLY_INVALID") {
+    setPersistedProbeOutcome(session.sessionId, {
+      at: now,
+      success: false,
+      state: health.state,
+      error: health.quarantineReason || `Route is ${health.state}`,
+    });
+    return false;
+  }
+
+  const probeToken = `${targetRouteKey}:${now}:${Math.random().toString(36).slice(2, 8)}`;
+  let acquiredHalfOpen = false;
+  if (health.state === "HALF_OPEN") {
+    if (!permitHalfOpenProbe(route, probeToken)) {
+      return false;
+    }
+    acquiredHalfOpen = true;
+  }
+
+  // Probe generation incremented ONLY after successfully acquiring probe ownership
+  const routeProbeGen = (routeProbeGenerations.get(targetRouteKey) ?? 0) + 1;
+  routeProbeGenerations.set(targetRouteKey, routeProbeGen);
+
+  let probeResult: { success: boolean; error?: { code?: string; message?: string } } | null = null;
+  let exceptionCaught: unknown = null;
+
+  try {
+    if (options?.testConnectivity) {
+      probeResult = await options.testConnectivity({
+        workspacePath: project.path,
+        ...(project.identity ? { workspaceIdentity: project.identity } : {}),
+        providerId: route.comboId,
+        modelId: route.modelId,
+        signal: options?.signal,
+      });
+    } else {
+      const services = readZaicodeLocalServices();
+      if (services?.providerSettingsService?.testModelConnectivity) {
+        if (options?.signal?.aborted) {
+          throw (options.signal as { reason?: unknown }).reason ?? new Error("Probe aborted");
+        }
+        const probePromise = services.providerSettingsService.testModelConnectivity({
+          workspacePath: project.path,
+          ...(project.identity ? { workspaceIdentity: project.identity } : {}),
+          providerId: route.comboId,
+          modelId: route.modelId,
+        });
+        if (options?.signal) {
+          probeResult = await new Promise<{ success: boolean; error?: { code?: string; message?: string } }>((resolve, reject) => {
+            const sig = options.signal!;
+            const onAbort = () => {
+              sig.removeEventListener("abort", onAbort);
+              reject((sig as { reason?: unknown }).reason ?? new Error("Probe aborted"));
+            };
+            sig.addEventListener("abort", onAbort, { once: true });
+            probePromise.then(
+              (res) => {
+                sig.removeEventListener("abort", onAbort);
+                resolve(res);
+              },
+              (err) => {
+                sig.removeEventListener("abort", onAbort);
+                reject(err);
+              },
+            );
+          });
+        } else {
+          probeResult = await probePromise;
+        }
+      }
+    }
+  } catch (error) {
+    exceptionCaught = error;
+    probeResult = {
+      success: false,
+      error: {
+        code: "PROBE_EXCEPTION",
+        message: error instanceof Error ? error.message : String(error),
+      },
+    };
+  }
+
+  const isStale = routeProbeGenerations.get(targetRouteKey) !== routeProbeGen;
+  if (
+    options?.signal?.aborted ||
+    isStale ||
+    (options?.sweepGeneration !== undefined && options.sweepGeneration !== supervisorSweepGeneration)
+  ) {
+    if (acquiredHalfOpen) {
+      relinquishHalfOpenProbe(route, undefined, Date.now(), probeToken);
+    }
+    logger.warn("[zaicode] background supervisor probe outcome discarded due to sweep cancellation/generation fence", {
+      sessionId: session.sessionId,
+      route,
+      sweepGeneration: options?.sweepGeneration,
+      currentGeneration: supervisorSweepGeneration,
+      isStale,
+    });
+    return false;
+  }
+
+  const matchingSessions = options?.allBriefs?.filter((s) => {
+    const r = resolveSessionRouteIdentity(s);
+    return r && buildRouteKey(r) === targetRouteKey;
+  }) ?? [session];
+
+  if (probeResult?.success) {
+    const settleNow = Date.now();
+    recordRouteSuccess(route, settleNow);
+    for (const s of matchingSessions) {
+      clearPersistedProbeTime(s.sessionId);
+      clearZaicodeQuotaWall(s.sessionId);
+      setPersistedProbeOutcome(s.sessionId, {
+        at: settleNow,
+        success: true,
+        state: "HEALTHY",
+      });
+    }
+    logger.info("[zaicode] background supervisor probe succeeded: verified route health and cleared quota wall", {
+      sessionId: session.sessionId,
+      route,
+      matchingSessionsCount: matchingSessions.length,
+    });
+    return true;
+  }
+
+  const errorCode = probeResult?.error?.code ?? (exceptionCaught ? "PROBE_EXCEPTION" : "PROBE_FAILED");
+  const errorMessage = probeResult?.error?.message ?? (exceptionCaught instanceof Error ? exceptionCaught.message : "Connectivity check returned unverified");
+
+  const failureNow = Date.now();
+  recordRouteFailure(
+    route,
+    {
+      code: errorCode,
+      message: errorMessage,
+    },
+    failureNow,
+  );
+  const nextHealth = getRouteHealth(route, failureNow);
+  const nextProbeTime = nextHealth.cooldownUntil ?? (failureNow + 60_000);
+  for (const s of matchingSessions) {
+    setPersistedProbeTime(s.sessionId, nextProbeTime);
+    setPersistedProbeOutcome(s.sessionId, {
+      at: failureNow,
+      success: false,
+      state: nextHealth.state,
+      error: errorMessage,
+    });
+  }
+  logger.warn("[zaicode] background supervisor probe failed: preserved quota wall and released HALF_OPEN", {
+    sessionId: session.sessionId,
+    route,
+    state: nextHealth.state,
+    error: errorMessage,
+  });
+  return false;
 }
 
 /**
@@ -928,6 +2103,24 @@ export function getZaicodeRecoveryStatus(
     }
   }
 
+  // T-505 R28: An active Auto Goal or queued session has unfinished canonical work;
+  // do not project false DONE merely because the model is not currently executing.
+  if (brief.goalStatus === "active" && !brief.manuallyStopped) {
+    return {
+      status: "RECOVERING",
+      reason: "Auto Goal active; awaiting turn continuation",
+      workIdentity: brief.goalObjective ?? undefined,
+    };
+  }
+
+  if (brief.queue && brief.queue.itemCount > 0 && !brief.manuallyStopped) {
+    return {
+      status: "RECOVERING",
+      reason: `Queue has ${brief.queue.itemCount} pending item(s)`,
+      workIdentity: brief.goalObjective ?? undefined,
+    };
+  }
+
   return { status: "DONE", workIdentity: brief.goalObjective ?? undefined };
 }
 
@@ -962,88 +2155,263 @@ export function useZaicodeBackgroundSupervisor(): void {
         const projectKeysFiltered = Object.keys(homeRows).filter((k) => !homeRows[k]?.disabled);
 
         for (const projectKey of projectKeysFiltered) {
-          const project = homeRows[projectKey];
-          if (!project || project.disabled) continue;
+          try {
+            const project = homeRows[projectKey];
+            if (!project || project.disabled) continue;
 
-          const autoGoalOn = zaicodeAutoGoalEnabled(autoGoalState, projectKey);
-          const ownSessions = briefs.filter((s) => s.projectKey === projectKey);
-          const outbox = getZaicodeSubOutboxSnapshot(project.path, project.identity);
-
-          const classification = classifyZaicodeProjectIdle(
-            projectKey,
-            briefs,
-            project.disabled,
-            autoGoalOn,
-            retryLedger.halted,
-            outbox,
-          );
-
-          // P0/P1: Primary work running or waiting
-          if (classification.hasExecutablePrimaryWork && classification.state !== "PRIMARY_READY_TO_CONTINUE") {
-            continue;
-          }
-
-          // P2: Recover MAIN work (failed/cutoff, not auto goal)
-          if (classification.state === "PRIMARY_READY_TO_CONTINUE" && !classification.autoGoalEligible) {
-            const recoverableSession = ownSessions.find(
-              (s) => s.failed || isZaicodeCutOffForRecovery(s),
-            );
-            if (recoverableSession && !globalSupervisorInFlight.has(recoverableSession.sessionId)) {
-              await dispatchBackgroundRecovery({
-                brief: recoverableSession,
+            if (isHostExecutionInFlight(projectKey)) {
+              logger.warn("[zaicode] background supervisor: host execution still in flight for project; isolating", {
                 projectKey,
-                project,
-                allBriefs: briefs,
-                inFlight: globalSupervisorInFlight,
-                liveRuns,
               });
+              continue;
             }
-            continue;
-          }
 
-          // P3: Queue retry
-          if (classification.queueReady) {
-            await dispatchQueueRetry({
-              projectKey,
-              project,
-              allBriefs: briefs,
-              ownSessions,
-              inFlight: globalSupervisorInFlight,
-              liveRuns,
-              halted: retryLedger.halted,
-            });
-            continue;
-          }
+            const nowTime = Date.now();
+            const existingLease = globalProjectsInFlightLeases.get(projectKey);
+            if (existingLease) {
+              if (nowTime - existingLease.acquiredAt < PROJECT_SWEEP_TIMEOUT_MS) {
+                logger.warn("[zaicode] background supervisor: prior sweep still in flight for project; isolating", {
+                  projectKey,
+                });
+                continue;
+              }
+              // Watchdog recovery from hung prior sweep: bounded recovery, does not starve project forever
+              logger.warn("[zaicode] background supervisor: recovering timed out / abandoned project sweep lease", {
+                projectKey,
+                hungDurationMs: nowTime - existingLease.acquiredAt,
+              });
+              try {
+                existingLease.controller?.abort(new Error("Project sweep watchdog timeout"));
+              } catch {
+                // ignore
+              }
+              globalProjectsInFlightLeases.delete(projectKey);
+            }
 
-          // P4/P5: Auto Goal continuation
-          if (classification.autoGoalEligible) {
-            await dispatchAutoGoalContinuation({
-              projectKey,
-              project,
-              ownSessions,
-              inFlight: globalSupervisorInFlight,
-              autoGoalOn,
-              halted: retryLedger.halted,
-              liveRuns,
+            const sweepGen = ++supervisorSweepGeneration;
+            const sweepController = typeof AbortController !== "undefined" ? new AbortController() : undefined;
+            globalProjectsInFlightLeases.set(projectKey, {
+              acquiredAt: nowTime,
+              generation: sweepGen,
+              controller: sweepController,
             });
-            continue;
-          }
 
-          // P6: SubSAIPEN collect
-          if (classification.collectReady && outbox) {
-            await dispatchCollect({
-              projectKey,
-              project,
-              outbox,
-              mainSessionId: classification.mainSessionId,
+            const projectSweep = async () => {
+              try {
+                if (sweepController?.signal.aborted) return;
+                const autoGoalOn = zaicodeAutoGoalEnabled(autoGoalState, projectKey);
+                const ownSessions = briefs.filter((s) => s.projectKey === projectKey);
+                // T-565: discover OUTBOX from a Host-owned read model driven by
+                // this sweep -- no mounted ChatPromptEditor, no visibility gate.
+                let outbox: ZaicodeSubOutboxSnapshot | null = null;
+                try {
+                  const model = acquireHostOutboxReadModel(project.path, fileService, globalThis, project.identity);
+                  outbox = await model.readOnce();
+                } catch (error) {
+                  logger.warn("[zaicode] background supervisor: host OUTBOX read failed", {
+                    projectKey,
+                    error,
+                  });
+                }
+
+                // Verified Probe execution: check if any session in cooldown has reached its scheduled probe time.
+                // If a failed session lacks a scheduled probe, schedule it headlessly without requiring component mount.
+                const now = Date.now();
+                for (const session of ownSessions) {
+                  const isQuotaOrCooldown =
+                    isZaicodeQuotaWall(session.sessionId) ||
+                    session.failure?.providerFailureClass === "quota" ||
+                    (session.failure &&
+                      /quota|rate_?limit|429/i.test(`${session.failure.code} ${session.failure.reason ?? ""}`));
+
+                  if (isQuotaOrCooldown) {
+                    const route = resolveSessionRouteIdentity(session);
+                    const health = route ? getRouteHealth(route, now) : null;
+                    const outcome = getPersistedProbeOutcome(session.sessionId);
+                    const failureAt = session.failure?.at ?? 0;
+                    const failureAlreadySettled =
+                      (health?.state === "HEALTHY" &&
+                        health.lastSuccessAt !== undefined &&
+                        health.lastSuccessAt >= failureAt &&
+                        !isZaicodeQuotaWall(session.sessionId)) ||
+                      (outcome?.success === true && outcome.at >= failureAt);
+
+                    if (!failureAlreadySettled) {
+                      let probeAt = getPersistedProbeTime(session.sessionId);
+                      if (!probeAt) {
+                        probeAt = scheduleHeadlessProviderProbe(session, now, briefs);
+                      }
+                      if (probeAt && probeAt > 0 && now >= probeAt) {
+                        await executeZaicodeProviderProbe(session, project, now, {
+                          allBriefs: briefs,
+                          signal: sweepController?.signal,
+                          sweepGeneration: sweepGen,
+                        });
+                      }
+                    } else {
+                      clearPersistedProbeTime(session.sessionId);
+                    }
+                  }
+                }
+
+                const classification = classifyZaicodeProjectIdle(
+                  projectKey,
+                  briefs,
+                  project.disabled,
+                  autoGoalOn,
+                  retryLedger.halted,
+                  outbox,
+                );
+
+                // P0/P1: Primary work running or waiting
+                if (classification.hasExecutablePrimaryWork && classification.state !== "PRIMARY_READY_TO_CONTINUE") {
+                  return;
+                }
+
+                // P2: Recover MAIN work (failed/cutoff, not auto goal)
+                if (classification.state === "PRIMARY_READY_TO_CONTINUE" && !classification.autoGoalEligible) {
+                  const recoverableSession = ownSessions.find(
+                    (s) => s.failed || isZaicodeCutOffForRecovery(s),
+                  );
+                  if (recoverableSession && !globalSupervisorInFlight.has(recoverableSession.sessionId)) {
+                    await dispatchBackgroundRecovery({
+                      brief: recoverableSession,
+                      projectKey,
+                      project,
+                      allBriefs: briefs,
+                      inFlight: globalSupervisorInFlight,
+                      liveRuns,
+                      signal: sweepController?.signal,
+                      sweepGeneration: sweepGen,
+                    });
+                  }
+                  return;
+                }
+
+                // P3: Queue retry
+                if (classification.queueReady) {
+                  await dispatchQueueRetry({
+                    projectKey,
+                    project,
+                    allBriefs: briefs,
+                    ownSessions,
+                    inFlight: globalSupervisorInFlight,
+                    liveRuns,
+                    halted: retryLedger.halted,
+                    signal: sweepController?.signal,
+                    sweepGeneration: sweepGen,
+                  });
+                  return;
+                }
+
+                // P4/P5: Auto Goal continuation
+                if (classification.autoGoalEligible) {
+                  await dispatchAutoGoalContinuation({
+                    projectKey,
+                    project,
+                    ownSessions,
+                    inFlight: globalSupervisorInFlight,
+                    autoGoalOn,
+                    halted: retryLedger.halted,
+                    liveRuns,
+                    signal: sweepController?.signal,
+                    sweepGeneration: sweepGen,
+                  });
+                  return;
+                }
+
+                // P6: SubSAIPEN collect. T-628: automatic collect has its own
+                // persisted preference (default OFF, per-project override) and
+                // is independent of Auto Goal / Auto Retry / AUTO continuation.
+                // The context-menu COLLECT button stays the explicit route.
+                const autoSettings = useZaicodeAuditStore.getState();
+                const autoPolicy = resolveZaicodeAutoPolicy(autoSettings, projectKey);
+                const collectAllowed = zaicodeCanDispatchCollect({
+                  workspaceKey: projectKey,
+                  smartMode: autoPolicy.smartMode,
+                  autoCollect: autoPolicy.autoCollect,
+                  manual: false,
+                });
+                if (classification.collectEligible === true && outbox && collectAllowed) {
+                  await dispatchCollect({
+                    projectKey,
+                    project,
+                    outbox,
+                    mainSessionId: classification.mainSessionId,
+                    signal: sweepController?.signal,
+                    sweepGeneration: sweepGen,
+                  });
+                  return;
+                }
+              } finally {
+                const active = globalProjectsInFlightLeases.get(projectKey);
+                if (active && active.generation === sweepGen) {
+                  globalProjectsInFlightLeases.delete(projectKey);
+                }
+              }
+            };
+
+            let timeoutId: ReturnType<typeof setTimeout> | undefined;
+            const timeoutPromise = new Promise<{ timedOut: true }>((resolve) => {
+              timeoutId = setTimeout(() => resolve({ timedOut: true }), PROJECT_SWEEP_TIMEOUT_MS);
+              timeoutId.unref?.();
             });
-            continue;
+
+            try {
+              const res = await Promise.race([projectSweep(), timeoutPromise]);
+              if (res && typeof res === "object" && "timedOut" in res) {
+                logger.warn("[zaicode] background supervisor: project sweep timed out; isolating and continuing", {
+                  projectKey,
+                  timeoutMs: PROJECT_SWEEP_TIMEOUT_MS,
+                });
+                try {
+                  sweepController?.abort(new Error("Project sweep timeout"));
+                } catch {
+                  // ignore
+                }
+                const active = globalProjectsInFlightLeases.get(projectKey);
+                if (active && active.generation === sweepGen) {
+                  globalProjectsInFlightLeases.delete(projectKey);
+                }
+              }
+            } finally {
+              if (timeoutId) clearTimeout(timeoutId);
+            }
+          } catch (projectError) {
+            logger.error("[zaicode] background supervisor: project error isolated", {
+              projectKey,
+              error: projectError,
+            });
           }
         }
       } finally {
         globalSupervisorSweeping = false;
       }
     };
+
+    // SRC-373/T-522: desktop autonomy must not depend on a renderer timer.
+    // When the Host owns the sweep cadence the renderer only reacts to a due
+    // tick; the interval remains solely for runtimes with no Host surface, and
+    // the projection is identical so both paths run the same sweep.
+    const hostSweep = (
+      typeof window === "undefined"
+        ? null
+        : (window as {
+            zcode?: {
+              onHostSweepDue?: (callback: (payload: { tick: number }) => void) => () => void;
+            };
+          }).zcode
+    );
+    if (hostSweep && typeof hostSweep.onHostSweepDue === "function") {
+      const unsubscribe = hostSweep.onHostSweepDue(() => {
+        void sweep();
+      });
+      // One immediate sweep keeps startup behaviour; the cadence is the Host's.
+      void sweep();
+      return () => {
+        unsubscribe();
+      };
+    }
 
     const interval = setInterval(sweep, 15000);
     sweep();

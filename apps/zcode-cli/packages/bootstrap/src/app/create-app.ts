@@ -97,6 +97,12 @@ import { resolveZCodeCustomCommandPrompt } from "../custom-command-prompt.js";
 import { resolveZCodeBuiltinPromptCommand } from "../builtin-prompt-command.js";
 import { collectDisabledPaths } from "../skill-command-overrides.js";
 import { loadPluginAgentProfiles, loadZCodeAgentProfiles } from "../subagents.js";
+import {
+  agentsTreeExists,
+  readStoredSessionCount,
+  reportZcodeStateTree,
+  STATE_TREE_GUARD_ENV,
+} from "./zaicodeStateTreeGuard.js";
 import { createRuntimeAiSdkModelExecutionConfig } from "../model-config.js";
 import { ApiProviderModelRuntime } from "./provider-registry-model-runtime.js";
 import { decodePromptAttachmentDataUrl } from "./prompt-attachment-data-url.js";
@@ -168,6 +174,8 @@ export async function createZCodeApp(options: ZCodeAppOptions): Promise<ZCodeApp
   let providerModelRuntime: ApiProviderModelRuntime | undefined;
   try {
     const storageRoot = resolvePath(configResult.config.storage.dir);
+    // T-683: recorded BEFORE anything touches the tree, so a recreated tree is visible.
+    const stateTreeExisted = agentsTreeExists(storageRoot);
     const cliStorageRoot = getCliStorageRoot(storageRoot);
     const modelIoDir = getModelIoDir(
       cliStorageRoot,
@@ -204,6 +212,14 @@ export async function createZCodeApp(options: ZCodeAppOptions): Promise<ZCodeApp
     const ownsSessionStore = options.sessionStore === undefined;
     const sessionStore =
       options.sessionStore ?? (await openStartupSessionStore(configResult, startupTimer));
+    reportZcodeStateTree({
+      agentsTreeExisted: stateTreeExisted,
+      sessionCount: readStoredSessionCount(sessionStore),
+      dbPath: (sessionStore as { getDatabasePath?: () => string }).getDatabasePath?.() ?? "<unknown>",
+      agentsPath: join(storageRoot, "agents"),
+      logger,
+      ...(options.env?.[STATE_TREE_GUARD_ENV] === "refuse" ? { mode: "refuse" as const } : {}),
+    });
     const localSettingStore = asLocalSettingStore(sessionStore);
     const projectID = projectIdFromDirectory(workingDirectory);
     const persistedMode = options.runtimeConfig?.mode
@@ -516,6 +532,21 @@ export async function createZCodeApp(options: ZCodeAppOptions): Promise<ZCodeApp
     providerModelRuntime = new ApiProviderModelRuntime({
       registry: options.providerRegistry,
       modelAdapter,
+      // A session can outlive the provider id it was created with. The configured
+      // default keeps such a turn runnable instead of failing model creation forever;
+      // a missing model on an owned provider still reaches the operator as an error.
+      ...(options.configuredDefaultModelSelection
+        ? { fallbackSelection: options.configuredDefaultModelSelection }
+        : {}),
+      onSubstitute: (requested, used) =>
+        logger.warn("Model selection fell back to the configured default", {
+          event: "model.selection.substituted",
+          module: "bootstrap",
+          requestedProvider: requested.providerId,
+          requestedModel: requested.modelId,
+          providerId: used.providerId,
+          modelId: used.modelId,
+        }),
     });
     providerModelRuntime.start();
     // model factory 提前到三条 workflow child 装配线之前构造：script workflow bridge、dwf actor
@@ -697,6 +728,7 @@ export async function createZCodeApp(options: ZCodeAppOptions): Promise<ZCodeApp
       modelRequestAdmission: workflowConcurrencyGovernor.observer(),
       eventStore: options.eventStore ?? createInMemorySessionEventStore(),
       sessionStore,
+      freshIdentity: !options.resume && (!options.sessionId || options.freshIdentity) ? true : undefined,
       sessionMailboxPort,
       logger,
       executionPort,

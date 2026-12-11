@@ -15,6 +15,11 @@ import {
   type ZaicodeAuditAutopilotAwait,
   type ZaicodeAuditAutopilotExecutorObservation,
 } from "./zaicode-audit-autopilot-executor.js";
+import { zaicodeAuditAutopilotClosesOnReaudit } from "./zaicode-audit-autopilot-transitions.js";
+import {
+  ZAICODE_AUDIT_NO_CHANGE_RECOVERY_LIMIT,
+  zaicodeAuditNoSourceChangeDirective,
+} from "./zaicode-audit-strategy.js";
 
 /**
  * The transitions for an iteration whose repair belongs to another executor.
@@ -61,11 +66,23 @@ export function zaicodeAuditAutopilotDeferToExecutor(
   open.waveArtifacts = { ...observation.waveArtifacts };
   open.combinedSha256 = observation.combinedSha256;
   open.completedSourceIdentity = observation.sourceIdentity;
-  for (const finding of observation.findings) {
-    const id = zaicodeAuditAutopilotFindingId(finding.waveId, finding.ticket);
+  const reportedIds = new Set(
+    observation.findings.map((finding) => zaicodeAuditAutopilotFindingId(finding.waveId, finding.ticket)),
+  );
+  for (const id of reportedIds) {
     if (!open.findingIds.includes(id)) open.findingIds.push(id);
   }
   zaicodeAuditAutopilotMergeFindings(project, open.iteration, observation.findings);
+  // T-619: when a full three-wave re-audit on the post-repair revision finds
+  // new defects without reproducing an earlier repaired finding, that earlier
+  // finding was verified gone by the same re-audit rule used on clean passes.
+  for (const entry of project.findings) {
+    if (entry.resolved || reportedIds.has(entry.id)) continue;
+    const seenAt = project.iterations.find((candidate) => candidate.iteration === entry.lastIteration);
+    if (!zaicodeAuditAutopilotClosesOnReaudit(seenAt, open.sourceIdentity)) continue;
+    entry.resolved = true;
+    entry.resolution ??= `not reproduced by the full audit of ${open.sourceIdentity}`;
+  }
 
   open.outcome = "findings";
   open.outcomeCode = "REMEDIATION_DELEGATED";
@@ -144,10 +161,49 @@ export function zaicodeAuditAutopilotObserveExecutor(
   const awaited = project.executorWait;
   project.executorWait = null;
   if (!outcome.dispatchNext) {
-    // Closed with the audited bytes still in place: there is nothing to
-    // re-audit, and pretending otherwise would converge on unverified work.
+    // Closed with the audited bytes still in place. Re-auditing identical bytes
+    // is not a free pass -- but parking on the FIRST false closure is the other
+    // failure this campaign exists to avoid: one unproven completion claim must
+    // not end supervision (T-686 §8). A bounded number of fresh verified
+    // attempts is opened, each carrying a directive that names the no-change
+    // evidence the audit must establish; only when those are spent does the
+    // project park, with that exact reason.
+    const recoveries = project.noChangeRecoveries ?? 0;
+    if (
+      outcome.code === "EXECUTOR_NO_SOURCE_CHANGE" &&
+      recoveries < ZAICODE_AUDIT_NO_CHANGE_RECOVERY_LIMIT
+    ) {
+      project.noChangeRecoveries = recoveries + 1;
+      project.strategyLevel = Math.max(project.strategyLevel ?? 0, 1);
+      project.strategyDirective = zaicodeAuditNoSourceChangeDirective({
+        layerRel: awaited.layerRel,
+        auditedSourceIdentity: awaited.auditedSourceIdentity,
+      });
+      project.state = "RUNNING";
+      project.stop = null;
+      campaign.updatedAt = observation.at;
+      zaicodeAuditAutopilotRollUp(campaign, observation.at);
+      return {
+        recorded: true,
+        state: project.state,
+        campaignState: campaign.state,
+        code: outcome.code,
+        reason:
+          `${outcome.reason}; recovery ${project.noChangeRecoveries} of ` +
+          `${ZAICODE_AUDIT_NO_CHANGE_RECOVERY_LIMIT}: a fresh verified audit must establish what the closure did not`,
+        dispatchNext: true,
+      };
+    }
     project.state = "BLOCKED";
-    project.stop = { by: "blocked", code: outcome.code, reason: outcome.reason, at: observation.at };
+    project.stop = {
+      by: "blocked",
+      code: outcome.code,
+      reason:
+        outcome.code === "EXECUTOR_NO_SOURCE_CHANGE"
+          ? `${outcome.reason}; no-source-change recovery exhausted after ${recoveries} attempt(s)`
+          : outcome.reason,
+      at: observation.at,
+    };
     campaign.updatedAt = observation.at;
     zaicodeAuditAutopilotRollUp(campaign, observation.at);
     return {
@@ -155,7 +211,7 @@ export function zaicodeAuditAutopilotObserveExecutor(
       state: project.state,
       campaignState: campaign.state,
       code: outcome.code,
-      reason: outcome.reason,
+      reason: project.stop.reason,
       dispatchNext: false,
     };
   }
@@ -164,6 +220,14 @@ export function zaicodeAuditAutopilotObserveExecutor(
   // previous revision's problem: they are recorded as attempted (not resolved,
   // because only a fresh audit on the new bytes can prove them gone) and the
   // campaign returns to RUNNING so the next full Quick3 iteration opens.
+  const delegated = project.iterations.find((entry) => entry.iteration === awaited.iteration);
+  if (delegated) {
+    delegated.remediationApplied = true;
+    delegated.completedSourceIdentity = observation.sourceIdentity;
+  }
+  // The tree moved, so the no-change failure mode ended: its recovery budget
+  // belongs to that closure, not to the project forever.
+  project.noChangeRecoveries = 0;
   for (const entry of project.findings) {
     if (!entry.resolved) entry.attempts += 1;
   }
@@ -179,8 +243,11 @@ export function zaicodeAuditAutopilotObserveExecutor(
     recorded: true,
     state: project.state,
     campaignState: campaign.state,
-    code: "EXECUTOR_CLOSED",
-    reason: `${awaited.layerRel} closed on ${observation.sourceIdentity}; a fresh full audit is required`,
+    code: outcome.code === "EXECUTOR_DIAGNOSTIC_NO_CHANGE" ? "EXECUTOR_DIAGNOSTIC_NO_CHANGE" : "EXECUTOR_CLOSED",
+    reason:
+      outcome.code === "EXECUTOR_DIAGNOSTIC_NO_CHANGE"
+        ? outcome.reason
+        : `${awaited.layerRel} closed on ${observation.sourceIdentity}; a fresh full audit is required`,
     dispatchNext: true,
   };
 }

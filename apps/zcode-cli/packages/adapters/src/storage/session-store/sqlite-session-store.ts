@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import * as permissionFullAccessRepository from "./repositories/permission-full-access.js";
 import { DatabaseSync } from "node:sqlite";
 import type {
@@ -49,6 +50,7 @@ import type {
   SessionTaskLinkRecord,
   SessionRevert,
   SessionStorePort,
+  StoredSessionQueuePauseFact,
   SharedContextImportCommitBundle,
   SharedContextImportTransition,
   TaskUsageQueryInput,
@@ -97,131 +99,25 @@ import { createDwfJournalStore } from "./repositories/dwf-journal.js";
 import * as inputHistoryRepository from "./repositories/input-history.js";
 import * as localSettingsRepository from "./repositories/local-settings.js";
 import * as messageRepository from "./repositories/messages.js";
+import * as messageBranchRepository from "./repositories/messages-branch.js";
 import * as scriptWorkflowActivityRepository from "./repositories/script-workflow-activities.js";
 import * as scriptWorkflowRunRepository from "./repositories/script-workflow-runs.js";
 import * as sessionEntryRepository from "./repositories/session-entries.js";
 import * as sessionInputRepository from "./repositories/session-inputs.js";
+import { listAdmittedQueueSessions } from "./repositories/session-queue-index.js";
 import * as sessionRepository from "./repositories/sessions.js";
 import * as todoRepository from "./repositories/todos.js";
 import * as usageRepository from "./repositories/usage.js";
+import * as storageRetentionRepository from "./repositories/storage-retention.js";
+import * as storagePins from "./repositories/storage-pins.js";
+import type {
+  DatabaseStorageStats,
+  StorageCleanupPassResult,
+  StorageRetentionConfig,
+  StoragePinState, StoragePinTarget, StoragePinUpdate,
+} from "@zcode/contracts";
 
-function forkChildSessionId(entry: SessionEntryInfo): SessionId | null {
-  if (!entry.data || typeof entry.data !== "object" || Array.isArray(entry.data)) return null;
-  const ack = (entry.data as Record<string, unknown>).ack;
-  if (!ack || typeof ack !== "object" || Array.isArray(ack)) return null;
-  const result = (ack as Record<string, unknown>).result;
-  if (!result || typeof result !== "object" || Array.isArray(result)) return null;
-  const sessionId = (result as Record<string, unknown>).sessionId;
-  return typeof sessionId === "string" && sessionId.length > 0 ? (sessionId as SessionId) : null;
-}
-
-function assertForkBundleChildLocal(bundle: ForkCommitBundle): void {
-  const childId = String(bundle.child.id);
-  const commandResult = bundle.commandFact.ack.result as unknown;
-  const result =
-    commandResult && typeof commandResult === "object" && !Array.isArray(commandResult)
-      ? (commandResult as Record<string, unknown>)
-      : null;
-  const sessionId = typeof result?.sessionId === "string" ? result.sessionId.trim() : "";
-  const isForkResult =
-    result?.type === "forkAssistant" ||
-    result?.type === "createSelectionSideSession" ||
-    (result?.type === "editUserQuery" && result.disposition === "fork");
-  if (!isForkResult || !sessionId || sessionId !== childId) {
-    // 缺失或非 fork 的 command result 会留下无法重放到 child 的幂等事实。
-    throw new Error("Fork bundle command result is missing, invalid, or not child-local");
-  }
-  const messageIds = new Set(bundle.messages.map((message) => String(message.info.id)));
-  const assertMessage = (value: unknown, field: string) => {
-    if (typeof value === "string" && !messageIds.has(value)) {
-      throw new Error(`Fork bundle ${field} is not child-local: ${value}`);
-    }
-  };
-  const targetIds = new Set<string>();
-  if (bundle.goal) targetIds.add(bundle.goal.source.targetID);
-  for (const message of bundle.messages) {
-    if (String(message.info.sessionID) !== childId) {
-      throw new Error("Fork bundle message session is not child-local");
-    }
-    if (message.info.role === "assistant" && !messageIds.has(String(message.info.parentID))) {
-      throw new Error("Fork bundle assistant parent is not child-local");
-    }
-    const anchor = message.info.anchor;
-    for (const id of anchor?.orderedMessageIds ?? []) {
-      assertMessage(id, "anchor orderedMessageId");
-    }
-    assertMessage(anchor?.boundaryMessageId, "anchor boundaryMessageId");
-    if (anchor?.goalBoundary?.kind === "snapshot") {
-      if (String(anchor.goalBoundary.target.sessionID) !== childId) {
-        throw new Error("Fork bundle anchor goal session is not child-local");
-      }
-      targetIds.add(anchor.goalBoundary.target.targetID);
-    }
-    for (const part of message.parts) {
-      if (
-        String(part.sessionID) !== childId ||
-        String(part.messageID) !== String(message.info.id)
-      ) {
-        throw new Error("Fork bundle part owner is not child-local");
-      }
-      if (part.type === "timeline") {
-        assertMessage(part.anchorMessageId, "timeline anchorMessageId");
-        if (part.timelineType === "context_compaction") {
-          assertMessage(part.summaryMessageId, "timeline summaryMessageId");
-        }
-        if (part.timelineType === "goal_verification") targetIds.add(part.targetId);
-      }
-      if (part.type === "compaction") {
-        assertMessage(part.tail_start_id, "compaction tail_start_id");
-        assertMessage(part.summaryMessageId, "compaction summaryMessageId");
-        const boundary = part.compactBoundary;
-        assertMessage(boundary?.lastSummarizedMessageId, "compact lastSummarizedMessageId");
-        for (const id of boundary?.summaryMessageIds ?? []) {
-          assertMessage(id, "compact summaryMessageId");
-        }
-        for (const id of boundary?.attachmentMessageIds ?? []) {
-          assertMessage(id, "compact attachmentMessageId");
-        }
-        for (const id of boundary?.hookResultMessageIds ?? []) {
-          assertMessage(id, "compact hookResultMessageId");
-        }
-        assertMessage(boundary?.preservedSegment?.headMessageId, "compact preserved head");
-        assertMessage(boundary?.preservedSegment?.anchorMessageId, "compact preserved anchor");
-        assertMessage(boundary?.preservedSegment?.tailMessageId, "compact preserved tail");
-      }
-      if (part.type === "tool" && part.state.status === "completed") {
-        for (const attachment of part.state.attachments ?? []) {
-          if (
-            String(attachment.sessionID) !== childId ||
-            String(attachment.messageID) !== String(message.info.id)
-          ) {
-            throw new Error("Fork bundle tool attachment owner is not child-local");
-          }
-        }
-      }
-    }
-  }
-  if (bundle.goal && String(bundle.goal.source.sessionID) !== childId) {
-    throw new Error("Fork bundle goal session is not child-local");
-  }
-  for (const entry of bundle.entries) {
-    if (String(entry.sessionID) !== childId) {
-      throw new Error("Fork bundle verifier entry session is not child-local");
-    }
-    const data =
-      entry.data && typeof entry.data === "object" && !Array.isArray(entry.data)
-        ? (entry.data as Record<string, unknown>)
-        : {};
-    const payload =
-      data.payload && typeof data.payload === "object" && !Array.isArray(data.payload)
-        ? (data.payload as Record<string, unknown>)
-        : {};
-    assertMessage(payload.anchorAssistantMessageId, "verifier assistant anchor");
-    if (typeof payload.targetId === "string" && !targetIds.has(payload.targetId)) {
-      throw new Error("Fork bundle verifier target is not child-local");
-    }
-  }
-}
+import { assertForkBundleChildLocal, forkChildSessionId } from "./fork-bundle.js";
 
 const deferredStartup = Symbol("deferredSqliteStartup");
 
@@ -237,6 +133,10 @@ export class SqliteSessionStore
   private readonly dbPath: string;
   private readonly forkCommitFaultAt?: ForkCommitFaultStage;
   private dwfJournalStore?: JournalStorePort;
+  private readonly storageProcessId = `store_${process.pid}_${randomUUID()}`;
+  private readonly coordinatorLeases = new Map<string, storageRetentionRepository.CoordinatorLease>();
+  private readonly protectedSessions = new Map<string, number>();
+  private publishedSessions: readonly string[] = [];
 
   constructor(options: SqliteSessionStoreOptions = {}, startupToken?: symbol) {
     this.dbPath = options.dbPath ?? getDefaultSessionDbPath();
@@ -297,7 +197,43 @@ export class SqliteSessionStore
   }
 
   close(): void {
+    storageRetentionRepository.retryPendingCoordinatorReleases(this.db);
+    if (this.protectedSessions.size === 0) storageRetentionRepository.clearProcessActivity(this.db, this.storageProcessId);
+    for (const lease of this.coordinatorLeases.values()) {
+      storageRetentionRepository.releaseCoordinatorLease(this.db, lease);
+    }
+    this.coordinatorLeases.clear();
     this.db.close();
+  }
+
+  protectSessions(sessionIds: readonly string[]): () => void {
+    this.throwBeforeWrite();
+    const ids = [...new Set(sessionIds)];
+    storageRetentionRepository.publishProcessActivity(this.db, this.storageProcessId,
+      [...new Set([...this.publishedSessions, ...this.protectedSessions.keys(), ...ids])]);
+    for (const id of ids) this.protectedSessions.set(id, (this.protectedSessions.get(id) ?? 0) + 1);
+    let released = false;
+    return () => {
+      if (released) return;
+      const next = new Map(this.protectedSessions);
+      for (const id of ids) {
+        const count = (next.get(id) ?? 1) - 1;
+        if (count > 0) next.set(id, count);
+        else next.delete(id);
+      }
+      storageRetentionRepository.publishProcessActivity(this.db, this.storageProcessId,
+        [...new Set([...this.publishedSessions, ...next.keys()])]);
+      this.protectedSessions.clear();
+      for (const [id, count] of next) this.protectedSessions.set(id, count);
+      released = true;
+    };
+  }
+
+  publishActiveSessions(sessionIds: readonly string[]): void {
+    this.throwBeforeWrite();
+    storageRetentionRepository.publishProcessActivity(this.db, this.storageProcessId,
+      [...new Set([...sessionIds, ...this.protectedSessions.keys()])]);
+    this.publishedSessions = [...sessionIds];
   }
 
   private throwBeforeWrite(): void {
@@ -313,6 +249,86 @@ export class SqliteSessionStore
   async createSession(input: CreateSessionInput): Promise<SessionInfo> {
     this.throwBeforeWrite();
     return sessionRepository.createSession(this.db, input);
+  }
+
+  async deleteSession(sessionId: SessionId, options?: { force?: boolean; resolvePendingWork?: boolean }): Promise<boolean> {
+    this.throwBeforeWrite();
+    return storageRetentionRepository.deleteSingleSession(this.db, String(sessionId), {
+      ...options,
+      // T-748: an explicit operator delete is intentional; its snapshot must not
+      // be silently restored by cold recovery (retention snapshots still are).
+      ...(options?.resolvePendingWork ? { trashReason: "operator_delete" as const } : {}),
+    });
+  }
+
+  async getSessionPin(target: StoragePinTarget): Promise<StoragePinState> {
+    return storagePins.getSessionPin(this.db, target);
+  }
+
+  async setSessionPin(update: StoragePinUpdate): Promise<StoragePinState> {
+    this.throwBeforeWrite();
+    return storagePins.setSessionPin(this.db, update);
+  }
+
+  getStorageRetentionConfigSync(): StorageRetentionConfig {
+    return storageRetentionRepository.readStorageRetentionConfig(this.db);
+  }
+
+  async getStorageRetentionConfig(): Promise<StorageRetentionConfig> {
+    return this.getStorageRetentionConfigSync();
+  }
+
+  async setStorageRetentionConfig(
+    config: Partial<StorageRetentionConfig>,
+  ): Promise<StorageRetentionConfig> {
+    this.throwBeforeWrite();
+    return storageRetentionRepository.writeStorageRetentionConfig(this.db, config);
+  }
+
+  async getDatabaseStorageStats(activeSessionIds?: readonly string[]): Promise<DatabaseStorageStats> {
+    return storageRetentionRepository.getDatabaseStorageStats(this.db, this.dbPath, activeSessionIds);
+  }
+
+  /**
+   * T-748: the active store's own file identity. Recovery must aim its trash
+   * scan and alternate-root list at the authoritative database, which a custom
+   * `sessionsStorageDir` moves away from the default path.
+   */
+  async getStorageStatus(): Promise<{ dbPath: string }> {
+    return { dbPath: this.dbPath };
+  }
+
+  async runCleanupPass(options?: {
+    beforeTime?: number;
+    activeSessionIds?: readonly string[];
+    pinnedSessionIds?: readonly string[];
+    batchSize?: number;
+    forceAllEligible?: boolean;
+    purgeAllIdle?: boolean;
+    maxExaminedCandidates?: number;
+  }): Promise<StorageCleanupPassResult> {
+    this.throwBeforeWrite();
+    return storageRetentionRepository.executeCleanupPass(this.db, this.dbPath, options);
+  }
+
+  acquireCoordinatorLease(ownerId: string, ttlMs?: number): boolean {
+    this.throwBeforeWrite();
+    const lease = storageRetentionRepository.acquireCoordinatorLease(this.db, ownerId, ttlMs);
+    if (!lease) return false;
+    this.coordinatorLeases.set(ownerId, lease);
+    return true;
+  }
+
+  releaseCoordinatorLease(ownerId: string): void {
+    const lease = this.coordinatorLeases.get(ownerId);
+    if (!lease) return;
+    storageRetentionRepository.releaseCoordinatorLease(this.db, lease);
+    this.coordinatorLeases.delete(ownerId);
+  }
+
+  async optimizeDatabase(options?: { force?: boolean }): Promise<storageRetentionRepository.StorageOptimizeResult> {
+    this.throwBeforeWrite();
+    return storageRetentionRepository.optimizeDatabase(this.db, this.dbPath, options);
   }
 
   async createForkedSessionWithMetadata(
@@ -646,9 +662,8 @@ export class SqliteSessionStore
     return messageRepository.messageWithParts(this.db, input);
   }
 
-  async messages(input: { sessionID: SessionId; limit?: number }): Promise<MessageWithParts[]> {
-    return messageRepository.messages(this.db, input);
-  }
+  async messages(input: { sessionID: SessionId; limit?: number }): Promise<MessageWithParts[]> { return messageRepository.messages(this.db, input); }
+  async activeBranchMessages(input: Parameters<NonNullable<SessionStorePort["activeBranchMessages"]>>[0]): Promise<MessageWithParts[]> { return messageBranchRepository.activeBranchMessages(this.db, input); }
 
   async saveSessionEntry(input: SessionEntryInfo): Promise<void> {
     this.throwBeforeWrite();
@@ -660,6 +675,23 @@ export class SqliteSessionStore
     type?: SessionEntryType | string;
   }): Promise<SessionEntryInfo[]> {
     return sessionEntryRepository.sessionEntries(this.db, input);
+  }
+
+  async listSessionQueuePauses(input: {
+    sessionIDs: readonly SessionId[];
+  }): Promise<StoredSessionQueuePauseFact[]> {
+    return sessionEntryRepository.listSessionQueuePauses(this.db, input);
+  }
+
+  async listAllSessionQueuePauses(filter?: Parameters<NonNullable<SessionStorePort["listAllSessionQueuePauses"]>>[0]): Promise<StoredSessionQueuePauseFact[]> {
+    return sessionEntryRepository.listAllSessionQueuePauses(this.db, filter);
+  }
+
+  async compareAndSetSessionQueueAutoDrain(
+    input: Parameters<NonNullable<SessionStorePort["compareAndSetSessionQueueAutoDrain"]>>[0],
+  ): Promise<boolean> {
+    this.throwBeforeWrite();
+    return sessionEntryRepository.compareAndSetSessionQueueAutoDrain(this.db, input);
   }
 
   // ── session_input 账本──
@@ -729,6 +761,10 @@ export class SqliteSessionStore
     return sessionInputRepository.getSessionInputById(this.db, id);
   }
 
+  async listAdmittedSessionInputSessions(filter?: Parameters<NonNullable<SessionStorePort["listAdmittedSessionInputSessions"]>>[0]) {
+    return listAdmittedQueueSessions(this.db, filter);
+  }
+
   async findDiscardedSessionInputs(input: {
     sessionID?: SessionId;
     limit?: number;
@@ -754,12 +790,27 @@ export class SqliteSessionStore
     sessionID: SessionId;
     status?: GoalStatus;
     tokenBudget?: number | null;
+    /** T-538: insert only while absent; a concurrent writer is a refusal. */
+    expectAbsent?: true;
+    expectedTargetID?: string | null;
+    expectedTargetStatus?: GoalStatus | null;
+    expectedTargetUpdatedAt?: number | null;
   }): Promise<SessionGoal> {
     return setSessionTarget(this.db, {
       objective: input.objective,
       sessionID: input.sessionID,
       status: input.status ?? "active",
       tokenBudget: input.tokenBudget,
+      ...(input.expectAbsent === true ? { expectAbsent: true as const } : {}),
+      ...(input.expectedTargetID !== undefined
+        ? { expectedTargetID: input.expectedTargetID }
+        : {}),
+      ...(input.expectedTargetStatus !== undefined
+        ? { expectedTargetStatus: input.expectedTargetStatus }
+        : {}),
+      ...(input.expectedTargetUpdatedAt !== undefined
+        ? { expectedTargetUpdatedAt: input.expectedTargetUpdatedAt }
+        : {}),
     });
   }
 
@@ -788,6 +839,9 @@ export class SqliteSessionStore
     sessionID: SessionId;
     status: GoalStatus;
     pauseOrigin?: GoalPauseOrigin | null;
+    expectedTargetID?: string;
+    expectedTargetStatus?: GoalStatus;
+    expectedTargetUpdatedAt?: number;
   }): Promise<SessionGoal | null> {
     return updateSessionTargetStatus(this.db, input);
   }

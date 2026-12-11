@@ -4,7 +4,13 @@ import type { AppSettings } from "@zcode/shared";
 export const DEFAULT_DESKTOP_WINDOW_WIDTH = 1200;
 export const DEFAULT_DESKTOP_WINDOW_HEIGHT = 800;
 export const MIN_DESKTOP_WINDOW_WIDTH = 480;
-export const MIN_DESKTOP_WINDOW_HEIGHT = 540;
+/**
+ * T-735: must match `desktopWindowSizeSchema.height` (>=640) in
+ * `@zcode/shared`. A smaller floor let a 540..639 px window pass the clamp here
+ * and then fail the settings schema, so the operator's last size was silently
+ * not persisted and logged a ZodError on every restore.
+ */
+export const MIN_DESKTOP_WINDOW_HEIGHT = 640;
 const WINDOW_SIZE_PERSIST_DEBOUNCE_MS = 250;
 
 export type DesktopWindowSize = NonNullable<AppSettings["desktopWindowSize"]>;

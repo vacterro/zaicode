@@ -14,6 +14,7 @@
  * 3. 后续远端 connect / scoped attachment 都由同一 Host 处理
  */
 import { join } from "node:path";
+import { readFile } from "node:fs/promises";
 import { createHostDatabaseStartup } from "./hostDatabaseStartup.js";
 import { randomUUID } from "node:crypto";
 import {
@@ -89,6 +90,8 @@ import {
   buildRemoteEnvironmentKey,
   isOffPeakTicketExpiredError,
   isRemoteWorkspaceIdentity,
+  parseZaicodePrivateSettingsAutoRetrySnapshot,
+  parseZaicodePrivateSettingsQualitySnapshot,
   resolveWorkspaceKey,
   formatModelPickerValue,
   type ZCodePromptAttachment,
@@ -535,6 +538,213 @@ function trackOffPeakRunOutcome(params: {
     },
   );
   offPeakRunSubscriptions.set(key, disposable);
+}
+
+/**
+ * SRC-373/T-521: main admitted an execution lease for this session and asks
+ * this Host -- the process that actually runs the turn -- to report that run.
+ *
+ * Both facts come from the task service's own events: `task_run_started`
+ * carries the run id, and the terminal outcome carries the outcome. The report
+ * is what lets main bind the admitted lease to a real execution and settle it
+ * on that execution's terminal instead of on owner death or a Host restart.
+ */
+const SESSION_EXECUTION_WATCH_TTL_MS = 10 * 60_000;
+const sessionExecutionWatches = new Map<string, () => void>();
+
+function watchSessionExecutionForHost(msg: {
+  requestId: string;
+  sessionId: string;
+  workspaceKey: string;
+  workspacePath?: string;
+  timeoutMs?: number;
+}): void {
+  const zcodeTaskService = activeServices?.getOptional(IZCodeTaskService);
+  if (!zcodeTaskService) {
+    logger.warn("[zaicode] session execution watch dropped: task service unavailable", {
+      sessionId: msg.sessionId,
+    });
+    return;
+  }
+  const sessionId = msg.sessionId;
+  // The newest watch owns the session: a superseded lease's report must never
+  // bind or settle the replacement's execution.
+  sessionExecutionWatches.get(sessionId)?.();
+  const disposables: Array<{ dispose(): void }> = [];
+  let runId: string | undefined;
+  let stopped = false;
+  let observedEvents = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let heartbeat: ReturnType<typeof setTimeout> | undefined;
+
+  const stop = (): void => {
+    if (stopped) return;
+    stopped = true;
+    if (timer) clearTimeout(timer);
+    if (heartbeat) clearTimeout(heartbeat);
+    if (sessionExecutionWatches.get(sessionId) === stop) {
+      sessionExecutionWatches.delete(sessionId);
+    }
+    for (const disposable of disposables.splice(0)) {
+      try {
+        disposable.dispose();
+      } catch {
+        // a broken subscription must not keep the watch alive
+      }
+    }
+  };
+  const report = (payload: {
+    kind: "started" | "terminal";
+    executionId: string;
+    outcome?: "succeeded" | "failed" | "cancelled";
+    reason?: string;
+  }): void => {
+    logger.info("[zaicode] session execution observed", {
+      sessionId,
+      kind: payload.kind,
+      executionId: payload.executionId,
+    });
+    parentPort?.postMessage({
+      type: HostResponseTypes.SessionExecutionObserved,
+      requestId: msg.requestId,
+      sessionId,
+      workspaceKey: msg.workspaceKey,
+      at: Date.now(),
+      ...payload,
+    });
+  };
+  logger.info("[zaicode] session execution watch armed", {
+    sessionId,
+    workspacePath: msg.workspacePath ?? msg.workspaceKey,
+  });
+
+  const handleStreamEvent = (event: ZCodeStreamEvent, source: string): void => {
+    if (observedEvents < 8) {
+      observedEvents += 1;
+      logger.info("[zaicode] session execution watch event", {
+        sessionId,
+        source,
+        type: event.type,
+        traceId: (event as { traceId?: string }).traceId,
+      });
+    }
+    if (event.taskId !== sessionId) return;
+    if (event.type === "task_run_started") {
+      const nextRunId = event.inputId ?? event.traceId;
+      if (!nextRunId || nextRunId === runId) return;
+      runId = nextRunId;
+      report({ kind: "started", executionId: nextRunId });
+      return;
+    }
+    if (event.type === "task_complete" || event.type === "task_error") {
+      // Only this watch's run may close it: a replayed older terminal carries
+      // the prior turn's id and would otherwise settle the wrong execution.
+      if (!runId) return;
+      report({
+        kind: "terminal",
+        executionId: runId,
+        outcome: event.type === "task_error" ? "failed" : "succeeded",
+        reason: event.type === "task_error" ? "task_terminal_error" : "task_terminal_complete",
+      });
+      stop();
+    }
+  };
+
+  try {
+    // The v4 conversation telemetry facts are the authoritative turn
+    // boundaries: `turn.started` carries the admission inputId and
+    // `turn.terminal` carries the outcome. They are emitted for every live
+    // turn, watched by a renderer or not, which is the only start signal a
+    // hidden autonomous session has.
+    const agentService = activeServices?.getOptional(IZCodeAgentService);
+    const turnExecutionIds = new Map<string, string>();
+    if (agentService) {
+      disposables.push(
+        agentService.onDynamicConversationTelemetryFact({
+          workspacePath: msg.workspacePath ?? msg.workspaceKey,
+        })((fact) => {
+          if (fact.sessionId !== sessionId) return;
+          if (fact.kind === "turn.started") {
+            const executionId = fact.sourceCommandId ?? fact.turnId;
+            if (!executionId) return;
+            if (fact.turnId) turnExecutionIds.set(fact.turnId, executionId);
+            if (executionId === runId) return;
+            runId = executionId;
+            report({ kind: "started", executionId });
+            return;
+          }
+          if (fact.kind === "turn.terminal") {
+            const executionId = (fact.turnId && turnExecutionIds.get(fact.turnId)) ?? runId;
+            if (!executionId) return;
+            report({
+              kind: "terminal",
+              executionId,
+              outcome:
+                fact.status === "failed"
+                  ? "failed"
+                  : fact.status === "interrupted"
+                    ? "cancelled"
+                    : "succeeded",
+              reason: `turn_terminal:${fact.status}`,
+            });
+            stop();
+          }
+        }),
+      );
+    }
+    disposables.push(
+      // The watch owns its upstream session mapping: `task_run_started` and the
+      // terminal stream event are only projected while a consumer is attached,
+      // and a hidden autonomous session has none.
+      zcodeTaskService.onDynamicTaskEvent({
+        workspacePath: msg.workspacePath ?? msg.workspaceKey,
+        taskId: sessionId,
+        deliveryKind: "continuous",
+      })((event) => handleStreamEvent(event, "task-event")),
+    );
+    // Any other consumer (an open project view) may already have established
+    // the mapping; the shared per-task emitter carries the same projection.
+    disposables.push(
+      zcodeTaskService.onDynamicStreamEvent(sessionId)((event) =>
+        handleStreamEvent(event, "stream-event"),
+      ),
+    );
+    disposables.push(
+      // The task index is the always-on terminal source: it still answers when
+      // the stream subscription could not be established.
+      zcodeTaskService.onDynamicTaskTerminalOutcome(sessionId)((outcome) => {
+        // The task index also answers a late subscriber with the session's last
+        // terminal. Only a terminal for the run this watch already saw may close
+        // it, so the stale one settles nothing.
+        if (outcome.taskId !== sessionId || stopped || !runId) return;
+        report({
+          kind: "terminal",
+          executionId: runId,
+          outcome: outcome.outcome === "stopped" ? "cancelled" : outcome.outcome,
+          ...(outcome.error ? { reason: "task_terminal_error" } : {}),
+        });
+        stop();
+      }),
+    );
+  } catch (error) {
+    logger.warn("[zaicode] session execution watch subscription failed", {
+      sessionId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    stop();
+    return;
+  }
+  timer = setTimeout(stop, msg.timeoutMs ?? SESSION_EXECUTION_WATCH_TTL_MS);
+  timer.unref?.();
+  heartbeat = setTimeout(() => {
+    logger.info("[zaicode] session execution watch status", {
+      sessionId,
+      events: observedEvents,
+      runId: runId ?? null,
+    });
+  }, 20_000);
+  heartbeat.unref?.();
+  sessionExecutionWatches.set(sessionId, stop);
 }
 
 /**
@@ -2364,6 +2574,11 @@ parentPort.on("message", async (e: Electron.MessageEvent) => {
     return;
   }
 
+  if (msg.type === HostMessageTypes.SessionExecutionWatch) {
+    watchSessionExecutionForHost(msg);
+    return;
+  }
+
   if (msg.type === HostMessageTypes.FeedbackLogArchiveResult) {
     const pending = pendingFeedbackLogArchiveRequests.get(msg.requestId);
     if (!pending) {
@@ -2873,6 +3088,33 @@ parentPort.on("message", async (e: Electron.MessageEvent) => {
               serviceAuthorityMode: "desktop-local",
               zcodeAgentSpawnFallbackCwd: msg.agentSpawnFallbackCwd,
               zcodeBuiltinProviderConfigFilePath: msg.zcodeBuiltinProviderConfigFilePath,
+              // T-653: the durable Auto Retry projection, read from Main's own
+              // settings document (never a renderer store). It is mirrored when
+              // the workspace client starts; a later operator change reaches the
+              // Host on the next agent start, not mid-turn.
+              ...(msg.zaicodePrivateSettingsFilePath
+                ? {
+                    resolveAutoRetryPolicySnapshot: async () => {
+                      const settingsPath = msg.zaicodePrivateSettingsFilePath!;
+                      try {
+                        const text = await readFile(settingsPath, "utf8");
+                        return parseZaicodePrivateSettingsAutoRetrySnapshot(JSON.parse(text));
+                      } catch {
+                        return null;
+                      }
+                    },
+                    // T-650: the same durable document carries the quality policy.
+                    resolveQualityPolicySnapshot: async () => {
+                      const settingsPath = msg.zaicodePrivateSettingsFilePath!;
+                      try {
+                        const text = await readFile(settingsPath, "utf8");
+                        return parseZaicodePrivateSettingsQualitySnapshot(JSON.parse(text));
+                      } catch {
+                        return null;
+                      }
+                    },
+                  }
+                : {}),
               processLifecycleReporter: runtimeProcessLifecycleReporter,
               taskRuntimeReporter: runtimeTaskReporter,
               feedback: {

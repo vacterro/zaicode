@@ -13,6 +13,7 @@ import {
 import type { CodeViewerSource } from "@/lib/codeViewer.js";
 import { CuaGroupToolCallBlock } from "@/ToolCallBlocks/renderers/cua-group.js";
 import { resolveToolCallRenderer } from "@/ToolCallBlocks/resolveRenderer.js";
+import { ToolTimingInlineProvider } from "@/ToolCallBlocks/ToolTimingInlineLabel.js";
 import { resolveToolCallIdentity } from "@/lib/toolIdentity.js";
 import {
   readRawToolCallFileSummaries,
@@ -102,6 +103,7 @@ function ToolCallBlockComponent({
   cuaGroupEvents,
   renderCuaAssistantMessage,
   renderCuaReasoning,
+  suppressInlineTiming = false,
 }: {
   toolCallNode: TaskChatToolCallTreeNode;
   depth?: number;
@@ -150,6 +152,8 @@ function ToolCallBlockComponent({
   renderCuaReasoning?: (
     event: Extract<ConversationCuaGroupEvent, { kind: "reasoning" }>,
   ) => ReactNode;
+  /** SRC-556: omit inline timing when the outer row already paints ConversationToolTiming. */
+  suppressInlineTiming?: boolean;
 }) {
   const { toolCall, childToolCalls } = toolCallNode;
   const { intl } = useZCodeIntl();
@@ -362,6 +366,14 @@ function ToolCallBlockComponent({
   );
 
   const ToolCallRenderer = useMemo(() => resolveToolCallRenderer(renderContext), [renderContext]);
+  // 只为已记录的戳建对象：没有 startedAt 时保持 null，摘要行就不渲染任何时间。
+  const toolTimingValue = useMemo(
+    () =>
+      !suppressInlineTiming && typeof toolCall.startedAt === "number"
+        ? { startedAt: toolCall.startedAt, completedAt: toolCall.completedAt ?? null, active: isRunning }
+        : null,
+    [suppressInlineTiming, toolCall.startedAt, toolCall.completedAt, isRunning],
+  );
   // early return 必须在所有 hook 之后（见上方注释说明的崩溃原因）
   if (!showTodoToolCalls && identity.family === "todo") {
     return null;
@@ -375,16 +387,20 @@ function ToolCallBlockComponent({
       data-status={toolCall.status}
       data-zcode-tool-stream-animate={shouldPlayEntranceAnimation ? "true" : undefined}
     >
-      {toolCall.kind === "cuaGroup" ? (
-        <CuaGroupToolCallBlock
-          {...renderContext}
-          events={cuaGroupEvents}
-          renderAssistantMessage={renderCuaAssistantMessage}
-          renderReasoning={renderCuaReasoning}
-        />
-      ) : (
-        <ToolCallRenderer {...renderContext} />
-      )}
+      {/* SRC-548: 一次工具调用的 START/ELAPSED 只在它自己的行上。
+          时间戳由这一层（持有 toolCall）提供，摘要行消费。 */}
+      <ToolTimingInlineProvider value={toolTimingValue}>
+        {toolCall.kind === "cuaGroup" ? (
+          <CuaGroupToolCallBlock
+            {...renderContext}
+            events={cuaGroupEvents}
+            renderAssistantMessage={renderCuaAssistantMessage}
+            renderReasoning={renderCuaReasoning}
+          />
+        ) : (
+          <ToolCallRenderer {...renderContext} />
+        )}
+      </ToolTimingInlineProvider>
     </div>
   );
 }

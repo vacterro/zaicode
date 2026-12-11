@@ -47,7 +47,10 @@ export async function setExecutionState(
 
 export function updateConfig(
   this: AgentRuntimeInternal,
-  patch: Pick<AgentRuntimeConfig, "mode" | "planEnabled" | "language" | "outputStyle">,
+  patch: Pick<
+    AgentRuntimeConfig,
+    "mode" | "planEnabled" | "language" | "outputStyle" | "qualityPolicy"
+  >,
 ): void {
   if (patch.mode !== undefined || patch.planEnabled !== undefined) {
     const previous = resolveExecutionState(this.config);
@@ -67,6 +70,9 @@ export function updateConfig(
     if (!this.activeTurn) {
       rebuildContextPrefix(this);
     }
+  }
+  if ("qualityPolicy" in patch) {
+    this.config.qualityPolicy = patch.qualityPolicy;
   }
 }
 

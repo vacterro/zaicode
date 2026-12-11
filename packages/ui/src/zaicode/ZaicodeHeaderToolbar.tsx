@@ -3,7 +3,6 @@ import { ZaicodeSidebarNavToggle } from "./ZaicodeSidebarHeaderTools.js";
 import { ZaicodeHeaderToolsEditor } from "./ZaicodeLayoutListEditor.js";
 import { ZaicodeRightClickSettings } from "./ZaicodePrefControls.js";
 import { useZaicodeUiPrefs } from "./zaicodeUiPrefs.js";
-import { ZaicodeActionViewToggle } from "./ZaicodeActionViewToggle.js";
 import { isZaicodeLayoutEntryShown, useZaicodeLayout, type ZaicodeHeaderToolId } from "./zaicodeLayoutPrefs.js";
 import { useZaicodeRunningSessions } from "./zaicodeSidebarPrefs.js";
 import { openZaicodeSettings } from "./zaicodeActions.js";
@@ -104,8 +103,6 @@ export function ZaicodeHeaderToolbar(props: ZaicodeHeaderToolbarProps) {
           />
         </div>
       </ZaicodeRightClickSettings>
-      {/* SRC-113: the switch that turns every conditional button and line on at once. */}
-      <ZaicodeActionViewToggle className="ml-1" />
     </>
   );
 }

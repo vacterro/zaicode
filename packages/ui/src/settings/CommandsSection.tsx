@@ -6,7 +6,6 @@ import type { CommandConfig, UserCommand, ZCodeCommand } from "@zcode/shared";
 import { isPluginCommand, isUserCommand, ZCODE_COMMAND_AGENT_SOURCE } from "@zcode/shared";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { toast } from "@/components/ui/toast.js";
-import { useConfirmDialog } from "@/hooks/useConfirmDialog.js";
 import { useCommands } from "@/hooks/useCommands.js";
 import { useWorkspaceServicesResolution } from "@/hooks/useWorkspaceServices.js";
 import { CommandCard, isEditableUserCommand } from "@/settings/CommandCard.js";
@@ -62,7 +61,6 @@ export function CommandsSection({
   onFormScopeKeyChange,
 }: CommandsSectionProps) {
   const { intl, locale } = useZCodeIntl();
-  const confirmDialog = useConfirmDialog();
 
   const currentWorkspaceKey = workspaceIdentity?.trim() || workspacePath || "";
   const currentWorkspaceTab = workspaceTabs.find(
@@ -222,17 +220,6 @@ export function CommandsSection({
       if (!isEditableUserCommand(command)) {
         return;
       }
-      const confirmed = await confirmDialog({
-        title: intl.formatMessage({ id: "settings.commands.delete.title" }),
-        description: intl.formatMessage(
-          { id: "settings.commands.delete.description" },
-          { name: command.name },
-        ),
-        confirmLabel: intl.formatMessage({ id: "common.delete" }),
-      });
-      if (!confirmed) {
-        return;
-      }
       try {
         await deleteCommand({
           agentSource: command.agentSource,
@@ -246,7 +233,7 @@ export function CommandsSection({
         toast(message);
       }
     },
-    [confirmDialog, deleteCommand, intl],
+    [deleteCommand],
   );
 
   const handleToggle = useCallback(

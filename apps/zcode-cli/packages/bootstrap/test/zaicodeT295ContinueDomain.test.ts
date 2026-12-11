@@ -931,6 +931,8 @@ test(
     const answer = await runSaipenContinueLauncher(project, {
       env: liveChildEnv("refuse"),
       operatorText: "cc",
+      // T-749: only admission-proven operator origin may declare the carrier.
+      provenance: { origin: "real_user", humanAuthored: true },
     });
     assert.ok(answer.detail.includes("file=cc"), "the child read the carrier: " + answer.detail);
     const at = answer.detail.indexOf("path=");
@@ -962,7 +964,11 @@ test(
     const carrier = "355b1bbfc96725cdce8f4a2708fda310a80e6d13315aec4e5eed2a75fe8032ce";
     const env = liveChildEnv("refuse");
     env.SAIPEN_TASK_SHA256 = carrier;
-    const answer = await runSaipenContinueLauncher(project, { env, operatorText: "cc" });
+    const answer = await runSaipenContinueLauncher(project, {
+      env,
+      operatorText: "cc",
+      provenance: { origin: "real_user", humanAuthored: true },
+    });
     assert.ok(answer.detail.includes("sha=" + carrier), "the launched digest reached the child: " + answer.detail);
     assert.ok(answer.detail.includes("file=<unset>"), "the digest carrier is not replaced: " + answer.detail);
     rmSync(root, { recursive: true, force: true });

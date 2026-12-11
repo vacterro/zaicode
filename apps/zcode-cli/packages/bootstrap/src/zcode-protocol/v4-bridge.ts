@@ -1,6 +1,15 @@
 import { readSessionExecutionLiveness, normalizeStoredTitleSource, sessionUsageSeedFromRuntimeContextUsage } from "./session-observation.js";
 import { readBackgroundBashOutputFromOwner } from "./background-work-owner.js";
-import { decideQueueDrainAfterResume } from "./queue-drain-after-resume.js";
+import { createV4SessionLifecycle } from "./v4-session-lifecycle.js";
+import { createHostQueueRecoverySweep } from "../zcode-protocol-v4/host-queue-recovery.js";
+import {
+  createHostPausedSessionLister,
+  createHostQueueEligibilityProbe,
+  createHostQueuedSessionLister,
+  resolveHostRecoveryPolicy,
+  seedColdQueueFromLedger,
+  sessionArchivedAtDrainBoundary,
+} from "./session-queue-eligibility.js";
 // v4 网关 binder。
 // 定位：ConversationV4Gateway 是域无关的通道运行时，本文件把它绑到协议服务器上下文：
 // - 帧出口 = context.notify（stdio NDJSON notification，与旧 session/event 同一条管道并存）；
@@ -14,7 +23,6 @@ import { decideQueueDrainAfterResume } from "./queue-drain-after-resume.js";
 import {
   isConversationRealUserTurnStarter,
   parseRemoteWorkspaceIdentity,
-  type ZCodeWorkspaceRef,
 } from "@zcode/shared";
 import {
   ZCODE_ATTACHMENT_FAULT_CODES,
@@ -36,12 +44,23 @@ import type { TurnInputProvenance } from "@zcode/contracts";
 import { V4CommandExecutor } from "../zcode-protocol-v4/commands/executor.js";
 import { materializeAttachmentRefsForQueue } from "../zcode-protocol-v4/commands/attachment-materialization.js";
 import { runSaipenContinueLauncher } from "../zcode-protocol-v4/commands/continue-owner.js";
+import {
+  publishOperatorTaskCarrier,
+  removeOperatorTaskCarrier,
+} from "../zcode-protocol-v4/commands/operator-task-carrier.js";
 import { V4QueuePromotionLeaseUnavailableError } from "../zcode-protocol-v4/commands/handlers/queue.js";
 import {
   V4RecognizedContinueRejectedError,
   isContinueReasonRecoveryEligible,
 } from "../zcode-protocol-v4/commands/continue-command.js";
-import { admittedInputProvenance } from "../zcode-protocol-v4/commands/input-intent.js";
+import {
+  admittedInputProvenance,
+  isCanonicalTurnInputProvenance,
+} from "../zcode-protocol-v4/commands/input-intent.js";
+import {
+  goalGenerationBindingOf,
+  overTerminalAuthorizationOf,
+} from "../zcode-protocol-v4/commands/goal-generation-fence.js";
 import { V4CapabilityUnsupportedError } from "../zcode-protocol-v4/commands/handlers/interaction-background.js";
 import {
   buildColdFileChangeSummaries,
@@ -95,16 +114,13 @@ import type {
   WorkspaceId,
 } from "@zcode/contracts";
 import { HYDRATION_TRACE_ID } from "../zcode-protocol-v4/projection-state.js";
-import { resolveWorkspaceRefFromId } from "./mapper.js";
 import { buildLiveWorkspaceConfigStateV4 } from "./v4-workspace-config.js";
 import {
   hasSessionModelProvider,
   resolveSessionModelContextWindow,
 } from "./workspace-model-runtime.js";
 import {
-  afterStateMutation,
-  activateSessionForResume,
-  createSessionRecordForV4,
+  afterStateMutationSettingsOnly,
   ensureSessionModelAvailableForNextTurn,
   listSessionSubagents,
   registerForkedSession,
@@ -606,9 +622,33 @@ export function createConversationV4Gateway(
     },
   });
   let nativeExecutor: V4CommandExecutor;
+  let lifecycle: ReturnType<typeof createV4SessionLifecycle>;
   const autoDrainRetryTimers = new Map<string, ReturnType<typeof setTimeout>>();
   const autoDrainV4QueueIfReady = async (record: ZCodeProtocolSessionRecord): Promise<void> => {
-    const head = context.v4Gateway?.getQueueHead(record.app.sessionId);
+    if (!lifecycle.canAutoDrain(record)) return;
+    let head = context.v4Gateway?.getQueueHead(record.app.sessionId) ?? null;
+    const drainCheck = { allowMissing: record.persistence === "deferred" };
+    if (head && (await sessionArchivedAtDrainBoundary(context, record.app.sessionId, drainCheck))) return;
+    if (!head) {
+      // T-649: queue events are memory-only, so a session resumed in a new Host
+      // process has durable admitted rows but no projection head. "No head" must
+      // not be read as "queue empty": seed the same projection from the ledger
+      // first, or the visible queue stays idle with nothing to recover.
+      const store = context.deps.sessionStore;
+      const [pending, archived] = await Promise.all([
+        store?.listSessionInputs?.({
+          sessionID: record.app.sessionId as SessionId,
+          status: "admitted",
+        }),
+        sessionArchivedAtDrainBoundary(context, record.app.sessionId, drainCheck),
+      ]);
+      if (archived) return;
+      if (pending && pending.length > 0) {
+        if (seedColdQueueFromLedger(context, record.app.sessionId, pending) > 0) {
+          head = context.v4Gateway?.getQueueHead(record.app.sessionId) ?? null;
+        }
+      }
+    }
     if (!head) {
       // 外层恢复 FIFO 已消费到空；guide 仍只由 core tool-batch 边界行内消费。
       record.app.completeExternalQueueDrain();
@@ -640,6 +680,20 @@ export function createConversationV4Gateway(
         return;
       }
     }
+    // T-649 §8: the head above is a DISCOVERY snapshot. A Stop/Pause, a new
+    // head, or a dispatch change that landed while the goal status was being
+    // read must win. Re-read the projection at the admission boundary and
+    // never promote from the stale snapshot.
+    const freshHead = context.v4Gateway?.getQueueHead(record.app.sessionId) ?? null;
+    if (!freshHead) {
+      record.app.completeExternalQueueDrain();
+      return;
+    }
+    if (freshHead.queueItemId !== head.queueItemId) {
+      scheduleAutoDrainRetry(record);
+      return;
+    }
+    head = freshHead;
     if (
       !shouldAutoDrainV4QueueHead({
         autoDrain: head.autoDrain,
@@ -719,9 +773,13 @@ export function createConversationV4Gateway(
     timer.unref?.();
     autoDrainRetryTimers.set(sessionId, timer);
   };
+  lifecycle = createV4SessionLifecycle(
+    context,
+    (sessionId) => persistentCommands.invalidate(sessionId),
+    autoDrainV4QueueIfReady,
+  );
   const coreHost: V4CommandCoreHost = {
-    // 同一注册表对象引用：view 是旧 record 的结构化窄视图，字段变更双向可见。
-    getRecord: (sessionId) => context.sessions.get(sessionId),
+    ...lifecycle.commands,
     // 同一登记表实例：broker（旧目录）注册反向请求 deferred，
     // v4 resolveInteraction handler 经此投递应答（v4 原生基础设施，非过渡钩子）。
     interactions: context.v4Interactions,
@@ -734,6 +792,7 @@ export function createConversationV4Gateway(
     // 返回值回填），这里惰性取用避免构造期自引用。
     getQueueItem: (sessionId, queueItemId) =>
       context.v4Gateway?.getQueueItem(sessionId, queueItemId) ?? null,
+    listQueueItems: (sessionId) => context.v4Gateway?.listQueueItems(sessionId) ?? [],
     hasQueueItemKind: (sessionId, kind) =>
       context.v4Gateway?.hasQueueItemKind(sessionId, kind) ?? false,
     hasQueuedDelivery: (sessionId, delivery) =>
@@ -766,6 +825,17 @@ export function createConversationV4Gateway(
         });
         record.persistence = "immediate";
       }
+      // Wave 1: 只有会写 goal 的命令才需要代次绑定；发送前的账本 provenance 必须
+      // 带上它，否则一条自动 /goal 在终态代次之后被提升时无可证事实可判。
+      const admittedGoalGeneration =
+        kind === "sendGoalCommand" && record
+          ? await goalGenerationBindingOf(record.app)
+          : undefined;
+      // P1: 越过已终态代次的写入授权同样由宿主持久证明，producer 不能声明它。
+      const admittedOverTerminalAuthorization =
+        admittedGoalGeneration && record
+          ? await overTerminalAuthorizationOf(record.app)
+          : undefined;
       const routingMode = context.v4Gateway?.getInputRoutingMode(sessionId) ?? null;
       // 这是执行前账本的“预计投递边界”；TurnSteerQueued 会用实际 delivery/回退原因
       // 幂等更新同一记录。startNow 不能伪装成 queue，否则重启 discarded 的诊断事实失真。
@@ -813,16 +883,29 @@ export function createConversationV4Gateway(
       const declaredClaim =
         (input.provenance as InputProvenanceClaim | undefined) ??
         (envelope.payload as { inputProvenance?: InputProvenanceClaim })?.inputProvenance;
-      const canonicalProvenance: TurnInputProvenance =
-        input.provenance && (input.provenance as TurnInputProvenance).origin
-          ? (input.provenance as TurnInputProvenance)
-          : admittedInputProvenance({
-              commandId: envelope.commandId,
-              sourceCommandId: envelope.commandId,
-              queueItemId: admission.queueItemId,
-              clientId: envelope.clientId || "cli",
-              declared: declaredClaim,
-            });
+      // Producer 声明永远只是声明：inputProvenanceClaimSchema 没有 sourceCommandId，
+      // 所以带它的只能是宿主持久的 canonical provenance（edit/retry 从 canonical
+      // intent 折叠而来），可以直接沿用；其余一律交给 admission 分类。过去按 origin
+      // 判别，一条 `{origin:"agent_runtime",source:"goal_autocontinuation"}` 的新声明
+      // 会被当成完整 provenance，缺 sourceCommandId 在 schema.parse 就整条命令失败。
+      const inheritedProvenance = input.provenance as TurnInputProvenance | undefined;
+      const canonicalProvenance: TurnInputProvenance = isCanonicalTurnInputProvenance(
+        inheritedProvenance,
+      )
+        ? inheritedProvenance
+        : admittedInputProvenance({
+            commandId: envelope.commandId,
+            sourceCommandId: envelope.commandId,
+            queueItemId: admission.queueItemId,
+            clientId: envelope.clientId || "cli",
+            declared: declaredClaim,
+            // Wave 1: admission 读 durable 行，把这条命令对准的 goal 代次和越过终态
+            // 所需的宿主授权写进账本 provenance；提升/重试/重放只认它，不认 wire。
+            ...(admittedGoalGeneration ? { goalGeneration: admittedGoalGeneration } : {}),
+            ...(admittedOverTerminalAuthorization
+              ? { overTerminalHumanInputID: admittedOverTerminalAuthorization }
+              : {}),
+          });
       const conversationInputIntent = conversationInputIntentSchema.parse({
         sourceCommandId: envelope.commandId,
         queueItemId: admission.queueItemId,
@@ -879,6 +962,45 @@ export function createConversationV4Gateway(
           sourceCommandType: envelope.type,
         },
       });
+      // T-749 / MODE2-38: a REAL operator submission in a SAIPEN project gets a
+      // Host-owned carrier with its exact bytes plus a sealed ingress that names
+      // it. The model must never reconstruct a task from the provider-facing
+      // reminder; the deterministic carrier is the supported transport. Failure
+      // to seal is honest (no authority minted) and never blocks admission.
+      if (
+        record &&
+        kind === "sendText" &&
+        canonicalProvenance.origin === "real_user" &&
+        canonicalProvenance.humanAuthored === true
+      ) {
+        const isMidTurn = conversationInputIntent.delivery.admitted !== "startNow";
+        try {
+          await publishOperatorTaskCarrier({
+            projectPath: record.workspace.workspacePath,
+            text: conversationInputIntent.text,
+            messageId: admission.queueItemId,
+            sessionId,
+            provenance: canonicalProvenance,
+            // SAIHANDOFF XXVII §7: the accepted message's exact attachments
+            // travel with the carrier's delivery identity, never a model summary.
+            attachments: durableAttachmentRefs,
+            autoIntake: isMidTurn,
+            midTurn: isMidTurn,
+            logger: context.logger,
+          });
+        } catch (error) {
+          context.logger?.warn("operator task carrier publish failed", {
+            sessionId,
+            queueItemId: admission.queueItemId,
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
+      }
+      // §10: durable admission clears the idle gate so the next interval sees
+      // it. Deliberately NOT an immediate pass: this admission turn still owns
+      // the item's reservation, and a concurrent promotion from the sweep would
+      // lose the reserve race and pause the queue with guard.queueItemReserved.
+      context.v4Gateway?.hostQueueRecovery?.noteQueuedInput("input admitted");
       if (
         conversationInputIntent.sharedContextRefs?.length &&
         conversationInputIntent.delivery.admitted !== "startNow"
@@ -940,6 +1062,22 @@ export function createConversationV4Gateway(
         status: "cancelled",
         reason,
       });
+      const record = context.sessions.get(sessionId);
+      if (record?.workspace?.workspacePath) {
+        const removal = await removeOperatorTaskCarrier(
+          record.workspace.workspacePath,
+          queueItemId,
+        ).catch(() => null);
+        if (!removal?.revocation?.admissionAuthoritative) {
+          context.logger?.warn?.("cancelInputCommand cancellation authority incomplete", {
+            event: "v4.cancel_input.revocation_incomplete",
+            sessionId,
+            queueItemId,
+            revocationStatus: removal?.revocation?.status ?? null,
+            failures: removal?.revocation?.failures ?? [],
+          });
+        }
+      }
       const store = context.deps.sessionStore;
       const entries = await store?.sessionEntries?.({
         sessionID: sessionId as SessionId,
@@ -1036,6 +1174,41 @@ export function createConversationV4Gateway(
     },
     // held choice 裁决（heldQueueInputRequiresChoice）：读投影 inputRouting.mode。
     getInputRoutingMode: (sessionId) => context.v4Gateway?.getInputRoutingMode(sessionId) ?? null,
+    // §9 (SAIHANDOFF MODE-2)：cause-aware unattended admission 读的 durable
+    // v4/queue_state 事实，与恢复 sweep 同一行。store 不可用/读失败 → null：
+    // handler 按 operator hold 拒绝（fail-closed），绝不带着不明原因开 turn。
+    getQueueAutoDrainFact: async (sessionId) => {
+      const store = context.deps.sessionStore;
+      if (!store?.listSessionQueuePauses) return null;
+      try {
+        const facts = await store.listSessionQueuePauses({
+          sessionIDs: [sessionId as SessionId],
+        });
+        const fact = facts.find((entry) => String(entry.sessionID) === sessionId);
+        if (!fact) return null;
+        return {
+          autoDrain: fact.autoDrain,
+          ...(fact.pauseReason ? { pauseReason: fact.pauseReason } : {}),
+          ...(fact.pauseOrigin ? { pauseOrigin: fact.pauseOrigin } : {}),
+        };
+      } catch {
+        return null;
+      }
+    },
+    // T-750: cancel asks the durable ledger what actually happened to the item.
+    // Projection absence is not consumption; only `promoted` proves the model
+    // received the message, and only `cancelled` proves an idempotent delete.
+    getSessionInputDisposition: async (sessionId, queueItemId) => {
+      const store = context.deps.sessionStore;
+      if (!store?.getSessionInputById) return "missing";
+      try {
+        const row = await store.getSessionInputById(queueItemId);
+        if (!row || String(row.sessionID) !== sessionId) return "missing";
+        return row.status;
+      } catch {
+        return "missing";
+      }
+    },
     // rowId→messageId 翻译面（fork/edit/retry 的定位决策，数据源 = v4 投影）：
     // 惰性走 gateway 的投影查表。
     getMessageIdForRow: (sessionId, rowId) =>
@@ -1144,7 +1317,7 @@ export function createConversationV4Gateway(
     // T-415: the delivering session's name and the operator's submission id travel
     // with it, because SAIPEN binds an ingress envelope to the session that
     // delivered it; without them the engine cannot match the envelope to this turn.
-    continueSaipenProject: (record, operatorText, context) => runSaipenContinueLauncher(record.workspace.workspacePath, { operatorText, sessionId: context?.sessionId ?? record.app.sessionId, messageId: context?.messageId ?? null }),
+    continueSaipenProject: (record, operatorText, context) => runSaipenContinueLauncher(record.workspace.workspacePath, { operatorText, sessionId: context?.sessionId ?? record.app.sessionId, messageId: context?.messageId ?? null, provenance: context?.provenance ?? null }),
     ensureModelReady: (record) => ensureSessionModelAvailableForNextTurn(context, record as ZCodeProtocolSessionRecord),
     // 切模型前确认目标 Provider 已存在于当前 Environment Registry。普通模型命令只提交
     // Selection；Provider 事实始终由 Worker 自己的 Registry 解释。
@@ -1157,60 +1330,8 @@ export function createConversationV4Gateway(
       return { available: true };
     },
     afterLegacyStateMutation: async (record, reason) => {
-      await afterStateMutation(context, record as ZCodeProtocolSessionRecord, reason);
+      await afterStateMutationSettingsOnly(context, record as ZCodeProtocolSessionRecord, reason);
       await autoDrainV4QueueIfReady(record as ZCodeProtocolSessionRecord);
-    },
-    // deleteSession 的执行面：内联旧 closeSession op 的 4 步（不 import 旧 op——
-    // 语义与 server-operations.ts closeSession 对齐，随会话注册表归 v4 后收编）。
-    closeSession: async (sessionId) => {
-      const record = context.sessions.get(sessionId);
-      if (!record) {
-        // handler 已校验存在性；此处只兜并发竞态（重复删除幂等成功）。
-        return;
-      }
-      record.unsubscribe?.();
-      await record.app.close?.();
-      // v4 通道：会话关闭同时清 publisher / 订阅调度；重开会话走 snapshot 冷启动。
-      // disposeSession 必须在注册表删除之前调用——
-      // gateway 靠 getSessionWorkspaceId（读 context.sessions）定位 workspace 才能把
-      // session.removed 推给 sessions-index 订阅者；先 delete 再 dispose 时 workspaceId
-      // 恒为 null，删除会话后侧栏列表项永不消失（e2e conversation-session-v4-sidebar 抓出）。
-      context.v4Gateway?.disposeSession(sessionId);
-      context.sessions.delete(sessionId);
-    },
-    // createSession 的执行面：record 建立/事件接线/catalog 同步/失败自清理全在旧
-    // createSession op 内（半初始化 record 的回收顺序修过 bug，不重复实现）。
-    // 语义决策（draft persistence / firstInput 走原生 prompt turn）在原生 handler。
-    createSessionRecord: async ({
-      workspaceId,
-      mcpServers,
-      offPeakToolEnabled,
-      dynamicWorkflowEnabled,
-    }) => {
-      // workspaceId 双形态（Workspace Identity 约束）：
-      // - 本地工作区 = workspacePath（identity 缺省时的 fallback）；
-      // - 远程 pane（跨 workspace 分屏）= 远程 identity
-      //   （remote:ssh/wsl/docker:...:<path>，UI buildRemoteWorkspaceIdentity 构造）。
-      //   经统一解析工具还原真实 workspacePath 作 workingDirectory——CLI 本就跑在
-      //   远端机器上，path 即本机路径；identity 原样保留进 workspace ref
-      //   （workspaceKey = identity，sessions-index topic / 隔离语义不变）。
-      // shared parser 统一兼容 WSL legacy 与显式 user identity；非远程格式继续按
-      // 本地 workspacePath 处理。
-      const created = await createSessionRecordForV4(context, {
-        workspace: resolveWorkspaceRefFromId(workspaceId),
-        // 一律 deferred（draft 不进 sqlite）；提升时机归原生 prompt-turn。
-        persistence: "deferred",
-        // MCP 是 runtime 创建期配置；v4 createSession 必须与 legacy
-        // session/create 等价透传，否则创建的 session 永远不会启动这些工具。
-        mcpServers,
-        // Off-Peak 工具面 flag 同为 runtime 创建期配置，必须随 create 进入 record。
-        ...(offPeakToolEnabled === true ? { offPeakToolEnabled: true } : {}),
-        // 动态工作流灰度门同为 runtime 创建期配置：
-        // v4 createSession 必须与 legacy session/create 等价透传，否则无界面创建的会话
-        // 会绕过 Host 的灰度判定，只剩进程级缺省。
-        ...(dynamicWorkflowEnabled === true ? { dynamicWorkflowEnabled: true } : {}),
-      });
-      return { sessionId: created.sessionId };
     },
     createSelectionSideSession: async (sessionId, options) => {
       const record = context.sessions.get(sessionId);
@@ -1546,9 +1667,9 @@ export function createConversationV4Gateway(
       return [];
     }
   };
-  return new ConversationV4Gateway({
+  const gateway = new ConversationV4Gateway({
     cliVersion: context.deps.version,
-    sessionExists: (sessionId) => context.sessions.has(sessionId),
+    ...lifecycle.gateway,
     onDebug: (message) => log?.debug(message),
     onTargetCompleted: (sessionId) => {
       const record = context.sessions.get(sessionId);
@@ -1564,78 +1685,9 @@ export function createConversationV4Gateway(
             sessionId,
           });
         });
-    },
-    // Gateway 的单一 READY promise 负责并发与水位；binder 只恢复 runtime。
-    resumePersistedSession: async (
-      sessionId,
-      resumeThoughtLevel,
-      workspace?: ZCodeWorkspaceRef,
-    ) => {
-      const persisted = await context.deps.sessionStore?.getSession(sessionId as SessionId);
-      if (!persisted) {
-        context.logger?.warn("ZCode Protocol v4 cold resume has no persisted session", {
-          activeSessionCount: context.sessions.size,
-          event: "zcode_protocol.v4.resume_persisted_missing",
-          module: "bootstrap.zcode_protocol",
-          sessionId,
-        });
-        return { status: "notFound" };
-      }
-      const activated = await activateSessionForResume(
-        context,
-        {
-          sessionId,
-          // session.path 可能是规范化后的执行 cwd，不能覆盖当前 attachment
-          // 已知的 workspace 身份。旧 session 没有 attachment 上下文时仍走原有持久化回退。
-          ...(workspace ? { workspace } : {}),
-          ...(resumeThoughtLevel ? { thoughtLevel: resumeThoughtLevel } : {}),
-        },
-        { reusePersistedMessages: true },
-      );
-      // 冷恢复把 durable admitted 输入重放回队列后，没有任何 mutation 会再触发
-      // auto-drain：恢复项会永远停在 queued。这里在恢复完成后主动过一次既有闸门。
-      // 投影由订阅惰性 hydrate，恢复此刻可能还没有 queue head，因此短暂重试而不是
-      // 假定一次就绪。这里只是一次重评，不授予任何权限——被 goal / authority 拒绝
-      // 的项仍由 canonical admission 拒绝并留在队列里。
-      const resumedRecord = context.sessions.get(sessionId);
-      if (resumedRecord) {
-        // The projection hydrates lazily on subscribe, so right after resume the
-        // recovered queue head may still be invisible. Wait for it (bounded), then
-        // run the existing gate exactly once: this is a re-evaluation, never new
-        // authority, and a refused item stays queued through canonical admission.
-        let remainingChecks = 20;
-        const evaluate = async (): Promise<void> => {
-          const decision = decideQueueDrainAfterResume({
-            recordStillCurrent: context.sessions.get(sessionId) === resumedRecord,
-            headVisible: (context.v4Gateway?.getQueueHead(sessionId) ?? null) !== null,
-            remainingChecks,
-          });
-          if (decision === "giveUp") return;
-          if (decision === "evaluate") {
-            await autoDrainV4QueueIfReady(resumedRecord);
-            return;
-          }
-          remainingChecks -= 1;
-          setTimeout(() => {
-            void evaluate().catch((error: unknown) => {
-              context.logger?.warn("v4 auto-drain reevaluation after cold resume failed", {
-                error: error instanceof Error ? error.message : String(error),
-                sessionId,
-              });
-            });
-          }, 250).unref?.();
-        };
-        void evaluate().catch((error: unknown) => {
-          context.logger?.warn("v4 auto-drain reevaluation after cold resume failed", {
-            error: error instanceof Error ? error.message : String(error),
-            sessionId,
-          });
-        });
-      }
-      return {
-        status: "resumed",
-        persistedMessages: activated.persistedMessages,
-      };
+      // T-649 §7: foreground ownership settled — a real wake for any queue
+      // parked on a runtime/foreground condition, not a blind interval wait.
+      context.v4Gateway?.hostQueueRecovery?.wake("target completed");
     },
     // T-475 两相打开 VIEW_READY：branch-safe 的 bounded 尾部读。
     // 只有「无活动 rewind/fork」的线性会话，active-branch 尾部才等于 append-only 库尾部；
@@ -1645,14 +1697,14 @@ export function createConversationV4Gateway(
       const store = context.deps.sessionStore;
       if (!store) return null;
       const before = await store.getSession(sessionId as SessionId);
-      if (!before || before.revert?.targetMessageID) return null;
-      const tail = await store.messages({
-        sessionID: sessionId as SessionId,
-        limit: PROTOCOL_V4_LIMITS.snapshotTailWindowRows,
-      });
+      const canBranchTail = Boolean(store.activeBranchMessages && before?.revert?.branchCutAfterMessageID && before.revert.keptMessageIDs && !before.revert.createdMessageID);
+      if (!before || (before.revert?.targetMessageID && !canBranchTail)) return null;
+      const tail = canBranchTail
+        ? await store.activeBranchMessages!({ sessionID: sessionId as SessionId, branchCutAfterMessageID: before.revert!.branchCutAfterMessageID!, keptMessageIDs: before.revert!.keptMessageIDs!, limit: PROTOCOL_V4_LIMITS.snapshotTailWindowRows })
+        : await store.messages({ sessionID: sessionId as SessionId, limit: PROTOCOL_V4_LIMITS.snapshotTailWindowRows });
       // 二次核对：bounded 读期间若提交了 rewind/fork，这条快路的尾部已不代表 active branch。
       const after = await store.getSession(sessionId as SessionId);
-      if (!after || after.revert?.targetMessageID) return null;
+      if (!after || after.revert?.targetMessageID !== before.revert?.targetMessageID || after.revert?.branchGeneration !== before.revert?.branchGeneration) return null;
       return tail;
     },
     emitWireFrame: (wire) =>
@@ -1984,6 +2036,7 @@ export function createConversationV4Gateway(
               store: {
                 getSession: (id) => store.getSession(id),
                 messages: (input) => store.messages(input),
+                ...(store.activeBranchMessages ? { activeBranchMessages: (input) => store.activeBranchMessages!(input) } : {}),
                 readTarget: (input) => store.readTarget(input),
                 ...(store.sessionEntries
                   ? {
@@ -2058,11 +2111,7 @@ export function createConversationV4Gateway(
       // transcript 可恢复 Agent row，却不能证明 child session 已经落库。
       // 这里在 gateway 的 raw-event buffer 补回前生成校验种子，既排除旧幽灵引用，
       // 又避免异步查询覆盖 seed 之后新到达的 live spawn/stop。
-      const subagents = await listSessionSubagents(
-        context,
-        { sessionId, endedLimit: 1 },
-        persistedMessages,
-      );
+      const subagents = await listSessionSubagents(context, { sessionId, endedLimit: 1 }, source.messages, { activeBranchOnly: true });
       return {
         events: merged.events,
         // 与合成事件共用本次查询结果；不在后续回填阶段重新读取另一份容量。
@@ -2088,4 +2137,152 @@ export function createConversationV4Gateway(
         scope,
       }),
   });
+  // T-647 (§11): Host-owned recovery. The renderer hooks are no longer the only
+  // authority that can lift an error-held queue: this sweep reads the durable
+  // pause facts, re-reads them atomically before clearing, and drives the same
+  // canonical drain gate the client path uses.
+  gateway.hostQueueRecovery = createHostQueueRecoverySweep({
+    listPausedSessions: createHostPausedSessionLister(context),
+    listQueuedSessions: createHostQueuedSessionLister(context),
+    resolvePolicy: (session) => resolveHostRecoveryPolicy(context, session),
+    isEligible: createHostQueueEligibilityProbe(context),
+    isLive: (sessionId) => context.sessions.has(sessionId),
+    isBusy: (sessionId) => {
+      const record = context.sessions.get(sessionId);
+      if (!record) return false;
+      return (
+        record.activeAbortController !== undefined ||
+        record.app.runtime.getActiveForegroundExecutionId() !== undefined
+      );
+    },
+    resume: (sessionId, options) => gateway.activateForHostRecovery(sessionId, options),
+    clearPause: async (sessionId, expected) => {
+      const store = context.deps.sessionStore;
+      const record = context.sessions.get(sessionId);
+      if (!record || !store) return false;
+      const expectedFence = {
+        ...(expected.headItemId ? { headItemId: expected.headItemId } : {}),
+        ...(expected.pausedAt !== undefined ? { pausedAt: expected.pausedAt } : {}),
+        pauseReasonCode: expected.reasonCode,
+      };
+      if (store.compareAndSetSessionQueueAutoDrain) {
+        // T-649 §8: the durable compare-and-set and the projection event are
+        // one decision. A Stop that landed after the sweep's read makes the
+        // CAS a no-op; nothing is authorized and nothing is appended.
+        try {
+          await record.app.setQueueAutoDrain(true, { expected: expectedFence });
+          return true;
+        } catch (error) {
+          if (
+            error &&
+            typeof error === "object" &&
+            (error as { code?: unknown }).code === "queue_auto_drain_fence_conflict"
+          ) {
+            return false;
+          }
+          throw error;
+        }
+      }
+      // Legacy store without CAS: keep the durable re-read fence. It is not
+      // atomic, which is exactly why new stores implement the CAS above.
+      if (!store.listSessionQueuePauses) return false;
+      const facts = await store.listSessionQueuePauses({
+        sessionIDs: [sessionId as SessionId],
+      });
+      const fact = facts[0];
+      if (!fact || fact.autoDrain) return false;
+      if (
+        fact.pauseOrigin === "user" ||
+        fact.pauseReason === "stopped" ||
+        fact.pauseReason === "manual"
+      ) {
+        return false;
+      }
+      if (expected.headItemId && fact.headItemId && fact.headItemId !== expected.headItemId) {
+        return false;
+      }
+      const currentCode = fact.pauseReasonCode?.trim() ? fact.pauseReasonCode.trim() : null;
+      if (currentCode !== expected.reasonCode) return false;
+      await record.app.setQueueAutoDrain(true, {});
+      return true;
+    },
+    drain: async (sessionId, options) => {
+      const record = context.sessions.get(sessionId);
+      if (!record || !lifecycle.canAutoDrain(record)) {
+        return {
+          stage: "WAITING_ELIGIBILITY",
+          detail: "the canonical drain gate refused the session",
+        };
+      }
+      const headBefore = context.v4Gateway?.getQueueHead(sessionId) ?? null;
+      await autoDrainV4QueueIfReady(record);
+      // T-649 §5: only the durable ledger proves consumption. A resolved
+      // promotion promise or an autoDrain=true projection is authorization,
+      // not delivery.
+      const headItemId = options?.headItemId ?? headBefore?.queueItemId;
+      const store = context.deps.sessionStore;
+      if (headItemId && store?.getSessionInputById) {
+        try {
+          const ledger = await store.getSessionInputById(headItemId);
+          const status = ledger?.status;
+          if (status === "promoted") {
+            return { stage: "INPUT_COMMITTED", headItemId, headStatus: "promoted" };
+          }
+          if (status === "cancelled" || status === "discarded" || status === "failed") {
+            return {
+              stage: "RECOVERY_FAILED",
+              headItemId,
+              headStatus: status,
+              detail: "the queue head was settled without delivery",
+            };
+          }
+          if (status === "admitted") {
+            const headAfter = context.v4Gateway?.getQueueHead(sessionId) ?? null;
+            if (headAfter && headAfter.queueItemId !== headItemId) {
+              return {
+                stage: "PROMOTION_RESERVED",
+                headItemId,
+                headStatus: status,
+                detail: "the head advanced without a durable promotion",
+              };
+            }
+            return {
+              stage: "WAITING_ELIGIBILITY",
+              headItemId,
+              headStatus: status,
+              detail: "admission has not promoted the queued input yet",
+            };
+          }
+        } catch (error) {
+          context.logger?.warn("v4 host queue recovery delivery observation failed", {
+            error: error instanceof Error ? error.message : String(error),
+            headItemId,
+            sessionId,
+          });
+        }
+      }
+      const head = context.v4Gateway?.getQueueHead(sessionId) ?? null;
+      if (head && !head.autoDrain) scheduleAutoDrainRetry(record);
+      return {
+        stage: "OUTCOME_UNCONFIRMED",
+        ...(headItemId ? { headItemId } : {}),
+        detail: "no durable consumption evidence for the queue head",
+      };
+    },
+    log: (event, detail) => {
+      context.logger?.info(event, {
+        event: "zcode_protocol.v4.host_queue_recovery",
+        module: "bootstrap.zcode_protocol",
+        ...detail,
+      });
+    },
+    logWarn: (message, detail) => {
+      context.logger?.warn(message, {
+        event: "zcode_protocol.v4.host_queue_recovery_failed",
+        module: "bootstrap.zcode_protocol",
+        detail: detail instanceof Error ? detail.message : String(detail ?? ""),
+      });
+    },
+  });
+  return gateway;
 }

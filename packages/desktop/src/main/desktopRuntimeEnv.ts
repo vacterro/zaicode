@@ -26,10 +26,16 @@ import {
   type ZCodeRuntimeEnv,
 } from "@zcode/shared";
 import { resolvePlatformKeyForPackagedApp } from "../../scripts/target-platform.mjs";
+import { buildInkwellHostEnv } from "./inkwellEnv.js";
 import {
   getAppConfigDir,
   getDataBaseDir,
+  getSessionsStorageDir,
+  getInkwellDir,
+  resolveInkwellDir,
   ZCODE_CUA_BUNDLED_HELPER_APP_PATH_ENV,
+  ZCODE_SESSION_DB_PATH_ENV,
+  ZCODE_SESSIONS_STORAGE_DIR_ENV,
   ZCODE_WINDOWS_APP_INSTALL_DIR_ENV,
 } from "@zcode/services/node";
 import {
@@ -491,6 +497,11 @@ export function buildHostProcessEnv(hostProcessLocalEnv: Record<string, string>)
     larkCliBinaryPath,
   );
   const dataBaseDir = getDataBaseDir();
+  const sessionsStorageDir = getSessionsStorageDir();
+  // T-675: one stable scratch root for agents. Always exported so an agent can
+  // write there; the system temp vars are redirected only when the operator set
+  // a custom folder, which is what actually keeps the system drive clean.
+  const inkwellDir = resolveInkwellDir();
   const rawInheritedEnv = {
     ...hostProcessLocalEnv,
     ...readDefinedProcessEnv(),
@@ -568,6 +579,13 @@ export function buildHostProcessEnv(hostProcessLocalEnv: Record<string, string>)
     // 这里从 main 进程显式下发，agent 子进程继承 host env 后即可稳定写入请求 header。
     [ZCODE_APP_VERSION_ENV]: ZCODE_VERSION,
     ...(dataBaseDir !== homedir() ? { ZCODE_DATA_BASE_DIR: dataBaseDir } : {}),
+    ...(sessionsStorageDir
+      ? {
+          [ZCODE_SESSIONS_STORAGE_DIR_ENV]: sessionsStorageDir,
+          [ZCODE_SESSION_DB_PATH_ENV]: join(sessionsStorageDir, "db.sqlite"),
+        }
+      : {}),
+    ...buildInkwellHostEnv(inkwellDir, getInkwellDir()),
     ...(windowsAppInstallDir ? { [ZCODE_WINDOWS_APP_INSTALL_DIR_ENV]: windowsAppInstallDir } : {}),
     ...(bundledCuaHelperAppPath
       ? { [ZCODE_CUA_BUNDLED_HELPER_APP_PATH_ENV]: bundledCuaHelperAppPath }

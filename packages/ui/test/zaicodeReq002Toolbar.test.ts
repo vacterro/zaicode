@@ -86,7 +86,14 @@ test("T-298: the primary action is a sibling of the shrinking controls, pinned r
   assert.match(editor, /primaryAction\?: ReactNode;/, "the editor takes the primary action");
   assert.match(editor, /\{primaryAction \? \(/, "the editor renders it explicitly");
   const trailing = editor.slice(editor.indexOf("data-composer-trailing-actions"));
-  assert.match(trailing, /ml-auto flex shrink-0 items-center/, "the primary wrapper claims the right edge");
+  // T-632: the send stays pinned right by the cluster's justify-end. ml-auto is
+  // only needed when no model cluster precedes it; with the cluster it would
+  // push the send to the far edge and leave the dead gap the operator reported.
+  assert.match(
+    trailing,
+    /cn\("flex shrink-0 items-center", !submitControl && "ml-auto"\)/,
+    "the primary wrapper claims the right edge without detaching from the model row",
+  );
   assert.ok(
     trailing.indexOf("{submitControl") < trailing.indexOf("primaryAction ?"),
     "every other control renders before the primary action",

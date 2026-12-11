@@ -7,6 +7,10 @@ import {
   type ZaicodeSessionBrief,
 } from "./zaicodeContinue.js";
 import { zaicodeContinueHandleFor } from "./zaicodeContinueHost.js";
+import {
+  zaicodeGoalAuthorizedElapsedMsFor,
+  zaicodeGoalContinuationLimitFor,
+} from "./zaicodeQualityPolicy.js";
 import { useZaicodeAutoGoal, zaicodeAutoGoalEnabled } from "./zaicodeAutoGoal.js";
 import {
   claimZaicodeGoalContinuation,
@@ -21,6 +25,7 @@ import {
   zaicodeGoalAllIntents,
   zaicodeGoalContinuationAllowed,
   zaicodeGoalHandbackKind,
+  zaicodeGoalHandbackRevision,
   zaicodeGoalHandbackStands,
   zaicodeGoalIntentById,
   zaicodeGoalRestoredOpportunity,
@@ -29,6 +34,7 @@ import {
 import { useZaicodeHomeProjects } from "./home/ZaicodeHomeFleet.js";
 import { useZaicodeRetryLedger } from "./zaicodeRetryPolicy.js";
 import { isZaicodeCleanupInProgress, isSessionRetired } from "./zaicodeCleanupFence.js";
+import { admitHostExecutionLease } from "./zaicodeBackgroundSupervisor.js";
 
 /**
  * T-234: the production continuation OWNER for Auto Goal.
@@ -124,10 +130,18 @@ export function useZaicodeGoalContinuation(): void {
       }
       const projectRow = projectRows[intent.projectKey] ?? null;
       // T-282 (SAIHANDOFF F-02): the authoritative state this decision is taken at.
-      // A handback already delivered at this exact state (objective + revision) is a
-      // wall: the audit's blocked goal row stayed active while SAIPEN had already
+      // A handback already delivered at this exact state (objective + disposition) is
+      // a wall: the audit's blocked goal row stayed active while SAIPEN had already
       // answered RESTATE_AND_STOP, and every reload re-armed the same goal.
-      const handbackState = { objective: current.objective, revision: String(brief.updatedAt) };
+      //
+      // T-557: the disposition, never `brief.updatedAt`. The stamp is task-list
+      // activity and the automatic turn itself bumps it, so a wall keyed to it was
+      // gone before the next render and the same BLOCKED answer was dispatched again
+      // and again. See zaicodeGoalHandbackRevision.
+      const handbackState = {
+        objective: current.objective,
+        revision: zaicodeGoalHandbackRevision(brief.goalStatus),
+      };
       const decision = zaicodeGoalContinuationAllowed({
         autoGoalOn,
         halted,
@@ -163,7 +177,23 @@ export function useZaicodeGoalContinuation(): void {
       });
       // 启动时连接可能晚于 brief；等待连接通知，不能先消耗恢复机会和预算。
       if (!handle) continue;
-      const claim = claimZaicodeGoalContinuation(current.intentId);
+      const nowMs = Date.now();
+      const claim = claimZaicodeGoalContinuation(current.intentId, nowMs, {
+        continuationLimit: zaicodeGoalContinuationLimitFor(
+          current.projectKey,
+          current.sessionId,
+          current.sessionId,
+          current.objective,
+        ),
+        authorizedElapsedMs: zaicodeGoalAuthorizedElapsedMsFor(
+          current.projectKey,
+          current.sessionId,
+          current.sessionId,
+          current.objective,
+        ),
+        nowMs,
+        providerWaitPolicy: "wall_clock",
+      });
       if (!claim.claimed) continue;
       // One turn end = one continuation: spend the evidence here.
       spendZaicodeGoalSawRunning(current.intentId);
@@ -183,62 +213,82 @@ export function useZaicodeGoalContinuation(): void {
         continue;
       }
       const intentId = current.intentId;
+      const commandId = `auto-goal:${current.intentId}:${brief.updatedAt}`;
       logger.info("[zaicode] Auto Goal continuation", {
         sessionId: brief.sessionId,
         projectKey: intent.projectKey,
         attempt: claim.intent.continuations,
         why: decision.reason,
       });
-      void handle
-        .send(brief.sessionId, send.command, {
-          idleOnly: true,
-          commandId: `auto-goal:${current.intentId}:${brief.updatedAt}`,
-          // T-283 (SAIHANDOFF F-03): the audit saw this same send arrive as
-          // `semantics.origin: real_user` / `kind: user_prompt`, i.e. an
-          // automatic continuation indistinguishable from a fresh human
-          // decision. The transport stays model-compatible; the origin is now
-          // declared, and `originalUserIntentId` keeps the human goal this
-          // continuation belongs to traceable. This is not a new human intent.
-          inputProvenance: {
-            origin: "agent_runtime",
-            source: "goal_autocontinuation",
-            originalUserIntentId: current.intentId,
-            goalIntentId: current.intentId,
-            producerId: AUTO_GOAL_CONTINUATION_PRODUCER_ID,
-          },
-          canDispatch: () => {
-            const liveIntent = zaicodeGoalIntentById(intentId);
-            const liveBrief = useZaicodeSessionBriefs.getState().sessions.find((row) => row.sessionId === brief.sessionId && row.projectKey === intent.projectKey);
-            if (!liveIntent?.pending || liveIntent.stopped || isZaicodeGoalTerminal(liveIntent.outcome) ||
-              liveIntent.lastContinuationAt !== claim.intent.lastContinuationAt || !liveBrief ||
-              liveBrief.goalObjective?.trim() !== current.objective || liveBrief.manuallyStopped) return false;
-            return zaicodeGoalContinuationAllowed({
-              autoGoalOn: zaicodeAutoGoalEnabled(useZaicodeAutoGoal.getState(), intent.projectKey),
-              halted: useZaicodeRetryLedger.getState().halted,
-              projectDisabled: useZaicodeHomeProjects.getState().rows[intent.projectKey]?.disabled === true,
-              running: liveBrief.running,
-              waiting: liveBrief.waiting,
-              failed: liveBrief.failed,
-              goalOpen: liveBrief.goalStatus === "active",
-              handbackStands: zaicodeGoalHandbackStands(intentId, {
-                objective: current.objective,
-                revision: String(liveBrief.updatedAt),
-              }),
-              sawRunning: true,
-              pending: false,
-            }).allowed;
-          },
-        })
-        .then(() => {
+      // SRC-373/T-521: this owner is an autonomous dispatcher like the background
+      // supervisor, so it asks the Host for the execution lease before sending.
+      // Without it the continuation ran un-owned and its terminal could settle
+      // nothing; a refusal is a failed continuation, same as a rejected send.
+      void (async () => {
+        const admission = await admitHostExecutionLease(intent.projectKey, brief.sessionId, commandId, 0);
+        if (!admission) {
+          failZaicodeGoalContinuation(intentId);
+          logger.warn("[zaicode] Auto Goal continuation held: host execution admission refused", {
+            sessionId: brief.sessionId,
+          });
+          return;
+        }
+        let dispatched = false;
+        try {
+          await handle.send(brief.sessionId, send.command, {
+            idleOnly: true,
+            commandId,
+            // T-283 (SAIHANDOFF F-03): the audit saw this same send arrive as
+            // `semantics.origin: real_user` / `kind: user_prompt`, i.e. an
+            // automatic continuation indistinguishable from a fresh human
+            // decision. The transport stays model-compatible; the origin is now
+            // declared, and `originalUserIntentId` keeps the human goal this
+            // continuation belongs to traceable. This is not a new human intent.
+            inputProvenance: {
+              origin: "agent_runtime",
+              source: "goal_autocontinuation",
+              originalUserIntentId: current.intentId,
+              goalIntentId: current.intentId,
+              producerId: AUTO_GOAL_CONTINUATION_PRODUCER_ID,
+            },
+            canDispatch: () => {
+              const liveIntent = zaicodeGoalIntentById(intentId);
+              const liveBrief = useZaicodeSessionBriefs.getState().sessions.find((row) => row.sessionId === brief.sessionId && row.projectKey === intent.projectKey);
+              if (!liveIntent?.pending || liveIntent.stopped || isZaicodeGoalTerminal(liveIntent.outcome) ||
+                liveIntent.lastContinuationAt !== claim.intent.lastContinuationAt || !liveBrief ||
+                liveBrief.goalObjective?.trim() !== current.objective || liveBrief.manuallyStopped) return false;
+              return zaicodeGoalContinuationAllowed({
+                autoGoalOn: zaicodeAutoGoalEnabled(useZaicodeAutoGoal.getState(), intent.projectKey),
+                halted: useZaicodeRetryLedger.getState().halted,
+                projectDisabled: useZaicodeHomeProjects.getState().rows[intent.projectKey]?.disabled === true,
+                running: liveBrief.running,
+                waiting: liveBrief.waiting,
+                failed: liveBrief.failed,
+                goalOpen: liveBrief.goalStatus === "active",
+                handbackStands: zaicodeGoalHandbackStands(intentId, {
+                  objective: current.objective,
+                  revision: zaicodeGoalHandbackRevision(liveBrief.goalStatus),
+                }),
+                sawRunning: true,
+                pending: false,
+              }).allowed;
+            },
+          });
+          dispatched = true;
+          await admission.accepted();
           settleZaicodeGoalContinuation(intentId);
-        })
-        .catch((error: unknown) => {
+        } catch (error) {
           failZaicodeGoalContinuation(intentId);
           logger.warn("[zaicode] Auto Goal continuation failed", {
             sessionId: brief.sessionId,
             error: error instanceof Error ? error.message : String(error),
           });
-        });
+        } finally {
+          // A sent continuation keeps its Host-owned lease: only the executor's
+          // terminal settles it (SRC-373/T-521), never the dispatch ack.
+          if (!dispatched) await admission.release();
+        }
+      })();
     }
   }, [sessions, autoGoalOff, halted, goalVersion, projectRows, handlesVersion]);
 }

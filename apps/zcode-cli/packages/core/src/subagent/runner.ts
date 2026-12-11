@@ -6,7 +6,6 @@
 import {
   AgentErrorCode,
   CoreErrorType,
-  DEFAULT_MODEL_STREAM_IDLE_TIMEOUT_MS,
   SessionEventType,
   createChildTraceContext,
   createCoreError,
@@ -65,6 +64,16 @@ import {
   type RuntimeTaskSnapshot,
 } from "../runtime-task/registry.js";
 
+/**
+ * A foreground subagent is allowed to be quiet for a long time when its tools
+ * legitimately are not. `inactivity` covers setup and model silence; `tool`
+ * covers a running tool, whose own timeout is the real deadline. Killing a
+ * `du`, `find` or archive verification at ten minutes because it emits no
+ * session events was the reported "Explore always fails" defect.
+ */
+const DEFAULT_SUBAGENT_INACTIVITY_TIMEOUT_MS = 30 * 60_000;
+const DEFAULT_SUBAGENT_TOOL_INACTIVITY_TIMEOUT_MS = 60 * 60_000;
+
 export interface ExploreSubagentRuntimeRequest {
   agentId: string;
   agentType: string;
@@ -82,6 +91,8 @@ export interface ExploreSubagentRuntimeRequest {
   profile: AgentProfile;
   registerMessageSink?: (sink: RuntimeTaskMessageSink) => void;
   reportActivity?: () => void;
+  /** Reports how many child tool calls are currently executing (0 when none). */
+  reportToolState?: (activeTools: number) => void;
   resumeFromStore?: boolean;
   systemPrompt?: string;
   workingDirectory: string;
@@ -123,7 +134,10 @@ export interface ExploreSubagentPortOptions {
   runtimeTaskRegistry?: RuntimeTaskRegistry;
   createAgentId?: () => string;
   getAllowedTools?: (profile: AgentProfile) => readonly string[];
+  /** How long setup/model silence may last before the subagent is declared inactive. */
   inactivityTimeoutMs?: number;
+  /** How long a running child tool may stay quiet; the tool's own timeout is the real bound. */
+  toolInactivityTimeoutMs?: number;
   autoBackgroundMs?: number;
   logger?: Logger;
 }
@@ -211,7 +225,8 @@ export function createExploreSubagentPort(options: ExploreSubagentPortOptions): 
         logger: options.logger,
         request,
         signal: taskAbort.signal,
-        timeoutMs: options.inactivityTimeoutMs ?? DEFAULT_MODEL_STREAM_IDLE_TIMEOUT_MS,
+        timeoutMs: options.inactivityTimeoutMs ?? DEFAULT_SUBAGENT_INACTIVITY_TIMEOUT_MS,
+        toolTimeoutMs: options.toolInactivityTimeoutMs ?? DEFAULT_SUBAGENT_TOOL_INACTIVITY_TIMEOUT_MS,
       });
       const readyGate = createSubagentSessionReadyGate();
       // child persistence/resume 可能在 onSessionReady 前永久挂起；watchdog 和
@@ -229,6 +244,7 @@ export function createExploreSubagentPort(options: ExploreSubagentPortOptions): 
         },
         {
           reportActivity: activityWatchdog.reportActivity,
+          reportToolState: activityWatchdog.setActiveTools,
         },
         {
           onSessionReady: async () => {
@@ -1119,7 +1135,10 @@ async function runAgentToCompletion(
   lifecycle: SubagentLifecycle,
   registry: RuntimeTaskRegistry,
   runOptions?: SubagentRunOptions,
-  monitorOptions: { reportActivity?: () => void } = {},
+  monitorOptions: {
+    reportActivity?: () => void;
+    reportToolState?: (activeTools: number) => void;
+  } = {},
   executionOptions: SubagentExecutionOptions = {},
 ): Promise<{ events: SessionEvent[]; output: AgentCompletedOutput }> {
   let sessionReady = false;
@@ -1150,6 +1169,7 @@ async function runAgentToCompletion(
       profile: lifecycle.profile,
       registerMessageSink: createMessageSinkRegistration(options, lifecycle, registry),
       reportActivity: monitorOptions.reportActivity,
+      reportToolState: monitorOptions.reportToolState,
       resumeFromStore: executionOptions.resumeFromStore,
       systemPrompt: lifecycle.profile.systemPrompt,
       workingDirectory: request.workingDirectory,
@@ -1195,20 +1215,30 @@ function createSubagentActivityWatchdog(options: {
   request: SubagentRunRequest;
   signal: AbortSignal;
   timeoutMs: number;
+  toolTimeoutMs?: number;
 }): {
   reportActivity: () => void;
+  setActiveTools: (activeTools: number) => void;
   start: () => void;
   stop: () => void;
 } {
   if (!Number.isFinite(options.timeoutMs) || options.timeoutMs <= 0) {
     return {
       reportActivity: () => {},
+      setActiveTools: () => {},
       start: () => {},
       stop: () => {},
     };
   }
+  const toolTimeoutMs =
+    options.toolTimeoutMs !== undefined &&
+    Number.isFinite(options.toolTimeoutMs) &&
+    options.toolTimeoutMs > 0
+      ? options.toolTimeoutMs
+      : options.timeoutMs;
 
   let lastActivityAt = Date.now();
+  let activeTools = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   const stop = () => {
@@ -1221,19 +1251,21 @@ function createSubagentActivityWatchdog(options: {
   const schedule = () => {
     stop();
     if (options.signal.aborted) return;
+    const timeoutMs = activeTools > 0 ? toolTimeoutMs : options.timeoutMs;
     timer = setTimeout(() => {
       const idleMs = Date.now() - lastActivityAt;
       const error = createCoreError(
         CoreErrorType.ToolTimeout,
-        `Subagent was inactive for ${options.timeoutMs}ms`,
+        `Subagent was inactive for ${timeoutMs}ms`,
         {
           context: {
             code: AgentErrorCode.CHILD_RUNTIME_FAILED,
             agentId: options.lifecycle.agentId,
             agentType: options.request.agentType,
+            activeTools,
             idleMs,
             parentToolCallId: options.request.parentToolCallId,
-            timeoutMs: options.timeoutMs,
+            timeoutMs,
           },
           recoverable: true,
           retryable: true,
@@ -1244,14 +1276,15 @@ function createSubagentActivityWatchdog(options: {
         agentId: options.lifecycle.agentId,
         agentType: options.request.agentType,
         event: "subagent.activity_timeout",
+        activeTools,
         idleMs,
         module: "core.subagent",
         parentToolCallId: options.request.parentToolCallId,
         status: "failed",
-        timeoutMs: options.timeoutMs,
+        timeoutMs,
       });
       options.abort(error);
-    }, options.timeoutMs);
+    }, timeoutMs);
   };
 
   const reportActivity = () => {
@@ -1259,8 +1292,19 @@ function createSubagentActivityWatchdog(options: {
     schedule();
   };
 
+  const setActiveTools = (count: number) => {
+    if (!Number.isFinite(count)) return;
+    const next = Math.max(0, Math.trunc(count));
+    if (next === activeTools) return;
+    activeTools = next;
+    // Switching budgets is progress: reset the clock so a running tool gets the
+    // full tool budget and its completion gets the full inactivity budget.
+    reportActivity();
+  };
+
   return {
     reportActivity,
+    setActiveTools,
     start: reportActivity,
     stop,
   };

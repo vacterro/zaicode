@@ -114,6 +114,7 @@ export interface AgentRuntimeInternal
   workingDirectory: string;
   workspaceRoot: string;
   sessionStore?: SessionStorePort;
+  freshIdentity?: true;
   sessionMailboxPort?: SessionMailboxPort;
   sessionPersisted: boolean;
   needsPlanModeExitReminder: boolean;
@@ -133,6 +134,8 @@ export interface AgentRuntimeInternal
   activeTurnStartReservation?: ActiveTurnStartReservation;
   pendingInputSequence: number;
   pendingInputReservations: Map<string, string>;
+  /** T-738: ids whose text/attachments are being replaced; drain must wait. */
+  pendingInputEdits: Set<string>;
   permissionFullAccessPending?: boolean;
   pendingInputDrains?: number;
   lastPermissionGrantId?: string;

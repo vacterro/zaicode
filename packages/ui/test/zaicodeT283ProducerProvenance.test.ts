@@ -133,7 +133,9 @@ test("T-283 wiring: the Auto Goal owner declares its provenance on the real disp
     "the producer identity must stay stable for capture reconstruction",
   );
   // Declared on the SAME send that keeps the idempotent auto-goal command id.
-  assert.match(owner, /commandId: `auto-goal:\$\{current\.intentId\}:\$\{brief\.updatedAt\}`/);
+  // SRC-373/T-521 hoisted it into one const shared with the Host lease admission.
+  assert.match(owner, /const commandId = `auto-goal:\$\{current\.intentId\}:\$\{brief\.updatedAt\}`/);
+  assert.match(owner, /commandId,/);
 });
 
 test("T-283 wiring: the continue handle forwards a declared provenance on BOTH input envelopes", () => {

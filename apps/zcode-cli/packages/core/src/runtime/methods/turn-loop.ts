@@ -15,6 +15,7 @@ import {
   createCompactRapidRefillError,
   throwIfTurnAborted,
   shouldBuildTodoReminder,
+  todoReminderListChanged,
 } from "../helpers/index.js";
 import {
   systemReminderAttachmentEntry,
@@ -141,7 +142,12 @@ export async function runRegularTurnLoop(
       shouldBuildTodoReminder(state.turnRequestState.entries)
     ) {
       const currentTodos = await this.readSessionTodosForContext(state.turnTraceContext);
-      const reminderBody = buildTodoReminderBody(currentTodos);
+      // SAIHANDOFF XXVII §6: an unchanged list is not retransmitted; the
+      // revision marker keeps the nudge honest without repeating the payload.
+      const reminderBody = buildTodoReminderBody(
+        currentTodos,
+        todoReminderListChanged(state.turnRequestState.entries, currentTodos),
+      );
       commitTurnRequestEntries(this, state.turnRequestState, [
         systemReminderAttachmentEntry("todo_reminder", reminderBody),
       ]);

@@ -1,4 +1,3 @@
-
 /**
  * The durable parent campaign for the A3 Quick3 autopilot.
  *
@@ -19,6 +18,22 @@
  */
 
 import type { ZaicodeAuditAutopilotAwait } from "./zaicode-audit-autopilot-executor.js";
+import type { ZaicodeAuditStrategyStep } from "./zaicode-audit-strategy.js";
+import {
+  cloneZaicodeDirectorConfig,
+  type ZaicodeDirectorBindingStatus,
+  type ZaicodeDirectorBudgetState,
+  type ZaicodeDirectorConclusionStatus,
+  type ZaicodeDirectorConfig,
+  type ZaicodeDirectorLifecycleRecord,
+  type ZaicodeDirectorMissionMode,
+  type ZaicodeDirectorMissionPolicy,
+  type ZaicodeDirectorPendingDecision,
+  type ZaicodeDirectorPendingFeedbackRetry,
+  type ZaicodeDirectorSupervisoryConsult,
+  type ZaicodeDirectorSupervisoryDecision,
+  type ZaicodeDirectorVerificationReceipt,
+} from "./zaicode-ai-director.js";
 
 export const ZAICODE_AUDIT_AUTOPILOT_SCHEMA_VERSION = 2;
 
@@ -29,6 +44,17 @@ export const ZAICODE_AUDIT_AUTOPILOT_SCHEMA_VERSION = 2;
  * the same artifact counted twice.
  */
 export const ZAICODE_AUDIT_AUTOPILOT_CLEAN_ITERATIONS = 2;
+
+/**
+ * How often a converged or parked project re-observes its source identity.
+ *
+ * A dormant campaign is not abandoned: the workspace can move without any
+ * survivor event reaching this process. The observation is cheap (the source
+ * cache keeps it bounded); this interval only decides how promptly an external
+ * edit reopens supervision. Fifteen minutes is slower than a heartbeat and
+ * faster than a human noticing a stale clean verdict.
+ */
+export const ZAICODE_AUDIT_SOURCE_WATCH_INTERVAL_MS = 15 * 60_000;
 
 export type ZaicodeAuditAutopilotMode = "UNTIL_CLEAN" | "BOUNDED";
 
@@ -53,14 +79,22 @@ export type ZaicodeAuditAutopilotState =
   | "BLOCKED"
   | "WAITING_AUTHORIZATION";
 
-/** A project state that never advances again without an explicit operator resume. */
+/**
+ * A project state that no ordinary tick advances: only an explicit operator
+ * action or a verified source-drift watch reopens it.
+ */
 export function zaicodeAuditAutopilotIsTerminal(state: ZaicodeAuditAutopilotState): boolean {
   return state === "CLEAN_VERIFIED" || state === "STOPPED" || state === "NO_PROGRESS";
 }
 
 /** A project state waiting on a human or resting quietly rather than on its own active dispatch. */
 export function zaicodeAuditAutopilotIsParked(state: ZaicodeAuditAutopilotState): boolean {
-  return state === "PAUSED" || state === "BLOCKED" || state === "QUIESCENT" || state === "WAITING_AUTHORIZATION";
+  return (
+    state === "PAUSED" ||
+    state === "BLOCKED" ||
+    state === "QUIESCENT" ||
+    state === "WAITING_AUTHORIZATION"
+  );
 }
 
 /**
@@ -81,14 +115,81 @@ export function zaicodeAuditAutopilotHoldsWorkspace(state: ZaicodeAuditAutopilot
   );
 }
 
+/** Dormant states that still deserve a periodic source-drift check. */
+export function zaicodeAuditAutopilotIsDormant(state: ZaicodeAuditAutopilotState): boolean {
+  return state === "QUIESCENT" || state === "CLEAN_VERIFIED" || state === "NO_PROGRESS";
+}
+
+/**
+ * Whether a dormant project's source watch is due. Pure: the caller performs
+ * the observation; this only says the interval elapsed.
+ */
+export function zaicodeAuditAutopilotSourceWatchDue(
+  project: Pick<ZaicodeAuditAutopilotProject, "state" | "autopilotEnabled" | "lastSourceWatchAt">,
+  nowIso: string = new Date().toISOString(),
+  intervalMs: number = ZAICODE_AUDIT_SOURCE_WATCH_INTERVAL_MS,
+): boolean {
+  if (project.autopilotEnabled === false) return false;
+  if (!zaicodeAuditAutopilotIsDormant(project.state)) return false;
+  const now = Date.parse(nowIso);
+  if (!Number.isFinite(now)) return false;
+  const last = project.lastSourceWatchAt ? Date.parse(project.lastSourceWatchAt) : Number.NaN;
+  if (!Number.isFinite(last)) return true;
+  return now - last >= intervalMs;
+}
+
+export type ZaicodeAuditSourceWatchDecision = "SKIP" | "RECORD" | "REOPEN";
+
+/**
+ * Decide one dormant watch observation without mutating anything.
+ *
+ * `RECORD` is the first observation or an unchanged source: record the
+ * generation and timestamp, keep the project dormant. `REOPEN` is real drift:
+ * the certified or no-progress generation is no longer what is on disk, so the
+ * verdict no longer covers the bytes and supervision must resume.
+ */
+export function zaicodeAuditAutopilotSourceWatchDecision(input: {
+  state: ZaicodeAuditAutopilotState;
+  lastSourceWatchAt?: string | null;
+  watchedSourceIdentity?: string | null;
+  currentSourceIdentity: string;
+  nowIso: string;
+  intervalMs?: number;
+}): ZaicodeAuditSourceWatchDecision {
+  if (!zaicodeAuditAutopilotIsDormant(input.state)) return "SKIP";
+  const interval = input.intervalMs ?? ZAICODE_AUDIT_SOURCE_WATCH_INTERVAL_MS;
+  const now = Date.parse(input.nowIso);
+  const last = input.lastSourceWatchAt ? Date.parse(input.lastSourceWatchAt) : Number.NaN;
+  if (Number.isFinite(now) && Number.isFinite(last) && now - last < interval) return "SKIP";
+  const current = input.currentSourceIdentity.trim();
+  if (!current || current === "unknown" || current.startsWith("partial:")) return "RECORD";
+  if (!input.watchedSourceIdentity) return "RECORD";
+  return current === input.watchedSourceIdentity ? "RECORD" : "REOPEN";
+}
+
 /** Closed vocabulary: why the parent is where it is. Never free prose. */
 export type ZaicodeAuditAutopilotCode =
   | "ITERATION_STARTED"
   | "AUDIT_INCOMPLETE"
+  /** T-626: a rejected artifact became valid after a gate repair; same wave, no new audit. */
+  | "REJECTED_AUDIT_RECOVERED"
+  /**
+   * T-649 §10: an external observation (audit settle, campaign read, layer
+   * read) did not answer inside its bound. The step released its caller and
+   * made no decision from stale state; a later tick re-reads the durable fact.
+   */
+  | "OBSERVATION_DEFERRED"
   | "AUDIT_REUSED"
   | "ITERATION_LIMIT"
   | "FINDINGS_REQUIRE_REMEDIATION"
   | "REMEDIATION_UNVERIFIED"
+  /**
+   * SAIHANDOFF-14 §15: trusted verification arrived after the conclusion had
+   * already parked the project `REMEDIATION_UNVERIFIED`. The same canonical
+   * conclusion re-evaluated the durable facts and restored the converged
+   * state; no model call and no source mutation happened.
+   */
+  | "LATE_VERIFICATION_RECOVERED"
   | "REMEDIATION_NO_SOURCE_CHANGE"
   /**
    * The audit found real defects and its complete handoff went to the project's
@@ -102,10 +203,25 @@ export type ZaicodeAuditAutopilotCode =
   | "EXECUTOR_UNREACHABLE"
   | "EXECUTOR_CLOSED"
   | "EXECUTOR_NO_SOURCE_CHANGE"
+  | "EXECUTOR_DIAGNOSTIC_NO_CHANGE"
+  | "SOURCE_DRIFT"
   | "CLEAN_ITERATION"
+  /**
+   * SAIHANDOFF-14 §9/§14 (T-686): a DIRECT REVIEW that verified no defects in
+   * its scope was recorded as a clean pass on the source generation it
+   * examined, advancing the consecutive-clean counter exactly like a clean
+   * A3 iteration.
+   */
+  | "DIRECT_REVIEW_CLEAN"
   | "DEFECTS_REPAIRED"
   | "CONVERGED"
   | "NO_PROGRESS"
+  /**
+   * T-686 §9: the same open set repeated and the Host answered with a
+   * materially different verification strategy instead of ending supervision.
+   * NO_PROGRESS still exists, but only after the ladder is exhausted.
+   */
+  | "STRATEGY_ESCALATED"
   | "ALREADY_RECORDED"
   | "ITERATION_UNKNOWN"
   | "CAMPAIGN_NOT_RUNNING"
@@ -115,7 +231,24 @@ export type ZaicodeAuditAutopilotCode =
   | "PUBLISHED_TO_SAIPEN"
   | "RE_AUDIT_STARTED"
   | "QUIESCENT_VERIFIED"
-  | "WAITING_AUTHORIZATION";
+  | "WAITING_AUTHORIZATION"
+  /** T-611: the Director's verified finding was queued to the Work's executor. */
+  | "DIRECTOR_FEEDBACK_QUEUED"
+  /** T-619: typed Director feedback delivery & session outcomes (never conflated with QUEUED). */
+  | "DIRECTOR_FEEDBACK_ADMITTED"
+  | "DIRECTOR_FEEDBACK_REFUSED_RETRYABLE"
+  | "DIRECTOR_FEEDBACK_REFUSED_TERMINAL"
+  | "DIRECTOR_FEEDBACK_NO_SESSION"
+  | "DIRECTOR_FEEDBACK_AMBIGUOUS_SESSION"
+  | "DIRECTOR_FEEDBACK_AUTHORITY_BLOCKED"
+  | "DIRECTOR_FEEDBACK_SOURCE_DRIFT"
+  /** T-620: the authorized goal generation changed, so the pending handoff is stale. */
+  | "DIRECTOR_FEEDBACK_GOAL_SUPERSEDED"
+  | "DIRECTOR_SESSION_CREATED"
+  | "DIRECTOR_SUPERVISORY_DECISION"
+  | "DIRECTOR_SUPERVISORY_REFUSED"
+  | "DIRECTOR_MISSION_COOLDOWN"
+  | "DIRECTOR_MISSION_BLOCKED";
 
 export interface ZaicodeAuditAutopilotStop {
   by: "operator" | "converged" | "no_progress" | "blocked" | "limit";
@@ -180,12 +313,24 @@ export interface ZaicodeAuditAutopilotFinding {
   resolution: string | null;
   /** True only when a verification actually proved the finding gone. */
   resolved: boolean;
+  /** Source generation on which the Direct Review most recently saw this defect. */
+  lastSightedSource?: string | null;
+  directEvidence?: import("./zaicode-audit-validate.js").ZaicodeAuditValidatedFinding;
+  directVerification?: {
+    runId: string;
+    sourceIdentity: string;
+    scope: string;
+    disposition: string;
+    evidence: string;
+  };
 }
 
 /** A finding as one audit iteration reported it. */
 export interface ZaicodeAuditAutopilotFoundFinding {
   waveId: string;
   ticket: string;
+  /** A persistent identity when the reporter's ticket numbers are local to the run. */
+  id?: string;
 }
 
 /**
@@ -206,6 +351,44 @@ export function zaicodeAuditAutopilotFindingId(waveId: string, ticket: string): 
   return `${waveId}:${zaicodeAuditAutopilotTicketKey(ticket)}`;
 }
 
+export type ZaicodeDirectorLifecycleStage =
+  | "OFF"
+  | "INITIALIZING"
+  /**
+   * SAIHANDOFF XXV §9: an unexamined project is DISCOVERING, not WATCHING.
+   * The operator-facing lifecycle has to distinguish "we have not looked yet"
+   * from a project whose current source was objectively verified.
+   */
+  | "DISCOVERING_PROJECT"
+  | "INSPECTING_SOURCE"
+  | "AUDITING"
+  | "WAITING_FOR_EXTERNAL_DEPENDENCY"
+  | "VERIFIED_WATCHING"
+  | "RESOLVING_SESSION"
+  | "OBSERVING_EXECUTOR"
+  | "CHECKING_SOURCE"
+  | "WAITING_FOR_SLOT"
+  | "QUEUED_FOR_SLOT"
+  | "MODEL_UNAVAILABLE"
+  | "REQUESTING_DIRECTOR_DECISION"
+  | "DIRECT_REVIEW"
+  | "FOCUSED_REVIEW"
+  | "A3_REVIEW"
+  | "PREPARING_HANDOFF"
+  | "WAITING_FOR_EXECUTOR"
+  | "VERIFYING"
+  | "CLEAN_WATCHING"
+  | "AUTHORIZATION_REQUIRED"
+  | "BLOCKED";
+
+export interface ZaicodeDirectorLifecycleState {
+  stage: ZaicodeDirectorLifecycleStage;
+  detail: string;
+  updatedAt: string;
+  nextAction?: string | null;
+  blockerCode?: string | null;
+}
+
 export interface ZaicodeAuditAutopilotProject {
   workspaceKey: string;
   workspacePath: string;
@@ -221,6 +404,14 @@ export interface ZaicodeAuditAutopilotProject {
   /** The open iteration's audited revision, or null between iterations. */
   sourceIdentity: string | null;
   /**
+   * The source generation a dormant verdict covers (CLEAN_VERIFIED,
+   * QUIESCENT or NO_PROGRESS). A periodic watch compares this with the bytes
+   * on disk; a mismatch means the verdict is stale and supervision reopens.
+   */
+  watchedSourceIdentity?: string | null;
+  /** Last dormant source observation, used to bound the watch cadence. */
+  lastSourceWatchAt?: string | null;
+  /**
    * The published layer this project is waiting on, or null when it is not
    * waiting. Recorded rather than re-derived: a restart must resume observing
    * the SAME publication, never guess which layer was its own.
@@ -228,17 +419,142 @@ export interface ZaicodeAuditAutopilotProject {
   executorWait: ZaicodeAuditAutopilotAwait | null;
   /** Trailing consecutive full clean iterations. Any finding resets it. */
   consecutiveClean: number;
+  /**
+   * SAIHANDOFF §11: iterations before this index belong to a previous review
+   * cycle and are not convergence evidence for the current one. A genuine
+   * completion fact that reopens the project fences the history: the certified
+   * conclusion must be re-established by fresh clean passes, never inherited
+   * from the cycle the new work just superseded.
+   */
+  convergenceBaseIndex?: number;
+  /** Advances when a new review cycle opens, including cycles with no A3 iterations. */
+  reviewCycle?: number;
   /** Open-finding fingerprint after the last closed iteration. */
   lastOpenFindingFingerprint: string | null;
   /**
    * How many times in a row an iteration's open set repeated the previous
-   * iteration's set. One means two consecutive iterations agree, which is the
-   * existing no-progress threshold.
+   * iteration's set. One means two consecutive iterations agree; it now opens
+   * the next rung of `strategyLevel` instead of ending supervision.
    */
   repeatedFindingStreak: number;
+  /**
+   * T-686 §9: durable strategy escalation level. 0 is the ordinary corrective
+   * handoff; 1..MAX are the admissible materially-different strategies. Host-
+   * owned, so a restart resumes the same rung.
+   */
+  strategyLevel?: number;
+  /** The directive the next open iteration carries, persisted with the plan. */
+  strategyDirective?: string | null;
+  /** Bounded rungs already spent, newest last. */
+  strategyHistory?: ZaicodeAuditStrategyStep[];
+  /**
+   * T-686 §8: how many times an executor closed its layer without moving the
+   * audited bytes and the campaign chose another verified attempt instead of
+   * parking. Bounded, so a false closure cannot spend quota forever.
+   */
+  noChangeRecoveries?: number;
+  /**
+   * T-768: consecutive DIRECT REVIEWs that were clean within their scope but
+   * did not cover the objective on the SAME source. A weak model can otherwise
+   * re-request the same unproductive review forever under an unlimited budget;
+   * the Host bounds it and parks the project truthfully. Reset by any real
+   * progress (a defect, a clean pass, new work, a source change).
+   */
+  incompleteDirectReviews?: number;
+  incompleteDirectReviewSource?: string | null;
   iterations: ZaicodeAuditAutopilotIteration[];
+  /**
+   * SAIHANDOFF-14 §9/§14 (T-686): clean DIRECT REVIEW passes, newest last.
+   * A direct review that verified no defects in its scope is objective
+   * verification evidence on the source generation it examined, and counts
+   * toward canonical convergence exactly like a clean A3 iteration. Each
+   * pass records the convergenceBaseIndex it was earned under, so a reopened
+   * review cycle fences the previous cycle's direct passes the same way it
+   * fences its iterations.
+   */
+  directReviewPasses?: {
+    runId: string;
+    sourceIdentity: string;
+    baseIndex: number;
+    cycleKey?: string;
+    scope?: string;
+    at: string;
+  }[];
   findings: ZaicodeAuditAutopilotFinding[];
   stop: ZaicodeAuditAutopilotStop | null;
+  /** Latest provenance-backed verification receipt observed for this project (D3). */
+  verificationReceipt?: ZaicodeDirectorVerificationReceipt | null;
+  /** Honest Director conclusion classification for the latest clean pass (D3). */
+  directorConclusionStatus?: ZaicodeDirectorConclusionStatus | null;
+  /** Explicit Director stop/wait reason when budget, slot, or no-progress applies (D5). */
+  directorStopReason?: string | null;
+  /** Handoff 33 (§5): truthful canonical Director lifecycle stage (never concealed by generic WATCHING). */
+  directorLifecycle?: ZaicodeDirectorLifecycleState | null;
+  /** T-619: durable pending retry state when feedback admission fails retryably. */
+  pendingFeedbackRetry?: ZaicodeDirectorPendingFeedbackRetry | null;
+  /** T-619: latest persisted SAIHANDOFF artifact ID for this project. */
+  latestHandoffId?: string | null;
+  /** T-619: authoritative target executor session bound for this project, when known. */
+  lastExecutorSessionId?: string | null;
+  /** T-619: latest correlated executor assistant response id & summary for re-audit context. */
+  lastExecutorReplyId?: string | null;
+  lastExecutorReplySummary?: string | null;
+  /** T-619: latest re-audit outcome summary for operator inspection. */
+  lastReauditSummary?: string | null;
+  /** T-619: original user goal summary bound to this project, when known. */
+  currentGoalSummary?: string | null;
+  /** Explicit supervisory operating mode (existing goal vs general quality). */
+  missionMode?: ZaicodeDirectorMissionMode;
+  /** Pending non-blocking supervisory model decision, cleared on commit/reconciliation. */
+  pendingSupervisoryDecision?: ZaicodeDirectorPendingDecision | null;
+  /** Latest Host-validated supervisory decision from the independent Director model. */
+  lastSupervisoryDecision?: ZaicodeDirectorSupervisoryDecision | null;
+  /** T-687: last supervisory consult attempt for (generation, source), any outcome. */
+  lastSupervisoryConsult?: ZaicodeDirectorSupervisoryConsult | null;
+  /**
+   * SAIHANDOFF-14 §4/§5 (T-686): the in-flight DIRECT REVIEW investigation.
+   * Set when REQUEST_FOCUSED_VERIFICATION dispatches one bounded read-only
+   * investigation instead of a full A3 campaign; null whenever none is open.
+   */
+  directorDirectReview?: {
+    reviewId: string;
+    jobId: string | null;
+    slotLeaseId?: string | null;
+    scope: string;
+    sourceIdentity?: string;
+    cycleKey?: string;
+    startedAt: string;
+  } | null;
+  lastDirectReviewOutcome?: { reviewId: string; detail: string } | null;
+  /** Latest admitted Host handback, including turns with no assistant message. */
+  lastExecutorHandbackId?: string;
+  lastExecutorHandbackAt?: string;
+  lastExecutorReplyFinal?: boolean;
+  lastExecutorGoalBound?: boolean;
+  lastExecutorToolReceipts?: string[];
+  conclusionInputKey?: string | null;
+  supervisionGeneration?: number;
+  detachedState?: ZaicodeAuditAutopilotState;
+  /** Latest truthful executor session binding / rebinding status. */
+  bindingReconciliationStatus?: ZaicodeDirectorBindingStatus | null;
+  /**
+   * SAIHANDOFF-6 §3 (T-686): acceptance-criteria fingerprint certified by the
+   * last CLEAN_VERIFIED conclusion. A criteria change is genuine new evidence
+   * that legitimately reopens verification.
+   */
+  conclusionCriteria?: string | null;
+  /**
+   * SAIHANDOFF-6 §3 (T-686): executor handback id covered by the last
+   * CLEAN_VERIFIED certification. A handback that arrived afterwards is fresh
+   * operator work the storm guard must not swallow.
+   */
+  conclusionHandbackId?: string | null;
+  /**
+   * SAIHANDOFF-6 §3 (T-686): how many supervisory verification proposals the
+   * Host suppressed as redundant at already-converged bytes. Diagnostic only;
+   * the guard itself is Host-side and never depends on model manners.
+   */
+  redundantAuditProposals?: number;
 }
 
 /**
@@ -271,6 +587,7 @@ export const ZAICODE_AUDIT_AUTOPILOT_GRANT_SCOPES = [
 ] as const;
 
 export interface ZaicodeAuditAutopilotCampaign {
+  directorOneshotId?: string;
   schemaVersion: typeof ZAICODE_AUDIT_AUTOPILOT_SCHEMA_VERSION;
   autopilotId: string;
   /** The operator Start that created this campaign. One Start, one campaign. */
@@ -285,6 +602,27 @@ export interface ZaicodeAuditAutopilotCampaign {
   cleanIterationsRequired: number;
   state: ZaicodeAuditAutopilotState;
   projects: ZaicodeAuditAutopilotProject[];
+  /** Frozen AI Director settings for this campaign; absent on ordinary A3 runs. */
+  directorConfig?: ZaicodeDirectorConfig;
+  /** Bounded active projection of recent lifecycle admissions; full history lives in append-only store log. */
+  directorEvents?: ZaicodeDirectorLifecycleRecord[];
+  /** Total durable lifecycle events recorded across the campaign's full history (P1). */
+  directorEventsTotal?: number;
+  /** Durable enforced budget counters; absent on ordinary A3 runs. */
+  directorBudget?: ZaicodeDirectorBudgetState;
+  /** Host-owned multiday mission policy (authority, horizon, call/cost caps, cooldown, revocation). */
+  missionPolicy?: ZaicodeDirectorMissionPolicy | null;
+  /** Monotonic generation incremented on config change, stop, or mission reset to fence stale inference. */
+  missionGeneration?: number;
+  /** Explicit campaign-level Director stop/wait reason (D5). */
+  directorStopReason?: string | null;
+  /**
+   * SAIHANDOFF XXVI §2: the last live resource-derived capacity the Host
+   * computed for ADAPTIVE admission. Null/absent means no sample yet (or not
+   * adaptive), which the console must show as unmeasured rather than as a
+   * configured number.
+   */
+  directorAdaptiveCapacity?: number | null;
   /**
    * Verified authority per workspace key. Never one grant shared across the
    * campaign: SAIPEN is asked about a directory, so an answer about project A
@@ -294,6 +632,8 @@ export interface ZaicodeAuditAutopilotCampaign {
   grants: Record<string, ZaicodeAuditAutopilotGrant>;
   createdAt: string;
   updatedAt: string;
+  /** T-619: non-destructive hide/archive marker for terminal campaigns; immutable NDJSON files stay on disk. */
+  archivedAt?: string | null;
   stop: ZaicodeAuditAutopilotStop | null;
 }
 
@@ -301,6 +641,12 @@ export interface ZaicodeAuditAutopilotProjectInput {
   workspaceKey: string;
   workspacePath: string;
   projectName: string;
+  /**
+   * Binding hint, not authority: the executor session the operator pinned when
+   * starting from a composer ("Director here"). The campaign is born with this
+   * session bound; a later admission never overrides it (it only fills a null).
+   */
+  executorSessionId?: string | null;
 }
 
 export interface ZaicodeAuditAutopilotCampaignInput {
@@ -308,6 +654,7 @@ export interface ZaicodeAuditAutopilotCampaignInput {
   operatorActionId: string;
   mode: ZaicodeAuditAutopilotMode;
   maxIterations?: number | null;
+  directorConfig?: ZaicodeDirectorConfig;
   projects: readonly ZaicodeAuditAutopilotProjectInput[];
   now: string;
 }
@@ -329,6 +676,9 @@ export function zaicodeAuditAutopilotNewCampaign(
         : 1
       : null,
     cleanIterationsRequired: ZAICODE_AUDIT_AUTOPILOT_CLEAN_ITERATIONS,
+    ...(input.directorConfig
+      ? { directorConfig: cloneZaicodeDirectorConfig(input.directorConfig) }
+      : {}),
     state: "RUNNING",
     projects: input.projects.map((project) => ({
       workspaceKey: project.workspaceKey,
@@ -344,8 +694,32 @@ export function zaicodeAuditAutopilotNewCampaign(
       lastOpenFindingFingerprint: null,
       repeatedFindingStreak: 0,
       iterations: [],
+      directReviewPasses: [],
       findings: [],
       stop: null,
+      ...(input.directorConfig?.enabled
+        ? {
+            directorLifecycle: {
+              stage: "INITIALIZING" as const,
+              detail: "Campaign admitted; starting initial project inspection",
+              updatedAt: input.now,
+              nextAction: "Resolve executor session and verify source identity",
+            },
+          }
+        : {}),
+      ...(project.executorSessionId
+        ? {
+            lastExecutorSessionId: project.executorSessionId,
+            bindingReconciliationStatus: {
+              status: "BOUND_CANDIDATE",
+              sessionId: project.executorSessionId,
+              previousSessionId: null,
+              reason:
+                "pinned executor session hint from composer start — awaiting canonical Host validation",
+              at: input.now,
+            },
+          }
+        : {}),
     })),
     grants: {},
     createdAt: input.now,
@@ -388,7 +762,8 @@ export function zaicodeAuditAutopilotWorkspaceConflict(
 ): ZaicodeAuditAutopilotCampaign | null {
   for (const other of others) {
     if (other.autopilotId === campaign.autopilotId) continue;
-    if (other.state !== "RUNNING" && other.state !== "PAUSED" && other.state !== "WAITING_EXECUTOR") continue;
+    if (other.state !== "RUNNING" && other.state !== "PAUSED" && other.state !== "WAITING_EXECUTOR")
+      continue;
     const rival = zaicodeAuditAutopilotProject(other, workspaceKey);
     if (!rival) continue;
     // The project's own state is what decides: a project already converged,
@@ -418,7 +793,6 @@ export function zaicodeAuditAutopilotFindingsFingerprint(
   }
   return `fnv1a64:${(hash >>> 0).toString(16).padStart(8, "0")}`;
 }
-
 
 export interface ZaicodeAuditAutopilotAdmitInput {
   workspaceKey: string;
@@ -494,15 +868,28 @@ export function zaicodeAuditAutopilotRollUp(
   else if (states.some((state) => state === "PUBLISHING")) next = "PUBLISHING";
   else if (states.every((state) => state === "CLEAN_VERIFIED")) next = "CLEAN_VERIFIED";
   else if (states.every((state) => state === "QUIESCENT")) next = "QUIESCENT";
-  else if (states.some((state) => state === "WAITING_AUTHORIZATION")) next = "WAITING_AUTHORIZATION";
-  else if (states.some((state) => state === "NO_PROGRESS")) next = "NO_PROGRESS";
-  else if (states.some((state) => state === "BLOCKED")) next = "BLOCKED";
   // A wait is live work: the campaign still owns its projects and something
   // outside it is expected to move them. Calling that "RUNNING" would be a lie
   // about this campaign's own activity, so it keeps its own campaign-level
   // state and still counts as unfinished.
+  //
+  // Order matters and it is not cosmetic (T-686). A live WAITING_EXECUTOR is a
+  // healthy project whose next observation is already due; a sibling's
+  // WAITING_AUTHORIZATION, NO_PROGRESS or BLOCKED is a fact about THAT sibling.
+  // Ranking the sibling facts first let one authority-blocked project relabel a
+  // whole campaign and -- through the old `watchable` gate -- stop the healthy
+  // one from ever being observed. Real work outranks a neighbour's park.
   else if (states.some((state) => state === "WAITING_EXECUTOR")) next = "WAITING_EXECUTOR";
-  else if (states.every((state) => state === "STOPPED" || state === "CLEAN_VERIFIED" || state === "QUIESCENT")) next = "STOPPED";
+  else if (states.some((state) => state === "WAITING_AUTHORIZATION"))
+    next = "WAITING_AUTHORIZATION";
+  else if (states.some((state) => state === "NO_PROGRESS")) next = "NO_PROGRESS";
+  else if (states.some((state) => state === "BLOCKED")) next = "BLOCKED";
+  else if (
+    states.every(
+      (state) => state === "STOPPED" || state === "CLEAN_VERIFIED" || state === "QUIESCENT",
+    )
+  )
+    next = "STOPPED";
   else next = "RUNNING";
   campaign.state = next;
   campaign.updatedAt = at;
@@ -514,7 +901,9 @@ export function zaicodeAuditAutopilotRunnable(
   campaign: ZaicodeAuditAutopilotCampaign,
 ): ZaicodeAuditAutopilotProject[] {
   if (campaign.state !== "RUNNING") return [];
-  return campaign.projects.filter((project) => project.state === "RUNNING" && project.campaignId === null);
+  return campaign.projects.filter(
+    (project) => project.state === "RUNNING" && project.campaignId === null,
+  );
 }
 
 /**
@@ -528,14 +917,118 @@ export function zaicodeAuditAutopilotRunnable(
 export function zaicodeAuditAutopilotWatchable(
   campaign: ZaicodeAuditAutopilotCampaign,
 ): ZaicodeAuditAutopilotProject[] {
-  if (campaign.state === "STOPPED" || campaign.state === "PAUSED" || campaign.state === "QUIESCENT" || campaign.state === "WAITING_AUTHORIZATION") return [];
+  // Only a genuine campaign-wide boundary closes this set: an operator Stop, an
+  // operator Pause, or a converged quiescent campaign. `WAITING_AUTHORIZATION`
+  // is an AGGREGATE label derived from one project's need (see roll-up above),
+  // so treating it as a campaign-wide stop let one authority-blocked sibling
+  // silence the observation of a healthy executor wait (T-686, F14/F32).
+  // Authority stays per-project: the blocked project is simply not in this set.
+  if (campaign.state === "STOPPED" || campaign.state === "PAUSED" || campaign.state === "QUIESCENT")
+    return [];
   return campaign.projects.filter(
     (project) =>
-      project.state === "RUNNING" ||
-      project.state === "RE_AUDITING" ||
-      project.state === "PUBLISHING" ||
-      (project.state === "WAITING_EXECUTOR" && project.executorWait !== null),
+      // SAIHANDOFF §4: an explicit project-local OFF (composer "Director here"
+      // on a multi-project campaign) is a supervisory boundary for that one
+      // project. Late executor completions must not reopen stopped supervision,
+      // so a detached project is not watchable even while its campaign runs on.
+      project.autopilotEnabled !== false &&
+      (project.state === "RUNNING" ||
+        project.state === "RE_AUDITING" ||
+        project.state === "PUBLISHING" ||
+        (project.state === "WAITING_EXECUTOR" && project.executorWait !== null)),
   );
+}
+
+/**
+ * Single authoritative recovery-wakeup eligibility policy shared by the Host
+ * heartbeat and startup reconciliation (SAIHANDOFF §10).
+ *
+ * Covers every recoverable state without busy polling:
+ * - active executor wait (`WAITING_EXECUTOR` with `executorWait`)
+ * - `PUBLISHING`, `RE_AUDITING`, `WAITING_AUTHORIZATION`
+ * - `RUNNING` with an open audit iteration OR between iterations (`campaignId === null`),
+ *   including `WAITING_FOR_AUDIT_SLOT`
+ * - `BLOCKED` with `stop.code === "AUDIT_INCOMPLETE"` (automatic rejected-report recovery)
+ * - `BLOCKED` with `stop.code === "REMEDIATION_UNVERIFIED"` (automatic recovery when
+ *   trusted verification arrives after the conclusion was evaluated; the
+ *   re-evaluation reads durable receipts and spends no model calls)
+ * - pending feedback retry whose cooldown (`nextRetryAt`) has elapsed
+ * - pending supervisory decision reconciliation
+ * - mission policy cooldown whose `nextEligibleAt` has elapsed
+ *
+ * Never wakes an explicitly `PAUSED`, `STOPPED`, or revoked campaign.
+ */
+export function zaicodeAuditAutopilotNeedsWakeup(
+  campaign: Pick<
+    ZaicodeAuditAutopilotCampaign,
+    "state" | "projects" | "missionPolicy" | "directorConfig"
+  >,
+  nowIso: string = new Date().toISOString(),
+): boolean {
+  if (campaign.state === "PAUSED" || campaign.state === "STOPPED") return false;
+  if (campaign.missionPolicy?.revokedAt) return false;
+  const nowMs = Date.parse(nowIso);
+  // If mission policy is in an active provider cooldown whose deadline has not
+  // elapsed yet, wait durably without spinning.
+  const nextEligible = campaign.missionPolicy?.nextEligibleAt;
+  if (nextEligible) {
+    const eligibleMs = Date.parse(nextEligible);
+    if (Number.isFinite(eligibleMs) && Number.isFinite(nowMs) && nowMs < eligibleMs) {
+      // Only zero-model-call observations proceed during provider cooldown:
+      // executor waits and late-verification recovery both read durable facts.
+      return campaign.projects.some(
+        (project) =>
+          (project.state === "WAITING_EXECUTOR" && project.executorWait !== null) ||
+          (project.state === "BLOCKED" && project.stop?.code === "REMEDIATION_UNVERIFIED"),
+      );
+    }
+  }
+  return campaign.projects.some((project) => {
+    if (project.autopilotEnabled === false) return false;
+    if (project.state === "WAITING_EXECUTOR" && project.executorWait !== null) return true;
+    if (project.state === "PUBLISHING" || project.state === "RE_AUDITING") return true;
+    if (project.state === "WAITING_AUTHORIZATION") return true;
+    const consult = project.lastSupervisoryConsult;
+    if (
+      project.state === "RUNNING" &&
+      project.campaignId === null &&
+      !project.pendingSupervisoryDecision &&
+      consult
+    ) {
+      if (consult.nextEligibleAt && Date.parse(consult.nextEligibleAt) > nowMs) return false;
+      if (consult.outcome === "RESOURCE_REFUSED" && !consult.nextEligibleAt) return false;
+    }
+    if (
+      project.state === "RUNNING" &&
+      (typeof project.campaignId === "string" ||
+        project.campaignId === null ||
+        project.directorStopReason === "WAITING_FOR_AUDIT_SLOT" ||
+        project.directorStopReason === "WAITING_RESOURCE")
+    ) {
+      return true;
+    }
+    if (
+      project.state === "BLOCKED" &&
+      (project.stop?.code === "AUDIT_INCOMPLETE" || project.stop?.code === "REMEDIATION_UNVERIFIED")
+    )
+      return true;
+    if (project.pendingSupervisoryDecision) return true;
+    const retry = project.pendingFeedbackRetry;
+    if (retry && !retry.disabled) {
+      if (!retry.nextRetryAt) return true;
+      const dueMs = Date.parse(retry.nextRetryAt);
+      if (!Number.isFinite(dueMs) || !Number.isFinite(nowMs) || nowMs >= dueMs) return true;
+    }
+    // A dormant Director project re-observes its source on a bounded cadence.
+    // Without this a clean or parked verdict would outlive the bytes it covered.
+    if (
+      campaign.directorConfig?.enabled === true &&
+      zaicodeAuditAutopilotSourceWatchDue(project, nowIso)
+    ) {
+      return true;
+    }
+    return false;
+  });
 }
 
 /**
@@ -545,7 +1038,10 @@ export function zaicodeAuditAutopilotWatchable(
  * to park a campaign whose repairs somebody else is running, without first
  * waiting for that executor to finish.
  */
-export function zaicodeAuditAutopilotPause(campaign: ZaicodeAuditAutopilotCampaign, at: string): boolean {
+export function zaicodeAuditAutopilotPause(
+  campaign: ZaicodeAuditAutopilotCampaign,
+  at: string,
+): boolean {
   if (
     campaign.state !== "RUNNING" &&
     campaign.state !== "WAITING_EXECUTOR" &&
@@ -565,7 +1061,10 @@ export function zaicodeAuditAutopilotPause(campaign: ZaicodeAuditAutopilotCampai
  * Resume a paused campaign. It returns to RUNNING only while some project can
  * still make progress; a campaign paused after convergence stays converged.
  */
-export function zaicodeAuditAutopilotResume(campaign: ZaicodeAuditAutopilotCampaign, at: string): boolean {
+export function zaicodeAuditAutopilotResume(
+  campaign: ZaicodeAuditAutopilotCampaign,
+  at: string,
+): boolean {
   if (campaign.state !== "PAUSED") return false;
   campaign.state = "RUNNING";
   zaicodeAuditAutopilotRollUp(campaign, at);
@@ -589,16 +1088,31 @@ export function zaicodeAuditAutopilotStop(
   campaign.stop = { by: "operator", code: null, reason, at };
   for (const project of campaign.projects) {
     if (
-      project.state === "RUNNING" ||
-      project.state === "PAUSED" ||
-      project.state === "WAITING_EXECUTOR" ||
-      project.state === "RE_AUDITING" ||
-      project.state === "PUBLISHING" ||
-      project.state === "QUIESCENT" ||
-      project.state === "WAITING_AUTHORIZATION"
+      [
+        "RUNNING",
+        "PAUSED",
+        "WAITING_EXECUTOR",
+        "RE_AUDITING",
+        "PUBLISHING",
+        "QUIESCENT",
+        "WAITING_AUTHORIZATION",
+        "BLOCKED",
+        "NO_PROGRESS",
+      ].includes(project.state)
     ) {
       project.state = "STOPPED";
       project.stop = { by: "operator", code: null, reason, at };
+      // T-619: stopping a campaign closes any open iteration so historical
+      // stopped campaigns never keep showing stale "open" iterations.
+      for (const iter of project.iterations) {
+        if (iter.outcome === "open") {
+          iter.outcome = "failed";
+          iter.completedAt = at;
+          iter.failure = reason;
+        }
+      }
+      project.campaignId = null;
+      project.runId = null;
     }
   }
   campaign.updatedAt = at;
@@ -630,12 +1144,18 @@ export function zaicodeAuditAutopilotGrantCovers(
     return { covered: false, reason: "the recorded grant carries no valid goal ingress" };
   }
   if (!/^(?:E|SRC)-0*[1-9][0-9]*$/.test(grant.authoritySource)) {
-    return { covered: false, reason: `the recorded authority source ${grant.authoritySource || "(none)"} is not an event id` };
+    return {
+      covered: false,
+      reason: `the recorded authority source ${grant.authoritySource || "(none)"} is not an event id`,
+    };
   }
   if (!(ZAICODE_AUDIT_AUTOPILOT_GRANT_SCOPES as readonly string[]).includes(grant.scope)) {
     // SAIPEN has exactly two grant scopes. Anything else is a value this module
     // does not understand, which cannot be read as permission.
-    return { covered: false, reason: `the recorded grant scope ${grant.scope || "(none)"} is not a SAIPEN grant scope` };
+    return {
+      covered: false,
+      reason: `the recorded grant scope ${grant.scope || "(none)"} is not a SAIPEN grant scope`,
+    };
   }
   return { covered: true, reason: `covered by ${grant.authoritySource} (${grant.scope})` };
 }
@@ -778,9 +1298,9 @@ export const ZAICODE_AUDIT_AUTOPILOT_ALLOWED_TRANSITIONS: Readonly<
   QUIESCENT: ["RE_AUDITING", "RUNNING", "PAUSED", "STOPPED"],
   WAITING_AUTHORIZATION: ["RUNNING", "PAUSED", "STOPPED", "BLOCKED"],
   PAUSED: ["RUNNING", "RE_AUDITING", "WAITING_EXECUTOR", "PUBLISHING", "QUIESCENT", "STOPPED"],
-  CLEAN_VERIFIED: ["QUIESCENT", "RE_AUDITING", "RUNNING", "STOPPED"],
+  CLEAN_VERIFIED: ["QUIESCENT", "RE_AUDITING", "RUNNING", "STOPPED", "BLOCKED"],
   NO_PROGRESS: ["RUNNING", "STOPPED"],
-  BLOCKED: ["RUNNING", "STOPPED"],
+  BLOCKED: ["RUNNING", "STOPPED", "CLEAN_VERIFIED"],
   STOPPED: [],
 };
 
@@ -813,7 +1333,9 @@ export function zaicodeAuditAutopilotBeginReaudit(
   const project = zaicodeAuditAutopilotProject(campaign, workspaceKey);
   if (
     !project ||
-    (project.state !== "WAITING_EXECUTOR" && project.state !== "RUNNING" && project.state !== "QUIESCENT")
+    (project.state !== "WAITING_EXECUTOR" &&
+      project.state !== "RUNNING" &&
+      project.state !== "QUIESCENT")
   ) {
     return false;
   }
@@ -832,8 +1354,16 @@ export function zaicodeAuditAutopilotEnterQuiescent(
   const project = zaicodeAuditAutopilotProject(campaign, workspaceKey);
   if (!project) return false;
   if (project.state !== "CLEAN_VERIFIED" && project.state !== "RUNNING") return false;
+  if (campaign.directorConfig?.enabled && project.directorConclusionStatus !== "CLEAN_VERIFIED")
+    return false;
   project.state = "QUIESCENT";
   project.stop = { by: "converged", code: "QUIESCENT_VERIFIED", reason, at };
+  project.watchedSourceIdentity ??=
+    project.sourceIdentity ??
+    project.iterations.at(-1)?.completedSourceIdentity ??
+    project.iterations.at(-1)?.sourceIdentity ??
+    null;
+  project.lastSourceWatchAt = null;
   campaign.updatedAt = at;
   zaicodeAuditAutopilotRollUp(campaign, at);
   return true;

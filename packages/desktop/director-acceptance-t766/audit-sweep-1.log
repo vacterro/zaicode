@@ -1,0 +1,333 @@
+(node:29660) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ A. one Start opens exactly one Quick3 iteration and works it (52.6085ms)
+✔ A1. Director model override and frozen prompt reach the existing Quick3 campaign (40.9452ms)
+✔ A1b. Director concurrency cap limits first dispatch and settings update persists (70.1665ms)
+✔ A2. Director Start refuses a missing model when fallback is disabled (2.1423ms)
+✔ B. a second tick never dispatches a duplicate audit for the same iteration (44.3879ms)
+✔ C. a restart resumes from the store instead of starting over (29.0868ms)
+✔ D. a clean audit is recorded, and a second clean audit converges (49.8656ms)
+✔ D1. source drift during Quick3 blocks its verdict before convergence (26.5351ms)
+✔ E. findings dispatch exactly one repair and never count as clean (23.0718ms)
+✔ E2. Director findings reach the authoritative executor automatically on repair (82.1739ms)
+✔ F. a finished repair forces a fresh audit on the NEW revision (92.5072ms)
+✔ G. a repair that leaves the source byte-identical is refused (55.6607ms)
+✔ H. without a grant the audit still runs but no repair is dispatched (25.3387ms)
+✔ I. an artifact edited after validation is refused, not absorbed (35.4545ms)
+✔ J. a report that fails its gate is refused even with a matching digest (26.6351ms)
+✔ K. an audit campaign that never materialised blocks instead of looping (38.9556ms)
+✔ L. pause stops dispatch and resume lets the next iteration open (42.7966ms)
+✔ M. a landed rejected report gets one bounded corrective re-dispatch (489.5962ms)
+✔ M3. a rejected report whose corrective attempts are spent stays blocked (70.8892ms)
+✔ M2. a wave that finished without writing its report is re-dispatched, then reported as a bounded failure (46.9973ms)
+✔ M3. a late report on a retried wave is accepted, so recovery ends in a real audit (30.9377ms)
+✔ N. findings repeated verbatim escalate through the ladder before NO_PROGRESS (112.652ms)
+✔ O. multi-project campaigns advance independently (29.5945ms)
+✔ P. a grant smuggled into the start request is ignored, not recorded (32.7783ms)
+✔ Q. stop cancels the in-flight audit and ends the campaign for good (40.2978ms)
+✔ R. a stop that cannot interrupt the worker says so instead of claiming success (35.5218ms)
+✔ S. pause keeps the in-flight audit alive and resume does not duplicate it (25.9175ms)
+✔ T. refreshGrant takes authority from SAIPEN and can withdraw it (35.1907ms)
+✔ U. a granted campaign may repair, and the grant survives a checkpoint (32.6603ms)
+✔ U2. a repair verifies authority with SAIPEN itself, not with the campaign's memory (22.4303ms)
+✔ U3. authority revoked in SAIPEN stops a repair the campaign had already recorded (26.4364ms)
+✔ V. a second campaign over a workspace another one is working dispatches nothing (43.9124ms)
+✔ W. the claim is released when the rival campaign stops (67.0885ms)
+✔ X. a paused campaign still holds its workspace claim (54.3834ms)
+✔ Y. authority verified for one project never covers another in the same campaign (41.1843ms)
+✔ Z. a published SAIPEN handoff enters a durable wait on the layer it published (39.4939ms)
+✔ Z2. a working executor is observed, and an unreachable one is never read as closed (45.2734ms)
+✔ Z3. a closed layer whose bytes did not move opens a bounded verified recovery (72.7773ms)
+✔ Z4. a closed layer on moved bytes opens a fresh full Quick3 iteration (46.8489ms)
+✔ Z5. the wait is durable: a restart in the waiting state keeps observing the same layer (47.5783ms)
+✔ Z6. a waiting campaign still holds its workspace claim (49.3524ms)
+✔ Z7. pausing a waiting campaign stops observation, and resume continues it (51.0921ms)
+✔ Z8. a delivered audit never also starts a local fix, whatever policy it recorded (25.47ms)
+✔ Z9. Brick A: setProjectAutopilotEnabled without authority reports WAITING_AUTHORIZATION (11.3061ms)
+✔ Z10. Brick A: setProjectAutopilotEnabled with authority advances project to RUNNING (30.7349ms)
+✔ Z11. Brick A: setProjectAutopilotEnabled false pauses active scheduling while preserving records (59.0012ms)
+✔ Z12. Composer start: a pinned executorSessionId is born bound and admission never re-binds it (57.479ms)
+✔ Z13. Composer start without a pin stays null until admission binds a real handback (56.8426ms)
+✔ Z14. SAIHANDOFF §4: local Director OFF detaches one project of a multi-project campaign (61.6699ms)
+✔ Z15. SAIHANDOFF §4: local OFF detaches an open executor wait; a late completion cannot reopen it (75.2942ms)
+✔ Z16. SAIHANDOFF §4: a stale pinned campaign is refused, never silently re-created (26.9171ms)
+✔ Z17. SAIHANDOFF §7: a nonexistent pinned session is refused at dispatch, recorded, and recoverable (42.5174ms)
+✔ Z18. SAIHANDOFF §7: an authority refusal keeps the pin; a canonical resolution promotes it (62.3623ms)
+✔ Z19. SAIHANDOFF §3: a one-shot request is durable, idempotent, and survives a Host restart (19.8373ms)
+✔ Z20. SAIHANDOFF §3: admission fires on the pinned session's settled turn and coalesces duplicates (241.2927ms)
+✔ Z21. SAIHANDOFF §3: cancellation frees a queued request; a started one belongs to its campaign (202.2896ms)
+✔ Z22. SAIHANDOFF §3+§5: a one-shot attaches to an existing live mission instead of competing (154.2536ms)
+✔ Z23. SAIHANDOFF-6 §5: a missing Director policy durably waits for configuration instead of consuming the request (183.6673ms)
+✔ Z24. §10: a refused-but-landed wave report is corrected inside the SAME open iteration (49.3568ms)
+✔ Z25. §10: an exhausted corrective budget is a real AUDIT_INCOMPLETE, not a retry loop (29.5608ms)
+✔ Z26. §11: ENTER_WATCHING on an unexamined project never certifies quiescence (68.7596ms)
+✔ Z27. §11: ENTER_WATCHING after a canonical CLEAN_VERIFIED conclusion enters watching (153.2234ms)
+(node:31644) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ a saved campaign reads back with its iteration history intact (31.0786ms)
+✔ a truncated record reads as absent rather than as a fresh campaign (15.4556ms)
+✔ a campaign of another schema version is not adopted silently (9.5881ms)
+✔ a record under the wrong directory is not adopted as that campaign (23.7582ms)
+✔ list skips unreadable records and returns the newest first (56.3168ms)
+✔ concurrent writers for one campaign are serialised, so a read-modify-write cannot interleave (59.0771ms)
+✔ a writer that arrives while the queue is draining still waits its turn (77.8075ms)
+✔ a failing writer does not wedge the queue for the next one (21.0878ms)
+(node:24252) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ Quick3 Batch: creation and idempotent admission accounting (172.8693ms)
+✔ Quick3 Batch: global worker capacity limits concurrent dispatches across workspaces (251.0488ms)
+✔ Quick3 Batch: batch lifecycle (pause, resume, stop, retry) (683.6334ms)
+✔ Quick3 Batch: getActiveWorkers reports running worker identities truthfully (139.8947ms)
+✔ Quick3 Batch: pause establishes dispatch fence and resume releases it (227.4161ms)
+✔ Quick3 Batch: policy isolation between batches and global settings (170.034ms)
+✔ Quick3 Batch: the post-audit choice is recorded on the batch and reaches every campaign (145.7331ms)
+✔ Quick3 Batch: request idempotency and write-ahead admission recovery (171.5846ms)
+✔ Quick3 Batch: 40 completed campaigns reconcile to COMPLETE without history cap truncation (975.6468ms)
+✔ Quick3 Batch: per-wave model policy resolves distinct models across waves (122.8451ms)
+✔ Quick3 Batch: repeated launch creates new batch and detects request conflicts (200.8054ms)
+✔ Quick3 Batch: crash-safe admission reconciliation adopts existing and completes missing members (98.3246ms)
+✔ Quick3 Batch: batch pause fence holds after job title is renamed (146.6192ms)
+✔ Quick3 Batch: blocked project does not prevent other batch members from dispatching (170.6207ms)
+✔ Quick3 Batch: model policy fails honestly without dispatch and respects fallback when enabled (147.4588ms)
+✔ Quick3 Batch: admission locks memory remains bounded after settlement (248.8443ms)
+✔ Quick3 Batch DEFECT A1: pause during in-flight admission preserves PAUSED and prevents dispatch (240.1975ms)
+✔ Quick3 Batch DEFECT A2: reconciliation preserves PAUSED and CANCELLED without resurrecting work (88.6166ms)
+✔ Quick3 Batch DEFECT A3: terminal status is PARTIAL when selected projects are rejected or blocked (280.8953ms)
+✔ Quick3 Batch SRC-280:R001: CAS lifecycle revision prevents stale resume continuation from overriding newer pause or stop (571.9624ms)
+✔ Quick3 Batch SRC-280:R002: idempotent createBatch retry during admitting adopts existing campaigns without duplicate generation (168.6011ms)
+✔ Quick3 Batch SRC-280:R004: canDispatchJob fails closed on orphaned batch jobs (127.8989ms)
+✔ Quick3 Batch SRC-280:R005: complete request fingerprint detects changed project workspacePath on same requestId (83.4325ms)
+✔ Quick3 Batch SRC-281:R001: truthful termination lifecycle and stopDetails reporting (212.9658ms)
+✔ Quick3 Batch SRC-281:R003: strict lineage and attempt validation in canDispatchJob (112.287ms)
+✔ Quick3 Batch SRC-281:R004: authoritative worker projections with batchId, campaignId, generation (105.9339ms)
+✔ Quick3 Batch SRC-281:R005: authoritative aggregated batch stats for large batch (40 projects) (1170.6649ms)
+✔ Quick3 Batch SRC-282:R001: stopping reconciliation tracks confirmed Host execution state and preserves stop_partial/stop_failed across restarts (405.1773ms)
+✔ Quick3 Batch SRC-282:R002: atomic capacity reservation prevents oversubscription races across pump, pumpAll, and direct dispatch (201.485ms)
+✔ Quick3 Batch SRC-282:R003 & R004: bounded reconciliation cost and indexed worker projections (236.8671ms)
+[2026-12-09 13:27:42.002] [pid:14848] [zcode-task-service] [zcode-task-service] 历史快照读取完成 {
+  clientMode: 'desktop-continuous',
+  durationMs: 1,
+  indexDurationMs: 0,
+  messageLimit: null,
+  projectionDurationMs: 1,
+  resumeDurationMs: 0,
+  snapshotKind: 'session',
+  stats: {
+    assistantMessages: 0,
+    bodyRefs: 0,
+    contentChars: 0,
+    fileChanges: 0,
+    historyTotalMessages: 0,
+    messages: 0,
+    slashCommands: 0,
+    thoughtChars: 0,
+    toolCalls: 0,
+    toolSliceMessages: 0,
+    truncatedBefore: false,
+    userMessages: 0
+  },
+  taskId: 'audit-task',
+  workspaceIdentity: null,
+  workspacePath: 'V:/audit-fixture'
+}
+[2026-12-09 13:27:42.003] [pid:14848] [zcode-task-service][trace:72f565f0-1d10-4051-b0d4-c56feb9e2786] ZCode task facade sendPrompt 开始 {
+  attachmentCount: 0,
+  queryId: null,
+  reason: 'direct',
+  taskId: 'audit-task',
+  textLength: 22,
+  workspaceIdentity: null,
+  workspaceKey: 'V:/audit-fixture',
+  workspacePath: 'V:/audit-fixture'
+}
+[2026-12-09 13:27:42.003] [pid:14848] [zcode-task-service][trace:72f565f0-1d10-4051-b0d4-c56feb9e2786] ZCode task facade sendPrompt ACK {
+  durationMs: 0,
+  queryId: null,
+  reason: 'direct',
+  taskId: 'audit-task',
+  workspaceIdentity: null,
+  workspaceKey: 'V:/audit-fixture',
+  workspacePath: 'V:/audit-fixture'
+}
+(node:14848) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ task service forwards audit campaign identity in the V4 sendText payload (13.8243ms)
+(node:31080) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ TEST-01/TEST-02: one completed Quick3 audit publishes exactly one complete handoff (789.5788ms)
+✔ TEST-07: repeated controller passes never publish a second layer (495.7301ms)
+✔ TEST-08/TEST-18: an offline recipient keeps the pending handoff and a restart retries the same operation (398.1768ms)
+✔ TEST-10: a new audit run is a new generation with its own operation and layer (551.5901ms)
+✔ TEST-15: a clean audit is published and invents no repair ticket (370.1093ms)
+✔ TEST-14: an incomplete campaign never publishes anything (563.5379ms)
+✔ TEST-09: the layer comes from SAIPEN's answer, never from a number this app computed (285.8501ms)
+✔ TEST-11: SAIPEN consuming the inbox layer does not remove the master evidence (340.0608ms)
+✔ TEST-13: command-shaped prose in a report stays data (291.2761ms)
+✔ TEST-12: a SAIPEN-owned delivery refuses a parallel ZAICODE fix job (330.0781ms)
+✔ a workspace SAIPEN does not govern keeps the pre-T-430 handoff and records no failed delivery (297.739ms)
+(node:25196) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ TEST-06/TEST-16: an ordinary `saipen continue` routes to a pending layer with no ZAICODE at all (12691.5885ms)
+✔ §11 cross-harness: ZAICODE publishes into a real SAIPEN project, and SAIPEN alone consumes it (4663.8518ms)
+✔ §12 real inbox: the layer reader maps a live SAIPEN answer, never guessing closure (4778.273ms)
+✔ §13 real grant boundary: a freshly governed project grants nothing, and the reader says so (6503.1057ms)
+(node:24312) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ a resolution written by one process is visible to the next one (20.5289ms)
+✔ a stored record names the workflow policy as the decider, never a human (9.9094ms)
+✔ appending after a torn tail keeps both the old and the new entry (40.7077ms)
+✔ an unreadable line is skipped and the rest of the journal still reads (59.3544ms)
+(node:23080) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ 1. a completed executor admits exactly one review (582.402ms)
+✔ 2. an executor that is still running admits nothing (550.8606ms)
+✔ 3. a reload does not produce a second review (486.5591ms)
+✔ 4. a host restart resumes the pending review instead of restarting it (1505.3962ms)
+✔ 5. validated findings produce exactly one remediation dispatch (434.1546ms)
+✔ 6. a completed remediation starts the next cycle (720.5183ms)
+✔ end to end: REVIEW -> FINDINGS -> FIX -> REVIEW -> CLEAN, on real files (756.5824ms)
+✔ 8. a clean claim without deterministic evidence is UNVERIFIED, never clean (482.0014ms)
+✔ 9. the same findings twice stop the loop instead of cycling forever (681.8319ms)
+✔ 10. a cancellation dispatches nothing afterwards (772.8003ms)
+✔ 11. an unavailable reviewer agent parks the run recoverably, not silently (264.8552ms)
+✔ 12. foreign SAIPEN ownership delivers findings but mutates no source (501.6288ms)
+✔ 13. evidence that cannot be written never reaches a reviewer (246.3739ms)
+✔ 14. a review artifact from another identity is rejected, never reconciled (380.2873ms)
+✔ 15. the source identity moves when bytes move, even with an identical file list (0.548ms)
+✔ 16. audit feedback carries agent provenance and grants no human authorization (1034.4228ms)
+✔ 17. the cycle limit is terminal, never extended by itself (679.0668ms)
+✔ 17b. ten cycles end in STOPPED_LIMIT with the counter intact (3012.9558ms)
+✔ 18. a crash during remediation reconciles the existing job and never duplicates it (1131.7101ms)
+✔ recovery: reconcile advances every non-terminal run once (232.0692ms)
+✔ admission refuses a conflicting loop for the same workspace (188.9835ms)
+✔ admission refuses when the project's automatic audit mode is off, and audit-now still works (154.7025ms)
+✔ evidence packaging excludes secrets, build output and local state by policy (286.3834ms)
+✔ operator settings clamp cycles to the supported range (86.7399ms)
+✔ an external reviewer without consent parks instead of silently self-auditing (256.1768ms)
+✔ an external reviewer with consent falls back to a self-audit and says so (893.2711ms)
+✔ a malformed reviewer result is retried and then bounded (383.4687ms)
+✔ 19. a finding the fix never reports stays STILL_OPEN and blocks a clean verdict (709.1382ms)
+✔ 20. a fix claim without evidence is UNVERIFIED, never FIXED_VERIFIED (1386.1425ms)
+✔ 21. a failing acceptance gate downgrades a fixed claim to UNVERIFIED (629.1022ms)
+✔ 22. an unavailable original executor is an explicit fallback, never a continuation (397.5193ms)
+✔ 23. a tampered evidence package is refused before findings are acted on (731.7742ms)
+✔ 24. a governed project with no canonical ownership query refuses to mutate source (370.688ms)
+✔ 25. an incomplete source scan is recorded and refuses a clean verdict (1.1473ms)
+✔ 26. the terminal event of the loop's own jobs advances the cycle with no poller (647.6344ms)
+✔ 27. two concurrent admission events for one workspace produce exactly one loop (733.0428ms)
+✔ 28. an unavailable gate set is not a pass: no gate, no clean verdict (423.4013ms)
+✔ 29. the gate runner refuses an unusable configuration and keeps real gate evidence (246.3667ms)
+✔ 30. Brick B: admission refuses duplicate loop when A3 autopilot controller is active for the workspace (1.06ms)
+(node:21640) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ a planned campaign says which project, where it is, and that it is waiting (2.9023ms)
+✔ a running campaign names the wave and the agent it runs on (0.4085ms)
+✔ a partial wave is called out as partial, not just as running (0.5249ms)
+✔ a blocked campaign is not counted as spare reserve (0.2366ms)
+✔ a finished campaign says so and has no wave left to point at (0.3654ms)
+✔ elapsed is measured from generation and never goes negative (0.2211ms)
+✔ a campaign written by an older build still reads (0.363ms)
+✔ elapsed formats the way a person reads it (0.3691ms)
+(node:10632) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ unlimited admission takes slots beyond four without duplicates (91.6514ms)
+✔ a released slot is reused by the next admitted project (83.6682ms)
+✔ a campaign cannot exceed its own configured concurrency (30.0199ms)
+✔ two campaigns request admission and both win under unlimited mode (31.7672ms)
+✔ a lease bound to a stopped campaign is reclaimed instead of blocking a slot (19.5716ms)
+✔ a lease whose audit campaign is still open survives reconciliation (25.2112ms)
+✔ a fresh unbound lease is protected by the admission settle window (14.5971ms)
+(node:23564) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ T-337: project AUTO overrides survive reopen and preserve peers, defaults and run identity (186.7088ms)
+✔ T-337: global OFF admits only an enabled project, including its A3 override (192.8508ms)
+✔ T-337: global ON respects an OFF project while admitting its enabled peer (122.2587ms)
+✔ T-337: disabling a project during queue inspection rejects stale automatic admission (600.1875ms)
+✔ generate is generate-first: planned, no job dispatched (100.2424ms)
+✔ work dispatches wave 1 and the campaign starts running (106.3688ms)
+✔ Director prompt is persisted and reaches the real Quick3 job instructions (127.5665ms)
+✔ a campaign is bound to one run, one profile manifest and one source identity (123.0897ms)
+✔ full A3: three valid reports chain to complete AND write the combined handoff (249.0916ms)
+✔ the combined handoff is byte-stable: its recorded digest IS the file on disk (310.3007ms)
+✔ a report missing the terminal line blocks the campaign and never advances (170.0922ms)
+✖ T-133 a blocked wave is re-checked quietly: one warning, no rewrite, and a report fixed later still advances it (150.7545ms)
+✔ T-629: a saved CORE report with a heading-form done marker is accepted on the first pass (467.4791ms)
+✔ T-629: a Director-style campaign keeps its own wave policy when the manual switch is off (584.7179ms)
+✔ plan-shaped output is rejected by name and does not advance the wave (157.1696ms)
+✔ a report from another run cannot satisfy this campaign (155.21ms)
+✔ a chained wave must carry its predecessor's hash (211.9525ms)
+✔ retry re-runs the SAME wave and never moves the wave index (588.2932ms)
+✔ a restart before dispatch produces exactly one Core (134.1793ms)
+✔ a restart after dispatch never duplicates the Core (284.0358ms)
+✔ cancel stops a running campaign and its wave job (267.4177ms)
+✔ a cancelled campaign keeps the artifacts it already proved (288.8768ms)
+✔ SRC-058: a reconcile queued behind cancel does not turn the cancelled campaign into blocked (109.8966ms)
+✔ Fix with SAIPEN consumes the exact combined artifact and records the drift (271.6587ms)
+✔ Fix with SAIPEN refuses before the combined artifact exists (135.5368ms)
+✔ an old campaign's artifacts cannot satisfy a new run (280.4423ms)
+✔ SRC-060: getState says who audits, on which model, and where the running wave is (155.7118ms)
+✔ T-398: getState reads the wave's activity from the session projection, not the host lease (126.3538ms)
+✔ smart mode: empty board + nothing running starts a campaign; a full board does not (142.083ms)
+✔ parallel: an audit campaign runs alongside other queue work (own jobs, shared queue) (103.4894ms)
+✔ state persists to campaign.json under the audit root (106.9093ms)
+✔ T-141: archiving a planned audit preserves its files and hides the entry across reloads (110.1524ms)
+✔ T-141: archiving refuses a running wave and keeps it visible (145.1169ms)
+✔ T-141: a cancelled audit with a failed runtime stop cannot be archived (150.3418ms)
+✔ T-244: a rejected cancel leaves the campaign running and launches nothing (406.1765ms)
+✔ T-244: a rejected cancel inside retry never launches a replacement wave (188.5098ms)
+✔ T-403: a reconcile failure is logged and marked, siblings still reconcile (161.6691ms)
+✔ T-438: a rejected jobService.get for fixJobId or remediationJobId is recorded as a read failure (107.262ms)
+✔ T-67: the campaign history is capped; every active campaign always reconciles (660.6527ms)
+✔ R008: the wave switch is on when nothing has ever written it (85.6034ms)
+✔ R008: with the switch off a valid wave 1 parks instead of generating wave 2 (157.7484ms)
+✔ R008: the operator's own Continue starts the next wave even with the switch off (238.1811ms)
+✔ R008: turning the switch back on releases the held campaign by itself (340.949ms)
+✔ R008: the switch does NOT start a campaign the operator planned by hand (105.1465ms)
+✔ R008: the switch is persisted per install, not per session (109.1804ms)
+✔ E2: with the wave switch off Auto Continue admits ZERO automatic campaigns (172.8297ms)
+✔ E2: with the switch off the sweep does not resume a hand-planned campaign by itself (139.369ms)
+✔ E2: re-enabling the switch resumes automatic admission without duplicates (140.6527ms)
+✔ AUTO audit opt-out persists independently and manual audits still complete all three waves (231.7142ms)
+✔ T-628: Auto Collect persists independently and defaults OFF (106.434ms)
+✔ AUTO audit opt-out admits no campaigns and re-enabling starts exactly one (146.8858ms)
+✔ AUTO audit opt-out leaves a previously planned automatic campaign waiting (135.5242ms)
+✔ AUTO audit opt-out during a pending sweep read prevents later admission (94.0632ms)
+✔ T-737: per-project Reviewer mode persists beside AUTO and leaves AUTO untouched (122.0638ms)
+✔ T-737: a global Reviewer default is overridden per project (108.0497ms)
+✔ T-737: REV OFF blocks automatic A3 admission; ADVISORY admits reports only (289.2662ms)
+✔ T-737: AUTO keeps the automatic repair policy; ADVISORY changes only the follow-up (247.4143ms)
+✔ T-737: switching REV OFF cancels an already running automatic review (136.3486ms)
+(node:27388) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ 有界读取：未达上限的行数与全量读取完全一致 (119.4307ms)
+✔ 有界读取：终结历史只留下最新的 limit 行，仍是升序尾部 (53.708ms)
+✔ 有界读取：窗口之外仍在跑的任务一条都不能被截掉 (52.1969ms)
+✔ 有界读取：created_at 相同的行按 sort_order 划窗口边界 (47.5648ms)
+✔ 有界读取的两条生产语句都由 0007 的索引满足，无 TEMP B-TREE (77.4466ms)
+ℹ tests 237
+ℹ suites 0
+ℹ pass 236
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 31601.2657
+
+✖ failing tests:
+
+test at test\zaicodeAudits.test.ts:1:14904
+✖ T-133 a blocked wave is re-checked quietly: one warning, no rewrite, and a report fixed later still advances it (150.7545ms)
+  AssertionError [ERR_ASSERTION]: the rejection is reported once
+  
+  2 !== 1
+  
+      at TestContext.<anonymous> (V:\___VAC\__K\__CODE\_AI_STUFF_AGENTIC\_ZAICODE\zcode\packages\services\test\zaicodeAudits.test.ts:494:12)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 2,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

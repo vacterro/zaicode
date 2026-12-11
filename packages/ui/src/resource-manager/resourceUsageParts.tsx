@@ -163,6 +163,7 @@ function ProcessRow({
   metric: UsageMetric;
   samplingText: string;
 }) {
+  const sampled = process.sampled && (metric !== "cpu" || process.cpuSampled !== false);
   return (
     <div
       className={cn(
@@ -185,9 +186,9 @@ function ProcessRow({
       <div className="text-right font-mono text-foreground-subtle">{process.pid}</div>
       <div
         className="text-right font-mono text-foreground-subtle"
-        title={process.sampled ? undefined : samplingText}
+        title={sampled ? undefined : samplingText}
       >
-        {!process.sampled
+        {!sampled
           ? UNSAMPLED_PLACEHOLDER
           : metric === "cpu"
             ? formatPercent(process.cpuPercent)

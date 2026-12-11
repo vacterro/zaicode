@@ -11,6 +11,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip.js";
 import { ToolSummaryRow, type ToolSummaryAction } from "@/ToolCallBlocks/ToolSummaryRow.js";
+import { ToolTimingInlineLabel } from "@/ToolCallBlocks/ToolTimingInlineLabel.js";
 import { uiMemoryDiagnosticsRegistry } from "@/lib/memoryDiagnostics.js";
 import { useExpandedTranscript, useTranscriptSectionsView } from "@/lib/transcriptView.js";
 
@@ -305,6 +306,17 @@ function ToolLayoutComponent({
     ) : (
       statusWordNode
     );
+  // SRC-548: START/ELAPSED 必须本身就在行上，而不是只在后端报告里。
+  // 没有 provider（如权限弹窗复用本组件）时该标签自己渲染 null。
+  const summaryStatusNode =
+    statusNode === null || statusNode === undefined ? (
+      <ToolTimingInlineLabel />
+    ) : (
+      <span className="inline-flex shrink-0 items-center gap-1.5">
+        {statusNode}
+        <ToolTimingInlineLabel />
+      </span>
+    );
 
   return (
     <Collapsible
@@ -343,7 +355,7 @@ function ToolLayoutComponent({
         separator={summaryContentSeparator}
         showIcon={showIcon}
         sourceLabel={sourceLabel}
-        statusNode={statusNode}
+        statusNode={summaryStatusNode}
         title={summaryTitle}
         toggleAriaLabel={intl.formatMessage({
           id: isExpanded ? "chat.toolCall.collapseDetails" : "chat.toolCall.expandDetails",

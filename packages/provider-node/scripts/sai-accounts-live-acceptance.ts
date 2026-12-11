@@ -120,6 +120,9 @@ async function armA(): Promise<void> {
   const subject = everything[0];
   if (subject) {
     const probe = await probeSharedAccount(host, subject.accountId, 30_000);
+    check("A8 an offline probe carries a recovery route, not a silent terminal reading",
+      probe.state !== "offline" || Boolean(probe.nextAction?.trim()),
+      `${probe.state} ${probe.detail ?? ""} ${probe.nextAction ?? "no next action"}`);
     check("A8 a probe answers with a reading or a typed state",
       probe.state !== undefined, `${probe.state} ${probe.detail ?? ""}`);
     console.log(`       probe ${subject.displayName}: state=${probe.state} ` +

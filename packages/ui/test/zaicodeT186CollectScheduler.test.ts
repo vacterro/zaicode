@@ -23,7 +23,7 @@ test("one ready generation is not redelivered across composer delivery attempts"
   };
   for (let attempt = 0; attempt < 50; attempt++)
     await guard.collect("workspace-a", ready(), send);
-  assert.deepEqual(commands, ["saipen collect saihunt"]);
+  assert.deepEqual(commands, ["saipen sub collect saihunt"]);
   await guard.collect("workspace-a", ready("HUNT-002"), send);
   await guard.collect("workspace-a", ready("HUNT-002", "head-b"), send);
   await guard.collect("workspace-b", ready("HUNT-002", "head-b"), send);
@@ -42,7 +42,7 @@ test("new producers do not reset earlier producer admission, and order changes d
   await guard.collect("workspace", hunt, send);
   await guard.collect("workspace", [...wiki, ...hunt], send);
   await guard.collect("workspace", [...hunt, ...wiki], send);
-  assert.deepEqual(commands, ["saipen collect saihunt", "saipen collect saiwiki"]);
+  assert.deepEqual(commands, ["saipen sub collect saihunt", "saipen collect saiwiki"]);
 });
 
 test("rejected or throwing local submission does not consume admission; manual retry remains possible", async () => {

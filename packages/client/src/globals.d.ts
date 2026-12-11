@@ -315,6 +315,25 @@ declare global {
       getDesktopSessionActivity?(): Promise<{
         runningAgentSessionCount: number;
       }>;
+      /** ZAICODE (SRC-358/T-510)：Host-owned 执行租约，main 进程原子裁定准入 */
+      acquireHostExecutionLease?(
+        request: import("@zcode/shared").ZaicodeHostExecutionLeaseAdmitRequest,
+      ): Promise<import("@zcode/shared").ZaicodeHostExecutionLeaseResult>;
+      markHostExecutionAccepted?(
+        request: import("@zcode/shared").ZaicodeHostExecutionLeaseMutationRequest,
+      ): Promise<import("@zcode/shared").ZaicodeHostExecutionLeaseResult>;
+      markHostExecutionRunning?(
+        request: import("@zcode/shared").ZaicodeHostExecutionLeaseMutationRequest,
+      ): Promise<import("@zcode/shared").ZaicodeHostExecutionLeaseResult>;
+      settleHostExecutionLease?(
+        request: import("@zcode/shared").ZaicodeHostExecutionLeaseMutationRequest,
+      ): Promise<import("@zcode/shared").ZaicodeHostExecutionLeaseResult>;
+      releaseHostExecutionLease?(
+        request: import("@zcode/shared").ZaicodeHostExecutionLeaseMutationRequest,
+      ): Promise<import("@zcode/shared").ZaicodeHostExecutionLeaseResult>;
+      onHostExecutionLeaseChanged?(
+        callback: (lease: import("@zcode/shared").ZaicodeHostExecutionLease) => void,
+      ): () => void;
       /** 注册更新安装后的版本说明，返回 disposer */
       onPostUpdateReleaseNotes(
         callback: (payload: PostUpdateReleaseNotesPayload) => void,

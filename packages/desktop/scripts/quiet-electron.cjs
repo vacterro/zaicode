@@ -9,11 +9,16 @@
 //   * Chromium treats an off-screen window as "occluded" and throttles rAF and
 //     timers to about 1 Hz. The launch flags below keep the hidden renderer at
 //     full rate, so what a gate measures is the layout a user would get.
+//   * Chromium audio is muted from launch, including before Playwright attaches.
+//   * Browser notifications and Electron native toasts are suppressed in the
+//     test process, including completion toasts from non-focusable windows.
 //
 // Playwright drives the page over CDP, which needs neither OS focus nor a
 // painted window: clicks, typing, `setViewportSize` and screenshots all work
 // off-screen.
 const QUIET_LAUNCH_ARGS = [
+  "--mute-audio",
+  "--disable-notifications",
   "--disable-backgrounding-occluded-windows",
   "--disable-renderer-backgrounding",
   "--disable-background-timer-throttling",
@@ -37,10 +42,12 @@ const QUIET_WINDOW_POSITION = -32000;
 async function quietWindows(app) {
   if (!app) return;
   await app
-    .evaluate(({ BrowserWindow }, position) => {
+    .evaluate(({ BrowserWindow, Notification }, position) => {
       for (const win of BrowserWindow.getAllWindows()) {
-        if (win.isDestroyed() || !win.isFocusable()) continue;
+        if (win.isDestroyed()) continue;
         try {
+          win.webContents.setAudioMuted(true);
+          if (!win.isFocusable()) continue;
           // setSkipTaskbar/setFocusable are what stop Windows raising the
           // window; blur() alone would let it take focus once at creation.
           win.setSkipTaskbar(true);
@@ -51,6 +58,7 @@ async function quietWindows(app) {
           // A window destroyed between the check and the call is fine.
         }
       }
+      Notification.prototype.show = function suppressTestNotification() {};
     }, QUIET_WINDOW_POSITION)
     .catch(() => undefined);
 }

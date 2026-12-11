@@ -49,7 +49,10 @@ import {
   zaicodeWorkerPromptNeedsFile,
 } from "../src/zaicode/zaicodeEngines.js";
 import { normalizeZaicodeAliveWorkers } from "../src/zaicode/zaicodeWorkerRecovery.js";
-import { zaicodeAuditProgressFor } from "../src/zaicode/zaicodeAuditStore.js";
+import {
+  zaicodeAuditCampaignDirectorOwner,
+  zaicodeAuditProgressFor,
+} from "../src/zaicode/zaicodeAuditStore.js";
 
 function task(patch: Partial<ZCodeTaskMeta> & { taskId: string }): ZCodeTaskMeta {
   return {
@@ -67,7 +70,9 @@ function live(
   meta: ZCodeTaskMeta,
   phase: "running" | "completedSuccess" | "completedInterrupted" | "error",
 ): ZCodeTaskMeta {
-  return attachTaskListRowActivity(meta, { phase, lastActivityAt: 1, hasBackgroundWork: false });
+  // T-628: a live row carries a real, recent activity stamp. An epoch stamp (the
+  // old fixture value) is silence past the stall window and must not read RUNNING.
+  return attachTaskListRowActivity(meta, { phase, lastActivityAt: Date.now(), hasBackgroundWork: false });
 }
 
 function brief(
@@ -229,10 +234,11 @@ test("project START: MAIN continues in place, a cut-off session becomes MAIN, fr
 });
 
 test("project A3 badge sums only active campaign wave progress", () => {
-  const campaign = (status: "planned" | "complete", states: string[]) =>
+  const campaign = (status: "planned" | "complete", states: string[], startedAt = "2026-01-01T00:00:00Z") =>
     ({
       workspacePath: "C:/p/a",
       status,
+      startedAt,
       waves: states.map((waveStatus, index) => ({ waveId: String(index), status: waveStatus })),
     }) as never;
   assert.deepEqual(
@@ -243,9 +249,38 @@ test("project A3 badge sums only active campaign wave progress", () => {
       ],
       "C:/p/a",
     ),
-    { complete: 1, total: 3, campaigns: 1 },
+    {
+      complete: 1,
+      total: 3,
+      campaigns: 1,
+      currentComplete: 1,
+      currentTotal: 3,
+      otherCampaigns: 0,
+    },
   );
   assert.equal(zaicodeAuditProgressFor([campaign("complete", ["complete"])], "C:/p/a"), null);
+});
+
+test("SAIHANDOFF-5 §8: two active 1/3 campaigns never read as one A3 2/6", () => {
+  const campaign = (startedAt: string, states: string[]) =>
+    ({
+      workspacePath: "C:/p/a",
+      status: "running",
+      startedAt,
+      waves: states.map((waveStatus, index) => ({ waveId: String(index), status: waveStatus })),
+    }) as never;
+  const progress = zaicodeAuditProgressFor(
+    [
+      campaign("2026-01-01T00:00:00Z", ["complete", "pending", "pending"]),
+      campaign("2026-01-02T00:00:00Z", ["complete", "running", "pending"]),
+    ],
+    "C:/p/a",
+  );
+  assert.equal(progress?.currentComplete, 1, "the newest campaign owns the row's iteration marks");
+  assert.equal(progress?.currentTotal, 3, "one A3 is three waves");
+  assert.equal(progress?.otherCampaigns, 1, "the other nonterminal campaign is named separately");
+  assert.equal(progress?.complete, 2, "the aggregate survives for history consumers");
+  assert.equal(progress?.total, 6);
 });
 
 // --- auto-continue after a crash (SRC-044) -----------------------------------------
@@ -985,3 +1020,44 @@ test("CLEAR ALL DONE K: MAIN, running and waiting sessions are never planned as 
   assert.ok(!planned.includes("ask"));
   assert.equal(planned.length, 162, "everything else is accounted for");
 });
+
+test("T647 §14: the row's iteration marks belong to the canonical Director owner, not the newest timestamp", () => {
+  const campaign = (
+    startedAt: string,
+    owner: string,
+    states: string[],
+  ) =>
+    ({
+      workspacePath: "C:/p/a",
+      status: "running",
+      startedAt,
+      directorPrompt: {
+        text: `Director evidence
+Autopilot campaign: ${owner}
+Source identity: git:abc`,
+        binding: { version: "1", fingerprint: "f", composedAt: startedAt },
+      },
+      waves: states.map((waveStatus, index) => ({ waveId: String(index), status: waveStatus })),
+    }) as never;
+  const owned = campaign("2026-01-01T00:00:00Z", "auto-owner-1234", [
+    "complete",
+    "pending",
+    "pending",
+  ]);
+  const unrelatedNewest = campaign("2026-01-05T00:00:00Z", "auto-other-9999", [
+    "complete",
+    "complete",
+    "running",
+    "pending",
+  ]);
+  assert.equal(zaicodeAuditCampaignDirectorOwner(owned), "auto-owner-1234");
+  const bound = zaicodeAuditProgressFor([unrelatedNewest, owned], "C:/p/a", {
+    directorOwnerIds: ["auto-owner-1234"],
+  });
+  assert.equal(bound?.currentTotal, 3, "the owned three-wave iteration owns the row");
+  assert.equal(bound?.currentComplete, 1);
+  assert.equal(bound?.otherCampaigns, 1);
+  const fallback = zaicodeAuditProgressFor([unrelatedNewest, owned], "C:/p/a");
+  assert.equal(fallback?.currentTotal, 4, "without owner evidence the newest campaign still wins");
+});
+

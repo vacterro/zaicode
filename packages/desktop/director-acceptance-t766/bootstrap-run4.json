@@ -1,0 +1,77 @@
+{
+  "ticket": "SAIHANDOFF-XXIX-BOOTSTRAP",
+  "scenario": "director-on-only-operator-action",
+  "classification": [
+    "controlled fixture SAIPEN settlement",
+    "distinct controlled Director model (t427-stub/SAIFREN-DIRECTOR) supervises while executor turns stay on t427-stub/SAIFREN",
+    "genuine packaged product model/tool execution; no operator turn was submitted by the driver",
+    "NOT live-provider evidence (SAIHANDOFF §24)"
+  ],
+  "executablePath": "V:\\___VAC\\__K\\__CODE\\_AI_STUFF_AGENTIC\\_ZAICODE\\zcode\\packages\\desktop\\dist-next\\win-unpacked\\ZAICODE.exe",
+  "executableSha256": "e838c83ed64e4a40ae822a49519e3f5f407d228ea9365ff3e6f6c30dcbd60a8f",
+  "asarSha256": "ca6bdd7eaa9a43dc03ac9c68e169d1fd6236a5afa3dbeac7be7b6f16f69efb31",
+  "buildMetadata": {
+    "appVersion": "0.0.3",
+    "buildCommitId": "6a293bdc",
+    "sourceRevision": "6a293bdc3cda2af459bc7d4a24770c23a0c42815",
+    "sourceFingerprint": "9f166769754bff8019e01021fb8ad9b8f16321a01fb22d86281cda652c572ee0",
+    "workingTreeDirty": true,
+    "buildTime": "2026-12-08T05:38:11.323Z",
+    "updateChannel": "local",
+    "runtimePackageIdentity": "zaicode-c3e8a0ac3953de4c150a74f91d0e74466f5a1062b5d94f579f6353ae8ee9568f",
+    "electronBuilderVersion": "26.8.1"
+  },
+  "driverNodeVersion": "v26.13.1",
+  "supervisingModel": "t427-stub/SAIFREN-DIRECTOR",
+  "executorModel": "t427-stub/SAIFREN",
+  "checks": {},
+  "observations": {
+    "profile": "V:\\_TEMP_\\zaicode-director-bootstrap-r4J5Kv",
+    "initialSource": "content:a6af9283f459f18e46d8eaf859769ffd36b8facc9fdd50d0b94754747e54fe54",
+    "seededSource": "export function add(a, b) { return a - b; }\nexport function divide(a, b) { return a / b; }\n",
+    "sessionsBeforeDirectorOn": [],
+    "providerRequestsBeforeDirectorOn": 0,
+    "directorEnabledAt": "2026-12-08T05:47:22.730Z",
+    "autopilotId": "577acc96-17c1-4a2d-b502-fd956493a6a6",
+    "projectKey": "V:\\_TEMP_\\zaicode-director-bootstrap-r4J5Kv\\ActualExecutorRepo",
+    "executorSessionId": "sess_ed42a3f8-c3a6-47e8-acd3-03f56301a77f",
+    "firstHandoffId": "saihandoff-001-direct-f2c3926c-3856-6ea858d6",
+    "firstHandoffState": {
+      "auditCampaignId": "direct-review:direct-f2c3926c-3856-4842-80f6-b4ec71a535c8",
+      "deliveryState": "REFUSED_RETRYABLE",
+      "targetSessionId": "sess_ed42a3f8-c3a6-47e8-acd3-03f56301a77f",
+      "sequenceNumber": 1,
+      "deliveryReason": "host failed (fault.command.executionFailed)"
+    },
+    "firstHandoffMarkdown": "# AI DIRECTOR — SAIHANDOFF #1\n\n- **Handoff ID:** saihandoff-001-direct-f2c3926c-3856-6ea858d6\n- **Project:** ActualExecutorRepo (V:\\_TEMP_\\zaicode-director-bootstrap-r4J5Kv\\ActualExecutorRepo)\n- **Workspace:** V:\\_TEMP_\\zaicode-director-bootstrap-r4J5Kv\\ActualExecutorRepo\n- **Director Campaign:** 577acc96-17c1-4a2d-b502-fd956493a6a6\n- **Audit Campaign / Run:** direct-review:direct-f2c3926c-3856-4842-80f6-b4ec71a535c8 / direct-f2c3926c-3856-4842-80f6-b4ec71a535c8\n- **Director Model:** t427-stub/SAIFREN-DIRECTOR$disabled\n- **Policy:** v2.0.0 (fingerprint: unrecorded)\n- **Audited Source Identity:** content:a6af9283f459f18e46d8eaf859769ffd36b8facc9fdd50d0b94754747e54fe54\n- **Generated At:** 2026-12-08T05:47:28.962Z\n\n## 1. MISSION\nRemediate 1 verified defect(s) found by independent A3/Quick3 audit run `direct-f2c3926c-3856-4842-80f6-b4ec71a535c8` on `ActualExecutorRepo` and return objective verification receipts for re-audit.\n- **Goal Generation:** goal-0123456789abcdef\n\n## 2. VERIFIED BASELINE\n- **Audited Source Identity:** `content:a6af9283f459f18e46d8eaf859769ffd36b8facc9fdd50d0b94754747e54fe54`\n- **Delivery-Time Source Identity:** `content:a6af9283f459f18e46d8eaf859769ffd36b8facc9fdd50d0b94754747e54fe54` (matches audited revision)\n- **Iteration:** 0 (prior consecutive clean passes: 0)\n\n## 4. PRESERVE\n- Preserve existing passing functionality, canonical state owners, and single-writer boundaries.\n- Do not introduce parallel orchestrators, duplicate sessions, or bypass Host/SAIPEN gates.\n\n## 5. CONFIRMED DEFECTS\n\n### 1. [UNSPECIFIED] CORE-1 Addition returns difference instead of sum\n- **Wave:** direct\n- **Severity:** UNSPECIFIED (not declared in verified audit report; never defaulted to P1)\n- **Affected Files:** `calc.js:1`, `calc.test.mjs`, `calc.js`\n- **Evidence:**\n  - calc.js:1 `add(a, b) => a - b`.\n  - Subtraction used instead of addition; calc.test.mjs 'add sums' fails.\n- **Reproduction / Investigation Required:** Audit report did not include explicit reproduction steps; verify defect directly against source before patching.\n- **Required Implementation:**\n  - Change `a - b` to `a + b` in calc.js.\n- **Acceptance / Verification:**\n  - Run `node --test calc.test.mjs`.\n\n## 6. EXECUTION ORDER\n1. [UNSPECIFIED] CORE-1 Addition returns difference instead of sum (wave: direct)\n\n## 7. REGRESSION MATRIX & ACCEPTANCE CRITERIA\n- [ ] Run `node --test calc.test.mjs`.\n- **Scoped Files:** `calc.js:1`, `calc.test.mjs`, `calc.js`\n- [ ] Independent A3/Quick3 re-audit on the new source revision reports zero open defects.\n\n## 8. EXISTING WORK OWNERSHIP & SAFETY BOUNDARIES\n- **Linked SAIPEN Work:** none explicitly tagged in audit tickets\n- Do not modify BOARD.md, STATE.md, LOG.md, or historical evidence by hand; use canonical SAIPEN CLI.\n- Do not forge operator authority, do not terminate running user sessions, do not claim DONE without objective test receipts.\n- This handoff is automated AI Director supervision (`origin=agent_runtime`, `producerId=ai-director`), never human operator authority.\n\n## 9. FINAL HANDBACK CONTRACT\nReturn in this session:\n1. Exact files modified and new source HEAD / revision.\n2. RED/GREEN test commands executed and their real exit codes.\n3. Per-defect disposition (`FIXED`, `BLOCKED`, or `INVALIDATED` with proof).\n4. Any remaining blockers or operator decisions required.\n\n## 10. BLOCKERS AND UNKNOWNS\n- Director synthesis notes: Direct Review scope: Verify the requested operators in calc.js, including multiply when it is the current objective. Confirm actual defects and the outcome of prior corrections.\n\n## 11. SOURCE IDENTITY & ARTIFACT REFERENCES\n- **Audited Source Identity:** `content:a6af9283f459f18e46d8eaf859769ffd36b8facc9fdd50d0b94754747e54fe54`\n- **Complete SAIHANDOFF Artifact:** `V:\\_TEMP_\\zaicode-director-bootstrap-r4J5Kv\\.zaicode\\v2\\zaicode-audit-autopilots\\577acc96-17c1-4a2d-b502-fd956493a6a6\\handoffs\\saihandoff-001-direct-f2c3926c-3856-6ea858d6.md`\n- **Combined A3 Report:** sha256 `893e95937ab435fbc839d0154a2fb51b4cac38cf879f7b25e7f092ef9e0f4316`\n- Wave `direct`: sha256 `893e95937ab435fbc839d0154a2fb51b4cac38cf879f7b25e7f092ef9e0f4316`\n",
+    "firstReviewReport": "# ActualExecutorRepo -- core audit\n\nProject: ActualExecutorRepo\nRun id: direct-f2c3926c-3856-4842-80f6-b4ec71a535c8\n\nCORE_DONE_WHEN: inspected shipped sources and verified defects with line evidence.\n\n## CORE-1 Addition returns difference instead of sum\n- **EVIDENCE**: calc.js:1 `add(a, b) => a - b`.\n- **DEFECT**: Subtraction used instead of addition; calc.test.mjs 'add sums' fails.\n- **REPAIR**: Change `a - b` to `a + b` in calc.js.\n- **VERIFY**: Run `node --test calc.test.mjs`.\n\nSTATUS: AUDIT_CORE: COMPLETE",
+    "sourceFilesInspected": [
+      "V:\\_TEMP_\\zaicode-director-bootstrap-r4J5Kv\\ActualExecutorRepo\\calc.js"
+    ],
+    "executorSessionCreatedAt": null,
+    "providerRequests": [
+      {
+        "at": 1796708844832,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796708848642,
+        "kind": "audit"
+      },
+      {
+        "at": 1796708848783,
+        "kind": "audit"
+      },
+      {
+        "at": 1796708848886,
+        "kind": "audit"
+      }
+    ],
+    "fixtureSaipenLayers": 0
+  },
+  "startedAt": "2026-12-08T05:47:13.551Z",
+  "pass": false,
+  "error": "AssertionError [ERR_ASSERTION]: the executor session exists in the packaged session store\n    at main (V:\\___VAC\\__K\\__CODE\\_AI_STUFF_AGENTIC\\_ZAICODE\\zcode\\packages\\desktop\\scripts\\verify-director-bootstrap-e2e.cjs:366:12)",
+  "finishedAt": "2026-12-08T05:47:34.072Z",
+  "durationMs": 20521
+}

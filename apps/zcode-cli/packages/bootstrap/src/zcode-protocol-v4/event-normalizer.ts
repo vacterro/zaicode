@@ -10,6 +10,7 @@ import type {
 import { SessionEventType } from "@zcode/contracts";
 import {
   inputProvenanceRowOrigin,
+  inputProvenanceSenderLabel,
   inputProvenanceTurnHeaderOrigin,
 } from "@zcode/shared/zcode-protocol-v4";
 import { normalizeAttachments, type CanonicalTurnAttachment } from "./event-normalizer-attachments.js";
@@ -254,7 +255,18 @@ function normalizeTurnStarted(
     turnNumber: payload.turnNumber,
     executionKind: payload.executionKind ?? "agent",
     turnHeaderOrigin: turnHeaderOrigin(payload.inputSource, inputProvenance),
-    ...(payload.originMeta ? { originMeta: payload.originMeta } : {}),
+    ...(() => {
+      const senderLabel = inputProvenanceSenderLabel(inputProvenance);
+      if (senderLabel) {
+        return {
+          originMeta: {
+            ...(payload.originMeta ?? { backgroundSource: "subagent" as const, workId: inputProvenance?.producerId ?? "ai-director", title: senderLabel }),
+            senderLabel,
+          },
+        };
+      }
+      return payload.originMeta ? { originMeta: payload.originMeta } : {};
+    })(),
     ...(payload.workflowLaunch ? { workflowLaunch: payload.workflowLaunch } : {}),
     ...(payload.epilogueStart === undefined ? {} : { epilogueStart: payload.epilogueStart }),
     ...((payload.intent?.sourceCommandId ?? payload.inputId)

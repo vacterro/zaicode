@@ -1,4 +1,9 @@
-import type { RuntimeInputPresentation } from "@zcode/contracts";
+import type { AssistantTiming, RuntimeInputPresentation, TokenUsageInfo } from "@zcode/contracts";
+import type { ResolvedZaicodeQualityPolicy } from "@zcode/shared";
+import type {
+  IndependentChallengerPort,
+  QualityEvidenceResolverPort,
+} from "./methods/independent-challenger.js";
 /* eslint-disable max-lines -- Runtime 类型集中承载 core/runtime 对外结构，拆分需要单独迁移。 */
 import { PermissionService, ToolScheduler } from "./deps.js";
 import type {
@@ -132,6 +137,28 @@ export interface AgentRuntimeConfig {
   permissionTimeoutMs?: number;
   compact?: AutoCompactPolicyConfig;
   targetCompletionVerification?: { enabled?: boolean };
+  /**
+   * T-650: the effective quality policy for this session. Absent = legacy
+   * completion semantics. When present, a COMPLETE verdict must also satisfy
+   * the level's obligations or the target is not completed.
+   */
+  qualityPolicy?: ResolvedZaicodeQualityPolicy;
+  /**
+   * T-659: resolve the policy against the ACTUAL goal objective, reading the
+   * live durable snapshot. A session-scoped resolution cannot classify the task
+   * it is judging, so substantive engineering never reached QUALITY_MAX.
+   */
+  resolveQualityPolicyForObjective?: (
+    objective: string,
+  ) => ResolvedZaicodeQualityPolicy;
+  /** T-650/MODE-2: Host-owned authoritative evidence resolver for quality obligations. */
+  qualityEvidenceResolver?: QualityEvidenceResolverPort;
+  /** T-650/MODE-2: Independent Challenger port (Director/AuditLoop or fresh read-only reviewer). */
+  independentChallenger?: IndependentChallengerPort;
+  /** Optional current source-fingerprint resolver (defaults to git HEAD+status hash). */
+  resolveSourceFingerprint?: () => Promise<string | undefined> | string | undefined;
+  /** Distinct executor identity for rejecting self-certified independent reviews. */
+  executorIdentity?: string;
   midConversationSystem?: {
     mode?: "auto" | "force";
   };
@@ -314,6 +341,8 @@ export interface AgentRuntimeDeps {
   appVersion?: string;
   eventStore: SessionEventStorePort;
   sessionStore?: SessionStorePort;
+  /** Trusted creator minted this identity; restored or caller-supplied IDs never qualify. */
+  freshIdentity?: true;
   sessionMailboxPort?: SessionMailboxPort;
   modelFactory: RuntimeModelFactory;
   /** 可选宿主能力：解析未来执行的显式意图；不用于修改已冻结 Model。 */
@@ -514,11 +543,25 @@ export interface ActiveForegroundExecutionState {
   disposeParentAbort: () => void;
   foregroundExecutionId: string;
   preserveQueueAutoDrainOnCancel: boolean;
+  /** The operator's own Stop owns this cancellation, not a runtime teardown. */
+  operatorStopped: boolean;
+  /**
+   * T-780: a handler that ignores its abort must not keep the session's
+   * foreground authority forever. This timer releases the authority after a
+   * bounded grace period; the handler's later finally is identity-guarded.
+   */
+  abortReleaseTimer?: ReturnType<typeof setTimeout>;
 }
 
 export interface StopActiveForegroundExecutionOptions {
   expectedForegroundExecutionId?: string;
   preserveQueueAutoDrainOnCancel?: boolean;
+  /**
+   * The caller is the operator's Stop gesture. The stop handler already wrote
+   * `operator_stopped` before aborting; the turn catch must not overwrite it
+   * with a system_error fact.
+   */
+  operatorStop?: boolean;
   reason?: string;
 }
 
@@ -778,6 +821,8 @@ export interface ActiveTurnSteeringState {
     text: string;
   };
   pendingInputs: PendingTurnInput[];
+  /** T-753: items explicitly promoted via Suuna ("guide") bypass external-drain suppression. */
+  explicitGuideIds?: Set<string>;
   steerable: boolean;
   traceContext: TraceContext;
   turnId: TurnId;
@@ -844,6 +889,7 @@ export interface RuntimeModelStreamSnapshot {
 }
 
 export interface StreamedToolExecutionResult {
+  initializedAt?: number;
   input: Record<string, unknown>;
   ledgerRecorded?: boolean;
   partID: PartId;
@@ -851,7 +897,16 @@ export interface StreamedToolExecutionResult {
   toolCallId: ToolCallId;
 }
 
+export interface AssistantPersistenceUpdate {
+  completed?: number;
+  timing?: AssistantTiming;
+  error?: { name: string; data?: Record<string, unknown> };
+  finish?: string;
+  tokens?: TokenUsageInfo;
+}
+
 export interface RuntimeModelTextResult {
+  timing?: AssistantTiming;
   contextUsageBreakdown?: ContextUsageBreakdownItem[];
   finishReason: string;
   providerMetadata?: Record<string, unknown>;

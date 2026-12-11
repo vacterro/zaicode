@@ -2,6 +2,10 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { BashFileOutput } from "./bash-file-output.js";
 import { readCapturedCwd } from "./cwd-capture.js";
 import { defaultCwdDialect } from "./execution-command.js";
+import {
+  createExecutionWindowsJobHandle,
+  type ExecutionWindowsJobHandle,
+} from "./execution-windows-job.js";
 import { NodeExecutionAdapterProcess } from "./node-execution-adapter-process.js";
 import { resolveLegacyExecutionOutputEncoding } from "./outputEncoding.js";
 import {
@@ -97,6 +101,7 @@ export class NodeExecutionAdapterRun extends NodeExecutionAdapterProcess {
           aggregatePersistedBudget,
         );
     let child: ChildProcess | undefined;
+    let jobObject: ExecutionWindowsJobHandle | undefined;
     let cwdDialect: ExecutionShellDialect = defaultCwdDialect(this.platform);
     let cwdFilePath: string | undefined;
     let timedOut = false;
@@ -135,6 +140,7 @@ export class NodeExecutionAdapterRun extends NodeExecutionAdapterProcess {
       terminationRequested = true;
       // root shell exit 不代表其进程组和继承 pipe 的后代已经退出。
       // cancel/close 必须在组长 exit 后仍能清理整个 execution，避免 orphan。
+      jobObject?.terminate();
       this.terminateProcessTree(startedChild, useBashMergedOutput);
       if (file) {
         finishExit({ code: timedOut ? 143 : 137 });
@@ -207,6 +213,7 @@ export class NodeExecutionAdapterRun extends NodeExecutionAdapterProcess {
         prepared.spawnOptions,
       );
       child = spawnedChild;
+      jobObject = createExecutionWindowsJobHandle(this.platform, spawnedChild.pid);
       finishResourceTelemetry = this.trackBashResources(spawnedChild, useBashMergedOutput, () => ({
         timedOut,
         killed: cancelled || outputLimitExceeded,
@@ -386,6 +393,8 @@ export class NodeExecutionAdapterRun extends NodeExecutionAdapterProcess {
       if (!exited)
         finishResourceTelemetry({ error: new Error("Execution ended before child exit") });
       executionSettled = true;
+      jobObject?.finish(exited && !terminationRequested && !stopRequested);
+      jobObject = undefined;
       file?.stopWatching();
       if (internalOptions.bashLifecycle) internalOptions.bashLifecycle.onBackgrounded = undefined;
       await file?.close();

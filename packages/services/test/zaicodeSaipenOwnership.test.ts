@@ -321,6 +321,10 @@ test("16. real launcher batch script execution on Windows", { skip: process.plat
   const base = mkdtempSync(join(tmpdir(), "zaicode-real-launcher-test-"));
   const home = join(base, "home");
   const project = join(base, "project");
+  // The agent host that runs this suite exports its own SAIPEN_HOME; this case
+  // proves the STATE.md fallback, so the ambient value must not leak into it.
+  const savedSaipenHome = process.env.SAIPEN_HOME;
+  delete process.env.SAIPEN_HOME;
   try {
     mkdirSync(join(home, "bin"), { recursive: true });
     // Real .cmd batch file that outputs SAIPEN JSON
@@ -349,6 +353,8 @@ test("16. real launcher batch script execution on Windows", { skip: process.plat
     assert.equal(answer.foreign, false);
     assert.match(answer.detail, /unowned authorized/i);
   } finally {
+    if (savedSaipenHome === undefined) delete process.env.SAIPEN_HOME;
+    else process.env.SAIPEN_HOME = savedSaipenHome;
     rmSync(base, { recursive: true, force: true });
   }
 });

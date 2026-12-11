@@ -105,6 +105,24 @@ export function inputProvenanceHumanAuthored(provenance: InputProvenanceLike | u
   return provenance?.origin === "real_user" && provenance.humanAuthored === true;
 }
 
+/** T-609: the one producer id allowed to render the automated supervisor label. */
+export const ZAICODE_AUTOMATED_SUPERVISOR_PRODUCER_ID = "ai-director";
+export const ZAICODE_AUTOMATED_SUPERVISOR_LABEL = "AI Director · Independent Audit";
+
+/**
+ * A producer may DECLARE any producerId; admission keeps the claim verbatim.
+ * Only this exact id renders the supervisor label, and never a human-authored
+ * row. Every other producer returns undefined and the row looks as before.
+ */
+export function inputProvenanceSenderLabel(
+  provenance: (InputProvenanceLike & { producerId?: string }) | undefined,
+): string | undefined {
+  if (!provenance || provenance.humanAuthored === true) return undefined;
+  return provenance.producerId === ZAICODE_AUTOMATED_SUPERVISOR_PRODUCER_ID
+    ? ZAICODE_AUTOMATED_SUPERVISOR_LABEL
+    : undefined;
+}
+
 /** Re-exported so a display consumer can name the agent-continuation routes. */
 export function isAgentRuntimeContinuationSource(source: string | undefined): boolean {
   return source !== undefined && AGENT_CONTINUATION_SOURCES.has(source);

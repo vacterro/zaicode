@@ -13,7 +13,7 @@ import type {
   SaveCliMcpToUserDirectoryRequest,
 } from "./mcp.js";
 import type { OAuthStateRegistration } from "./oauth.js";
-import type { AppSettings, Locale } from "./protocol.js";
+import type { AppSettings, Locale, ResourceUsageSnapshot } from "./protocol.js";
 import type { ArmsCustomEventPayload, RendererTelemetryEventPayload } from "./telemetry.js";
 import type {
   RendererActionTraceBatchV1,
@@ -278,6 +278,50 @@ export interface SaveFileResult {
   success: boolean;
 }
 
+/** T-640: an operator file becomes a SAIPEN receipt in the named project. */
+export interface RegisterSaipenSourceRequest {
+  /** Canonical project root that owns the receipt; must have `.saipen/`. */
+  workspacePath: string;
+  /** Absolute Host path of the operator's file. */
+  filePath: string;
+}
+
+export interface RegisterSaipenSourceResult {
+  ok: boolean;
+  receipt?: string;
+  sourceSha256?: string;
+  code?: string;
+  detail?: string;
+}
+
+/**
+ * T-635: the closed collect-outcome vocabulary. `INTEGRATED` and
+ * `ALREADY_CONSUMED` are terminal for that package generation; `STALE` waits for
+ * a new generation; the rest are failures the operator may retry by hand.
+ */
+export type SaipenCollectOutcome =
+  | "INTEGRATED"
+  | "ALREADY_CONSUMED"
+  | "STALE"
+  | "NOT_READY"
+  | "ROLE_NOT_RUN"
+  | "AUTHORITY_BLOCKED"
+  | "RETRYABLE_FAILURE"
+  | "UNKNOWN_OUTCOME";
+
+export interface CollectSaipenProducerRequest {
+  workspacePath: string;
+  /** A producer the installed CLI's grammar admits; unknown names are refused. */
+  producer: string;
+}
+
+export interface CollectSaipenProducerResult {
+  ok: boolean;
+  outcome: SaipenCollectOutcome;
+  code?: string;
+  detail?: string;
+}
+
 export interface PrintPageToPdfResult {
   success: boolean;
   /** PDF 字节；success 时存在 */
@@ -509,6 +553,7 @@ export const DesktopCommandIds = {
   ExportLogs: "exportLogs",
   ToggleDevTools: "toggleDevTools",
   OpenResourceManager: "openResourceManager",
+  OpenDirectorLiveConsole: "openDirectorLiveConsole",
   ToggleZCodeStdioTapDevProxy: "toggleZCodeStdioTapDevProxy",
   SetZCodeEndpointProduction: "setZCodeEndpointProduction",
   SetZCodeEndpointTest: "setZCodeEndpointTest",
@@ -523,6 +568,13 @@ export type DesktopCommandId = (typeof DesktopCommandIds)[keyof typeof DesktopCo
 
 export interface DesktopCommandOptions {
   shiftKey?: boolean;
+  /**
+   * T-620: canonical workspace identity the caller was looking at when it issued
+   * a window command. Only the Director Live Console reads it: the singleton
+   * console selects that project instead of guessing from focus.
+   */
+  directorWorkspaceKey?: string;
+  directorWorkspacePath?: string;
 }
 
 export interface DesktopCommandRequest {
@@ -554,6 +606,9 @@ export type CuaOsSupport =
  * 业务服务（文件、终端、凭据等）走 IServiceAccessor 的 RPC 通道。
  */
 export interface IPlatformService {
+  getResourceUsageSnapshot?(): Promise<ResourceUsageSnapshot>;
+  setResourceUsageSamplingActive?(active: boolean): void;
+
   /** Copy user-requested text to the viewer's clipboard; rejection must remain observable. */
   writeClipboardText?(text: string): Promise<void>;
 
@@ -578,6 +633,22 @@ export interface IPlatformService {
    * 多选也能一次投递；普通 Web 端不实现。
    */
   writeClipboardFiles?(paths: readonly string[]): Promise<WriteClipboardFilesResult>;
+
+  /**
+   * T-640: register the operator's own file with the project's SAIPEN authority
+   * through the launcher's original-byte transport (`source capture --file`).
+   * Only Desktop implements it; the renderer passes a real absolute path and the
+   * owning project, never a command line.
+   */
+  registerSaipenSource?(request: RegisterSaipenSourceRequest): Promise<RegisterSaipenSourceResult>;
+
+  /**
+   * T-635: run the project's canonical collect for one producer and return the
+   * launcher's own terminal classification. Only Desktop implements it.
+   */
+  collectSaipenProducer?(
+    request: CollectSaipenProducerRequest,
+  ): Promise<CollectSaipenProducerResult>;
 
   /**
    * 用 Chromium 打印引擎把当前 webContents 的 print 媒体版面输出为 PDF（矢量文本）。
@@ -1017,6 +1088,8 @@ export interface IPlatformService {
   onZaicodeUpdatesChanged?(
     callback: (state: import("./zaicode-updates.js").ZaicodeUpdatesState) => void,
   ): () => void;
+  /** ZAICODE (T-371): the shared LIMISAW quota snapshot, read-only; consumers never poll a vendor. */
+  getZaicodeSharedLimits?(): Promise<import("./zaicode-shared-limits.js").ZaicodeSharedLimitsRead>;
   /** ZAICODE：相对位移移动窗口 (用于右键拖拽) */
   moveWindowBy?(delta: { dx: number; dy: number }): Promise<{ success: boolean }>;
   /** ZAICODE：停靠窗口至分屏区域 (FancyZones) */
@@ -1055,6 +1128,58 @@ export interface IPlatformService {
   getDesktopSessionActivity?(): Promise<{
     runningAgentSessionCount: number;
   }>;
+
+  /**
+   * SRC-358/T-510: Host-owned execution admission. The desktop Host decides;
+   * environments without a Host omit these and keep the local fallback.
+   */
+  acquireHostExecutionLease?(
+    request: import("./zaicode-host-execution-lease.js").ZaicodeHostExecutionLeaseAdmitRequest,
+  ): Promise<import("./zaicode-host-execution-lease.js").ZaicodeHostExecutionLeaseResult>;
+  markHostExecutionAccepted?(
+    request: import("./zaicode-host-execution-lease.js").ZaicodeHostExecutionLeaseMutationRequest,
+  ): Promise<import("./zaicode-host-execution-lease.js").ZaicodeHostExecutionLeaseResult>;
+  markHostExecutionRunning?(
+    request: import("./zaicode-host-execution-lease.js").ZaicodeHostExecutionLeaseMutationRequest,
+  ): Promise<import("./zaicode-host-execution-lease.js").ZaicodeHostExecutionLeaseResult>;
+  settleHostExecutionLease?(
+    request: import("./zaicode-host-execution-lease.js").ZaicodeHostExecutionLeaseMutationRequest,
+  ): Promise<import("./zaicode-host-execution-lease.js").ZaicodeHostExecutionLeaseResult>;
+  releaseHostExecutionLease?(
+    request: import("./zaicode-host-execution-lease.js").ZaicodeHostExecutionLeaseMutationRequest,
+  ): Promise<import("./zaicode-host-execution-lease.js").ZaicodeHostExecutionLeaseResult>;
+  onHostExecutionLeaseChanged?(
+    callback: (lease: import("./zaicode-host-execution-lease.js").ZaicodeHostExecutionLease) => void,
+  ): () => void;
+  /** SRC-372/T-520 P0-D: Host-owned durable retry episodes. */
+  reportHostRetryFailure?(
+    report: import("./zaicode-host-retry.js").ZaicodeHostRetryReport,
+  ): Promise<import("./zaicode-host-retry.js").ZaicodeHostRetryScheduleResult>;
+  claimHostRetryEpisode?(
+    request: import("./zaicode-host-retry.js").ZaicodeHostRetryClaim,
+  ): Promise<import("./zaicode-host-retry.js").ZaicodeHostRetryEpisode>;
+  settleHostRetryEpisode?(
+    request: import("./zaicode-host-retry.js").ZaicodeHostRetryClaim,
+  ): Promise<import("./zaicode-host-retry.js").ZaicodeHostRetryEpisode>;
+  cancelHostRetryEpisode?(
+    request: import("./zaicode-host-retry.js").ZaicodeHostRetryClaim,
+  ): Promise<import("./zaicode-host-retry.js").ZaicodeHostRetryEpisode>;
+  getHostRetryEpisodes?(): Promise<import("./zaicode-host-retry.js").ZaicodeHostRetryEpisode[]>;
+  onHostRetryDue?(
+    callback: (episode: import("./zaicode-host-retry.js").ZaicodeHostRetryEpisode) => void,
+  ): () => void;
+
+  /**
+   * T-661 / SAIHANDOFF MODE 2 §12: the Host owns the multiday goal budget.
+   * The renderer hydrates from it and writes spend through it; a Host that is
+   * absent keeps the renderer's local fallback.
+   */
+  readHostGoalBudget?(
+    request: import("./zaicode-host-budget.js").ZaicodeHostGoalBudgetReadRequest,
+  ): Promise<import("./zaicode-host-budget.js").ZaicodeHostGoalBudgetReadResult>;
+  writeHostGoalBudget?(
+    request: import("./zaicode-host-budget.js").ZaicodeHostGoalBudgetWriteRequest,
+  ): Promise<import("./zaicode-host-budget.js").ZaicodeHostGoalBudgetWriteResult>;
 
   /** 开发环境 stdio tap proxy 开关状态；非桌面平台可不实现 */
   getZCodeStdioTapDevState?(): Promise<ZCodeStdioTapDevState>;

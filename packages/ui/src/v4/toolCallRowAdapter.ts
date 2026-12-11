@@ -122,9 +122,49 @@ export function toolCallRowToLegacyNode(row: ToolCallRow): TaskChatToolCallTreeN
         streamingRawInputLength: inputPreview.streamingRawInputLength,
       },
       startedAt: typeof row.startedAt === "number" ? row.startedAt : undefined,
+      // endedAt 是 v4 的终态戳。行内时机标签只有拿到它才能冻结时长，
+      // 否则一条已完成的工具调用会一直按 now 计数。
+      completedAt: typeof row.endedAt === "number" ? row.endedAt : undefined,
     },
     // subagent 不内嵌 child rows；v4 工具行没有子树，嵌套工具在旧形态里也
     // 由独立 row（subagent/toolCall）表达。
     childToolCalls: [],
   };
+}
+
+const finiteStamp = (value: unknown): value is number =>
+  typeof value === "number" && Number.isFinite(value);
+
+/**
+ * SRC-556: authoritative wall-clock span of a synthetic tool group
+ * (Explore / Execute / Changes / CUA).
+ *
+ * - `startedAt` is the earliest recorded child start.
+ * - `completedAt` is populated ONLY when the group is terminal and carries the
+ *   latest valid child `endedAt >= startedAt`, so a finished group freezes and
+ *   never ticks up its age on re-render or reload.
+ */
+export function resolveToolGroupTimingSpan(
+  rows: readonly ToolCallRow[],
+  active: boolean,
+): { startedAt?: number; completedAt?: number } {
+  let startedAt: number | undefined;
+  for (const row of rows) {
+    if (finiteStamp(row.startedAt) && (startedAt === undefined || row.startedAt < startedAt)) {
+      startedAt = row.startedAt;
+    }
+  }
+  if (startedAt === undefined) return {};
+  if (active) return { startedAt };
+  let completedAt: number | undefined;
+  for (const row of rows) {
+    if (
+      finiteStamp(row.endedAt) &&
+      row.endedAt >= startedAt &&
+      (completedAt === undefined || row.endedAt > completedAt)
+    ) {
+      completedAt = row.endedAt;
+    }
+  }
+  return completedAt === undefined ? { startedAt } : { startedAt, completedAt };
 }

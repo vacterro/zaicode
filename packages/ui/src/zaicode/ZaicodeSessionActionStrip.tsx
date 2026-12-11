@@ -26,10 +26,17 @@ import { ZaicodeRightClickSettings } from "./ZaicodePrefControls.js";
 import { openZaicodeSession, useZaicodeSessionNav } from "./zaicodeSessionNav.js";
 import { playZaicodeSound } from "./zaicodeSoundBus.js";
 import { zaicodeContinueHandleFor } from "./zaicodeContinueHost.js";
+import { zaicodeContinueStepKey } from "./zaicodeContinueFailure.js";
+import {
+  clearAllZaicodeContinueIncidents,
+  clearZaicodeContinueIncident,
+  isZaicodeContinueStepQuarantined,
+  recordZaicodeContinueIncident,
+} from "./zaicodeContinueIncidents.js";
 import { resolveZaicodeServices } from "./zaicodeServices.js";
 import { useZaicodeAuditStore } from "./zaicodeAuditStore.js";
 import { ZaicodeRetryLedgerChip } from "./ZaicodeRetryLedgerChip.js";
-import { ZaicodeSidebarAutoButton } from "./ZaicodeAutoSettings.js";
+import { ZaicodeProjectAutomationControls } from "./ZaicodeReviewerSettings.js";
 
 /**
  * Two big sidebar buttons (SRC-043):
@@ -77,6 +84,8 @@ export function ZaicodeSessionActionStrip({ workspaceKey = "", projectName = "" 
   const autoSignature = useRef("");
   const autoRetryAt = useRef(0);
   const autoRetryOnly = useRef<ZaicodeContinueStep[] | null>(null);
+  /** T-735: same failure signature must not produce the same toast again. */
+  const autoIncidentSignature = useRef("");
 
   useEffect(() => {
     if (audits) void auto.refresh(audits);
@@ -123,8 +132,15 @@ export function ZaicodeSessionActionStrip({ workspaceKey = "", projectName = "" 
     }
     const tick = async () => {
       if (useZaicodeAuditStore.getState().policySaving || autoBusy.current || Date.now() < autoRetryAt.current) return;
-      const steps = plan.steps.filter((step) => step.autoEligible &&
-        resolveZaicodeAutoPolicy(useZaicodeAuditStore.getState(), step.projectKey).smartMode);
+      const steps = plan.steps.filter((step) => {
+        if (!step.autoEligible) return false;
+        if (!resolveZaicodeAutoPolicy(useZaicodeAuditStore.getState(), step.projectKey).smartMode) return false;
+        const sessionUpdatedAt =
+          step.kind === "session"
+            ? (sessions.find((item) => item.sessionId === step.sessionId)?.updatedAt ?? null)
+            : null;
+        return !isZaicodeContinueStepQuarantined(zaicodeContinueStepKey(step), sessionUpdatedAt);
+      });
       if (steps.length === 0) return;
       const signature = JSON.stringify([
         auto.runId,
@@ -144,8 +160,9 @@ export function ZaicodeSessionActionStrip({ workspaceKey = "", projectName = "" 
       autoBusy.current = true;
       try {
         const suspended: ZaicodeContinueStep[] = [];
+        const attemptedSteps = autoRetryOnly.current ?? steps;
         const outcome = await runZaicodeContinuePlan(
-          { steps: autoRetryOnly.current ?? steps, skipped: plan.skipped },
+          { steps: attemptedSteps, skipped: plan.skipped },
           resolveHandle,
           // 关闭 Auto 或停用项目时，已排队的后续步骤也不能继续发送。
           (step) => {
@@ -164,13 +181,65 @@ export function ZaicodeSessionActionStrip({ workspaceKey = "", projectName = "" 
               .setMain(zaicodeMainSessionKey(project.path, project.identity), started.sessionId);
         }
         if (outcome.failed.length > 0) {
-          autoRetryOnly.current = [...outcome.failedSteps, ...suspended];
-          autoRetryAt.current = Date.now() + 60_000;
-          toast(`Auto could not continue:\n${outcome.failed.join("\n")}`, {
-            variant: "warning",
-            durationMs: 10_000,
-          });
+          // T-735: only a retryable answer may be sent again. A structural one
+          // (session missing, wrong workspace, authority) would fail forever
+          // and, worse, hide the real diagnostic behind a repeating toast.
+          const retrySteps = outcome.failedDetails
+            .filter((detail) => detail.retryable)
+            .map((detail) => detail.step);
+          const retryPlanned = retrySteps.length > 0 || suspended.length > 0;
+          autoRetryOnly.current = retryPlanned ? [...retrySteps, ...suspended] : null;
+          autoRetryAt.current = retryPlanned ? Date.now() + 60_000 : 0;
+          const signature = outcome.failedDetails
+            .map(
+              (detail) =>
+                `${detail.step.kind === "session" ? detail.step.sessionId : detail.step.projectKey}:${detail.classification}`,
+            )
+            .sort()
+            .join("|");
+          for (const detail of outcome.failedDetails) {
+            if (!detail.retryable) {
+              const stepKey = zaicodeContinueStepKey(detail.step);
+              const sessionId = detail.step.kind === "session" ? detail.step.sessionId : null;
+              const observedUpdatedAt =
+                sessionId !== null
+                  ? (sessions.find((item) => item.sessionId === sessionId)?.updatedAt ?? null)
+                  : null;
+              recordZaicodeContinueIncident({
+                stepKey,
+                sessionId,
+                projectKey: detail.step.projectKey,
+                classification: detail.classification,
+                operatorAction: detail.operatorAction,
+                observedUpdatedAt,
+                recordedAt: Date.now(),
+              });
+            }
+          }
+          const failedKeys = new Set(outcome.failedDetails.map((detail) => zaicodeContinueStepKey(detail.step)));
+          for (const step of attemptedSteps) {
+            if (!failedKeys.has(zaicodeContinueStepKey(step))) {
+              clearZaicodeContinueIncident(zaicodeContinueStepKey(step));
+            }
+          }
+          if (signature !== autoIncidentSignature.current) {
+            autoIncidentSignature.current = signature;
+            const lines = outcome.failedDetails.map(
+              (detail) =>
+                `${describeZaicodeContinueStep(detail.step)}: ${detail.classification}${
+                  detail.retryable ? " (retrying in 60 s)" : ""
+                } — ${detail.operatorAction}`,
+            );
+            toast(`Auto could not continue:\n${lines.join("\n")}`, {
+              variant: "warning",
+              durationMs: 15_000,
+            });
+          }
         } else {
+          autoIncidentSignature.current = "";
+          for (const step of attemptedSteps) {
+            clearZaicodeContinueIncident(zaicodeContinueStepKey(step));
+          }
           autoRetryOnly.current = suspended.length ? suspended : null;
           autoRetryAt.current = 0;
         }
@@ -192,6 +261,8 @@ export function ZaicodeSessionActionStrip({ workspaceKey = "", projectName = "" 
 
   const continueAll = async () => {
     if (running || plan.steps.length === 0) return;
+    // Handoff 31 (§4): explicit operator action clears durable quarantine so the operator can retry.
+    clearAllZaicodeContinueIncidents();
     setRunning(true);
     playZaicodeSound("ui.toggle");
     try {
@@ -280,7 +351,7 @@ export function ZaicodeSessionActionStrip({ workspaceKey = "", projectName = "" 
             {plan.steps.length > 0 ? count(plan.steps.length) : null}
           </button>
         </ZaicodeRightClickSettings>
-        <ZaicodeSidebarAutoButton
+        <ZaicodeProjectAutomationControls
           audits={audits}
           className={big}
           workspaceKey={workspaceKey}

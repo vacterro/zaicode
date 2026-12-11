@@ -201,8 +201,19 @@ export type CommandCenterApp = {
     objective: string;
     status?: CommandCenterTargetStatus;
     tokenBudget?: number | null;
+    expectedTargetID?: string | null;
+    expectedTargetStatus?: CommandCenterTargetStatus | null;
+    expectedTargetUpdatedAt?: number | null;
   }): Promise<CommandCenterTarget>;
-  updateTargetStatus?(status: CommandCenterTargetStatus): Promise<CommandCenterTarget | null>;
+  updateTargetStatus?(
+    status: CommandCenterTargetStatus,
+    pauseOrigin?: "operator" | "system",
+    expectation?: {
+      targetID: string;
+      status: CommandCenterTargetStatus;
+      updatedAt: number;
+    },
+  ): Promise<CommandCenterTarget | null>;
   clearTarget?(): Promise<boolean>;
   continueActiveTarget?(options?: {
     abortSignal?: AbortSignal;

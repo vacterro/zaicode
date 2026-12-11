@@ -44,6 +44,8 @@ import { useTaskInteractionAutoResolutionSnooze } from "@/hooks/useTaskInteracti
 import { useOptionalTabStore } from "@/store/TabStoreProvider.js";
 import { isWorkspaceReadOnly } from "@/store/tabStore.js";
 import { TaskTitleOverflowText } from "@/components/TaskTitleOverflowText.js";
+import { useZaicodeSessionBriefs } from "@/zaicode/zaicodeContinue.js";
+import { getZaicodeRecoveryStatus } from "@/zaicode/zaicodeBackgroundSupervisor.js";
 
 /** ZAICODE (SRC-044): the operator's Working icon here too, not the vendor spinner. */
 function GroupedRowWorkingIcon({ model }: { model?: string | null | undefined }) {
@@ -113,6 +115,9 @@ function GroupedTaskRowComponent({
   const workspaceKey = buildTaskWorkspaceKey(task.workspacePath, task.workspaceIdentity);
   const taskActivity = getTaskListRowActivity(task);
   const taskAttention = getTaskListAttention(task);
+  const briefs = useZaicodeSessionBriefs((s) => s.sessions);
+  const sessionBrief = briefs.find((b) => b.sessionId === task.taskId);
+  const recoveryStatus = sessionBrief ? getZaicodeRecoveryStatus(sessionBrief) : null;
   // 交互胶囊是当前最高优先级的右侧状态；无论来自 sessions-index 摘要还是
   // activity attention，都不应再并排显示相对时间并挤压任务标题。
   const hasPendingInteraction = Boolean(task.pendingInteraction) || taskAttention !== null;
@@ -218,6 +223,24 @@ function GroupedTaskRowComponent({
               )}
             >
               {taskAttentionDisplay}
+            </Badge>
+          ) : null}
+          {recoveryStatus && recoveryStatus.status !== "DONE" && recoveryStatus.status !== "RUNNING" ? (
+            <Badge
+              variant="outline"
+              data-recovery-status={recoveryStatus.status}
+              className="h-4 border-[var(--color-warning)] px-1 text-[10px] text-[var(--color-warning)]"
+              title={`${recoveryStatus.status}: ${recoveryStatus.reason ?? ""}`}
+            >
+              {recoveryStatus.status === "WAITING_PROVIDER"
+                ? "WAIT PROV"
+                : recoveryStatus.status === "WAITING_AUTHORIZATION"
+                  ? "WAIT AUTH"
+                  : recoveryStatus.status === "SWITCHING_ROUTE"
+                    ? "ROUTE"
+                    : recoveryStatus.status === "RECOVERING"
+                      ? "RECOVERING"
+                      : recoveryStatus.status}
             </Badge>
           ) : null}
           <span

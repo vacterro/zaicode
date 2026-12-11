@@ -11,9 +11,14 @@ import {
 } from "../../../apps/zcode-cli/packages/bootstrap/src/zcode-protocol-v4/commands/continue-diagnostics.js";
 import {
   parseSaipenContinueAnswer,
+  resolveSaipenLauncherTimeoutMs,
   runSaipenContinueLauncher,
   resolveSaipenLauncher,
   SaipenContinueUnavailableError,
+  SAIPEN_LAUNCHER_TIMEOUT_ENV,
+  SAIPEN_LAUNCHER_TIMEOUT_MAX_MS,
+  SAIPEN_LAUNCHER_TIMEOUT_MIN_MS,
+  SAIPEN_LAUNCHER_TIMEOUT_MS,
   type SaipenContinueAnswer,
 } from "../../../apps/zcode-cli/packages/bootstrap/src/zcode-protocol-v4/commands/continue-owner.js";
 import {
@@ -119,6 +124,95 @@ test("Case 04: Process timeout cleans up process tree on Windows safely", async 
   assert.equal(timeoutErr.diagnostics?.launcherPath, "C:\\tools\\saipen.cmd");
   assert.equal(timeoutErr.diagnostics?.elapsedMs, 100);
 });
+
+// T-590: the launcher runs a real engine command, which can take minutes on a
+// large project or behind a sibling engine operation. The old 15s cap killed
+// legitimate continuations and suspended the queue with
+// guard.recognizedContinueSaipenTimeout; only the ingress hook keeps that cap.
+test("Case 04b: launcher budget is minutes by default and env-tunable", () => {
+  assert.equal(SAIPEN_LAUNCHER_TIMEOUT_MS, 300_000);
+  assert.equal(SAIPEN_LAUNCHER_TIMEOUT_MIN_MS, 15_000);
+  assert.equal(SAIPEN_LAUNCHER_TIMEOUT_MAX_MS, 900_000);
+
+  assert.equal(resolveSaipenLauncherTimeoutMs({}), SAIPEN_LAUNCHER_TIMEOUT_MS);
+  assert.equal(
+    resolveSaipenLauncherTimeoutMs({ [SAIPEN_LAUNCHER_TIMEOUT_ENV]: "600000" }),
+    600_000,
+  );
+  assert.equal(
+    resolveSaipenLauncherTimeoutMs({ [SAIPEN_LAUNCHER_TIMEOUT_ENV]: "1" }),
+    SAIPEN_LAUNCHER_TIMEOUT_MIN_MS,
+    "a too-small budget is clamped to the ingress floor, never zero",
+  );
+  assert.equal(
+    resolveSaipenLauncherTimeoutMs({ [SAIPEN_LAUNCHER_TIMEOUT_ENV]: "99999999999" }),
+    SAIPEN_LAUNCHER_TIMEOUT_MAX_MS,
+  );
+  assert.equal(
+    resolveSaipenLauncherTimeoutMs({ [SAIPEN_LAUNCHER_TIMEOUT_ENV]: "soon" }),
+    SAIPEN_LAUNCHER_TIMEOUT_MS,
+  );
+  assert.equal(
+    resolveSaipenLauncherTimeoutMs({ [SAIPEN_LAUNCHER_TIMEOUT_ENV]: "600000" }, 42_000),
+    42_000,
+    "an explicit caller budget wins over the environment",
+  );
+});
+
+test(
+  "Case 04c: a launcher slower than 15s is allowed by the new budget, and the override is honoured",
+  { skip: process.platform !== "win32" },
+  async () => {
+    const root = mkdtempSync(join(tmpdir(), "zaicode-t590-slow-launcher-"));
+    const home = join(root, "home");
+    const project = join(root, "project");
+    mkdirSync(join(home, "bin"), { recursive: true });
+    mkdirSync(join(project, ".saipen"), { recursive: true });
+    writeFileSync(
+      join(project, ".saipen", "STATE.md"),
+      `phase: DONE\nsaipen_home: "${home}"\n`,
+      "utf8",
+    );
+    // ~3s, then a canonical answer; the point is that the budget, not the
+    // launcher's speed, decides.
+    writeFileSync(
+      join(home, "bin", "saipen.cmd"),
+      '@echo off\r\nping -n 4 127.0.0.1 >nul\r\necho {"ok":true,"action":"PHASE TEST T-590","ticket":"T-590","detail":"slow launcher answered"}\r\n',
+      "utf8",
+    );
+    const baseEnv = Object.fromEntries(
+      Object.entries(process.env).filter(([key]) => key !== "SAIPEN_HOME"),
+    ) as NodeJS.ProcessEnv;
+
+    const started = Date.now();
+    await assert.rejects(
+      runSaipenContinueLauncher(project, {
+        env: { ...baseEnv, [SAIPEN_LAUNCHER_TIMEOUT_ENV]: "1000" },
+        // The env floor is 15s by design; an explicit caller budget is what
+        // proves the timeout path quickly.
+        timeoutMs: 1000,
+      }),
+      (error: unknown) => {
+        assert.ok(error instanceof SaipenContinueUnavailableError);
+        assert.equal(error.code, "SAIPEN_LAUNCHER_TIMEOUT");
+        assert.equal(error.diagnostics?.elapsedMs, 1000);
+        return true;
+      },
+    );
+    assert.ok(Date.now() - started < 10_000, "the small budget bounds the wait");
+
+    const slowStart = Date.now();
+    const answer = await runSaipenContinueLauncher(project, {
+      env: { ...baseEnv, [SAIPEN_LAUNCHER_TIMEOUT_ENV]: "60000" },
+    });
+    const slowElapsed = Date.now() - slowStart;
+    assert.equal(answer.ok, true);
+    assert.equal(answer.action, "PHASE TEST T-590");
+    assert.equal(answer.ticket, "T-590");
+    assert.ok(slowElapsed >= 2_000, `the slow launcher really took time: ${slowElapsed}ms`);
+    rmSync(root, { recursive: true, force: true });
+  },
+);
 
 test("Case 05: Non-JSON output on exit 0 preserves stdoutExcerpt and throws SAIPEN_LAUNCHER_UNREADABLE_ANSWER", () => {
   const malformedStdout = "Warning: deprecated python module\nSome random log line";

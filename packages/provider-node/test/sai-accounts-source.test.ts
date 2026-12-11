@@ -362,6 +362,7 @@ test("central failure: an offline context is reported, not faked", async () => {
   assert.deepEqual(result.windows, []);
   assert.equal(result.state, "offline");
   assert.equal(result.detail, "CONTEXT_OFFLINE");
+  assert.match(result.nextAction ?? "", /broker health check/i);
 });
 
 test("central failure: an auth refusal is typed, not unknown", async () => {

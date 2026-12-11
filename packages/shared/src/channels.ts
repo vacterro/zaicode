@@ -71,6 +71,10 @@ import type {
   CreateTempTextAttachmentResult,
   SaveFileRequest,
   SaveFileResult,
+  RegisterSaipenSourceRequest,
+  RegisterSaipenSourceResult,
+  CollectSaipenProducerRequest,
+  CollectSaipenProducerResult,
   WriteClipboardFilesResult,
   PrintPageToPdfResult,
   OpenInEditorOptions,
@@ -213,6 +217,10 @@ export const PlatformChannels = {
   CreateTempTextAttachment: "zcode:create-temp-text-attachment",
   /** Renderer → Main：通过原生另存为对话框保存文件 */
   SaveFile: "zcode:save-file",
+  /** T-640: Renderer → Main：把操作员的文件注册为项目 SAIPEN 收据（原始字节） */
+  RegisterSaipenSource: "zcode:register-saipen-source",
+  /** T-635: Renderer → Main：运行项目规范 collect 并返回机器可读终态 */
+  CollectSaipenProducer: "zcode:collect-saipen-producer",
   WriteClipboardText: "zcode:write-clipboard-text",
   /** Renderer → Main：把宿主上已存在的真实文件放进剪贴板作为原生文件投放 (T-477) */
   WriteClipboardFiles: "zcode:write-clipboard-files",
@@ -309,6 +317,7 @@ export const PlatformChannels = {
   SetResourceUsageSamplingActive: "zcode:set-resource-usage-sampling-active",
   /** 打开资源管理器窗口（其他窗口触发） */
   OpenResourceManager: "zcode:open-resource-manager",
+  OpenDirectorLiveConsole: "zcode:open-director-live-console",
   /** 资源管理器「存储」tab：开始扫描本机 .zcode 占用（main 持有 StorageService，Worker 线程遍历） */
   StorageStartScan: "zcode:storage-start-scan",
   /** 资源管理器「存储」tab：取消扫描 */
@@ -484,6 +493,8 @@ export const PlatformChannels = {
   SetZaicodeUpdateAuto: "zaicode:updates-set-auto",
   /** Main → Renderer (send)：the updates state changed (a check or an update started / finished) */
   ZaicodeUpdatesChanged: "zaicode:updates-changed",
+  /** Renderer → Main：the shared LIMISAW quota snapshot, read-only (T-371) */
+  GetZaicodeSharedLimits: "zaicode:shared-limits-get",
   /** Renderer → Main：dev 按钮，把当前界面设置快照写成随包默认值（源码树）+ userData 备份 */
   SaveZaicodeSettingsSnapshot: "zaicode:save-settings-snapshot",
   /** Renderer → Main：相对位移移动窗口 (用于右键拖拽) */
@@ -578,6 +589,48 @@ export const PlatformChannels = {
   MigrateLegacyCommonMcp: "zcode:migrate-legacy-common-mcp",
   /** Renderer → Main：获取当前设备的稳定标识符（deviceMid） */
   GetDeviceId: "zcode:get-device-id",
+  /** Renderer → Main：申请主机执行租约（Host-owned，原子 compare-and-admit） */
+  AcquireHostExecutionLease: "zaicode:acquire-host-execution-lease",
+  /** Renderer → Main：释放主机执行租约（须带匹配 fencing token） */
+  ReleaseHostExecutionLease: "zaicode:release-host-execution-lease",
+  /** Renderer → Main：标记主机执行已被 Host 接受（延长租约，进入 accepted） */
+  MarkHostExecutionAccepted: "zaicode:mark-host-execution-accepted",
+  /**
+   * Renderer → Main：执行器报告该租约已真正开始执行（accepted → executing）。
+   * 与发送确认不同，执行中的租约不会因渲染器侧过期而被抢占。
+   */
+  MarkHostExecutionRunning: "zaicode:mark-host-execution-running",
+  /**
+   * Renderer → Main：执行器报告权威终态（executing → terminal）。只有租约
+   * 持有者本人可以结算，且结算必须与执行身份一致。
+   */
+  SettleHostExecutionLease: "zaicode:settle-host-execution-lease",
+  /** Main → Renderer：租约状态变更推送（settled/reconciled/released/expired） */
+  HostExecutionLeaseChanged: "zaicode:host-execution-lease-changed",
+  /** Renderer → Main：上报一次失败，由 Host 排定重试截止时间（持久） */
+  ReportHostRetryFailure: "zaicode:report-host-retry-failure",
+  /** Renderer → Main：认领已到期的重试（同一集只有一个认领者） */
+  ClaimHostRetryEpisode: "zaicode:claim-host-retry-episode",
+  /** Renderer → Main：重试产生权威终态 */
+  SettleHostRetryEpisode: "zaicode:settle-host-retry-episode",
+  /** Renderer → Main：用户停止或关闭 AutoRetry，取消该重试 */
+  CancelHostRetryEpisode: "zaicode:cancel-host-retry-episode",
+  /** Renderer → Main：读取 Host 持有的重试视图（下一次尝试/原因/截止） */
+  GetHostRetryEpisodes: "zaicode:get-host-retry-episodes",
+  /** Renderer → Main：读取 Host 持久化的目标预算账本（T-661 §12） */
+  ReadHostGoalBudget: "zaicode:read-host-goal-budget",
+  /** Renderer → Main：提交目标预算账本（花费不可回退，除非显式重置） */
+  WriteHostGoalBudget: "zaicode:write-host-goal-budget",
+  /** Main → Renderer：重试到期，渲染层此时才可派发 */
+  HostRetryDue: "zaicode:host-retry-due",
+  /** Renderer → Main：读取 Host 拥有的执行生命周期（会话/尝试/状态/结算） */
+  GetHostExecutionLifecycle: "zaicode:get-host-execution-lifecycle",
+  /** Main → Renderer：某次执行的权威生命周期变更 */
+  HostExecutionLifecycleChanged: "zaicode:host-execution-lifecycle-changed",
+  /** Renderer → Main：读取 Host 拥有的扫描节拍（下一次到期时间） */
+  GetHostSweepState: "zaicode:get-host-sweep-state",
+  /** Main → Renderer：Host 到期的扫描节拍，渲染层此时才执行 sweep */
+  HostSweepDue: "zaicode:host-sweep-due",
 } as const;
 
 export type PlatformChannelName = (typeof PlatformChannels)[keyof typeof PlatformChannels];
@@ -641,6 +694,10 @@ export const InternalChannels = {
   DatabaseStartupControl: "zcode:database-startup-control",
   /** main → renderer 转发 MessagePort（通过 webContents.postMessage） */
   ServicePort: "zcode:service-port",
+  /** main → Director Live Console renderer：Host 连接状态与重连代际通知 */
+  DirectorHostStatus: "zcode:director-host-status",
+  /** main → Director Live Console renderer：调用方指定的 canonical workspace 选择 */
+  DirectorSelection: "zcode:director-selection",
   /** main → renderer 转发窗口 Host 的 scoped MessagePort */
   ScopedServicePort: "zcode:scoped-service-port",
   /** renderer → main：scoped MessagePort 已注册，可安全切换 attachment */
@@ -712,6 +769,8 @@ export const HostMessageTypes = {
   CuaPipFocusChanged: "cua-pip-focus-changed",
   /** main → host：要求 Host 现读本地 Source，并同步指定 Remote Environment。 */
   ProviderProvisioningExecute: "provider-provisioning-execute",
+  /** main → host：从现在起观察该会话的下一次真实运行，起止各报一次（SRC-373/T-521）。 */
+  SessionExecutionWatch: "session-execution-watch",
   /** main → host：资源管理器请求 Host 采样其后代进程（Agent / MCP / 终端）的 CPU 与内存 */
   ResourceUsageSnapshotRequest: "resource-usage-snapshot-request",
   ResourceUsageSnapshotCancel: "resource-usage-snapshot-cancel",
@@ -805,6 +864,8 @@ export const HostResponseTypes = {
   ProviderProvisioningSourceChanged: "provider-provisioning-source-changed",
   /** host → main：一次 Remote Environment 同步执行完毕。 */
   ProviderProvisioningExecutionResult: "provider-provisioning-execution-result",
+  /** host → main：被观察会话的真实运行已开始或已收口（SRC-373/T-521）。 */
+  SessionExecutionObserved: "session-execution-observed",
 } as const;
 
 // ============================================================================
@@ -832,6 +893,14 @@ export interface PlatformChannelMap {
   [PlatformChannels.SaveFile]: {
     request: SaveFileRequest;
     response: SaveFileResult;
+  };
+  [PlatformChannels.RegisterSaipenSource]: {
+    request: RegisterSaipenSourceRequest;
+    response: RegisterSaipenSourceResult;
+  };
+  [PlatformChannels.CollectSaipenProducer]: {
+    request: CollectSaipenProducerRequest;
+    response: CollectSaipenProducerResult;
   };
   [PlatformChannels.WriteClipboardText]: {
     request: string;
@@ -931,6 +1000,10 @@ export interface PlatformChannelMap {
   };
   [PlatformChannels.SetResourceUsageSamplingActive]: {
     request: boolean;
+    response: void;
+  };
+  [PlatformChannels.OpenDirectorLiveConsole]: {
+    request: void;
     response: void;
   };
   [PlatformChannels.StorageStartScan]: {
@@ -1367,6 +1440,10 @@ export interface PlatformChannelMap {
   [PlatformChannels.ZaicodeUpdatesChanged]: {
     request: import("./zaicode-updates.js").ZaicodeUpdatesState;
     response: void;
+  };
+  [PlatformChannels.GetZaicodeSharedLimits]: {
+    request: void;
+    response: import("./zaicode-shared-limits.js").ZaicodeSharedLimitsRead;
   };
   [PlatformChannels.ConsumeZaicodeResetCredit]: {
     /** `creditId` null lets the backend pick the next credit. */

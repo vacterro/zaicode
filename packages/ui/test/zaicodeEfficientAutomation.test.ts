@@ -52,10 +52,13 @@ test("tests have independently configurable project and session motion targets",
   assert.ok(ids.includes("sessionTests"));
 });
 
-test("repeated goal-incomplete notices leave no empty turns; failure and completion remain", () => {
+test("repeated goal-incomplete notices leave no empty turns; only the pass marker remains", () => {
   const marker = (outcome: string, rowId: number) => ({ kind: "timelineMarker", rowId, turnId: `t${rowId}`, lane: "turnTailBoundary", marker: { type: "goalVerify", outcome, iteration: rowId } }) as ConversationRow;
   const rows = [marker("notSatisfied", 1), marker("notSatisfied", 2), marker("failed", 3), marker("pass", 4)];
   const units = buildConversationTurnRenderUnits(rows);
-  assert.deepEqual(units.flatMap((unit) => unit.renderRows).map((row) => row.rowId), [3, 4]);
+  // T-709 supersedes the old "failure stays visible" expectation: an incomplete
+  // or failed round is a control fact of auto-continuation (surfaced by the task's
+  // own error/retry card), so the transcript keeps only the pass marker.
+  assert.deepEqual(units.flatMap((unit) => unit.renderRows).map((row) => row.rowId), [4]);
   assert.equal(rows.length, 4);
 });

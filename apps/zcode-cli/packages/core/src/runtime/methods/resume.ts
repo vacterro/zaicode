@@ -88,15 +88,15 @@ export async function resumeFromStore(
     },
   });
 
-  const messages =
-    options?.persistedMessages ??
-    (await this.sessionStore.messages({
-      sessionID: this.sessionId,
-    }));
   const rewindTargetMessageId = session.revert?.targetMessageID;
   const rewindCreatedMessageId = session.revert?.createdMessageID;
   const rewindKeptMessageIds = session.revert?.keptMessageIDs;
   const branchCutAfterMessageId = session.revert?.branchCutAfterMessageID;
+  const useActiveBranchQuery = Boolean(!options?.persistedMessages && this.sessionStore.activeBranchMessages && branchCutAfterMessageId && rewindKeptMessageIds && !rewindCreatedMessageId);
+  const messages = options?.persistedMessages ?? (useActiveBranchQuery
+    ? await this.sessionStore.activeBranchMessages!({ sessionID: this.sessionId, branchCutAfterMessageID: branchCutAfterMessageId!, keptMessageIDs: rewindKeptMessageIds! })
+    : await this.sessionStore.messages({ sessionID: this.sessionId }));
+  const branchOptions = useActiveBranchQuery ? {} : { branchCutAfterMessageId, rewindCreatedMessageId, rewindKeptMessageIds, rewindTargetMessageId };
   this.branchGeneration = session.revert?.branchGeneration ?? 0;
   this.runtimeTaskRegistry.setActiveBranchGeneration?.(this.branchGeneration);
   if (messages.length === 0) {
@@ -135,12 +135,9 @@ export async function resumeFromStore(
   // cold resume 的历史 hydration 会先清空 runtime-local read-state；必须在
   // Context 初始化前完成，确保随后单次加载的 MEMORY.md 状态与 provider 所见内容一致。
   const readFileStateHydration = await hydrateReadFileStateFromSession({
-    branchCutAfterMessageId,
+    ...branchOptions,
     messages,
     readFileState: this.readFileState,
-    rewindCreatedMessageId,
-    rewindKeptMessageIds,
-    rewindTargetMessageId,
     workingDirectory: this.workingDirectory,
     workspaceRoot: this.workspaceRoot,
   });
@@ -151,31 +148,20 @@ export async function resumeFromStore(
   );
   const hydration = await hydrateMessageHistoryFromSession({
     artifactStore: this.artifactStore,
-    branchCutAfterMessageId,
+    ...branchOptions,
     history: this.messageHistory,
     messages,
-    rewindCreatedMessageId,
-    rewindKeptMessageIds,
-    rewindTargetMessageId,
   });
   announceSessionShellEnvironmentNoticeAfterResume(this, {
     persistedEnvInfo,
     restore: shellRestore,
   });
-  const activeMessages = activeSessionMessages(messages, {
-    branchCutAfterMessageId,
-    rewindCreatedMessageId,
-    rewindKeptMessageIds,
-    rewindTargetMessageId,
-  });
+  const activeMessages = activeSessionMessages(messages, branchOptions);
   // compact preserved segment 会把 compact 前消息插回 provider 上下文，
   // 但它不是 compact 后时间线的 latest anchor，不能用于后续 compact parentID。
   const timelineActiveMessages = activeSessionMessages(messages, {
-    branchCutAfterMessageId,
+    ...branchOptions,
     includeCompactPreservedSegment: false,
-    rewindCreatedMessageId,
-    rewindKeptMessageIds,
-    rewindTargetMessageId,
   });
   const latestAssistant = [...timelineActiveMessages]
     .reverse()

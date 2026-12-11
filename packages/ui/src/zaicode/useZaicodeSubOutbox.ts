@@ -20,6 +20,12 @@ import {
 const POLL_MS = 5000;
 const OUTBOX_BYTES = 131072;
 
+export interface ZaicodeOutboxFileError {
+  role: string;
+  kind: "missing" | "permission" | "invalid" | "io";
+  message: string;
+}
+
 export interface ZaicodeSubOutboxSnapshot {
   packages: ZaicodeOutboxPackage[];
   counts: ZaicodeOutboxCounts;
@@ -27,6 +33,8 @@ export interface ZaicodeSubOutboxSnapshot {
   producers: string[];
   /** `.saipen/extensions/subs/` exists but could not be read. */
   readError?: string;
+  /** T-565: per-role OUTBOX read failures, not masked as an empty OUTBOX. */
+  fileErrors?: readonly ZaicodeOutboxFileError[];
 }
 
 export const ZAICODE_OUTBOX_EMPTY: ZaicodeSubOutboxSnapshot = {
@@ -91,6 +99,10 @@ class OutboxPoller {
 
   get idle(): boolean {
     return this.listeners.size === 0;
+  }
+
+  get currentSnapshot(): ZaicodeSubOutboxSnapshot | null {
+    return this.snapshot;
   }
 
   private schedule(delay: number) {
@@ -177,4 +189,14 @@ export function useZaicodeSubOutbox(
   }, [fileService, workspacePath, workspaceIdentity]);
 
   return snapshot;
+}
+
+/** Get the current outbox snapshot for a workspace (background supervisor access). */
+export function getZaicodeSubOutboxSnapshot(
+  workspacePath: string,
+  workspaceIdentity?: string,
+): ZaicodeSubOutboxSnapshot | null {
+  const key = resolveWorkspaceKey({ workspacePath, workspaceIdentity });
+  const poller = pollers.get(key);
+  return poller?.currentSnapshot ?? null;
 }

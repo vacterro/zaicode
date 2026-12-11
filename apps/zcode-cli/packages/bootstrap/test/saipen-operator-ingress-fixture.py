@@ -28,7 +28,10 @@ from unittest import mock
 
 
 def main() -> int:
-    payload = json.loads(sys.stdin.read())
+    # The Host writes this payload as UTF-8. `sys.stdin.read()` would decode it
+    # with the Windows locale code page and mojibake every non-ASCII operator
+    # prompt, so the bytes are decoded explicitly.
+    payload = json.loads(sys.stdin.buffer.read().decode("utf-8"))
     saipen_home = Path(payload["saipen_home"])
     tools = saipen_home / "tools"
     if str(tools) not in sys.path:

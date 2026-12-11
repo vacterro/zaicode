@@ -175,6 +175,11 @@ export type {
   ZCodeAgentSetModelParams,
   ZCodeAgentSetThoughtLevelParams,
   ZCodeAgentWorkspaceTarget,
+  ZCodeDatabaseStorageStats,
+  ZCodeStorageCleanupPassResult,
+  ZCodeStorageOptimizeResult,
+  ZCodeStorageRetentionConfig,
+  ZCodeStorageStatusResult,
 } from "./zcode-agent/zcodeAgent.js";
 
 // ZCode session service — app-facing session facade without ZCode Agent naming.

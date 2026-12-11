@@ -70,7 +70,6 @@ import {
 } from "./turn-output-token-continuation.js";
 
 const AUTO_COMPACT_MAX_ATTEMPTS = 3;
-const COMPACT_TOOL_KEEP_MAX_COUNT = 100;
 
 export async function compactActiveConversation(
   this: AgentRuntimeInternal,
@@ -248,13 +247,12 @@ async function compactActiveConversationImpl(
     turnTraceContext,
     events,
   );
-  // 止血原因：massive MCP 工具会把 compact summary request 的 provider context 撑爆。
-  // ToolSearch/deferred tools 完成前，仅在工具数超过阈值时让 compact summary 保持无工具。
+  // Compact summary 是纯文本契约：formatCompactSummaryOrThrow 对任何 tool call 都按
+  // 不可重试拒绝，所以向 summary 请求暴露工具只会把一次健康压缩变成必然失败。
+  // 无论工具数量多少，compact 请求一律 tool-free；普通 turn 的工具可用性不受影响。
   await this.initializeMcp(turnTraceContext);
   throwIfTurnAborted(options.abortSignal);
-  const runtimeCompactTools = this.getTools(compactModel);
-  const compactTools =
-    runtimeCompactTools.length > COMPACT_TOOL_KEEP_MAX_COUNT ? [] : runtimeCompactTools;
+  const compactTools: never[] = [];
 
   while (true) {
     try {

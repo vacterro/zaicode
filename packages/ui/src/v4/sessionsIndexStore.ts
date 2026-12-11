@@ -4,6 +4,7 @@
 // 断档不猜、不缓存补偿——重订阅交由服务端裁决续传或全量（与 ConversationProjectionStore 同策略）。
 import {
   PROTOCOL_V4_LIMITS,
+  formatV4RuntimeFingerprint,
   type SessionSummary,
   type SessionsIndexTopicFrame,
   type TopicFrameDeliveryKind,
@@ -181,6 +182,9 @@ export class SessionsIndexStore {
   private errorRecoveryRetryTimer: ReturnType<typeof setTimeout> | null = null;
   private errorRecoveryRetryAttempt = 0;
   private recoveryReconnectAttempts = 0;
+  private recoveryTerminalReason: string | null = null;
+  private terminalRuntimeGeneration: number | null = null;
+  private terminalRuntimeFingerprint: string | null = null;
 
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
@@ -193,6 +197,16 @@ export class SessionsIndexStore {
 
   getStatus(): SessionsIndexStoreStatus {
     return this.status;
+  }
+
+  private notificationBaselineRevision = 0;
+
+  getNotificationBaselineRevision(): number {
+    return this.notificationBaselineRevision;
+  }
+
+  getRecoveryTerminalReason(): string | null {
+    return this.recoveryTerminalReason;
   }
 
   getLivenessReceivedAt(sessionId: string): number | undefined {
@@ -211,6 +225,7 @@ export class SessionsIndexStore {
       initialOverflowRetry?: boolean;
       subscribeRetryAttempt?: number;
       errorRecoveryRetryAttempt?: number;
+      runtimeUpgraded?: boolean;
     } = {},
   ): Promise<void> {
     if (this.runtimeRestartReconnectTimer) {
@@ -218,6 +233,44 @@ export class SessionsIndexStore {
       this.runtimeRestartReconnectTimer = null;
     }
     this.clearSubscribeRetry();
+    if (this.recoveryTerminalReason !== null) {
+      // P0 (Section 5): 确定性 Schema Mismatch 终端失败在跨组件 remount 时必须保持 terminal。
+      // 仅当证明运行时代际已升级（runtimeUpgraded 或 runtimeFingerprint 改变），方准予复活。
+      // 单纯的 forceSnapshot、新 transport 实例包裹相同运行时，或仅 generation 递增但 fingerprint 未变的重连尝试，严禁复活。
+      const isDeterministicSchema =
+        this.recoveryTerminalReason === "proto.frameAssemblyInvalidPayload" ||
+        this.recoveryTerminalReason.startsWith("proto.schema.");
+
+      const currentFingerprint =
+        transport.runtimeFingerprint ?? formatV4RuntimeFingerprint();
+      const currentGeneration = transport.runtimeGeneration;
+      const fingerprintChanged =
+        this.terminalRuntimeFingerprint !== null &&
+        currentFingerprint !== this.terminalRuntimeFingerprint;
+      const generationChanged =
+        this.terminalRuntimeGeneration !== null &&
+        currentGeneration !== undefined &&
+        currentGeneration !== this.terminalRuntimeGeneration;
+
+      const isRuntimeUpgraded = Boolean(
+        options.runtimeUpgraded ||
+        fingerprintChanged ||
+        (!isDeterministicSchema && (options.forceSnapshot || generationChanged)) ||
+        // 新运行时代际是真实部署事实：确定性 schema 终态必须在这里拿到一次机会，
+        // 否则修复后的 runtime 永远救不回索引（T-535）。同一代际内仍然禁止重试。
+        (isDeterministicSchema && generationChanged),
+      );
+
+      if (!isRuntimeUpgraded) {
+        logger.warn(
+          `[v4-sessions-index] connect suppressed: terminal failure ${this.recoveryTerminalReason} remains in effect for unchanged runtime/transport`,
+        );
+        return;
+      }
+      this.recoveryTerminalReason = null;
+      this.terminalRuntimeGeneration = null;
+      this.terminalRuntimeFingerprint = null;
+    }
     if (options.errorRecoveryRetryAttempt === undefined) {
       this.clearErrorRecoveryRetry();
       this.errorRecoveryRetryAttempt = 0;
@@ -228,7 +281,10 @@ export class SessionsIndexStore {
       this.frameUnsub = transport.onFrame((frame, context) => this.handleFrame(frame, context));
       this.faultUnsub = transport.onAssemblyFault((fault) => {
         if (fault.subscriptionId === this.subscriptionId) {
-          this.handleAssemblyFault(fault.subscriptionId, fault.deliveryKind);
+          this.handleAssemblyFault(fault.subscriptionId, fault.deliveryKind, {
+            reasonCode: fault.reasonCode,
+            schemaIssue: fault.schemaIssue,
+          });
         }
       });
       if (transport.onRuntimeLifecycle) {
@@ -391,7 +447,7 @@ export class SessionsIndexStore {
       this.requestRecovery(deliveryKind === "recovery");
       return;
     }
-    const gap = this.applyFrame(frame);
+    const gap = this.applyFrame(frame, deliveryKind !== "online");
     if (gap && this.transport) {
       logger.warn(
         `[v4-sessions-index] 帧断档 fromSeq=${frame.fromSeq} local=${this.state.seq}，重订阅`,
@@ -406,13 +462,24 @@ export class SessionsIndexStore {
     if (deliveryKind === "recovery") this.markRecoveryFrameSeen();
   }
 
-  private handleAssemblyFault(subscriptionId: string, deliveryKind?: TopicFrameDeliveryKind): void {
+  private handleAssemblyFault(
+    subscriptionId: string,
+    deliveryKind?: TopicFrameDeliveryKind,
+    detail?: { reasonCode?: string; schemaIssue?: string },
+  ): void {
     if (subscriptionId !== this.subscriptionId) return;
     if (
       this.awaitingInitial?.subscriptionId === subscriptionId &&
       (deliveryKind === "initial" || deliveryKind === "recovery" || deliveryKind === undefined)
     ) {
       this.awaitingInitial = null;
+    }
+    const isDeterministicSchemaIssue =
+      detail?.reasonCode === "proto.frameAssemblyInvalidPayload" &&
+      Boolean(detail?.schemaIssue && /unrecognized_keys|invalid_type|invalid_enum_value/i.test(detail.schemaIssue));
+    if (isDeterministicSchemaIssue) {
+      this.failTerminal(detail?.reasonCode ?? "fault.subscription.recoveryFailed", detail);
+      return;
     }
     if (deliveryKind === "online" && this.recovery) {
       this.recovery.postRecoveryGapPending ||= this.recovery.validFrameSeen;
@@ -426,7 +493,7 @@ export class SessionsIndexStore {
   private requestRecovery(recoveryEvent = false): void {
     const transport = this.transport;
     const subscriptionId = this.subscriptionId;
-    if (this.closed || !transport || !subscriptionId) return;
+    if (this.closed || !transport || !subscriptionId || this.recoveryTerminalReason !== null) return;
     const existing = this.recovery;
     if (existing) {
       if (!recoveryEvent) return;
@@ -558,7 +625,7 @@ export class SessionsIndexStore {
   }
 
   private reconnectAfterFailedRecovery(reasonCode: string): void {
-    if (this.closed || !this.transport) return;
+    if (this.closed || !this.transport || this.recoveryTerminalReason !== null) return;
     this.discardRecovery();
     if (this.recoveryReconnectAttempts < 3) {
       this.recoveryReconnectAttempts += 1;
@@ -587,6 +654,38 @@ export class SessionsIndexStore {
 
   private failRecovery(reasonCode: string): void {
     this.failAndScheduleRecovery(reasonCode);
+  }
+
+  /**
+   * P0 (SRC-356 / SRC-357): 确定性 Schema Mismatch 终止失败。
+   *
+   * 不抹除原有状态（保持 last-good projection 列表可读），清除重试定时器，
+   * 停止任何 reconnect 循环，解绑订阅并等待 handleRuntimeRestart。
+   */
+  private failTerminal(reasonCode: string, detail?: { schemaIssue?: string }): void {
+    const transport = this.transport;
+    const previousSubscriptionId = this.subscriptionId;
+    this.discardRecovery();
+    this.recoveryTerminalReason = reasonCode;
+    this.terminalRuntimeGeneration = transport?.runtimeGeneration ?? null;
+    this.terminalRuntimeFingerprint =
+      transport?.runtimeFingerprint ?? formatV4RuntimeFingerprint();
+    this.subscriptionId = null;
+    this.awaitingInitial = null;
+    this.subscriptionHasAppliedBase = false;
+    this.clearSubscribeRetry();
+    this.clearErrorRecoveryRetry();
+    this.errorRecoveryRetryAttempt = 0;
+    this.status = "error";
+    logger.warn(
+      `[v4-sessions-index] terminal fail-closed: ${reasonCode}${
+        detail?.schemaIssue ? ` schemaIssue=${detail.schemaIssue}` : ""
+      }`,
+    );
+    if (transport && previousSubscriptionId) {
+      void unsubscribeIgnoringFailure(transport, previousSubscriptionId);
+    }
+    this.emit();
   }
 
   /**
@@ -647,8 +746,34 @@ export class SessionsIndexStore {
               2 ** Math.min(this.runtimeRestartBurstCount - 1, 16),
             RUNTIME_RESTART_RECONNECT_MAX_DELAY_MS,
           );
+    const isDeterministicSchema =
+      this.recoveryTerminalReason === "proto.frameAssemblyInvalidPayload" ||
+      this.recoveryTerminalReason?.startsWith("proto.schema.");
+    if (isDeterministicSchema) {
+      // A restart is only evidence of a NEW generation when the runtime's own
+      // fingerprint moved. An unchanged fingerprint is the same bytes failing
+      // the same way: admitting it would turn the terminal fail-closed state
+      // into a reconnect storm (SAIHANDOFF-32 Defect 3 / §5).
+      const currentFingerprint = transport.runtimeFingerprint ?? formatV4RuntimeFingerprint();
+      const fingerprintChanged =
+        this.terminalRuntimeFingerprint !== null &&
+        currentFingerprint !== this.terminalRuntimeFingerprint;
+      if (!fingerprintChanged) {
+        logger.warn(
+          `[v4-sessions-index] runtime restart suppressed: unchanged fingerprint ${currentFingerprint} keeps terminal ${this.recoveryTerminalReason}`,
+        );
+        return;
+      }
+      logger.warn(
+        `[v4-sessions-index] runtime restart admits one bounded retry for deterministic schema failure ${this.recoveryTerminalReason} (terminal=${this.terminalRuntimeFingerprint ?? "<none>"}, current=${currentFingerprint})`,
+      );
+    }
+
     this.runtimeRestartBurstCount += 1;
     this.generation += 1;
+    this.recoveryTerminalReason = null;
+    this.terminalRuntimeGeneration = null;
+    this.terminalRuntimeFingerprint = null;
     this.clearErrorRecoveryRetry();
     this.errorRecoveryRetryAttempt = 0;
     this.subscriptionId = null;
@@ -687,6 +812,7 @@ export class SessionsIndexStore {
     this.clearSubscribeRetry();
     this.clearErrorRecoveryRetry();
     this.errorRecoveryRetryAttempt = 0;
+    this.recoveryTerminalReason = null;
     if (this.runtimeRestartReconnectTimer) {
       clearTimeout(this.runtimeRestartReconnectTimer);
       this.runtimeRestartReconnectTimer = null;
@@ -727,6 +853,7 @@ export class SessionsIndexStore {
     this.clearSubscribeRetry();
     this.clearErrorRecoveryRetry();
     this.errorRecoveryRetryAttempt = 0;
+    this.recoveryTerminalReason = null;
     this.frameUnsub?.();
     this.frameUnsub = null;
     this.faultUnsub?.();
@@ -744,10 +871,11 @@ export class SessionsIndexStore {
   }
 
   /** 应用一帧；断档返回 true（调用方重订阅）。 */
-  applyFrame(frame: SessionsIndexTopicFrame): boolean {
+  applyFrame(frame: SessionsIndexTopicFrame, replay = false): boolean {
     const { state, gap } = applySessionsIndexFrame(this.state, frame);
     if (gap) return true;
     if (state !== this.state) {
+      if (replay || frame.payload.kind === "snapshot") this.notificationBaselineRevision++;
       for (const id of this.livenessReceipts.keys())
         if (!state.sessions.has(id)) this.livenessReceipts.delete(id);
       for (const summary of state.sessions.values()) {
@@ -781,6 +909,7 @@ export class SessionsIndexStore {
     this.discardRecovery();
     this.subscriptionHasAppliedBase = false;
     this.state = EMPTY_SESSIONS_INDEX_STATE;
+    this.notificationBaselineRevision++;
     this.cachedList = null;
     this.emit();
   }

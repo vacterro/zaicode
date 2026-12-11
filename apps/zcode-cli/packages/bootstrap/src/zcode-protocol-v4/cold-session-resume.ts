@@ -11,10 +11,17 @@
 
 import type { MessageWithParts } from "@zcode/contracts";
 import type { ZCodeWorkspaceRef } from "@zcode/shared";
+import type { SessionRecoveryOutcome } from "../zcode-protocol/session-recovery.js";
 
 export type ColdSessionResumeOutcome =
   | { status: "resumed"; persistedMessages?: MessageWithParts[] }
-  | { status: "notFound" };
+  /**
+   * T-748: the Host's recovery disposition. Absence is only established when
+   * `recoveryOutcome` is CONFIRMED_MISSING (or the record was deleted on
+   * purpose); every other value describes a temporary condition that must keep
+   * the original identity and be retried, never be reported as data loss.
+   */
+  | { status: "notFound"; recoveryOutcome?: SessionRecoveryOutcome };
 
 /** 协调器需要的宿主能力窄面（与 V4GatewayHost 同形，避免循环 import）。 */
 interface ColdSessionResumeHost {
@@ -31,7 +38,10 @@ interface ColdSessionResumeHost {
 class V4SubscribeSessionUnavailableError extends Error {
   constructor(
     readonly sessionId: string,
-    readonly reasonCode: "fault.subscribe.sessionNotFound" | "fault.subscribe.resumeFailed",
+    readonly reasonCode:
+      | "fault.subscribe.sessionNotFound"
+      | "fault.subscribe.sessionStorageUnavailable"
+      | "fault.subscribe.resumeFailed",
     detail: string,
     options?: ErrorOptions,
   ) {
@@ -102,10 +112,20 @@ export class ColdSessionResumeCoordinator {
       );
     }
     if (outcome.status === "notFound") {
+      // T-748: distinguish proven absence from conditions that prevented the
+      // inspection (locked/denied store, failed restore, unowned record). Only
+      // proven absence may drive the silent fresh-chat fallback.
+      const recoveryOutcome = outcome.recoveryOutcome;
+      const absentProven =
+        recoveryOutcome === undefined ||
+        recoveryOutcome === "CONFIRMED_MISSING" ||
+        recoveryOutcome === "INTENTIONALLY_DELETED";
       throw new V4SubscribeSessionUnavailableError(
         sessionId,
-        "fault.subscribe.sessionNotFound",
-        `Session is not active and not persisted: ${sessionId}`,
+        absentProven ? "fault.subscribe.sessionNotFound" : "fault.subscribe.sessionStorageUnavailable",
+        absentProven
+          ? `Session is not active and not persisted: ${sessionId}`
+          : `Session storage could not be inspected (${recoveryOutcome}): ${sessionId}`,
       );
     }
     return outcome.persistedMessages;

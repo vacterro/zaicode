@@ -13,6 +13,11 @@ import { materializeAttachmentRefsForQueue } from "../attachment-materialization
 import { admitRecognizedContinue, isRecognizedContinueCommand } from "../continue-command.js";
 import { inputIntentMetadataFromQueueItem } from "../input-intent.js";
 import { startPromptTurn } from "../prompt-turn.js";
+import {
+  publishOperatorTaskCarrier,
+  revokeOperatorIngressReceipts,
+} from "../operator-task-carrier.js";
+import { cancelOperatorTask } from "../operator-task-cancellation.js";
 import { requireRecord } from "../record-access.js";
 import type { V4CommandCoreHost } from "../types.js";
 import {
@@ -26,12 +31,39 @@ import { V4CommandNoopError } from "../../v4-gateway.js";
 import { commandExecutionContextOf } from "../executor.js";
 export { V4SessionIdleTimeoutError } from "./session-flow.js";
 
-/** sendQueuedNow 在投影里查不到该项原文（已被 drain/删除或 id 无效）→ 拒绝。 */
-class V4QueueItemTextUnavailableError extends Error {
-  constructor(queueItemId: string) {
-    super(`v4 sendQueuedNow queue item text unavailable: ${queueItemId}`);
-    this.name = "V4QueueItemTextUnavailableError";
+const QUEUE_LEDGER_DISPOSITION_NOOP = {
+  promoted: ["queue.alreadyConsumed", "the message was already delivered into the conversation"],
+  cancelled: ["queue.alreadyCancelled", "the message was already cancelled"],
+  discarded: ["queue.alreadyDiscarded", "the message was already settled as not deliverable"],
+  failed: ["queue.deliveryFailed", "the message delivery failed; it is no longer pending"],
+  admitted: [
+    "queue.dispositionUnknown",
+    "the message is still pending in the ledger but not in the runtime queue",
+  ],
+} as const;
+
+async function buildAuthoritativeQueueItemNoop(
+  host: V4CommandCoreHost,
+  sessionId: string,
+  queueItemId: string,
+  before: { dispatch: { state: string } } | null,
+): Promise<V4CommandNoopError> {
+  if (before?.dispatch.state === "reserved" || before?.dispatch.state === "promoting") {
+    return new V4CommandNoopError(
+      "queue.dispatchInProgress",
+      "the message is already being delivered by the active turn",
+    );
   }
+  const disposition =
+    (await host.getSessionInputDisposition?.(sessionId, queueItemId)) ?? "missing";
+  const entry =
+    disposition !== "missing" ? QUEUE_LEDGER_DISPOSITION_NOOP[disposition] : undefined;
+  return entry
+    ? new V4CommandNoopError(entry[0], entry[1])
+    : new V4CommandNoopError(
+        "queue.dispositionUnknown",
+        "no authoritative disposition exists for this message",
+      );
 }
 
 class V4QueueItemReservedError extends Error {
@@ -79,24 +111,114 @@ class V4QueueItemEditReservedError extends Error {
   }
 }
 
+/** T-738: a typed maintenance intent or a non-steerable turn cannot take a guide. */
+class V4QueueItemNotGuideableError extends Error {
+  readonly reasonCode = "guard.queueItemNotGuideable";
+  constructor(queueItemId: string, detail: string) {
+    super(`v4 queue item cannot become a guide: ${queueItemId} (${detail})`);
+    this.name = "V4QueueItemNotGuideableError";
+  }
+}
+
+async function changeQueueItemDelivery(
+  host: V4CommandCoreHost,
+  envelope: CommandEnvelope,
+  delivery: "guide" | "queue",
+): Promise<CommandResult | undefined> {
+  const payload = envelope.payload as { queueItemId: string; expectedTurnId?: string };
+  const record = requireRecord(host, envelope.sessionId);
+  const traceOptions = { traceContext: record.traceContext };
+  const queueItem = host.getQueueItem?.(record.app.sessionId, payload.queueItemId) ?? null;
+  if (queueItem === null) {
+    throw await buildAuthoritativeQueueItemNoop(
+      host,
+      record.app.sessionId,
+      payload.queueItemId,
+      null,
+    );
+  }
+  if (queueItem.kind === "compact" || queueItem.kind === "sendGoalCommand") {
+    throw new V4QueueItemNotGuideableError(payload.queueItemId, "typed-maintenance");
+  }
+  if (queueItem.dispatch.state !== "queued") {
+    throw new V4QueueItemEditReservedError(payload.queueItemId);
+  }
+  // T-753: cross-turn guide items need mapped TurnAttachment bytes, not just refs.
+  const attachments =
+    delivery === "guide" && Array.isArray(queueItem.attachments) && queueItem.attachments.length > 0
+      ? await mapAttachmentRefsToTurnAttachments(record.app, queueItem.attachments)
+      : undefined;
+  const outcome = await record.app.setQueueItemDelivery(payload.queueItemId, delivery, {
+    ...(payload.expectedTurnId ? { expectedTurnId: payload.expectedTurnId } : {}),
+    ...(attachments?.length ? { attachments } : {}),
+    ...traceOptions,
+  });
+  if (outcome === "missing") {
+    throw await buildAuthoritativeQueueItemNoop(
+      host,
+      record.app.sessionId,
+      payload.queueItemId,
+      queueItem,
+    );
+  }
+  if (outcome === "reserved") throw new V4QueueItemEditReservedError(payload.queueItemId);
+  if (outcome === "turn_mismatch") throw new V4CommandNoopError("queue.turnChanged");
+  if (outcome === "not_steerable" || outcome === "not_guideable") {
+    throw new V4QueueItemNotGuideableError(payload.queueItemId, outcome);
+  }
+  // "changed" and idempotent "unchanged" are both truthful success.
+  return undefined;
+}
+
+async function promoteQueueItemToGuide(
+  host: V4CommandCoreHost,
+  envelope: CommandEnvelope,
+): Promise<CommandResult | undefined> {
+  return changeQueueItemDelivery(host, envelope, "guide");
+}
+
+async function returnQueueItemToQueue(
+  host: V4CommandCoreHost,
+  envelope: CommandEnvelope,
+): Promise<CommandResult | undefined> {
+  return changeQueueItemDelivery(host, envelope, "queue");
+}
+
 async function deleteQueueItem(
   host: V4CommandCoreHost,
   envelope: CommandEnvelope,
 ): Promise<CommandResult | undefined> {
   const payload = envelope.payload as CommandPayloadMap["deleteQueueItem"];
   const record = requireRecord(host, envelope.sessionId);
-  // 未命中（并发 drain/重复删除的竞态）= noop，不算失败；留 warn 供观测。
-  const removed = await record.app.removeQueueItem(payload.queueItemId);
-  if (!removed) {
-    host.logger?.warn?.("v4 deleteQueueItem missed", {
-      queueItemId: payload.queueItemId,
-      sessionId: record.app.sessionId,
-    });
-    // 未命中曾返回 undefined，gateway 会把并发 drain/重复删除误报为 accepted；
-    // queue 撤回编辑因此可能把已消费的旧投影再次恢复到 composer。
-    throw new V4CommandNoopError("queue.itemMissing");
+  // T-750: read the projection BEFORE the mutation so a lost race is classifiable.
+  const before = host.getQueueItem?.(record.app.sessionId, payload.queueItemId) ?? null;
+  // T-749 / T-755 / T-756 / T-757: cancellation records the operator's intent
+  // first, then the local removal, then the authority fence. Any interruption
+  // between them leaves a durable obligation a trusted boundary settles.
+  const cancellation = await cancelOperatorTask(
+    record.workspace.workspacePath,
+    payload.queueItemId,
+    () => record.app.removeQueueItem(payload.queueItemId),
+  );
+  if (cancellation.removed) {
+    if (!cancellation.revocation?.admissionAuthoritative) {
+      host.logger?.warn?.("v4 deleteQueueItem local cancellation without authoritative revocation", {
+        queueItemId: payload.queueItemId, sessionId: record.app.sessionId, revocationStatus: cancellation.revocation?.status ?? null, obligationPath: cancellation.revocation?.obligationPath ?? null,
+      });
+    }
+    return undefined;
   }
-  return undefined;
+  host.logger?.info?.("v4 deleteQueueItem settled without removal", {
+    queueItemId: payload.queueItemId,
+    sessionId: record.app.sessionId,
+    dispatchState: before?.dispatch.state ?? null,
+  });
+  throw await buildAuthoritativeQueueItemNoop(
+    host,
+    record.app.sessionId,
+    payload.queueItemId,
+    before,
+  );
 }
 
 async function editQueueItem(
@@ -107,13 +229,17 @@ async function editQueueItem(
   const record = requireRecord(host, envelope.sessionId);
   const queueItem = host.getQueueItem?.(record.app.sessionId, payload.queueItemId) ?? null;
   if (queueItem === null) {
-    // T-394: 未命中的项不是"已编辑"。旧实现返回 undefined，gateway 记 accepted，
-    // 客户端于是把一条根本没被改过的排队消息显示成改好了。
-    host.logger?.warn?.("v4 editQueueItem missed", {
+    // T-394 / T-750: 未命中的项不是"已编辑"，也不把缺席伪造成消费；按账本权威终态回复。
+    host.logger?.info?.("v4 editQueueItem settled without live item", {
       queueItemId: payload.queueItemId,
       sessionId: record.app.sessionId,
     });
-    throw new V4CommandNoopError("queue.itemMissing");
+    throw await buildAuthoritativeQueueItemNoop(
+      host,
+      record.app.sessionId,
+      payload.queueItemId,
+      null,
+    );
   }
   if (queueItem.kind === "compact") {
     // compact 是 typed maintenance intent；允许改文本会把它伪装成普通输入，
@@ -124,47 +250,118 @@ async function editQueueItem(
     // reserved/promoting：该项已经归属一次 dispatch，改文本会与那次提升竞态。
     throw new V4QueueItemEditReservedError(payload.queueItemId);
   }
-  // T-425: attachments (when present) replace the item's whole file set, and
-  // the bytes must be materialised BEFORE the ledger moves: a ref that is still
-  // a bare local path would silently downgrade an item T-419 made recoverable.
-  // `[]` is a real instruction ("this item now carries none"), so presence --
-  // never length -- decides whether this is a replace.
-  const replacement =
-    payload.attachments === undefined
-      ? undefined
-      : await (async () => {
-          const refs = await materializeAttachmentRefsForQueue(record.app, payload.attachments);
-          // core requires one mapping per ref; an empty set maps to undefined,
-          // so normalise it back to [] rather than dropping the instruction.
-          return { refs, attachments: (await mapAttachmentRefsToTurnAttachments(record.app, refs)) ?? [] };
-        })();
-  // core reducer 同 id 原地更新（保位）；Core 拒绝 = 权威没改，必须如实上报。
-  const edited = await record.app.editQueueItem(payload.queueItemId, payload.newText);
-  if (!edited) {
-    host.logger?.warn?.("v4 editQueueItem refused", {
-      queueItemId: payload.queueItemId,
-      sessionId: record.app.sessionId,
-    });
-    throw new V4QueueItemNotEditableError(payload.queueItemId);
-  }
-  if (replacement !== undefined) {
-    // Two writes, one accepted edit: if the text landed, a refused attachment
-    // write must not report the whole command as saved. The files did not move.
-    const replaced = await record.app.replaceQueueItemAttachments(
-      payload.queueItemId,
-      replacement.refs,
-      replacement.attachments,
-      { traceContext: record.traceContext },
-    );
-    if (!replaced) {
-      host.logger?.warn?.("v4 editQueueItem attachment replace refused", {
+  // T-738: hold the item out of the guide drain while text and attachments are
+  // replaced. Without this, a drain can consume the new text with the old file
+  // set (or the reverse) between the two authoritative writes.
+  record.app.runtime?.beginPendingInputEdit?.(payload.queueItemId);
+  try {
+    // T-425: attachments (when present) replace the item's whole file set, and
+    // the bytes must be materialised BEFORE the ledger moves: a ref that is still
+    // a bare local path would silently downgrade an item T-419 made recoverable.
+    // `[]` is a real instruction ("this item now carries none"), so presence --
+    // never length -- decides whether this is a replace.
+    const replacement =
+      payload.attachments === undefined
+        ? undefined
+        : await (async () => {
+            const refs = await materializeAttachmentRefsForQueue(record.app, payload.attachments);
+            // core requires one mapping per ref; an empty set maps to undefined,
+            // so normalise it back to [] rather than dropping the instruction.
+            return { refs, attachments: (await mapAttachmentRefsToTurnAttachments(record.app, refs)) ?? [] };
+          })();
+    // core reducer 同 id 原地更新（保位）；Core 拒绝 = 权威没改，必须如实上报。
+    const edited = await record.app.editQueueItem(payload.queueItemId, payload.newText);
+    if (!edited) {
+      host.logger?.warn?.("v4 editQueueItem refused", {
         queueItemId: payload.queueItemId,
         sessionId: record.app.sessionId,
       });
       throw new V4QueueItemNotEditableError(payload.queueItemId);
     }
+    if (replacement !== undefined) {
+      // Two writes, one accepted edit: if the text landed, a refused attachment
+      // write must not report the whole command as saved. The files did not move,
+      // so restore the old text before reporting refusal.
+      const replaced = await record.app.replaceQueueItemAttachments(
+        payload.queueItemId,
+        replacement.refs,
+        replacement.attachments,
+        { traceContext: record.traceContext },
+      );
+      if (!replaced) {
+        if (payload.newText !== queueItem.text) {
+          await record.app.editQueueItem(payload.queueItemId, queueItem.text).catch((error) => {
+            host.logger?.warn?.("v4 editQueueItem text rollback failed", {
+              queueItemId: payload.queueItemId,
+              error: error instanceof Error ? error.message : String(error),
+            });
+          });
+        }
+        host.logger?.warn?.("v4 editQueueItem attachment replace refused", {
+          queueItemId: payload.queueItemId,
+          sessionId: record.app.sessionId,
+        });
+        throw new V4QueueItemNotEditableError(payload.queueItemId);
+      }
+    }
+    // T-749 / T-752: the carrier is per-message transport, so an edit must
+    // supersede prior ingress receipts and replace its bytes atomically while
+    // `beginPendingInputEdit` fences both guide drain and queue promotion.
+    // If publishing the edited revision fails, revoke stale receipts so no old
+    // or mixed revision can ever be consumed.
+    if (payload.newText !== queueItem.text) {
+      const republished = await publishOperatorTaskCarrier({
+        projectPath: record.workspace.workspacePath,
+        text: payload.newText,
+        messageId: payload.queueItemId,
+        sessionId: record.app.sessionId,
+        provenance: queueItem.provenance ?? null,
+        logger: host.logger,
+      }).catch(async (error: unknown) => {
+        host.logger?.warn?.("operator task carrier edit refresh failed", {
+          queueItemId: payload.queueItemId,
+          error: error instanceof Error ? error.message : String(error),
+        });
+        const revocation = await revokeOperatorIngressReceipts(
+          record.workspace.workspacePath,
+          payload.queueItemId,
+          { reason: "superseded" },
+        ).catch(() => null);
+        if (!revocation?.admissionAuthoritative) {
+          host.logger?.warn?.("operator task edit supersession authority incomplete", {
+            queueItemId: payload.queueItemId,
+            failures: revocation?.failures ?? [],
+          });
+        }
+        return null;
+      });
+      if (!republished && queueItem.provenance?.origin === "real_user") {
+        const revocation = await revokeOperatorIngressReceipts(
+          record.workspace.workspacePath,
+          payload.queueItemId,
+          { reason: "superseded" },
+        ).catch(() => null);
+        if (!revocation?.admissionAuthoritative) {
+          host.logger?.warn?.("operator task edit supersession authority incomplete", {
+            queueItemId: payload.queueItemId,
+            failures: revocation?.failures ?? [],
+          });
+        }
+      } else if (
+        republished?.delivery.revocation_status !== undefined &&
+        republished.delivery.revocation_admission_authoritative === false
+      ) {
+        host.logger?.warn?.("operator task edit supersession authority incomplete", {
+          queueItemId: payload.queueItemId,
+          revocationStatus: republished.delivery.revocation_status,
+          failures: republished.delivery.revocation_failures ?? [],
+        });
+      }
+    }
+    return undefined;
+  } finally {
+    record.app.runtime?.endPendingInputEdit?.(payload.queueItemId);
   }
-  return undefined;
 }
 
 async function reorderQueueItem(
@@ -239,7 +436,12 @@ async function sendQueuedNow(
   try {
     const queueItem = host.getQueueItem?.(record.app.sessionId, payload.queueItemId) ?? null;
     if (queueItem === null) {
-      throw new V4QueueItemTextUnavailableError(payload.queueItemId);
+      throw await buildAuthoritativeQueueItemNoop(
+        host,
+        record.app.sessionId,
+        payload.queueItemId,
+        null,
+      );
     }
     const acquirePromotionLease = (mode: "after-current" | "idle-only"): void => {
       const leaseResult = record.app.runtime.acquireForegroundPromotionLease({
@@ -278,7 +480,6 @@ async function sendQueuedNow(
     if (!autoDrainPromotion) {
       preempted = await preemptActiveTurnAndWait(host, record, {
         abortMessage: "v4 sendQueuedNow preempts active turn",
-        goalPausedMutationReason: "send_queued_now_goal_paused",
         preserveQueueAutoDrainOnCancel: true,
       });
     }
@@ -300,6 +501,13 @@ async function sendQueuedNow(
       await applyGoalCommand(host, record, {
         displayText: queueItem.text,
         foregroundPromotionLeaseId,
+        // Selecting one queued item for immediate promotion is already the
+        // operator's keep-the-rest decision. Requiring another held-choice field
+        // here made every goal promotion fail before reaching its generation fence.
+        heldQueueDisposition: payload.heldQueueDisposition ?? "keepQueueAndSend",
+        // §9: the promotion gesture is attended even when the queued item was
+        // originally authored by an automatic /goal.
+        heldQueuePromotion: true,
         inputId: queueItem.sourceCommandId,
         intent,
         objective: objective!,
@@ -368,6 +576,8 @@ async function sendQueuedNow(
 export const queueHandlers = {
   deleteQueueItem,
   editQueueItem,
+  promoteQueueItemToGuide,
+  returnQueueItemToQueue,
   reorderQueueItem,
   setAutoDrain,
   setFollowupMode,

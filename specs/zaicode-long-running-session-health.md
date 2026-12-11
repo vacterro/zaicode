@@ -19,6 +19,11 @@ autonomous runs lasting 6, 12, or 24+ hours.
 7. **Resource Integrity**: Outstanding subscriptions, listeners, and timers are
    tracked and released, eliminating Host and Renderer memory leaks.
 
+Cold runtime construction and skill-catalog hydration do not acquire MCP
+connections. The existing MCP initializer acquires them when execution first
+needs the tool catalog, including provider turns and explicit plugin
+references. Explicit connection management still uses the shared MCP pool.
+
 ## Session Health States
 
 ```mermaid

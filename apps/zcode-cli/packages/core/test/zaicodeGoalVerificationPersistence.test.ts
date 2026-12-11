@@ -44,6 +44,11 @@ function unwrap(schema: unknown): unknown {
 function producerVerdict(overrides: Partial<GoalCompletionVerificationOutput> = {}): unknown {
   return GoalCompletionVerificationOutputSchema.parse({
     disposition: GoalCompletionDisposition.Complete,
+    // T-650: an evidenced obligation block is part of the verdict contract now.
+    quality: {
+      level: "QUALITY_MAX",
+      obligations: [{ id: "implementation", evidence: "src/runtime/queue.ts:1" }],
+    },
     evidence: {
       ruleVersion: "zcode.saipen-goal-evidence/1",
       projectIdentity: "protrail",
@@ -239,6 +244,7 @@ test("producer and reader declare the same verdict contract", () => {
     "evidence",
     "nextAction",
     "passed",
+    "quality",
     "reason",
   ]);
   const evidence = zcodeTimelineVerificationSchema.shape.evidence;

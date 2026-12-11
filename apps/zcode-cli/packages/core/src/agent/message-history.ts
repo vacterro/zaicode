@@ -41,9 +41,33 @@ export type RuntimeMessageSource =
   | "real_user"
   | "legacy_synthetic";
 
+export interface OperatorTaskDeliverySummary {
+  state: "pending_registration" | "registered" | "intake_committed" | "registration_failed";
+  messageId?: string | null;
+  ingressId?: string | null;
+  sealed?: boolean;
+  disposition?: string | null;
+  receipt?: string | null;
+  source?: string | null;
+  ticket?: string | null;
+  amended?: boolean;
+  nextAction?: string | null;
+  ingressDetail?: string | null;
+}
+
 export interface RuntimeMessageMetadata {
   source: RuntimeMessageSource;
   inputPresentation?: RuntimeInputPresentation;
+  /**
+   * T-749: Host-written carrier holding this input's exact original bytes.
+   * Projection-only transport: it is never persisted into canonical history and
+   * never minted by the model.
+   */
+  operatorTaskFile?: string;
+  /** A SAIPEN project but the Host published no carrier for this message. */
+  operatorTaskCarrierMissing?: boolean;
+  /** SAIHANDOFF XXIV §5/§7: durable delivery/intake state written by the Host. */
+  operatorTaskDelivery?: OperatorTaskDeliverySummary;
 }
 
 export interface RuntimeMessageMessageEntry {

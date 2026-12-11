@@ -38,7 +38,19 @@ test("highlights: off gives nothing; an effect animates its channel; steady does
   assert.ok(pulse);
   assert.equal(pulse["data-zh"], "sessionWorking");
   assert.match(String((pulse.style as Style)["--zh-anim"]), /^zh-pulse 1\.5s ease-in-out infinite$/);
-  assert.equal(pulse["data-zh-keep"], "", "keep moving is on by default");
+  // T-584 (SRC-424): the calm interface wins by default; motion under it is an explicit opt-in.
+  assert.equal(pulse["data-zh-keep"], undefined, "keep moving is off by default");
+  assert.equal(
+    zaicodeHighlightAttrs("sessionWorking", {
+      ...off,
+      enabled: true,
+      effects: ["pulse"],
+      seconds: 1.5,
+      keepMoving: true,
+    })!["data-zh-keep"],
+    "",
+    "an explicit opt-in still keeps moving",
+  );
 
   const steady = zaicodeHighlightAttrs("sessionWorking", { ...off, enabled: true, effects: ["steady"] });
   assert.ok(steady);
@@ -53,7 +65,8 @@ test("highlights: colours -- theme, state (with a runtime override), own, rainbo
   assert.equal((zaicodeHighlightAttrs("sessionWaiting", { ...base, color: "custom", custom: "#123456" })!.style as Style)["--zh-color"], "#123456");
   const rainbow = zaicodeHighlightAttrs("sessionWaiting", { ...base, color: "rainbow" })!;
   assert.match(String((rainbow.style as Style)["--zh-anim"]), /zh-hue/);
-  assert.equal(rainbow["data-zh-keep"], "");
+  // T-584: the hue walk follows the same calm-interface rule as any other animation.
+  assert.equal(rainbow["data-zh-keep"], undefined);
 });
 
 test("highlights merge into an element's own class, title and style", () => {

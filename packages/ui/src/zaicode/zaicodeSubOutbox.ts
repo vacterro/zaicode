@@ -111,22 +111,152 @@ export function zaicodeReadyProducers(packages: readonly ZaicodeOutboxPackage[])
 }
 
 /**
- * The collect command for one role. PROTOCOL.md keeps admission with
- * `saipen collect <producer>`; ZAICODE only types it into the session.
+ * T-565: exact grammar of the installed SAIPEN CLI. Top-level `collect` admits
+ * only the two complete-package producers; the four core-review sub roles use
+ * `sub collect`. Any other name is refused rather than guessed.
  */
-export function zaicodeCollectCommand(producer: string): string {
-  return `saipen collect ${producer}`;
+export const ZAICODE_SAIPEN_COLLECT_PRODUCERS = ["saitranslate", "saiwiki"] as const;
+export const ZAICODE_SUB_COLLECT_ROLES = ["saihunt", "saitest", "saipython", "saiui"] as const;
+
+export function zaicodeCollectCommand(role: string): string | null {
+  if ((ZAICODE_SAIPEN_COLLECT_PRODUCERS as readonly string[]).includes(role))
+    return `saipen collect ${role}`;
+  if ((ZAICODE_SUB_COLLECT_ROLES as readonly string[]).includes(role))
+    return `saipen sub collect ${role}`;
+  return null;
+}
+
+export type ZaicodeCollectGenerationStatus =
+  | "OUTBOX_READY"
+  | "COLLECT_QUEUED"
+  | "HOST_ACCEPTED"
+  | "COLLECT_EXECUTING"
+  | "SAIPEN_INTAKE_ACCEPTED"
+  | "COLLECT_TERMINAL"
+  | "COLLECT_REFUSED";
+
+export const ZAICODE_COLLECT_STORAGE_KEY = "zaicode:collect_admissions";
+export const ZAICODE_COLLECT_OUTCOMES_KEY = "zaicode:collect_outcomes";
+
+/**
+ * T-635: outcomes that end this generation's collect attempts. `INTEGRATED`
+ * and `ALREADY_CONSUMED` are terminal successes; `STALE` is terminal for this
+ * generation too — a stale package waits for a meaningful replacement
+ * (a new generation), never for a retry of the same bytes.
+ */
+export const ZAICODE_TERMINAL_COLLECT_OUTCOMES: ReadonlySet<string> = new Set([
+  "INTEGRATED",
+  "ALREADY_CONSUMED",
+  "STALE",
+]);
+
+function readDurableOutcomes(): Record<string, { status: string; reason: string | null; at: number }> {
+  try {
+    if (typeof localStorage === "undefined") return {};
+    const raw = localStorage.getItem(ZAICODE_COLLECT_OUTCOMES_KEY);
+    return raw ? (JSON.parse(raw) as ReturnType<typeof readDurableOutcomes>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function readDurableCollectLedger(): Record<string, string[]> {
+  try {
+    if (typeof localStorage === "undefined") return {};
+    const raw = localStorage.getItem(ZAICODE_COLLECT_STORAGE_KEY);
+    return raw ? (JSON.parse(raw) as Record<string, string[]>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeDurableCollectLedger(ledger: Record<string, string[]>): void {
+  try {
+    if (typeof localStorage === "undefined") return;
+    localStorage.setItem(ZAICODE_COLLECT_STORAGE_KEY, JSON.stringify(ledger));
+  } catch {
+    // ignore
+  }
 }
 
 /** Automatic delivery attempts, not a second accepted task queue. */
 export class ZaicodeOutboxCollectGuard {
   private readonly sent = new Map<string, Map<string, Set<string>>>();
 
+  resetForTest(): void {
+    this.sent.clear();
+    try {
+      if (typeof localStorage !== "undefined") {
+        localStorage.removeItem(ZAICODE_COLLECT_STORAGE_KEY);
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  /** T-565: record an authoritative SAIPEN collect outcome; distinct from Host ACK. */
+  recordCollectOutcome(
+    workspaceKey: string,
+    producer: string,
+    generation: string,
+    outcome: { status: string; reason: string | null },
+  ): void {
+    if (typeof localStorage === "undefined") return;
+    try {
+      const outcomes = readDurableOutcomes();
+      const key = `${workspaceKey}:${producer}:${generation}`;
+      const previous = outcomes[key];
+      if (previous?.status === "TERMINAL_SUCCESS") return;
+      outcomes[key] = { status: outcome.status, reason: outcome.reason, at: Date.now() };
+      localStorage.setItem(ZAICODE_COLLECT_OUTCOMES_KEY, JSON.stringify(outcomes));
+    } catch {
+      // ignore
+    }
+  }
+
+  getCollectOutcome(
+    workspaceKey: string,
+    producer: string,
+    generation: string,
+  ): { status: string; reason: string | null; at: number } | null {
+    return readDurableOutcomes()[`${workspaceKey}:${producer}:${generation}`] ?? null;
+  }
+
+  isGenerationCollected(workspaceKey: string, producer: string, generation: string): boolean {
+    const memory = this.sent.get(workspaceKey)?.get(producer);
+    if (memory?.has(generation)) return true;
+    const durable = readDurableCollectLedger();
+    const durableKey = `${workspaceKey}:${producer}`;
+    return Boolean(durable[durableKey]?.includes(generation));
+  }
+
+  markGenerationCollected(workspaceKey: string, producer: string, generation: string): void {
+    let workspace = this.sent.get(workspaceKey);
+    if (!workspace) {
+      workspace = new Map();
+      this.sent.set(workspaceKey, workspace);
+    }
+    let previous = workspace.get(producer);
+    if (!previous) {
+      previous = new Set();
+      workspace.set(producer, previous);
+    }
+    previous.add(generation);
+
+    const durable = readDurableCollectLedger();
+    const durableKey = `${workspaceKey}:${producer}`;
+    const list = durable[durableKey] ?? [];
+    if (!list.includes(generation)) {
+      list.push(generation);
+      durable[durableKey] = list;
+      writeDurableCollectLedger(durable);
+    }
+  }
+
   /**
-   * T-412: the send can be asynchronous, and the promise IS the host
-   * acknowledgement. A generation is only "sent" when the host accepted the
-   * command; a refusal puts the generation back, so the next attempt can
-   * deliver it again.
+   * T-412 & T-505: durable across cold application restart and separate windows.
+   * A generation is only "sent" when the host accepted the command; a refusal puts
+   * the generation back so the next attempt can deliver it again.
    */
   async collect(
     workspaceKey: string,
@@ -139,28 +269,60 @@ export class ZaicodeOutboxCollectGuard {
       workspace = new Map();
       this.sent.set(workspaceKey, workspace);
     }
+    const durableLedger = readDurableCollectLedger();
+
     for (const producer of zaicodeReadyProducers(packages)) {
-      const generations = packages
+      const command = zaicodeCollectCommand(producer);
+      if (!command) {
+        // Unknown role: never send a guessed command, and leave the generation
+        // available for a valid manual route.
+        continue;
+      }
+      const readyGenerations = packages
         .filter((entry) => entry.status === "ready" && entry.producer === producer)
-        .map((entry) => entry.generation)
+        .map((entry) => entry.generation);
+      // T-635: a generation with a terminal SAIPEN outcome is never collected
+      // again -- "ready" in the OUTBOX is not proof of current eligibility.
+      const generations = readyGenerations
+        .filter((generation) => {
+          const outcome = this.getCollectOutcome(workspaceKey, producer, generation);
+          return !(outcome && ZAICODE_TERMINAL_COLLECT_OUTCOMES.has(outcome.status.toUpperCase()));
+        })
         .sort();
+      // A manual click may override a not-ready hold, never a consumed package:
+      // when every ready generation is terminal there is nothing to send at all.
+      if (generations.length === 0 && readyGenerations.length > 0) continue;
       let previous = workspace.get(producer);
       if (!previous) {
         previous = new Set();
         workspace.set(producer, previous);
       }
+      const durableKey = `${workspaceKey}:${producer}`;
+      const durableSent = durableLedger[durableKey] ?? [];
+      for (const d of durableSent) {
+        previous.add(d);
+      }
+
       const fresh = generations.filter((generation) => !previous.has(generation));
       if (!manual && fresh.length === 0) continue;
-      // 忙碌、草稿或组件重挂载不是新 OUTBOX；先占用本代，防止同步重入重复投递。
+      // Occupy generation in memory to prevent synchronous re-entry
       for (const generation of fresh) previous.add(generation);
       try {
-        const result = await send(zaicodeCollectCommand(producer));
-        if (result !== false) return [producer];
+        const result = await send(command);
+        if (result !== false) {
+          // T-565: durable dedupe of one dispatched generation. This records
+          // Host ACK (EXECUTING), NOT SAIPEN terminal success; separate
+          // outcome tracking owns the terminal transition.
+          for (const generation of fresh) {
+            this.markGenerationCollected(workspaceKey, producer, generation);
+          }
+          return [producer];
+        }
       } catch (error) {
         for (const generation of fresh) previous.delete(generation);
         throw error;
       }
-      // 本地草稿拒绝未提交命令，不能把这一代记成已发送。
+      // Send returned false or was rejected: release generation so it remains available
       for (const generation of fresh) previous.delete(generation);
       break;
     }

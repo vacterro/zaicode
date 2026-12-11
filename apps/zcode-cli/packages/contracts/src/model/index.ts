@@ -10,6 +10,7 @@ import type {
   ToolResultBudget,
 } from "../tools/contract.js";
 import type { TraceContext } from "../tracing/tracer.js";
+import type { ModelRequestSessionType } from "./invocation-context.js";
 import type {
   ModelApiCallObservation,
   ModelApiErrorPhase,
@@ -25,12 +26,6 @@ export type JsonSchema = Record<string, unknown>;
 export type ModelProviderId = string & { readonly __brand: "ModelProviderId" };
 export type ModelId = string & { readonly __brand: "ModelId" };
 
-export const ModelRequestSessionType = {
-  Main: "main",
-  Other: "other",
-  Subagent: "subagent",
-} as const;
-
 /**
  * 模型请求的重试预算档位（runtime-only）。
  * - `default`：adapter 构造时解析出的 maxAttempts（默认 10 次重试）。
@@ -43,7 +38,7 @@ export const ModelRetryBudget = {
   Unbounded: "unbounded",
 } as const;
 
-export type ModelRetryBudget = (typeof ModelRetryBudget)[keyof typeof ModelRetryBudget];
+export type ModelRetryBudget = (typeof ModelRetryBudget)[keyof typeof ModelRetryBudget] | "single-attempt";
 
 /**
  * 一次模型请求尝试的准入票据（runtime-only）。
@@ -88,9 +83,6 @@ export interface ModelRequestTarget {
   providerId: string;
   modelId: string;
 }
-
-export type ModelRequestSessionType =
-  (typeof ModelRequestSessionType)[keyof typeof ModelRequestSessionType];
 
 export const ModelErrorCode = {
   InvalidModelSelection: "invalid_model_selection",
@@ -209,6 +201,10 @@ export interface ModelRequestAdmittedStatusEvent extends ModelNetworkStatusBase 
 export interface ModelRequestCompletedStatusEvent extends ModelNetworkStatusBase {
   type: "model_request_completed";
   durationMs: number;
+  sdkInvokedAt?: number;
+  sdkFirstContentAt?: number;
+  sdkFirstTextAt?: number;
+  sdkEndedAt?: number;
   finishReason?: string;
   usage?: ModelUsage;
   providerRequestId?: string;
@@ -348,6 +344,10 @@ export interface ModelReasoningContentBlock {
   type: "reasoning";
   text: string;
   providerOptions?: Record<string, unknown>;
+  /** Wall-clock ms when this reasoning segment started streaming. */
+  startedAt?: number;
+  /** Wall-clock ms when this reasoning segment finished streaming. */
+  endedAt?: number;
 }
 
 export interface ModelImageContentBlock {

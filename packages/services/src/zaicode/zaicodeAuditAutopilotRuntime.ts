@@ -1,8 +1,12 @@
+import { formatModelPickerValue } from "@zcode/shared";
+import { resolveSessionsDbPath } from "../paths.js";
 import type { IZaicodeAuditService } from "./zaicodeAudits.js";
 import type { IZaicodeJobService } from "./zaicodeJobs.js";
 import type { ZaicodeAuditAutopilotStore } from "./zaicodeAuditAutopilotStore.js";
 import { readSaipenAuditLayer } from "./zaicodeSaipenAuditLayer.js";
 import { readSaipenPersistentGrant } from "./zaicodeSaipenGrant.js";
+import { readWorkspaceVerificationReceipt } from "./zaicodeDirectorVerification.js";
+import { readZaicodeReviewUsage } from "./zaicodeStatsSources.js";
 import {
   ZaicodeAuditAutopilotService,
   type ZaicodeAuditAutopilotAuditPort,
@@ -22,7 +26,7 @@ import {
 
 export function auditPortOf(
   audits: IZaicodeAuditService,
-  sourceIdentityOf: (workspacePath: string) => Promise<string>,
+  sourceIdentityOf: (workspacePath: string, signal?: AbortSignal, options?: { fresh?: boolean }) => Promise<string>,
 ): ZaicodeAuditAutopilotAuditPort {
   return {
     // getState() reconciles every active campaign against its jobs before it
@@ -34,7 +38,16 @@ export function auditPortOf(
     // The published signature takes no run id, and the implementation defaults
     // to REPORTS_ONLY when there is none -- exactly the policy this parent
     // needs. It cannot pass FIX_WITH_SAIPEN through this port at all.
-    generate: (project) => audits.generate(project),
+    // T-629: Director-owned campaigns are autonomous by construction. They carry
+    // their own wave policy so a manual/global A3 preference cannot strand the
+    // campaign between CORE, SECOND and PERFORMANCE.
+    generate: (project, options) =>
+      audits.generate(project, undefined, {
+        batchAutoWaves: true,
+        ...(options?.modelPolicy ? { modelPolicy: options.modelPolicy } : {}),
+        ...(options?.directorPrompt ? { directorPrompt: options.directorPrompt } : {}),
+        ...(options?.strategyDirective ? { strategyDirective: options.strategyDirective } : {}),
+      }),
     work: (campaignId) => audits.work(campaignId),
     getCampaign: (campaignId) => audits.getCampaign(campaignId),
     cancel: (campaignId) => audits.cancel(campaignId),
@@ -44,18 +57,33 @@ export function auditPortOf(
     retry: (campaignId) => audits.retry(campaignId),
     fixWithSaipen: (campaignId) => audits.fixWithSaipen(campaignId),
     readReport: (campaignId, waveId) => audits.readReport(campaignId, waveId),
+    readCombined: (campaignId) => audits.readCombined(campaignId),
+    // SAIHANDOFF-14 §4/§5 (T-686): the DIRECT REVIEW lane. One bounded
+    // read-only mirror job per focused verification, plus the durable record
+    // and report readers the settle needs to judge it.
+    dispatchDirectReview: (input) => audits.dispatchDirectReview(input),
+    readDirectReviewReport: (reviewId) => audits.readDirectReviewReport(reviewId),
+    readDirectReviewRecord: (reviewId) => audits.readDirectReviewRecord(reviewId),
+    ...(audits.getArtifactPaths
+      ? { getArtifactPaths: (campaignId: string) => audits.getArtifactPaths!(campaignId) }
+      : {}),
     sourceIdentityOf,
+    invalidateSourceIdentity: (workspacePath) => audits.invalidateSourceIdentity?.(workspacePath),
   };
 }
 
-export function jobsPortOf(jobs: IZaicodeJobService): {
-  get(jobId: string): Promise<{ status: string } | null>;
-} {
+export function jobsPortOf(jobs: IZaicodeJobService) {
   return {
-    async get(jobId) {
+    async get(jobId: string) {
       const job = await jobs.get(jobId);
-      return job ? { status: job.status } : null;
+      if (!job) return null;
+      const usage = job.auditMetadata?.waveId === "direct" && job.sessionId && job.startedAt && job.finishedAt
+        ? readZaicodeReviewUsage(resolveSessionsDbPath(), job.sessionId, job.startedAt, job.finishedAt)
+        : null;
+      return { status: job.status, finishedAt: job.finishedAt, modelCalls: usage?.calls ?? null, filesRead: usage?.filesRead ?? null,
+        modelIdentity: formatModelPickerValue(job.actualModelSelection) || null };
     },
+    cancel: (jobId: string) => jobs.cancel(jobId),
   };
 }
 
@@ -63,11 +91,33 @@ export interface ZaicodeAuditAutopilotRuntime {
   audits: IZaicodeAuditService;
   jobs: IZaicodeJobService;
   store: ZaicodeAuditAutopilotStore;
-  sourceIdentityOf(workspacePath: string): Promise<string>;
+  sourceIdentityOf(workspacePath: string, signal?: AbortSignal, options?: { fresh?: boolean }): Promise<string>;
   /** Ask SAIPEN for the workspace's standing grant. Defaults to the real reader. */
   readGrant?: (workspacePath: string) => Promise<ZaicodeAuditAutopilotGrantAnswer>;
   /** Read one published layer's lifecycle. Defaults to the real inbox reader. */
   readLayer?: ZaicodeAuditAutopilotDeps["readLayer"];
+  /** Read a provenance-backed verification receipt for a project/source revision (D3). */
+  readVerificationEvidence?: ZaicodeAuditAutopilotDeps["readVerificationEvidence"];
+  /** Resolve that receipt into trusted facts; defaults to the trust resolver (D3). */
+  resolveVerificationTrust?: ZaicodeAuditAutopilotDeps["resolveVerificationTrust"];
+  /** T-612: host-owned executor session resolver; no session may be guessed. */
+  resolveDirectorSession?: ZaicodeAuditAutopilotDeps["resolveDirectorSession"];
+  /** T-619: canonical Host session-creation route for authorized CREATE_ELIGIBLE empty workspaces. */
+  createDirectorExecutorSession?: ZaicodeAuditAutopilotDeps["createDirectorExecutorSession"];
+  /** T-619: optional CommandInbox reader for lost-ACK retry reconciliation. */
+  querySessionCommands?: ZaicodeAuditAutopilotDeps["querySessionCommands"];
+  /** T-609: host binding for deferred Director session messages. */
+  postDirectorSessionMessage?: ZaicodeAuditAutopilotDeps["postDirectorSessionMessage"];
+  /** T-619: read-only session event & message readers and Host-backed Director model chat route. */
+  readSessionEvents?: ZaicodeAuditAutopilotDeps["readSessionEvents"];
+  readSessionMessages?: ZaicodeAuditAutopilotDeps["readSessionMessages"];
+  readExecutorHandback?: ZaicodeAuditAutopilotDeps["readExecutorHandback"];
+  generateDirectorText?: ZaicodeAuditAutopilotDeps["generateDirectorText"];
+  readDirectorPreferences?: ZaicodeAuditAutopilotDeps["readDirectorPreferences"];
+  readDirectorExecutorActivity?: ZaicodeAuditAutopilotDeps["readDirectorExecutorActivity"];
+  readDirectorOneshotBoundary?: ZaicodeAuditAutopilotDeps["readDirectorOneshotBoundary"];
+  /** SAIHANDOFF XXVI §2: optional live resource-derived capacity for ADAPTIVE. */
+  readAdaptiveCapacity?: ZaicodeAuditAutopilotDeps["readAdaptiveCapacity"];
   now?: () => Date;
   logger?: ZaicodeAuditAutopilotDeps["logger"];
 }
@@ -82,6 +132,33 @@ export function createZaicodeAuditAutopilot(
     readGrant: runtime.readGrant ?? ((workspacePath) => readSaipenPersistentGrant(workspacePath)),
     readLayer:
       runtime.readLayer ?? ((path, rel, identity, at) => readSaipenAuditLayer(path, rel, identity, at)),
+    readVerificationEvidence:
+      runtime.readVerificationEvidence ??
+      ((workspacePath, sourceIdentity) => readWorkspaceVerificationReceipt(workspacePath, sourceIdentity)),
+    ...(runtime.resolveVerificationTrust
+      ? { resolveVerificationTrust: runtime.resolveVerificationTrust }
+      : {}),
+    ...(runtime.resolveDirectorSession
+      ? { resolveDirectorSession: runtime.resolveDirectorSession }
+      : {}),
+    ...(runtime.createDirectorExecutorSession
+      ? { createDirectorExecutorSession: runtime.createDirectorExecutorSession }
+      : {}),
+    ...(runtime.querySessionCommands
+      ? { querySessionCommands: runtime.querySessionCommands }
+      : {}),
+    ...(runtime.postDirectorSessionMessage
+      ? { postDirectorSessionMessage: runtime.postDirectorSessionMessage }
+      : {}),
+    ...(runtime.readSessionEvents ? { readSessionEvents: runtime.readSessionEvents } : {}),
+    ...(runtime.readSessionMessages ? { readSessionMessages: runtime.readSessionMessages } : {}),
+    ...(runtime.readExecutorHandback ? { readExecutorHandback: runtime.readExecutorHandback } : {}),
+    ...(runtime.generateDirectorText ? { generateDirectorText: runtime.generateDirectorText } : {}),
+    ...(runtime.readDirectorPreferences ? { readDirectorPreferences: runtime.readDirectorPreferences } : {}),
+    ...(runtime.readDirectorExecutorActivity ? { readDirectorExecutorActivity: runtime.readDirectorExecutorActivity } : {}),
+    ...(runtime.readDirectorOneshotBoundary ? { readDirectorOneshotBoundary: runtime.readDirectorOneshotBoundary } : {}),
+    ...(runtime.readAdaptiveCapacity ? { readAdaptiveCapacity: runtime.readAdaptiveCapacity } : {}),
+    listAuditCampaigns: () => runtime.audits.getState().then((state) => state.campaigns),
     ...(runtime.now ? { now: runtime.now } : {}),
     ...(runtime.logger ? { logger: runtime.logger } : {}),
   });

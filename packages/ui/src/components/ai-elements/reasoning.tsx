@@ -12,6 +12,8 @@ import { cn } from "../lib/utils.js";
 import { TID_CHAT_REASONING_CONTENT, TID_CHAT_REASONING_TRIGGER } from "@zcode/shared";
 import { BrainIcon, ChevronRightIcon } from "lucide-react";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
+import { useZaicodeEventNow } from "@/v4/ConversationEventTiming.js";
+import { formatReasoningSeconds } from "@/v4/reasoningTiming.js";
 import { QueuedSummaryContent } from "@/ToolCallBlocks/QueuedSummaryContent.js";
 import { useExpandedTranscript, useUnboundedTranscript } from "@/lib/transcriptView.js";
 import type { ComponentProps, CSSProperties, ReactNode } from "react";
@@ -58,9 +60,16 @@ export type ReasoningProps = ComponentProps<typeof Collapsible> & {
   defaultOpen?: boolean;
   onOpenChange?: (open: boolean) => void;
   duration?: number;
+  /**
+   * Authoritative start stamp from the row (SRC-551 §4). When present the live
+   * elapsed is measured from it, so a remount or session switch cannot restart
+   * the clock; a renderer-mount fallback is used only when the row has none.
+   */
+  startedAt?: number;
 };
 
 const MS_IN_S = 1000;
+const finiteNumber = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
 const REASONING_CONTENT_COLLAPSE_UNMOUNT_DELAY_MS = 300;
 const REASONING_BOTTOM_LOCK_DISTANCE_PX = 2;
 
@@ -97,6 +106,7 @@ export const Reasoning = memo(
     defaultOpen = false,
     onOpenChange,
     duration: durationProp,
+    startedAt,
     children,
     ...props
   }: ReasoningProps) => {
@@ -114,7 +124,6 @@ export const Reasoning = memo(
       prop: durationProp,
     });
 
-    const startTimeRef = useRef<number | null>(null);
     const contentUnmountDelayRef = useRef<number | null>(null);
     const userInteractedRef = useRef(false);
     const previousAutoCollapseKeyRef = useRef<string | number | null>(null);
@@ -131,36 +140,20 @@ export const Reasoning = memo(
       [setIsOpen, transcriptExpanded],
     );
 
+    // SRC-556: the live clock only runs for an event that still streams. The
+    // component never derives a completed duration from the current time — that
+    // turned event AGE into a duration on every mount, expand and collapse.
+    const liveNow = useZaicodeEventNow(isStreaming);
     useEffect(() => {
-      if (!isStreaming) {
-        if (startTimeRef.current !== null) {
-          setDuration(Math.ceil((Date.now() - startTimeRef.current) / MS_IN_S));
-        }
-        startTimeRef.current = null;
+      if (isStreaming) {
+        const start = finiteNumber(startedAt) ? startedAt : null;
+        setDuration(start === null || liveNow < start ? undefined : Math.floor((liveNow - start) / MS_IN_S));
         return;
       }
-
-      if (startTimeRef.current === null) {
-        startTimeRef.current = Date.now();
-      }
-
-      // 收起态展示流式摘要，不需要为了隐藏的耗时每秒触发整块 reasoning 重渲染；
-      // 展开时再按同一个开始时间补算并持续更新时间。
-      if (!isOpen) {
-        return;
-      }
-
-      const updateDuration = () => {
-        if (startTimeRef.current === null) {
-          return;
-        }
-        setDuration(Math.max(1, Math.ceil((Date.now() - startTimeRef.current) / MS_IN_S)));
-      };
-
-      updateDuration();
-      const durationTimer = window.setInterval(updateDuration, MS_IN_S);
-      return () => window.clearInterval(durationTimer);
-    }, [isOpen, isStreaming, setDuration]);
+      // Completed: the owner hands in the authoritative duration, or the label
+      // stays unknown. Nothing here reads the wall clock.
+      setDuration(durationProp);
+    }, [durationProp, isStreaming, liveNow, setDuration, startedAt]);
 
     useEffect(() => {
       const previousAutoCollapseKey = previousAutoCollapseKeyRef.current;
@@ -242,6 +235,8 @@ export const Reasoning = memo(
 export type ReasoningTriggerProps = ComponentProps<typeof CollapsibleTrigger> & {
   getThinkingMessage?: (isStreaming: boolean, duration?: number) => ReactNode;
   streamingText?: string;
+  /** SRC-556: suppress inline duration when an aligned timing column already paints it. */
+  hideDuration?: boolean;
 };
 
 export function scrollReasoningSummaryToEnd(
@@ -293,6 +288,7 @@ export const ReasoningTrigger = memo(
     children,
     getThinkingMessage,
     streamingText = "",
+    hideDuration = false,
     ...props
   }: ReasoningTriggerProps) => {
     const { isStreaming, isOpen, duration } = useReasoning();
@@ -337,30 +333,23 @@ export const ReasoningTrigger = memo(
         <span className="animated-gradient-text font-medium">
           {intl.formatMessage({ id: "chat.reasoning.thinking" })}
         </span>
-      ) : duration === undefined ? (
+      ) : (
+        // SRC-556: one duration per event. A completed event with no honest
+        // duration shows the bare label instead of "a few seconds".
         <span className="inline-flex items-center gap-2">
           {/* 完成态“思考”单独使用 semibold，比同列工具类型标签更粗。
               统一为 medium，保持对话时间线的视觉层级一致。 */}
           <span className="font-medium text-foreground-subtlest">
             {intl.formatMessage({ id: "chat.reasoning.thought" })}
           </span>
-          <span className="font-normal text-foreground-subtlest">·</span>
-          <span className="font-normal text-foreground-subtlest">
-            {intl.formatMessage({ id: "chat.reasoning.durationFewSeconds" })}
-          </span>
-        </span>
-      ) : (
-        <span className="inline-flex items-center gap-2">
-          <span className="font-medium text-foreground-subtlest">
-            {intl.formatMessage({ id: "chat.reasoning.thought" })}
-          </span>
-          <span className="font-normal text-foreground-subtlest">·</span>
-          <span className="font-normal text-foreground-subtlest">
-            {intl.formatMessage(
-              { id: "chat.reasoning.durationSeconds" },
-              { seconds: String(duration) },
-            )}
-          </span>
+          {hideDuration || duration === undefined ? null : (
+            <>
+              <span className="font-normal text-foreground-subtlest">·</span>
+              <span className="font-normal text-foreground-subtlest">
+                {formatReasoningSeconds(duration)}
+              </span>
+            </>
+          )}
         </span>
       ));
 

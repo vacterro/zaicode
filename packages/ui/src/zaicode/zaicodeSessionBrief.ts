@@ -1,6 +1,52 @@
-import type { ZCodeTaskGoalStatus, ZCodeTaskMeta } from "@zcode/shared";
+import type { ReconciliationState, TurnCommitProvenance, ZCodeTaskGoalStatus, ZCodeTaskMeta } from "@zcode/shared";
+export type { ReconciliationState } from "@zcode/shared";
 import { getTaskListAttention, getTaskListRowActivity, isTaskListRowActive } from "@/v4/taskListRowActivity.js";
 import { zaicodeWasCutOff } from "./zaicodeSessionState.js";
+
+/**
+ * T-493: the queue facts one session's summary carries. A hidden session whose
+ * queue just paused on an error has no incident episode yet, so the headless
+ * recovery owner reads the pause here (the host-owned projection), never the pane.
+ */
+export interface ZaicodeQueuePauseBrief {
+  autoDrain: boolean;
+  itemCount: number;
+  headItemId?: string;
+  pauseReason?: string;
+  pauseOrigin?: string;
+  pauseReasonCode?: string;
+}
+
+
+/** T-493 (handoff 2): the classifiable evidence of the last failure, pane-free. */
+export interface ZaicodeSessionFailureBrief {
+  code: string;
+  reason?: string;
+  providerErrorCode?: string;
+  providerErrorMessage?: string;
+  providerFailureClass?: string;
+  providerId?: string;
+  modelId?: string;
+  connectionId?: string;
+  accountId?: string;
+  routerUrl?: string;
+  routerInstanceId?: string;
+  statusCode?: number;
+  errorPhase?: string;
+  exceptionKind?: string;
+  retryable?: boolean;
+  /** T-500: visible output was already committed when the request failed. */
+  streamOutputCommitted?: boolean;
+  /**
+   * T-501: what the failed turn actually committed, in the vocabulary the replay
+   * decision reads, plus the two facts that select the resume/reconcile branch.
+   */
+  commitProvenance?: TurnCommitProvenance;
+  durableRecoveryAnchorId?: string;
+  awaitingToolResultReconciliation?: boolean;
+  reconciliationState?: ReconciliationState;
+  at: number;
+}
 
 /** What the sidebar knows about one session: enough to decide, never the transcript. */
 export interface ZaicodeSessionBrief {
@@ -34,6 +80,10 @@ export interface ZaicodeSessionBrief {
   unreadAt: number | null;
   goalStatus: ZCodeTaskGoalStatus | null;
   goalObjective: string | null;
+  /** T-493: the session's queue pause facts when it has a queue; absent otherwise. */
+  queue?: ZaicodeQueuePauseBrief;
+  /** T-493 (handoff 2): the last failure's evidence when it ended on an error. */
+  failure?: ZaicodeSessionFailureBrief;
 }
 
 export function zaicodeSessionBriefOf(
@@ -79,6 +129,72 @@ export function zaicodeSessionBriefOf(
     unreadAt: typeof task.unreadAt === "number" ? task.unreadAt : null,
     goalStatus: goal?.status ?? null,
     goalObjective: goal?.objective?.trim() || null,
+    ...(activity?.queuePause
+      ? {
+          queue: {
+            autoDrain: activity.queuePause.autoDrain,
+            itemCount: activity.queuePause.itemCount,
+            ...(activity.queuePause.headItemId ? { headItemId: activity.queuePause.headItemId } : {}),
+            ...(activity.queuePause.pauseReason ? { pauseReason: activity.queuePause.pauseReason } : {}),
+            ...(activity.queuePause.pauseOrigin ? { pauseOrigin: activity.queuePause.pauseOrigin } : {}),
+            ...(activity.queuePause.pauseReasonCode
+              ? { pauseReasonCode: activity.queuePause.pauseReasonCode }
+              : {}),
+          },
+        }
+      : {}),
+    ...(activity?.lastFailure
+      ? {
+          failure: {
+            code: activity.lastFailure.code,
+            at: activity.lastFailure.at,
+            ...(activity.lastFailure.reason ? { reason: activity.lastFailure.reason } : {}),
+            ...(activity.lastFailure.providerErrorCode
+              ? { providerErrorCode: activity.lastFailure.providerErrorCode }
+              : {}),
+            ...(activity.lastFailure.providerErrorMessage
+              ? { providerErrorMessage: activity.lastFailure.providerErrorMessage }
+              : {}),
+            ...(activity.lastFailure.providerFailureClass
+              ? { providerFailureClass: activity.lastFailure.providerFailureClass }
+              : {}),
+            ...(activity.lastFailure.providerId ? { providerId: activity.lastFailure.providerId } : {}),
+            ...(activity.lastFailure.modelId ? { modelId: activity.lastFailure.modelId } : {}),
+            ...(activity.lastFailure.connectionId ? { connectionId: activity.lastFailure.connectionId } : {}),
+            ...(activity.lastFailure.accountId ? { accountId: activity.lastFailure.accountId } : {}),
+            ...(activity.lastFailure.routerUrl ? { routerUrl: activity.lastFailure.routerUrl } : {}),
+            ...(activity.lastFailure.routerInstanceId ? { routerInstanceId: activity.lastFailure.routerInstanceId } : {}),
+            ...(activity.lastFailure.statusCode !== undefined
+              ? { statusCode: activity.lastFailure.statusCode }
+              : {}),
+            ...(activity.lastFailure.errorPhase ? { errorPhase: activity.lastFailure.errorPhase } : {}),
+            ...(activity.lastFailure.exceptionKind
+              ? { exceptionKind: activity.lastFailure.exceptionKind }
+              : {}),
+            ...(activity.lastFailure.retryable !== undefined
+              ? { retryable: activity.lastFailure.retryable }
+              : {}),
+            ...(activity.lastFailure.streamOutputCommitted !== undefined
+              ? { streamOutputCommitted: activity.lastFailure.streamOutputCommitted }
+              : {}),
+            ...(activity.lastFailure.commitProvenance !== undefined
+              ? { commitProvenance: activity.lastFailure.commitProvenance }
+              : {}),
+            ...(activity.lastFailure.durableRecoveryAnchorId
+              ? { durableRecoveryAnchorId: activity.lastFailure.durableRecoveryAnchorId }
+              : {}),
+            ...(activity.lastFailure.awaitingToolResultReconciliation !== undefined
+              ? {
+                  awaitingToolResultReconciliation:
+                    activity.lastFailure.awaitingToolResultReconciliation,
+                }
+              : {}),
+            ...(activity.lastFailure.reconciliationState !== undefined
+              ? { reconciliationState: activity.lastFailure.reconciliationState }
+              : {}),
+          },
+        }
+      : {}),
   };
 }
 

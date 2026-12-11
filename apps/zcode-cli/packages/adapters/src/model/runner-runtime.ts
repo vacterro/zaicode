@@ -50,3 +50,26 @@ export const defaultRuntime: AiSdkModelRuntime = {
   generateText: aiGenerateText,
   streamText: aiStreamText,
 };
+
+export function waitForGenerateTextOrAbort<T>(pending: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return pending;
+  return new Promise<T>((resolve, reject) => {
+    const cleanup = () => signal.removeEventListener("abort", abort);
+    const abort = () => {
+      cleanup();
+      reject(signal.reason instanceof Error ? signal.reason : new Error("Model request was cancelled."));
+    };
+    if (signal.aborted) abort();
+    else signal.addEventListener("abort", abort, { once: true });
+    pending.then(
+      (value) => {
+        cleanup();
+        resolve(value);
+      },
+      (error: unknown) => {
+        cleanup();
+        reject(error);
+      },
+    );
+  });
+}

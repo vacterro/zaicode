@@ -105,17 +105,52 @@ export const ZAICODE_FAILOVER_POOL_ORDER = ["SAIOPP", "SAIFREN"] as const;
  * (SAIFREN on the SAIRoute provider, then SAIOPP); only a machine without
  * any pool still fails.
  */
+export interface FallbackRouteCapabilityRequirements {
+  readonly requiresToolCall?: boolean;
+  readonly requiresImage?: boolean;
+  readonly requiresVideo?: boolean;
+  readonly requiresAudio?: boolean;
+  readonly requiresPdf?: boolean;
+  readonly requiresJsonSchema?: boolean;
+  readonly requiresReasoning?: boolean;
+  readonly minContextWindow?: number;
+}
+
+function checkModelRouteCapabilities(
+  model: { readonly modelId: string; readonly config?: any },
+  requirements?: FallbackRouteCapabilityRequirements,
+): boolean {
+  if (!requirements) return true;
+  const props = model.config?.properties;
+  const specs = model.config?.optionSpecs;
+  if (requirements.requiresToolCall && props?.supportsToolCall !== true) return false;
+  if (requirements.requiresJsonSchema && props?.supportsJsonSchemaOutput !== true) return false;
+  if (requirements.minContextWindow && (typeof props?.contextWindow !== "number" || props.contextWindow < requirements.minContextWindow)) return false;
+  if (requirements.requiresImage && props?.inputFormat?.supportsImage !== true) return false;
+  if (requirements.requiresVideo && props?.inputFormat?.supportsVideo !== true) return false;
+  if (requirements.requiresAudio && props?.inputFormat?.supportsAudio !== true) return false;
+  if (requirements.requiresPdf && props?.inputFormat?.supportsPdf !== true) return false;
+  if (requirements.requiresReasoning) {
+    const levels = specs?.reasoningLevel?.values;
+    if (!Array.isArray(levels) || levels.length === 0) return false;
+    const hasThinking = levels.some((lvl: string) => lvl !== "off" && lvl !== "none" && lvl !== "disabled");
+    if (!hasThinking) return false;
+  }
+  return true;
+}
+
 export function pickZaicodeFallbackPool(
   providers: readonly {
     providerId: string;
     providerName?: string | null | undefined;
-    models: readonly { modelId: string }[];
+    models: readonly { modelId: string; config?: any }[];
   }[],
   pools: readonly string[] = ["SAIFREN", "SAIOPP"],
   options: {
     excludeProviderId?: string;
     excludeModelId?: string;
     excludeRoute?: { providerId: string; modelId?: string };
+    requirements?: FallbackRouteCapabilityRequirements;
     now?: number;
   } = {},
 ): { providerId: string; modelId: string } | null {
@@ -139,15 +174,15 @@ export function pickZaicodeFallbackPool(
 
   for (const pool of pools) {
     const provider = ordered.find((candidate) => {
-      // Skip if this exact (providerId, modelId) is excluded
-      if (candidate.providerId === excludeProviderId && pool === excludeModelId) {
+      // Skip if this exact (providerId, modelId) is excluded, or if modelId matches regardless of providerId when excludeProviderId is unset
+      if ((!excludeProviderId || candidate.providerId === excludeProviderId) && pool === excludeModelId) {
         return false;
       }
       // Skip if this specific model circuit is open
       if (providerQuotaCircuit(candidate.providerId, pool, now)) {
         return false;
       }
-      return candidate.models.some((model) => model.modelId === pool);
+      return candidate.models.some((model) => model.modelId === pool && checkModelRouteCapabilities(model, options.requirements));
     });
     if (provider) return { providerId: provider.providerId, modelId: pool };
   }

@@ -5,7 +5,8 @@
     "third-party/inventory.json",
     "third-party/upstream/**",
     "third-party/native-search/licenses/**",
-    "third-party/runtime/*.txt"
+    "third-party/runtime/*.txt",
+    "test/t597-worktype-control.test.ts"
   ],
   "overrides": [
     {

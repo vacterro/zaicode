@@ -1,7 +1,70 @@
 import { spawn } from "node:child_process";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { readdir, readFile, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { normalizeZaicodeSaipenStatus, type ZaicodeSaipenProjection } from "@zcode/shared";
+
+const WINDOWS_PYHIDE_DIR = join(tmpdir(), "zcode-win-pyhide-v1");
+const WINDOWS_PYHIDE_SOURCE = `# zcode-win-pyhide-v1
+import os
+
+if os.name == "nt" and os.environ.get("ZCODE_WINDOWS_HIDE_SUBPROCESS") == "1":
+    try:
+        import subprocess as _sp
+
+        _orig_init = _sp.Popen.__init__
+        if not getattr(_orig_init, "_zcode_win_hide", False):
+            _CNW = getattr(_sp, "CREATE_NO_WINDOW", 0x08000000)
+            _MASK = (
+                _CNW
+                | getattr(_sp, "CREATE_NEW_CONSOLE", 0x00000010)
+                | getattr(_sp, "DETACHED_PROCESS", 0x00000008)
+            )
+
+            def _zcode_quiet_popen_init(self, *args, **kwargs):
+                flags = int(kwargs.get("creationflags", 0) or 0)
+                if (flags & _MASK) == 0:
+                    kwargs["creationflags"] = flags | _CNW
+                return _orig_init(self, *args, **kwargs)
+
+            _zcode_quiet_popen_init._zcode_win_hide = True
+            _sp.Popen.__init__ = _zcode_quiet_popen_init
+    except Exception:
+        pass
+`;
+
+function buildHiddenWindowsEnv(base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  if (process.platform !== "win32") return base;
+  const env: NodeJS.ProcessEnv = { ...base, ZCODE_WINDOWS_HIDE_SUBPROCESS: "1" };
+  try {
+    mkdirSync(WINDOWS_PYHIDE_DIR, { recursive: true });
+    const file = join(WINDOWS_PYHIDE_DIR, "sitecustomize.py");
+    let existing = "";
+    try {
+      existing = readFileSync(file, "utf8");
+    } catch {
+      existing = "";
+    }
+    if (existing !== WINDOWS_PYHIDE_SOURCE) {
+      writeFileSync(file, WINDOWS_PYHIDE_SOURCE, "utf8");
+    }
+    const currentKey = Object.keys(env).find((key) => key.toLowerCase() === "pythonpath");
+    const current = (currentKey ? env[currentKey] : undefined) ?? "";
+    if (currentKey && currentKey !== "PYTHONPATH") delete env[currentKey];
+    const entries = current
+      .split(";")
+      .map((entry) => entry.trim())
+      .filter(Boolean);
+    if (!entries.some((entry) => entry.toLowerCase() === WINDOWS_PYHIDE_DIR.toLowerCase())) {
+      entries.unshift(WINDOWS_PYHIDE_DIR);
+    }
+    env.PYTHONPATH = entries.join(";");
+  } catch {
+    // Best-effort popup suppression; status probe still runs if temp dir is unavailable.
+  }
+  return env;
+}
 
 /**
  * SAIPEN's own projection for ZAICODE's read model (T-41): `saipen status
@@ -91,13 +154,22 @@ function runStatus(launcher: string, projectPath: string): Promise<string> {
     const command = `""${launcher}" status --json --project-root "${projectPath}""`;
     const child = spawn(process.env.ComSpec || "cmd.exe", ["/d", "/s", "/c", command], {
       cwd: projectPath,
+      env: buildHiddenWindowsEnv(process.env),
       windowsHide: true,
       windowsVerbatimArguments: true,
       stdio: ["ignore", "pipe", "pipe"],
     });
     let output = "";
     const timer = setTimeout(() => {
-      child.kill();
+      if (process.platform === "win32" && child.pid) {
+        const killer = spawn("taskkill", ["/PID", String(child.pid), "/T", "/F"], {
+          windowsHide: true,
+          stdio: "ignore",
+        });
+        killer.once("error", () => child.kill());
+      } else {
+        child.kill();
+      }
       reject(new Error(`saipen status did not answer in ${RUN_TIMEOUT_MS / 1000}s`));
     }, RUN_TIMEOUT_MS);
     child.stdout.on("data", (chunk: Buffer) => {

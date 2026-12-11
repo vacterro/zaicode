@@ -213,6 +213,51 @@ test("ZAICODE job queue: dispatch is single-flight and terminal writes are idemp
   }
 });
 
+test("ZAICODE audit session ownership survives job completion", async () => {
+  const harness = await createHarness();
+  try {
+    const agent = await seedAgent(harness);
+    const audit = await createJob(harness, agent.id, {
+      auditMetadata: { campaignId: "audit-a", waveId: "core", attempt: 1 },
+    });
+    const running = await harness.jobService.dispatch(audit.id);
+    assert.ok(running?.runId && running.sessionId);
+    await harness.jobService.reportRunOutcome({
+      jobId: audit.id, runId: running.runId, attempt: running.attempt, outcome: "succeeded",
+    });
+    const ordinary = await createJob(harness, agent.id);
+    const ordinaryRun = await harness.jobService.dispatch(ordinary.id);
+    assert.ok(ordinaryRun?.sessionId);
+    assert.deepEqual(harness.jobRepo.auditSessionIds(audit.workspaceKey, [running.sessionId, ordinaryRun.sessionId]), new Set([running.sessionId]));
+    assert.equal(harness.jobRepo.auditSessionIds("other-workspace", [running.sessionId]).size, 0);
+    assert.equal(harness.jobRepo.auditSessionIds(audit.workspaceKey, []).size, 0);
+  } finally {
+    await harness.dispose();
+  }
+});
+
+test("Director mirror jobs serialize within a workspace and keep ownership on retry", async () => {
+  const harness = await createHarness();
+  try {
+    await harness.jobService.setMaxConcurrency(4);
+    const agent = await seedAgent(harness);
+    const auditMetadata = { campaignId: "audit-a", waveId: "core", attempt: 1, directorMirror: true } as const;
+    const first = await createJob(harness, agent.id, { auditMetadata });
+    const second = await createJob(harness, agent.id, { auditMetadata: { ...auditMetadata, campaignId: "audit-b" } });
+    const sibling = await createJob(harness, agent.id, { workspaceKey: "sibling", auditMetadata });
+    const runs = await Promise.all([first, second].map((job) => harness.jobService.dispatch(job.id)));
+    const active = runs.find((job) => job?.status === "running");
+    const queued = runs.find((job) => job?.status === "queued");
+    assert.ok(active?.runId && queued);
+    assert.equal((await harness.jobService.dispatch(sibling.id))?.status, "running");
+    await harness.jobService.reportRunOutcome({ jobId: active.id, runId: active.runId, attempt: active.attempt, outcome: "failed" });
+    assert.equal((await harness.jobService.dispatch(queued.id))?.status, "running");
+    assert.deepEqual((await harness.jobService.retry(active.id)).auditMetadata, active.auditMetadata);
+  } finally {
+    await harness.dispose();
+  }
+});
+
 test("ZAICODE job queue: stale completion cannot overwrite a newer retry", async () => {
   const harness = await createHarness();
   try {
@@ -600,6 +645,39 @@ test("ZAICODE job queue: autopilot starts queued work and refills freed slots", 
     const third = await createJob(harness, agent.id, { title: "third" });
     await settle();
     assert.equal((await harness.jobService.get(third.id))?.status, "queued");
+  } finally {
+    await harness.dispose();
+  }
+});
+
+test("T-767: a freed global slot starts a queued job in ANOTHER workspace", async () => {
+  const harness = await createHarness({ autoRun: true });
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
+  try {
+    await harness.jobService.setGlobalConcurrency(1);
+    const agent = await seedAgent(harness);
+    const first = await createJob(harness, agent.id, { title: "first" });
+    const second = await createJob(harness, agent.id, {
+      title: "second",
+      workspaceKey: "ws-key-2",
+      workspacePath: "C:\\zaicode\\workspace-2",
+    });
+    await settle();
+    assert.equal((await harness.jobService.get(first.id))?.status, "running");
+    assert.equal((await harness.jobService.get(second.id))?.status, "queued");
+    const running = await harness.jobService.get(first.id);
+    await harness.jobService.reportRunOutcome({
+      jobId: first.id,
+      runId: running!.runId!,
+      attempt: running!.attempt,
+      outcome: "succeeded",
+    });
+    await settle();
+    assert.equal(
+      (await harness.jobService.get(second.id))?.status,
+      "running",
+      "the freed global slot reached the other workspace's queue",
+    );
   } finally {
     await harness.dispose();
   }

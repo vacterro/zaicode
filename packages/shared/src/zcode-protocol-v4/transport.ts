@@ -98,8 +98,15 @@ export const subscribeAckSchema = z.object({
   // resume = base 有效，从 base.seq 续传增量；否则 snapshot。
   mode: z.enum(["snapshot", "resume"]),
   logEpoch: z.string(),
+  // 生产者报告的逻辑 schema 兼容标识（V4_LOGICAL_SCHEMA_COMPATIBILITY）。
+  // 可选：旧生产者没有它 = legacy，消费者不得据此推断兼容。
+  schemaCompatibility: z.string().optional(),
 });
 export type SubscribeAck = z.infer<typeof subscribeAckSchema>;
+
+// 兼容标识只加在 ACK 上：ACK 不是 strict schema，旧消费者剥掉未知键、旧生产者
+// 缺失该键都保持可解析。hello 是 strict 的，不能在这里加字段——那会让旧渲染器
+// 直接握手失败，比原来的故障更糟。
 
 const openTimingMsSchema = z.number().int().nonnegative().optional();
 const openTimingCountSchema = z.number().int().nonnegative().optional();
@@ -927,7 +934,13 @@ export const v4AttachmentAbortParamsSchema = v4AttachmentTerminalParamsSchema;
 export type V4AttachmentAbortParams = z.infer<typeof v4AttachmentAbortParamsSchema>;
 export const v4AttachmentAbortResultSchema = z.object({}).strict();
 
-/** 已发送 image/video/PDF 预览 query；ref 必须由 CLI 对当前 session projection 再授权。 */
+/**
+ * 已发送附件字节 query；ref 必须由 CLI 对当前 session projection 再授权。
+ *
+ * `purpose` 区分两种能力（T-634）：`preview`（默认，向后兼容旧 renderer）只放行
+ * previewable MIME；`export` 是 operator 的 Save As —— 授权依据仍是同一份 row 归属，
+ * 但不按 MIME 收窄，否则 zip/docx 等二进制附件永远无法导出。
+ */
 export const v4AttachmentReadParamsSchema = z
   .object({
     sessionId: z.string().min(1),
@@ -935,6 +948,7 @@ export const v4AttachmentReadParamsSchema = z
     // 新 renderer 用稳定 row 身份 + 附件序号消除同一路径跨轮歧义；两者必须成对出现。
     target: conversationRowTargetSchema.optional(),
     attachmentIndex: z.number().int().nonnegative().optional(),
+    purpose: z.enum(["preview", "export"]).optional(),
     offset: z.number().int().nonnegative(),
     limit: z.number().int().positive().max(PROTOCOL_V4_LIMITS.attachmentChunkMaxBytes),
   })
@@ -983,17 +997,28 @@ export const v4AttachmentPreviewSourceResultSchema = z.union([
 ]);
 export type V4AttachmentPreviewSourceResult = z.infer<typeof v4AttachmentPreviewSourceResultSchema>;
 
+/**
+ * T-661: the response MIME is whatever the Host AUTHORIZED, not a second
+ * authorization decision.
+ *
+ * This schema used to accept only image/video/pdf. That contradicted its own
+ * request schema: `purpose="preview"` authorizes the text-decodable attachments
+ * (T-634 `isZcodePreviewableAttachmentMime`), and `purpose="export"` is the
+ * operator's Save As, which authorizes any type. A Markdown preview therefore
+ * came back as `text/markdown`, failed this refine, and surfaced as a raw Zod
+ * issue array instead of the file. Only the shape is checked here; ownership and
+ * per-purpose narrowing stay with `resolveReadableMediaAttachment`.
+ */
+const ATTACHMENT_RESULT_MIME_RE = /^[\w!#$&^.+-]+\/[\w!#$&^.+-]+(?:\s*;.*)?$/;
+
 export const v4AttachmentReadResultSchema = z
   .object({
     dataBase64: z.string(),
     mediaType: z
       .string()
       .refine(
-        (value) =>
-          value.startsWith("image/") ||
-          value.startsWith("video/") ||
-          value.split(";", 1)[0]?.trim().toLowerCase() === "application/pdf",
-        "attachment preview only supports image/video/pdf media types",
+        (value) => ATTACHMENT_RESULT_MIME_RE.test(value.trim()),
+        "attachment read result must carry a MIME media type",
       ),
     totalBytes: z.number().int().nonnegative().max(PROTOCOL_V4_LIMITS.attachmentPreviewMaxBytes),
     nextOffset: z.number().int().positive().nullable(),

@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { zaicodeAuditIdle } from "@zcode/shared";
+import { resolveZaicodeReviewerPolicy, zaicodeAuditCampaignIsActive, zaicodeAuditIdle } from "@zcode/shared";
 import { ZaicodeAgentRepo } from "../src/zaicode/zaicodeAgentRepo.js";
 import { ZaicodeAgentService } from "../src/zaicode/zaicodeAgentService.js";
 import { ZaicodeJobRepo } from "../src/zaicode/zaicodeJobRepo.js";
@@ -312,11 +312,43 @@ async function settle(): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 20));
 }
 
-async function drive(h: Harness, campaignId: string, rounds = 8) {
+// A campaign advances across several async hops (executor -> outcome report ->
+// next wave). Patience used to be a poll COUNT (eight fixed 20 ms rounds), which
+// is enough on an idle machine and runs out on a loaded one, leaving a healthy
+// campaign `running` and failing the caller's assertion. Wait on PROGRESS
+// instead: stop when the campaign settles, when nothing observable changes for
+// DRIVE_STALL_MS, or at the wall deadline.
+const DRIVE_TIMEOUT_MS = 15_000;
+const DRIVE_STALL_MS = 2_000;
+function campaignFingerprint(state: { status: string; currentWaveIndex: number; autoAdvanceHeld?: boolean; waves: Array<{ status: string; jobId: string | null; findings?: number | null }> }): string {
+  return JSON.stringify({
+    status: state.status,
+    wave: state.currentWaveIndex,
+    held: state.autoAdvanceHeld === true,
+    waves: state.waves.map((wave) => [wave.status, wave.jobId, wave.findings ?? null]),
+  });
+}
+async function drive(
+  h: Harness,
+  campaignId: string,
+  // Kept so existing call sites still compile; patience comes from `timeoutMs`.
+  _rounds = 8,
+  timeoutMs = DRIVE_TIMEOUT_MS,
+) {
+  const deadline = Date.now() + timeoutMs;
   let state = (await h.audits.getCampaign(campaignId))!;
-  for (let i = 0; i < rounds && state.status !== "complete" && state.status !== "blocked"; i += 1) {
+  let fingerprint = campaignFingerprint(state);
+  let changedAt = Date.now();
+  while (state.status !== "complete" && state.status !== "blocked" && Date.now() < deadline) {
     await settle();
     state = (await h.audits.getState()).campaigns.find((c) => c.campaignId === campaignId)!;
+    const next = campaignFingerprint(state);
+    if (next !== fingerprint) {
+      fingerprint = next;
+      changedAt = Date.now();
+    } else if (Date.now() - changedAt >= DRIVE_STALL_MS) {
+      break;
+    }
   }
   return state;
 }
@@ -347,6 +379,32 @@ test("work dispatches wave 1 and the campaign starts running", async () => {
     assert.ok(worked!.waves[0]!.jobId, "wave 1 has a queue job");
     const jobs = await h.jobService.list({});
     assert.equal(jobs.jobs.length, 1, "exactly one wave job exists");
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("Director prompt is persisted and reaches the real Quick3 job instructions", async () => {
+  const h = await createHarness(allValid());
+  try {
+    const directorText = "Apply the workspace acceptance criteria and record evidence.";
+    const planned = await h.audits.generate(WS, undefined, {
+      directorPrompt: {
+        text: directorText,
+        binding: {
+          version: "director-policy-1",
+          fingerprint: sha256(directorText),
+          composedAt: "2026-11-22T00:00:00.000Z",
+        },
+      },
+    });
+    assert.equal(planned?.directorPrompt?.text, directorText);
+    await h.audits.work(planned!.campaignId);
+    const jobs = await h.jobService.list({ workspaceKey: WS.workspaceKey });
+    const waveJob = jobs.jobs.find((job) => job.auditMetadata?.campaignId === planned!.campaignId);
+    assert.ok(waveJob, "work created the real audit wave job");
+    assert.ok(waveJob.instructions.includes(directorText));
+    assert.match(waveJob.instructions, /Write the report to this exact file/);
   } finally {
     await h.dispose();
   }
@@ -452,6 +510,9 @@ test("a report missing the terminal line blocks the campaign and never advances"
 
 test("T-133 a blocked wave is re-checked quietly: one warning, no rewrite, and a report fixed later still advances it", async () => {
   const warnings: string[] = [];
+  // T-768 audit: only verdict warnings matter here. A legitimate
+  // "source identity is partial" warning is not a re-check of the blocked wave.
+  const rejectionWarnings = () => warnings.filter((message) => /\bwave \S+ rejected \(/.test(message));
   let coreCtx: WaveCtx | null = null;
   const h = await createHarness(
     (ctx) => {
@@ -465,7 +526,7 @@ test("T-133 a blocked wave is re-checked quietly: one warning, no rewrite, and a
     const campaign = await h.audits.start(WS);
     const blocked = await drive(h, campaign!.campaignId);
     assert.equal(blocked.status, "blocked");
-    assert.equal(warnings.length, 1, "the rejection is reported once");
+    assert.equal(rejectionWarnings().length, 1, "the rejection is reported once");
     const file = join(h.auditRoot, campaign!.campaignId, "campaign.json");
     const saved = await readFile(file, "utf8");
 
@@ -474,7 +535,7 @@ test("T-133 a blocked wave is re-checked quietly: one warning, no rewrite, and a
       await settle();
       await h.audits.getState();
     }
-    assert.equal(warnings.length, 1, "no warning per pass for a verdict that did not change");
+    assert.equal(rejectionWarnings().length, 1, "no warning per pass for a verdict that did not change");
     assert.equal(await readFile(file, "utf8"), saved, "the campaign file is not rewritten");
 
     // The report is put right on disk (a late artifact): the next pass advances the campaign.
@@ -487,6 +548,49 @@ test("T-133 a blocked wave is re-checked quietly: one warning, no rewrite, and a
   } finally {
     await h.dispose();
   }
+});
+
+test("T-629: a saved CORE report with a heading-form done marker is accepted on the first pass", async () => {
+  const h = await createHarness((ctx) => {
+    if (ctx.slug !== SLUGS.core) return null;
+    // The real BZ_MAP_MAG shape: the contract sentence is a Markdown heading,
+    // not a `CORE_DONE_WHEN:` field. The report is otherwise complete.
+    const bare = ctx.doneMarker.replace(/:$/, "");
+    return validReport(ctx).replace(
+      new RegExp(`^${ctx.doneMarker}.*$`, "m"),
+      `## ${bare}\n\nEvery repair is applied and the suite is green.`,
+    );
+  });
+  try {
+    const campaign = await h.audits.start(WS);
+    const first = (await h.audits.getCampaign(campaign!.campaignId))!;
+    assert.notEqual(first.status, "blocked", "the marker shape alone never blocks a complete report");
+    const state = await drive(h, campaign!.campaignId);
+    assert.equal(state.waves[0]!.status, "complete");
+    assert.equal(state.waves[0]!.findings, 1);
+    assert.equal(state.currentWaveIndex, 1, "the same campaign advances to SECOND");
+  } finally { await h.dispose(); }
+});
+
+test("T-629: a Director-style campaign keeps its own wave policy when the manual switch is off", async () => {
+  const h = await createHarness(allValid());
+  try {
+    await h.audits.setAutoWaves(false);
+    const autonomous = await h.audits.generate(WS, undefined, { batchAutoWaves: true });
+    await h.audits.work(autonomous!.campaignId);
+    const completed = await drive(h, autonomous!.campaignId);
+    assert.equal(
+      completed.waves.filter((wave) => wave.status === "complete").length,
+      3,
+      "campaign-scoped policy is not held by the manual A3 switch",
+    );
+    // Control: the same switch still parks a campaign that has no scoped policy.
+    const manual = await h.audits.start(WS);
+    const parked = await drive(h, manual!.campaignId);
+    assert.equal(parked.status, "planned");
+    assert.equal(parked.autoAdvanceHeld, true);
+    assert.equal(parked.currentWaveIndex, 1);
+  } finally { await h.dispose(); }
 });
 
 test("plan-shaped output is rejected by name and does not advance the wave", async () => {
@@ -1306,6 +1410,24 @@ test("AUTO audit opt-out persists independently and manual audits still complete
   } finally { await h.dispose(); }
 });
 
+test("T-628: Auto Collect persists independently and defaults OFF", async () => {
+  const h = await createHarness(null);
+  try {
+    assert.equal((await h.audits.getState()).autoCollect, false, "an existing profile has no Auto Collect");
+    await h.audits.setSmartMode(true);
+    await h.audits.setAutoCollect(true);
+    await h.audits.setProjectAutoSettings("host-A/project", { autoCollect: false });
+    const reopened = new ZaicodeAuditService({ jobService: h.jobService, agentService: h.agentService, rootDir: () => h.auditRoot });
+    const state = await reopened.getState();
+    assert.equal(state.smartMode, true, "Auto is untouched by the collect switch");
+    assert.equal(state.autoCollect, true, "Auto Collect survives reopening");
+    assert.equal(state.autoAudits, true, "Auto audits stay independent");
+    assert.deepEqual(state.autoProjects, { "host-A/project": { autoCollect: false } });
+    await reopened.setAutoCollect(false);
+    assert.equal((await h.audits.getState()).autoCollect, false);
+  } finally { await h.dispose(); }
+});
+
 test("AUTO audit opt-out admits no campaigns and re-enabling starts exactly one", async () => {
   const h = await createHarness(allValid(), undefined, () => "## DOING\n\n## TODO\n\n## DONE\n\n## BLOCKED\n");
   try {
@@ -1359,4 +1481,123 @@ test("AUTO audit opt-out during a pending sweep read prevents later admission", 
     assert.equal((await h.audits.getState()).campaigns.length, 0);
     assert.equal((await originalList({})).jobs.length, 0);
   } finally { released.resolve(); h.jobService.list = originalList; await h.dispose(); }
+});
+
+test("T-737: per-project Reviewer mode persists beside AUTO and leaves AUTO untouched", async () => {
+  const h = await createHarness(null);
+  try {
+    await h.audits.setSmartMode(true);
+    await h.audits.setReviewerMode("advisory", "host-A/project");
+    let state = await h.audits.getState();
+    assert.equal(state.smartMode, true, "REV never changes AUTO");
+    assert.equal(
+      resolveZaicodeReviewerPolicy(state, "host-A/project").mode,
+      "advisory",
+      "the project override is explicit",
+    );
+    assert.equal(
+      resolveZaicodeReviewerPolicy(state, "host-B/project").mode,
+      "auto",
+      "a peer project keeps the legacy/global answer",
+    );
+
+    const reopened = new ZaicodeAuditService({
+      jobService: h.jobService,
+      agentService: h.agentService,
+      rootDir: () => h.auditRoot,
+    });
+    state = await reopened.getState();
+    assert.equal(resolveZaicodeReviewerPolicy(state, "host-A/project").mode, "advisory", "survives reopen");
+    assert.equal(resolveZaicodeReviewerPolicy(state, "host-A/project").source, "project");
+
+    await reopened.setReviewerMode("off", "host-A/project");
+    state = await reopened.getState();
+    const off = resolveZaicodeReviewerPolicy(state, "host-A/project");
+    assert.equal(off.mode, "off");
+    assert.equal(off.lastEnabledMode, "advisory", "the toggle remembers the enabled mode");
+    assert.equal(resolveZaicodeReviewerPolicy(state, "host-B/project").mode, "auto", "peer unaffected");
+
+    await reopened.setReviewerMode(null, "host-A/project");
+    state = await reopened.getState();
+    assert.equal(resolveZaicodeReviewerPolicy(state, "host-A/project").source, "legacy", "override cleared");
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("T-737: a global Reviewer default is overridden per project", async () => {
+  const h = await createHarness(null);
+  try {
+    await h.audits.setSmartMode(true);
+    await h.audits.setReviewerMode("advisory");
+    await h.audits.setReviewerMode("off", "host-A/project");
+    const state = await h.audits.getState();
+    assert.equal(resolveZaicodeReviewerPolicy(state, "host-A/project").mode, "off");
+    assert.equal(resolveZaicodeReviewerPolicy(state, "host-B/project").mode, "advisory");
+    assert.equal(state.smartMode, true);
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("T-737: REV OFF blocks automatic A3 admission; ADVISORY admits reports only", async () => {
+  const h = await createHarness(allValid(), undefined, () => "## TODO\n\n## DONE\n");
+  try {
+    await h.audits.setSmartMode(true);
+    await h.audits.publishProjects([{ ...WS, noWorkConfirmed: true }]);
+    await h.audits.setReviewerMode("off", WS.workspaceKey);
+    assert.deepEqual((await h.audits.smartSweep()).started, [], "OFF admits no automatic campaign");
+    assert.equal((await h.audits.getState()).campaigns.length, 0);
+
+    await h.audits.setReviewerMode("advisory", WS.workspaceKey);
+    assert.deepEqual((await h.audits.smartSweep()).started, [WS.workspacePath]);
+    const campaign = (await h.audits.getState()).campaigns[0]!;
+    assert.equal(campaign.postAuditPolicy, "REPORTS_ONLY", "ADVISORY wires no self-repair");
+
+    await drive(h, campaign.campaignId);
+    const completed = (await h.audits.getCampaign(campaign.campaignId))!;
+    assert.equal(completed.status, "complete");
+    assert.ok((completed.findings ?? 0) > 0);
+    await h.audits.smartSweep();
+    const settled = (await h.audits.getCampaign(campaign.campaignId))!;
+    assert.equal(settled.fixJobId ?? null, null, "ADVISORY dispatches no automatic corrective job");
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("T-737: AUTO keeps the automatic repair policy; ADVISORY changes only the follow-up", async () => {
+  const h = await createHarness(null);
+  try {
+    await h.audits.setReviewerMode("auto", WS.workspaceKey);
+    const automatic = await h.audits.generate(WS, "smart-run-auto");
+    assert.equal(automatic!.postAuditPolicy, "FIX_WITH_SAIPEN");
+    await h.audits.setReviewerMode("advisory", WS.workspaceKey);
+    const advisory = await h.audits.generate(WS, "smart-run-advisory");
+    assert.equal(advisory!.postAuditPolicy, "REPORTS_ONLY");
+    await h.audits.setReviewerMode("off", WS.workspaceKey);
+    const off = await h.audits.generate(WS, "smart-run-off");
+    assert.equal(off!.postAuditPolicy, "REPORTS_ONLY");
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("T-737: switching REV OFF cancels an already running automatic review", async () => {
+  const h = await createHarness(() => null, undefined, () => "## TODO\n\n## DONE\n");
+  try {
+    await h.audits.setSmartMode(true);
+    await h.audits.setReviewerMode("auto", WS.workspaceKey);
+    await h.audits.publishProjects([{ ...WS, noWorkConfirmed: true }]);
+    assert.deepEqual((await h.audits.smartSweep()).started, [WS.workspacePath]);
+    const campaign = (await h.audits.getState()).campaigns[0]!;
+    assert.ok(zaicodeAuditCampaignIsActive(campaign), "the automatic review is live before the switch");
+
+    await h.audits.setReviewerMode("off", WS.workspaceKey);
+    const after = (await h.audits.getCampaign(campaign.campaignId))!;
+    assert.equal(after.status, "cancelled", "OFF stops the optional Reviewer at its admission boundary");
+    assert.ok((await h.audits.getState()).autoProjects[WS.workspaceKey]?.reviewerMode === "off");
+  } finally {
+    await h.dispose();
+  }
 });

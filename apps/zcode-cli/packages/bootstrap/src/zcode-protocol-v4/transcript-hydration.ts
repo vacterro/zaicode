@@ -658,32 +658,11 @@ function synthesizeReasoningPart(
   turnId: string,
 ): void {
   if (part.text.length === 0) return;
-  push(
-    SessionEventType.ModelStreaming,
-    {
-      kind: "reasoning_start",
-      delta: "",
-      done: false,
-      assistantMessageId,
-      partId: part.id,
-    },
-    turnId,
-  );
-  push(
-    SessionEventType.ModelStreaming,
-    {
-      kind: "reasoning_delta",
-      delta: part.text,
-      done: false,
-      partId: part.id,
-    },
-    turnId,
-  );
-  push(
-    SessionEventType.ModelStreaming,
-    { kind: "reasoning_end", delta: "", done: false, partId: part.id },
-    turnId,
-  );
+  const startMs = finiteTimeMs(part.time?.start);
+  const endMs = finiteTimeMs(part.time?.end) ?? startMs;
+  push(SessionEventType.ModelStreaming, { kind: "reasoning_start", delta: "", done: false, assistantMessageId, partId: part.id }, turnId, startMs);
+  push(SessionEventType.ModelStreaming, { kind: "reasoning_delta", delta: part.text, done: false, partId: part.id }, turnId, startMs);
+  push(SessionEventType.ModelStreaming, { kind: "reasoning_end", delta: "", done: false, partId: part.id }, turnId, endMs);
 }
 
 function synthesizeSubagentLifecycle(
@@ -737,6 +716,9 @@ function synthesizeToolPart(
   const persistedMetadata = parseCompletedToolPartMetadata(
     "metadata" in part.state ? part.state.metadata : part.metadata,
   );
+  const toolStartMs = "time" in part.state ? finiteTimeMs(part.state.time.start) : undefined;
+  const toolEndMs =
+    "time" in part.state && "end" in part.state.time ? finiteTimeMs(part.state.time.end) : undefined;
   push(
     SessionEventType.ToolCallScheduled,
     {
@@ -748,6 +730,7 @@ function synthesizeToolPart(
       schedule: stableToolSchedule(toolCallId),
     },
     turnId,
+    toolStartMs,
   );
 
   const started =
@@ -761,13 +744,10 @@ function synthesizeToolPart(
         toolCallId,
         toolName: part.tool,
         ...(persistedMetadata?.display ? { display: persistedMetadata.display } : {}),
-        startedAt: new Date(
-          "time" in part.state && typeof part.state.time.start === "number"
-            ? part.state.time.start
-            : 0,
-        ),
+        startedAt: new Date(toolStartMs ?? 0),
       },
       turnId,
+      toolStartMs,
     );
   }
 
@@ -789,6 +769,7 @@ function synthesizeToolPart(
         },
       },
       turnId,
+      toolEndMs ?? toolStartMs,
     );
     return { resultType: "success", toolCallCount: 1 };
   }
@@ -809,6 +790,7 @@ function synthesizeToolPart(
         },
       },
       turnId,
+      toolEndMs ?? toolStartMs,
     );
     return { resultType: "success", toolCallCount: 1 };
   }

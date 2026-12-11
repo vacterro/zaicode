@@ -19,7 +19,7 @@ import type {
   StreamRecoveryAnchorProjectionInfo,
   StreamingToolLedgerProjectionInfo,
 } from "../events/stream-recovery.events.js";
-import type { SessionGoal } from "../tools/target.js";
+import type { GoalStatus, SessionGoal } from "../tools/target.js";
 import type { GoalCompletionVerificationOutput } from "../tools/target.js";
 import type { PermissionOptionsPolicy, PermissionUpdate } from "./permission.port.js";
 import type { ToolResultDisplayPayload } from "../tools/tool-result-metadata.js";
@@ -221,6 +221,7 @@ export interface ErrorInfo {
 
 export interface EventReducerPort {
   reduce(events: SessionEvent[]): SessionProjection;
+  reduceFrom?(base: SessionProjection, events: readonly SessionEvent[]): SessionProjection;
   apply(projection: SessionProjection, event: SessionEvent): SessionProjection;
 }
 
@@ -339,6 +340,30 @@ export interface TurnInputProvenance {
   originalUserIntentId?: string;
   /** Associated supervised goal identity, when the input belongs to one. */
   goalIntentId?: string;
+  /**
+   * Wave 1 terminal fence：本输入被 admission 时对准的持久 goal 代次
+   * （`SessionGoal.targetID`），由宿主在 admission 时从 store 读出后记录。
+   * 生产者不能声明它。缺失 = 当时 store 里没有 goal（或 Wave 1 之前的命令），
+   * 即无可证事实。
+   */
+  goalGenerationId?: string;
+  /**
+   * `goalGenerationId` 在 admission 时的持久状态。终态值说明这条命令是隔着
+   * 已完成的目标决定的——Auto Goal tail 正是要在这里开启下一个目标，栅栏放行；
+   * 非终态值说明目标是在这条命令在途期间变成终态的，栅栏拒绝。
+   */
+  goalGenerationStatus?: GoalStatus;
+  /**
+   * Wave 1 P1: the real_user human ingress that authorized this automatic
+   * command to open a NEW goal over an already-terminal generation.
+   *
+   * Recorded by the host at admission from the durable `session_input` ledger
+   * (a `humanAuthored` row whose admission is newer than the generation's
+   * terminal write), never declared on the wire. Absent = the automatic command
+   * carries no over-terminal authority: the fence then refuses every write that
+   * would write over / reopen a terminal generation.
+   */
+  overTerminalHumanInputID?: string;
   /** Producer or execution identity behind the command. */
   producerId?: string;
 }

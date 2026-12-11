@@ -261,6 +261,7 @@ export class AiSdkModelExecution {
     const rawRequestBodyCapture: RawRequestBodyCapture = {};
     const factory = this.createFactory(
       snapshot.providerId,
+      snapshot.modelId.toString(),
       providerConfig,
       optionMaps,
       optionValues,
@@ -281,6 +282,7 @@ export class AiSdkModelExecution {
 
   private createFactory(
     providerId: string,
+    modelId: string,
     providerConfig: AiSdkProviderConfig,
     optionMaps: CompiledModelOptionMaps | undefined,
     optionValues: ModelOptionValues | undefined,
@@ -302,6 +304,15 @@ export class AiSdkModelExecution {
             fetch,
             maps: optionMaps,
             values: optionValues,
+            // T-589: the body is checked against the provider that receives it,
+            // after every declarative map and before the physical send.
+            facts: {
+              providerId,
+              providerKind: providerConfig.kind,
+              ...(providerConfig.baseURL ? { baseURL: providerConfig.baseURL } : {}),
+              modelId,
+            },
+            ...(this.logger ? { logger: this.logger } : {}),
           })
         : fetch;
 

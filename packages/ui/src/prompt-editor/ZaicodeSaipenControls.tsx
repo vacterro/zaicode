@@ -6,8 +6,10 @@ import { Eraser, Play, StepForward } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import {
   ZAICODE_SAIPEN_START_COMMAND,
+  isZaicodeClearInFlight,
   useZaicodeAfterClear,
   useZaicodeClearSession,
+  zaicodeClearFailureCopy,
   useZaicodeFreshSession,
   useZaicodeOpenSession,
   useZaicodeSaipen,
@@ -169,11 +171,26 @@ export function ZaicodeSaipenControls({
 
   const clearMode = useZaicodeUiPrefs((state) => state.clearMode);
   const requestClear = useZaicodeClearSession((state) => state.clear);
+  // T-562: the click is answered immediately from the operation's own phase, so
+  // the strip can never look like it ignored the press while the Host works.
+  const clearOperation = useZaicodeClearSession((state) =>
+    sessionId ? state.operations[sessionId] : undefined,
+  );
+  const clearInFlight = isZaicodeClearInFlight(clearOperation);
   const clear = () => {
-    if (!sessionId) return;
+    if (!sessionId || clearInFlight) return;
     if (clearMode === "new") openFreshSession(workspacePath, workspaceIdentity, null);
     else requestClear(sessionId);
   };
+  // A refused or unconfirmed CLEAR must say why; one line per operation, so a
+  // re-render (or a second pane) cannot repeat the same toast.
+  const announcedClearRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!clearOperation || clearOperation.phase !== "failed") return;
+    if (announcedClearRef.current === clearOperation.operationId) return;
+    announcedClearRef.current = clearOperation.operationId;
+    toast(`CLEAR failed: ${zaicodeClearFailureCopy(clearOperation)}`, { variant: "warning" });
+  }, [clearOperation]);
   const clearTitle =
     clearMode === "new"
       ? "CLEAR — start over in a fresh, empty session of this project (Settings → ZAICODE → Layout & home)"
@@ -183,19 +200,23 @@ export function ZaicodeSaipenControls({
       type="button"
       size="sm"
       variant="secondary"
-      disabled={!sessionId}
+      disabled={!sessionId || clearInFlight}
       onClick={clear}
       data-zaicode-sound="saipen.clear"
       data-composer-saipen-action
+      data-zaicode-clear-phase={clearOperation?.phase ?? "idle"}
+      aria-busy={clearInFlight}
       aria-label={
-        clearMode === "new"
-          ? "Clear: start over in a new empty session"
-          : "Clear: empty this session"
+        clearInFlight
+          ? "Clearing: waiting for the Host to confirm the empty conversation"
+          : clearMode === "new"
+            ? "Clear: start over in a new empty session"
+            : "Clear: empty this session"
       }
-      title={clearTitle}
+      title={clearInFlight ? "CLEARING — the click is accepted; the history counts as cleared only once the Host confirms it" : clearTitle}
       className={buttonClass}
     >
-      <span data-zaicode-action-word>CLEAR</span>
+      <span data-zaicode-action-word>{clearInFlight ? "CLEARING" : "CLEAR"}</span>
       <Eraser data-zaicode-action-short className="size-3.5" />
     </Button>
   );

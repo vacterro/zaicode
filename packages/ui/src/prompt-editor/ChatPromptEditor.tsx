@@ -33,6 +33,7 @@ import { useComposerToolbarFit } from "@/prompt-editor/useComposerToolbarFit.js"
 import { useComposerDensity } from "@/prompt-editor/useComposerDensity.js";
 import { ZaicodeSaipenControls } from "@/prompt-editor/ZaicodeSaipenControls.js";
 import { ZaicodeSubOutboxChip } from "@/zaicode/ZaicodeSubOutboxChip.js";
+import { ZaicodeDirectorComposerChip } from "@/zaicode/ZaicodeDirectorComposerChip.js";
 import { readZaicodeActiveEngine, readZaicodeEnginesState } from "@/zaicode/zaicodeEngines.js";
 import { routeZaicodeSubscriptionPrompt } from "@/zaicode/zaicodeSubscriptionRoute.js";
 import { useZaicodeComposerPrefs } from "@/zaicode/zaicodeComposerPrefs.js";
@@ -249,8 +250,12 @@ export function ChatPromptEditor({
    * instead of an in-app session. Existing sessions keep talking to their own
    * model; subscription accounts as in-app models are in the model menu.
    */
-  const zaicodeCompact = useZaicodeComposerPrefs((state) => state.compact && state.compactShell);
-  const zaicodeTightShell = showSaipenControls && zaicodeCompact;
+  // T-632: the tight message box is its OWN pref (default ON). It used to
+  // require the broader "compact" master flag, which defaults OFF, so the
+  // declared compactShell default never applied and the ZAICODE composer always
+  // paid the p-3 / gap-3 shell.
+  const zaicodeCompactShell = useZaicodeComposerPrefs((state) => state.compactShell);
+  const zaicodeTightShell = showSaipenControls && zaicodeCompactShell;
   const routeToSubscriptionEngine = useCallback(
     (value: string): boolean => {
       if (!showSaipenControls || taskId || !workspacePath) return false;
@@ -490,19 +495,30 @@ export function ChatPromptEditor({
               queueCount={queueCount}
               // OUTBOX 跟随 SAIPEN 动作排列，不能在发送工具栏中独占一条空白行。
               endActions={
-                <ZaicodeSubOutboxChip
-                  workspacePath={workspacePath}
-                  workspaceIdentity={workspaceIdentity}
-                  disabled={disabled || (onDirectCommand ? false : submitDisabled || submitting || hasEditorText)}
-                  onCommand={handleProjectCommand}
-                />
+                <>
+                  <ZaicodeDirectorComposerChip
+                    workspacePath={workspacePath}
+                    workspaceIdentity={workspaceIdentity}
+                    sessionId={taskId}
+                    disabled={disabled || (onDirectCommand ? false : submitDisabled || submitting || hasEditorText)}
+                  />
+                  <ZaicodeSubOutboxChip
+                    workspacePath={workspacePath}
+                    workspaceIdentity={workspaceIdentity}
+                    disabled={disabled || (onDirectCommand ? false : submitDisabled || submitting || hasEditorText)}
+                    onCommand={handleProjectCommand}
+                  />
+                </>
               }
             />
           </>
         ) : null}
         <div
           ref={toolbarRef}
-          className={cn("group/toolbar flex flex-wrap items-end gap-3", zaicodeTightShell && "gap-2")}
+          // T-632: centered, not bottom-aligned. `items-end` + gap-3 bottom-aligned
+          // every wrapped line and spread the model row and the send apart; the row
+          // still wraps (T-225 last resort) but the lines now read as one block.
+          className={cn("group/toolbar flex flex-wrap items-center gap-2", zaicodeTightShell && "gap-1.5")}
           data-zaicode-composer-toolbar={showSaipenControls || undefined}
         >
           {/* SRC-161:REQ-008 (T-240): no flex-1 here. The leading cluster is the
@@ -578,9 +594,12 @@ export function ChatPromptEditor({
               </ControlHintTooltip>
             )}
             {primaryAction ? (
-              // ml-auto: the fixed-footprint primary action claims the right edge of
-              // the row; every control left of it yields space before it can move.
-              <div className="ml-auto flex shrink-0 items-center">{primaryAction}</div>
+              // T-632: with the model cluster on this row (submitControl), the send
+              // sits right next to it. The old unconditional ml-auto pushed it to the
+              // cluster's far edge and left a dead gap whenever the row had width.
+              <div className={cn("flex shrink-0 items-center", !submitControl && "ml-auto")}>
+                {primaryAction}
+              </div>
             ) : null}
           </div>
         </div>

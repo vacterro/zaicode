@@ -1,5 +1,6 @@
 import type { ExecutionOutputPreview } from "../interfaces/execution.port.js";
 import type { RuntimeInputPresentation } from "../interfaces/runtime-input-presentation.js";
+import type { TurnCommitProvenance } from "@zcode/shared";
 /* eslint-disable max-lines -- session event 契约集中在单文件导出，避免 app/agent 协议类型分散后漂移。 */
 // ============================================================
 // Session Events - All event types for the agent loop
@@ -302,6 +303,8 @@ export interface BackgroundResultOriginMeta {
   title: string;
   /** 只在 backgroundSource === "workflow" 的单条通知轮上在场；manifest 渲染的唯一数据源。 */
   workflowNotification?: WorkflowNotificationMeta;
+  /** T-609: visible actor label for an automated supervisor message. */
+  senderLabel?: string;
 }
 
 /**
@@ -507,9 +510,17 @@ export interface TurnSteerQueuedPayload {
 export interface TurnSteerDeliveryChangedPayload {
   pendingInputId: string;
   targetTurnId: TurnId;
-  requestedDelivery: "guide";
-  admittedDelivery: "queue";
-  fallbackReasonCode: string;
+  requestedDelivery: "queue" | "guide";
+  admittedDelivery: "queue" | "guide";
+  /** Present only when the admitted lane is an ordinary queue fallback. */
+  fallbackReasonCode?: string;
+  /**
+   * T-748: the guide intent was accepted while the turn could not take it yet
+   * (not steerable / full-access prompt pending). The item waits in the guide
+   * lane and is consumed at the next safe boundary or falls back to the queue
+   * when the turn ends.
+   */
+  deferReasonCode?: string;
   /** 已改投后的完整 intent；reducer/cold replay 不从旁路状态猜 delivery。 */
   intent?: TurnInputIntentMetadata;
 }
@@ -604,6 +615,11 @@ export interface TurnCompletePayload {
   workflowResultConsumed?: boolean;
   /** 内部抢占（如 sendQueuedNow）只终止当前 turn，不等价于用户手动 Stop 队列。 */
   preserveQueueAutoDrainOnCancel?: boolean;
+  /**
+   * A cancelled turn's stable terminal reason (`turn_cancelled`). The queue is
+   * held after cancellation; without this the pause banner had no reason code.
+   */
+  pauseReasonCode?: string;
 }
 
 export interface TurnErrorPayload {
@@ -1148,6 +1164,10 @@ export interface ErrorAttribution {
   upstreamModelId?: string;
   upstreamProviderId?: string;
   upstreamConnectionId?: string;
+  connectionId?: string;
+  accountId?: string;
+  routerUrl?: string;
+  routerInstanceId?: string;
   attempt?: number;
   retryAfterMs?: number;
   providerErrorMessage?: string;
@@ -1155,6 +1175,32 @@ export interface ErrorAttribution {
   streamedContent?: boolean;
   candidateTried?: boolean;
   fallbackReason?: string;
+  /**
+   * T-500: the adapter had already emitted visible output for this request before
+   * it failed. A whole-turn resend would replay whatever that output contained
+   * (including committed tool effects), so this fact must reach the retry gate.
+   */
+  streamOutputCommitted?: boolean;
+  /**
+   * T-501: what the failed turn actually committed, in the one vocabulary both
+   * retry owners decide on (`@zcode/shared` `TurnCommitProvenance`). The boolean
+   * above proves SOMETHING was committed; this names it, so a committed tool result
+   * is not flattened to "unknown side effect". Absent means the fact never reached
+   * this layer, which is not the same as "nothing was committed".
+   */
+  commitProvenance?: TurnCommitProvenance;
+  /**
+   * T-501: a durable, validated recovery anchor for this turn (the stream-recovery
+   * anchor bound to the last committed tool result). Carried only when the core
+   * really recorded one, so the replay decision may resume from it.
+   */
+  durableRecoveryAnchorId?: string;
+  /**
+   * T-501: a committed tool result whose acknowledgement the model step never
+   * consumed. The result is durable, so it is reconciled by operation id rather
+   * than re-executed.
+   */
+  awaitingToolResultReconciliation?: boolean;
 }
 
 // CollaborationMode and RiskLevel are re-exported from ports

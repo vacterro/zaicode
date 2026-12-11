@@ -128,6 +128,12 @@ export function decideZaicodeLimitAlert(params: {
   const wasUsable = previous !== null && isUsable(previous);
   if (usable) {
     if (refilled) return { kind: confirmed ? "refill" : "none", verdict: isUsable(current) ? verdict : "WINDOW_REFILLED_BUT_STILL_BLOCKED" };
+    // T-608: `low` spans 0..20%, so a vendor rounding wobble from a spent 0%
+    // route to 0.4% is NOT a recovery. Announcing it produced repeated
+    // "has quota again / 0% left" toasts in the operator's session. Only a
+    // return to the fully usable band may claim recovery; a genuinely usable
+    // low route is still covered by the ordinary low-quota warning channel.
+    if (!wasUsable && current === "low") return { kind: "none", verdict };
     if (!wasUsable) return { kind: confirmed ? "recovered" : "none", verdict };
     if (current === "low" && previous !== "low") return { kind: "warn", verdict };
     return { kind: "none", verdict };

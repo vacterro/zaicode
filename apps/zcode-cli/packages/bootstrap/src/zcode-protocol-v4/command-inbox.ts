@@ -308,7 +308,12 @@ export class CommandInbox {
   private decide(
     envelope: CommandEnvelope,
   ): { kind: "execute"; ack: CommandAck } | { kind: "ack"; ack: CommandAck; remember: boolean } {
-    const revision = envelope.sessionId === null ? 0 : this.host.getRevision(envelope.sessionId);
+    const observedRevision = envelope.sessionId === null ? 0 : this.host.getRevision(envelope.sessionId);
+    // 显式删除历史/已不存在的会话无需激活 runtime；只豁免无 CAS 条件的 delete，
+    // guard、持久化查重及 session key 隔离仍走原路径，不能伪造 cold revision 满足条件。
+    const coldDelete = envelope.type === "deleteSession" && envelope.sessionId !== null &&
+      envelope.baseRevision === undefined && envelope.baseLogEpoch === undefined;
+    const revision = observedRevision ?? (coldDelete ? 0 : null);
     if (revision === null || (envelope.type !== "createSession" && envelope.sessionId === null)) {
       return {
         kind: "ack",
@@ -394,26 +399,13 @@ export class CommandInbox {
     const decision = this.host.guard?.(envelope) ?? {
       verdict: "allow" as const,
     };
-    if (decision.verdict === "stale") {
+    if (decision.verdict === "stale" || decision.verdict === "reject") {
       return {
         kind: "ack",
         remember: false,
         ack: {
           commandId: envelope.commandId,
-          status: "stale",
-          reasonCode: decision.reasonCode,
-          message: decision.message,
-          revisionAtDecision: revision,
-        },
-      };
-    }
-    if (decision.verdict === "reject") {
-      return {
-        kind: "ack",
-        remember: false,
-        ack: {
-          commandId: envelope.commandId,
-          status: "rejected",
+          status: decision.verdict === "stale" ? "stale" : "rejected",
           reasonCode: decision.reasonCode,
           message: decision.message,
           revisionAtDecision: revision,

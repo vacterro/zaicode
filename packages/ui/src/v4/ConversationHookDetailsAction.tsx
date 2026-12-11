@@ -7,13 +7,14 @@ import {
   LoaderCircleIcon,
   ShieldAlertIcon,
 } from "lucide-react";
-import { TID_V4_HOOK_DETAILS_CONTENT, TID_V4_HOOK_DETAILS_TRIGGER, testId } from "@zcode/shared";
+import { TID_V4_HOOK_DETAILS_CONTENT, TID_V4_HOOK_DETAILS_TRIGGER, isZaicodeProductMode, testId } from "@zcode/shared";
 import type { HookExecutionProjection, HookInvocationRow } from "@zcode/shared/zcode-protocol-v4";
 import { cn } from "@/components/lib/utils.js";
 import { Button } from "@/components/ui/button.js";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover.js";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
+import { ConversationEventTiming } from "@/v4/ConversationEventTiming.js";
 
 type HookDetailStatus = "running" | "blocked" | "failed" | "cancelled" | "timedOut";
 
@@ -21,6 +22,8 @@ interface HookDetailItem {
   key: string;
   blockReason?: string;
   durationMs?: number;
+  startedAt: number;
+  endedAt?: number;
   eventName: HookInvocationRow["hookEventName"];
   sourceKind: HookExecutionProjection["sourceKind"];
   status: HookDetailStatus | null;
@@ -42,6 +45,8 @@ function buildHookDetailItems(rows: readonly HookInvocationRow[]): HookDetailIte
           ? { durationMs: execution.durationMs }
           : {}),
         eventName: row.hookEventName,
+        startedAt: execution.startedAt,
+        endedAt: execution.endedAt,
         sourceKind: execution.sourceKind,
         status: hookDetailStatus(execution),
       });
@@ -98,7 +103,14 @@ const HookDetailItemRow = memo(function HookDetailItemRow({ item }: { item: Hook
         </span>
         <div className="flex min-w-0 flex-wrap items-center justify-end gap-2 text-ui-xs text-foreground-subtle">
           <span>{sourceLabel}</span>
-          {durationLabel ? <span className="text-foreground-subtlest">{durationLabel}</span> : null}
+          {isZaicodeProductMode() ? (
+            <ConversationEventTiming
+              initializedAt={item.startedAt}
+              endedAt={item.endedAt ?? (item.durationMs === undefined ? undefined : item.startedAt + item.durationMs)}
+              active={item.status === "running"}
+              status={item.status ?? undefined}
+            />
+          ) : durationLabel ? <span className="text-foreground-subtlest">{durationLabel}</span> : null}
           {item.status ? (
             <span className="inline-flex min-w-0 items-center gap-1">
               <HookStatusIcon status={item.status} />

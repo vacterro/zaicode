@@ -1,4 +1,5 @@
 import type { Locale } from "@zcode/shared";
+import type { CommandAck, CommandEnvelope } from "@zcode/shared/zcode-protocol-v4";
 import type { TaskChatMessage as ChatMessage } from "@/lib/taskChatMessageTypes.js";
 import { shouldExposeE2EStoreBridge } from "@/lib/e2eStoreBridge.js";
 import type { IZCodeAgentService } from "@zcode/services";
@@ -41,6 +42,12 @@ export interface TestActions extends TaskListE2EActions {
   listPlugins: IZCodeAgentService["listPlugins"];
   /** E2E 通过真实 zcodeAgentService 查询 Workspace/Session Plugin catalog */
   getPluginReferenceCatalog: IZCodeAgentService["getPluginReferenceCatalog"];
+  /** Gated packaged E2E seam: forward one real V4 envelope through the production service. */
+  sendConversationCommandV4: (input: {
+    workspacePath: string;
+    workspaceIdentity?: string;
+    envelope: CommandEnvelope;
+  }) => Promise<CommandAck>;
 }
 
 declare global {

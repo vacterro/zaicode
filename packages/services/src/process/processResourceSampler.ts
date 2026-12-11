@@ -1,12 +1,7 @@
 import { execFile as nodeExecFile } from "node:child_process";
 import { readdir, readFile } from "node:fs/promises";
-import { basename } from "node:path";
 import os from "node:os";
-import {
-  formatZCodeAgentProcessName,
-  type HostResourceUsageProcess,
-  type ZCodeProcessChildProcess,
-} from "@zcode/shared";
+
 
 /**
  * 资源管理器 Host 侧采样。
@@ -35,6 +30,8 @@ interface ProcessResourceRow {
   cpuTimeMs: number;
   /** 命令名或可执行路径（平台原样） */
   command: string;
+  creationIdentity?: string;
+  createdAt?: number;
 }
 
 type ProcessResourceTableReader = (
@@ -113,9 +110,7 @@ function parseDarwinProcessTable(stdout: string): ProcessResourceRow[] {
 }
 
 /** 解析 `/proc/<pid>/stat`：comm 用括号包裹且可含空格/括号，按最后一个 `)` 切分 */
-function parseLinuxProcStat(
-  content: string,
-): { pid: number; ppid: number; command: string; cpuTimeMs: number } | undefined {
+function parseLinuxProcStat(content: string): Omit<ProcessResourceRow, "rssKb"> | undefined {
   const open = content.indexOf("(");
   const close = content.lastIndexOf(")");
   if (open < 0 || close < open) return undefined;
@@ -142,6 +137,7 @@ function parseLinuxProcStat(
     pid,
     ppid,
     command,
+    creationIdentity: rest[19],
     cpuTimeMs: Math.round(((utime + stime) * 1000) / LINUX_CLOCK_TICKS_PER_SECOND),
   };
 }
@@ -152,11 +148,11 @@ export function parseLinuxVmRssKb(content: string): number {
   return match ? Number(match[1]) : 0;
 }
 
-/** PowerShell 输出：`pid ppid workingSetBytes cpu100ns name...` */
+/** PowerShell 输出：`pid ppid workingSetBytes cpu100ns creationUnixMs name...` */
 function parseWindowsProcessTable(stdout: string): ProcessResourceRow[] {
   const rows: ProcessResourceRow[] = [];
   for (const line of stdout.split(/\r?\n/)) {
-    const match = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s*(.*)$/.exec(line);
+    const match = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+|-)\s+(.*)$/.exec(line);
     if (!match) continue;
     const pid = parseNonNegativeInteger(match[1]);
     const ppid = parseNonNegativeInteger(match[2]);
@@ -170,7 +166,9 @@ function parseWindowsProcessTable(stdout: string): ProcessResourceRow[] {
       ppid,
       rssKb: Math.round(workingSetBytes / 1024),
       cpuTimeMs: cpu100ns / WINDOWS_100NS_PER_MS,
-      command: (match[5] ?? "").trim(),
+      creationIdentity: match[5] === "-" ? undefined : match[5],
+      createdAt: parseNonNegativeInteger(match[5]),
+      command: (match[6] ?? "").trim(),
     });
   }
   return rows;
@@ -200,7 +198,7 @@ export function createProcessResourceTableReader(
           "-NoProfile",
           "-NonInteractive",
           "-Command",
-          "Get-CimInstance Win32_Process | ForEach-Object { '{0} {1} {2} {3} {4}' -f $_.ProcessId, $_.ParentProcessId, $_.WorkingSetSize, ($_.KernelModeTime + $_.UserModeTime), $_.Name }",
+          "Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,WorkingSetSize,KernelModeTime,UserModeTime,CreationDate,Name | ForEach-Object { $birth = if ($_.CreationDate) { ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds() } else { '-' }; '{0} {1} {2} {3} {4} {5}' -f $_.ProcessId, $_.ParentProcessId, $_.WorkingSetSize, ($_.KernelModeTime + $_.UserModeTime), $birth, $_.Name }",
         ],
         {
           timeout: WINDOWS_TABLE_TIMEOUT_MS,
@@ -265,7 +263,10 @@ export interface ProcessResourceSample {
   rssKb: number;
   /** 整机归一化 CPU 百分比；首个样本无差分基线记 0 */
   cpuPercent: number;
+  cpuSampled?: boolean;
   command: string;
+  creationIdentity?: string;
+  createdAt?: number;
 }
 
 export interface ProcessResourceSampler {
@@ -283,7 +284,7 @@ export function createProcessResourceSampler(
 ): ProcessResourceSampler {
   const now = options.now ?? Date.now;
   const logicalCpuCount = Math.max(1, options.logicalCpuCount ?? os.cpus().length);
-  const baselines = new Map<number, { cpuTimeMs: number; at: number; command: string }>();
+  const baselines = new Map<number, Pick<ProcessResourceRow, "cpuTimeMs" | "command" | "creationIdentity"> & { at: number }>();
 
   return {
     async sample(signal) {
@@ -297,28 +298,38 @@ export function createProcessResourceSampler(
         const baseline = baselines.get(row.pid);
         let cpuPercent = 0;
         // pid 复用防护：command 变了或 cputime 倒退都视为新进程，重新建立基线。
-        const reusable =
+        const reusable = Boolean(
           baseline &&
-          baseline.command === row.command &&
+          (row.creationIdentity === undefined
+            ? baseline.creationIdentity === undefined && baseline.command === row.command
+            : baseline.creationIdentity === row.creationIdentity) &&
           row.cpuTimeMs >= baseline.cpuTimeMs &&
-          at > baseline.at;
-        if (reusable) {
+          at > baseline.at &&
+          at - baseline.at <= CPU_BASELINE_TTL_MS,
+        );
+        if (baseline && reusable) {
           const elapsedMs = at - baseline.at;
           cpuPercent = (((row.cpuTimeMs - baseline.cpuTimeMs) / elapsedMs) * 100) / logicalCpuCount;
         }
-        baselines.set(row.pid, { cpuTimeMs: row.cpuTimeMs, at, command: row.command });
+        baselines.set(row.pid, {
+          cpuTimeMs: row.cpuTimeMs,
+          at,
+          command: row.command,
+          creationIdentity: row.creationIdentity,
+        });
         samples.set(row.pid, {
           pid: row.pid,
           ppid: row.ppid,
           rssKb: row.rssKb,
           cpuPercent: Math.max(0, Math.min(100, roundPercent(cpuPercent))),
+          cpuSampled: reusable,
           command: row.command,
+          creationIdentity: row.creationIdentity,
+          createdAt: row.createdAt,
         });
       }
-      for (const [pid, baseline] of baselines) {
-        if (!samples.has(pid) && at - baseline.at > CPU_BASELINE_TTL_MS) {
-          baselines.delete(pid);
-        }
+      for (const pid of baselines.keys()) {
+        if (!samples.has(pid)) baselines.delete(pid);
       }
       return samples;
     },
@@ -329,139 +340,4 @@ function roundPercent(value: number): number {
   return Number.isFinite(value) ? Math.round(value * 10) / 10 : 0;
 }
 
-export interface HostResourceUsageAgent {
-  pid: number;
-  provider: string;
-  workspacePath: string;
-  /** CLI `process/childProcesses` 的回报；请求失败时为空数组，其后代全部归入 cli */
-  children: readonly ZCodeProcessChildProcess[];
-}
-
-interface AttributeHostProcessTreeOptions {
-  samples: ReadonlyMap<number, ProcessResourceSample>;
-  hostPid: number;
-  agents: readonly HostResourceUsageAgent[];
-  /** Host 直接管理的内置插件进程（如 Windows CUA Helper）：pid → 插件名 */
-  builtinPluginPids?: ReadonlyMap<number, string>;
-}
-
-type Owner =
-  | { kind: "agent"; agent: HostResourceUsageAgent }
-  | { kind: "mcp"; child: ZCodeProcessChildProcess }
-  | { kind: "builtin"; pluginName: string };
-
-function commandDisplayName(command: string): string {
-  const name = basename(command.trim()).replace(/\.exe$/i, "");
-  return name || command.trim() || "process";
-}
-
-function ownerToRow(
-  owner: Owner | undefined,
-  sample: ProcessResourceSample,
-  isOwnerRoot: boolean,
-): HostResourceUsageProcess {
-  const cpuPercent = sample.cpuPercent;
-  const memoryBytes = sample.rssKb * 1024;
-  if (!owner) {
-    return {
-      pid: sample.pid,
-      name: commandDisplayName(sample.command),
-      category: "base",
-      groupKey: "host",
-      groupLabel: "host",
-      cpuPercent,
-      memoryBytes,
-    };
-  }
-  if (owner.kind === "agent") {
-    return {
-      pid: sample.pid,
-      name: isOwnerRoot
-        ? formatZCodeAgentProcessName(owner.agent.provider, owner.agent.workspacePath)
-        : commandDisplayName(sample.command),
-      category: "base",
-      groupKey: "cli",
-      groupLabel: "cli",
-      cpuPercent,
-      memoryBytes,
-    };
-  }
-  if (owner.kind === "builtin") {
-    return {
-      pid: sample.pid,
-      name: commandDisplayName(sample.command),
-      category: "builtin-plugin",
-      groupKey: owner.pluginName,
-      groupLabel: owner.pluginName,
-      cpuPercent,
-      memoryBytes,
-    };
-  }
-  const { child } = owner;
-  const groupLabel = child.pluginName ?? child.serverName;
-  return {
-    pid: sample.pid,
-    name: isOwnerRoot ? child.serverName : commandDisplayName(sample.command),
-    // 用户裁决：官方市场插件是内置插件，其余（第三方市场 + 自定义 MCP）全部算社区插件。
-    category: child.mcpSource === "builtin" ? "builtin-plugin" : "community-plugin",
-    groupKey: `${child.mcpSource}:${groupLabel}`,
-    groupLabel,
-    cpuPercent,
-    memoryBytes,
-  };
-}
-
-/**
- * 把 Host 的全部后代按“最近的已知祖先”归属：
- * MCP 根 pid → 对应插件；Agent pid → 基础服务 cli；无归属 → 基础服务 host 子进程。
- * Host 自身不在结果里（它的指标由 main 的 app.getAppMetrics 提供）。
- */
-export function attributeHostProcessTree(
-  options: AttributeHostProcessTreeOptions,
-): HostResourceUsageProcess[] {
-  const childrenByParent = new Map<number, number[]>();
-  for (const sample of options.samples.values()) {
-    const siblings = childrenByParent.get(sample.ppid) ?? [];
-    siblings.push(sample.pid);
-    childrenByParent.set(sample.ppid, siblings);
-  }
-
-  const ownerRoots = new Map<number, Owner>();
-  for (const agent of options.agents) {
-    ownerRoots.set(agent.pid, { kind: "agent", agent });
-    for (const child of agent.children) {
-      ownerRoots.set(child.pid, { kind: "mcp", child });
-    }
-  }
-  for (const [pid, pluginName] of options.builtinPluginPids ?? []) {
-    ownerRoots.set(pid, { kind: "builtin", pluginName });
-  }
-
-  const rows: HostResourceUsageProcess[] = [];
-  const visited = new Set<number>([options.hostPid]);
-  const visit = (pid: number, inheritedOwner: Owner | undefined): void => {
-    for (const childPid of childrenByParent.get(pid) ?? []) {
-      if (visited.has(childPid)) continue;
-      visited.add(childPid);
-      const sample = options.samples.get(childPid);
-      if (!sample) continue;
-      const rootOwner = ownerRoots.get(childPid);
-      const owner = rootOwner ?? inheritedOwner;
-      rows.push(ownerToRow(owner, sample, rootOwner !== undefined));
-      visit(childPid, owner);
-    }
-  };
-  visit(options.hostPid, undefined);
-
-  // Agent 注册表里已知但不在 Host 子树下的进程（极端情况：ppid 被重排为 1）也补进来，避免拓扑丢行。
-  for (const [pid, owner] of ownerRoots) {
-    if (visited.has(pid)) continue;
-    const sample = options.samples.get(pid);
-    if (!sample) continue;
-    visited.add(pid);
-    rows.push(ownerToRow(owner, sample, true));
-    visit(pid, owner);
-  }
-
-  return rows.sort((left, right) => left.pid - right.pid);
-}
+export { attributeHostProcessTree, type HostResourceUsageAgent } from "./processResourceTree.js";

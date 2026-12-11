@@ -134,8 +134,8 @@ test("G: request success clears pending retry state for that failure sequence", 
   );
   assert.match(
     retry,
-    /if \(!armed\) \{\s*setNextAt\(null\);/,
-    "a disarmed state shows no countdown",
+    /if \(!armed[\s\S]*?\) \{\s*setNextAt\(null\);\s*if \(sessionId\) clearZaicodeRetryDeadline\(sessionId\);/,
+    "a disarmed state shows no countdown and drops the durable deadline (T-517)",
   );
 });
 
@@ -219,7 +219,11 @@ test("L: queue admission and delivery are untouched (the queue resume owner keep
 });
 
 test("M: the countdown reflects the actual scheduled deadline", () => {
-  assert.match(retry, /const at = Date\.now\(\) \+ delay;/, "the deadline is computed once and stored");
+  // T-517: the deadline is computed once, in a named function, and the scheduling
+  // effect only stores it -- the old inline pair (`now + delay` twice, with a second
+  // `Date.now()` for the timer) let the displayed and the armed deadline drift apart.
+  assert.match(retry, /const at = zaicodeAutoRetryDeadline\(/, "the deadline is computed once and stored");
+  assert.match(retry, /const wait = Math\.max\(0, at - Date\.now\(\)\);/, "the timer waits the deadline's remaining time");
   assert.match(retry, /nextAt: armed \? nextAt : null/, "an unarmed state reports no deadline");
   const notice = source("zaicode/ZaicodeAutoRetryNotice.tsx");
   assert.match(notice, /Math\.max\(0, Math\.ceil\(\(state\.nextAt - now\) \/ 1000\)\)/, "the seconds are read off nextAt");

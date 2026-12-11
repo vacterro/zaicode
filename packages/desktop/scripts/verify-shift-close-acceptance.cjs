@@ -101,7 +101,7 @@ async function runNormalCloseTest(executablePath) {
   console.log("\n=======================================================");
   console.log("==> Test Case 1: Normal Close (Preserve Close-to-Tray)");
   console.log("=======================================================");
-  const tempBase = path.join(process.env.LOCALAPPDATA ?? os.tmpdir(), "Temp");
+  const tempBase = os.tmpdir();
   const profile = fs.mkdtempSync(path.join(tempBase, "zaicode-normal-close-"));
   fs.writeFileSync(
     path.join(profile, "zaicode-engines.json"),
@@ -149,7 +149,7 @@ async function runShiftCloseTest(executablePath) {
   console.log("\n=======================================================");
   console.log("==> Test Case 2: Shift+Click Close (Full Orderly Exit)");
   console.log("=======================================================");
-  const tempBase = path.join(process.env.LOCALAPPDATA ?? os.tmpdir(), "Temp");
+  const tempBase = os.tmpdir();
   const profile = fs.mkdtempSync(path.join(tempBase, "zaicode-shift-close-"));
   fs.writeFileSync(
     path.join(profile, "zaicode-engines.json"),

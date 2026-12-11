@@ -1,3 +1,4 @@
+import { beginImmediateWithRetry } from "../sqlite-busy-retry.js";
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import {
   SESSION_TASK_TYPES,
@@ -16,8 +17,26 @@ import {
 import { decodeSessionRow } from "../codecs.js";
 import { encodeJson } from "../json.js";
 import type { SessionRow } from "../rows.js";
+import { deleteSingleSession } from "./storage-retention.js";
+import { initializeFreshSessionPin } from "./storage-pins.js";
 
-export function createSession(
+export function createSession(db: DatabaseSync, input: CreateSessionInput): SessionInfo {
+  if (input.freshIdentity !== true) return persistSession(db, input);
+  const ownsTransaction = !db.isTransaction;
+  if (ownsTransaction) beginImmediateWithRetry(db);
+  try {
+    const existed = db.prepare("SELECT 1 FROM session WHERE id = ?").get(input.id);
+    const session = persistSession(db, input);
+    if (!existed) initializeFreshSessionPin(db, input.id, session.time.created);
+    if (ownsTransaction) db.exec("COMMIT;");
+    return session;
+  } catch (error) {
+    if (ownsTransaction) { try { db.exec("ROLLBACK;"); } catch {} }
+    throw error;
+  }
+}
+
+function persistSession(
   db: DatabaseSync,
   input: CreateSessionInput,
 ): SessionInfo {
@@ -354,4 +373,12 @@ function mustGetSession(db: DatabaseSync, sessionID: SessionId): SessionInfo {
     throw new Error(`Session not found after write: ${sessionID}`);
   }
   return session;
+}
+
+export function deleteSession(
+  db: DatabaseSync,
+  sessionID: SessionId,
+  options?: { force?: boolean },
+): boolean {
+  return deleteSingleSession(db, sessionID, options);
 }

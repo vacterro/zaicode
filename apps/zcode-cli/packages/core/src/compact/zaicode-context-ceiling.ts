@@ -1,39 +1,110 @@
 /**
- * ZAICODE token economy (T-136 / SRC-100): "the best price/quality, set up under the hood".
+ * ZAICODE token economy (T-136 / SRC-100, corrected by the P0 context-window repair).
  *
- * Auto-compact fires only near the model's own context window. On a 1M-token model a session
- * re-sends up to ~950k tokens on every model step before it compacts: the largest cost driver
- * in a long session (cache reads are cheap per token, not free, and subscription quotas count
- * them), and long-context recall gets worse as the window fills. ZAICODE compacts as if the
- * window were at most 200k tokens; microcompact (old tool results cleared) follows the same
- * ceiling. `ZAICODE_COMPACT_CONTEXT_TOKENS=<n>` moves it, `0` restores the model's window.
+ * The 200k value is an ECONOMY PRESET, not the product default. An unset ceiling means
+ * "follow the model's own context window": a model configured for 1M tokens may use 1M, and
+ * compaction only fires near its provider window. `ZAICODE_COMPACT_CONTEXT_TOKENS=<n>` sets
+ * an explicit ceiling; `0` restores the model's own window; anything below the sanity minimum
+ * is ignored with a diagnostic instead of silently becoming 200k again.
  */
 
-export const ZAICODE_COMPACT_CONTEXT_TOKENS = 200_000;
+/** Optional economy preset. Only applies when the operator selects it explicitly. */
+export const ZAICODE_COMPACT_ECONOMY_PRESET_TOKENS = 200_000;
 
 /** Below this a ceiling would compact on every step; such a value is ignored. */
 const MIN_CEILING_TOKENS = 32_000;
+
+export type ZaicodeCompactCeilingSource =
+  | "not_zaicode_mode"
+  | "unset_model_window"
+  | "explicit_model_window"
+  | "explicit_setting"
+  | "invalid_value"
+  | "below_minimum";
+
+export interface ZaicodeCompactCeilingResolution {
+  /** `null` means no ZAICODE ceiling: the model's own context window is authoritative. */
+  ceilingTokens: number | null;
+  source: ZaicodeCompactCeilingSource;
+  /** Non-secret, loggable explanation of how the value was decided. */
+  detail: string;
+}
 
 function zaicodeMode(env: NodeJS.ProcessEnv): boolean {
   return ["1", "true", "on", "yes"].includes((env.ZCODE_ZAICODE_MODE ?? "").trim().toLowerCase());
 }
 
-export function resolveZaicodeCompactCeiling(env: NodeJS.ProcessEnv = process.env): number | null {
-  if (!zaicodeMode(env)) return null;
+/**
+ * Resolve the ceiling together with the reason, so the runtime can log the effective policy
+ * instead of only the final number. Invalid values fall back to the model window; they never
+ * fall back to the economy preset, because the operator did not choose that preset.
+ */
+export function resolveZaicodeCompactCeilingPolicy(
+  env: NodeJS.ProcessEnv = process.env,
+): ZaicodeCompactCeilingResolution {
+  if (!zaicodeMode(env)) {
+    return {
+      ceilingTokens: null,
+      source: "not_zaicode_mode",
+      detail: "ZCODE_ZAICODE_MODE is off; compaction follows the model context window",
+    };
+  }
   const raw = env.ZAICODE_COMPACT_CONTEXT_TOKENS?.trim();
-  if (!raw) return ZAICODE_COMPACT_CONTEXT_TOKENS;
-  const parsed = Number.parseInt(raw, 10);
-  if (!Number.isFinite(parsed)) return ZAICODE_COMPACT_CONTEXT_TOKENS;
-  if (parsed === 0) return null;
-  return parsed >= MIN_CEILING_TOKENS ? parsed : ZAICODE_COMPACT_CONTEXT_TOKENS;
+  if (!raw) {
+    return {
+      ceilingTokens: null,
+      source: "unset_model_window",
+      detail: "no explicit ZAICODE ceiling; compaction follows the model context window",
+    };
+  }
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed) || !Number.isInteger(parsed) || parsed < 0) {
+    return {
+      ceilingTokens: null,
+      source: "invalid_value",
+      detail: `ignored ZAICODE_COMPACT_CONTEXT_TOKENS=${JSON.stringify(raw)}: expected an integer >= 0`,
+    };
+  }
+  if (parsed === 0) {
+    return {
+      ceilingTokens: null,
+      source: "explicit_model_window",
+      detail: "explicit 0 restores the model context window",
+    };
+  }
+  if (parsed < MIN_CEILING_TOKENS) {
+    return {
+      ceilingTokens: null,
+      source: "below_minimum",
+      detail: `ignored ceiling ${parsed}: below the ${MIN_CEILING_TOKENS}-token sanity minimum`,
+    };
+  }
+  return {
+    ceilingTokens: parsed,
+    source: "explicit_setting",
+    detail: `explicit ceiling ${parsed} tokens`,
+  };
 }
 
-/** The context window compaction plans for: the model's own, capped by the ZAICODE ceiling. */
+export function resolveZaicodeCompactCeiling(env: NodeJS.ProcessEnv = process.env): number | null {
+  return resolveZaicodeCompactCeilingPolicy(env).ceilingTokens;
+}
+
+/** The window compaction plans for: the model's own, lowered by an explicit ZAICODE ceiling. */
+export function zaicodeCompactContextWindowFromCeiling(
+  modelContextWindow: number | undefined,
+  ceilingTokens: number | null,
+): number | undefined {
+  if (ceilingTokens === null || modelContextWindow === undefined) return modelContextWindow;
+  return Math.min(modelContextWindow, ceilingTokens);
+}
+
 export function zaicodeCompactContextWindow(
   modelContextWindow: number | undefined,
   env: NodeJS.ProcessEnv = process.env,
 ): number | undefined {
-  const ceiling = resolveZaicodeCompactCeiling(env);
-  if (ceiling === null || modelContextWindow === undefined) return modelContextWindow;
-  return Math.min(modelContextWindow, ceiling);
+  return zaicodeCompactContextWindowFromCeiling(
+    modelContextWindow,
+    resolveZaicodeCompactCeilingPolicy(env).ceilingTokens,
+  );
 }

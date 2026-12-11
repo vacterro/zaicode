@@ -25,9 +25,11 @@ import { resolveModelRequestSessionTypeFromTaskType } from "./model-request-sess
 import { createRuntimeModel } from "./runtime-model.js";
 import { isStartPlanBusyStreamRecoveryFailure } from "./streaming-recovery.js";
 import { recordModelUsageFact } from "./usage-observability.js";
-import { runTargetCompletionVerificationWithTelemetry } from "./target-completion-verification-telemetry.js";
+import { runTargetCompletionVerificationWithTelemetry, targetVerifierMaxOutputTokens } from "./target-completion-verification-telemetry.js";
 import { saipenGoalVerdict } from "./saipen-goal-verdict.js";
 import { applyGoalCompletionVerdict } from "./target-completion-application.js";
+import { mergeSaipenAndModelVerification, qualityPromptFor } from "./completion-quality.js";
+import { runVerificationIndependentChallenger } from "./independent-challenger.js";
 
 export interface TargetCompletionVerificationResult {
   target: SessionGoal;
@@ -56,12 +58,10 @@ export async function verifyActiveTargetCompletionForContinuation(
 
   const execute = async (): Promise<TargetCompletionVerificationResult> => {
     const events: SessionEvent[] = [];
-    const verification = await verifyTargetCompletion.call(this, {
-      abortSignal: input.abortSignal,
-      events,
-      target: input.target,
-      traceContext: input.traceContext,
-    });
+    const rawVerification = await verifyTargetCompletion.call(this, { abortSignal: input.abortSignal, events, target: input.target, traceContext: input.traceContext });
+    const { verification, challengerReceipt } = await runVerificationIndependentChallenger(
+      this, input.target, rawVerification, mergeSaipenAndModelVerification, input.abortSignal,
+    );
 
     // SAIHANDOFF F-01 (Q1): completing the goal -- or parking it on a blocked
     // verdict -- belongs to the applied-disposition owner, never to `passed` alone.
@@ -69,6 +69,7 @@ export async function verifyActiveTargetCompletionForContinuation(
       target: input.target,
       traceContext: input.traceContext,
       verification,
+      challengerReceipt,
     });
   };
   return runTargetCompletionVerificationWithTelemetry(this, input, execute);
@@ -123,7 +124,15 @@ async function verifyTargetCompletion(
     // The receipt names the goal it was decided for, so one verdict stays bound to one target.
     goalId: input.target.targetID,
   });
-  if (saipenVerification) {
+  // T-650/T-659: the policy is resolved against the goal's actual objective so
+  // task classification sees the engineering request. With an active policy the
+  // board verdict alone cannot satisfy the obligations, so the independent model
+  // verifier ALSO runs and supplies the evidenced obligation block. The board
+  // decision stays the authority for disposition/evidence.
+  const effectiveQualityPolicy =
+    this.config.resolveQualityPolicyForObjective?.(input.target.objective) ??
+    this.config.qualityPolicy;
+  if (saipenVerification && !effectiveQualityPolicy) {
     await this.appendEvent(
       this.createEvent(
         SessionEventType.TargetCompletionVerification,
@@ -150,7 +159,10 @@ async function verifyTargetCompletion(
       {
         message: {
           role: "user" as const,
-          content: formatGoalCompletionVerificationPrompt(input.target),
+          content: formatGoalCompletionVerificationPrompt(
+            input.target,
+            qualityPromptFor(effectiveQualityPolicy),
+          ),
         },
       },
     ],
@@ -213,12 +225,15 @@ async function verifyTargetCompletion(
       toolCallCount: toolCalls.length,
       traceContext: modelTraceContext,
     });
-    const verification =
+    const modelVerification =
       toolCalls.length > 0
         ? failOpenGoalCompletionVerification(
             "The completion verifier attempted to call tools instead of returning a verification result.",
           )
         : parseGoalCompletionVerificationText(result.text);
+    // The board verdict keeps disposition/evidence; the model contributes the
+    // evidenced obligation block the quality gate reads.
+    const verification = mergeSaipenAndModelVerification(saipenVerification, modelVerification);
     await this.appendEvent(
       this.createEvent(
         SessionEventType.TargetCompletionVerification,
@@ -272,7 +287,13 @@ async function verifyTargetCompletion(
       // 用户 Stop 或队列“立即发送”打断 goal verifier 时，当前没有普通
       // executeTurn 的取消收口路径会暂停 target。如果仍保持 active，后续
       // resumeSession + sendPrompt 会被 agent 当成 goal continuation，普通用户消息会继续输出 checkpoint。
-      await this.pauseActiveTargetForCancellation(modelTraceContext);
+      // CAMPAIGN XXVIII D4: that barrier is only the operator's decision when the
+      // operator actually stopped. A verifier abort from preemption, shutdown or
+      // compaction ends the attempt and leaves the durable goal active.
+      await this.pauseActiveTargetForCancellation(
+        modelTraceContext,
+        this.activeForegroundExecution?.operatorStopped === true ? "operator" : "system",
+      );
       throw error;
     }
     this.logger?.warn("Goal completion verification failed", {
@@ -283,11 +304,16 @@ async function verifyTargetCompletion(
       status: "failed",
       targetId: input.target.targetID,
     });
-    const verification = failOpenGoalCompletionVerification(
-      error instanceof Error
-        ? `Completion verifier request failed: ${error.message}`
-        : "The completion verifier could not confirm that every goal requirement is complete.",
-    );
+    // A failed independent pass must not fabricate a board state: keep the
+    // deterministic SAIPEN verdict (without obligations) and let the quality
+    // gate demote it, instead of replacing board evidence with a transport error.
+    const verification =
+      saipenVerification ??
+      failOpenGoalCompletionVerification(
+        error instanceof Error
+          ? `Completion verifier request failed: ${error.message}`
+          : "The completion verifier could not confirm that every goal requirement is complete.",
+      );
     await this.appendEvent(
       this.createEvent(
         SessionEventType.TargetCompletionVerification,
@@ -356,7 +382,7 @@ async function generateTargetCompletionVerificationText(
           abortSignal: requestSignal,
           messages: input.messages,
           // Verifier 继承已绑定的思考配置，不能套用低成本辅助调用的降档和封顶策略。
-          options: { maxOutputTokens: input.model.optionSpecs.maxOutputTokens.max },
+          options: { maxOutputTokens: targetVerifierMaxOutputTokens(input.model.optionSpecs.maxOutputTokens.max) },
           tools: [],
         }),
       );

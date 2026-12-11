@@ -19,6 +19,7 @@ import {
   describeProviderQuotaRoute,
   describeZaicodRouteFailure,
   isZaicodeRawCommand,
+  isZaicodeAuditJob,
   pickZaicodeFallbackPool,
   resolveProviderQuotaRoute,
   ZAICODE_FAILOVER_POOL_ORDER,
@@ -31,6 +32,7 @@ import {
 import type { ZaicodeDelegationSpool } from "./zaicodeDelegationSpool.js";
 import { watchProviderQuotaCircuit } from "./hostProviderQuotaCircuit.js";
 import { watchAuditInteractions } from "./zaicodeAuditInteractionGuard.js";
+import { clearDirectorAuditSessionContext } from "@zcode/services/node";
 import type { IZaicodeAuditInteractionJournal } from "@zcode/services/node";
 
 /**
@@ -49,6 +51,10 @@ export interface ZaicodeTerminalOutcomeEvent {
   taskId: string;
   outcome: string;
   title: string;
+  /** True when the host dispatched this job as an audit wave (from durable job.auditMetadata). */
+  isAuditJob?: boolean;
+  /** Audit campaign id when this job is an audit wave. */
+  auditCampaignId?: string | null;
 }
 
 interface ZaicodeRunDispatchDeps {
@@ -222,16 +228,43 @@ export function createZaicodeJobExecutor(deps: ZaicodeRunDispatchDeps): ZaicodeJ
     // 工具面限制只在真实运行首轮生效：createTask/createSession 不建模 tool allow/deny，
     // 真正落到 runtime 的是下面 sendPrompt -> sendConversationCommandV4 的 toolAllowlist/toolDenylist。
     // 因此这里绝不把 allow/deny 塞进 createTask（那是无效透传，会假装成一道执行边界）。
+    if (!job.runId) throw new Error(`ZAICODE executor: job ${job.id} 缺少 runId`);
+    // SAIHANDOFF-14 §6 (T-686): FRESH_CONTEXT_PER_REVIEW_ROUND。core 波次是每个递归
+    // 评审 round 的第一波：派发前把同一私有镜像会话的活动分支截回起点，让新 round 的
+    // 推理不背之前 round 的累积转写。同一 round 内的 second/performance 保留有界上下文
+    //（§3 波次顺序性）。§14 步骤 9：direct 评审同样按 round 截断——每次 DIRECT REVIEW
+    // 都是独立的一轮检查，必须从新鲜上下文开始。围栏失败绝不阻塞 round——按有界上下文
+    // 继续并记录原因。
+    if (
+      job.auditMetadata?.directorMirror &&
+      (job.auditMetadata.waveId === "core" || job.auditMetadata.waveId === "direct")
+    ) {
+      const fenceAgent = services.getOptional(IZCodeAgentService);
+      if (fenceAgent) {
+        try {
+          const fence = await clearDirectorAuditSessionContext(fenceAgent, {
+            workspacePath: job.workspacePath,
+            ...(job.workspaceIdentity ? { workspaceIdentity: job.workspaceIdentity } : {}),
+          });
+          (fence.cleared ? deps.logInfo : deps.logWarn)?.(
+            `ZAICODE: director audit context fence ${fence.cleared ? "cut" : "skipped"} (job=${job.id}, round=${job.auditMetadata.waveId}): ${fence.reason}`,
+          );
+        } catch (error) {
+          deps.logWarn(`ZAICODE: director audit context fence failed (job=${job.id})`, error);
+        }
+      }
+    }
     const task = await taskService.createTask({
       workspacePath: job.workspacePath,
       ...(job.workspaceIdentity ? { workspaceIdentity: job.workspaceIdentity } : {}),
       ...(resolvedSelection ? { modelSelection: resolvedSelection } : {}),
       ...(mode ? { mode } : {}),
       deferPersistenceUntilFirstPrompt: true,
+      ...(job.auditMetadata?.directorMirror ? { directorAuditMirror: true } : {}),
     });
     const taskId = task.taskId;
-    const traceId = task.traceId;
-    if (!job.runId) throw new Error(`ZAICODE executor: job ${job.id} 缺少 runId`);
+    // Each wave owns a separate input and terminal callback in the shared audit session.
+    const traceId = job.auditMetadata?.directorMirror ? job.runId : task.traceId;
     const runId = job.runId;
     const attempt = job.attempt;
 
@@ -318,10 +351,10 @@ export function createZaicodeJobExecutor(deps: ZaicodeRunDispatchDeps): ZaicodeJ
         })()
       : null;
 
-    if (jobService) {
-      const disposable = taskService.onDynamicTaskTerminalOutcome(taskId)((result) => {
+    const terminalSubscription = jobService
+      ? taskService.onDynamicTaskTerminalOutcome(taskId)((result) => {
         if (result.inputId !== traceId) return;
-        disposable.dispose();
+        terminalSubscription?.dispose();
         quotaCircuitWatch?.dispose();
         auditInteractionGuard?.dispose();
         deps.delegationSpool?.close(job.id);
@@ -345,13 +378,15 @@ export function createZaicodeJobExecutor(deps: ZaicodeRunDispatchDeps): ZaicodeJ
               taskId: job.id,
               outcome: result.outcome,
               title: job.title,
+              isAuditJob: isZaicodeAuditJob(job.auditMetadata),
+              auditCampaignId: job.auditMetadata?.campaignId ?? null,
             });
           })
           .catch((error: unknown) => {
             deps.logWarn(`ZAICODE 终态回写失败: job=${job.id}`, error);
           });
-      });
-    }
+      })
+      : undefined;
 
     try {
       await taskService.sendPrompt({
@@ -372,6 +407,7 @@ export function createZaicodeJobExecutor(deps: ZaicodeRunDispatchDeps): ZaicodeJ
       });
     } catch (error) {
       // 派发失败不会有终态回写来收口这条订阅，必须在这里放掉，否则每次失败都漏一个监听器。
+      terminalSubscription?.dispose();
       quotaCircuitWatch?.dispose();
       auditInteractionGuard?.dispose();
       throw error;

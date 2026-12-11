@@ -105,9 +105,22 @@ function isHookInvocationRow(row: ConversationRow): row is HookInvocationRow {
   return row.kind === "hookInvocation";
 }
 
-function isVisibleAssistantWorkRow(row: AssistantWorkRow): boolean {
-  // 未完成只是自动续跑的控制事实，不应刷满对话；失败与完成仍保留。
-  if (isZaicodeProductMode() && row.kind === "timelineMarker" && row.marker.type === "goalVerify" && row.marker.outcome === "notSatisfied") return false;
+export function isVisibleAssistantWorkRow(row: AssistantWorkRow): boolean {
+  // T-709: a goal-verification separator is a CONTROL fact of auto-continuation,
+  // not a user-facing event. Only the pass marker (the goal really completed)
+  // belongs in the transcript; an incomplete round and a round whose turn failed
+  // are both surfaced by the task's own error/retry card. Keeping every failed
+  // round turned a retry storm into a wall of identical separators whenever the
+  // session was reopened.
+  if (
+    isZaicodeProductMode() &&
+    row.kind === "timelineMarker" &&
+    row.marker.type === "goalVerify" &&
+    row.marker.outcome !== "pass" &&
+    row.marker.outcome !== "running"
+  ) {
+    return false;
+  }
   if (row.kind === "reasoning" && row.text.trim().length === 0) {
     // reasoning_start/reasoning_end 可能形成空的终态 block；只在共享
     // render-unit 边界裁掉它，避免 completed 状态绕过 streaming renderer 的空行过滤。

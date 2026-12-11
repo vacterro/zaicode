@@ -63,6 +63,7 @@ import type {
   ZCodeWorkspaceGenerateTextResult,
   ZCodeWorkspaceGenerateTextParams,
   ZCodeWorkspaceHookTrustGrantResult,
+  StoragePinState,
 } from "@zcode/shared";
 import type {
   ClientHello,
@@ -142,6 +143,12 @@ import type {
 
 export interface ZCodeAgentSessionTarget extends ZCodeAgentWorkspaceTarget {
   sessionId: string;
+}
+
+export interface ZCodeAgentSetSessionPinParams extends ZCodeAgentSessionTarget {
+  pinned: boolean;
+  expectedRevision: number;
+  importLegacy?: true;
 }
 
 export interface ZCodeAgentResumeSessionParams extends ZCodeAgentSessionTarget {
@@ -253,6 +260,7 @@ export interface ZCodeAgentGrantWorkspaceHookTrustParams extends ZCodeAgentWorks
 export interface ZCodeAgentSendPromptParamsBase extends ZCodeAgentSessionTarget {
   modelSelection?: ModelSelection;
   modelExecution?: import("@zcode/shared/zcode-protocol-v4").CommandPayloadMap["sendText"]["modelExecution"];
+  auditCampaignId?: string;
   inputId?: string;
   queryId?: string;
   messageId?: string;
@@ -310,6 +318,8 @@ export interface ZCodeAgentGenerateWorkspaceTextParams extends ZCodeAgentWorkspa
   querySource: string;
   maxOutputTokens?: number;
   signal?: AbortSignal;
+  /** Run this reservation in a worker that can be terminated independently. */
+  isolatedOperationId?: string;
   /**
    * 协议层 RPC 超时。thinking 模型的长请求会超过协议 client 默认的
    * 3 分钟；调用方必须把自身 deadline 透传到这里，否则默认超时先触发、
@@ -480,6 +490,8 @@ export interface ZCodeAgentAttachmentReadParams extends ZCodeAgentSessionTarget 
   ref: string;
   target?: ConversationRowTarget;
   attachmentIndex?: number;
+  /** preview（默认）按 MIME 收窄；export 是 operator 的 Save As，不按 MIME 收窄。 */
+  purpose?: "preview" | "export";
   offset: number;
   limit: number;
 }
@@ -555,6 +567,10 @@ export interface ZCodeAgentLocalRuntimeChildProcesses {
   pid: number;
   provider: string;
   workspacePath: string;
+  workspaceIdentity?: string;
+  startedAt?: number;
+  runtimeInstanceId?: string;
+  shared?: boolean;
   lane?: string;
   children: ZCodeProcessChildProcess[];
 }
@@ -564,9 +580,49 @@ export interface ZCodeAgentStorageStartupSnapshot {
   state: ZCodeStorageStartupState | null;
 }
 
+export type {
+  StorageRetentionConfig as ZCodeStorageRetentionConfig,
+  StorageCleanupPassResult as ZCodeStorageCleanupPassResult,
+  StorageOptimizeResult as ZCodeStorageOptimizeResult,
+} from "@zcode/shared";
+import type {
+  StorageRetentionConfig as ZCodeStorageRetentionConfig,
+  StorageCleanupPassResult as ZCodeStorageCleanupPassResult,
+  StorageOptimizeResult as ZCodeStorageOptimizeResult,
+} from "@zcode/shared";
+
+export interface ZCodeDatabaseStorageStats {
+  dbPath: string;
+  dbSizeBytes: number;
+  walSizeBytes: number;
+  shmSizeBytes: number;
+  totalSizeBytes: number;
+  pageSize: number;
+  pageCount: number;
+  freelistCount: number;
+  reclaimableBytes: number;
+  totalSessions: number;
+  eligibleSessions: number;
+  eligibleSessionsKnown?: boolean;
+  activeOrProtectedSessions: number;
+}
+
+export interface ZCodeStorageStatusResult {
+  storage: ZCodeDatabaseStorageStats;
+  config: ZCodeStorageRetentionConfig;
+}
+
 export interface IZCodeAgentService {
+  getStorageStatus(): Promise<ZCodeStorageStatusResult>;
+  updateStorageConfig(config: Partial<ZCodeStorageRetentionConfig>): Promise<ZCodeStorageRetentionConfig>;
+  cleanStorageNow(params?: { purgeAllIdle?: boolean }): Promise<ZCodeStorageCleanupPassResult>;
+  optimizeStorage(params?: { force?: boolean }): Promise<ZCodeStorageOptimizeResult>;
   /** 控制面不需要账号或模型，且不发送普通协议请求。 */
   prepareStorage(params: ZCodeAgentWorkspaceTarget): Promise<void>;
+  /** 无会话冷读；缺失历史 pin 保持 unknown。 */
+  getSessionPin(params: ZCodeAgentSessionTarget): Promise<StoragePinState>;
+  /** 同库 CAS 提交先于 ACK 与索引投影。 */
+  setSessionPin(params: ZCodeAgentSetSessionPinParams): Promise<StoragePinState>;
   getStorageStartupState(
     params: ZCodeAgentWorkspaceTarget,
   ): Promise<ZCodeAgentStorageStartupSnapshot | null>;
@@ -645,6 +701,7 @@ export interface IZCodeAgentService {
    */
   collectLocalRuntimeChildProcesses(
     signal?: AbortSignal,
+    sampledParentPids?: ReadonlySet<number>,
   ): Promise<ZCodeAgentLocalRuntimeChildProcesses[]>;
   addPluginMarketplace(
     params: ZCodeAgentAddPluginMarketplaceParams,

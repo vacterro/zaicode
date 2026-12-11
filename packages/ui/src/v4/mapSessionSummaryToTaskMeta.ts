@@ -103,6 +103,8 @@ export function mapSessionSummaryToTaskMeta(
         : {}),
       ...(summary.workflowActivity ? { workflowActivity: summary.workflowActivity } : {}),
       ...(summary.todos ? { todos: summary.todos } : {}),
+      ...(summary.queuePause ? { queuePause: summary.queuePause } : {}),
+      ...(summary.lastFailure ? { lastFailure: summary.lastFailure } : {}),
       hasAssistantOutput: Boolean(summary.lastAssistantPreview?.trim()),
     },
   );

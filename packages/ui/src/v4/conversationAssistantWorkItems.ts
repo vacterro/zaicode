@@ -11,7 +11,7 @@ import {
   type ConversationReasoningVisibility,
 } from "@/v4/conversationRowContext.js";
 import type { AssistantWorkRow } from "@/v4/conversationTurnRenderUnits.js";
-import { toolCallRowToLegacyNode } from "@/v4/toolCallRowAdapter.js";
+import { resolveToolGroupTimingSpan, toolCallRowToLegacyNode } from "@/v4/toolCallRowAdapter.js";
 import {
   ENABLE_CUA_TOOL_CALL_GROUPING,
   prepareCuaGroups,
@@ -127,6 +127,8 @@ function buildExploreGroup(rows: ToolCallRow[], stageTailIsRunning: boolean) {
   // 不再用伪造 identity 的兜底掩盖调用方错误。
   const firstRow = rows[0]!;
   const childToolCalls = rows.map(toolCallRowToLegacyNode);
+  const status = resolveGroupStageStatus(rows, stageTailIsRunning);
+  const span = resolveToolGroupTimingSpan(rows, status === "in_progress");
 
   return {
     kind: "exploreGroup" as const,
@@ -143,8 +145,8 @@ function buildExploreGroup(rows: ToolCallRow[], stageTailIsRunning: boolean) {
         kind: "Explore",
         title: "Explore",
         input: {},
-        status: resolveGroupStageStatus(rows, stageTailIsRunning),
-        startedAt: typeof firstRow.startedAt === "number" ? firstRow.startedAt : undefined,
+        status,
+        ...span,
       },
       childToolCalls,
     },
@@ -153,6 +155,8 @@ function buildExploreGroup(rows: ToolCallRow[], stageTailIsRunning: boolean) {
 
 function buildExecuteGroup(rows: ToolCallRow[], stageTailIsRunning: boolean) {
   const firstRow = rows[0]!;
+  const status = resolveGroupStageStatus(rows, stageTailIsRunning);
+  const span = resolveToolGroupTimingSpan(rows, status === "in_progress");
   return {
     kind: "executeGroup" as const,
     // 分组 identity 如果包含末项或数量，流式新增命令会重建父组件并丢失展开状态。
@@ -167,8 +171,8 @@ function buildExecuteGroup(rows: ToolCallRow[], stageTailIsRunning: boolean) {
         kind: "executeGroup",
         title: "Execute",
         input: {},
-        status: resolveGroupStageStatus(rows, stageTailIsRunning),
-        startedAt: typeof firstRow.startedAt === "number" ? firstRow.startedAt : undefined,
+        status,
+        ...span,
       },
       childToolCalls: rows.map(toolCallRowToLegacyNode),
     },
@@ -177,6 +181,7 @@ function buildExecuteGroup(rows: ToolCallRow[], stageTailIsRunning: boolean) {
 
 function buildChangesGroup(rows: ToolCallRow[], stageTailIsRunning: boolean) {
   const firstRow = rows[0]!;
+  const span = resolveToolGroupTimingSpan(rows, stageTailIsRunning);
   return {
     kind: "changesGroup" as const,
     // Changes 的展开状态必须在流式追加 Write/Edit 时保持稳定，因此身份锚定首个 tool。
@@ -193,6 +198,7 @@ function buildChangesGroup(rows: ToolCallRow[], stageTailIsRunning: boolean) {
         // Changes 是 UI 阶段容器，不是真实工具；子项失败/取消只留在各自明细，
         // 父级仅表达当前阶段是否仍位于可见运行段尾部。
         status: stageTailIsRunning ? "in_progress" : "completed",
+        ...span,
       },
       childToolCalls: rows.map(toolCallRowToLegacyNode),
     },

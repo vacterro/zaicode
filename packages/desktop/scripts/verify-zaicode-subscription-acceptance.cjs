@@ -255,7 +255,7 @@ async function main() {
   }
 
   // ---- 2. the packaged app on a throw-away profile -------------------------
-  const tempBase = path.join(process.env.LOCALAPPDATA ?? os.tmpdir(), "Temp");
+  const tempBase = os.tmpdir();
   fs.mkdirSync(tempBase, { recursive: true });
   const profile = fs.mkdtempSync(path.join(tempBase, "zaicode-subscription-"));
   fs.writeFileSync(path.join(profile, "zaicode-engines.json"), JSON.stringify({ keepWindowsRolling: false }));

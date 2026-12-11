@@ -93,7 +93,7 @@ test("the live Antigravity snapshot is vendor-backed and error-free", (t) => {
   }
 });
 
-test("a live vendor window that has started shows a live countdown and is not re-startable", (t) => {
+test("a live started vendor window shows a countdown only for a real refill", (t) => {
   const snapshot = antigravity();
   if (!snapshot) return t.skip("no vendor-backed Antigravity snapshot in the live cache");
   const { latest, starts } = anchors();
@@ -105,11 +105,37 @@ test("a live vendor window that has started shows a live countdown and is not re
   assert.ok(started.length > 0, "no live window was recognised as started");
   for (const window of started) {
     assert.equal(window.rollingFrom === undefined || Number.isFinite(window.rollingFrom), true);
+    const realRefill = window.gatedBy === null && window.resetsAt !== null && window.resetsAt > readAt;
+    const needsCountdown = window.remainingPercent === null || window.remainingPercent < 100 ||
+      typeof window.rollingFrom === "number";
     assert.equal(
       zaicodeWindowShowsLiveCountdown(window, readAt),
-      window.rollingFrom !== undefined || (window.resetsAt !== null && window.resetsAt > readAt),
+      realRefill && needsCountdown,
       `${window.key} claims a countdown its own data does not support`,
     );
+  }
+});
+
+test("countdown distinguishes gated, full, waiting and actually rolling vendor windows", () => {
+  const now = 1_000_000;
+  const base: ZaicodeLimitWindow = {
+    key: "weekly@gemini_models", label: "Week", group: "gemini_models", groupLabel: "Gemini",
+    remainingPercent: 50, resetsAt: now + 60_000, durationMinutes: 10_080,
+    gatedBy: null, assumedFull: false, startsOnUse: false,
+  };
+  const cases: Array<[Partial<ZaicodeLimitWindow>, boolean]> = [
+    [{}, true],
+    [{ gatedBy: "five_hour@gemini_models" }, false],
+    [{ resetsAt: null }, false],
+    [{ resetsAt: now - 1, rollingFrom: now - 60_000 }, false],
+    [{ startsOnUse: true }, false],
+    [{ remainingPercent: 100 }, false],
+    [{ remainingPercent: 100, rollingFrom: now - 60_000 }, true],
+    [{ remainingPercent: 99.9487 }, true],
+    [{ remainingPercent: null }, true],
+  ];
+  for (const [patch, expected] of cases) {
+    assert.equal(zaicodeWindowShowsLiveCountdown({ ...base, ...patch }, now), expected, JSON.stringify(patch));
   }
 });
 

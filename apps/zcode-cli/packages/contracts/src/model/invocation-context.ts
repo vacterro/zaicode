@@ -4,11 +4,19 @@ import type { ModelApiCallObservation } from "../telemetry/index.js";
 import type { TraceContext } from "../tracing/tracer.js";
 import type {
   ModelRequestAdmission,
-  ModelRequestSessionType,
   ModelRetryBudget,
   ModelStatusSink,
   ModelStreamRecoveryStatus,
 } from "./index.js";
+
+export const ModelRequestSessionType = {
+  Main: "main",
+  Other: "other",
+  Subagent: "subagent",
+} as const;
+
+export type ModelRequestSessionType =
+  (typeof ModelRequestSessionType)[keyof typeof ModelRequestSessionType];
 
 /**
  * Runtime 与 Adapter 之间的调用级执行信息。

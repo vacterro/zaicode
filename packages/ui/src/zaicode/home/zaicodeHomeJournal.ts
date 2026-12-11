@@ -14,7 +14,21 @@ export interface ZaicodeHomeJournalEvent {
   at: number;
   title: string;
   body: string;
+  /**
+   * How many identical consecutive events this entry stands for (T-709).
+   * A failing retry loop recorded the same "Turn failed" line dozens of times,
+   * which filled the Agents timeline with identical cards; one entry with a
+   * count says the same thing once. Absent means one.
+   */
+  count?: number;
 }
+
+/**
+ * Identical consecutive events inside this window collapse into one entry
+ * (T-709). Ten minutes is long enough to cover a retry storm, short enough that
+ * a genuinely new failure after a pause still appears as its own event.
+ */
+export const ZAICODE_HOME_JOURNAL_COALESCE_MS = 10 * 60_000;
 
 /** Scenarios that describe work; personal timers, sounds and counters stay out. */
 export const ZAICODE_HOME_JOURNAL_SCENARIOS: ReadonlySet<string> = new Set([
@@ -60,7 +74,20 @@ export const useZaicodeHomeJournal = create<{ events: ZaicodeHomeJournalEvent[] 
 /** Adds one event (ignored for scenarios outside the journal). */
 export function recordZaicodeHomeEvent(scenario: string, title: string, body: string, at: number = Date.now()): void {
   if (!ZAICODE_HOME_JOURNAL_SCENARIOS.has(scenario)) return;
-  const events = [...useZaicodeHomeJournal.getState().events, { scenario, at, title: title.slice(0, 160), body: body.slice(0, 240) }].slice(-KEEP);
+  const current = useZaicodeHomeJournal.getState().events;
+  const last = current[current.length - 1];
+  const collapsed = last &&
+    last.scenario === scenario &&
+    last.title === title.slice(0, 160) &&
+    last.body === body.slice(0, 240) &&
+    at - last.at >= 0 &&
+    at - last.at <= ZAICODE_HOME_JOURNAL_COALESCE_MS
+    // T-709: one entry with a count, not N identical cards. The original `at`
+    // is kept so the timeline says when the storm started, not when it last
+    // repeated.
+    ? [...current.slice(0, -1), { ...last, count: (last.count ?? 1) + 1 }]
+    : [...current, { scenario, at, title: title.slice(0, 160), body: body.slice(0, 240) }];
+  const events = collapsed.slice(-KEEP);
   useZaicodeHomeJournal.setState({ events });
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(events));

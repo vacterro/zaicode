@@ -45,6 +45,7 @@ import type {
 } from "./deps.js";
 import type {
   ActiveTurnStartReservation,
+  AssistantPersistenceUpdate,
   CompactTimelineContext,
   ConversationBeforeInputForkOptions,
   ConversationRewindResult,
@@ -422,14 +423,7 @@ export interface AgentRuntimeTurnMethods {
     messageID: MessageId,
     parentID: MessageId,
     created: number,
-    update:
-      | {
-          completed?: number;
-          error?: { name: string; data?: Record<string, unknown> };
-          finish?: string;
-          tokens?: unknown;
-        }
-      | undefined,
+    update: AssistantPersistenceUpdate | undefined,
     traceContext: TraceContext,
     model?: Model,
   ): Promise<void>;

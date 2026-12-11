@@ -40,6 +40,13 @@ const FAULT_RULES: readonly FaultRule[] = [
     },
   },
   {
+    match: (code) => code.includes("initialFrameSilence"),
+    result: {
+      category: "transport",
+      cause: "订阅已被接受，但首个权威帧在超时窗口内完全没有到达（通道静默）",
+    },
+  },
+  {
     match: (code) => code.includes("frameGap"),
     result: {
       category: "publisher",
@@ -98,11 +105,55 @@ const FAULT_RULES: readonly FaultRule[] = [
     result: { category: "recovery", cause: "有界恢复阶梯耗尽" },
   },
   {
+    match: (code) => code.includes("fault.subscribe.sessionStorageUnavailable"),
+    result: {
+      category: "recovery",
+      cause: "会话存储暂时无法读取（锁定/权限/恢复失败）；原始身份保留并自动重试，不是数据丢失",
+    },
+  },
+  {
+    // 宿主回答「这条会话不存在」：T-748 起该码只在宿主完成有界恢复且所有适用存储源
+    // 都实际检查过之后才给出；恢复失败/存储不可用改用 sessionStorageUnavailable。
+    // 仍然不是删除证明（T-563/T-564 P0-A）：不能自动 retire 会话记录。
+    match: (code) => code.includes("fault.subscribe.sessionNotFound"),
+    result: {
+      category: "runtime",
+      cause: "宿主已尝试恢复且确认该会话不在本 Host 的持久存储中；记录与诊断保留，可在正确 Host 下重试",
+    },
+  },
+  {
+    match: (code) => code.includes("fault.subscribe.resumeFailed"),
+    result: { category: "recovery", cause: "冷恢复在重建会话运行时失败，底层原因已随诊断保留" },
+  },
+  {
+    // 终态仍生效、对端未换代（T-535）：不是新的 payload 故障，而是「同一不兼容
+    // 运行时」的稳定结论——必须给出可执行动作，而不是让用户反复点重连。
+    match: (code) => code.includes("incompatibleRuntime"),
+    result: {
+      category: "schema",
+      cause: "运行时仍报告同一逻辑 schema 兼容标识，需部署修复后的运行时",
+    },
+  },
+  {
     // 整帧被严格逻辑 schema 拒绝（T-294 一致性发现）：这是 schema 边界，
     // 不是物理解码边界——归到 decoder 会让下一次事故继续找错人。
     match: (code) =>
       /schema|Schema/.test(code) || code.includes("frameAssemblyInvalidPayload"),
     result: { category: "schema", cause: "逻辑帧未通过严格 schema 校验" },
+  },
+  {
+    // T-544：本地 durable 写入被存储协调租约拒绝（storage-coordination.ts 的
+    // coordinator_lease_held / coordinator_lease_unknown / session_activity_unknown）。
+    // 这是可重试的本地竞争，既不是未分类故障、也不是传输断裂——落到 unknown 会让
+    // 错误卡片只留内部 reasonCode，把维护租约的持有者当成协议故障去排查。
+    match: (code) =>
+      code.includes("coordinator_lease_held") ||
+      code.includes("coordinator_lease_unknown") ||
+      code.includes("session_activity_unknown"),
+    result: {
+      category: "runtime",
+      cause: "本地存储维护租约仍被占用，durable 写入被拒绝；租约释放后重试",
+    },
   },
   {
     match: (code) => code.startsWith("proto."),
@@ -115,6 +166,30 @@ export function classifySubscriptionFault(reasonCode: string): SubscriptionFault
     if (rule.match(reasonCode)) return rule.result;
   }
   return { category: "unknown", cause: "未分类的订阅故障" };
+}
+
+/**
+ * T-678: the Host answered "this session does not exist" for the subscription.
+ *
+ * The answer proves nothing (T-564 P0-A), so the session record must survive.
+ * It does prove that THIS pane has nothing to show: the same identity will keep
+ * answering the same way until the operator switches Host. Callers use this to
+ * stop parking the operator on a full-screen error for a phantom session and to
+ * fall back to a fresh draft while leaving the record retryable.
+ */
+export function isSessionNotFoundSubscriptionFault(fault: string | null | undefined): boolean {
+  return typeof fault === "string" && fault.includes("fault.subscribe.sessionNotFound");
+}
+
+/**
+ * T-748 / MODE2-37 §4: the Host could not inspect an applicable storage source
+ * (locked/denied/database failure). The identity is preserved and the recovery
+ * is retried; this is a waiting condition, never confirmed data loss.
+ */
+export function isSessionStorageUnavailableSubscriptionFault(
+  fault: string | null | undefined,
+): boolean {
+  return typeof fault === "string" && fault.includes("fault.subscribe.sessionStorageUnavailable");
 }
 
 export interface SubscriptionFaultDetail {

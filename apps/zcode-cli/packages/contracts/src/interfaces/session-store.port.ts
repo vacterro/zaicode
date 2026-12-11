@@ -177,6 +177,8 @@ export interface SessionInfo {
 }
 
 export interface CreateSessionInput {
+  /** Internal mint provenance, never inferred from UPSERT or supplied/imported IDs. */
+  freshIdentity?: true;
   id: SessionId;
   projectID: ProjectId;
   workspaceID?: WorkspaceId;
@@ -387,6 +389,22 @@ export interface TokenUsageInfo {
   };
 }
 
+export interface AssistantTiming {
+  provider?: readonly {
+    invokedAt: number;
+    firstContentAt?: number;
+    firstTextAt?: number;
+    endedAt: number;
+  }[];
+  tools?: readonly {
+    callId: string;
+    initializedAt?: number;
+    serializedAt: number;
+    persistedAt: number;
+    availableToHistoryAt: number;
+  }[];
+}
+
 export interface AssistantMessageInfo {
   id: MessageId;
   sessionID: SessionId;
@@ -396,6 +414,7 @@ export interface AssistantMessageInfo {
     completed?: number;
   };
   error?: AssistantErrorInfo;
+  timing?: AssistantTiming;
   parentID: MessageId;
   /** 真正模型输出应携带来源；历史恢复的合成时间线允许没有执行模型。 */
   modelId?: ModelId;
@@ -813,6 +832,8 @@ export const SESSION_ENTRY_USER_INPUT_AUTO_RESOLUTION =
   "runtime/user_input_auto_resolution" as const;
 export const SESSION_ENTRY_WORKSPACE_CHECKPOINT = "runtime/workspace_checkpoint" as const;
 export const SESSION_ENTRY_WORKSPACE_FILE_REWIND = "runtime/workspace_file_rewind" as const;
+/** ZAICODE T-493: 队列授权位（autoDrain + 暂停归因）的 durable 键，按 session 隔离。 */
+export const SESSION_ENTRY_QUEUE_STATE = "v4/queue_state" as const;
 
 export const SESSION_ENTRY_TYPES = [
   SESSION_ENTRY_TARGET_COMPLETION_VERIFICATION,
@@ -825,6 +846,28 @@ export const SESSION_ENTRY_TYPES = [
 ] as const;
 
 export type SessionEntryType = (typeof SESSION_ENTRY_TYPES)[number];
+
+/**
+ * ZAICODE T-493: 一个会话「暂停的队列」的 durable 事实，供冷启动种子构建未加载会话的
+ * sessions-index summary。字段与投影侧 queuePause 镜像一致（无消息文本/附件）。
+ */
+export interface StoredSessionQueuePauseFact {
+  sessionID: SessionId;
+  /** T-653: the session's project, so the Host policy mirror can resolve its override. */
+  projectID?: ProjectId;
+  autoDrain: boolean;
+  itemCount: number;
+  headItemId?: string;
+  pauseReason?: string;
+  pauseOrigin?: string;
+  pauseReasonCode?: string;
+  /**
+   * T-649: durable write time of the pause episode. A condition-gated cause
+   * (`wait_for_condition`) uses it to start its honest recheck window; a fresh
+   * failure rewrites the row and therefore the window.
+   */
+  pausedAt?: number;
+}
 
 export interface SessionEntryInfo {
   id: string;
@@ -888,215 +931,7 @@ export interface DiscardedSessionInputFinding {
   readonly promotedMessageExists: boolean;
 }
 
-export type UsageQuerySource =
-  | "main_turn"
-  | "compact"
-  | "session_title"
-  | "goal_completion_verification"
-  | "subagent"
-  | "workflow_child"
-  | "unknown";
-
-export type UsageStatus = "running" | "completed" | "error" | "cancelled";
-
-export interface ModelUsageRecord {
-  id: string;
-  logicalRequestId: string;
-  attemptIndex?: number;
-  sessionID: SessionId;
-  turnID?: TurnId;
-  traceID?: TraceId;
-  spanID?: string;
-  assistantMessageID?: MessageId;
-  parentUserMessageID?: MessageId;
-  querySource: UsageQuerySource | string;
-  providerId: ModelProviderId | string;
-  modelId: ModelId | string;
-  reasoningLevel?: string;
-  agent?: string;
-  mode?: string;
-  taskType?: SessionTaskType;
-  status: UsageStatus;
-  startedAt: number;
-  firstTokenAt?: number;
-  completedAt?: number;
-  durationMs?: number;
-  timeToFirstTokenMs?: number;
-  finishReason?: string;
-  toolCallCount?: number;
-  inputTokens?: number;
-  outputTokens?: number;
-  reasoningTokens?: number;
-  cacheCreationInputTokens?: number;
-  cacheReadInputTokens?: number;
-  providerTotalTokens?: number;
-  computedTotalTokens?: number;
-  retryCount?: number;
-  retryable?: boolean;
-  cancelledByUser?: boolean;
-  contextExceeded?: boolean;
-  errorType?: string;
-  errorCode?: string;
-  errorMessage?: string;
-  rawUsage?: unknown;
-  providerMetadata?: unknown;
-}
-
-export interface TurnUsageRecord {
-  sessionID: SessionId;
-  turnID: TurnId;
-  traceID?: TraceId;
-  userMessageID?: MessageId;
-  status: UsageStatus;
-  startedAt: number;
-  firstModelStartAt?: number;
-  firstTokenAt?: number;
-  completedAt?: number;
-  durationMs?: number;
-  timeToFirstTokenMs?: number;
-  modelRequestCount?: number;
-  modelRetryCount?: number;
-  toolCallCount?: number;
-  toolErrorCount?: number;
-  inputTokens?: number;
-  outputTokens?: number;
-  reasoningTokens?: number;
-  cacheCreationInputTokens?: number;
-  cacheReadInputTokens?: number;
-  computedTotalTokens?: number;
-  retryable?: boolean;
-  cancelledByUser?: boolean;
-  contextExceeded?: boolean;
-  errorType?: string;
-  errorCode?: string;
-}
-
-export interface ToolUsageRecord {
-  id: string;
-  sessionID: SessionId;
-  turnID?: TurnId;
-  traceID?: TraceId;
-  toolCallID: ToolCallId | string;
-  toolName: string;
-  sideEffectScope?: ModelToolSideEffectScope | string;
-  readOnly?: boolean;
-  destructive?: boolean;
-  approvalStatus?: "none" | "requested" | "allowed" | "denied";
-  status: UsageStatus;
-  startedAt: number;
-  firstOutputAt?: number;
-  completedAt?: number;
-  durationMs?: number;
-  timeToFirstOutputMs?: number;
-  exitCode?: number;
-  outputBytes?: number;
-  stdoutBytes?: number;
-  stderrBytes?: number;
-  truncated?: boolean;
-  retryCount?: number;
-  retryable?: boolean;
-  cancelledByUser?: boolean;
-  errorType?: string;
-  errorCode?: string;
-  errorMessage?: string;
-}
-
-export interface AppUsageQueryInput {
-  /** 含 (since, until] 的下界（unix ms）。 */
-  since: number;
-  /** 上界（unix ms），通常为 now。 */
-  until: number;
-  /** 调用端时区相对 UTC 的固定偏移（ms），用于按本地日归桶。 */
-  tzOffsetMs: number;
-}
-
-export interface AppUsageTotalsRow {
-  totalTokens: number;
-  inputTokens: number;
-  outputTokens: number;
-  reasoningTokens: number;
-  cacheCreationTokens: number;
-  cacheReadTokens: number;
-  modelRequestCount: number;
-  modelErrorCount: number;
-  avgTimeToFirstTokenMs: number | null;
-}
-
-export interface AppUsageTurnTotalsRow {
-  totalSessions: number;
-  totalTurns: number;
-  avgTurnDurationMs: number | null;
-  longestSessionMs: number;
-}
-
-export interface AppUsageToolTotalsRow {
-  toolCallCount: number;
-  toolErrorCount: number;
-}
-
-export interface AppUsageModelRow {
-  modelId: string | null;
-  totalTokens: number;
-  inputTokens: number;
-  outputTokens: number;
-  requestCount: number;
-}
-
-export interface AppUsageToolRow {
-  toolName: string;
-  callCount: number;
-  errorCount: number;
-  avgDurationMs: number | null;
-}
-
-export interface AppUsageDayRow {
-  dayIndex: number;
-  totalTokens: number;
-  turnCount: number;
-  toolCallCount: number;
-}
-
-export interface AppUsageDayModelRow {
-  dayIndex: number;
-  modelId: string | null;
-  totalTokens: number;
-}
-
-export interface AppUsageQueryResult {
-  totals: AppUsageTotalsRow;
-  turnTotals: AppUsageTurnTotalsRow;
-  toolTotals: AppUsageToolTotalsRow;
-  models: AppUsageModelRow[];
-  tools: AppUsageToolRow[];
-  days: AppUsageDayRow[];
-  dayModels: AppUsageDayModelRow[];
-}
-
-export interface TaskUsageQueryInput {
-  sessionID: SessionId;
-}
-
-export interface TaskUsageQueryResult {
-  sessionID: SessionId;
-  totalTokens: number;
-  inputTokens: number;
-  outputTokens: number;
-  reasoningTokens: number;
-  cacheCreationTokens: number;
-  cacheReadTokens: number;
-  modelRequestCount: number;
-  modelErrorCount: number;
-  inputBaselineBySource: Record<string, number>;
-}
-
-export interface UsageStorePort {
-  recordModelUsage(input: ModelUsageRecord): Promise<void>;
-  upsertTurnUsage(input: TurnUsageRecord): Promise<void>;
-  upsertToolUsage(input: ToolUsageRecord): Promise<void>;
-  pruneUsage(input?: { beforeTime?: number }): Promise<void>;
-  queryAppUsage(input: AppUsageQueryInput): Promise<AppUsageQueryResult>;
-  queryTaskUsage(input: TaskUsageQueryInput): Promise<TaskUsageQueryResult>;
-}
+export type { UsageQuerySource, UsageStatus, ModelUsageRecord, TurnUsageRecord, ToolUsageRecord, AppUsageQueryInput, AppUsageTotalsRow, AppUsageTurnTotalsRow, AppUsageToolTotalsRow, AppUsageModelRow, AppUsageToolRow, AppUsageDayRow, AppUsageDayModelRow, AppUsageQueryResult, TaskUsageQueryInput, TaskUsageQueryResult, UsageStorePort } from "./usage-store.port.js";
 
 export interface LocalSettingStorePort {
   getProjectPermissionMode(
@@ -1108,7 +943,61 @@ export interface LocalSettingStorePort {
   }): CollaborationMode | Promise<CollaborationMode>;
 }
 
+export type { StorageRetentionConfig, StorageCleanupPassResult, StorageOptimizeResult, StoragePinState, StoragePinTarget, StoragePinUpdate } from "@zcode/shared";
+import type { StorageRetentionConfig, StorageCleanupPassResult, StorageOptimizeResult, StoragePinState, StoragePinTarget, StoragePinUpdate } from "@zcode/shared";
+
+export interface StorageCleanupStats {
+  lastCleanupTime?: number;
+  lastCleanupDeletedSessions?: number;
+  lastCleanupReclaimedBytes?: number;
+  lastCleanupDurationMs?: number;
+  lastCleanupStatus?: "completed" | "skipped_active_work" | "failed" | "disabled";
+}
+
+export interface DatabaseStorageStats {
+  dbPath: string;
+  dbSizeBytes: number;
+  walSizeBytes: number;
+  shmSizeBytes: number;
+  totalSizeBytes: number;
+  pageSize: number;
+  pageCount: number;
+  freelistCount: number;
+  reclaimableBytes: number;
+  totalSessions: number;
+  eligibleSessions: number;
+  activeOrProtectedSessions: number;
+  /** False when the eligibility scan hit its bounded limit and the count is partial. */
+  eligibleSessionsKnown?: boolean;
+}
+
 export interface SessionStorePort {
+  getSessionPin?(target: StoragePinTarget): Promise<StoragePinState>;
+  setSessionPin?(update: StoragePinUpdate): Promise<StoragePinState>;
+  protectSessions?(sessionIds: readonly string[]): () => void;
+  /**
+   * T-658: `resolvePendingWork` makes an EXPLICIT operator deletion eligible by
+   * cancelling its admitted inputs and clearing its goal INSIDE the same
+   * transaction as the session row delete. A refusal rolls the cleanup back, so
+   * a failed deletion can never leave a partially destroyed session.
+   */
+  deleteSession?(
+    sessionID: SessionId,
+    options?: { force?: boolean; resolvePendingWork?: boolean },
+  ): Promise<boolean>;
+  getStorageRetentionConfig?(): Promise<StorageRetentionConfig>;
+  setStorageRetentionConfig?(config: Partial<StorageRetentionConfig>): Promise<StorageRetentionConfig>;
+  getDatabaseStorageStats?(activeSessionIds?: readonly string[]): Promise<DatabaseStorageStats>;
+  runCleanupPass?(options?: {
+    beforeTime?: number;
+    activeSessionIds?: readonly string[];
+    pinnedSessionIds?: readonly string[];
+    batchSize?: number;
+    forceAllEligible?: boolean;
+    purgeAllIdle?: boolean;
+    maxExaminedCandidates?: number;
+  }): Promise<StorageCleanupPassResult>;
+  optimizeDatabase?(options?: { force?: boolean }): Promise<StorageOptimizeResult>;
   createSession(input: CreateSessionInput): Promise<SessionInfo>;
   /** legacy 兼容原语；V4 stable/compact-edit fork 禁止调用，统一走 commitForkBundle。 */
   createForkedSessionWithMetadata?(
@@ -1154,11 +1043,75 @@ export interface SessionStorePort {
    * 需要全量历史（rewind 投影、fork 解析）的调用方必须不传 limit。
    */
   messages(input: { sessionID: SessionId; limit?: number }): Promise<MessageWithParts[]>;
+  /** T-599: SQL active-branch read for append-only revert/CLEAR sessions without decoding dead history. */
+  activeBranchMessages?(input: { sessionID: SessionId; branchCutAfterMessageID: MessageId; keptMessageIDs: readonly MessageId[]; limit?: number }): Promise<MessageWithParts[]>;
   saveSessionEntry?(input: SessionEntryInfo): Promise<void>;
   sessionEntries?(input: {
     sessionID: SessionId;
     type?: SessionEntryType | string;
   }): Promise<SessionEntryInfo[]>;
+  /**
+   * ZAICODE T-493: 未加载会话（冷启动种子）也要能看见「暂停的队列」。
+   * 授权位在 session_entry(v4/queue_state)，队列长度在 session_input(admitted)，
+   * 都只存在于 store。逐会话查两次在冷启动是 N+1（listSessions 上限 200），
+   * 所以这里按会话 id 批量返回。
+   */
+  listSessionQueuePauses?(input: {
+    sessionIDs: readonly SessionId[];
+  }): Promise<StoredSessionQueuePauseFact[]>;
+  /**
+   * T-649 §9: enumerate EVERY durable paused queue with queued input, without
+   * first scanning a capped session page. The Host recovery sweep must reach
+   * older pending queues in an installation with more than 200 sessions.
+   *
+   * Optional workspace scope limits discovery to the owning zcode-agent's
+   * workspace so sibling workspace agents sharing one SQLite DB never fan out
+   * and concurrently resume foreign sessions.
+   */
+  listAllSessionQueuePauses?(filter?: {
+    projectID?: ProjectId;
+    workspaceID?: WorkspaceId | null;
+  }): Promise<StoredSessionQueuePauseFact[]>;
+  /**
+   * T-649: every session with admitted input, including queues that are NOT
+   * paused (autoDrain=true). Normal delivery cannot depend on a renderer or a
+   * particular turn-completion callback: a missed callback used to leave a
+   * visible queue idle forever with no durable pause fact to recover.
+   *
+   * §6: archived sessions and sessions with a durable pause fact are excluded
+   * by the implementation — they have their own owners and must not be
+   * activated by the ordinary-delivery sweep.
+   */
+  listAdmittedSessionInputSessions?(filter?: {
+    projectID?: ProjectId;
+    workspaceID?: WorkspaceId | null;
+  }): Promise<
+    Array<{
+      sessionID: SessionId;
+      /** T-653: the session's project, for the Host Auto Retry policy mirror. */
+      projectID?: ProjectId;
+      itemCount: number;
+      headItemId?: string;
+      guideItemCount?: number;
+      startNowItemCount?: number;
+    }>
+  >;
+  /**
+   * T-649 §8: atomic autoDrain authorization, fenced on the pause episode the
+   * recovery read. A Stop/Pause or a new head written after that read makes the
+   * write a no-op, so a stale recovery decision can never override it.
+   */
+  compareAndSetSessionQueueAutoDrain?(input: {
+    sessionID: SessionId;
+    expected: {
+      pauseOrigin?: string;
+      pauseReason?: string;
+      pauseReasonCode?: string | null;
+      headItemId?: string;
+      /** The queue-state row's durable time the recovery observed, when known. */
+      pausedAt?: number;
+    };
+  }): Promise<boolean>;
   // ── session_input 账本（可选方法，旧宿主可不实现）──
   /** admission：输入已被接受（排队/待注入），durable 记账。幂等（同 id 重入更新 payload）。 */
   saveSessionInput?(input: {
@@ -1238,11 +1191,19 @@ export interface SessionStorePort {
   readTodos(input: { sessionID: SessionId }): Promise<TodoItem[]>;
   updateTodos(input: { sessionID: SessionId; todos: TodoItem[] }): Promise<void>;
   readTarget(input: { sessionID: SessionId }): Promise<SessionGoal | null>;
+  /**
+   * Goal write. Additive nullable CAS: when expected generation fields are
+   * supplied, the implementation writes only while every observed durable fact
+   * still matches. Absent/null keeps the previous unconditional semantics.
+   */
   setTarget(input: {
     objective: string;
     sessionID: SessionId;
     status?: GoalStatus;
     tokenBudget?: number | null;
+    expectedTargetID?: string | null;
+    expectedTargetStatus?: GoalStatus | null;
+    expectedTargetUpdatedAt?: number | null;
   }): Promise<SessionGoal>;
   cloneTargetForFork?(input: {
     source: SessionGoal;
@@ -1259,6 +1220,9 @@ export interface SessionStorePort {
     status: GoalStatus;
     /** T-478: who paused it. Required when status is paused; ignored otherwise. */
     pauseOrigin?: GoalPauseOrigin | null;
+    expectedTargetID?: string;
+    expectedTargetStatus?: GoalStatus;
+    expectedTargetUpdatedAt?: number;
   }): Promise<SessionGoal | null>;
   startTargetRun?(input: {
     sessionID: SessionId;

@@ -1,7 +1,15 @@
 import { useEffect } from "react";
 import type { SessionPhase } from "@zcode/shared/zcode-protocol-v4";
+import {
+  zaicodeQueueFailureCodesByClass,
+  zaicodeQueueFailureRule,
+} from "@zcode/shared/zaicode-queue-failure";
 import { logger } from "@/logger.js";
-import { useZaicodeAutoContinue, zaicodeAutoContinueModeFor, type ZaicodeAutoContinueMode } from "./zaicodeAutoContinue.js";
+import {
+  useZaicodeAutoContinue,
+  zaicodeAutoContinueModeFor,
+  type ZaicodeAutoContinueMode,
+} from "./zaicodeAutoContinue.js";
 import {
   useZaicodeRetryLedger,
   zaicodeEffectiveAutoRetry,
@@ -28,8 +36,11 @@ import { isZaicodeCleanupInProgress } from "./zaicodeCleanupFence.js";
  * the session's own mode, stop-all and the project/session/global retry
  * preference): one nominal interval per resume, at most ZAICODE_AUTO_RETRY_HARD_CAP resumes in a row, never
  * after a usage-limit wall, visible in the sidebar ledger, and one click there stops it.
- * A queue the operator paused by pressing Stop is never resumed here, and an operator who
- * turned retry off for this project or session is never resumed behind their back.
+ * A queue the operator paused by pressing Stop is not resumed when its head is
+ * automation the Stop must stop. T-776: when the head is the operator's own
+ * queued prompt, Stop only cancelled the response it was waiting behind, so it
+ * resumes; the operator who turned retry off for this project or session is
+ * still never resumed behind their back.
  *
  * T-360: Retry episodes are tracked explicitly per (sessionId, queueHeadId).
  * setAutoDrain(true) is only permission to drain, not proof that promotion succeeded;
@@ -80,7 +91,10 @@ export function recordZaicodeQueueResumeAttempt(
     queueHeadId: params.queueHeadId ?? existingEpisode?.queueHeadId ?? "unknown",
     episodeId: params.episodeId ?? existingEpisode?.episodeId ?? `ep-${sessionId}-${Date.now()}`,
     attempts: nextAttempts,
-    lastReasonCode: params.pauseReasonCode !== undefined ? params.pauseReasonCode : (existingEpisode?.lastReasonCode ?? null),
+    lastReasonCode:
+      params.pauseReasonCode !== undefined
+        ? params.pauseReasonCode
+        : (existingEpisode?.lastReasonCode ?? null),
     lastAttemptAt: Date.now(),
     lastOutcome: params.lastOutcome ?? existingEpisode?.lastOutcome ?? "pending",
     retryEligible: params.retryEligible ?? existingEpisode?.retryEligible ?? true,
@@ -127,7 +141,52 @@ export async function executeZaicodeQueueAutoResume(params: {
 
 /**
  * Manual operator resume: reset retry budget only when Host accepts/confirms the manual command.
+ *
+ * T-712: after a long or failed turn the locally cached revision is often stale,
+ * and the old single dispatch simply returned the stale ack: the banner kept
+ * saying the queue was paused and Continue looked dead. Every attempt is
+ * bounded, a stale ack is retried against the Host's own revisionAtDecision
+ * (at most three times), and a Host that does not answer yields an explicit
+ * timeout ack instead of leaving the button disabled forever.
  */
+export const ZAICODE_QUEUE_MANUAL_RESUME_TIMEOUT_MS = 15_000;
+export const ZAICODE_QUEUE_MANUAL_RESUME_ATTEMPTS = 3;
+
+export interface ZaicodeQueueManualResumeAck {
+  status: string;
+  reasonCode?: string;
+  revisionAtDecision?: number;
+  message?: string | null;
+}
+
+const QUEUE_RESUME_TIMEOUT_CODE = "queue.resume.timeout";
+const QUEUE_RESUME_TIMEOUT_MESSAGE = "The Host did not answer the queue resume; try again.";
+
+async function withQueueResumeTimeout(
+  operation: Promise<ZaicodeQueueManualResumeAck>,
+  timeoutMs: number,
+): Promise<ZaicodeQueueManualResumeAck> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      operation,
+      new Promise<ZaicodeQueueManualResumeAck>((resolve) => {
+        timer = setTimeout(
+          () =>
+            resolve({
+              status: "timeout",
+              reasonCode: QUEUE_RESUME_TIMEOUT_CODE,
+              message: QUEUE_RESUME_TIMEOUT_MESSAGE,
+            }),
+          Math.max(1, timeoutMs),
+        );
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 export async function executeZaicodeQueueManualResume(params: {
   sessionId: string;
   revision?: number;
@@ -136,18 +195,38 @@ export async function executeZaicodeQueueManualResume(params: {
     payload: { autoDrain: boolean },
     sessionId: string,
     revision?: number,
-  ) => Promise<{ status: string; reasonCode?: string }>;
-}): Promise<{ status: string; reasonCode?: string }> {
-  const ack = await params.dispatchCommand(
-    "setAutoDrain",
-    { autoDrain: true },
-    params.sessionId,
-    params.revision,
-  );
-  if (ack.status === "accepted" || ack.status === "noop" || ack.status === "duplicate") {
-    resetZaicodeQueueResume(params.sessionId);
+  ) => Promise<ZaicodeQueueManualResumeAck>;
+  timeoutMs?: number;
+  attempts?: number;
+}): Promise<ZaicodeQueueManualResumeAck> {
+  const timeoutMs = params.timeoutMs ?? ZAICODE_QUEUE_MANUAL_RESUME_TIMEOUT_MS;
+  const attempts = Math.max(1, params.attempts ?? ZAICODE_QUEUE_MANUAL_RESUME_ATTEMPTS);
+  let revision = params.revision;
+  let last: ZaicodeQueueManualResumeAck | undefined;
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    const ack = await withQueueResumeTimeout(
+      params.dispatchCommand("setAutoDrain", { autoDrain: true }, params.sessionId, revision),
+      timeoutMs,
+    );
+    last = ack;
+    if (ack.status === "accepted" || ack.status === "noop" || ack.status === "duplicate") {
+      resetZaicodeQueueResume(params.sessionId);
+      return ack;
+    }
+    // Only a plain stale revision has an authoritative retry base. A guard
+    // refusal (authority expired/absent) would hit the same gate again, and a
+    // timeout is final for this click: the operator sees the real reason.
+    if (
+      ack.status === "stale" &&
+      typeof ack.revisionAtDecision === "number" &&
+      !String(ack.reasonCode ?? "").startsWith("guard.")
+    ) {
+      revision = ack.revisionAtDecision;
+      continue;
+    }
+    return ack;
   }
-  return ack;
+  return last ?? { status: "stale", reasonCode: "queue.resume.stale" };
 }
 
 export interface ZaicodeQueueResumeFacts {
@@ -159,6 +238,8 @@ export interface ZaicodeQueueResumeFacts {
   pauseReasonCode?: string | null;
   queueItemId?: string | null;
   originatingCommand?: string | null;
+  /** T-776: the queued head was authored by the operator, not by automation. */
+  operatorAuthoredHead?: boolean;
   phase: SessionPhase | null;
   /** The last error is a usage-limit wall. */
   quotaWall: boolean;
@@ -174,55 +255,26 @@ export type QueuePauseClassification =
   | "operator_required"
   | "unknown";
 
-export const PERMANENT_REASON_CODES = new Set([
-  "operator_stopped",
-  "guard.recognizedContinueSaipenValve",
-  "guard.recognizedContinuePlanMode",
-  "guard.recognizedContinueWithoutGoal",
-  "guard.recognizedContinueGoalComplete",
-  "guard.recognizedContinueBudgetExhausted",
-  "guard.recognizedContinueNoOwner",
-  "guard.recognizedContinueSaipenRefused",
-  "guard.recognizedContinueSaipenNoAdmissibleWork",
-  "guard.recognizedContinueSaipenUnavailable",
-  "emptyObjective",
-]);
+/**
+ * T-647 / SAIHANDOFF-33 §10: these sets are DERIVED from the one producer-
+ * consumer contract, never maintained here. Core persists `coreError.type`
+ * into `pauseReasonCode`; this module used to keep its own whitelist, so every
+ * newly persisted real Core code (`unknown_error`, `tool_execution_failed`, ...)
+ * fell through to "unknown" and became a permanent manual hold.
+ */
+export const PERMANENT_REASON_CODES = new Set(zaicodeQueueFailureCodesByClass("permanent"));
 
-export const OPERATOR_REQUIRED_REASON_CODES = new Set([
-  "operator_paused",
-  "guard.recognizedContinueAuthorizationExpired",
-  "guard.recognizedContinueSaipenOperator",
-  "guard.recognizedContinueOperatorAuthorizationRequired",
-  "guard.recognizedContinueTrustedIngressUnavailable",
-  "guard.recognizedContinueBrokerUnhealthy",
-  "guard.recognizedContinueRuntimeStale",
-]);
+export const OPERATOR_REQUIRED_REASON_CODES = new Set(
+  zaicodeQueueFailureCodesByClass("operator_required"),
+);
 
-export const WAIT_FOR_CONDITION_REASON_CODES = new Set([
-  "quota_wall",
-  "quota_exceeded",
-  "rate_limit",
-  "resource_exhausted",
-  "host_reconnecting",
-]);
+export const WAIT_FOR_CONDITION_REASON_CODES = new Set(
+  zaicodeQueueFailureCodesByClass("wait_for_condition"),
+);
 
-export const TRANSIENT_REASON_CODES = new Set([
-  "promotion_failed",
-  "guard.recognizedContinueSessionBusy",
-  "guard.recognizedContinueResumeFailed",
-  "guard.recognizedContinueRouterUnavailable",
-  "guard.recognizedContinueSaipenTimeout",
-  "guard.recognizedContinueSaipenFailed",
-  "guard.recognizedContinueSaipenUnreadableAnswer",
-  "transport_disconnect",
-  "network_error",
-  "temporary_unavailable",
-]);
+export const TRANSIENT_REASON_CODES = new Set(zaicodeQueueFailureCodesByClass("transient"));
 
-export const NON_RECOVERABLE_QUEUE_REASONS = new Set([
-  "stopped",
-  "manual",
-]);
+export const NON_RECOVERABLE_QUEUE_REASONS = new Set(["stopped", "manual"]);
 
 export const NON_RECOVERABLE_REASON_CODES = new Set([
   ...PERMANENT_REASON_CODES,
@@ -236,33 +288,28 @@ export function classifyQueuePause(facts: {
   quotaWall?: boolean;
 }): QueuePauseClassification {
   if (facts.quotaWall) return "wait_for_condition";
-  if (facts.pauseReason === "stopped" || facts.pauseReasonCode === "operator_stopped") return "permanent";
-  if (facts.pauseOrigin === "user" || facts.pauseReason === "manual" || facts.pauseReasonCode === "operator_paused") return "operator_required";
+  if (facts.pauseReason === "stopped" || facts.pauseReasonCode === "operator_stopped")
+    return "permanent";
+  if (
+    facts.pauseOrigin === "user" ||
+    facts.pauseReason === "manual" ||
+    facts.pauseReasonCode === "operator_paused"
+  )
+    return "operator_required";
 
   const code = facts.pauseReasonCode;
   if (!code) {
-    if (facts.pauseReason === "error" || facts.pauseReason === "system_error" || facts.pauseOrigin === "system") {
+    if (
+      facts.pauseReason === "error" ||
+      facts.pauseReason === "system_error" ||
+      facts.pauseOrigin === "system"
+    ) {
       return "transient";
     }
     return "unknown";
   }
 
-  if (OPERATOR_REQUIRED_REASON_CODES.has(code)) return "operator_required";
-  if (PERMANENT_REASON_CODES.has(code)) return "permanent";
-  if (WAIT_FOR_CONDITION_REASON_CODES.has(code)) return "wait_for_condition";
-  if (TRANSIENT_REASON_CODES.has(code)) return "transient";
-
-  if (code.startsWith("validation.") || code.startsWith("auth.") || code.startsWith("security.")) {
-    return "permanent";
-  }
-  if (code.startsWith("guard.")) {
-    return "permanent";
-  }
-  if (code.startsWith("ownership.") || code === "ownership_conflict") {
-    return "permanent";
-  }
-
-  return "unknown";
+  return zaicodeQueueFailureRule(code).class;
 }
 
 export function isQueuePauseRecoverable(facts: {
@@ -270,7 +317,16 @@ export function isQueuePauseRecoverable(facts: {
   pauseOrigin?: "user" | "system" | string | null;
   pauseReasonCode?: string | null;
   quotaWall?: boolean;
+  /** T-776: a paused stop whose head is the operator's own prompt only stopped the response. */
+  operatorAuthoredHead?: boolean;
 }): boolean {
+  if (
+    facts.operatorAuthoredHead === true &&
+    facts.pauseReasonCode === "operator_stopped" &&
+    facts.pauseReason !== "manual"
+  ) {
+    return true;
+  }
   if (facts.pauseReason !== "error" && facts.pauseReason !== "system_error") {
     if (facts.pauseReason === "stopped" || facts.pauseReason === "manual") {
       return false;
@@ -288,6 +344,11 @@ export function zaicodeQueueMayAutoResume(facts: ZaicodeQueueResumeFacts): boole
   if (facts.quotaWall || !facts.mayAutoSend) return false;
   return facts.attempts < facts.maxAttempts;
 }
+
+export {
+  zaicodeQueuePauseBannerMode,
+  type ZaicodeQueuePauseBannerMode,
+} from "@zcode/shared/zaicode-queue-failure";
 
 /**
  * The one gate this owner asks before it resumes an error-paused queue.
@@ -319,10 +380,12 @@ export function useZaicodeQueueAutoResume(params: {
   pauseReasonCode?: string | null;
   queueItemId?: string | null;
   originatingCommand?: string | null;
+  /** T-776: the queued head is the operator's own prompt (real_user/operator_ingress). */
+  operatorAuthoredHead?: boolean;
   phase: SessionPhase | null;
   quotaWall: boolean;
   resume: () => Promise<unknown> | void;
-}): void {
+}): { autoResumeScheduled: boolean } {
   const {
     enabled,
     sessionId,
@@ -334,6 +397,7 @@ export function useZaicodeQueueAutoResume(params: {
     pauseReasonCode,
     queueItemId,
     originatingCommand,
+    operatorAuthoredHead,
     phase,
     quotaWall,
     resume,
@@ -344,7 +408,9 @@ export function useZaicodeQueueAutoResume(params: {
   const autoRetrySessions = useZaicodeUiPrefs((state) => state.autoRetrySessions);
   const intervalSec = useZaicodeUiPrefs((state) => state.autoRetryIntervalSec);
   const maxAttempts = zaicodeRetryLimit(useZaicodeUiPrefs((state) => state.autoRetryMaxAttempts));
-  const sessionMode = useZaicodeAutoContinue((state) => (sessionId ? state.modes[sessionId] : undefined));
+  const sessionMode = useZaicodeAutoContinue((state) =>
+    sessionId ? state.modes[sessionId] : undefined,
+  );
   const halted = useZaicodeRetryLedger((state) => state.halted);
 
   // Episode lifecycle management:
@@ -385,30 +451,50 @@ export function useZaicodeQueueAutoResume(params: {
     pauseReasonCode,
     queueItemId,
     originatingCommand,
+    operatorAuthoredHead,
     phase,
     quotaWall,
-    mayAutoSend: !(sessionId && isZaicodeAutoRetryStoppedForSession(sessionId)) && zaicodeQueueAutoSendAllowed({
-      enabled,
-      halted,
-      projectKey,
-      sessionId,
-      prefs: { autoRetry, autoRetryScope, autoRetryProjects, autoRetrySessions },
-      sessionMode,
-    }),
+    mayAutoSend:
+      !(sessionId && isZaicodeAutoRetryStoppedForSession(sessionId)) &&
+      zaicodeQueueAutoSendAllowed({
+        enabled,
+        halted,
+        projectKey,
+        sessionId,
+        prefs: { autoRetry, autoRetryScope, autoRetryProjects, autoRetrySessions },
+        sessionMode,
+      }),
     attempts,
     maxAttempts,
   });
 
   useEffect(() => {
     if (!allowed || !sessionId) return undefined;
-    const delay = zaicodeRetryDelayMs(Math.min(intervalSec, 20));
+    // T-776: an operator-authored head only lost the response it was waiting
+    // behind; resume its queue immediately instead of adding the retry delay.
+    const operatorResume = operatorAuthoredHead === true && pauseReasonCode === "operator_stopped";
+    const delay = operatorResume ? 0 : zaicodeRetryDelayMs(Math.min(intervalSec, 20));
     const at = Date.now() + delay;
-    useZaicodeRetryLedger.getState().set({ sessionId, title: "queued message", nextAt: at, attempt: attempts + 1, source: "chat" });
+    useZaicodeRetryLedger.getState().set({
+      sessionId,
+      title: "queued message",
+      nextAt: at,
+      attempt: attempts + 1,
+      source: "chat",
+    });
     const timer = window.setTimeout(() => {
-      if (isZaicodeAutoRetryStoppedForSession(sessionId) || !zaicodeQueueAutoSendAllowed({
-        enabled, halted: useZaicodeRetryLedger.getState().halted, projectKey, sessionId,
-        prefs: useZaicodeUiPrefs.getState(), sessionMode: zaicodeAutoContinueModeFor(sessionId),
-      })) return;
+      if (
+        isZaicodeAutoRetryStoppedForSession(sessionId) ||
+        !zaicodeQueueAutoSendAllowed({
+          enabled,
+          halted: useZaicodeRetryLedger.getState().halted,
+          projectKey,
+          sessionId,
+          prefs: useZaicodeUiPrefs.getState(),
+          sessionMode: zaicodeAutoContinueModeFor(sessionId),
+        })
+      )
+        return;
 
       const nextAttempts = recordZaicodeQueueResumeAttempt(sessionId, {
         projectKey,
@@ -429,12 +515,29 @@ export function useZaicodeQueueAutoResume(params: {
         attempt: nextAttempts,
       });
       void Promise.resolve(resume()).catch((error: unknown) =>
-        logger.warn("[zaicode] queue auto-resume failed", { error: error instanceof Error ? error.message : String(error) }),
+        logger.warn("[zaicode] queue auto-resume failed", {
+          error: error instanceof Error ? error.message : String(error),
+        }),
       );
     }, delay);
     return () => {
       window.clearTimeout(timer);
       useZaicodeRetryLedger.getState().clear(sessionId);
     };
-  }, [allowed, attempts, enabled, intervalSec, originatingCommand, pauseOrigin, pauseReasonCode, projectKey, queueItemId, resume, sessionId]);
+  }, [
+    allowed,
+    attempts,
+    enabled,
+    intervalSec,
+    operatorAuthoredHead,
+    originatingCommand,
+    pauseOrigin,
+    pauseReasonCode,
+    projectKey,
+    queueItemId,
+    resume,
+    sessionId,
+  ]);
+
+  return { autoResumeScheduled: Boolean(allowed && sessionId) };
 }

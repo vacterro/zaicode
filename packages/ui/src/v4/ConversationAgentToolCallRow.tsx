@@ -6,6 +6,7 @@ import type { ConversationAssistantWorkRenderItem } from "@/v4/conversationAssis
 import type { ConversationRowRenderContext } from "@/v4/conversationRowContext.js";
 import { toolCallRowToLegacyNode } from "@/v4/toolCallRowAdapter.js";
 import { runUserAction } from "@/lib/userActionTelemetry.js";
+import { ConversationToolTiming } from "@/v4/ConversationEventTiming.js";
 
 function openSubagentSessionFromSummary({
   backgrounded: _backgrounded = false,
@@ -79,6 +80,7 @@ export function ConversationAgentToolCallRow({
       data-conversation-selectable="true"
       data-testid={testId(TID_V4_ROW, String(item.row.rowId))}
     >
+      <ConversationToolTiming row={item.row} />
       <ToolCallBlock
         toolCallNode={toolCallNode}
         workspacePath={context.workspacePath}

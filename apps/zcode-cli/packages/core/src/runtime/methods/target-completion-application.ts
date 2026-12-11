@@ -1,4 +1,11 @@
 import {
+  ZAICODE_QUALITY_ESCALATION_HINTS,
+  planZaicodeQualityEscalation,
+  type ZaicodeQualityObligation,
+} from "@zcode/shared";
+import {
+  GoalCompletionDisposition,
+  SessionEventType,
   goalCompletionDispositionOf,
   isGoalCompletionBlockedDisposition,
   isGoalCompletionComplete,
@@ -6,6 +13,12 @@ import {
 } from "../deps.js";
 import type { GoalCompletionVerificationOutput, SessionGoal, TraceContext } from "../deps.js";
 import type { AgentRuntimeInternal } from "../internal.js";
+import { resolveAndValidateQualityEvidence } from "./completion-quality-evidence.js";
+import {
+  fenceReviewSettlement,
+  resolveIndependentChallenger,
+  type IndependentChallengerReceipt,
+} from "./independent-challenger.js";
 
 /**
  * SAIHANDOFF F-01 (Q1): applying a completion verdict to the active goal.
@@ -29,6 +42,7 @@ export async function applyGoalCompletionVerdict(
     target: SessionGoal;
     traceContext: TraceContext;
     verification: GoalCompletionVerificationOutput;
+    challengerReceipt?: IndependentChallengerReceipt | null;
   },
 ): Promise<GoalCompletionApplication> {
   const { target, traceContext, verification } = input;
@@ -43,12 +57,195 @@ export async function applyGoalCompletionVerdict(
     return unchanged;
   }
 
+  // T-650 / SAIHANDOFF MODE 2 §7-§8, §11, §14: resolve claimed obligations
+  // against trusted Host/runtime evidence, count consecutive unresolved
+  // demotions (resetting on meaningful progress), persist the effective
+  // demotion durably, dispatch real strategy actions, and stop cleanly on
+  // exhaustion instead of repeating forever.
+  // T-659: the policy must see the ACTUAL objective, not only the session id.
+  // The bootstrap resolver reads the live durable snapshot, so a policy change
+  // made while the goal is running applies on the next verdict.
+  const policy =
+    this.config?.resolveQualityPolicyForObjective?.(target.objective) ??
+    this.config?.qualityPolicy;
+  if (policy) {
+    let challengerReceipt = input.challengerReceipt ?? null;
+    let validation = await resolveAndValidateQualityEvidence({
+      runtime: this,
+      target,
+      policy,
+      verification,
+      challengerReceipt,
+    });
+
+    if (!validation.complete) {
+      const consecutiveDemotions = await countConsecutiveQualityDemotions.call(this, {
+        targetId: target.targetID,
+        currentSourceFingerprint: validation.sourceFingerprint,
+        currentMissingCount: validation.missing.length,
+      });
+      const escalationPlan = planZaicodeQualityEscalation({
+        consecutiveDemotions: consecutiveDemotions + 1,
+      });
+
+      // Q18: when independent_review strategy is selected, dispatch the
+      // configured Reviewer or the runtime's own production subagent reviewer.
+      const challenger = resolveIndependentChallenger(this);
+      if (escalationPlan.step === "independent_review" && !challengerReceipt && challenger) {
+        try {
+          challengerReceipt = await challenger.runIndependentChallenge({
+            sessionId: String(this.sessionId),
+            executorId: this.config.executorIdentity ?? String(this.sessionId),
+            targetId: target.targetID,
+            objective: target.objective,
+            workspaceRoot: this.workspaceRoot || this.workingDirectory || "",
+            sourceFingerprint: validation.sourceFingerprint,
+            mode: "challenge",
+          });
+          // A08: the escalation review settled after the certified generation and
+          // may not certify bytes it never observed.
+          const fence = await fenceReviewSettlement({
+            runtime: this,
+            workspaceRoot: this.workspaceRoot || this.workingDirectory || "",
+            certifiedFingerprint: validation.sourceFingerprint,
+          });
+          if (!fence.ok) {
+            this.logger?.warn("independent challenger verdict discarded after settlement fence", {
+              event: "goal_completion.independent_challenger_stale",
+              module: "core.runtime",
+              sessionId: this.sessionId,
+              targetID: target.targetID,
+              fenceCode: fence.code,
+              fenceReason: fence.reason,
+            });
+            challengerReceipt = null;
+          }
+          validation = await resolveAndValidateQualityEvidence({
+            runtime: this,
+            target,
+            policy,
+            verification,
+            challengerReceipt,
+          });
+        } catch (error) {
+          this.logger?.warn("independent challenger dispatch failed during escalation", {
+            event: "goal_completion.independent_challenger_failed",
+            module: "core.runtime",
+            sessionId: this.sessionId,
+            targetID: target.targetID,
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
+      }
+
+      if (!validation.complete) {
+        const missing = validation.missing.join(", ");
+        const rejectionSummary = validation.rejections
+          .map((item) => `${item.id}(${item.code})`)
+          .join(", ");
+        const decompositionHint =
+          escalationPlan.step === "decompose"
+            ? ` Verifiable sub-units: ${validation.missing.map((id, i) => `${i + 1}) resolve ${id}`).join("; ")}.`
+            : "";
+        const challengerHint = challengerReceipt
+          ? ` Independent challenger (${challengerReceipt.reviewerId}): ${challengerReceipt.disposition} (${challengerReceipt.summary}).`
+          : "";
+        const demotedVerification: GoalCompletionVerificationOutput = {
+          ...verification,
+          passed: false,
+          disposition: escalationPlan.exhausted
+            ? GoalCompletionDisposition.BlockedExternal
+            : GoalCompletionDisposition.Continue,
+          reason: escalationPlan.exhausted
+            ? `${verification.reason} [quality gate ${policy.level} v${policy.policyVersion}: strategy ladder exhausted after ${escalationPlan.consecutiveDemotions} consecutive refusals; unresolved ${rejectionSummary}]`
+            : `${verification.reason} [quality gate ${policy.level} v${policy.policyVersion}: missing ${missing}; rejected ${rejectionSummary}]`,
+          nextAction: escalationPlan.exhausted
+            ? `Quality strategy ladder exhausted; preserve current work and unresolved obligations (${missing}) for operator decision.`
+            : `Evidence the missing quality obligations before claiming completion: ${missing}.` +
+              ` Strategy escalation (${escalationPlan.step}): ${ZAICODE_QUALITY_ESCALATION_HINTS[escalationPlan.step]}.` +
+              decompositionHint +
+              challengerHint,
+          quality: {
+            level: policy.level,
+            obligations: verification.quality?.obligations ?? [],
+            ...(validation.sourceFingerprint ? { sourceFingerprint: validation.sourceFingerprint } : {}),
+            escalationStep: escalationPlan.step,
+            ...(escalationPlan.exhausted ? { strategyExhausted: true } : {}),
+            missingObligations: [...validation.missing] as ZaicodeQualityObligation[],
+            protocolDisposition: goalCompletionDispositionOf(verification),
+            reviewDisposition: escalationPlan.exhausted
+              ? GoalCompletionDisposition.BlockedExternal
+              : GoalCompletionDisposition.Continue,
+          },
+        };
+
+        await persistQualityDemotionEvent.call(this, {
+          target,
+          traceContext,
+          verification: demotedVerification,
+        });
+
+        this.logger?.warn("goal completion refused by the quality policy", {
+          event: "goal_completion.quality_refused",
+          module: "core.runtime",
+          sessionId: this.sessionId,
+          targetID: target.targetID,
+          level: policy.level,
+          policyVersion: policy.policyVersion,
+          policySource: policy.source,
+          missing: validation.missing,
+          rejections: validation.rejections,
+          escalation: escalationPlan.step,
+          exhausted: escalationPlan.exhausted,
+        });
+
+        if (escalationPlan.exhausted) {
+          await parkBlockedActiveGoal.call(this, {
+            reason: demotedVerification.reason,
+            target,
+            traceContext,
+          });
+        }
+        return {
+          target,
+          verification: demotedVerification,
+        };
+      }
+    }
+  }
+
+  // §15: Re-read active target and pass authoritative CAS expectations so a
+  // late verdict for stopped or replaced Goal A can NEVER complete Goal B.
   const previousTarget = await this.readSessionTargetForContext(traceContext);
-  const completedTarget =
-    (await store.updateTargetStatus({
-      sessionID: this.sessionId,
-      status: "complete",
-    })) ?? target;
+  if (
+    !previousTarget ||
+    previousTarget.status !== "active" ||
+    previousTarget.targetID !== target.targetID
+  ) {
+    this.logger?.warn("stale completion verdict ignored because active target changed", {
+      event: "goal_completion.stale_verdict_fenced",
+      module: "core.runtime",
+      sessionId: this.sessionId,
+      verifiedTargetID: target.targetID,
+      currentTargetID: previousTarget?.targetID ?? null,
+      currentStatus: previousTarget?.status ?? null,
+    });
+    return unchanged;
+  }
+  const completedTarget = await store.updateTargetStatus({
+    sessionID: this.sessionId,
+    status: "complete",
+    expectedTargetID: target.targetID,
+    expectedTargetStatus: "active",
+    expectedTargetUpdatedAt: previousTarget.time.updated,
+  });
+  if (
+    !completedTarget ||
+    completedTarget.targetID !== target.targetID ||
+    completedTarget.status !== "complete"
+  ) {
+    return unchanged;
+  }
   await this.recordTargetChanged({
     action: "status_updated",
     previousTarget,
@@ -61,6 +258,69 @@ export async function applyGoalCompletionVerdict(
     target: completedTarget,
     verification,
   };
+}
+
+async function countConsecutiveQualityDemotions(
+  this: AgentRuntimeInternal,
+  input: { targetId: string; currentSourceFingerprint?: string; currentMissingCount: number },
+): Promise<number> {
+  try {
+    const projection = await this.rebuildProjection();
+    const timeline = projection.targetCompletionVerificationTimeline.filter(
+      (item) => item.targetId === input.targetId,
+    );
+    let consecutive = 0;
+    let lastMissingCount = input.currentMissingCount;
+    for (let idx = timeline.length - 1; idx >= 0; idx -= 1) {
+      const verification = timeline[idx]?.verification;
+      if (!verification) continue;
+      const isQualityDemotion =
+        verification.disposition === "continue" && /\bquality gate\b/.test(verification.reason ?? "");
+      // An intervening non-demotion event is not progress and must not hide the
+      // streak (T-659 §11). Only a measured improvement in the unresolved set
+      // resets it; a changed source fingerprint alone proves different bytes,
+      // not better quality.
+      if (!isQualityDemotion) continue;
+      const prevMissing = verification.quality?.missingObligations?.length;
+      if (typeof prevMissing === "number" && lastMissingCount < prevMissing) {
+        // Strictly fewer unresolved obligations is measurable progress.
+        break;
+      }
+      if (typeof prevMissing === "number") lastMissingCount = prevMissing;
+      consecutive += 1;
+    }
+    return consecutive;
+  } catch {
+    return 0;
+  }
+}
+
+async function persistQualityDemotionEvent(
+  this: AgentRuntimeInternal,
+  input: {
+    target: SessionGoal;
+    traceContext: TraceContext;
+    verification: GoalCompletionVerificationOutput;
+  },
+): Promise<void> {
+  if (typeof this.appendEvent !== "function" || typeof this.createEvent !== "function") return;
+  try {
+    await this.appendEvent(
+      this.createEvent(
+        SessionEventType.TargetCompletionVerification,
+        {
+          status: "completed",
+          targetId: input.target.targetID,
+          verification: input.verification,
+          verificationId: `quality-gate:${input.target.targetID}:${Date.now()}`,
+        },
+        input.traceContext,
+      ),
+      input.traceContext,
+    );
+  } catch {
+    // Best-effort durable recording; refusal itself still takes effect.
+  }
 }
 
 /**
@@ -89,6 +349,12 @@ async function parkBlockedActiveGoal(
       // condition, not the operator's decision, and the persisted origin is what
       // lets the UI stop reporting this park as an operator Stop.
       pauseOrigin: "system",
+      // T-659 §10: the same generation fence the completion branch uses. A
+      // re-read followed by an unguarded write is not a compare-and-set; a late
+      // blocked verdict for Goal A must never pause a replacement Goal B.
+      expectedTargetID: input.target.targetID,
+      expectedTargetStatus: "active",
+      expectedTargetUpdatedAt: latest.time.updated,
     });
     if (!pausedTarget) return;
     await this.recordTargetChanged({

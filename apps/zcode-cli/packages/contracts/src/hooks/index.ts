@@ -203,6 +203,23 @@ export interface HookJSONOutput {
   stopReason?: string;
   suppressOutput?: boolean;
   systemMessage?: string;
+  /**
+   * SAIHANDOFF XXVII: the canonical SAIPEN background-wait disposition. A
+   * continuation whose own verdict says the tree is gated (TREE_UNDER_TEST)
+   * must not re-enter the model; the host registers one completion
+   * subscription on this exact await and yields.
+   */
+  saipenAwait?: HookStopAwait;
+}
+
+export interface HookStopAwait {
+  kind?: string;
+  ticket?: string | null;
+  pid?: number | null;
+  since?: string | null;
+  treeFrozen?: boolean;
+  refusalCode?: string | null;
+  awaitRule?: string | null;
 }
 
 const PermissionRequestHookDecisionSchema = z.union([
@@ -289,6 +306,17 @@ export const HookJSONOutputSchema = z.object({
   stopReason: z.string().optional(),
   suppressOutput: z.boolean().optional(),
   systemMessage: z.string().optional(),
+  saipenAwait: z
+    .object({
+      kind: z.string().optional(),
+      ticket: z.string().nullable().optional(),
+      pid: z.number().int().nullable().optional(),
+      since: z.string().nullable().optional(),
+      treeFrozen: z.boolean().optional(),
+      refusalCode: z.string().nullable().optional(),
+      awaitRule: z.string().nullable().optional(),
+    })
+    .optional(),
 });
 
 export interface HookPluginContext {

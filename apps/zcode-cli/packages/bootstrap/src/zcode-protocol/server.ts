@@ -1,3 +1,4 @@
+import { runHostBackgroundHygiene } from "./background-hygiene.js";
 import { querySessionDebug } from "./session-debug.js";
 import {
   zcodePluginsCancelOperationParamsSchema,
@@ -10,7 +11,6 @@ import { InMemoryWorkspaceHookPolicyProvider } from "@zcode/core";
 import {
   V4_METHODS,
   V4_NOTIFICATIONS,
-  parseConversationTopic,
   parseSessionsIndexTopic,
   parseWorkspaceConfigTopic,
 } from "@zcode/shared/zcode-protocol-v4";
@@ -87,13 +87,14 @@ import { updateAccountProviderConfig } from "./account-provider-config.js";
 import { updateModelIoPreferences } from "./model-io-preferences.js";
 import { updateOffPeakToolPolicy } from "./off-peak-tool-policy.js";
 import { updateDynamicWorkflowPolicy } from "./dynamic-workflow-policy.js";
+import { updatePolicyMethod } from "./auto-retry-policy.js";
 import { grantWorkspaceHookTrustForProtocol } from "./workspace-hook-trust.js";
 import {
   V4InteractionRegistry,
   resolveV4InteractionRegistryOptionsFromEnv,
 } from "../zcode-protocol-v4/interaction-registry.js";
 import { createConversationV4Gateway } from "./v4-bridge.js";
-import { createSessionResidentPoolHost } from "./session-residency.js";
+import { collectResidencySessionIds, createSessionResidentPoolHost } from "./session-residency.js";
 import {
   DEFAULT_SESSION_RESIDENT_HIGH_WATER_COUNT,
   SessionResidentPool,
@@ -107,6 +108,7 @@ import {
   isResponse,
   ProtocolRequestError,
   type ParamsSchema,
+  createDefaultAppRuntimePreferences,
   parseParams,
   toProtocolError,
   type ZCodeProtocolClientRequestOptions,
@@ -115,6 +117,12 @@ import {
   type ZCodeProtocolSessionRecord,
 } from "./server-types.js";
 import { createInMemorySessionEventStore } from "@zcode/contracts";
+import {
+  createStorageCoordinator,
+  dispatchStorageRequest,
+  protectStorageSessions,
+  releaseStorageProtection,
+} from "./storage-protocol.js";
 
 export type { ZCodeProtocolAgentDependencies, ZCodeProtocolSessionRecord };
 
@@ -138,33 +146,6 @@ async function notifyWorkspaceHookTrustGrantSessions(input: {
       .filter((record) => record.workspace.workspaceKey === input.grantedWorkspaceKey)
       .map((record) => record.app.reloadWorkspaceHookTrust()),
   );
-}
-
-function collectResidencySessionIds(params: unknown): string[] {
-  if (!params || typeof params !== "object") return [];
-  const candidate = params as {
-    commands?: unknown;
-    sessionId?: unknown;
-    topic?: unknown;
-  };
-  const sessionIds = new Set<string>();
-  if (typeof candidate.sessionId === "string" && candidate.sessionId.length > 0) {
-    sessionIds.add(candidate.sessionId);
-  }
-  if (typeof candidate.topic === "string") {
-    const topicSessionId = parseConversationTopic(candidate.topic);
-    if (topicSessionId) sessionIds.add(topicSessionId);
-  }
-  if (Array.isArray(candidate.commands)) {
-    for (const command of candidate.commands) {
-      if (!command || typeof command !== "object") continue;
-      const sessionId = (command as { sessionId?: unknown }).sessionId;
-      if (typeof sessionId === "string" && sessionId.length > 0) {
-        sessionIds.add(sessionId);
-      }
-    }
-  }
-  return [...sessionIds];
 }
 
 function getPluginOperationId(params: unknown): string | undefined {
@@ -228,10 +209,11 @@ export class ZCodeProtocolAgentServer {
     ZCodeProtocolRequestId,
     ZCodeProtocolPostResponseBatch
   >();
+  private readonly storageCoordinator?: ReturnType<typeof createStorageCoordinator>;
   private nextClientRequestId = 1;
 
   constructor(deps: ZCodeProtocolAgentDependencies) {
-    this.runtimeResources = new ProtocolRuntimeResources(deps.createZCodeApp);
+    this.runtimeResources = new ProtocolRuntimeResources(deps.createZCodeApp, deps.sessionStore);
     const resolvedDeps = {
       ...deps,
       createZCodeApp: this.runtimeResources.create,
@@ -246,14 +228,7 @@ export class ZCodeProtocolAgentServer {
       assertServing: () => this.runtimeResources.assertServing(),
       deps: resolvedDeps,
       logger: this.logger,
-      appRuntimePreferences: {
-        askUserQuestionAutoResolutionEnabled: true,
-        modelIoFullRetentionEnabled: false,
-        offPeakToolEnabled: false,
-        // 动态工作流灰度门 fail-closed：Host 必须显式 workspace/updateDynamicWorkflowPolicy
-        // 才开启。
-        dynamicWorkflowEnabled: false,
-      },
+      appRuntimePreferences: createDefaultAppRuntimePreferences(),
       notify: (notification) => this.messageSink?.(notification),
       requestClient: (method, params, resultSchema, options) =>
         this.requestClient(method, params, resultSchema, options),
@@ -265,6 +240,9 @@ export class ZCodeProtocolAgentServer {
     };
     // v4 通道：gateway 闭包持有 context 做帧出口与命令副作用，构造完立即挂回。
     this.context.v4Gateway = createConversationV4Gateway(this.context);
+    // T-647: the Host clock that recovers an error-held queue with NO renderer
+    // open. It reads durable pause facts and clears only a still-system pause.
+    this.context.v4Gateway.hostQueueRecovery?.start();
     this.browserControlPort = createProtocolBrowserControlBroker(this.context);
     const sessionResidentTargetCount =
       deps.sessionResidentPoolOptions?.targetCount ?? deps.sessionResidentTargetCount;
@@ -273,6 +251,7 @@ export class ZCodeProtocolAgentServer {
       (sessionResidentTargetCount === undefined
         ? undefined
         : Math.max(DEFAULT_SESSION_RESIDENT_HIGH_WATER_COUNT, sessionResidentTargetCount));
+    this.storageCoordinator = createStorageCoordinator(this.context);
     // 单 CLI resident session 池：协议 request release 主动收敛，资源 sampler 只作兜底。
     this.context.sessionResidentPool = new SessionResidentPool(
       createSessionResidentPoolHost(this.context),
@@ -287,6 +266,11 @@ export class ZCodeProtocolAgentServer {
   }
 
   /** 低频 sampler 兜底入口；正常收敛由每个协议 request 的 operation lease 释放触发。 */
+  /** Same 60s host tick: reconcile confirmed-obsolete background work. */
+  reconcileHostBackgroundTasks(): Promise<import("./background-hygiene.js").HostBackgroundHygieneResult> {
+    return runHostBackgroundHygiene(this.context.sessions);
+  }
+
   rebalanceResidentSessions(): void {
     this.context.sessionResidentPool?.rebalance();
   }
@@ -359,6 +343,7 @@ export class ZCodeProtocolAgentServer {
     if (this.shutdownPromise) return this.shutdownPromise;
     this.shutdownPromise = this.runtimeResources.close();
     const error = new Error("ZCode Protocol runtime stopping");
+    this.storageCoordinator?.stop();
     this.disconnectClient(error);
     this.messageSink = undefined;
     this.clearPostResponseMessages();
@@ -380,6 +365,7 @@ export class ZCodeProtocolAgentServer {
 
   /** app drain 有界结束后释放投影；即使某个 app.close 挂起也必须执行。 */
   disposeProjections(): void {
+    this.context.v4Gateway?.hostQueueRecovery?.stop();
     this.context.v4Gateway?.dispose();
     this.context.sessions.clear();
   }
@@ -437,7 +423,10 @@ export class ZCodeProtocolAgentServer {
     // request id 可在前一请求完成后复用；新请求不能继承未消费的旧 outbox。
     this.postResponseOutbox.delete(request.id);
     let releaseResidencyOperation: (() => void) | undefined;
+    let releaseStorageOperation: (() => void) | undefined;
     try {
+      const sessionIds = collectResidencySessionIds(request.params);
+      releaseStorageOperation = protectStorageSessions(this.context, request, sessionIds);
       // subscribe hydration、workspace 配置与 resume 都可能跨 await。若只看
       // session 当前状态，sampler 会在 handler 持有旧 record 时把它关闭。进程级 lease
       // 覆盖整个 request；能识别的 sessionIds 额外用于冷恢复闸门与 LRU touch。
@@ -452,6 +441,7 @@ export class ZCodeProtocolAgentServer {
       return this.fail(request.id, protocolError.code, protocolError.message, protocolError.data);
     } finally {
       releaseResidencyOperation?.();
+      releaseStorageProtection(this.context, releaseStorageOperation);
     }
   }
 
@@ -633,6 +623,9 @@ export class ZCodeProtocolAgentServer {
         return await updateOffPeakToolPolicy(this.context, request.params);
       case zcodeProtocolMethods.workspaceUpdateDynamicWorkflowPolicy:
         return await updateDynamicWorkflowPolicy(this.context, request.params);
+      case zcodeProtocolMethods.workspaceUpdateAutoRetryPolicy:
+      case zcodeProtocolMethods.workspaceUpdateQualityPolicy:
+        return await updatePolicyMethod(this.context, request.method, request.params);
       case zcodeProtocolMethods.workspaceGenerateText:
         return await this.withWorkspaceGenerateTextSignal(request, (signal) =>
           generateWorkspaceText(this.context, request.params, signal),
@@ -673,6 +666,13 @@ export class ZCodeProtocolAgentServer {
         );
       case zcodeProtocolMethods.pluginsOverview:
         return await getPluginsOverview(this.context, request.params);
+      case zcodeProtocolMethods.storageStatus:
+      case zcodeProtocolMethods.storageUpdateConfig:
+      case zcodeProtocolMethods.storageCleanNow:
+      case zcodeProtocolMethods.storageOptimize:
+      case zcodeProtocolMethods.storageGetSessionPin:
+      case zcodeProtocolMethods.storageSetSessionPin:
+        return await dispatchStorageRequest(this.context, this.storageCoordinator, request);
       case zcodeProtocolMethods.processChildProcesses:
         return listChildProcesses(this.context.deps.mcpTelemetry?.listProcesses() ?? []);
       case zcodeProtocolMethods.runtimeCapabilities:
@@ -785,7 +785,6 @@ export class ZCodeProtocolAgentServer {
     const controller = this.workspaceGenerateTextControllers.get(params.operationId);
     if (!controller) return { operationId: params.operationId, cancelled: false };
     controller.abort(new DOMException("Workspace model request cancelled", "AbortError"));
-    this.workspaceGenerateTextControllers.delete(params.operationId);
     return { operationId: params.operationId, cancelled: true };
   }
 

@@ -241,6 +241,8 @@ export interface IZCodeTaskService {
      * 让输入 admission 在写 session_input 外键账本前先统一持久化 session 主记录。
      */
     deferPersistenceUntilFirstPrompt?: boolean;
+    /** Open the private Director audit conversation owned by this workspace. */
+    directorAuditMirror?: boolean;
   }): Promise<ZCodeTaskCreateResult>;
 
   /** 发送 prompt 到指定 task */
@@ -264,6 +266,8 @@ export interface IZCodeTaskService {
       modelSelection?: CommandPayloadMap["sendText"]["modelSelection"];
       /** 单次执行约束与动态鉴权；仅 idle start-now 接受，不进入普通队列。 */
       modelExecution?: CommandPayloadMap["sendText"]["modelExecution"];
+      /** Durable AI audit campaign identity used by the scoped report-write permission. */
+      auditCampaignId?: string;
     } & ZCodeBackgroundTurnAttribution,
   ): Promise<void>;
 

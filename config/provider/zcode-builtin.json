@@ -4311,6 +4311,82 @@
               "supportsJsonSchemaOutput": true
             }
           }
+        },
+        {
+          "modelMatch": ".*",
+          "apiTypeMatch": "openai-chat-completions",
+          "baseUrlMatch": "https?://api\\.mistral\\.ai(?:[/?#].*)?",
+          "config": {
+            "optionSpecs": {
+              "reasoningLevel": {
+                "map": "{}"
+              },
+              "maxOutputTokens": {
+                "map": "{\"max_tokens\": maxOutputTokens}"
+              }
+            }
+          }
+        },
+        {
+          "modelMatch": ".*mistral-large-4.*",
+          "apiTypeMatch": "openai-chat-completions",
+          "baseUrlMatch": "https?://api\\.mistral\\.ai(?:[/?#].*)?",
+          "config": {
+            "optionSpecs": {
+              "reasoningLevel": {
+                "values": [
+                  "disabled",
+                  "low",
+                  "medium",
+                  "high"
+                ],
+                "map": "reasoningLevel == \"disabled\" || reasoningLevel == \"none\" ? {} : {\"reasoning_effort\": reasoningLevel}"
+              },
+              "maxOutputTokens": {
+                "map": "{\"max_tokens\": maxOutputTokens}"
+              }
+            }
+          }
+        },
+        {
+          "modelMatch": ".*(?:mistral-small-2603|mistral-medium-3-5).*",
+          "apiTypeMatch": "openai-chat-completions",
+          "baseUrlMatch": "https?://api\\.mistral\\.ai(?:[/?#].*)?",
+          "config": {
+            "optionSpecs": {
+              "reasoningLevel": {
+                "values": [
+                  "disabled",
+                  "enabled"
+                ],
+                "map": "reasoningLevel == \"disabled\" || reasoningLevel == \"none\" ? {} : {\"reasoning_effort\": \"high\"}"
+              },
+              "maxOutputTokens": {
+                "map": "{\"max_tokens\": maxOutputTokens}"
+              }
+            }
+          }
+        },
+        {
+          "modelMatch": "zai-glm-5-3(?:-flash)?",
+          "apiTypeMatch": "openai-chat-completions",
+          "baseUrlMatch": "https?://api\\.mistral\\.ai(?:[/?#].*)?",
+          "config": {
+            "optionSpecs": {
+              "reasoningLevel": {
+                "values": [
+                  "disabled",
+                  "low",
+                  "high",
+                  "max"
+                ],
+                "map": "reasoningLevel == \"disabled\" || reasoningLevel == \"none\" ? {} : {\"reasoning_effort\": reasoningLevel}"
+              },
+              "maxOutputTokens": {
+                "map": "{\"max_tokens\": maxOutputTokens}"
+              }
+            }
+          }
         }
       ],
       "templateModelRules": [

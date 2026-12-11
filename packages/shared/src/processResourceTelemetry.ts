@@ -34,7 +34,7 @@ export const ZCODE_CLI_RESOURCE_SAMPLE_INTERVAL_MS = 60_000;
  * lane 不是 CLI 协议字段——CLI 进程不知道自己被哪个进程管理器拉起，由 app 侧 services 层
  * 在解析样本时按所属进程管理器打标（`chat` 是 workspace 级 Agent，其余两条是控制面 lane）。
  */
-export const PROCESS_RESOURCE_CLI_LANES = ["chat", "plugin", "mcp-status"] as const;
+export const PROCESS_RESOURCE_CLI_LANES = ["chat", "plugin", "mcp-status", "director-inference"] as const;
 
 export type ProcessResourceCliLane = (typeof PROCESS_RESOURCE_CLI_LANES)[number];
 

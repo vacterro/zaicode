@@ -17,6 +17,7 @@ import {
 // 上述旧协议 client/server 组删除时，本文件整体删除。
 // 注：外部零消费 schema 多为存活 schema 联合的内部依赖，随宿主文件一起处理，勿单删。
 import { bashOutputDisplaySchema } from "../bash-output-display.js";
+import { zaicodeQualityPolicySnapshotSchema } from "../zaicode-quality-policy.js";
 // 后台详情共享精简的只读响应 schema，不携带命令或计时元数据。
 export * from "../background-bash-output.js";
 import { executionOutputPreviewSchema } from "../execution-output-preview.js";
@@ -1167,6 +1168,8 @@ export const zcodeSessionTitleUpdatedEventPayloadSchema = z
   .strict();
 export const zcodeTurnStartedEventPayloadSchema = z
   .object({
+    // 执行开始使用单调时钟换算为 epoch 毫秒，允许小数精度。
+    executionStartedAt: z.number().nonnegative().optional(),
     turnNumber: z.number().int().nonnegative(),
     input: z.string(),
     inputId: nonEmptyString.optional(),
@@ -1339,6 +1342,8 @@ export const zcodeToolUpdatedEventPayloadSchema = z.discriminatedUnion("kind", [
     .extend({
       kind: z.literal("started"),
       startedAt: protocolInstantSchema,
+      readOnly: z.boolean().optional(),
+      sideEffectScope: z.enum(["none", "workspace", "git", "network", "system", "session", "userInteraction"]).optional(),
     })
     .strict(),
   zcodeToolCallBasePayloadSchema
@@ -2276,6 +2281,77 @@ export const zcodeWorkspaceUpdateDynamicWorkflowPolicyResultSchema = z
   .strict();
 export type ZCodeWorkspaceUpdateDynamicWorkflowPolicyResult = z.infer<
   typeof zcodeWorkspaceUpdateDynamicWorkflowPolicyResultSchema
+>;
+
+/**
+ * T-653: the host-readable mirror of the renderer's ONE Auto Retry projection.
+ * The Host owns retry timing decisions, so it must receive the same effective
+ * policy the operator sees, durably, instead of a renderer-only localStorage
+ * read. Session override > project override > global, exactly like
+ * `zaicodeAutoRetryEnabled` in the UI.
+ */
+export const zcodeAutoRetryPolicyEntrySchema = z
+  .object({
+    enabled: z.boolean(),
+  })
+  .strict();
+export type ZCodeAutoRetryPolicyEntry = z.infer<typeof zcodeAutoRetryPolicyEntrySchema>;
+
+export const zcodeAutoRetryPolicySnapshotSchema = z
+  .object({
+    version: z.literal(1),
+    global: z
+      .object({
+        enabled: z.boolean(),
+        intervalSec: z.number().int().min(1).max(3600),
+        maxAttempts: z.number().int().min(1).max(100),
+      })
+      .strict(),
+    projects: z.record(z.string(), zcodeAutoRetryPolicyEntrySchema),
+    sessions: z.record(z.string(), zcodeAutoRetryPolicyEntrySchema),
+  })
+  .strict();
+export type ZCodeAutoRetryPolicySnapshot = z.infer<typeof zcodeAutoRetryPolicySnapshotSchema>;
+
+export const zcodeWorkspaceUpdateAutoRetryPolicyParamsSchema = z
+  .object({
+    workspace: zcodeWorkspaceRefSchema,
+    policy: zcodeAutoRetryPolicySnapshotSchema,
+  })
+  .strict();
+export type ZCodeWorkspaceUpdateAutoRetryPolicyParams = z.infer<
+  typeof zcodeWorkspaceUpdateAutoRetryPolicyParamsSchema
+>;
+
+export const zcodeWorkspaceUpdateAutoRetryPolicyResultSchema = z
+  .object({
+    workspace: zcodeWorkspaceRefSchema,
+    version: z.literal(1),
+  })
+  .strict();
+export type ZCodeWorkspaceUpdateAutoRetryPolicyResult = z.infer<
+  typeof zcodeWorkspaceUpdateAutoRetryPolicyResultSchema
+>;
+
+/** T-650: the same host→CLI mirror for the durable quality policy. */
+export const zcodeWorkspaceUpdateQualityPolicyParamsSchema = z
+  .object({
+    workspace: zcodeWorkspaceRefSchema,
+    policy: zaicodeQualityPolicySnapshotSchema,
+  })
+  .strict();
+export type ZCodeWorkspaceUpdateQualityPolicyParams = z.infer<
+  typeof zcodeWorkspaceUpdateQualityPolicyParamsSchema
+>;
+
+export const zcodeWorkspaceUpdateQualityPolicyResultSchema = z
+  .object({
+    workspace: zcodeWorkspaceRefSchema,
+    version: z.literal(1),
+  })
+  .strict();
+export type ZCodeWorkspaceUpdateQualityPolicyResult = z.infer<
+  typeof zcodeWorkspaceUpdateQualityPolicyResultSchema
 >;
 
 export const zcodePermissionRequestParamsSchema = z
@@ -3609,6 +3685,11 @@ export const zcodeProtocolMethods = {
   workspaceUpdateOffPeakToolPolicy: "workspace/updateOffPeakToolPolicy",
   // 动态工作流灰度门禁：同 Off-Peak 的同步模式。
   workspaceUpdateDynamicWorkflowPolicy: "workspace/updateDynamicWorkflowPolicy",
+  // T-653: the same host→CLI sync pattern for the ONE Auto Retry projection;
+  // the Host queue-recovery planner reads it instead of a renderer store.
+  workspaceUpdateAutoRetryPolicy: "workspace/updateAutoRetryPolicy",
+  // T-650: the durable quality policy, same host→CLI mirror pattern.
+  workspaceUpdateQualityPolicy: "workspace/updateQualityPolicy",
   // LLM 执行面在 CLI，直连不可行；消费仅 services 内部
   // （commit message），待 v4 workspace 查询/命令面覆盖后移除。
   workspaceGenerateText: "workspace/generateText",
@@ -3665,6 +3746,12 @@ export const zcodeProtocolMethods = {
   // browser-use 反向请求由 agent 发起，host 转给 main 中的 CDP executor。
   interactionBrowserList: "interaction/browserList",
   interactionBrowserExecute: "interaction/browserExecute",
+  storageStatus: "storage/status",
+  storageUpdateConfig: "storage/updateConfig",
+  storageCleanNow: "storage/cleanNow",
+  storageOptimize: "storage/optimize",
+  storageGetSessionPin: "storage/getSessionPin",
+  storageSetSessionPin: "storage/setSessionPin",
 } as const;
 
 export type ZCodeProtocolMethod = (typeof zcodeProtocolMethods)[keyof typeof zcodeProtocolMethods];

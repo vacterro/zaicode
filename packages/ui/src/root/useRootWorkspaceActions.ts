@@ -366,7 +366,7 @@ export function useRootWorkspaceActions({
   ]);
 
   const handleSelectProject = useCallback(
-    async (path: string) => {
+    async (path: string, options?: { forceNewTab?: boolean }) => {
       logger.info("[Root] handleSelectProject called with path:", path);
       try {
         const wslUncWorkspace = parseWslUncWorkspacePath(path);
@@ -395,11 +395,17 @@ export function useRootWorkspaceActions({
           }
         }
 
-        // 桌面端：检查是否已有其他窗口打开了该目录，如果是则激活该窗口对应 tab
-        const result = await platform.activateOrSetWorkspace(path);
-        if (result.activated) {
-          logger.info("[Root] 目录已在其他窗口打开，已激活该窗口对应 tab，跳过重复打开");
-          return;
+        // T-685 §7: a second-instance `--open-workspace` must register a tab in
+        // THIS window even if the same path is known to the first window's
+        // windowWorkspaceMap; otherwise the new project never joins the Director
+        // roster. Normal folder selection keeps the activate-in-other-window
+        // behaviour, so no duplicate tab is created for ordinary gestures.
+        if (!options?.forceNewTab) {
+          const result = await platform.activateOrSetWorkspace(path);
+          if (result.activated) {
+            logger.info("[Root] 目录已在其他窗口打开，已激活该窗口对应 tab，跳过重复打开");
+            return;
+          }
         }
 
         // 新增 tab（如果已在本窗口打开则激活它）

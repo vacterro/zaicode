@@ -383,15 +383,17 @@ function objectRecord(value: unknown): Record<string, unknown> {
     : {};
 }
 
-const EMPTY_USER_CONTENT_FALLBACK = "(no content)";
+// 附件-only query 拆出 prompt attachment 后可能留下空 user content，空白占位
+// 又可能被 provider trim 后视为缺失 prompt，所以 wire 必须有非空文本；但这段
+// 文本不能像用户正文，用 system-reminder 说明正文在附件/前文里（T-543）。
+const EMPTY_USER_CONTENT_FALLBACK = "<system-reminder>The user turn carried no text. Treat any attached content or preceding reminders as the user's message; otherwise continue from the conversation context.</system-reminder>";
 
 function toAiSdkUserContent(
   content: ModelMessageContent,
   options: AiSdkMessageTransformOptions,
 ): AiSdkUserContent {
-  // 附件-only query 拆出 prompt attachment 后可能留下空 user
-  // content，空白占位又可能被 provider trim 后视为缺失 prompt。只在 wire
-  // 序列化边界使用固定 fallback，避免改写 session 事实、UI 可见 query 和标题种子。
+  // 只在 wire 序列化边界使用固定 fallback，避免改写 session 事实、
+  // UI 可见 query 和标题种子。
   if (typeof content === "string") return content || EMPTY_USER_CONTENT_FALLBACK;
 
   const parts = content.flatMap((block) => contentBlockToAiSdkUserParts(block, options));

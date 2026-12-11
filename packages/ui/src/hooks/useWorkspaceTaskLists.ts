@@ -30,6 +30,7 @@ import {
 import {
   buildWorkspaceRemoteSessionSignature,
   buildWorkspaceTaskListVersionSignature,
+  selectBlockingWorkspaceKeys,
   selectPendingWorkspaceTaskQueries,
 } from "@/hooks/workspaceTaskListRefreshSignatures.js";
 import { shouldRefetchTaskListMembershipForWorkspaceEvent } from "@/lib/taskListRefreshPolicy.js";
@@ -229,6 +230,11 @@ export function useWorkspaceTaskLists(params: {
     [sessionIdByWorkspaceIdentity, sessionIdByWorkspacePath, sessionsById],
   );
   const setQueryResults = useTaskQueryCacheStore((state) => state.setQueryResults);
+  const setPinnedQueryKeys = useTaskQueryCacheStore((state) => state.setPinnedQueryKeys);
+  const hydratedWorkspaceKeysRecord = useTaskQueryCacheStore(
+    (state) => state.hydratedWorkspaceKeys,
+  );
+  const markWorkspaceHydrated = useTaskQueryCacheStore((state) => state.markWorkspaceHydrated);
   const resultsByQueryKey = useTaskQueryCacheStore((state) => state.resultsByQueryKey);
   const taskMetaByEntityKey = useTaskQueryCacheStore((state) => state.taskMetaByEntityKey);
   const taskUnreadOverlayByEntityKey = useTaskQueryCacheStore(
@@ -238,6 +244,13 @@ export function useWorkspaceTaskLists(params: {
   const nextRequestIdRef = useRef(0);
   const rerunRequestedRef = useRef(false);
   const groupCacheRef = useRef<Map<string, WorkspaceTaskListGroup>>(new Map());
+  // 已经完成过首次权威加载的 workspace。空列表也是合法数据；之后的刷新属于
+  // stale-while-revalidate，只有真正的 workspace 身份变化（workspaceKey 变化）才允许
+  // 重新进入 blocking loading。这份记忆放在全局 store 里，hook 重挂载后仍然有效。
+  const hydratedWorkspaceKeys = useMemo(
+    () => new Set(Object.keys(hydratedWorkspaceKeysRecord)),
+    [hydratedWorkspaceKeysRecord],
+  );
   const taskListVersionSignature = useZCodeSessionStore((state) =>
     buildWorkspaceTaskListVersionSignature(
       params.workspaceTabs.map((tab) => {
@@ -343,6 +356,15 @@ export function useWorkspaceTaskLists(params: {
       taskListVersionByWorkspaceKey,
     ],
   );
+  // 当前侧栏的每个 workspace 查询形状都是长期读者，不能被 query cache 的 FIFO
+  // 上限淘汰；淘汰会让它看起来"从未加载"，后台刷新随即重新进入 blocking loading。
+  const pinnedQueryKeySignature = useMemo(
+    () => queryConfigs.map((config) => config.queryKey).sort().join("\n"),
+    [queryConfigs],
+  );
+  useEffect(() => {
+    setPinnedQueryKeys(pinnedQueryKeySignature ? pinnedQueryKeySignature.split("\n") : []);
+  }, [pinnedQueryKeySignature, setPinnedQueryKeys]);
   const endpointShards = useMemo(() => {
     const shardMap = new Map<
       string,
@@ -518,15 +540,12 @@ export function useWorkspaceTaskLists(params: {
     // stale 结果仍然能安全展示；如果这里也置 loading，点击/恢复历史任务就会让整条 workspace 行
     // 跟着切换 loading prop，再叠加硬失效时会直接闪成“正在获取任务”。只有完全没有缓存的
     // 首次 hydration 才是 blocking loading，已有缓存统一走 stale-while-revalidate。
-    const blockingWorkspaceKeys = pendingConfigs
-      .filter((config) => {
-        if (resultsByQueryKey[config.queryKey] != null) {
-          return false;
-        }
-        const previousGroup = groupCacheRef.current.get(config.workspaceKey);
-        return !previousGroup || (previousGroup.items.length === 0 && previousGroup.total === 0);
-      })
-      .map((config) => config.workspaceKey);
+    const blockingWorkspaceKeys = selectBlockingWorkspaceKeys({
+      pendingConfigs,
+      resultsByQueryKey,
+      hydratedWorkspaceKeys,
+      previousGroupOf: (workspaceKey) => groupCacheRef.current.get(workspaceKey),
+    });
     setLoading((current) => updateBlockingLoadingState(current, blockingWorkspaceKeys));
 
     try {
@@ -600,6 +619,13 @@ export function useWorkspaceTaskLists(params: {
         latestInput.membershipVersion === flight.membershipVersion;
       if (entries.length > 0 && canCommit) {
         setQueryResults(entries);
+        const workspaceKeyByQueryKey = new Map(
+          pendingConfigs.map((config) => [config.queryKey, config.workspaceKey]),
+        );
+        for (const entry of entries) {
+          const workspaceKey = workspaceKeyByQueryKey.get(entry.queryKey);
+          if (workspaceKey) markWorkspaceHydrated(workspaceKey);
+        }
       } else if (!canCommit) {
         // 旧 activity/membership 结果禁止写 entity cache 或清 stale；由 finally 触发最新轮。
         rerunRequestedRef.current = true;
@@ -624,6 +650,8 @@ export function useWorkspaceTaskLists(params: {
     }
   }, [
     endpointShards,
+    hydratedWorkspaceKeys,
+    markWorkspaceHydrated,
     membershipVersion,
     pendingConfigs,
     params.sortBy,

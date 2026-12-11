@@ -45,6 +45,7 @@ export const TaskList = memo(function TaskList({
   showFooter = true,
   showEmptyState = true,
   loading: inputLoading,
+  suppressLoadingHint = false,
   hasMore = false,
   onShowMore,
   onRenameTask,
@@ -69,6 +70,12 @@ export const TaskList = memo(function TaskList({
   showFooter?: boolean;
   showEmptyState?: boolean;
   loading?: boolean;
+  /**
+   * The sidebar reports loading in its fixed-height project header instead of
+   * inserting a row here. An in-flow hint adds and removes height, so following
+   * project rows move whenever a background refresh toggles it.
+   */
+  suppressLoadingHint?: boolean;
   hasMore?: boolean;
   onShowMore?: () => void;
   onRenameTask: (taskId: string, title: string) => Promise<ZCodeTaskMeta | null>;
@@ -468,7 +475,7 @@ export const TaskList = memo(function TaskList({
       {/* 任务列表 */}
       <div>
         <div className="space-y-1">
-          {Boolean(inputLoading) && visibleSourceTasks.length === 0 ? (
+          {Boolean(inputLoading) && visibleSourceTasks.length === 0 && !suppressLoadingHint ? (
             <TaskListLoadingHint />
           ) : visibleSourceTasks.length === 0 ? (
             // ZAICODE: empty projects show nothing (the project title row already has START).

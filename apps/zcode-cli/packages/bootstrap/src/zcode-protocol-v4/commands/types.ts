@@ -16,6 +16,7 @@ import type {
   CommandAck,
   CommandEnvelope,
   CommandPayloadMap,
+  CommandResult,
   ConversationInputIntent,
   QueueItem,
   StableForkTarget,
@@ -38,6 +39,20 @@ export interface V4CommandLogger {
 }
 
 export type V4QueueItemCommand = QueueItem;
+
+/**
+ * T-750: durable disposition of one queue item as recorded by the ledger.
+ * `admitted` = still pending/deferred; `promoted` = consumed into a user turn;
+ * `cancelled`/`discarded`/`failed` = terminal; `missing` = no ledger row (an
+ * unknown, never proof of consumption).
+ */
+export type QueueItemLedgerDisposition =
+  | "admitted"
+  | "promoted"
+  | "cancelled"
+  | "discarded"
+  | "failed"
+  | "missing";
 
 export type V4StableForkTargetResolution =
   | {
@@ -83,6 +98,11 @@ export interface V4CommandCoreHost {
   // ── v4 原生能力（非过渡钩子）────────────────────────────────
   /** queue 项完整权威 intent；sendQueuedNow 禁止退化成 text-only 重发。 */
   getQueueItem?(sessionId: string, queueItemId: string): V4QueueItemCommand | null;
+  /**
+   * 权威 queue 投影的只读视图：自动 /goal 的 admission 去重（T-558）用它判定
+   * “同一逻辑 operation 是否已经在队列里”。只读——队列仍只由 core 写。
+   */
+  listQueueItems?(sessionId: string): readonly QueueItem[];
   /** typed maintenance 命令去重；判据来自同一 projection queue，不维护旁路集合。 */
   hasQueueItemKind?(sessionId: string, kind: QueueItem["kind"]): boolean;
   /** guide eligibility：只阻止已有 ordinary queue；已有 guide 仍允许继续按 FIFO admission。 */
@@ -111,6 +131,31 @@ export interface V4CommandCoreHost {
   getInputRoutingMode?(
     sessionId: string,
   ): "startNow" | "enqueue" | "guide" | "reject" | "choice" | null;
+  /**
+   * §9 (SAIHANDOFF MODE-2): the durable queue authorization fact
+   * (session entry `v4/queue_state`, the same row the recovery sweep plans
+   * from). Data source = core sessionStore via the bridge; `null` = no fact
+   * row, hook absent = host cannot read facts. Cause-aware unattended
+   * admission treats unreadable as an operator hold (fail-closed): an unattended
+   * sender must never start work where the operator's pause may be deliberate.
+   */
+  getQueueAutoDrainFact?(
+    sessionId: string,
+  ): Promise<{
+    autoDrain: boolean;
+    pauseReason?: string;
+    pauseOrigin?: string;
+  } | null>;
+  /**
+   * T-750: the durable disposition of one admitted queue item, read from the
+   * `session_input` ledger (the same row promotion/cancellation settle). Queue
+   * projection absence alone never proves consumption; this hook is the
+   * authority a cancel uses to answer "what actually happened to this message".
+   */
+  getSessionInputDisposition?(
+    sessionId: string,
+    queueItemId: string,
+  ): Promise<QueueItemLedgerDisposition>;
   /** runtime event notification 后，等待目标 event 真正完成 reorder drain + projection apply。 */
   waitForProjectionEventCommit?(
     sessionId: string,
@@ -218,7 +263,12 @@ export interface V4CommandCoreHost {
   continueSaipenProject?(
     record: V4SessionRecordView,
     operatorText?: string,
-    context?: { sessionId?: string | null; messageId?: string | null },
+    context?: {
+      sessionId?: string | null;
+      messageId?: string | null;
+      /** T-749: admission-classified provenance; sealing requires real_user. */
+      provenance?: { origin?: string | null; humanAuthored?: boolean | null } | null;
+    },
   ): Promise<SaipenContinueAnswer>;
   /**
    * turn 开跑前的模型就绪检查（凭据/catalog 解析）。
@@ -240,12 +290,17 @@ export interface V4CommandCoreHost {
    * 不依赖本钩子；旧广播机制收口时本钩子随之收口。
    */
   afterLegacyStateMutation?(record: V4SessionRecordView, reason: string): Promise<void>;
-  /**
-   * 会话关闭（deleteSession 的执行面：退订事件 → app.close → 注册表摘除 → gateway 清通道）。
-   * 过渡形态：会话注册表现归旧协议宿主，binder 内联实现（顺序对齐旧 closeSession op，
-   * 见 zcode-protocol/server-operations.ts）；v4 自持会话注册表后收编为原生实现。
-   */
+  /** closeSession 只释放 runtime；显式 deleteSession 不得先用它驱逐索引。 */
   closeSession?(sessionId: string): Promise<void>;
+  /**
+   * 宿主关闭空闲 app、等待保护租约释放后尝试持久删除，确认成功才移除索引。
+   * false/未知/close 失败须抛出；closed runtime 不得继续作为可用 record 发布。
+   * alreadyAbsent 只表示已确认无 DB 记录（含未落库 draft），不是删除行数。
+   */
+  deleteSessionRecord?(sessionId: string): Promise<
+    Extract<CommandResult, { type: "deleteSession" }>["outcome"]
+  >;
+  isSessionExecuting?(sessionId: string): boolean;
   /**
    * 会话记录创建（createSession 的执行面：record 建立/事件接线/模型 catalog 同步/
    * 失败清理，全部与旧协议宿主纠缠）。binder 实现调旧 createSession op；
@@ -254,6 +309,10 @@ export interface V4CommandCoreHost {
    */
   createSessionRecord?(params: {
     workspaceId: string;
+    /** T-755: durable original->replacement lineage (session.parent_id). */
+    parentSessionId?: string;
+    /** T-755: reuse the one in-memory replacement for this parent, if any. */
+    recoveryReplacement?: boolean;
     mcpServers?: CommandPayloadMap["createSession"]["mcpServers"];
     /** host 判定的 Off-Peak 工具面门禁；缺省不注册工具。 */
     offPeakToolEnabled?: boolean;

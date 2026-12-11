@@ -797,6 +797,7 @@ export function App({
       targetWorkspaceIdentity?: string,
       targetWorkspacePurpose?: WorkspacePurpose,
       createSource?: import("@zcode/shared").SessionCreateSource,
+      recoveryIncident?: import("@/store/zcodeSessionStoreTypes.js").DraftRecoveryIncident | null,
     ) => {
       const store = useZCodeSessionStore.getState();
       const resolvedTargetWorkspaceIdentity =
@@ -859,6 +860,7 @@ export function App({
         {
           groupedDraftPlacement,
           createSource: createSource ?? (groupedDraftPlacement ? "group" : "project"),
+          recoveryIncident: recoveryIncident ?? null,
         },
       );
       if (
@@ -910,6 +912,12 @@ export function App({
       listPlugins: (params) => services.zcodeAgentService.listPlugins(params),
       getPluginReferenceCatalog: (params) =>
         services.zcodeAgentService.getPluginReferenceCatalog(params),
+      sendConversationCommandV4: ({ workspacePath, workspaceIdentity, envelope }) =>
+        services.zcodeAgentService.sendConversationCommandV4({
+          workspacePath,
+          ...(workspaceIdentity ? { workspaceIdentity } : {}),
+          envelope,
+        }),
     }),
     [locale, services.zcodeAgentService, setLocale, theme, setTheme, testMessages],
   );

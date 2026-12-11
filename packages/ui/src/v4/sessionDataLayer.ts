@@ -67,6 +67,22 @@ interface SessionEntry {
   connectPromise?: Promise<void>;
 }
 
+/**
+ * 订阅的终态回答「这条会话在本 Host 的注册表和持久存储里都不存在」
+ * （cold resume → fault.subscribe.sessionNotFound）。
+ *
+ * 它只是**本 Host、本次请求身份下**的存在性回答，不是可以自动落成持久决定的证据：
+ * 换代的 runtime、接错 Host、另一个 profile 的 store、远程 workspace 身份不匹配、
+ * 尚未落库的草稿，都会给出同一个码。因此这里只做归类（供文案与诊断使用），
+ * 绝不据此自动 retire 会话——那是不可逆地丢掉用户访问历史的路径（T-563 P0-A）。
+ * 会话是否真的消失只能由 Host 权威存储与用户显式动作决定。
+ */
+export function isSessionGoneSubscriptionError(
+  message: string | null | undefined,
+): boolean {
+  return typeof message === "string" && message.includes("fault.subscribe.sessionNotFound");
+}
+
 function monotonicNow(): number {
   return typeof performance !== "undefined" ? performance.now() : Date.now();
 }
@@ -398,6 +414,23 @@ export class SessionDataLayer {
   getWarmStore(sessionId: string): ConversationProjectionStore | null {
     const topic = conversationTopic(sessionId);
     return this.entries.get(topic)?.store ?? null;
+  }
+
+  /** T-540 dual-gated E2E producer bridge only; session ids with a live warm store. */
+  getWarmSessionIdsForE2E(): string[] {
+    return [...this.entries.keys()]
+      .map((topic) => topic.slice("conversation/".length))
+      .filter((sessionId) => sessionId.length > 0);
+  }
+
+  /** T-540 dual-gated E2E diagnostic: refCounts and states of tracked session entries. */
+  getWarmEntryDiagnosticsForE2E(): Array<{ sessionId: string; refCount: number; paneRefCount: number; status: string }> {
+    return [...this.entries.entries()].map(([topic, entry]) => ({
+      sessionId: topic.slice("conversation/".length),
+      refCount: entry.refCount,
+      paneRefCount: entry.paneRefCount,
+      status: entry.store.getState().status,
+    }));
   }
 
   isWarm(sessionId: string): boolean {

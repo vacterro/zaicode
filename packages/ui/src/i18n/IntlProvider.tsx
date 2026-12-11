@@ -20,7 +20,7 @@ import { MESSAGES } from "./messages.js";
 
 /** 简易 intl 工具：根据 id 查找翻译，支持 {key} 占位符替换 */
 export interface IntlInstance {
-  formatMessage(descriptor: { id: string }, values?: Record<string, string | number>): string;
+  formatMessage(descriptor: { id: string; defaultMessage?: string }, values?: Record<string, string | number>): string;
 }
 
 const LOCALE_PREFERENCE_KEY = "zcode-locale-preference";
@@ -103,8 +103,8 @@ function createIntl(locale: Locale): IntlInstance {
   // noUncheckedIndexedAccess：用 ?? 回退到默认语言的翻译
   const messages = MESSAGES[locale] ?? MESSAGES[DEFAULT_LOCALE]!;
   return {
-    formatMessage({ id }, values) {
-      let msg = messages[id] ?? id;
+    formatMessage({ id, defaultMessage }, values) {
+      let msg = messages[id] ?? defaultMessage ?? id;
       if (values) {
         for (const [key, val] of Object.entries(values)) {
           msg = msg.replaceAll(`{${key}}`, String(val));

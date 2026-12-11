@@ -28,6 +28,7 @@ export * from "./send-message.js";
 export * from "./respond-to-coordinator.js";
 export * from "./task-output.js";
 export * from "./task-stop.js";
+export * from "./task-list.js";
 export * from "./read-session-context.js";
 export * from "./submit-result.js";
 export * from "./websearch.js";

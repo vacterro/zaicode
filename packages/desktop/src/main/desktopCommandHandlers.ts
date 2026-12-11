@@ -26,6 +26,7 @@ import { showAboutDialog } from "./about.js";
 import { checkForUpdateMenuClick } from "./autoUpdater.js";
 import { exportLogs } from "./exportLogs.js";
 import { openResourceManager } from "./resourceManagerWindow.js";
+import { openDirectorLiveConsole } from "./zaicodeDirectorConsoleOpener.js";
 import { resolveCuaOsSupport } from "./cuaOsSupport.js";
 import { syncWindowControlsOverlayForZoomLevel } from "./desktopWindowButtonPosition.js";
 import {
@@ -623,6 +624,9 @@ export async function executeDesktopCommand(options: {
       return;
     case DesktopCommandIds.OpenResourceManager:
       openResourceManager();
+      return;
+    case DesktopCommandIds.OpenDirectorLiveConsole:
+      openDirectorLiveConsole(options.commandOptions ?? null);
       return;
     case DesktopCommandIds.ToggleZCodeStdioTapDevProxy:
       toggleZCodeStdioTapDevProxy({

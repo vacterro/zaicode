@@ -1,0 +1,249 @@
+{
+  "ticket": "T-767-FLEET",
+  "scenario": "one Director campaign, five projects, Unlimited concurrency, DIRECTOR ON only",
+  "classification": [
+    "controlled fixture SAIPEN settlement",
+    "five loopback-controlled projects; Director model t427-stub/SAIFREN-DIRECTOR",
+    "genuine packaged product model/tool execution; loopback provider",
+    "NOT live-provider evidence"
+  ],
+  "executablePath": "V:\\___VAC\\__K\\__CODE\\_AI_STUFF_AGENTIC\\_ZAICODE\\zcode\\packages\\desktop\\dist-next\\win-unpacked\\ZAICODE.exe",
+  "executableSha256": "c2f56f35312de752f5898cb7e4e2e146ee96c78a6fe1a5f3c22a9b25f0c27f84",
+  "asarSha256": "a76ba2aca2fd42899835bf9209ab6b1f15d1713fb2b616d5418ee5b62172cbe4",
+  "driverNodeVersion": "v26.13.1",
+  "checks": {},
+  "projects": [
+    {
+      "workspace": "V:\\_TEMP_\\zaicode-director-fleet-nW3SxG\\FleetAlpha"
+    },
+    {
+      "workspace": "V:\\_TEMP_\\zaicode-director-fleet-nW3SxG\\FleetBravo"
+    },
+    {
+      "workspace": "V:\\_TEMP_\\zaicode-director-fleet-nW3SxG\\FleetCharlie"
+    },
+    {
+      "workspace": "V:\\_TEMP_\\zaicode-director-fleet-nW3SxG\\FleetDelta"
+    },
+    {
+      "workspace": "V:\\_TEMP_\\zaicode-director-fleet-nW3SxG\\FleetEcho"
+    }
+  ],
+  "observations": {
+    "profile": "V:\\_TEMP_\\zaicode-director-fleet-nW3SxG",
+    "restoredTabs": 5,
+    "directorEnabledAt": "2026-12-08T08:19:29.850Z",
+    "autopilotId": "0a7a1e4c-9a1c-45f9-8ea0-6b81691d4292",
+    "concurrency": {
+      "auditDepth": "deep",
+      "concurrencyMode": "unlimited",
+      "maxConcurrency": 4,
+      "maxIterations": null,
+      "maxModelCalls": null,
+      "unlimitedModelCalls": true,
+      "costCeiling": null
+    },
+    "projectKeys": [
+      "V:\\_TEMP_\\zaicode-director-fleet-nW3SxG\\FleetAlpha",
+      "V:\\_TEMP_\\zaicode-director-fleet-nW3SxG\\FleetBravo",
+      "V:\\_TEMP_\\zaicode-director-fleet-nW3SxG\\FleetCharlie",
+      "V:\\_TEMP_\\zaicode-director-fleet-nW3SxG\\FleetDelta",
+      "V:\\_TEMP_\\zaicode-director-fleet-nW3SxG\\FleetEcho"
+    ],
+    "providerRequests": [
+      {
+        "at": 1796717980321,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796717980504,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796717980546,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796717980801,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796717981236,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796717985819,
+        "kind": "audit"
+      },
+      {
+        "at": 1796717985927,
+        "kind": "audit"
+      },
+      {
+        "at": 1796717986099,
+        "kind": "audit"
+      },
+      {
+        "at": 1796717986265,
+        "kind": "audit"
+      },
+      {
+        "at": 1796717986373,
+        "kind": "audit"
+      },
+      {
+        "at": 1796717986672,
+        "kind": "audit"
+      },
+      {
+        "at": 1796717986777,
+        "kind": "audit"
+      },
+      {
+        "at": 1796717987028,
+        "kind": "audit"
+      },
+      {
+        "at": 1796717987113,
+        "kind": "audit"
+      },
+      {
+        "at": 1796717987584,
+        "kind": "audit"
+      },
+      {
+        "at": 1796717987970,
+        "kind": "audit"
+      },
+      {
+        "at": 1796717988193,
+        "kind": "audit"
+      },
+      {
+        "at": 1796717988370,
+        "kind": "executor"
+      },
+      {
+        "at": 1796717988722,
+        "kind": "executor"
+      },
+      {
+        "at": 1796717989020,
+        "kind": "executor"
+      },
+      {
+        "at": 1796717989441,
+        "kind": "executor"
+      },
+      {
+        "at": 1796717989717,
+        "kind": "executor"
+      },
+      {
+        "at": 1796717990339,
+        "kind": "executor"
+      },
+      {
+        "at": 1796717990577,
+        "kind": "executor"
+      },
+      {
+        "at": 1796717990813,
+        "kind": "executor"
+      },
+      {
+        "at": 1796717991575,
+        "kind": "executor"
+      },
+      {
+        "at": 1796717991948,
+        "kind": "executor"
+      },
+      {
+        "at": 1796718029456,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796718029606,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796718029970,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796718032140,
+        "kind": "audit"
+      },
+      {
+        "at": 1796718032318,
+        "kind": "audit"
+      },
+      {
+        "at": 1796718032464,
+        "kind": "audit"
+      },
+      {
+        "at": 1796718032740,
+        "kind": "audit"
+      },
+      {
+        "at": 1796718032944,
+        "kind": "audit"
+      },
+      {
+        "at": 1796718033180,
+        "kind": "audit"
+      },
+      {
+        "at": 1796718033317,
+        "kind": "audit"
+      },
+      {
+        "at": 1796718033521,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796718033587,
+        "kind": "audit"
+      },
+      {
+        "at": 1796718033701,
+        "kind": "executor"
+      },
+      {
+        "at": 1796718034042,
+        "kind": "audit"
+      },
+      {
+        "at": 1796718034334,
+        "kind": "executor"
+      },
+      {
+        "at": 1796718034602,
+        "kind": "executor"
+      },
+      {
+        "at": 1796718034860,
+        "kind": "executor"
+      },
+      {
+        "at": 1796718035742,
+        "kind": "executor"
+      },
+      {
+        "at": 1796718036209,
+        "kind": "executor"
+      },
+      {
+        "at": 1796718036407,
+        "kind": "executor"
+      }
+    ]
+  },
+  "startedAt": "2026-12-08T08:18:59.276Z",
+  "pass": false,
+  "error": "AssertionError [ERR_ASSERTION]: V:\\_TEMP_\\zaicode-director-fleet-nW3SxG\\FleetCharlie: both seeded defects repaired by its executor\n    at V:\\___VAC\\__K\\__CODE\\_AI_STUFF_AGENTIC\\_ZAICODE\\zcode\\packages\\desktop\\scripts\\verify-director-fleet-e2e.cjs:325:14\n    at async Promise.all (index 2)\n    at async main (V:\\___VAC\\__K\\__CODE\\_AI_STUFF_AGENTIC\\_ZAICODE\\zcode\\packages\\desktop\\scripts\\verify-director-fleet-e2e.cjs:337:21)",
+  "finishedAt": "2026-12-08T08:20:41.152Z",
+  "durationMs": 101876
+}

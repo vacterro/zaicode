@@ -89,5 +89,22 @@ export function normalizeSettingsPatch(patch: Partial<AppSettings>): Partial<App
       trimmedProviderFamilyDomain.length > 0 ? normalizedPatch.providerFamilyDomain : undefined;
   }
 
+  if (
+    "sessionsStorageDir" in normalizedPatch &&
+    typeof normalizedPatch.sessionsStorageDir === "string"
+  ) {
+    // 自定义会话目录允许清空以恢复默认 ~/.zcode/cli/db/db.sqlite，避免空串留在 setting.json。
+    const trimmedSessionsStorageDir = normalizedPatch.sessionsStorageDir.trim();
+    normalizedPatch.sessionsStorageDir =
+      trimmedSessionsStorageDir.length > 0 ? trimmedSessionsStorageDir : undefined;
+  }
+
+  if ("inkwellDir" in normalizedPatch && typeof normalizedPatch.inkwellDir === "string") {
+    // Same rule as the sessions directory: an empty string restores the default
+    // inkwell root instead of persisting a blank value.
+    const trimmedInkwellDir = normalizedPatch.inkwellDir.trim();
+    normalizedPatch.inkwellDir = trimmedInkwellDir.length > 0 ? trimmedInkwellDir : undefined;
+  }
+
   return normalizedPatch;
 }

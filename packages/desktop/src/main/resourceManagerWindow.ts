@@ -18,6 +18,7 @@ import { logger } from "./logger.js";
 import { normalizeElectronCpuToMachinePercent } from "./electronCpuNormalization.js";
 import type { ChromiumProcessRolePids } from "./processResourceRoleClassifier.js";
 import { buildAuxiliaryRendererName } from "./resourceManagerProcessNames.js";
+import { createResourceManagerSamplingSession } from "./resourceManagerSamplingSession.js";
 import {
   forgetHostResourceUsage,
   requestHostResourceUsage,
@@ -36,19 +37,16 @@ const RESOURCE_MANAGER_WINDOW_TITLE = "Resource Manager";
 const BROWSER_USE_PLUGIN_NAME = "browser-use";
 
 /** 系统整机 CPU：两次 os.cpus() 之间 busy / total 的差分 */
-interface SystemCpuMeter {
-  read(): number;
-}
-
-function createSystemCpuMeter(
-  readCpus: () => Array<{ times: Record<string, number> }> = () => os.cpus(),
-): SystemCpuMeter {
+function createSystemCpuMeter() {
   let previous: { busy: number; total: number } | null = null;
   return {
+    reset() {
+      previous = null;
+    },
     read() {
       let busy = 0;
       let total = 0;
-      for (const cpu of readCpus()) {
+      for (const cpu of os.cpus()) {
         for (const [key, value] of Object.entries(cpu.times)) {
           total += value;
           if (key !== "idle") busy += value;
@@ -57,7 +55,7 @@ function createSystemCpuMeter(
       const current = { busy, total };
       const baseline = previous;
       previous = current;
-      if (!baseline || current.total <= baseline.total) return 0;
+      if (!baseline || current.total <= baseline.total) return null;
       const percent = ((current.busy - baseline.busy) / (current.total - baseline.total)) * 100;
       return Math.max(0, Math.min(100, Math.round(percent * 10) / 10));
     },
@@ -66,35 +64,36 @@ function createSystemCpuMeter(
 
 // 单例：同一时刻只允许一个资源管理器窗口
 let instance: BrowserWindow | null = null;
-let samplingController: AbortController | undefined;
+const resourceSampling = createResourceManagerSamplingSession({
+  sample: (signal) => buildResourceUsageSnapshot({ signal }),
+  onStop: () => {
+    systemCpuMeter.reset();
+    for (const label of hostProcesses.keys()) forgetHostResourceUsage(label);
+  },
+});
 
-function stopResourceUsageSampling(): void {
-  samplingController?.abort();
-  samplingController = undefined;
-  for (const label of hostProcesses.keys()) forgetHostResourceUsage(label);
+function observeResourceUsageConsumerLifecycle(contents: Electron.WebContents): void {
+  const senderId = contents.id;
+  const release = () => resourceSampling.release(senderId);
+  contents.on("did-start-navigation", (details) => {
+    if (details.isMainFrame && !details.isSameDocument) release();
+  });
+  contents.on("render-process-gone", release);
+  contents.once("destroyed", release);
 }
 
-/** 只有资源管理器本身能启停观测；Main 持有唯一生命周期。 */
+/** 主窗口与资源管理器共用采样，最后一个观测窗口离开后取消在途请求。 */
 export function setResourceUsageSamplingActive(senderId: number, active: boolean): void {
-  if (!instance || instance.isDestroyed() || instance.webContents.id !== senderId) return;
-  if (active) samplingController ??= new AbortController();
-  else stopResourceUsageSampling();
+  if (!active) {
+    resourceSampling.release(senderId);
+    return;
+  }
+  const isResourceManager = instance && !instance.isDestroyed() && instance.webContents.id === senderId;
+  if (!isResourceManager && !isMainApplicationWindowWebContents(senderId)) return;
+  resourceSampling.activate(senderId);
 }
 
-export async function getResourceUsageSnapshot(senderId: number): Promise<ResourceUsageSnapshot> {
-  if (
-    !instance ||
-    instance.isDestroyed() ||
-    instance.webContents.id !== senderId ||
-    !samplingController
-  ) {
-    throw new Error("Resource sampling is inactive");
-  }
-  const signal = samplingController.signal;
-  const result = await buildResourceUsageSnapshot({ signal });
-  signal.throwIfAborted();
-  return result;
-}
+export const getResourceUsageSnapshot = resourceSampling.read;
 
 export function getResourceManagerWindowId(): number | null {
   if (!instance || instance.isDestroyed()) {
@@ -135,10 +134,13 @@ const mainApplicationWindowWebContentsIds = new Set<number>();
 export function registerMainApplicationWindow(webContentsId: number): void {
   if (webContentsId > 0) {
     mainApplicationWindowWebContentsIds.add(webContentsId);
+    const contents = electronWebContents.fromId(webContentsId);
+    if (contents) observeResourceUsageConsumerLifecycle(contents);
   }
 }
 
 export function unregisterMainApplicationWindow(webContentsId: number): void {
+  resourceSampling.release(webContentsId);
   mainApplicationWindowWebContentsIds.delete(webContentsId);
 }
 
@@ -281,12 +283,10 @@ export function openResourceManager(): void {
     instance.loadFile(join(import.meta.dirname, "../renderer/resource-manager.html"));
   }
 
+  observeResourceUsageConsumerLifecycle(instance.webContents);
   instance.on("closed", () => {
-    stopResourceUsageSampling();
     instance = null;
   });
-  instance.webContents.on("render-process-gone", stopResourceUsageSampling);
-  instance.webContents.on("destroyed", stopResourceUsageSampling);
 
   logger.info("[resource-manager] window opened");
 }
@@ -460,21 +460,21 @@ function collectUnsampledAgentProcesses(sampledPids: Set<number>): ResourceUsage
 const systemCpuMeter = createSystemCpuMeter();
 
 /** 一次完整快照：Electron 进程 + Host 采样的外部进程 + 系统总量 */
-async function buildResourceUsageSnapshot(
-  options: { includeHosts?: boolean; signal?: AbortSignal } = {},
-): Promise<ResourceUsageSnapshot> {
+async function buildResourceUsageSnapshot(options: { signal: AbortSignal }): Promise<ResourceUsageSnapshot> {
   const electronProcesses = collectElectronProcesses();
-  const hostRows = options.includeHosts === false ? [] : await collectHostProcesses(options.signal);
+  const hostRows = await collectHostProcesses(options.signal);
+  options.signal.throwIfAborted();
 
-  const electronPids = new Set(electronProcesses.map((row) => row.pid));
+  const sampledPids = new Set(electronProcesses.map((row) => row.pid));
   const processes: ResourceUsageProcess[] = [...electronProcesses];
   for (const row of hostRows) {
     // Host 子树里会再次看到 Host 自身之外的 Electron 进程吗？不会（它们都是 main 的子进程），
     // 但 pid 复用等极端情况下仍按 Electron 指标优先。
-    if (electronPids.has(row.pid)) continue;
+    if (sampledPids.has(row.pid)) continue;
+    sampledPids.add(row.pid);
     processes.push({ ...row, sampled: true });
   }
-  processes.push(...collectUnsampledAgentProcesses(new Set(processes.map((row) => row.pid))));
+  processes.push(...collectUnsampledAgentProcesses(sampledPids));
 
   const appTotals = processes.reduce(
     (total, row) => ({
@@ -484,12 +484,14 @@ async function buildResourceUsageSnapshot(
     { cpuPercent: 0, memoryBytes: 0 },
   );
   const memoryTotalBytes = os.totalmem();
+  const systemCpu = systemCpuMeter.read();
 
   return {
     sampledAt: Date.now(),
     logicalCpuCount: os.cpus().length,
     system: {
-      cpuPercent: systemCpuMeter.read(),
+      cpuPercent: systemCpu ?? 0,
+      cpuSampled: systemCpu !== null,
       memoryTotalBytes,
       memoryUsedBytes: Math.max(0, memoryTotalBytes - os.freemem()),
     },

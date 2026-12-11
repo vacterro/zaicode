@@ -646,8 +646,11 @@ function RootInner({
     startDraftInWorkspace,
     startNewTaskFromActiveWorkspace,
     openWorkspace: handleOpenWorkspace,
-    openWorkspacePath: (path) => {
-      void handleSelectProject(path);
+    // T-685 §7: a deep link from a second packaged instance targets THIS window;
+    // activating the first window's tab would leave the new project absent from
+    // the Director roster.
+    openWorkspacePath: (path, options) => {
+      void handleSelectProject(path, { forceNewTab: options?.forceNewTab });
     },
     setWorkspaceActionError,
     allowOpenWorkspace,

@@ -152,7 +152,22 @@ test("5. one clean iteration is not convergence", () => {
   assert.equal(zaicodeAuditAutopilotProject(state, "wk")!.consecutiveClean, 1);
 });
 
-test("6. two consecutive clean iterations on distinct run identities converge", () => {
+test("6. two distinct clean runs on the same source identity converge", () => {
+  const state = campaign();
+  admit(state, "c1", "r1", "src-1");
+  assert.equal(zaicodeAuditAutopilotRecordIteration(state, complete()).code, "CLEAN_ITERATION");
+  admit(state, "c2", "r2", "src-1");
+  const second = zaicodeAuditAutopilotRecordIteration(
+    state,
+    complete({ campaignId: "c2", runId: "r2", sourceIdentity: "src-1", at: LATER }),
+  );
+  assert.equal(second.code, "CONVERGED");
+  assert.equal(second.state, "CLEAN_VERIFIED");
+  assert.equal(second.dispatchNext, false);
+  assert.equal(state.state, "CLEAN_VERIFIED");
+});
+
+test("6b. a clean pass on changed source starts a new convergence pair", () => {
   const state = campaign();
   admit(state, "c1", "r1", "src-1");
   assert.equal(zaicodeAuditAutopilotRecordIteration(state, complete()).code, "CLEAN_ITERATION");
@@ -161,10 +176,26 @@ test("6. two consecutive clean iterations on distinct run identities converge", 
     state,
     complete({ campaignId: "c2", runId: "r2", sourceIdentity: "src-2", at: LATER }),
   );
-  assert.equal(second.code, "CONVERGED");
-  assert.equal(second.state, "CLEAN_VERIFIED");
-  assert.equal(second.dispatchNext, false);
-  assert.equal(state.state, "CLEAN_VERIFIED");
+  assert.equal(second.code, "CLEAN_ITERATION");
+  assert.equal(zaicodeAuditAutopilotProject(state, "wk")!.consecutiveClean, 1);
+  admit(state, "c3", "r3", "src-2");
+  const third = zaicodeAuditAutopilotRecordIteration(
+    state,
+    complete({ campaignId: "c3", runId: "r3", sourceIdentity: "src-2", at: "2026-10-24T02:00:00.000Z" }),
+  );
+  assert.equal(third.code, "CONVERGED");
+});
+
+test("6c. source drift during an iteration blocks the stale verdict", () => {
+  const state = campaign();
+  admit(state, "c1", "r1", "src-1");
+  const decision = zaicodeAuditAutopilotRecordIteration(
+    state,
+    complete({ sourceIdentity: "src-2" }),
+  );
+  assert.equal(decision.code, "SOURCE_DRIFT");
+  assert.equal(decision.state, "BLOCKED");
+  assert.match(decision.reason, /source identity changed during the audit/);
 });
 
 test("7. a finding resets the clean streak, so clean-then-dirty never converges", () => {
@@ -252,7 +283,7 @@ test("11. an unverified repair blocks the campaign instead of auditing again", (
   assert.equal(decision.state, "BLOCKED");
 });
 
-test("12. two iterations ending on the same open findings stop as NO_PROGRESS", () => {
+test("12. identical open findings escalate through the strategy ladder, then stop as NO_PROGRESS", () => {
   const state = campaign();
   const project = admit(state, "c1", "r1", "src-1");
   zaicodeAuditAutopilotRecordIteration(
@@ -265,21 +296,90 @@ test("12. two iterations ending on the same open findings stop as NO_PROGRESS", 
     }),
   );
   assert.equal(project.state, "RUNNING");
+  // Iterations 2..4 repeat the same open set. Each one must answer with a
+  // MATERIALLY DIFFERENT strategy, not an identical re-audit and not a stop.
+  for (let level = 1; level <= 3; level += 1) {
+    admit(state, `c${level + 1}`, `r${level + 1}`, "src-2");
+    const decision = zaicodeAuditAutopilotRecordIteration(
+      state,
+      complete({
+        campaignId: `c${level + 1}`,
+        runId: `r${level + 1}`,
+        sourceIdentity: "src-3",
+        findings: [finding("F-2")],
+        remediation: { jobIds: [`j${level + 1}`], applied: true },
+        at: LATER,
+      }),
+    );
+    assert.equal(decision.code, "STRATEGY_ESCALATED", `recurrence ${level}`);
+    assert.equal(decision.state, "RUNNING");
+    assert.equal(decision.dispatchNext, true);
+    assert.equal(project.strategyLevel, level);
+    assert.match(project.strategyDirective ?? "", new RegExp(`ESCALATION LEVEL ${level}`, "u"));
+  }
+  // Level 4 does not exist: the fifth identical iteration is the justified
+  // non-convergence, and it names the exhausted ladder rather than "repeated".
+  admit(state, "c5", "r5", "src-2");
+  const exhausted = zaicodeAuditAutopilotRecordIteration(
+    state,
+    complete({
+      campaignId: "c5",
+      runId: "r5",
+      sourceIdentity: "src-3",
+      findings: [finding("F-2")],
+      remediation: { jobIds: ["j5"], applied: true },
+      at: LATER,
+    }),
+  );
+  assert.equal(exhausted.code, "NO_PROGRESS");
+  assert.equal(exhausted.state, "NO_PROGRESS");
+  assert.equal(exhausted.dispatchNext, false);
+  assert.match(project.stop?.reason ?? "", /escalation strateg/u);
+});
+
+test("12b. a materially different open set restarts the strategy ladder", () => {
+  const state = campaign();
+  admit(state, "c1", "r1", "src-1");
+  zaicodeAuditAutopilotRecordIteration(
+    state,
+    complete({
+      findings: [finding("F-1")],
+      remediation: { jobIds: ["j1"], applied: true },
+      sourceIdentity: "src-2",
+    }),
+  );
   admit(state, "c2", "r2", "src-2");
-  const second = zaicodeAuditAutopilotRecordIteration(
+  const escalated = zaicodeAuditAutopilotRecordIteration(
     state,
     complete({
       campaignId: "c2",
       runId: "r2",
       sourceIdentity: "src-3",
-      findings: [finding("F-2")],
+      findings: [finding("F-1")],
       remediation: { jobIds: ["j2"], applied: true },
       at: LATER,
     }),
   );
-  assert.equal(second.code, "NO_PROGRESS");
-  assert.equal(second.state, "NO_PROGRESS");
-  assert.equal(second.dispatchNext, false);
+  assert.equal(escalated.code, "STRATEGY_ESCALATED");
+  const project = zaicodeAuditAutopilotProject(state, "wk")!;
+  assert.equal(project.strategyLevel, 1);
+  admit(state, "c3", "r3", "src-3");
+  const changed = zaicodeAuditAutopilotRecordIteration(
+    state,
+    complete({
+      campaignId: "c3",
+      runId: "r3",
+      sourceIdentity: "src-4",
+      findings: [finding("F-9")],
+      remediation: { jobIds: ["j3"], applied: true },
+      at: LATER,
+    }),
+  );
+  assert.equal(changed.code, "FINDINGS_REQUIRE_REMEDIATION");
+  assert.equal(changed.dispatchNext, true);
+  assert.equal(project.strategyLevel, 0, "a different open set means the previous strategy changed the situation");
+  assert.equal(project.strategyDirective, null);
+  assert.equal(project.repeatedFindingStreak, 0);
 });
 
 test("13. until-clean has no cycle cap: the campaign keeps going past any fixed limit", () => {
@@ -629,6 +729,7 @@ test("28. a reworded finding title keeps one identity", () => {
     complete({
       campaignId: "c2",
       runId: "r2",
+      sourceIdentity: "src-2",
       findings: [finding("CORE-1 A renamed project loses history")],
       at: LATER,
     }),
@@ -842,20 +943,80 @@ test("38. a live executor keeps the campaign waiting and only the counters move"
   assert.equal(project.executorWait?.since, before.since, "the wait started once and stays started");
 });
 
-test("39. a closed layer on unchanged bytes blocks instead of re-auditing the same revision", () => {
+test("39. a closed layer on unchanged bytes opens a bounded verified recovery, not an immediate block", () => {
   const state = waiting();
-  const decision = zaicodeAuditAutopilotObserveExecutor(state, "wk", {
+  const first = zaicodeAuditAutopilotObserveExecutor(state, "wk", {
     phase: "closed",
     sourceIdentity: "src-1",
     detail: "closed, nothing moved",
     at: LATER,
   });
-  assert.equal(decision.code, "EXECUTOR_NO_SOURCE_CHANGE");
-  assert.equal(decision.dispatchNext, false);
-  const project = zaicodeAuditAutopilotProject(state, "wk")!;
+  assert.equal(first.code, "EXECUTOR_NO_SOURCE_CHANGE");
+  assert.equal(first.dispatchNext, true, "one false closure must not end supervision");
+  let project = zaicodeAuditAutopilotProject(state, "wk")!;
+  assert.equal(project.state, "RUNNING");
+  assert.equal(project.stop, null);
+  assert.equal(project.executorWait, null, "the recovery iteration replaces the closed wait");
+  assert.equal(project.noChangeRecoveries, 1);
+  assert.match(project.strategyDirective ?? "", /EXECUTOR CLOSED WITHOUT MOVING THE SOURCE/u);
+  assert.ok((project.strategyLevel ?? 0) >= 1);
+
+  // Spend the rest of the bounded budget: the second false closure still buys
+  // one verified attempt, and no more.
+  zaicodeAuditAutopilotAdmitIteration(state, {
+    workspaceKey: "wk",
+    campaignId: "rc2",
+    runId: "rr2",
+    sourceIdentity: "src-1",
+    at: LATER,
+  });
+  zaicodeAuditAutopilotDeferToExecutor(
+    state,
+    complete({
+      campaignId: "rc2",
+      runId: "rr2",
+      findings: [finding("CORE-1")],
+      sourceIdentity: "src-1",
+    }),
+    { rel: "audit/2.md", sha256: "d".repeat(64) },
+    null,
+  );
+  const second = zaicodeAuditAutopilotObserveExecutor(state, "wk", {
+    phase: "closed",
+    sourceIdentity: "src-1",
+    detail: "closed again, nothing moved",
+    at: LATER,
+  });
+  assert.equal(second.code, "EXECUTOR_NO_SOURCE_CHANGE");
+  assert.equal(second.dispatchNext, true);
+  project = zaicodeAuditAutopilotProject(state, "wk")!;
+  assert.equal(project.state, "RUNNING", "the budget's last unit still buys one verified attempt");
+  assert.equal(project.noChangeRecoveries, 2);
+
+  zaicodeAuditAutopilotAdmitIteration(state, {
+    workspaceKey: "wk",
+    campaignId: "rc3",
+    runId: "rr3",
+    sourceIdentity: "src-1",
+    at: LATER,
+  });
+  zaicodeAuditAutopilotDeferToExecutor(
+    state,
+    complete({ campaignId: "rc3", runId: "rr3", findings: [finding("CORE-1")], sourceIdentity: "src-1" }),
+    { rel: "audit/3.md", sha256: "d".repeat(64) },
+    null,
+  );
+  const blocked = zaicodeAuditAutopilotObserveExecutor(state, "wk", {
+    phase: "closed",
+    sourceIdentity: "src-1",
+    detail: "closed a third time, nothing moved",
+    at: LATER,
+  });
+  assert.equal(blocked.code, "EXECUTOR_NO_SOURCE_CHANGE");
+  assert.equal(blocked.dispatchNext, false);
+  project = zaicodeAuditAutopilotProject(state, "wk")!;
   assert.equal(project.state, "BLOCKED");
-  assert.equal(project.stop?.code, "EXECUTOR_NO_SOURCE_CHANGE");
-  assert.equal(project.executorWait, null, "a blocked wait is over, not still pending");
+  assert.match(project.stop?.reason ?? "", /no-source-change recovery exhausted/u);
 });
 
 test("40. a closed layer on moved bytes returns the project to RUNNING for a fresh audit", () => {

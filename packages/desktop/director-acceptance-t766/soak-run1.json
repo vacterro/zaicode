@@ -1,0 +1,148 @@
+{
+  "ticket": "T-767-DIRECTOR-SOAK",
+  "scenario": "director-on + repeated operator work + mid-cycle cold restart + OFF",
+  "classification": [
+    "controlled fixture SAIPEN settlement",
+    "distinct controlled Director model (t427-stub/SAIFREN-DIRECTOR); executor turns on t427-stub/SAIFREN",
+    "genuine packaged product model/tool execution; loopback provider",
+    "NOT live-provider evidence"
+  ],
+  "executablePath": "V:\\___VAC\\__K\\__CODE\\_AI_STUFF_AGENTIC\\_ZAICODE\\zcode\\packages\\desktop\\dist-next\\win-unpacked\\ZAICODE.exe",
+  "executableSha256": "c2f56f35312de752f5898cb7e4e2e146ee96c78a6fe1a5f3c22a9b25f0c27f84",
+  "asarSha256": "a76ba2aca2fd42899835bf9209ab6b1f15d1713fb2b616d5418ee5b62172cbe4",
+  "buildMetadata": {
+    "appVersion": "0.0.3",
+    "buildCommitId": "6a293bdc",
+    "sourceRevision": "6a293bdc3cda2af459bc7d4a24770c23a0c42815",
+    "sourceFingerprint": "bc485ff71c227c734c05e5ef012f013ff966f572c7c3a239eb3c4d725833464d",
+    "workingTreeDirty": true,
+    "buildTime": "2026-12-08T06:28:28.970Z",
+    "updateChannel": "local",
+    "runtimePackageIdentity": "zaicode-1cb353807327f01ed0a5c758a9964f0fce220e3be56b55f3550a19e742e32df9",
+    "electronBuilderVersion": "26.8.1"
+  },
+  "driverNodeVersion": "v26.13.1",
+  "checks": {},
+  "cycles": [
+    {
+      "cycle": 1,
+      "kind": "bootstrap",
+      "receipts": {
+        "tag": "c1",
+        "identity": "content:169b740f900a83f6d1999284b0c5b7b7bdb744ab90d05a2c5bd57e74531a693f",
+        "verificationCycleKey": "dca288009694aaf185337264878e5952668f912f5e34a85d10c176cdb2240e0e"
+      }
+    }
+  ],
+  "observations": {
+    "profile": "V:\\_TEMP_\\zaicode-director-soak-v7Ra1g",
+    "directorEnabledAt": "2026-12-08T07:23:14.811Z",
+    "autopilotId": "37933e08-b0f0-4cd9-94c6-63ae666f8209",
+    "projectKey": "V:\\_TEMP_\\zaicode-director-soak-v7Ra1g\\ActualExecutorRepo",
+    "executorSessionId": "sess_e73078ff-75b8-46e6-880e-f7d9de8f6235",
+    "providerRequests": [
+      {
+        "at": 1796714596443,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796714600086,
+        "kind": "audit"
+      },
+      {
+        "at": 1796714600233,
+        "kind": "audit"
+      },
+      {
+        "at": 1796714600346,
+        "kind": "audit"
+      },
+      {
+        "at": 1796714601111,
+        "kind": "executor"
+      },
+      {
+        "at": 1796714601263,
+        "kind": "executor"
+      },
+      {
+        "at": 1796714601520,
+        "kind": "executor"
+      },
+      {
+        "at": 1796714602409,
+        "kind": "executor"
+      },
+      {
+        "at": 1796714604238,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796714606418,
+        "kind": "audit"
+      },
+      {
+        "at": 1796714606506,
+        "kind": "audit"
+      },
+      {
+        "at": 1796714606635,
+        "kind": "audit"
+      },
+      {
+        "at": 1796714607019,
+        "kind": "executor"
+      },
+      {
+        "at": 1796714607241,
+        "kind": "executor"
+      },
+      {
+        "at": 1796714607725,
+        "kind": "executor"
+      },
+      {
+        "at": 1796714607961,
+        "kind": "executor"
+      },
+      {
+        "at": 1796714609851,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796714611639,
+        "kind": "audit"
+      },
+      {
+        "at": 1796714611806,
+        "kind": "audit"
+      },
+      {
+        "at": 1796714611903,
+        "kind": "audit"
+      },
+      {
+        "at": 1796714655045,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796714656585,
+        "kind": "audit"
+      },
+      {
+        "at": 1796714656675,
+        "kind": "audit"
+      },
+      {
+        "at": 1796714656775,
+        "kind": "audit"
+      }
+    ],
+    "fixtureSaipenLayers": 0
+  },
+  "startedAt": "2026-12-08T07:23:04.271Z",
+  "pass": false,
+  "error": "AssertionError [ERR_ASSERTION]: cycle 1 converged to verified WATCHING\n    at main (V:\\___VAC\\__K\\__CODE\\_AI_STUFF_AGENTIC\\_ZAICODE\\zcode\\packages\\desktop\\scripts\\verify-director-soak-e2e.cjs:355:12)",
+  "finishedAt": "2026-12-08T07:28:33.851Z",
+  "durationMs": 329580
+}

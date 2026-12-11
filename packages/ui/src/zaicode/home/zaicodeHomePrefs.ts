@@ -17,6 +17,7 @@ export type ZaicodeHomeWidgetId =
   | "limits"
   | "scheduler"
   | "fleet"
+  | "load"
   | "agents"
   | "streak"
   | "routing"
@@ -42,6 +43,7 @@ export const ZAICODE_HOME_WIDGETS: readonly ZaicodeHomeWidgetDef[] = [
   { id: "limits", label: "AI limits", hint: "Every subscription's quota, resets and prepared prompts", size: "normal" },
   { id: "scheduler", label: "Scheduler", hint: "The next armed schedules and their countdowns", size: "normal" },
   { id: "fleet", label: "Projects", hint: "Every project: SAIPEN phase, work, blocker, workers", size: "large" },
+  { id: "load", label: "Project load", hint: "CPU bar, share and memory per running project: who eats the machine", size: "normal" },
   { id: "agents", label: "Agents", hint: "Running sessions, workers and queue runs", size: "normal" },
   { id: "streak", label: "Activity", hint: "Day squares with current and longest streak", size: "large" },
   { id: "routing", label: "Routing", hint: "Router, SAIFREN and SAIOPP health", size: "compact" },
@@ -56,10 +58,10 @@ export type ZaicodeHomePreset = "everything" | "minimal" | "operator" | "stats" 
 export const ZAICODE_HOME_PRESETS: Record<Exclude<ZaicodeHomePreset, "custom">, { label: string; widgets: readonly ZaicodeHomeWidgetId[] }> = {
   everything: {
     label: "EVERYTHING",
-    widgets: ["clock", "now", "actions", "stats", "limits", "scheduler", "fleet", "agents", "streak", "routing", "saipen", "saimail", "nerd", "activity"],
+    widgets: ["clock", "now", "actions", "stats", "limits", "scheduler", "fleet", "load", "agents", "streak", "routing", "saipen", "saimail", "nerd", "activity"],
   },
   minimal: { label: "MINIMAL", widgets: ["clock", "now", "limits", "scheduler", "actions"] },
-  operator: { label: "OPERATOR", widgets: ["clock", "now", "actions", "limits", "fleet", "agents", "scheduler", "routing"] },
+  operator: { label: "OPERATOR", widgets: ["clock", "now", "actions", "limits", "fleet", "load", "agents", "scheduler", "routing"] },
   stats: { label: "STATS", widgets: ["clock", "stats", "streak", "nerd", "activity"] },
   factory: { label: "FACTORY", widgets: ["now", "actions", "fleet", "agents", "scheduler", "limits", "routing", "saipen"] },
 };

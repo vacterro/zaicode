@@ -7,6 +7,7 @@ import {
   Root,
   GlobalDatabaseStartupLoading,
   UpdateStatusWindowRoot,
+  ZaicodeDirectorLiveConsoleRoot,
   ZCodeIntlProvider,
   registerBaseWorkspaceServices,
   registerRemoteWorkspaceSession,
@@ -23,6 +24,7 @@ import {
   InternalChannels,
   databaseStartupStateSchema,
   type DatabaseStartupControl,
+  type ZaicodeDirectorHostStatusPayload,
   collectTelemetryRendererContext,
   parseLaunchMarks,
   LAUNCH_MARKS_QUERY_KEY,
@@ -159,6 +161,9 @@ initializeDesktopUserActionTrace({
 // 之前用匿名函数注册 addEventListener("message")，reload/HMR 时会重复注册，
 // 导致多次 createRoot 在同一 DOM 节点上挂载。用 flag 防止重复初始化。
 let appInitialized = false;
+let directorConsoleConnection: ReturnType<typeof createMessagePortServiceConnection> | null = null;
+let directorHostStatus: ZaicodeDirectorHostStatusPayload | null = null;
+let directorConnectionGeneration = 0;
 const databaseStartupAdmission = new DatabaseStartupAdmission();
 const appRoot =
   windowKind === "update-status" ? null : createRoot(document.getElementById("root")!);
@@ -197,7 +202,7 @@ function enterAppIfPrepared(): void {
   if (port) initializeBusinessRoot(port);
 }
 const firstStartupStateTimer =
-  windowKind === "update-status"
+  windowKind === "update-status" || windowKind === "director-live-console"
     ? undefined
     : setTimeout(() => {
         if (databaseStartupAdmission.state) return;
@@ -263,7 +268,56 @@ function StartupReadyNotifier() {
   return null;
 }
 
+function renderDirectorConsoleRoot(): void {
+  const services = directorConsoleConnection?.services ?? null;
+  appRoot?.render(
+    <AppErrorBoundary isDesktop isMacDesktop={isMacDesktop} isWindowsDesktop={isWindowsDesktop}>
+      <ZCodeIntlProvider
+        initialLocale={initialLocaleFlag ? initialLocale : undefined}
+        settingService={supportsSettings ? services?.settingService : undefined}
+        broadcastService={services?.broadcastService}
+        resolveSystemLocale={desktopPlatform.getSystemLocale}
+      >
+        <StartupReadyNotifier />
+        <ZaicodeAnnounceInteractive />
+        <ZaicodeDirectorLiveConsoleRoot
+          services={services}
+          hostStatus={directorHostStatus}
+          connectionGeneration={directorConnectionGeneration}
+        />
+      </ZCodeIntlProvider>
+    </AppErrorBoundary>,
+  );
+}
+
+function attachDirectorConsolePort(port: MessagePort): void {
+  const previous = directorConsoleConnection;
+  directorConsoleConnection = createMessagePortServiceConnection(port);
+  directorConnectionGeneration += 1;
+  baseServicesForRemoteSessions = directorConsoleConnection.services;
+  registerBaseWorkspaceServices(directorConsoleConnection.services);
+  if (previous) {
+    try {
+      previous.dispose(new Error("Director console reattached to restarted Host"));
+    } catch {
+      // old port already closed
+    }
+  }
+  renderDirectorConsoleRoot();
+}
+
 function handleServicePortMessage(event: MessageEvent): void {
+  if (
+    event.source === window &&
+    event.data?.type === InternalChannels.DirectorHostStatus &&
+    windowKind === "director-live-console"
+  ) {
+    directorHostStatus = event.data.payload as ZaicodeDirectorHostStatusPayload;
+    if (firstStartupStateTimer) clearTimeout(firstStartupStateTimer);
+    renderDirectorConsoleRoot();
+    return;
+  }
+
   if (event.source === window && event.data?.type === InternalChannels.DatabaseStartupState) {
     const result = databaseStartupStateSchema.safeParse(event.data.state);
     if (!result.success || appInitialized) return;
@@ -293,20 +347,42 @@ function handleServicePortMessage(event: MessageEvent): void {
     return;
   }
 
-  if (
-    event.source !== window ||
-    event.data?.type !== InternalChannels.ServicePort ||
-    appInitialized
-  )
-    return;
+  if (event.source !== window || event.data?.type !== InternalChannels.ServicePort) return;
   const port = event.ports[0];
   if (!port) return;
+  if (windowKind === "director-live-console") {
+    if (firstStartupStateTimer) clearTimeout(firstStartupStateTimer);
+    if (appInitialized) {
+      // Host restarted: swap RPC port in place without unmounting the console
+      // so stale state remains visible during reconnect and immediately replays.
+      attachDirectorConsolePort(port);
+      return;
+    }
+    // The console attaches to an already-running Host owned by the main
+    // workspace. It is a presentation client, so it must not wait for a
+    // second local startup state it never owns.
+    initializeBusinessRoot(port);
+    return;
+  }
+  if (appInitialized) return;
   databaseStartupAdmission.acceptPort({ databaseStartupId: event.data.databaseStartupId }, port);
   enterAppIfPrepared();
 }
 
 function initializeBusinessRoot(port: MessagePort): void {
   appInitialized = true;
+  if (windowKind === "director-live-console") {
+    syncAppTelemetryContext({
+      bridge: {
+        syncTelemetryContext: (context) => window.zcode.syncTelemetryContext(context),
+      },
+      createRendererContext: collectTelemetryRendererContext,
+    });
+    setStreamClientId(desktopPlatform.getDeviceId());
+    setReactErrorArmsReporter(desktopPlatform);
+    attachDirectorConsolePort(port);
+    return;
+  }
   const services = connectViaMessagePort(port);
   baseServicesForRemoteSessions = services;
   registerBaseWorkspaceServices(services);
@@ -357,7 +433,9 @@ function initializeBusinessRoot(port: MessagePort): void {
 }
 
 window.addEventListener("message", handleServicePortMessage);
-if (windowKind !== "update-status") {
+if (windowKind === "director-live-console") {
+  renderDirectorConsoleRoot();
+} else if (windowKind !== "update-status") {
   renderDatabaseStartup();
   sendStartupControl({ action: "snapshot" });
 }

@@ -68,13 +68,13 @@ test("U4 the folder menu is there when the header opens it, with Rename and Dele
   assert.match(parts, /<ZaicodeFolderMenu folder=\{folder\} onClose=\{\(\) => setMenuOpen\(false\)\} \/>/);
 });
 
-test("U5 New folder asks for the name in a popover and Rename in the menu; Delete folder asks in the app's own dialog", () => {
+test("U5 New folder asks for the name in a popover and Rename in the menu; Delete folder proceeds directly", () => {
   const parts = source("zaicode/ZaicodeProjectFolderParts.tsx");
   assert.match(parts, /<ZaicodeNameField\s+initial="New folder"/);
   assert.match(parts, /confirmLabel="Create"/);
   assert.match(parts, /confirmLabel="Rename"/);
-  assert.match(parts, /confirmVariant: "destructive"/);
-  assert.match(parts, /useConfirmDialogStore\s*\.getState\(\)\s*\.requestConfirmation\(/);
+  assert.match(parts, /onClose\(\);\s*deleteFolder\(folder\.id\);/);
+  assert.doesNotMatch(parts, /requestConfirmation\(/, "deletion no longer asks for confirmation");
   assert.doesNotMatch(parts, /createFolder\(name\.trim\(\)/, "the old prompt result handling is gone");
 });
 

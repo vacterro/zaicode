@@ -29,6 +29,12 @@ import {
   isAuditReportWrite,
   resolveZaicodAuditStoreRoot,
 } from "./audit-report-path.js";
+import {
+  AUDIT_DIAGNOSTIC_REFUSAL_REASON,
+  AUDIT_DIAGNOSTIC_REFUSED_RULE_ID,
+  AUDIT_DIAGNOSTIC_RULE_ID,
+  isZaicodAuditDiagnosticCommand,
+} from "./audit-diagnostic-policy.js";
 import { applyPermissionUpdates } from "../tool/executor/permission-rules.js";
 import { isWebFetchPreapprovedUrl } from "../tool/webfetch-preapproved.js";
 import type { ToolPermissionRulePolicy } from "../tool/types.js";
@@ -503,12 +509,47 @@ export class PermissionService {
       );
     }
 
+    // T-686 / SAIHANDOFF MODE 2 §5: an audit wave runs in plan mode because its
+    // role is read-only, but the wave contract itself authorizes verification
+    // commands ("you may run tests or commands to gather evidence"). Plan mode
+    // denied all of them, so the auditor reported "Bash is blocked entirely in
+    // plan mode, so I ran no tests and no build", and the campaign's audit
+    // carried no evidence at all. Only audit turns (auditCampaignId is set by
+    // the Host from durable job metadata, never by a model) get this allowance,
+    // and only for the commands the diagnostic policy names. A command that
+    // could write, install or execute arbitrary code is still refused, so the
+    // read-only role is enforced here rather than promised in the prompt.
+    if (context.auditCampaignId && context.toolName === "Bash") {
+      const command = this.readCommandInput(context.input);
+      if (command && isZaicodAuditDiagnosticCommand(command)) {
+        return this.allow(
+          context,
+          capability,
+          AUDIT_DIAGNOSTIC_RULE_ID,
+          "An audit wave may run an authorized verification command",
+        );
+      }
+      return this.deny(
+        context,
+        capability,
+        AUDIT_DIAGNOSTIC_REFUSED_RULE_ID,
+        AUDIT_DIAGNOSTIC_REFUSAL_REASON,
+      );
+    }
+
     return this.deny(
       context,
       capability,
       "mode.plan.nonReadOnly",
       "Plan mode only allows read-only, non-destructive tools",
     );
+  }
+
+  /** The Bash command an audit turn asked to run, or null when the input has none. */
+  private readCommandInput(input: unknown): string | null {
+    if (!input || typeof input !== "object") return null;
+    const command = (input as Record<string, unknown>).command;
+    return typeof command === "string" && command.trim().length > 0 ? command : null;
   }
 
   private isMcpToolCapability(capability: ResolvedPermissionCapability): boolean {

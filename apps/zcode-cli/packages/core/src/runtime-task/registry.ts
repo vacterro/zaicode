@@ -66,6 +66,10 @@ export interface RuntimeTaskSnapshot extends SubagentTaskSnapshot {
    */
   stopInitiator?: "user" | "model";
   taskType?: RuntimeTaskType;
+  /** Authoritative retry identity; descriptions must never decide supersession. */
+  logicalOperationId?: string;
+  attemptId?: string;
+  attemptSequence?: number;
   traceContext?: TraceContext;
   turnId?: TurnId;
   usage?: RuntimeTaskUsageSnapshot;

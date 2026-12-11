@@ -21,8 +21,13 @@ import {
   getResponseHeaders,
   unwrapRetryError,
 } from "./failure-inspection.js";
-import { recordRouteSuccess } from "@zcode/shared";
+import {
+  recordRouteSuccess,
+  worseTurnCommitProvenance,
+  type TurnCommitProvenance,
+} from "@zcode/shared";
 import { offPeakTicketExpiredMessage, resolveOffPeakFailureDecision } from "./offpeak-retry.js";
+import { observeVisibleStreamEvent } from "./runner-stream-observe.js";
 import { isRetrySafePreludeStreamEvent } from "./stream-retry-boundary.js";
 import {
   createLinkedAbortController,
@@ -179,6 +184,10 @@ export async function* runStreamText(input: {
     let streamMaxIdleMs = 0;
     let streamStallCount = 0;
     let streamOutputCommitted = false;
+    // T-501: the coarse boolean above proves SOMETHING was committed, never what.
+    // This accumulates the finest fact the emitted events actually justify, so a
+    // committed tool call is not reported as plain text output.
+    let commitProvenance: TurnCommitProvenance | undefined;
     const repairThinkingSignatureRejection = (error: unknown): boolean => {
       if (signatureRepairAttempted || resolved.providerKind !== "anthropic") {
         return false;
@@ -308,6 +317,7 @@ export async function* runStreamText(input: {
         },
         statusPublishOptions(input, admission),
       );
+      const sdkInvokedAt = Date.now();
       const streamResult = input.runtime.streamText(options);
       result = streamResult;
       streamIterator = streamResult.fullStream[Symbol.asyncIterator]();
@@ -369,6 +379,8 @@ export async function* runStreamText(input: {
             retryBudgetAttempt,
             startedAt,
             statusContext,
+            streamOutputCommitted,
+            ...(commitProvenance !== undefined ? { commitProvenance } : {}),
             toolCallAssembler,
           });
         } catch (error) {
@@ -432,6 +444,7 @@ export async function* runStreamText(input: {
             const observation = observeVisibleStreamEvent(visibleEvent, Date.now() - startedAt);
             await publishVisibleMilestones(observation);
             streamOutputCommitted = streamOutputCommitted || observation.outputCommitted;
+            commitProvenance = worseTurnCommitProvenance(commitProvenance, observation.prose);
             yield visibleEvent;
           }
         }
@@ -459,6 +472,7 @@ export async function* runStreamText(input: {
           const observation = observeVisibleStreamEvent(visibleEvent, Date.now() - startedAt);
           await publishVisibleMilestones(observation);
           streamOutputCommitted = streamOutputCommitted || observation.outputCommitted;
+          commitProvenance = worseTurnCommitProvenance(commitProvenance, observation.prose);
           yield visibleEvent;
         }
       }
@@ -468,6 +482,7 @@ export async function* runStreamText(input: {
         const observation = observeVisibleStreamEvent(pendingEvent, Date.now() - startedAt);
         await publishVisibleMilestones(observation);
         streamOutputCommitted = streamOutputCommitted || observation.outputCommitted;
+        commitProvenance = worseTurnCommitProvenance(commitProvenance, observation.prose);
         yield pendingEvent;
       }
 
@@ -499,6 +514,10 @@ export async function* runStreamText(input: {
                 "response_body",
               ),
               errorPhase: "stream",
+              // T-500/T-521: the request-shaped failure still leaves the adapter at
+              // the stream boundary; without the accumulated fact the replay gate
+              // reads an unknown commit and refuses every pre-commit repair.
+              streamOutputCommitted,
             }),
           );
         }
@@ -523,6 +542,10 @@ export async function* runStreamText(input: {
                   "response_body",
                 ),
                 errorPhase: "stream",
+                // T-500/T-521: the request-shaped failure still leaves the adapter at
+                // the stream boundary; without the accumulated fact the replay gate
+                // reads an unknown commit and refuses every pre-commit repair.
+                streamOutputCommitted,
               }),
             );
           }
@@ -597,6 +620,10 @@ export async function* runStreamText(input: {
             ...statusContext,
             attempt,
             durationMs: completedAt - startedAt,
+            sdkInvokedAt,
+            sdkFirstContentAt: timeToFirstContentMs !== undefined ? startedAt + timeToFirstContentMs : undefined,
+            sdkFirstTextAt: timeToFirstTextMs !== undefined ? startedAt + timeToFirstTextMs : undefined,
+            sdkEndedAt: completedAt,
             requestHeaderCount,
             requestHeaders,
             responseHeaderCount: Object.keys(responseHeaders).length,
@@ -670,7 +697,15 @@ export async function* runStreamText(input: {
       }
       if (error instanceof TerminalStreamChunkError) {
         awaitIteratorClose = true;
-        throw error.adapterError;
+        // T-501: chunk-level terminal failures are built deep inside the stream loop,
+        // where the running provenance is in scope here but not there. Enrich once on
+        // the way out so every one of them carries the same accumulated fact.
+        throw commitProvenance === undefined
+          ? error.adapterError
+          : error.adapterError.enrichContext({
+              ...error.adapterError.context,
+              commitProvenance,
+            });
       }
       if (
         error instanceof ModelProtocolError &&
@@ -810,6 +845,13 @@ export async function* runStreamText(input: {
         throw toAdapterError(error, failure, statusContext, attempt, {
           ...failureDecision.context,
           errorPhase,
+          // T-500: the same accumulated fact the model_request_failed status event
+          // carries (line above). The error payload must carry it too, or the retry
+          // gate cannot tell a post-commit stream failure from a pre-commit one.
+          streamOutputCommitted,
+          // T-501: and the finer fact behind that boolean, so a committed tool call
+          // is not flattened to "unknown side effect" leaving the adapter.
+          ...(commitProvenance !== undefined ? { commitProvenance } : {}),
         });
       }
 
@@ -1025,6 +1067,9 @@ async function handleStreamChunk(input: {
   startedAt: number;
   statusContext: ReturnType<typeof createStatusContext>;
   toolCallAssembler: StreamingToolCallAssembler;
+  /** Whatever the turn had already yielded to the consumer when this chunk arrived. */
+  streamOutputCommitted: boolean;
+  commitProvenance?: TurnCommitProvenance;
 }): Promise<{
   emittedError: boolean;
   emittedEvent: boolean;
@@ -1316,15 +1361,22 @@ async function handleStreamErrorEvent(
       responseHeaders,
       statusContext,
     });
-    return streamChunkResult({
-      emittedError: true,
-      terminalError: new TerminalStreamChunkError(
-        toAdapterError(error, failure, statusContext, input.attempt, {
-          ...failureDecision.context,
-          errorPhase: "stream",
-        }),
-      ),
-    });
+      return streamChunkResult({
+        emittedError: true,
+        terminalError: new TerminalStreamChunkError(
+          toAdapterError(error, failure, statusContext, input.attempt, {
+            ...failureDecision.context,
+            errorPhase: "stream",
+            // T-521: an SSE error chunk is how a request-shaped rejection reaches
+            // this layer; the turn's own accumulated commit fact must leave with
+            // it, or the replay gate fails closed and no pre-commit repair runs.
+            streamOutputCommitted: input.streamOutputCommitted,
+            ...(input.commitProvenance !== undefined
+              ? { commitProvenance: input.commitProvenance }
+              : {}),
+          }),
+        ),
+      });
   }
 
   const delayMs =
@@ -1626,37 +1678,6 @@ async function publishRetryScheduledStatus(
     },
     statusPublishOptions(input, admission),
   );
-}
-
-function observeVisibleStreamEvent(
-  event: ModelStreamEvent,
-  elapsed: number,
-): { contentMs?: number; textMs?: number; outputCommitted: boolean } {
-  switch (event.type) {
-    case "text_delta":
-      return {
-        contentMs: elapsed,
-        textMs: event.text ? elapsed : undefined,
-        outputCommitted: true,
-      };
-    case "reasoning_delta":
-    case "tool_input_delta":
-    case "tool_call":
-      return { contentMs: elapsed, outputCommitted: true };
-    case "text_start":
-    case "reasoning_start":
-    case "tool_input_start":
-      return { contentMs: elapsed, outputCommitted: false };
-    case "compact_stream_boundary":
-      return {
-        contentMs: event.boundary === "provider_content_block_start" ? elapsed : undefined,
-        outputCommitted:
-          event.boundary === "provider_content_block_stop" ||
-          event.boundary === "inferred_content_block_stop",
-      };
-    default:
-      return { outputCommitted: false };
-  }
 }
 
 async function resolveStreamResponseHeaders(

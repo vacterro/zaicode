@@ -37,6 +37,7 @@ import {
   measureUtf8Bytes,
   MAX_TURN_STEER_INPUT_BYTES,
   previewInput,
+  resolveOperatorTaskTransportMetadata,
   resolveTurnAttachments,
 } from "../helpers/index.js";
 import type {
@@ -50,7 +51,12 @@ import {
   type RuntimeMessageEntry,
 } from "../../agent/message-history.js";
 import type { AgentRuntimeInternal } from "../internal.js";
-import { persistQueueAutoDrainFact } from "./queue-state-persistence.js";
+import {
+  QueueAutoDrainFenceConflictError,
+  persistQueueAutoDrainFact,
+  settleRemovedSessionInput,
+  type QueueAutoDrainFence,
+} from "./queue-state-persistence.js";
 
 function hasSteerInput(request: Pick<TurnSteerInput, "attachments" | "input">): boolean {
   return request.input.trim().length > 0 || Boolean(request.attachments?.length);
@@ -465,9 +471,17 @@ export function hasInlineGuidePendingInput(
   const pendingInput = guideIndex >= 0 ? activeTurn.pendingInputs[guideIndex] : undefined;
   return (
     this.activeTurn === activeTurn &&
+    // T-748 / MODE2-37 §9: a guide may be ACCEPTED while the turn is temporarily
+    // non-steerable, but it may only be CONSUMED while the turn is still able to
+    // take input. Once steerable drops (turn winding down / stop), the natural
+    // turn-end fallback moves it to the ordinary queue instead of injecting it
+    // into an unsafe phase.
+    activeTurn.steerable &&
     !this.permissionFullAccessPending &&
-    !this.queueExternalDrainActive &&
+    (!this.queueExternalDrainActive ||
+      activeTurn.explicitGuideIds?.has(pendingInput?.id ?? "") === true) &&
     !this.pendingInputReservations.has(pendingInput?.id ?? "") &&
+    !this.pendingInputEdits.has(pendingInput?.id ?? "") &&
     pendingInput?.commandKind !== "sendGoalCommand" &&
     pendingInput?.commandKind !== "compact" &&
     pendingInputDelivery(pendingInput) === "guide"
@@ -491,6 +505,8 @@ export async function fallbackPendingGuidesToQueue(
   let changed = 0;
   for (const pendingInput of options.activeTurn.pendingInputs) {
     if (pendingInputDelivery(pendingInput) !== "guide") continue;
+    // T-738: an in-flight combined edit must not be overtaken by a fallback.
+    if (this.pendingInputEdits.has(pendingInput.id)) continue;
     const intent = pendingInput.intent
       ? {
           ...pendingInput.intent,
@@ -513,6 +529,7 @@ export async function fallbackPendingGuidesToQueue(
     await this.appendEvent(event, options.traceContext);
     options.events?.push(event);
     pendingInput.delivery = "queue";
+    options.activeTurn.explicitGuideIds?.delete(pendingInput.id);
     if (intent) pendingInput.intent = intent;
     changed += 1;
     this.logger?.debug("Guide input fell back to ordinary queue", {
@@ -563,23 +580,6 @@ async function appendPendingInputDispatch(
   await runtime.appendEvent(event, options.traceContext);
 }
 
-async function settleRemovedSessionInput(
-  runtime: AgentRuntimeInternal,
-  pendingInputId: string,
-  reason: "user_removed" | "promoted",
-): Promise<void> {
-  if (reason !== "user_removed") return;
-  // 只删内存 queue/event 会留下 admitted 的 durable session_input。
-  // LRU 淘汰后 commands/query 会退成 unknown，CLI restart 又会把用户主动删除误报为
-  // inputDiscardedOnRestart。先写 cancelled 终态，失败时不允许 UI queue 先消失。
-  await runtime.sessionStore?.settleSessionInput?.({
-    id: pendingInputId,
-    sessionID: runtime.sessionId,
-    status: "cancelled",
-    reason: "user_removed",
-  });
-}
-
 export async function persistSessionInputUpdates(
   runtime: AgentRuntimeInternal,
   updates: Array<{
@@ -603,15 +603,20 @@ export async function reservePendingInputById(
     traceContext: TraceContext;
   },
 ): Promise<boolean> {
-  if (this.permissionFullAccessPending || this.pendingInputReservations.has(options.pendingInputId))
+  if (
+    this.permissionFullAccessPending ||
+    this.pendingInputReservations.has(options.pendingInputId) ||
+    this.pendingInputEdits.has(options.pendingInputId)
+  )
     return false;
   if (unpublishedPermissionGrants.has(this)) await recoverPendingPermissionGrant(this);
   const targetTurnId = await pendingInputTargetTurnId(this, options.pendingInputId);
-  // rebuildProjection 上方有 await；落锁前必须复查，避免两端同时读到未占用。
+  // rebuildProjection 上方有 await；落锁前必须复查，避免两端同时读到未占用或撞上正在编辑的修订。
   if (
     !targetTurnId ||
     this.permissionFullAccessPending ||
-    this.pendingInputReservations.has(options.pendingInputId)
+    this.pendingInputReservations.has(options.pendingInputId) ||
+    this.pendingInputEdits.has(options.pendingInputId)
   )
     return false;
   this.pendingInputReservations.set(options.pendingInputId, options.reservationId);
@@ -695,12 +700,10 @@ export async function removePendingInputById(
 ): Promise<boolean> {
   const reservationId = this.pendingInputReservations.get(options.pendingInputId);
   if (reservationId && reservationId !== options.reservationId) return false;
+  if (this.pendingInputEdits.has(options.pendingInputId)) return false;
   const activeTurn = this.activeTurn;
-  const index =
-    activeTurn?.pendingInputs.findIndex(
-      (pendingInput) => pendingInput.id === options.pendingInputId,
-    ) ?? -1;
-  if (!activeTurn || index < 0) {
+  const pendingInput = activeTurn?.pendingInputs.find((item) => item.id === options.pendingInputId);
+  if (!activeTurn || !pendingInput) {
     // held 回落（stop/完成后 queue 保留成 held）：held 项只存在于
     // 事件日志/投影（active turn 已结束），按投影定位后补 TurnSteerDiscarded。
     return this.discardHeldPendingInputById(
@@ -710,8 +713,15 @@ export async function removePendingInputById(
       options.reason,
     );
   }
-  await settleRemovedSessionInput(this, options.pendingInputId, options.reason);
-  activeTurn.pendingInputs.splice(index, 1);
+  // 取消落盘前禁止消费该 guide；前面的项仍可被消费，因此不能复用旧索引。
+  this.pendingInputEdits.add(pendingInput.id);
+  try {
+    await settleRemovedSessionInput(this, pendingInput.id, options.reason);
+    const index = activeTurn.pendingInputs.indexOf(pendingInput);
+    if (index >= 0) activeTurn.pendingInputs.splice(index, 1);
+  } finally {
+    this.pendingInputEdits.delete(pendingInput.id);
+  }
   const event = createSessionEvent(
     SessionEventType.TurnSteerDiscarded,
     this.sessionId,
@@ -752,7 +762,10 @@ export async function discardHeldPendingInputById(
 ): Promise<boolean> {
   const currentReservation = this.pendingInputReservations.get(pendingInputId);
   if (currentReservation && currentReservation !== reservationId) return false;
+  // 行内消费先摘内存项再落事件；投影还可能显示该项为待处理。
+  if ((this.pendingInputDrains ?? 0) > 0) return false;
   const projection = await this.rebuildProjection();
+  if ((this.pendingInputDrains ?? 0) > 0) return false;
   const held = projection.pendingSteerInputs.find((item) => item.pendingInputId === pendingInputId);
   if (!held) return false;
   await settleRemovedSessionInput(this, pendingInputId, reason);
@@ -1035,9 +1048,15 @@ export async function setQueueAutoDrain(
     pauseReason?: "stopped" | "manual" | "error" | "system_error";
     pauseOrigin?: "user" | "system";
     pauseReasonCode?: string;
+    /**
+     * T-649 §8: a recovery decision carries the durable pause episode it was
+     * made from. When a newer Stop/Pause/new head won, nothing below mutates
+     * runtime state or appends the authorization event.
+     */
+    expected?: QueueAutoDrainFence;
   },
 ): Promise<void> {
-  await persistQueueAutoDrainFact.call(
+  const written = await persistQueueAutoDrainFact.call(
     this,
     {
       autoDrain: options.autoDrain,
@@ -1046,7 +1065,9 @@ export async function setQueueAutoDrain(
       ...(options.pauseReasonCode ? { pauseReasonCode: options.pauseReasonCode } : {}),
     },
     options.traceContext,
+    options.expected,
   );
+  if (!written) throw new QueueAutoDrainFenceConflictError(this.sessionId);
   // false -> true 表示用户从暂停队列恢复。旧暂停项只存在于事件投影，不在新
   // activeTurn.pendingInputs 中；恢复期间改由 CLI 外层按完整投影 FIFO 逐项提升。
   if (options.autoDrain && !this.queueAutoDrain) {
@@ -1197,12 +1218,16 @@ async function drainPendingInputUnlocked(
   const guideIndex = firstInlineGuideIndex(options.activeTurn);
   const pendingInput = guideIndex >= 0 ? options.activeTurn.pendingInputs[guideIndex] : undefined;
   if (!pendingInput) return undefined;
+  // T-738: the combined edit holds the item out of the drain lane until both
+  // text and attachment carriers have landed.
+  if (this.pendingInputEdits.has(pendingInput.id)) return undefined;
   // sendQueuedNow 已 reserve 的队首只能由 reservation owner 提升；普通 roundtrip drain
   // 必须暂停，避免 stop barrier 期间同一输入又被当前 turn 消费一次。
   if (this.pendingInputReservations.has(pendingInput.id)) return undefined;
   // 普通 queue 只能由 bootstrap 在 session-ready + goal gate 后提升；runtime 行内 drain
   // 从 guide 子序列取最早一项，不能让 future queue 偷跑，也不能让它阻塞当前轮引导。
   options.activeTurn.pendingInputs.splice(guideIndex, 1);
+  options.activeTurn.explicitGuideIds?.delete(pendingInput.id);
   const pendingInputs = [pendingInput];
   const queryIds = pendingInput.queryId ? [pendingInput.queryId] : undefined;
   // steer 是新的真实用户 query。drain 后的下一次模型请求必须切到该 queryId，
@@ -1246,9 +1271,19 @@ async function drainPendingInputUnlocked(
       delivery === "guide" && !pendingInput.source && !pendingInput.attachments?.length
         ? parseRuntimeInputPresentation(pendingInput.inputPresentation)
         : undefined;
+    // T-749: name the Host-owned carrier for this exact message. The path is
+    // deterministic from the canonical queue item id, so the Host (which wrote
+    // the bytes) and this projection agree without a new protocol field.
+    const operatorTaskTransport = resolveOperatorTaskTransportMetadata(
+      this.workingDirectory,
+      pendingInput.intent?.queueItemId ?? pendingInput.id,
+    );
     const runtimeEntry = createRuntimeUserEntry(
       buildUserContentFromTurn(pendingInput.input, resolvedAttachments),
-      runtimeInputMetadata(inputPresentation) ?? realUserRuntimeMetadata(),
+      {
+        ...(runtimeInputMetadata(inputPresentation) ?? realUserRuntimeMetadata()),
+        ...operatorTaskTransport,
+      },
     );
     this.messageHistory.addEntries([runtimeEntry]);
     runtimeEntries.push(runtimeEntry);

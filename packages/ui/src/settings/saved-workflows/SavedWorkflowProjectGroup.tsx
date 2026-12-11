@@ -11,7 +11,6 @@ import {
 import { Button } from "@/components/ui/button.js";
 import { toast } from "@/components/ui/toast.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
-import { useConfirmDialog } from "@/hooks/useConfirmDialog.js";
 import { useWorkspaceServicesResolution } from "@/hooks/useWorkspaceServices.js";
 import { logger } from "@/logger.js";
 import type { AutomationWorkspaceOption } from "@/settings/automationWorkspaceOptions.js";
@@ -84,7 +83,6 @@ export function SavedWorkflowProjectGroup({
   onOpenWorkflowArtifact,
 }: SavedWorkflowProjectGroupProps) {
   const { intl, locale } = useZCodeIntl();
-  const requestConfirmation = useConfirmDialog();
   const resolution = useWorkspaceServicesResolution(
     project.workspacePath,
     project.remoteSessionId ?? null,
@@ -213,16 +211,6 @@ export function SavedWorkflowProjectGroup({
   );
   const handleDelete = useCallback(
     async (entry: ZCodeSavedWorkflowEntry) => {
-      const confirmed = await requestConfirmation({
-        title: intl.formatMessage({ id: "workflows.hub.delete.title" }, { name: entry.name }),
-        description: intl.formatMessage(
-          { id: "workflows.hub.delete.description" },
-          { path: entry.path },
-        ),
-        confirmLabel: intl.formatMessage({ id: "workflows.hub.delete.confirm" }),
-        confirmVariant: "destructive",
-      });
-      if (!confirmed) return;
       setBusyName(entry.name);
       try {
         const result = await agentService.deleteSavedWorkflow({ ...target, name: entry.name });
@@ -249,7 +237,7 @@ export function SavedWorkflowProjectGroup({
         void refresh({ bypassCache: true });
       }
     },
-    [agentService, intl, mode, onBack, refresh, requestConfirmation, target],
+    [agentService, intl, mode, onBack, refresh, target],
   );
   const handleCardDelete = useCallback(
     (entry: ZCodeSavedWorkflowEntry) => void handleDelete(entry),

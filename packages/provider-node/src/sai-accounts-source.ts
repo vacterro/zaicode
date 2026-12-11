@@ -82,6 +82,7 @@ export interface SharedProbeResult {
   readonly windows: readonly SharedUsageWindow[];
   readonly state: SharedProbeState;
   readonly detail: string;
+  readonly nextAction?: string;
 }
 
 export interface SaiAccountsRunResult {
@@ -322,8 +323,19 @@ export async function probeSharedAccount(
   if (skipped === "provider_does_not_support_quota") {
     return { windows: [], state: "unsupported", detail: skipped };
   }
-  if (skipped || payload.context_state === "OFFLINE") {
-    return { windows: [], state: "offline", detail: skipped || "account context is offline" };
+  if (skipped === "CONTEXT_OFFLINE" || payload.context_state === "OFFLINE") {
+    // CONTEXT_OFFLINE names a break in the managed pipe/context, not an empty
+    // quota answer. Carry an explicit recovery route so a caller cannot mistake
+    // an offline broker for a terminal account reading.
+    return {
+      windows: [],
+      state: "offline",
+      detail: skipped || "account context is offline",
+      nextAction: "Run SAI Accounts broker health check, restore the managed context, then probe again",
+    };
+  }
+  if (skipped) {
+    return { windows: [], state: "offline", detail: skipped };
   }
   return { windows: [], state: "unavailable", detail: "SAI Accounts returned no usable reading" };
 }

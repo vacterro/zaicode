@@ -413,7 +413,7 @@ test("R09-R10: Rebuilt provenance maintains monotone boundary for unclassified i
   assert.equal(unknownRebuilt.humanAuthored, undefined);
 });
 
-test("R14: Legacy SQLite session_input recovers authentic operator provenance", async () => {
+test("R14: Legacy SQLite session_input recovers no human authority it never had", async () => {
   const { intentOf } = await import("../../core/src/runtime/methods/pending-input-recovery.js");
 
   const legacyUserRecord: SessionInputRecord = {
@@ -461,9 +461,11 @@ test("R14: Legacy SQLite session_input recovers authentic operator provenance", 
 
   const recovered = intentOf(legacyUserRecord);
   assert.ok(recovered);
-  assert.equal(recovered.provenance?.origin, "real_user");
-  assert.equal(recovered.provenance?.humanAuthored, true);
-  assert.equal(recovered.provenance?.source, "operator_ingress");
+  // Wave 1：历史行没有 provenance 就没有授权事实。恢复不得按 commandId 前缀
+  // 把它升格成操作者权限；真正的操作者重发一次，live admission 才会分类成 real_user。
+  assert.equal(recovered.provenance?.origin, "unknown");
+  assert.equal(recovered.provenance?.humanAuthored, false);
+  assert.equal(recovered.provenance?.source, "unknown");
 });
 
 test("R16: Future queue messages survive a refusal", () => {

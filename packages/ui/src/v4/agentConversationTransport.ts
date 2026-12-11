@@ -9,8 +9,11 @@ import type { IZCodeAgentService } from "@zcode/services";
 import {
   conversationTopicFrameSchema,
   PROTOCOL_V4_LIMITS,
+  formatV4RuntimeFingerprint,
   parseConversationTopic,
   TopicWireFrameAssembler,
+  V4_LOGICAL_SCHEMA_COMPATIBILITY,
+  V4_WIRE_PROTOCOL_VERSION,
   type CommandAck,
   type CommandEnvelope,
   type CommandsQueryParams,
@@ -202,6 +205,19 @@ export function createAgentConversationTransport(
   let runtimeRestartUpstream: { dispose(): void } | null = null;
   let runtimeLifecycleUpstream: { dispose(): void } | null = null;
   let runtimeGeneration = 0;
+  // T-540 E2E-only: Host subscribe count is the bounded-reconnect witness.
+  let subscribeCountForE2E = 0;
+  // T-540: monotonic ordinal for test-only E2E producer probes; real frames use
+  // the publisher's own ordinals. Never advances without an explicit probe.
+  let probeOrdinal = 1;
+  /**
+   * 对端最后报告的逻辑 schema 兼容标识。
+   *
+   * 只信 ACK 里的真实报告：没有报告（旧 runtime）就是 undefined，指纹落到
+   * "legacy"，不得用它推断兼容。runtime 换代时清空，避免把上一代的报告当成
+   * 新一代的事实。
+   */
+  let producerSchemaCompatibility: string | undefined;
   const targetWorkspaceKey = target.workspaceIdentity?.trim() || target.workspacePath;
   const lifecycleContext = {
     workspaceKey: targetWorkspaceKey,
@@ -218,6 +234,78 @@ export function createAgentConversationTransport(
     return bytes;
   };
   return {
+    get runtimeGeneration(): number {
+      return runtimeGeneration;
+    },
+    get subscribeCountForE2E(): number {
+      return subscribeCountForE2E;
+    },
+    get runtimeFingerprint(): string {
+      return formatV4RuntimeFingerprint(producerSchemaCompatibility);
+    },
+    emitSchemaProbe(options) {
+      // T-540: test-only producer seam. The snapshot comes from the live Host's
+      // own projection (never fabricated here). The frame travels through the
+      // same barrier/decoder/strict assembler as a real wire frame.
+      const probe = {
+        ...options.snapshot,
+        ...(options.mode === "incompatible"
+          ? {
+              control: {
+                ...options.snapshot.control,
+                lastError: {
+                  code: "stream_error",
+                  message: "Model stream terminated unexpectedly",
+                  recoverable: true,
+                  at: Date.now(),
+                  source: "provider",
+                  attribution: { leakedProducerField: "red" },
+                },
+              },
+            }
+          : {}),
+      };
+      if (options.mode === "restart") {
+        runtimeGeneration += 1;
+        producerSchemaCompatibility = V4_LOGICAL_SCHEMA_COMPATIBILITY;
+        barrier.clear();
+        decoder.clear();
+        topicBySubscriptionId.clear();
+        probeOrdinal = 1;
+        // A real Host restart emits lifecycle "available" AND "runtimeRestart"
+        // together; stores subscribed to lifecycle ignore the latter, so fire
+        // both channels here to reproduce the production recovery exactly.
+        for (const listener of runtimeLifecycleListeners) listener("available");
+        for (const listener of runtimeRestartListeners) listener("runtimeRestart");
+        return;
+      }
+      // A live initial frame already settled ordinal 1; the assembler drops any
+      // equal/lower ordinal, so the probe must be strictly newer. Recovery kind
+      // is the authoritative-replacement delivery the assembler accepts on a
+      // faulted route.
+      probeOrdinal += 1;
+      // A `complete` physical wire carries the logical frame under `frame`, not
+      // the wire-metadata fields inline. Build the frame first, then wrap it.
+      const frame = {
+        topic: options.topic,
+        subscriptionId: options.subscriptionId,
+        fromSeq: 0,
+        toSeq: probe.seq,
+        sentAt: Date.now(),
+        payload: { kind: "snapshot" as const, snapshot: probe },
+      };
+      const wire: ConversationTopicWireCandidate = {
+        wireVersion: V4_WIRE_PROTOCOL_VERSION,
+        kind: "complete",
+        deliveryKind: "recovery",
+        logicalFrameId: `t540-probe-${options.mode}-${probeOrdinal}`,
+        logicalFrameOrdinal: probeOrdinal,
+        topic: options.topic,
+        subscriptionId: options.subscriptionId,
+        frame,
+      };
+      barrier.accept(wire);
+    },
     readHostNow: () => readV4HostClock(hostClock === undefined ? getAgentV4HostClockSample(agentService) : hostClock),
     async subscribe(params: SubscribeParams): Promise<V4ConversationSubscribeResult> {
       const sessionId = parseConversationTopic(params.topic);
@@ -235,6 +323,7 @@ export function createAgentConversationTransport(
         topic: params.topic,
       });
       let pending: ReturnType<typeof barrier.begin> | undefined;
+      subscribeCountForE2E += 1;
       try {
         await ensureHandshake();
         pending = barrier.begin(params.topic);
@@ -277,6 +366,7 @@ export function createAgentConversationTransport(
           throw error;
         }
         topicBySubscriptionId.set(result.ack.subscriptionId, params.topic);
+        producerSchemaCompatibility = result.ack.schemaCompatibility;
         logger.lifecycle.info("v4 conversation subscription acknowledged", {
           ...lifecycleContext,
           durationMs: Date.now() - startedAt,
@@ -460,7 +550,12 @@ export function createAgentConversationTransport(
       params.signal?.throwIfAborted();
       await ensureHandshake();
       params.signal?.throwIfAborted();
-      if (target.createLocalMediaPreviewUrl && params.mediaType?.startsWith("video/")) {
+      // 只有预览可以拿本地 URL；Save As 必须拿到真实字节。
+      if (
+        params.purpose !== "export" &&
+        target.createLocalMediaPreviewUrl &&
+        params.mediaType?.startsWith("video/")
+      ) {
         const source = await agentService.attachmentPreviewSourceV4({
           ...workspace,
           sessionId: params.sessionId,
@@ -497,6 +592,7 @@ export function createAgentConversationTransport(
           ...(params.attachmentIndex !== undefined
             ? { attachmentIndex: params.attachmentIndex }
             : {}),
+          ...(params.purpose ? { purpose: params.purpose } : {}),
           offset,
           limit: PROTOCOL_V4_LIMITS.attachmentChunkMaxBytes,
         });
@@ -548,6 +644,7 @@ export function createAgentConversationTransport(
         ...(params.attachmentIndex !== undefined
           ? { attachmentIndex: params.attachmentIndex }
           : {}),
+        ...(params.purpose ? { purpose: params.purpose } : {}),
         offset: params.offset,
         limit: params.limit,
       });
@@ -619,6 +716,8 @@ export function createAgentConversationTransport(
         if (!target.workspaceIdentity?.trim())
           getLocalTtftObserver()?.interrupt(target.workspacePath);
         runtimeGeneration += 1;
+        // 上一代 runtime 的兼容报告不能继承到新一代：新运行时必须重新自报。
+        producerSchemaCompatibility = undefined;
         observeHostClockAvailability(true);
         // runtime generation 可复用 subId/ordinal；ownership 与 assembler 必须原子失效。
         barrier.clear();

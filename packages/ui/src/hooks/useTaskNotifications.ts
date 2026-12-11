@@ -172,10 +172,18 @@ export function useWorkspaceTerminalTaskNotifications({
       ...(endpointKey ? { endpointKey } : {}),
     };
     const store = acquireSessionsIndex(registryScope, zcodeAgentService);
+    let baselineRevision = store.getNotificationBaselineRevision();
     const syncState = () => {
+      const sessions = store.getSessions();
+      const nextRevision = store.getNotificationBaselineRevision();
+      // Replayed terminal states seed the next live edge instead of alerting on old work.
+      if (nextRevision !== baselineRevision) {
+        baselineRevision = nextRevision;
+        previousBySessionIdRef.current = toSessionMap(sessions);
+      }
       setIndexState({
         signature,
-        sessions: store.getSessions(),
+        sessions,
         status: store.getStatus(),
       });
     };

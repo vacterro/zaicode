@@ -284,8 +284,8 @@ test("layout lists keep the stored order, drop unknown ids, place new ones after
   const nav = normalizeZaicodeLayoutList(null, ZAICODE_NAV_ITEMS);
   assert.deepEqual(
     nav.filter((entry) => entry.visible).map((entry) => entry.id),
-    ["saihome", "newTask", "zaicode", "scheduler"],
-    "SAIHOME (T-56) + New task + ZAICODE + SCHEDULER (SRC-038) by default (SUBCHAT gone, SRC-062)",
+    ["saihome", "newTask", "zaicode", "scheduler", "aiDirector"],
+    "SAIHOME (T-56) + New task + ZAICODE + SCHEDULER (SRC-038) + AI DIRECTOR (T-620 embedded workspace) by default (SUBCHAT gone, SRC-062)",
   );
   assert.deepEqual(moveZaicodeLayoutEntry(nav, "zaicode", -1).slice(1, 3).map((entry) => entry.id), ["zaicode", "newTask"]);
   assert.equal(placeZaicodeLayoutEntry(nav, "settings", 0)[0]!.id, "settings");

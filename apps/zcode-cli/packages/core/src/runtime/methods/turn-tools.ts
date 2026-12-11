@@ -1,3 +1,4 @@
+import type { AssistantTiming } from "@zcode/contracts";
 import { createPartId, traceContextToLogContext, TurnMachineImpl } from "../deps.js";
 import type {
   MessageId,
@@ -17,16 +18,16 @@ import {
   stringifyToolResultOutput,
   toRecordInput,
 } from "../helpers/index.js";
-import { persistToolResultMediaAttachments } from "../helpers/tool-result-media-persistence.js";
 import type { RuntimeModelTextResult, StreamedToolExecutionResult } from "../types.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import { emitSyntheticStreamedToolError } from "./streaming-tool-synthetic-result.js";
 import {
   persistPendingToolPart,
+  persistTerminalToolPart,
   projectToolNameForNonEmptyBoundary,
 } from "./tool-part-persistence.js";
 import { persistToolModelStepFinish } from "./turn-step-finish.js";
-import { completedToolPartMetadata, mcpToolPartMetadata } from "./tool-part-metadata.js";
+import { mcpToolPartMetadata } from "./tool-part-metadata.js";
 import { drainInlineGuideForNextRequest } from "./turn-guide-drain.js";
 import { handleToolCallAnomalyWarnings } from "./turn-tool-warnings.js";
 import { emitNestedModelUsageEvents } from "./turn-nested-model-usage.js";
@@ -37,6 +38,7 @@ import {
   recordCompletedToolBatch,
 } from "./turn-loop-state.js";
 import { recordToolUsageFromResult } from "./turn-tool-usage.js";
+import { captureBatchSourceGenerationBeforeExecution, recordQualityEvidenceFromToolResult } from "./quality-evidence-producer.js";
 import { recordBrowserTurnToolResult } from "../../repl/browser-turn-state.js";
 import { createRuntimeToolResultEntry } from "../../agent/message-history.js";
 import { commitTurnRequestEntries } from "./turn-output-token-continuation.js";
@@ -56,7 +58,6 @@ export async function executeToolCallsForModelStep(
   if (!model) {
     throw new Error("Model-backed tool execution requires the loop Model");
   }
-  const modelSelection = { providerId: model.providerId, modelId: model.modelId };
   const coreToolCalls: ToolCall[] = options.toolCalls.map((tc) => ({
     id: tc.id as ToolCallId,
     // Model step admission 已完成类型/ID 校验；这里保留可恢复的原始空白名称，
@@ -75,6 +76,7 @@ export async function executeToolCallsForModelStep(
       declarationIndex: number;
       input: Record<string, unknown>;
       startedAt: number;
+      initializedAt?: number;
     }
   >();
   for (const [declarationIndex, toolCall] of coreToolCalls.entries()) {
@@ -85,6 +87,7 @@ export async function executeToolCallsForModelStep(
         partID: streamed.partID,
         input: streamed.input,
         startedAt: streamed.result.startedAt.getTime(),
+        initializedAt: streamed.initializedAt,
       });
       if (streamed.ledgerRecorded === false) {
         await persistPendingToolPart(this, {
@@ -115,11 +118,13 @@ export async function executeToolCallsForModelStep(
     }
     const partID = createPartId();
     const normalizedInput = toRecordInput(toolCall.input);
+    const initializedAt = Date.now();
     toolParts.set(toolCall.id, {
       declarationIndex,
       partID,
       input: normalizedInput,
-      startedAt: Date.now(),
+      startedAt: initializedAt,
+      initializedAt,
     });
     await persistPendingToolPart(this, {
       assistantMessageId: options.assistantMessageId,
@@ -186,6 +191,7 @@ export async function executeToolCallsForModelStep(
       model: state.model,
       ...(state.toolDisallowlist ? { toolDisallowlist: state.toolDisallowlist } : {}),
       onBatchStart: async (toolCallIds) => {
+        await captureBatchSourceGenerationBeforeExecution(this, toolCallIds, toolCallById);
         // 已取消的 batch 仍由 executor 返回 cancelled results，但不能把从未进入
         // handler 的 tool parts 误标记为 running。
         if (state.turnAbortSignal?.aborted) return;
@@ -278,77 +284,32 @@ export async function executeToolCallsForModelStep(
   });
 
   this.logger?.debug("Injecting tool results", { resultCount: results.length });
+  const toolTiming: NonNullable<AssistantTiming["tools"]>[number][] = [];
   let deferredCheckpointCancellation: unknown;
   for (const result of results) {
     await recordToolUsageFromResult(this, result, options.modelTraceContext);
     const content = stringifyToolResultOutput(result);
+    const serializedAt = Date.now();
     const isError = isErrorForToolResult(result);
     const projectedResultToolName = projectToolNameForNonEmptyBoundary(result.toolName);
     const persisted = toolParts.get(result.toolCallId);
+    let persistedAt: number | undefined;
     if (persisted) {
-      const mediaPersistence = result.success
-        ? await persistToolResultMediaAttachments({
-            artifactStore: this.artifactStore,
-            assistantMessageId: options.assistantMessageId,
-            content: modelContentForToolResult(result),
-            sessionId: this.sessionId,
-            sessionStore: this.sessionStore,
-            signal: state.turnAbortSignal,
-            toolCallId: result.toolCallId,
-            toolName: result.toolName,
-            traceContext: options.modelTraceContext,
-            turnId: state.turnId,
-          })
-        : undefined;
-      await this.persistPart(
-        {
-          id: persisted.partID,
-          sessionID: this.sessionId,
-          messageID: options.assistantMessageId,
-          type: "tool",
-          callID: result.toolCallId,
-          declarationIndex: persisted.declarationIndex,
-          tool: projectedResultToolName.toolName,
-          metadata: projectedResultToolName.metadata,
-          state: result.success
-            ? {
-                status: "completed",
-                input: persisted.input,
-                output: content,
-                title: projectedResultToolName.toolName,
-                metadata: {
-                  ...completedToolPartMetadata(result),
-                  ...(mediaPersistence
-                    ? { modelContentLayout: mediaPersistence.modelContentLayout }
-                    : {}),
-                },
-                time: {
-                  start: result.startedAt.getTime(),
-                  end: result.completedAt.getTime(),
-                },
-                ...(mediaPersistence ? { attachments: mediaPersistence.attachments } : {}),
-              }
-            : {
-                status: "error",
-                input: persisted.input,
-                error: result.error?.message ?? content,
-                // state.error 面向 UI / 日志，可能比模型实际收到的
-                // modelContent 更笼统；仅附加保存 string 内容供冷恢复精确重放。
-                metadata: {
-                  ...mcpToolPartMetadata(
-                    this.registry.getMetadata(result.toolName)?.mcpPresentation,
-                  ),
-                  ...(typeof result.modelContent === "string"
-                    ? { modelContent: result.modelContent }
-                    : {}),
-                },
-                time: {
-                  start: result.startedAt.getTime(),
-                  end: result.completedAt.getTime(),
-                },
-              },
-        },
+      persistedAt = await persistTerminalToolPart(this, {
+        ...persisted,
+        assistantMessageId: options.assistantMessageId,
+        content,
+        result,
+        signal: state.turnAbortSignal,
+        traceContext: options.modelTraceContext,
+        turnId: state.turnId,
+      });
+      // T-659 §6: the runtime that executed the tool owns the quality receipt.
+      await recordQualityEvidenceFromToolResult(
+        this,
+        result,
         options.modelTraceContext,
+        persisted.input,
       );
     }
     this.logger?.debug("addToolResult", {
@@ -365,6 +326,16 @@ export async function executeToolCallsForModelStep(
         isError,
       ),
     ]);
+    if (persistedAt !== undefined) {
+      toolTiming.push({
+        callId: result.toolCallId,
+        initializedAt: persisted?.initializedAt,
+        serializedAt,
+        persistedAt,
+        availableToHistoryAt: Date.now(),
+      });
+      options.result.timing = { ...options.result.timing, tools: toolTiming };
+    }
     try {
       // checkpoint 是 tool result 闭合后的附加操作。Stop 若在这里
       // 触发，必须先继续提交所有 sibling tool results，不能提前进入 reminder flush。

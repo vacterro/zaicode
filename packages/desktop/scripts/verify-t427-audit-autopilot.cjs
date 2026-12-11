@@ -192,7 +192,36 @@ function startStubProvider(options = {}) {
       });
       const chunk = (payload) => res.write(`data: ${JSON.stringify(payload)}\n\n`);
       const id = `chatcmpl-t427-${state.answered}`;
-      const base = { id, object: "chat.completion.chunk", created: Math.floor(Date.now() / 1000), model: STUB_MODEL_ID };
+      // Echo the requested model so a scenario can address a second, distinct
+      // model id through the same loopback provider (director-model separation).
+      const requestedModel = typeof parsed?.model === "string" && parsed.model.trim() ? parsed.model.trim() : STUB_MODEL_ID;
+      const base = { id, object: "chat.completion.chunk", created: Math.floor(Date.now() / 1000), model: requestedModel };
+
+      // T-687 supervisory consult: the independent Director model is asked for a
+      // structured action between verification rounds. 修复依据:默认分支只会
+      // 答 "ok",让每次咨询走两轮 schema 纠错后 FALLBACK,白白烧掉
+      // max-model-calls 预算;这里按协议返回一次合法 JSON 决策。
+      const isSupervisoryConsult = messages.some(
+        (message) =>
+          typeof message?.content === "string" &&
+          message.content.includes("independent AI Director supervising software engineering projects"),
+      );
+      if (isSupervisoryConsult) {
+        const payload = {
+          action: "REQUEST_FULL_A3",
+          rationale: "Fixture Director: an independent full audit of the current revision is required.",
+          evidenceRefs: ["fixture-supervisory-decision"],
+          directive: null,
+          verificationScope: null,
+          strategyChange: null,
+        };
+        chunk({ ...base, choices: [{ index: 0, delta: { role: "assistant", content: JSON.stringify(payload) }, finish_reason: null }] });
+        chunk({ ...base, choices: [{ index: 0, delta: {}, finish_reason: "stop" }], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } });
+        res.write("data: [DONE]\n\n");
+        res.end();
+        state.answered += 1;
+        return;
+      }
 
       if (isAuditWave && askFirst && !alreadyAsked && !alreadyWrote) {
         // The operator's exact scenario. The tool is not in this job's table, so
@@ -307,9 +336,32 @@ function startStubProvider(options = {}) {
 }
 
 /** Seeds the stub through the profile's own legacy config.json import path. */
-function writeStubProviderConfig(profile, baseUrl) {
+function writeStubProviderConfig(profile, baseUrl, extraModelIds = []) {
   const configDir = path.join(profile, ".zaicode", "v2");
   fs.mkdirSync(configDir, { recursive: true });
+  const models = {
+    [STUB_MODEL_ID]: {
+      id: STUB_MODEL_ID,
+      name: "T-427 stub model",
+      attachment: true,
+      tool_call: true,
+      limit: { context: 200000, output: 8192 },
+      modalities: { input: ["text"], output: ["text"] },
+      kinds: ["openai-compatible"],
+      defaultKind: "openai-compatible",
+    },
+  };
+  // A distinct Director model id served by the same loopback provider: the
+  // packaged product must carry the configured Director identity instead of
+  // silently collapsing every role onto one model.
+  for (const id of extraModelIds) {
+    if (!id || models[id]) continue;
+    models[id] = {
+      ...models[STUB_MODEL_ID],
+      id,
+      name: id,
+    };
+  }
   const config = {
     provider: {
       "t427-stub": {
@@ -321,18 +373,7 @@ function writeStubProviderConfig(profile, baseUrl) {
         source: "custom",
         enabled: true,
         options: { baseURL: baseUrl, apiKey: "t427-stub-key" },
-        models: {
-          [STUB_MODEL_ID]: {
-            id: STUB_MODEL_ID,
-            name: "T-427 stub model",
-            attachment: true,
-            tool_call: true,
-            limit: { context: 200000, output: 8192 },
-            modalities: { input: ["text"], output: ["text"] },
-            kinds: ["openai-compatible"],
-            defaultKind: "openai-compatible",
-          },
-        },
+        models,
       },
     },
   };
@@ -402,6 +443,11 @@ async function openApp(profile, workspace) {
       const body = document.body.innerText.trim();
       return body.length > 100 && !body.includes("ZAICODE will open when preparation finishes");
     },
+    null,
+    { timeout: 180_000 },
+  );
+  await page.waitForFunction(
+    () => document.body.classList.contains("zcode-startup-ready"),
     null,
     { timeout: 180_000 },
   );
@@ -689,7 +735,7 @@ async function main() {
     limits: [],
   };
 
-  const tempBase = path.join(process.env.LOCALAPPDATA ?? os.tmpdir(), "Temp");
+  const tempBase = os.tmpdir();
   fs.mkdirSync(tempBase, { recursive: true });
   const profile = fs.mkdtempSync(path.join(tempBase, "zaicode-t427-"));
   const workspace = path.join(profile, "workspace");
@@ -1029,7 +1075,24 @@ async function main() {
   console.log(`PASS T-427 audit autopilot -> ${receiptPath}`);
 }
 
-main().catch((error) => {
-  console.error(error?.stack ?? String(error));
-  process.exitCode = 1;
-});
+module.exports = {
+  PROJECT_NAME,
+  STUB_MODEL_ID,
+  STUB_PROVIDER_ID,
+  openApp,
+  profileEnv,
+  readAuditCampaigns,
+  readAutopilotCampaigns,
+  readWaveDispatch,
+  shutdown,
+  startStubProvider,
+  waitFor,
+  writeStubProviderConfig,
+};
+
+if (require.main === module) {
+  main().catch((error) => {
+    console.error(error?.stack ?? String(error));
+    process.exitCode = 1;
+  });
+}

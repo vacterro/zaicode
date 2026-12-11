@@ -2,10 +2,18 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   ZAICODE_ORPHAN_SHELL_MIN_AGE_MS,
+  buildZaicodeOrphanSweepDeps,
+  collectZaicodeOwnedDescendants,
   isZaicodeAgentShell,
+  isZaicodeOwnedTree,
+  isZaicodeTreeExited,
   parseZaicodeProcessTable,
   selectZaicodeOrphanAgentShells,
   sweepZaicodeOrphanAgentShells,
+  verifyZaicodeOrphansAgainstRows,
+  type ZaicodeOrphanProcessAdapter,
+  type ZaicodeOrphanSweepDeps,
+  type ZaicodeOrphanTerminationTarget,
   type ZaicodeProcessRow,
 } from "../src/main/zaicodeOrphanShells.js";
 
@@ -18,30 +26,62 @@ function row(pid: number, parentPid: number, name: string, createdAt: string, co
   return { pid, parentPid, name, commandLine, createdAtMs: at(createdAt) };
 }
 
+const sameRow = (left: ZaicodeProcessRow, right: ZaicodeProcessRow): boolean =>
+  left.pid === right.pid &&
+  left.createdAtMs === right.createdAtMs &&
+  left.parentPid === right.parentPid &&
+  left.commandLine === right.commandLine;
+
 // The machine on 2026-09-30: what three agent `node --test` pipelines of 27.09 left behind, next to a live agent.
 const live = [
   row(60020, 63208, "ZAICODE.exe", "2026-09-29T19:51:23Z"),
   row(55996, 60020, "ZAICODE.exe", "2026-09-29T19:51:25Z"),
   row(36292, 55996, "ZAICODE.exe", "2026-09-29T19:51:31Z", ""),
-  // this app's agent, running a command right now: its owner (36292) lives
   row(70001, 36292, "bash.exe", "2026-09-29T21:00:00Z", agentCommand("pnpm test")),
   row(70002, 70001, "node.exe", "2026-09-29T21:00:01Z"),
-  // tree 1: `for i in 1 2 3; do node --test | grep; done`, owner 26508 gone; the forks carry the same command line
   row(38228, 26508, "bash.exe", "2026-09-27T16:19:23Z", agentCommand("for i in 1 2 3; do node --test | grep -E x; done")),
   row(67172, 38228, "bash.exe", "2026-09-27T16:20:27Z", agentCommand("for i in 1 2 3; do node --test | grep -E x; done")),
   row(27548, 38228, "bash.exe", "2026-09-27T16:20:27Z", agentCommand("for i in 1 2 3; do node --test | grep -E x; done")),
   row(33296, 67172, "node.exe", "2026-09-27T16:20:27Z"),
   row(55432, 32424, "ugrep.exe", "2026-09-27T16:20:27Z"),
   row(32424, 27548, "bash.exe", "2026-09-27T16:20:27Z", agentCommand("for i in 1 2 3; do node --test | grep -E x; done")),
-  // tree 2: owner 44188 gone
   row(47956, 44188, "bash.exe", "2026-09-27T16:20:38Z", agentCommand("node --test w7.test.js 2>&1 | head -60")),
   row(33208, 47956, "bash.exe", "2026-09-27T16:20:39Z", agentCommand("node --test w7.test.js 2>&1 | head -60")),
-  // a terminal the operator opened: a shell, but not an agent's
   row(80001, 99999, "bash.exe", "2026-09-27T10:00:00Z", `"${BASH}" --login -i`),
-  // 9router, started by hand long ago and orphaned on purpose: not a shell at all
   row(53112, 32960, "node.exe", "2026-09-27T04:02:12Z"),
 ];
 const NOW = at("2026-09-29T22:00:00Z");
+const APP_STARTED = at("2026-09-29T19:51:23Z");
+
+function targetFor(candidate: ZaicodeProcessRow, rows: readonly ZaicodeProcessRow[]): ZaicodeOrphanTerminationTarget | undefined {
+  const identity = rows.find((entry) => sameRow(entry, candidate));
+  return identity
+    ? { candidate, identity, descendants: collectZaicodeOwnedDescendants(identity, rows) }
+    : undefined;
+}
+
+function completeDeps(
+  table: () => readonly ZaicodeProcessRow[],
+  overrides: Partial<ZaicodeOrphanSweepDeps> = {},
+): ZaicodeOrphanSweepDeps {
+  return {
+    scan: async () => table(),
+    kill: async () => true,
+    log: () => {},
+    now: () => NOW,
+    verifyIdentity: async (candidates) => verifyZaicodeOrphansAgainstRows(candidates, table()),
+    fenceIdentity: async (candidate) => targetFor(candidate, table()),
+    verifyOwnership: async (target) => isZaicodeOwnedTree(target, table()),
+    verifyDescendants: async (target) => isZaicodeTreeExited(target, table()),
+    terminate: async () => ({
+      outcome: "TREE_EXIT_CONFIRMED",
+      requestAccepted: true,
+      rootExited: true,
+      treeExited: true,
+    }),
+    ...overrides,
+  };
+}
 
 test("O1 an agent shell whose owner is gone is selected; its forks and children ride along with the root", () => {
   const picked = selectZaicodeOrphanAgentShells(live, NOW - ZAICODE_ORPHAN_SHELL_MIN_AGE_MS).map((shell) => shell.pid);
@@ -106,35 +146,222 @@ test("O6 the scan's JSON: an array, a single object, missing command lines and j
   assert.deepEqual(parseZaicodeProcessTable("  "), []);
 });
 
-test("O7 a sweep kills every orphan root, logs each one, keeps the start-up orphans and never throws", async () => {
+test("O7 a sweep terminates every legitimate owned orphan and reports each typed outcome", async () => {
   const killed: number[] = [];
   const logs: string[] = [];
-  const appStartedAtMs = at("2026-09-29T19:51:23Z");
-  const result = await sweepZaicodeOrphanAgentShells(appStartedAtMs, {
-    scan: async () => live,
-    kill: async (pid) => {
-      killed.push(pid);
-      return pid !== 47956;
-    },
+  const deps = completeDeps(() => live, {
     log: (message) => logs.push(message),
-    // right after start: only what is older than this app is fair game
-    now: () => appStartedAtMs + 20_000,
+    now: () => APP_STARTED + 20_000,
+    terminate: async (candidate) => {
+      killed.push(candidate.pid);
+      return {
+        outcome: candidate.pid === 47956 ? "TERMINATION_FAILED" : "TREE_EXIT_CONFIRMED",
+        requestAccepted: candidate.pid !== 47956,
+        rootExited: candidate.pid !== 47956,
+        treeExited: candidate.pid !== 47956,
+      };
+    },
   });
+  const result = await sweepZaicodeOrphanAgentShells(APP_STARTED, deps);
   assert.deepEqual(killed, [38228, 47956]);
   assert.deepEqual(result.killed, [38228]);
+  assert.deepEqual(result.released, [38228]);
   assert.deepEqual(result.failed, [47956]);
-  assert.equal(logs.length, 2);
-  assert.match(logs[0]!, /stopped an agent shell left without its owner: pid 38228 \(parent 26508 gone\)/);
-  assert.match(logs[1]!, /could not stop/);
+  assert.deepEqual(result.unconfirmed, [47956]);
+  assert.deepEqual(result.outcomes, { 38228: "TREE_EXIT_CONFIRMED", 47956: "TERMINATION_FAILED" });
+  assert.ok(logs.some((entry) => /complete owned tree exit confirmed: pid 38228/.test(entry)));
+  assert.ok(logs.some((entry) => /kill failed for pid 47956/.test(entry)));
 
-  const failing = await sweepZaicodeOrphanAgentShells(appStartedAtMs, {
+  const failing = await sweepZaicodeOrphanAgentShells(APP_STARTED, {
+    ...deps,
     scan: async () => {
       throw new Error("powershell missing");
     },
-    kill: async () => assert.fail("nothing to kill"),
-    log: (message) => logs.push(message),
-    now: () => appStartedAtMs,
   });
-  assert.deepEqual(failing, { found: [], killed: [], failed: [] });
+  assert.deepEqual(failing, { found: [], killed: [], failed: [], unconfirmed: [], released: [], outcomes: {} });
   assert.match(logs.at(-1)!, /process scan failed: powershell missing/);
+});
+
+test("O8 a PID reused between scan and kill is never signalled; stable identity still terminates", async () => {
+  const candidates = [row(38228, 26508, "bash.exe", "2026-09-27T16:19:23Z", agentCommand("stale"))];
+  const reused = [row(38228, 11111, "bash.exe", "2026-09-26T08:00:00Z", agentCommand("unrelated"))];
+  const killed: number[] = [];
+  const logs: string[] = [];
+  const verify = (candidateList: readonly { pid: number; parentPid: number; createdAtMs: number; commandLine: string }[], rows: readonly ZaicodeProcessRow[]) =>
+    verifyZaicodeOrphansAgainstRows(candidateList, rows);
+
+  // `reused` is younger than the app, so selection filters it out. Keep the
+  // scanned row's identity but use a later clock to exercise scan-to-kill reuse.
+  const reusedNow = APP_STARTED + 24 * 60 * 60_000;
+  const reusedResult = await sweepZaicodeOrphanAgentShells(APP_STARTED, completeDeps(() => reused, {
+    log: (message) => logs.push(message),
+    now: () => reusedNow,
+    verifyIdentity: async () => new Set<number>(),
+    fenceIdentity: async (candidate) => targetFor(candidate, reused),
+    terminate: async (candidate) => {
+      killed.push(candidate.pid);
+      return { outcome: "TERMINATION_REQUESTED", requestAccepted: true, rootExited: false, treeExited: false };
+    },
+  }));
+  assert.deepEqual(killed, [], "a reused PID must not be killed");
+  assert.deepEqual(reusedResult.unconfirmed, [38228]);
+  assert.ok(logs.some((entry) => /identity changed before kill, skipped pid 38228/.test(entry)));
+
+  const unavailable = await sweepZaicodeOrphanAgentShells(APP_STARTED, completeDeps(() => candidates, {
+    log: (message) => logs.push(message),
+    now: () => at("2026-11-25T08:01:00Z"),
+    verifyIdentity: async () => {
+      throw new Error("CIM unavailable");
+    },
+  }));
+  assert.deepEqual(killed, [], "an unavailable identity read grants no kills");
+  assert.deepEqual(unavailable.unconfirmed, [38228]);
+  assert.ok(logs.some((entry) => /identity recheck failed: CIM unavailable/.test(entry)));
+
+  const passed = await sweepZaicodeOrphanAgentShells(APP_STARTED, completeDeps(() => candidates, {
+    now: () => at("2026-11-25T08:01:00Z"),
+    verifyIdentity: async (found) => verify(found, candidates),
+  }));
+  assert.deepEqual(passed.released, [38228], "unchanged identity may terminate and settle");
+  assert.deepEqual(passed.unconfirmed, []);
+});
+
+test("O9 termination fences identity, ownership and descendants at each kill boundary", async () => {
+  const first = row(38228, 26508, "bash.exe", "2026-09-27T16:19:23Z", agentCommand("stale A"));
+  const second = row(47956, 44188, "bash.exe", "2026-09-27T16:20:38Z", agentCommand("stale B"));
+  const stable = [first, second];
+  const now = () => at("2026-11-25T08:01:00Z");
+
+  const beforeFence: number[] = [];
+  const changedSecond = [first, { ...second, createdAtMs: at("2026-11-25T07:00:00Z") }];
+  const beforeFenceResult = await sweepZaicodeOrphanAgentShells(APP_STARTED, completeDeps(() => stable, {
+    now,
+    fenceIdentity: async (candidate) => targetFor(candidate, changedSecond),
+    terminate: async (candidate) => {
+      beforeFence.push(candidate.pid);
+      return { outcome: "TREE_EXIT_CONFIRMED", requestAccepted: true, rootExited: true, treeExited: true };
+    },
+  }));
+  assert.deepEqual(beforeFence, [first.pid], "second identity changed before its own fence");
+  assert.deepEqual(beforeFenceResult.unconfirmed, [second.pid]);
+
+  const delayed: number[] = [];
+  let boundaryRows: readonly ZaicodeProcessRow[] = stable;
+  const delayedResult = await sweepZaicodeOrphanAgentShells(APP_STARTED, completeDeps(() => stable, {
+    now,
+    fenceIdentity: async (candidate) => targetFor(candidate, boundaryRows),
+    terminate: async (candidate) => {
+      delayed.push(candidate.pid);
+      if (candidate.pid === first.pid) {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        boundaryRows = changedSecond;
+      }
+      return { outcome: "TREE_EXIT_CONFIRMED", requestAccepted: true, rootExited: true, treeExited: true };
+    },
+  }));
+  assert.deepEqual(delayed, [first.pid]);
+  assert.deepEqual(delayedResult.unconfirmed, [second.pid], "later candidate re-fenced after slow earlier kill");
+
+  const unavailable = await sweepZaicodeOrphanAgentShells(APP_STARTED, completeDeps(() => stable, {
+    now,
+    fenceIdentity: async () => {
+      throw new Error("identity unavailable");
+    },
+  }));
+  assert.deepEqual(unavailable.killed, [], "unavailable boundary identity grants no kill");
+  assert.deepEqual(unavailable.unconfirmed, [first.pid, second.pid]);
+
+  const ownershipChanged = [row(38228, 4, "bash.exe", "2026-09-29T10:00:00Z", agentCommand("reparented"))];
+  assert.equal(
+    isZaicodeOwnedTree({ candidate: first, identity: first, descendants: [] }, ownershipChanged),
+    false,
+    "a changed root identity must not authorize termination",
+  );
+  const denied = await sweepZaicodeOrphanAgentShells(APP_STARTED, completeDeps(() => [first], {
+    now,
+    verifyOwnership: async () => false,
+  }));
+  assert.deepEqual(denied.killed, [], "unknown ownership fails closed");
+  assert.deepEqual(denied.unconfirmed, [first.pid]);
+
+  const unknownDescendant = row(91000, first.pid, "node.exe", "2026-09-27T16:20:00Z");
+  const changedDescendant = { ...unknownDescendant, createdAtMs: at("2026-11-25T07:00:00Z") };
+  const unverifiedTarget: ZaicodeOrphanTerminationTarget = {
+    candidate: first,
+    identity: first,
+    descendants: [unknownDescendant],
+  };
+  const descendantDenied = await sweepZaicodeOrphanAgentShells(APP_STARTED, completeDeps(() => [first], {
+    now,
+    fenceIdentity: async () => unverifiedTarget,
+    verifyOwnership: async (target) => isZaicodeOwnedTree(target, [first, changedDescendant]),
+  }));
+  assert.deepEqual(descendantDenied.killed, [], "an unverified descendant must not be assumed owned");
+
+  const failed = await sweepZaicodeOrphanAgentShells(APP_STARTED, completeDeps(() => [first], {
+    now,
+    terminate: async () => ({ outcome: "TERMINATION_FAILED", requestAccepted: false, rootExited: false, treeExited: false }),
+  }));
+  assert.deepEqual(failed.failed, [first.pid]);
+  assert.deepEqual(failed.unconfirmed, [first.pid], "a failed kill is never a confirmed release");
+
+  const thrown = await sweepZaicodeOrphanAgentShells(APP_STARTED, completeDeps(() => stable, {
+    now,
+    terminate: async (candidate) => {
+      if (candidate.pid === first.pid) throw new Error("taskkill crashed");
+      return { outcome: "TREE_EXIT_CONFIRMED", requestAccepted: true, rootExited: true, treeExited: true };
+    },
+  }));
+  assert.deepEqual(thrown.failed, [first.pid]);
+  assert.deepEqual(thrown.released, [second.pid], "one failed candidate cannot block independent candidates");
+
+  const leftover = await sweepZaicodeOrphanAgentShells(APP_STARTED, completeDeps(() => [first], {
+    now,
+    terminate: async () => ({ outcome: "ROOT_EXIT_CONFIRMED", requestAccepted: true, rootExited: true, treeExited: false }),
+    verifyDescendants: async () => false,
+  }));
+  assert.deepEqual(leftover.killed, [first.pid], "root kill may succeed");
+  assert.deepEqual(leftover.released, []);
+  assert.deepEqual(leftover.unconfirmed, [first.pid], "a surviving descendant leaves settlement unconfirmed");
+  assert.ok(leftover.unconfirmed.every((pid) => leftover.released.includes(pid) === false), "unconfirmed is never a verified release");
+});
+
+test("O10 production dependency builder wires fresh identity, ownership, termination and tree settlement", async () => {
+  const first = row(38228, 26508, "bash.exe", "2026-09-27T16:19:23Z", agentCommand("stale A"));
+  const second = row(47956, 44188, "bash.exe", "2026-09-27T16:20:38Z", agentCommand("stale B"));
+  let table: readonly ZaicodeProcessRow[] = [first, second];
+  const calls: string[] = [];
+  const adapter: ZaicodeOrphanProcessAdapter = {
+    readFreshRows: async () => {
+      calls.push("read");
+      return table;
+    },
+    verifyIdentity: async () => {
+      calls.push("verify");
+      return true;
+    },
+    currentIdentities: async (identities) => {
+      calls.push("current");
+      return identities;
+    },
+    captureDescendants: async () => {
+      calls.push("descendants");
+      return [];
+    },
+    terminate: async ({ candidate }) => {
+      calls.push(`terminate:${candidate.pid}`);
+      table = table.filter((entry) => entry.pid !== candidate.pid);
+      return { requestAccepted: true, rootExited: true, treeExited: false };
+    },
+  };
+  const deps = buildZaicodeOrphanSweepDeps({ appStartedAtMs: APP_STARTED, log: () => {} }, adapter);
+  const result = await sweepZaicodeOrphanAgentShells(APP_STARTED, {
+    ...deps,
+    scan: adapter.readFreshRows,
+    now: () => NOW,
+  });
+  assert.deepEqual(result.released, [first.pid, second.pid]);
+  assert.deepEqual(result.unconfirmed, []);
+  assert.equal(calls.filter((entry) => entry.startsWith("terminate:")).length, 2);
+  assert.ok(calls.includes("verify") && calls.includes("current") && calls.includes("descendants"));
 });

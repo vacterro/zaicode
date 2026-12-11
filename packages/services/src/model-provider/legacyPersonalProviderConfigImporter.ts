@@ -76,7 +76,9 @@ export function importLegacyPersonalProviderConfig(
       providerId,
       // 旧启停是用户意图；遗漏 false 会被统一默认值重新启用，必须保留在规则外层。
       ...(legacy.enabled !== undefined ? { enabled: legacy.enabled } : {}),
-      ...(providerName && providerName !== providerId ? { providerName } : {}),
+      // A custom provider's name is user intent; dropping it when it happens to
+      // equal the id leaves the UI with an "undefined" provider label.
+      ...(providerName ? { providerName } : {}),
       config: createPersonalProviderConfig(legacy, modelIds),
     });
 

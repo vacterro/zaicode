@@ -36,15 +36,21 @@ export type QueueEditOutcome = "saved" | "stale" | "refused";
 
 /**
  * A queued message is editable while no dispatch owns it. A reserved or
- * promoting item is already being sent, and a steering item is already
- * submitted: both would race the edit.
+ * promoting item is already being sent, and a sendQueuedNow promotion
+ * (`submitting`) already owns the payload: both would race the edit.
+ *
+ * `steering` is NOT such a state for a guide-lane item: SRC-557 §6 requires the
+ * pending bubble to be editable, and the runtime's pending-input edit fence
+ * (`beginPendingInputEdit`) holds it out of the guide drain while the text and
+ * attachment writes land. Other `steering` items are still refused.
  */
 export function isQueueItemEditable(item: QueueEditItem | null | undefined): boolean {
   if (!item) return false;
   // compact is a typed maintenance intent, not operator text.
   if (item.kind === "compact") return false;
   if (item.dispatch.state !== "queued") return false;
-  if (item.steer.state === "submitting" || item.steer.state === "steering") return false;
+  if (item.steer.state === "submitting") return false;
+  if (item.steer.state === "steering" && item.delivery.admitted !== "guide") return false;
   return true;
 }
 

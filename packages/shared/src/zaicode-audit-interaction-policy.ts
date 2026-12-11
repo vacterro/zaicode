@@ -22,6 +22,17 @@ import type { ZaicodeJobAuditMetadata } from "./zaicode-jobs.js";
 export const ZAICODE_ASK_USER_QUESTION_TOOL_NAME = "AskUserQuestion";
 
 /**
+ * 计划模式工具名，与 core 的 ENTER/EXIT_PLAN_MODE_TOOL_NAME 同一字符串。
+ *
+ * SAIHANDOFF-5 §5：一次已经授权的只读审计里，模型仍能把「提出实施计划并请人
+ * 批准」当成下一步。ExitPlanMode 需要人类点批准（plan.exit），于是无人值守的
+ * 审计就停在一个它根本不该发起的对话框上——这是审计缺陷，不是安全边界。
+ * 审计角色不拥有实施权限，也不能靠"批准计划"把自己变成实施者。
+ */
+export const ZAICODE_ENTER_PLAN_MODE_TOOL_NAME = "EnterPlanMode";
+export const ZAICODE_EXIT_PLAN_MODE_TOOL_NAME = "ExitPlanMode";
+
+/**
  * A3 审计作业里不应暴露给模型的会话确认工具。
  *
  * 为什么是「不暴露」而不是「拒绝」：模型看不到工具就不会把它当成一个可用的下一步；
@@ -30,6 +41,10 @@ export const ZAICODE_ASK_USER_QUESTION_TOOL_NAME = "AskUserQuestion";
  */
 export const ZAICODE_AUDIT_DISALLOWED_TOOLS: readonly string[] = [
   ZAICODE_ASK_USER_QUESTION_TOOL_NAME,
+  // §5: an already authorized auditor neither enters a planning phase nor asks
+  // for approval to stop planning; both would hand a routine wave step to a human.
+  ZAICODE_ENTER_PLAN_MODE_TOOL_NAME,
+  ZAICODE_EXIT_PLAN_MODE_TOOL_NAME,
 ];
 
 /**
@@ -44,6 +59,8 @@ export function isZaicodeAuditJob(
   if (!auditMetadata) return false;
   return Boolean(auditMetadata.campaignId && auditMetadata.waveId);
 }
+
+export const ZAICODE_AUDIT_WAVE_PRODUCER_ID = "zaicode-audit-wave";
 
 /**
  * 把作业级禁用名单并进 agent 自己的 denylist。

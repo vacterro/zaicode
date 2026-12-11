@@ -107,6 +107,42 @@ test("a 'user decision' on content is the agent's to make; credentials are not",
   assert.equal(isHumanOnlyBlocker("missing README.ee.md"), false);
 });
 
+test("canonical SAIPEN operator-required blockers name a human dependency, not agent work", () => {
+  // `cc all` is driven by the BOARD blocker text. SAIPEN writes these canonical
+  // markers for work only an operator can lift; pushing them back to the agent as
+  // an engineering choice made T-166 repeat the same audit unbounded.
+  for (const text of [
+    "OPERATOR_REQUIRED",
+    "OPERATOR_REQUIRED: signing in to the live account needs credentials",
+    "blocker: OPERATOR_REQUIRED -- see the operator action",
+    "WAIT_USER_DECISION",
+    "VENDOR_ACCEPTANCE_BLOCKED",
+    "EXTERNAL_PAID_RESOURCE: needs a real paid subscription exhausted by its vendor",
+    "EXTERNAL_VENDOR_CLOCK: a real vendor roll is required",
+  ]) {
+    assert.equal(isHumanOnlyBlocker(text), true, text);
+  }
+  assert.equal(isHumanOnlyBlocker("ACTIVE_DEPENDENCY: T-263"), false);
+  assert.equal(isHumanOnlyBlocker("SOURCE_UNRESOLVED on SRC-169"), false);
+});
+
+test("clean-machine installer acceptance needs an operator-provided environment", () => {
+  // T-144 / SRC-110:R003: the product is built and self-verifies, but the only
+  // unmet clause is acceptance on a genuinely clean Windows machine. That needs
+  // a VM, Windows Sandbox or a dedicated profile from the operator; the agent
+  // cannot honestly produce it on the developer's own profile.
+  for (const text of [
+    "FRESH_MACHINE_ACCEPTANCE_UNAVAILABLE: SRC-110:R003 -- prove ZAICODE-Setup-<version>.exe installs, launches and completes",
+    "FRESH_MACHINE_ACCEPTANCE_UNAVAILABLE: need clean Windows VM with no Git, npm, pnpm or cloned repo",
+    "OPERATOR_REQUIRED: first-time user can install, launch and complete a first task with no developer setup",
+    "UNAVAILABLE_ENVIRONMENT: no clean Windows VM is available in this session",
+    "blocker: fresh machine acceptance needs a dedicated profile handed over by the operator",
+  ]) {
+    assert.equal(isHumanOnlyBlocker(text), true, text);
+  }
+  assert.equal(isHumanOnlyBlocker("installer build is PASS on this machine"), false);
+});
+
 test("a TODO ticket with a blocker is blocked, and a non-human WAIT is pushed back", async () => {
   resetSaipenGoalVerdictMemory();
   const root = workspace(
@@ -465,4 +501,33 @@ test("T-309: the incident answer read through the real launcher path suspends to
     if (previous === undefined) delete process.env.SAIPEN_HOME;
     else process.env.SAIPEN_HOME = previous;
   }
+});
+
+const STATE_WITH_EVENT = (phase: string, next: string, event: number) =>
+  `---\nphase: ${phase}\nnext_action: "${next}"\nlast_event: ${event}\n---\n`;
+
+test("T-557: an automatic turn's own LOG event is not progress, so an unchanged board suspends", async () => {
+  resetSaipenGoalVerdictMemory();
+  const root = workspace(
+    BOARD("- [ ] T-7 [P1] ship the thing | verify: y"),
+    STATE_WITH_EVENT("BUILD", "PHASE BUILD T-7", 4700),
+  );
+  const dispositions: (string | undefined)[] = [];
+  for (let iteration = 1; iteration <= 4; iteration += 1) {
+    // Exactly what a repeated automatic `cc` leaves behind when it finds no work: a new
+    // event number and a LOG line, and no board, phase or next-action movement.
+    writeFileSync(join(root, ".saipen", "STATE.md"), STATE_WITH_EVENT("BUILD", "PHASE BUILD T-7", 4700 + iteration));
+    writeFileSync(
+      join(root, ".saipen", "LOG.md"),
+      `- 01.01.26 00:0${iteration} [E-${4700 + iteration}] [T-7] [agent: test] [op: goal] RUN: cc repeated with nothing moved\n`,
+      { flag: "a" },
+    );
+    const verdict = await saipenGoalVerdict({ workspaceRoot: root, objective: "cc all", projection: null });
+    dispositions.push(verdict?.disposition);
+  }
+  assert.deepEqual(
+    dispositions,
+    ["continue", "continue", "blocked_external", "blocked_external"],
+    "a cosmetic event number must not buy another autonomous push",
+  );
 });

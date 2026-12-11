@@ -55,7 +55,12 @@ test('a new 400-line module passes and a 401-line module fails the actual CLI li
 for (const budget of budgets) {
   test(`the frozen inherited ceiling passes but growth fails: ${budget.path}`, () => {
     const module = budget.path.split('/').slice(0, 4).join('/');
-    const path = budget.path.slice(module.length + 1);
+    // A package-level config only exists for some modules. When it does not,
+    // the root config's repo-relative override patterns need the whole path;
+    // stripping the module prefix would make the synthetic subject match no
+    // override and the measured cap would silently fall back to 400.
+    const packageConfig = join(root, module, '.oxlintrc.json');
+    const path = existsSync(packageConfig) ? budget.path.slice(module.length + 1) : budget.path;
     const good = inspect(path, budget.max, module);
     assert.equal(good.status, 0, JSON.stringify(good.errors));
     const bad = inspect(path, budget.max + 1, module);

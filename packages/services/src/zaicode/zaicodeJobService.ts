@@ -278,6 +278,19 @@ export class ZaicodeJobService implements IZaicodeJobService {
       .catch((error: unknown) => this.log(`ZAICODE 自动派发失败: ${workspaceKey}`, error));
   }
 
+  /**
+   * A freed GLOBAL slot does not necessarily belong to the workspace whose job
+   * just finished. Pumping only that workspace left a queued job in another
+   * workspace parked forever (five Director projects with the default global
+   * limit 4: the fifth review never started). Same bounded dispatch path,
+   * applied to every eligible workspace.
+   */
+  private autoPumpAll(): void {
+    void this.getAutoRun()
+      .then((enabled) => (enabled ? this.pumpAll() : undefined))
+      .catch((error: unknown) => this.log("ZAICODE 自动派发失败（全局空闲槽）", error));
+  }
+
   async getAutoRun(): Promise<boolean> {
     await this.ensureRepoReady();
     return this.deps.repo.getSetting(AUTO_RUN_SETTING_KEY) !== "0";
@@ -287,6 +300,16 @@ export class ZaicodeJobService implements IZaicodeJobService {
     await this.ensureRepoReady();
     this.deps.repo.setSetting(AUTO_RUN_SETTING_KEY, enabled ? "1" : "0", this.now());
     this.emitChanged();
+    // T-620: enabling automation must WAKE the work that is already queued.
+    // Before this, every job created while auto-run was off stayed queued
+    // forever, because nothing else re-pumps an existing backlog.
+    if (enabled) {
+      try {
+        await this.pumpAll();
+      } catch (error) {
+        this.log("ZAICODE 自动派发启用后唤醒失败", error);
+      }
+    }
     return enabled;
   }
 
@@ -512,6 +535,7 @@ export class ZaicodeJobService implements IZaicodeJobService {
       parentJobId: current.parentJobId,
       delegation: current.delegation,
       retryOfJobId: current.id,
+      auditMetadata: current.auditMetadata,
     });
     return created;
   }
@@ -647,8 +671,8 @@ export class ZaicodeJobService implements IZaicodeJobService {
       }
     }
     this.emitChanged();
-    // 空出的并发位交给下一个排队任务。
-    this.autoPump(job.workspaceKey);
+    // 空出的并发位交给下一个排队任务 —— 可能是另一个 workspace 的队列。
+    this.autoPumpAll();
     return job;
   }
 

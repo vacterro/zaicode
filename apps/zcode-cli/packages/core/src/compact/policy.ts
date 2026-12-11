@@ -16,6 +16,12 @@ export const MAX_CONSECUTIVE_AUTOCOMPACT_FAILURES = 3;
 export interface AutoCompactPolicyConfig {
   enabled?: boolean;
   contextWindow?: number;
+  /** Observability only: where `contextWindow` came from. */
+  contextWindowSource?: AutoCompactContextWindowSource;
+  /** Explicit ZAICODE ceiling in force, when one was selected. */
+  zaicodeCeilingTokens?: number | null;
+  /** Why that ceiling applies, or why there is none. */
+  zaicodeCeilingSource?: string;
   maxOutputTokens?: number;
   modelContextBudgetStrategy?: "legacy" | "preflight-v1";
   summaryReserveTokens?: number;
@@ -24,6 +30,12 @@ export interface AutoCompactPolicyConfig {
   maxConsecutiveFailures?: number;
   microcompact?: LocalMicrocompactPolicyConfig;
 }
+
+export type AutoCompactContextWindowSource =
+  | "runtime_config"
+  | "model_metadata"
+  | "explicit_ceiling"
+  | "fallback_default";
 
 export type AutoCompactTokenSource = "estimate" | "provider_usage";
 
@@ -51,10 +63,15 @@ export interface AutoCompactDecision {
   providerOutputTokens?: number;
   threshold: number;
   contextWindow: number;
+  /** Where the planning window came from; `fallback_default` means model metadata was missing. */
+  contextWindowSource: AutoCompactContextWindowSource;
   effectiveContextWindow: number;
   maxOutputTokens?: number;
   modelContextBudgetStrategy: "legacy" | "preflight-v1";
   outputReserveTokens: number;
+  bufferTokens: number;
+  zaicodeCeilingTokens?: number | null;
+  zaicodeCeilingSource?: string;
   thresholdPercent: number;
   reason:
     | "disabled"
@@ -64,8 +81,30 @@ export interface AutoCompactDecision {
     | "above_threshold";
 }
 
+/**
+ * Missing or non-positive model metadata keeps the documented 200k safe fallback. It is
+ * reported as `fallback_default` in the decision/logs so an unknown model never looks like
+ * a 1M model and a real window is never fabricated.
+ */
+function resolveContextWindow(config: AutoCompactPolicyConfig = {}): {
+  contextWindow: number;
+  source: AutoCompactContextWindowSource;
+} {
+  const configured = positiveWindow(config.contextWindow);
+  if (configured !== undefined) {
+    return {
+      contextWindow: configured,
+      source: config.contextWindowSource ?? "runtime_config",
+    };
+  }
+  return {
+    contextWindow: DEFAULT_COMPACT_CONTEXT_WINDOW,
+    source: "fallback_default",
+  };
+}
+
 export function getEffectiveContextWindowSize(config: AutoCompactPolicyConfig = {}): number {
-  const contextWindow = positiveInt(config.contextWindow) ?? DEFAULT_COMPACT_CONTEXT_WINDOW;
+  const contextWindow = resolveContextWindow(config).contextWindow;
   // provider 的 context window 是 input + output 共享窗口；自动压缩只能让出输入侧，
   // 因此阈值分母必须先扣掉当前模型允许的 output token，而不是继续吃完整 contextWindow。
   const reserve = Math.min(getAutoCompactOutputReserveTokens(config), contextWindow);
@@ -94,23 +133,28 @@ export function shouldAutoCompact(input: {
   tokenOverride?: AutoCompactTokenOverride;
 }): AutoCompactDecision {
   const config = input.config ?? {};
-  const contextWindow = positiveInt(config.contextWindow) ?? DEFAULT_COMPACT_CONTEXT_WINDOW;
+  const { contextWindow, source: contextWindowSource } = resolveContextWindow(config);
   const effectiveContextWindow = getEffectiveContextWindowSize(config);
   const outputReserveTokens = Math.min(getAutoCompactOutputReserveTokens(config), contextWindow);
+  const bufferTokens = positiveInt(config.bufferTokens) ?? AUTOCOMPACT_BUFFER_TOKENS;
   const threshold = getAutoCompactThreshold(config);
-  const thresholdPercent = DEFAULT_AUTOCOMPACT_THRESHOLD_PERCENT;
+  const thresholdPercent = config.thresholdPercentOverride ?? DEFAULT_AUTOCOMPACT_THRESHOLD_PERCENT;
   const estimatedTokenCount = estimateMessageTokens(input.messages);
   const tokenCount = input.tokenOverride?.tokenCount ?? estimatedTokenCount;
   const tokenSource = input.tokenOverride?.source ?? "estimate";
   const common = {
     contextWindow,
+    contextWindowSource,
     effectiveContextWindow,
     estimatedTokenCount,
     providerCacheReadTokens: input.tokenOverride?.cacheReadTokens,
     providerCacheWriteTokens: input.tokenOverride?.cacheWriteTokens,
     maxOutputTokens: positiveInt(config.maxOutputTokens),
-    modelContextBudgetStrategy: DEFAULT_BUDGET_STRATEGY,
+    modelContextBudgetStrategy: config.modelContextBudgetStrategy ?? DEFAULT_BUDGET_STRATEGY,
     outputReserveTokens,
+    bufferTokens,
+    zaicodeCeilingTokens: config.zaicodeCeilingTokens,
+    zaicodeCeilingSource: config.zaicodeCeilingSource,
     providerBaseTokenCount: input.tokenOverride?.baseTokenCount,
     providerContextUsageTokenCount: input.tokenOverride?.contextUsageTokenCount,
     providerIncrementalTokenCount: input.tokenOverride?.incrementalTokenCount,
@@ -156,5 +200,11 @@ export function shouldAutoCompact(input: {
 
 function positiveInt(value: number | undefined): number | undefined {
   if (value === undefined || !Number.isFinite(value) || value < 0) return undefined;
+  return Math.floor(value);
+}
+
+/** A context window of 0 is invalid metadata, not a zero-token model. */
+function positiveWindow(value: number | undefined): number | undefined {
+  if (value === undefined || !Number.isFinite(value) || value <= 0) return undefined;
   return Math.floor(value);
 }

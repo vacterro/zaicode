@@ -45,6 +45,27 @@ test("a pinned key survives retention even when it is the oldest entry", () => {
   assert.deepEqual(Object.keys(bounded), ["t0", "t1", "t8", "t9"]);
 });
 
+test("33 mounted workspaces survive a flood of transient query shapes", () => {
+  const pinned = Array.from({ length: 33 }, (_, index) => `workspace-${index}`);
+  let results: Record<string, number> = {};
+  for (const key of pinned) results[key] = 1;
+  for (let i = 0; i < 500; i += 1) {
+    results = boundRecordByFirstTouch(
+      { ...results, [`search-${i}`]: i },
+      ZAICODE_QUERY_CACHE_RETENTION,
+      pinned,
+      "additional",
+    );
+  }
+  for (const key of pinned) {
+    assert.equal(results[key], 1, `${key} must stay resident`);
+  }
+  const unpinnedKeys = Object.keys(results).filter((key) => key.startsWith("search-"));
+  assert.equal(unpinnedKeys.length, ZAICODE_QUERY_CACHE_RETENTION);
+  assert.ok(results["search-499"] !== undefined);
+  assert.equal(results["search-0"], undefined);
+});
+
 test("pinning more keys than the cap never evicts anything", () => {
   const record = makeRecord(3);
   assert.equal(boundRecordByFirstTouch(record, 1, ["t0", "t1", "t2"]), record);

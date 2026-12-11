@@ -4,6 +4,7 @@ import type { IZCodeAgentService } from "@zcode/services";
 import {
   sessionsIndexTopicFrameSchema,
   TopicWireFrameAssembler,
+  formatV4RuntimeFingerprint,
   type ConversationResyncParams,
   type SessionsIndexTopicFrame,
   type SessionsIndexTopicWireCandidate,
@@ -18,6 +19,8 @@ import { createAckActivationBarrier } from "@/v4/ackActivationBarrier.js";
 import { createTopicWireDecoder } from "@/v4/topicWireDecoder.js";
 
 export interface SessionsIndexTransport {
+  readonly runtimeGeneration?: number;
+  readonly runtimeFingerprint?: string;
   subscribe(params: {
     base?: { logEpoch: string; seq: number };
     visibility?: "foreground" | "background";
@@ -37,6 +40,7 @@ export interface SessionsIndexTransport {
       subscriptionId: string;
       reasonCode?: string;
       deliveryKind?: TopicFrameDeliveryKind;
+      schemaIssue?: string;
     }) => void,
   ): () => void;
   onRuntimeRestart(listener: () => void): () => void;
@@ -90,6 +94,7 @@ export function createAgentSessionsIndexTransport(
       subscriptionId: string;
       reasonCode?: string;
       deliveryKind?: TopicFrameDeliveryKind;
+      schemaIssue?: string;
     }) => void
   >();
   const restartListeners = new Set<() => void>();
@@ -111,8 +116,16 @@ export function createAgentSessionsIndexTransport(
   let lifecycleUpstream: { dispose(): void } | null = null;
   let activeSubscriptionId: string | null = null;
   let runtimeGeneration = 0;
+  /** 对端最后报告的逻辑 schema 兼容标识；旧 runtime 不报告 = legacy。 */
+  let producerSchemaCompatibility: string | undefined;
   const targetWorkspaceKey = target.workspaceIdentity?.trim() || target.workspacePath;
   return {
+    get runtimeGeneration(): number {
+      return runtimeGeneration;
+    },
+    get runtimeFingerprint(): string {
+      return formatV4RuntimeFingerprint(producerSchemaCompatibility);
+    },
     async subscribe(params) {
       await ensureHandshake();
       const pending = barrier.begin(topic);
@@ -143,6 +156,7 @@ export function createAgentSessionsIndexTransport(
           }
           throw error;
         }
+        producerSchemaCompatibility = result.ack.schemaCompatibility;
         return result;
       } catch (error) {
         barrier.cancel(pending);
@@ -205,6 +219,8 @@ export function createAgentSessionsIndexTransport(
         if (event.workspaceKey !== targetWorkspaceKey) return;
         clearZaicodeLiveRunsIn(target.workspacePath);
         runtimeGeneration += 1;
+        // 新运行时必须重新自报兼容标识；上一代的报告不得继承。
+        producerSchemaCompatibility = undefined;
         barrier.clear();
         decoder.clear();
         activeSubscriptionId = null;

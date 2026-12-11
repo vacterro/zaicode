@@ -19,6 +19,8 @@ const base = {
   waiting: false,
   failed: false,
   goalOpen: false,
+  goalTerminal: false,
+  armedOverTerminalGoal: false,
   sawTurnEnd: true,
   inFlight: false,
   waitingOperator: false,
@@ -74,6 +76,8 @@ test("T-482: the tail dispatch gate waits for drained user work and dedups exist
   assert.equal(tail.zaicodeAutoGoalTailShouldDispatch({ ...base, waiting: true }).dispatch, false);
   assert.equal(tail.zaicodeAutoGoalTailShouldDispatch({ ...base, failed: true }).dispatch, false);
   assert.equal(tail.zaicodeAutoGoalTailShouldDispatch({ ...base, goalOpen: true }).dispatch, false);
+  // T-524: a verified complete goal is closed work, never a reason to send another.
+  assert.equal(tail.zaicodeAutoGoalTailShouldDispatch({ ...base, goalTerminal: true }).dispatch, false);
   assert.equal(tail.zaicodeAutoGoalTailShouldDispatch({ ...base, halted: true }).dispatch, false);
   assert.equal(tail.zaicodeAutoGoalTailShouldDispatch({ ...base, autoGoalOn: false }).dispatch, false);
   assert.equal(tail.zaicodeAutoGoalTailShouldDispatch(base).dispatch, true);
@@ -98,6 +102,81 @@ test("T-482: an in-flight tail left by a restart is parked, never silently re-se
   assert.equal(
     after.zaicodeAutoGoalTailShouldDispatch({ ...base, waitingOperator: true }).dispatch,
     false,
+  );
+});
+
+test("T-524: a completed goal blocks the tail; only a later human submission re-arms it", async () => {
+  const tail = await load(7);
+  const { zaicodeGoalTerminalStatus } = await import("../src/zaicode/zaicodeGoalTerminal.js");
+  assert.equal(zaicodeGoalTerminalStatus("complete"), true);
+  assert.equal(zaicodeGoalTerminalStatus("paused"), false);
+  assert.equal(zaicodeGoalTerminalStatus("active"), false);
+  // The tail that was armed before the goal finished belongs to that goal.
+  assert.equal(tail.zaicodeAutoGoalTailShouldDispatch({ ...base, goalTerminal: true }).dispatch, false);
+  // A tail the operator armed over the finished goal is new authorized work.
+  assert.equal(
+    tail.zaicodeAutoGoalTailShouldDispatch({
+      ...base,
+      goalTerminal: true,
+      armedOverTerminalGoal: true,
+    }).dispatch,
+    true,
+  );
+
+  // The discriminator is captured at ARM time from the published brief.
+  const { useZaicodeSessionBriefs } = await import("../src/zaicode/zaicodeContinue.js");
+  const brief = {
+    sessionId: "s1",
+    title: "t",
+    projectKey: "p",
+    workspacePath: "/w",
+    running: false,
+    waiting: false,
+    failed: false,
+    interrupted: false,
+    manuallyStopped: false,
+    crashCut: false,
+    updatedAt: 1,
+    model: null,
+    unreadAt: null,
+    goalStatus: "complete" as const,
+    goalObjective: "cc all",
+  };
+  useZaicodeSessionBriefs.getState().publish([brief]);
+  tail.resetZaicodeAutoGoalTailForTest();
+  const armed = tail.armZaicodeAutoGoalTail({ projectKey: "p", sessionId: "s1" });
+  assert.equal(armed?.armedOverTerminalGoal, true, "a submission after completion is new work");
+
+  // A record written before T-524 cannot prove it, so it never grants the send.
+  raw.set(
+    "zaicode-auto-goal-tail-v1",
+    JSON.stringify({
+      tails: [
+        {
+          targetKey: "p::s1",
+          projectKey: "p",
+          sessionId: "s1",
+          objective: "cc all",
+          seq: 1,
+          armedAt: 1,
+          state: "pending",
+          reason: "AUTO_GOAL_QUEUE_DRAIN",
+          commandId: "auto-goal:tail:p::s1:1",
+          failures: 0,
+        },
+      ],
+    }),
+  );
+  const reloaded = await load(8);
+  assert.equal(reloaded.zaicodeAutoGoalTailFor("p", "s1")?.armedOverTerminalGoal, false);
+  assert.equal(
+    reloaded.zaicodeAutoGoalTailShouldDispatch({
+      ...base,
+      goalTerminal: true,
+      armedOverTerminalGoal: reloaded.zaicodeAutoGoalTailFor("p", "s1")?.armedOverTerminalGoal ?? false,
+    }).dispatch,
+    false,
+    "a stale durable tail cannot resurrect the completed goal after a reload",
   );
 });
 

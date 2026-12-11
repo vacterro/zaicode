@@ -9,6 +9,7 @@ import { createRequire } from "node:module";
 import { dirname } from "node:path";
 import {
   isRemoteWorkspaceIdentity,
+  DIRECTOR_AUDIT_SESSION_PREFIX,
   ZCODE_AGENT_PROVIDER,
   zcodeTaskMetaSchema,
   resolveWorkspaceKey,
@@ -41,6 +42,7 @@ import { runTasksDatabaseMigrations } from "#src/session/tasksDatabase/migration
 
 const require = createRequire(import.meta.url);
 const { DatabaseSync } = require("node:sqlite") as typeof import("node:sqlite");
+const USER_TASK_SQL = `task_id NOT GLOB '${DIRECTOR_AUDIT_SESSION_PREFIX}*'`;
 
 function appendZCodeAgentIndexedProviderFilter(
   where: string[],
@@ -880,6 +882,7 @@ export class TaskIndexRepo {
     const cutoff = Date.now() - normalizedDays * 24 * 60 * 60 * 1000;
     const where = [
       "workspace_key = ?",
+      USER_TASK_SQL,
       "deleted = 0",
       "archived = 0",
       "pinned = 0",
@@ -1709,6 +1712,7 @@ export class TaskIndexRepo {
           meta_json
         FROM tasks
         WHERE (@workspace_key IS NULL OR workspace_key = @workspace_key)
+          AND ${USER_TASK_SQL}
           AND (@include_deleted = 1 OR deleted = 0)
           -- 按请求指定的 runtime provider 过滤；迁移来源另存于 migration_source。
           AND (@provider IS NULL OR provider = @provider)
@@ -1810,7 +1814,7 @@ export class TaskIndexRepo {
     const search = params.search?.trim();
     const normalizedSearchLike =
       search && search.length > 0 ? `%${search.toLocaleLowerCase()}%` : null;
-    const where = ["deleted = 0", `workspace_key IN (${workspaceKeys.map(() => "?").join(", ")})`];
+    const where = [USER_TASK_SQL, "deleted = 0", `workspace_key IN (${workspaceKeys.map(() => "?").join(", ")})`];
     const args: Array<string | number> = [...workspaceKeys];
     if (params.provider) {
       appendZCodeAgentIndexedProviderFilter(where, args, params.provider);
@@ -2080,6 +2084,7 @@ export class TaskIndexRepo {
     const requestedWorkspaceScopes = normalizeWorkspaceBootstrapScopes(params.workspaceScopes);
     const workspaceKeys = normalizeWorkspaceKeys(params.workspaceScopes);
     const activeTaskWhere = [
+      USER_TASK_SQL,
       "deleted = 0",
       "archived = 0",
       "pinned = 0",

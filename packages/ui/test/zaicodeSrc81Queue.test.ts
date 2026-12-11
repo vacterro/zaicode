@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
-import { zaicodeQueueAutoSendAllowed, zaicodeQueueMayAutoResume, type ZaicodeQueueResumeFacts } from "../src/zaicode/zaicodeQueueAutoResume.js";
+import { zaicodeQueueAutoSendAllowed, zaicodeQueueMayAutoResume, zaicodeQueuePauseBannerMode, type ZaicodeQueueResumeFacts } from "../src/zaicode/zaicodeQueueAutoResume.js";
 import { zaicodeEffectiveAutoRetry } from "../src/zaicode/zaicodeRetryPolicy.js";
 
 // SRC-081: "The queue was paused because the response failed: none of the promised autonomy,
@@ -96,4 +96,20 @@ test("audit wiring: the hook gates on the projector and the pane names the proje
   assert.match(hook, /zaicodeEffectiveAutoRetry\(input\.prefs, input\.projectKey, input\.sessionId/);
   const pane = readFileSync(join(import.meta.dirname, "../src/v4/SessionPane.tsx"), "utf8");
   assert.match(pane, /useZaicodeQueueAutoResume\(\{[\s\S]{0,120}?projectKey: workspaceKey/);
+});
+
+test("T-760: an armed auto-resume replaces the meaningless pause error with a neutral notice", () => {
+  assert.equal(zaicodeQueuePauseBannerMode({ autoDrain: true, autoResumeScheduled: true }), "hidden");
+  assert.equal(zaicodeQueuePauseBannerMode({ autoDrain: true, autoResumeScheduled: false }), "hidden");
+  assert.equal(zaicodeQueuePauseBannerMode({ autoDrain: false, autoResumeScheduled: true }), "auto-resume");
+  assert.equal(zaicodeQueuePauseBannerMode({ autoDrain: false, autoResumeScheduled: false }), "manual");
+
+  const panel = readFileSync(join(import.meta.dirname, "../src/v4/ConversationQueuePanel.tsx"), "utf8");
+  assert.match(panel, /data-testid="zaicode-queue-auto-resume-notice"/);
+  assert.match(panel, /zaicodeQueuePauseBannerMode\(/);
+  assert.match(panel, /data-testid="zaicode-queue-pause-code"/, "a manual hold names its real reason code");
+
+  const pane = readFileSync(join(import.meta.dirname, "../src/v4/SessionPane.tsx"), "utf8");
+  assert.match(pane, /const queueAutoResume = useZaicodeQueueAutoResume/);
+  assert.match(pane, /autoResumeScheduled=\{queueAutoResume\.autoResumeScheduled\}/);
 });

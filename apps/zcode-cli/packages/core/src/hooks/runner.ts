@@ -244,6 +244,9 @@ export class InMemoryHookRunner implements HookRunner {
           matcher: hook.matcher,
           module: "core.hooks",
           source: hook.source,
+          // 会话事件已有这些字段，日志没有：83 次连续失败因此无法从日志诊断。
+          errorCode: isCoreError(error) ? error.code : undefined,
+          errorMessage,
         });
       }
     }

@@ -23,9 +23,11 @@
 // process preserves declared carriers. Only classified real-user submissions
 // supply operatorText for a fresh request-local file; automatic/model calls
 // declare no new carrier.
-import { spawn, execSync } from "node:child_process";
+import { spawn, execFile } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { applyWindowsPythonNoWindowEnv } from "@zcode/adapters";
+import { isRuntimeGeneratedGoalContinuationText } from "@zcode/shared";
 import type { ZaicodeOperatorIngressState } from "@zcode/shared/zaicode-operator-ingress";
 import { buildSaipenContinueChildEnv } from "./continue-carrier.js";
 import { attemptOperatorIngress, type OperatorIngressAttempt } from "./operator-ingress.js";
@@ -33,8 +35,45 @@ import { attemptOperatorIngress, type OperatorIngressAttempt } from "./operator-
 /** The SAIPEN project memory directory: the cheap probe, never the authority. */
 export const SAIPEN_PROJECT_MEMORY_DIR = ".saipen";
 
+/** The optional operator-ingress hook: bounded tightly, never the authority. */
 export const SAIPEN_CONTINUE_TIMEOUT_MS = 15_000;
+/**
+ * The launcher's own work budget. `saipen continue --json` is a real engine
+ * run: on a large project it may compute a tree fingerprint or wait behind a
+ * sibling engine operation for minutes. A 15s cap there killed legitimate
+ * continuations and paused the queue with `guard.recognizedContinueSaipenTimeout`.
+ */
+export const SAIPEN_LAUNCHER_TIMEOUT_MS = 300_000;
+export const SAIPEN_LAUNCHER_TIMEOUT_ENV = "ZCODE_SAIPEN_LAUNCHER_TIMEOUT_MS";
+export const SAIPEN_LAUNCHER_TIMEOUT_MIN_MS = SAIPEN_CONTINUE_TIMEOUT_MS;
+export const SAIPEN_LAUNCHER_TIMEOUT_MAX_MS = 900_000;
 export const SAIPEN_CONTINUE_MAX_OUTPUT_BYTES = 2 * 1024 * 1024;
+
+/**
+ * Effective launcher budget: an explicit caller override wins, then a positive
+ * integer in the environment, clamped to [15s, 15min]; anything else is the
+ * production default. The ingress hook keeps its own tight constant.
+ */
+export function resolveSaipenLauncherTimeoutMs(
+  env: NodeJS.ProcessEnv,
+  explicitTimeoutMs?: number,
+): number {
+  if (
+    explicitTimeoutMs !== undefined &&
+    Number.isFinite(explicitTimeoutMs) &&
+    explicitTimeoutMs > 0
+  ) {
+    return explicitTimeoutMs;
+  }
+  const raw = env[SAIPEN_LAUNCHER_TIMEOUT_ENV]?.trim();
+  if (!raw || !/^\d+$/.test(raw)) return SAIPEN_LAUNCHER_TIMEOUT_MS;
+  const value = Number(raw);
+  if (!Number.isSafeInteger(value)) return SAIPEN_LAUNCHER_TIMEOUT_MS;
+  return Math.min(
+    SAIPEN_LAUNCHER_TIMEOUT_MAX_MS,
+    Math.max(SAIPEN_LAUNCHER_TIMEOUT_MIN_MS, value),
+  );
+}
 
 /** Exactly one owner per recognized command. */
 export type ContinueOwner = "zaicode-goal" | "saipen-project" | "none";
@@ -315,6 +354,8 @@ function runLauncherProcess(
     );
   }
   const isWindows = process.platform === "win32";
+  const childEnv: NodeJS.ProcessEnv = { ...env };
+  applyWindowsPythonNoWindowEnv(childEnv);
   // A `.cmd` launcher is a shell script: Node refuses to start one directly
   // (shell-injection hardening), so cmd.exe gets it as its own argv entry and
   // quotes the path itself. Building the command line by hand both lost the
@@ -323,11 +364,16 @@ function runLauncherProcess(
     isWindows && launcher.toLowerCase().endsWith(".cmd")
       ? spawn(process.env.ComSpec?.trim() || "cmd.exe", ["/d", "/c", launcher, ...args], {
           cwd: projectPath,
-          env,
+          env: childEnv,
           windowsHide: true,
           stdio: ["ignore", "pipe", "pipe"],
         })
-      : spawn(launcher, args, { cwd: projectPath, env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+      : spawn(launcher, args, {
+          cwd: projectPath,
+          env: childEnv,
+          windowsHide: true,
+          stdio: ["ignore", "pipe", "pipe"],
+        });
 
   return new Promise<LauncherOutcome>((resolve, reject) => {
     let stdout = "";
@@ -341,15 +387,9 @@ function runLauncherProcess(
       else resolve(value!);
     };
     const timer = setTimeout(() => {
-      if (isWindows && child.pid) {
-        try {
-          execSync(`taskkill /pid ${child.pid} /t /f`, { stdio: "ignore" });
-        } catch {
-          child.kill();
-        }
-      } else {
-        child.kill();
-      }
+      // Reject first: the caller's budget promises the WAIT, not the kill.
+      // Killing synchronously here (taskkill via execSync) blocked the event
+      // loop for seconds on a loaded machine, so a 1s budget surfaced as ~11s.
       finish(
         new SaipenContinueUnavailableError(
           `the SAIPEN launcher did not answer within ${timeoutMs}ms`,
@@ -360,6 +400,13 @@ function runLauncherProcess(
           },
         ),
       );
+      if (isWindows && child.pid) {
+        execFile("taskkill", ["/pid", String(child.pid), "/t", "/f"], { windowsHide: true }, () => {
+          // Best effort: a launcher that already exited needs no kill.
+        });
+      } else {
+        child.kill();
+      }
     }, timeoutMs);
     child.stdout.setEncoding("utf8");
     child.stderr.setEncoding("utf8");
@@ -406,6 +453,7 @@ export async function runSaipenContinueLauncher(
   projectPath: string,
   options: {
     env?: NodeJS.ProcessEnv;
+    /** Explicit budget for both halves (tests/callers); otherwise env/default. */
     timeoutMs?: number;
     /** The operator's verbatim submitted text; never model output. */
     operatorText?: string;
@@ -413,6 +461,12 @@ export async function runSaipenContinueLauncher(
     sessionId?: string | null;
     /** The operator's own submission id; the envelope's delivery identity. */
     messageId?: string | null;
+    /**
+     * T-749: the admission-classified provenance. A carrier/seal is only ever
+     * created for `real_user` + `humanAuthored`; a runtime-generated goal
+     * continuation is refused even if some upstream producer mislabelled it.
+     */
+    provenance?: { origin?: string | null; humanAuthored?: boolean | null } | null;
   } = {},
 ): Promise<SaipenContinueAnswer> {
   const env = options.env ?? process.env;
@@ -425,23 +479,40 @@ export async function runSaipenContinueLauncher(
   }
   const operatorText = typeof options.operatorText === "string" ? options.operatorText.trim() : "";
   const sessionId = options.sessionId ?? null;
-  const ingress = operatorText
+  // T-749: only proven operator origin may declare bytes. The 2026-12-06
+  // incident sealed a runtime goal-continuation wrapper as operator origin
+  // (declared digest 76ab5a3f), then blocked every real start with it.
+  const sealableOperatorText =
+    operatorText &&
+    options.provenance?.origin === "real_user" &&
+    options.provenance?.humanAuthored === true &&
+    !isRuntimeGeneratedGoalContinuationText(operatorText)
+      ? operatorText
+      : "";
+  // Explicit test/caller budget binds both halves; otherwise the ingress hook
+  // keeps the tight 15s and the launcher gets the real engine budget.
+  const ingressTimeoutMs = options.timeoutMs ?? SAIPEN_CONTINUE_TIMEOUT_MS;
+  const launcherTimeoutMs =
+    options.timeoutMs !== undefined
+      ? options.timeoutMs
+      : resolveSaipenLauncherTimeoutMs(env);
+  const ingress = sealableOperatorText
     ? await attemptOperatorIngress({
-        text: operatorText,
+        text: sealableOperatorText,
         messageId: options.messageId?.trim() || `zaicode-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
         sessionId,
         projectPath,
         saipenRoot: resolveSaipenHome(projectPath, env),
         env,
-        timeoutMs: options.timeoutMs ?? SAIPEN_CONTINUE_TIMEOUT_MS,
+        timeoutMs: ingressTimeoutMs,
       })
     : null;
   const outcome = await runLauncherProcess(
     launcher,
     ["continue", "--json"],
     projectPath,
-    options.timeoutMs ?? SAIPEN_CONTINUE_TIMEOUT_MS,
-    await buildSaipenContinueChildEnv(env, projectPath, options.operatorText, sessionId),
+    launcherTimeoutMs,
+    await buildSaipenContinueChildEnv(env, projectPath, sealableOperatorText || undefined, sessionId),
   );
   try {
     return parseSaipenContinueAnswer(outcome.stdout, outcome.exitCode, ingress);

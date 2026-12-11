@@ -15,6 +15,8 @@ import {
 import type { ISettingService } from "./setting.js";
 import { normalizeSettingsPatch } from "#src/setting/normalizeSettingsPatch.js";
 import { copyDataDirectory, getDataBaseDir, validateDataBaseDirTarget } from "../paths.js";
+import { prepareSessionsStorageDirUpdate } from "./sessionsStorageDir.js";
+import { applyInkwellDirUpdate } from "./inkwellDir.js";
 import { isEffectiveDevelopmentNodeEnv } from "../runtime-tools/nodeEnv.js";
 import { maybeThrowInjectedFsFault } from "../fs/fsFaultInjection.js";
 import { atomicWriteText } from "../fs/atomicFileUtils.js";
@@ -355,6 +357,22 @@ export function createSettingServiceWithMigrations(): {
       }
 
       await this.update({ dataBaseDir: newDir });
+    },
+
+    async updateSessionsStorageDir(
+      newDir: string | undefined,
+      options?: { copyExisting?: boolean },
+    ): Promise<{ targetDbPath: string; copied: boolean; reusedExisting: boolean }> {
+      const prepared = await prepareSessionsStorageDirUpdate(newDir, {
+        copyExisting: options?.copyExisting,
+        log,
+      });
+      await this.update({ sessionsStorageDir: prepared.trimmed });
+      return { targetDbPath: prepared.targetDbPath, copied: prepared.copied, reusedExisting: prepared.reusedExisting };
+    },
+
+    async updateInkwellDir(newDir: string | undefined): Promise<{ dir: string; created: boolean }> {
+      return applyInkwellDirUpdate(newDir, (patch) => this.update(patch), log);
     },
 
     async ensureDefaultProject(userHomeDir: string): Promise<{ path: string; created: boolean }> {

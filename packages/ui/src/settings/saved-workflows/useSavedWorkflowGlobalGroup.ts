@@ -4,7 +4,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ZCodeSavedWorkflowEntry, ZCodeSavedWorkflowRun } from "@zcode/shared";
 import { toast } from "@/components/ui/toast.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
-import { useConfirmDialog } from "@/hooks/useConfirmDialog.js";
 import { useServices } from "@/hooks/useServices.js";
 import { logger } from "@/logger.js";
 import type { AutomationWorkspaceOption } from "@/settings/automationWorkspaceOptions.js";
@@ -65,7 +64,6 @@ export function useSavedWorkflowGlobalGroup({
   onMoved,
 }: UseSavedWorkflowGlobalGroupParams) {
   const { intl, locale } = useZCodeIntl();
-  const requestConfirmation = useConfirmDialog();
   const { zcodeAgentService: agentService, fileWatcherService } = useServices();
 
   const state = useSavedWorkflowStore((store) =>
@@ -187,16 +185,6 @@ export function useSavedWorkflowGlobalGroup({
   );
   const handleDelete = useCallback(
     async (entry: ZCodeSavedWorkflowEntry) => {
-      const confirmed = await requestConfirmation({
-        title: intl.formatMessage({ id: "workflows.hub.delete.title" }, { name: entry.name }),
-        description: intl.formatMessage(
-          { id: "workflows.hub.delete.description" },
-          { path: entry.path },
-        ),
-        confirmLabel: intl.formatMessage({ id: "workflows.hub.delete.confirm" }),
-        confirmVariant: "destructive",
-      });
-      if (!confirmed) return;
       setBusyName(entry.name);
       try {
         const result = await agentService.deleteSavedWorkflow({
@@ -226,7 +214,7 @@ export function useSavedWorkflowGlobalGroup({
         void refresh({ bypassCache: true });
       }
     },
-    [agentService, intl, mode, onBack, refresh, requestConfirmation],
+    [agentService, intl, mode, onBack, refresh],
   );
   const handleCardDelete = useCallback(
     (entry: ZCodeSavedWorkflowEntry) => void handleDelete(entry),

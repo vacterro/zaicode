@@ -582,6 +582,7 @@ export function WorkbenchLeafPane({
             isDesktop={shell.isDesktop}
             provider={isPrimary && isShellWorkspace ? shell.provider : undefined}
             onSessionCreated={handleSessionCreated}
+            onSelectReplacementSession={handleBindSession}
             onSessionDeleted={handleSessionDeleted}
             focused={focused}
             onSplitRight={canSplit && onSplit ? handleSplitRight : undefined}

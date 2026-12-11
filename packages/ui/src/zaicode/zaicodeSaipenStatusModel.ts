@@ -67,10 +67,10 @@ export function resolveZaicodeLiveStatus(
   const phase = (snapshot.phase ?? snapshot.projection?.phase ?? "").trim().toUpperCase();
   if (phase) {
     if (phase === "DONE") return { status: "DONE", variant: "success" };
-    return { status: phase, variant: "running" };
+    return { status: phase, variant: "default" };
   }
   if (snapshot.counts.doing > 0) {
-    return { status: "DOING", variant: "running" };
+    return { status: "DOING", variant: "default" };
   }
   if (snapshot.counts.todo === 0 && snapshot.counts.doing === 0) {
     return { status: "DONE", variant: "success" };

@@ -10,10 +10,12 @@ import type { SessionEvent, TraceContext } from "../deps.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import {
   ErrorPayloadRole,
+  mergeCommitFacts,
   projectExecutionErrorPayload,
   withErrorPayloadRole,
 } from "../../errors/error-payload.js";
 import { isModelContextExceededError } from "./model-errors.js";
+import { turnCommitFacts } from "./turn-commit-facts.js";
 
 export { projectExecutionErrorPayload } from "../../errors/error-payload.js";
 
@@ -161,6 +163,13 @@ export async function appendTurnOutcomeEvent(
   const { coreError, events, traceContext, turnPhase, inputId } = params;
   const cancelled = coreError.type === CoreErrorType.TurnCancelled;
   const externalFault = findExternalTurnFault(coreError);
+  // T-501: the turn's own events are the only place the core's committed-effect facts
+  // are recorded -- a committed tool result a LATER model step never consumed is
+  // invisible to the adapter, which only ever saw its own last request. Read once here,
+  // at the single choke point every failed turn/compact/rewind passes through, so the
+  // retry gate stops inferring them.
+  const projectedError = projectExecutionErrorPayload(coreError, params.fallbackMessage);
+  const commitFacts = turnCommitFacts(events);
 
   const outcomeEvent = cancelled
     ? runtime.createEvent(
@@ -174,6 +183,9 @@ export async function appendTurnOutcomeEvent(
           duration: params.durationMs,
           resultType: "cancelled",
           inputId,
+          // The queue is held after this cancellation; carry the stable reason
+          // so the pause banner and recovery classifier are not left generic.
+          pauseReasonCode: coreError.type,
           ...(params.backgroundSubagentResultConsumed
             ? { backgroundSubagentResultConsumed: true }
             : {}),
@@ -191,7 +203,10 @@ export async function appendTurnOutcomeEvent(
             type: externalFault?.code ?? coreError.type,
             // coreError.message 常是泛化文案，真实 provider/network 原因藏在 cause 链里；
             // 写入可读 payload fields 让桌面端和恢复链路都能展示根因。
-            ...projectExecutionErrorPayload(coreError, params.fallbackMessage),
+            ...projectedError,
+            ...(Object.keys(commitFacts).length > 0
+              ? { attribution: mergeCommitFacts(projectedError.attribution, commitFacts) }
+              : {}),
             stack: coreError.stack,
           },
           turnPhase,

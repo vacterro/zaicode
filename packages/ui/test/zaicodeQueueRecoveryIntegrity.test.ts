@@ -49,33 +49,168 @@ const baseFacts = (patch: Partial<ZaicodeQueueResumeFacts> = {}): ZaicodeQueueRe
 
 test("T-360-01: Classification taxonomy covers all 5 required refusal classes", () => {
   // 1. TRANSIENT -> recoverable
-  assert.equal(classifyQueuePause({ pauseReason: "error", pauseOrigin: "system", pauseReasonCode: "promotion_failed" }), "transient");
-  assert.equal(classifyQueuePause({ pauseReason: "error", pauseOrigin: "system", pauseReasonCode: "transport_disconnect" }), "transient");
-  assert.equal(classifyQueuePause({ pauseReason: "error", pauseOrigin: "system", pauseReasonCode: "guard.recognizedContinueSessionBusy" }), "transient");
-  assert.equal(isQueuePauseRecoverable({ pauseReason: "error", pauseOrigin: "system", pauseReasonCode: "promotion_failed" }), true);
+  assert.equal(
+    classifyQueuePause({
+      pauseReason: "error",
+      pauseOrigin: "system",
+      pauseReasonCode: "promotion_failed",
+    }),
+    "transient",
+  );
+  assert.equal(
+    classifyQueuePause({
+      pauseReason: "error",
+      pauseOrigin: "system",
+      pauseReasonCode: "turn_cancelled",
+    }),
+    "transient",
+  );
+  assert.equal(
+    classifyQueuePause({
+      pauseReason: "error",
+      pauseOrigin: "system",
+      pauseReasonCode: "transport_disconnect",
+    }),
+    "transient",
+  );
+  assert.equal(
+    classifyQueuePause({
+      pauseReason: "error",
+      pauseOrigin: "system",
+      pauseReasonCode: "guard.recognizedContinueSessionBusy",
+    }),
+    "transient",
+  );
+  assert.equal(
+    isQueuePauseRecoverable({
+      pauseReason: "error",
+      pauseOrigin: "system",
+      pauseReasonCode: "promotion_failed",
+    }),
+    true,
+  );
 
   // 2. WAIT_FOR_CONDITION -> wait, not nominal interval
-  assert.equal(classifyQueuePause({ pauseReason: "error", pauseOrigin: "system", pauseReasonCode: "quota_wall", quotaWall: true }), "wait_for_condition");
-  assert.equal(classifyQueuePause({ pauseReason: "error", pauseOrigin: "system", pauseReasonCode: "host_reconnecting" }), "wait_for_condition");
-  assert.equal(isQueuePauseRecoverable({ pauseReason: "error", pauseOrigin: "system", pauseReasonCode: "quota_exceeded" }), false);
+  assert.equal(
+    classifyQueuePause({
+      pauseReason: "error",
+      pauseOrigin: "system",
+      pauseReasonCode: "quota_wall",
+      quotaWall: true,
+    }),
+    "wait_for_condition",
+  );
+  assert.equal(
+    classifyQueuePause({
+      pauseReason: "error",
+      pauseOrigin: "system",
+      pauseReasonCode: "host_reconnecting",
+    }),
+    "wait_for_condition",
+  );
+  assert.equal(
+    isQueuePauseRecoverable({
+      pauseReason: "error",
+      pauseOrigin: "system",
+      pauseReasonCode: "quota_exceeded",
+    }),
+    false,
+  );
 
   // 3. OPERATOR_REQUIRED -> manual operator intervention needed
-  assert.equal(classifyQueuePause({ pauseReason: "manual", pauseOrigin: "user", pauseReasonCode: "operator_paused" }), "operator_required");
-  assert.equal(classifyQueuePause({ pauseReason: "error", pauseOrigin: "system", pauseReasonCode: "guard.recognizedContinueSaipenOperator" }), "operator_required");
-  assert.equal(classifyQueuePause({ pauseReason: "error", pauseOrigin: "system", pauseReasonCode: "guard.recognizedContinueAuthorizationExpired" }), "operator_required");
+  assert.equal(
+    classifyQueuePause({
+      pauseReason: "manual",
+      pauseOrigin: "user",
+      pauseReasonCode: "operator_paused",
+    }),
+    "operator_required",
+  );
+  assert.equal(
+    classifyQueuePause({
+      pauseReason: "error",
+      pauseOrigin: "system",
+      pauseReasonCode: "guard.recognizedContinueSaipenOperator",
+    }),
+    "operator_required",
+  );
+  assert.equal(
+    classifyQueuePause({
+      pauseReason: "error",
+      pauseOrigin: "system",
+      pauseReasonCode: "guard.recognizedContinueAuthorizationExpired",
+    }),
+    "operator_required",
+  );
   assert.equal(isQueuePauseRecoverable({ pauseReason: "manual", pauseOrigin: "user" }), false);
-  assert.equal(isQueuePauseRecoverable({ pauseReason: "error", pauseOrigin: "system", pauseReasonCode: "guard.recognizedContinueSaipenOperator" }), false);
-  assert.equal(isQueuePauseRecoverable({ pauseReason: "error", pauseOrigin: "system", pauseReasonCode: "guard.recognizedContinueAuthorizationExpired" }), false);
+  assert.equal(
+    isQueuePauseRecoverable({
+      pauseReason: "error",
+      pauseOrigin: "system",
+      pauseReasonCode: "guard.recognizedContinueSaipenOperator",
+    }),
+    false,
+  );
+  assert.equal(
+    isQueuePauseRecoverable({
+      pauseReason: "error",
+      pauseOrigin: "system",
+      pauseReasonCode: "guard.recognizedContinueAuthorizationExpired",
+    }),
+    false,
+  );
 
   // 4. PERMANENT -> never automatically retried
-  assert.equal(classifyQueuePause({ pauseReason: "stopped", pauseOrigin: "user", pauseReasonCode: "operator_stopped" }), "permanent");
-  assert.equal(classifyQueuePause({ pauseReason: "error", pauseOrigin: "system", pauseReasonCode: "guard.recognizedContinueSaipenValve" }), "permanent");
-  assert.equal(classifyQueuePause({ pauseReason: "error", pauseOrigin: "system", pauseReasonCode: "guard.recognizedContinuePlanMode" }), "permanent");
-  assert.equal(classifyQueuePause({ pauseReason: "error", pauseOrigin: "system", pauseReasonCode: "emptyObjective" }), "permanent");
-  assert.equal(isQueuePauseRecoverable({ pauseReason: "error", pauseOrigin: "system", pauseReasonCode: "guard.recognizedContinueSaipenValve" }), false);
+  assert.equal(
+    classifyQueuePause({
+      pauseReason: "stopped",
+      pauseOrigin: "user",
+      pauseReasonCode: "operator_stopped",
+    }),
+    "permanent",
+  );
+  assert.equal(
+    classifyQueuePause({
+      pauseReason: "error",
+      pauseOrigin: "system",
+      pauseReasonCode: "guard.recognizedContinueSaipenValve",
+    }),
+    "permanent",
+  );
+  assert.equal(
+    classifyQueuePause({
+      pauseReason: "error",
+      pauseOrigin: "system",
+      pauseReasonCode: "guard.recognizedContinuePlanMode",
+    }),
+    "permanent",
+  );
+  assert.equal(
+    classifyQueuePause({
+      pauseReason: "error",
+      pauseOrigin: "system",
+      pauseReasonCode: "emptyObjective",
+    }),
+    "permanent",
+  );
+  assert.equal(
+    isQueuePauseRecoverable({
+      pauseReason: "error",
+      pauseOrigin: "system",
+      pauseReasonCode: "guard.recognizedContinueSaipenValve",
+    }),
+    false,
+  );
 
   // 5. UNKNOWN -> unrecognized refusal code
-  assert.equal(classifyQueuePause({ pauseReason: "other", pauseOrigin: "unknown", pauseReasonCode: "random_unknown_refusal" }), "unknown");
+  assert.equal(
+    classifyQueuePause({
+      pauseReason: "other",
+      pauseOrigin: "unknown",
+      pauseReasonCode: "random_unknown_refusal",
+    }),
+    "unknown",
+  );
   assert.equal(isQueuePauseRecoverable({ pauseReason: "other", pauseOrigin: "unknown" }), false);
 });
 
@@ -98,7 +233,11 @@ test("T-360-02: Retry budget survives autoDrain=true and bounds consecutive prom
 
   // Host acknowledges setAutoDrain(true) (permission to drain)
   // autoDrain=true must NOT wipe the episode or attempts
-  assert.equal(zaicodeQueueResumeAttempts(sessionId), 1, "attempt count survives autoDrain permission");
+  assert.equal(
+    zaicodeQueueResumeAttempts(sessionId),
+    1,
+    "attempt count survives autoDrain permission",
+  );
 
   // Second failure arrives for the same queue item: attempts is 1 < maxAttempts 2
   const factsAttempt1 = baseFacts({ attempts: 1, maxAttempts: 2, queueItemId: "item-alpha" });
@@ -114,11 +253,19 @@ test("T-360-02: Retry budget survives autoDrain=true and bounds consecutive prom
 
   // Third failure: attempts is 2 >= maxAttempts 2
   const factsAttempt2 = baseFacts({ attempts: 2, maxAttempts: 2, queueItemId: "item-alpha" });
-  assert.equal(zaicodeQueueMayAutoResume(factsAttempt2), false, "attempts exhausted: further auto-resumes strictly blocked");
+  assert.equal(
+    zaicodeQueueMayAutoResume(factsAttempt2),
+    false,
+    "attempts exhausted: further auto-resumes strictly blocked",
+  );
 
   // Reset explicit operator action
   resetZaicodeQueueResume(sessionId);
-  assert.equal(zaicodeQueueResumeAttempts(sessionId), 0, "explicit operator reset clears the budget");
+  assert.equal(
+    zaicodeQueueResumeAttempts(sessionId),
+    0,
+    "explicit operator reset clears the budget",
+  );
 });
 
 test("T-360-03: Queue head replacement rotates episode for the new item", () => {
@@ -468,11 +615,36 @@ test("T-361-03: Background queue recovery ownership and lifecycle independence",
     pauseOrigin: "system",
   });
   const briefs: any[] = [
-    { sessionId: "sess-open-in-pane", projectKey: "proj-1", workspacePath: "/p1", queue: pausedQueue("item-1") },
-    { sessionId: "sess-unmounted-background", projectKey: "proj-1", workspacePath: "/p1", queue: pausedQueue("item-2") },
-    { sessionId: "sess-operator-stopped", projectKey: "proj-1", workspacePath: "/p1", queue: pausedQueue("item-3") },
-    { sessionId: "sess-exhausted", projectKey: "proj-1", workspacePath: "/p1", queue: pausedQueue("item-4") },
-    { sessionId: "sess-quota-wall", projectKey: "proj-1", workspacePath: "/p1", queue: pausedQueue("item-5") },
+    {
+      sessionId: "sess-open-in-pane",
+      projectKey: "proj-1",
+      workspacePath: "/p1",
+      queue: pausedQueue("item-1"),
+    },
+    {
+      sessionId: "sess-unmounted-background",
+      projectKey: "proj-1",
+      workspacePath: "/p1",
+      queue: pausedQueue("item-2"),
+    },
+    {
+      sessionId: "sess-operator-stopped",
+      projectKey: "proj-1",
+      workspacePath: "/p1",
+      queue: pausedQueue("item-3"),
+    },
+    {
+      sessionId: "sess-exhausted",
+      projectKey: "proj-1",
+      workspacePath: "/p1",
+      queue: pausedQueue("item-4"),
+    },
+    {
+      sessionId: "sess-quota-wall",
+      projectKey: "proj-1",
+      workspacePath: "/p1",
+      queue: pausedQueue("item-5"),
+    },
   ];
 
   const candidates = pickZaicodeBackgroundQueueRetrySessions(episodes, briefs, {
@@ -493,16 +665,102 @@ test("T-361-03: Background queue recovery ownership and lifecycle independence",
 
 test("T-361-04: Refusal classification taxonomy audit for unknown exceptions and ownership", () => {
   // Unknown exceptions must NOT default to transient (prevent retry storms)
-  assert.equal(classifyQueuePause({ pauseReason: "error", pauseOrigin: "system", pauseReasonCode: "UnknownError" }), "unknown");
-  assert.equal(classifyQueuePause({ pauseReason: "error", pauseOrigin: "system", pauseReasonCode: "unrecognized_third_party_code" }), "unknown");
-  assert.equal(isQueuePauseRecoverable({ pauseReason: "error", pauseOrigin: "system", pauseReasonCode: "UnknownError" }), false);
+  assert.equal(
+    classifyQueuePause({
+      pauseReason: "error",
+      pauseOrigin: "system",
+      pauseReasonCode: "UnknownError",
+    }),
+    "unknown",
+  );
+  assert.equal(
+    classifyQueuePause({
+      pauseReason: "error",
+      pauseOrigin: "system",
+      pauseReasonCode: "unrecognized_third_party_code",
+    }),
+    "unknown",
+  );
+  assert.equal(
+    isQueuePauseRecoverable({
+      pauseReason: "error",
+      pauseOrigin: "system",
+      pauseReasonCode: "UnknownError",
+    }),
+    false,
+  );
 
   // Ownership errors are permanent
-  assert.equal(classifyQueuePause({ pauseReason: "error", pauseOrigin: "system", pauseReasonCode: "ownership_conflict" }), "permanent");
-  assert.equal(classifyQueuePause({ pauseReason: "error", pauseOrigin: "system", pauseReasonCode: "ownership.lease_busy" }), "permanent");
-  assert.equal(isQueuePauseRecoverable({ pauseReason: "error", pauseOrigin: "system", pauseReasonCode: "ownership_conflict" }), false);
+  assert.equal(
+    classifyQueuePause({
+      pauseReason: "error",
+      pauseOrigin: "system",
+      pauseReasonCode: "ownership_conflict",
+    }),
+    "permanent",
+  );
+  assert.equal(
+    classifyQueuePause({
+      pauseReason: "error",
+      pauseOrigin: "system",
+      pauseReasonCode: "ownership.lease_busy",
+    }),
+    "permanent",
+  );
+  assert.equal(
+    isQueuePauseRecoverable({
+      pauseReason: "error",
+      pauseOrigin: "system",
+      pauseReasonCode: "ownership_conflict",
+    }),
+    false,
+  );
 
   // Validation errors are permanent
-  assert.equal(classifyQueuePause({ pauseReason: "error", pauseOrigin: "system", pauseReasonCode: "validation.failed" }), "permanent");
-  assert.equal(isQueuePauseRecoverable({ pauseReason: "error", pauseOrigin: "system", pauseReasonCode: "validation.failed" }), false);
+  assert.equal(
+    classifyQueuePause({
+      pauseReason: "error",
+      pauseOrigin: "system",
+      pauseReasonCode: "validation.failed",
+    }),
+    "permanent",
+  );
+  assert.equal(
+    isQueuePauseRecoverable({
+      pauseReason: "error",
+      pauseOrigin: "system",
+      pauseReasonCode: "validation.failed",
+    }),
+    false,
+  );
+});
+
+test("T-776-01: an operator-authored queue head may auto-resume after an operator_stopped pause", () => {
+  const stoppedUser = {
+    pauseReason: "stopped" as const,
+    pauseOrigin: "user" as const,
+    pauseReasonCode: "operator_stopped",
+    operatorAuthoredHead: true,
+  };
+  // The classifier stays honest: this is still an operator stop in general.
+  assert.equal(classifyQueuePause(stoppedUser), "permanent");
+  assert.equal(isQueuePauseRecoverable(stoppedUser), true);
+  assert.equal(
+    zaicodeQueueMayAutoResume(
+      baseFacts({ ...stoppedUser, phase: "completedInterrupted", mayAutoSend: true }),
+    ),
+    true,
+    "the operator's own queued prompt resumes after the cancelled response",
+  );
+  assert.equal(
+    zaicodeQueueMayAutoResume(baseFacts({ ...stoppedUser, phase: "running" })),
+    false,
+    "never resume while a turn is still running",
+  );
+  // Automation or unknown heads keep the old permanent hold.
+  assert.equal(isQueuePauseRecoverable({ ...stoppedUser, operatorAuthoredHead: false }), false);
+  assert.equal(
+    isQueuePauseRecoverable({ pauseReason: "stopped", pauseReasonCode: "operator_stopped" }),
+    false,
+  );
 });

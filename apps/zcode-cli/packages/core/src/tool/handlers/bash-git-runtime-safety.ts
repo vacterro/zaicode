@@ -72,7 +72,10 @@ export function isGitRuntimeContextUnsafe(
   context: BashReadonlyRuntimeContext | undefined,
 ): boolean {
   const cwd = context?.workingDirectory;
-  if (!cwd) return false;
+  // SRC-241 STOP: an unresolved executing host is "unknown ownership", not a
+  // trusted read-only context. Fail closed so `git status` cannot be auto-admitted
+  // as read-only before the host's working directory has been established.
+  if (!cwd) return true;
 
   const cwdCanonical = canonicalPath(cwd);
   if (!cwdCanonical) return true;

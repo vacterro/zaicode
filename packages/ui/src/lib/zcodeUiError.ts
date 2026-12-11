@@ -206,13 +206,23 @@ export function normalizeZCodeUiError(
   const codeFromError = readFirstStringFromPaths(error, [
     ["code"],
     ["providerCode"],
+    ["providerErrorCode"],
     ["data", "code"],
+    ["data", "providerCode"],
+    ["data", "providerErrorCode"],
     ["data", "error", "code"],
+    ["data", "error", "providerCode"],
+    ["data", "error", "providerErrorCode"],
     ["data", "zcode", "error", "code"],
+    ["data", "zcode", "error", "providerCode"],
+    ["data", "zcode", "error", "providerErrorCode"],
     // turn-errors 会把 provider 业务码写入 summary.code；部分链路仍只落在 context.providerCode。
     ["data", "zcode", "error", "context", "providerCode"],
+    ["data", "zcode", "error", "context", "providerErrorCode"],
     ["data", "error", "context", "providerCode"],
+    ["data", "error", "context", "providerErrorCode"],
     ["context", "providerCode"],
+    ["context", "providerErrorCode"],
   ]);
   const detailFromError = readFirstStringFromPaths(error, [
     ["detail"],
@@ -232,7 +242,8 @@ export function normalizeZCodeUiError(
     ["data", "error", "underlyingErrorDetail"],
     ["data", "zcode", "error", "underlyingErrorDetail"],
   ]);
-  const providerCodeFromDetail = detailFromError?.match(/provider_code=([0-9]+)/)?.[1];
+  const detailToScan = detailFromError ?? detailMessage ?? primaryMessage;
+  const providerCodeFromDetail = detailToScan?.match(/provider_code=["']?([a-zA-Z0-9_.-]+)["']?/i)?.[1];
   const traceIdFromError = readFirstStringFromPaths(error, [
     ["traceId"],
     ["data", "traceId"],

@@ -23,6 +23,9 @@ interface ZaicodeActionsState {
   /** Opens SAIHOME (registered by the shell layout). */
   openZaicodeHome: (() => void) | null;
   setOpenZaicodeHome: (open: (() => void) | null) => void;
+  /** Opens the AI Director panel (registered by the shell layout). */
+  openAIDirector: (() => void) | null;
+  setOpenAIDirector: (open: (() => void) | null) => void;
   /** Reveals the chat after a validated root-level new-task action. */
   openChat: (() => void) | null;
   setOpenChat: (open: (() => void) | null) => void;
@@ -33,6 +36,14 @@ interface ZaicodeActionsState {
   /** The main view on screen now, mirrored by the shell (sidebar highlights read it). */
   mainView: string;
   setMainView: (view: string) => void;
+  /**
+   * T-620: the project a caller asked the EMBEDDED Director workspace to show.
+   * It is presentation state only -- it never creates a campaign, session or job.
+   */
+  directorSelection: { workspaceKey: string; workspacePath: string; requestId: number } | null;
+  setDirectorSelection: (
+    selection: { workspaceKey: string; workspacePath: string; requestId: number } | null,
+  ) => void;
 }
 
 export const useZaicodeActions = create<ZaicodeActionsState>((set) => ({
@@ -42,6 +53,8 @@ export const useZaicodeActions = create<ZaicodeActionsState>((set) => ({
   setOpenZaicodeView: (openZaicodeView) => set({ openZaicodeView }),
   openZaicodeHome: null,
   setOpenZaicodeHome: (openZaicodeHome) => set({ openZaicodeHome }),
+  openAIDirector: null,
+  setOpenAIDirector: (openAIDirector) => set({ openAIDirector }),
   openChat: null,
   setOpenChat: (openChat) => set({ openChat }),
   openSaipen: null,
@@ -51,6 +64,8 @@ export const useZaicodeActions = create<ZaicodeActionsState>((set) => ({
   setSaipenSidebar: (saipenSidebar) => set({ saipenSidebar }),
   mainView: "chat",
   setMainView: (mainView) => set({ mainView }),
+  directorSelection: null,
+  setDirectorSelection: (directorSelection) => set({ directorSelection }),
 }));
 
 /** Opens SAIHOME from anywhere (menu line, hotkey, tray). No side effects beyond the view change. */
@@ -59,6 +74,31 @@ export function openZaicodeHomeView(): boolean {
   if (!open) return false;
   open();
   return true;
+}
+
+/** Opens the AI Director panel from anywhere (sidebar, hotkey). No side effects beyond the view change. */
+export function openAIDirectorView(): boolean {
+  const open = useZaicodeActions.getState().openAIDirector;
+  if (!open) return false;
+  open();
+  return true;
+}
+
+/**
+ * T-620: open the EMBEDDED Director workspace on one project.
+ *
+ * A presentation action: it switches the main view and records which project
+ * to select. It never opens a window, Host, campaign, session or model job.
+ */
+export function openAIDirectorForWorkspace(workspaceKey: string, workspacePath: string): boolean {
+  if (!workspaceKey && !workspacePath) return openAIDirectorView();
+  const state = useZaicodeActions.getState();
+  state.setDirectorSelection({
+    workspaceKey,
+    workspacePath,
+    requestId: (state.directorSelection?.requestId ?? 0) + 1,
+  });
+  return openAIDirectorView();
 }
 
 export function openZaicodeSaipenView(workspacePath?: string, workspaceIdentity?: string): boolean {

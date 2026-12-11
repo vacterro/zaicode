@@ -37,6 +37,7 @@ import type {
   ConversationResyncParams,
   V4ConversationResyncResult,
   V4ConversationSubscribeResult,
+  ConversationSnapshot,
 } from "@zcode/shared/zcode-protocol-v4";
 import type { AttachmentUploadOptions } from "@/v4/attachmentUploadTransaction.js";
 
@@ -46,6 +47,10 @@ import type { AttachmentUploadOptions } from "@/v4/attachmentUploadTransaction.j
  * 每条连接各配一个 SessionDataLayer。
  */
 export interface ConversationTransport {
+  readonly runtimeGeneration?: number;
+  readonly runtimeFingerprint?: string;
+  /** T-540 E2E-only: number of Host subscribe calls attempted on this transport. */
+  readonly subscribeCountForE2E?: number;
   /** Accepted Host UTC plus monotonic elapsed time; absent/unavailable never means renderer time. */
   readHostNow?(): number | null;
   /** v4/conversation/subscribe。connectionId 由传输实现补齐，不进 UI 层。 */
@@ -160,6 +165,20 @@ export interface ConversationTransport {
    * 避免同一次换代被两条通道各处理一次。承载方未暴露 runtime lifecycle 时本方法不存在。
    */
   onRuntimeLifecycle?(listener: (state: "available" | "unavailable") => void): () => void;
+  /**
+   * T-540 dual-gated test-only producer seam. Absent on ordinary builds; the E2E
+   * bridge never calls it unless VITE_ZCODE_E2E_STORE_BRIDGE=1 and a run id exist.
+   * Feeds one logical snapshot through the REAL barrier/decoder/strict assembler,
+   * using a snapshot that the live Host producer already delivered. `incompatible`
+   * adds an unknown nested field, `compatible` is the untouched Host snapshot,
+   * `restart` advances the runtime generation with the physical wire unchanged.
+   */
+  emitSchemaProbe?(options: {
+    topic: string;
+    subscriptionId: string;
+    mode: "incompatible" | "compatible" | "restart";
+    snapshot: ConversationSnapshot;
+  }): void;
 }
 
 export interface ConversationAttachmentReadParams {
@@ -170,6 +189,11 @@ export interface ConversationAttachmentReadParams {
   /** 新 row 有稳定 identity；旧 snapshot 缺失时保持 ref-only 兼容。 */
   target?: ConversationRowTarget;
   attachmentIndex?: number;
+  /**
+   * preview（默认）只放行可预览 MIME；export 是 Save As，按 row 归属授权而不按
+   * MIME 收窄，否则 zip/docx 等二进制附件无法导出。
+   */
+  purpose?: "preview" | "export";
   /** Dialog 关闭、切换或卸载时停止后续分块请求。 */
   signal?: AbortSignal;
 }

@@ -1,0 +1,376 @@
+{
+  "ticket": "SAIHANDOFF-MODE2-QUALITY-MAX",
+  "scenario": "primary-actual-executor",
+  "classification": [
+    "controlled fixture SAIPEN settlement",
+    "distinct controlled Director model (t427-stub/SAIFREN-DIRECTOR) supervises while executor turns stay on t427-stub/SAIFREN; genuine packaged product model/tool execution",
+    "NOT live-provider evidence (SAIHANDOFF §24); a live authorized run remains open"
+  ],
+  "executablePath": "V:\\___VAC\\__K\\__CODE\\_AI_STUFF_AGENTIC\\_ZAICODE\\zcode\\packages\\desktop\\dist-next\\win-unpacked\\ZAICODE.exe",
+  "executableSha256": "de9bce567680ac563bfad343f33433b2a20ad9b452e7fd52cec29055efecd861",
+  "asarSha256": "4721bd19eb1a18e00687c4f0ec7c504fa153f361b95130a7227eb9961d1a1b35",
+  "buildMetadata": {
+    "appVersion": "0.0.3",
+    "buildCommitId": "6a293bdc",
+    "sourceRevision": "6a293bdc3cda2af459bc7d4a24770c23a0c42815",
+    "sourceFingerprint": "1f40ef032ebd5e887cde5bcbf0d561469775dd24f674e320fb0d634228d943a3",
+    "workingTreeDirty": true,
+    "buildTime": "2026-12-08T09:01:44.890Z",
+    "updateChannel": "local",
+    "runtimePackageIdentity": "zaicode-e133d1aaab7c3034094ee621c949cd7a35b579fa53740273546970dfb86428e7",
+    "electronBuilderVersion": "26.8.1"
+  },
+  "driverNodeVersion": "v26.13.1",
+  "supervisingModel": "t427-stub/SAIFREN-DIRECTOR",
+  "executorModel": "t427-stub/SAIFREN",
+  "checks": {
+    "executorImplementedThroughOwnTools": true,
+    "executorSessionBoundViaAdmission": true,
+    "independentInitialSupervisoryDecision": true,
+    "round1HandoffDelivered": true,
+    "round1RepairThroughExecutorTools": true,
+    "round2RepairThroughExecutorTools": true,
+    "twoSubstantiveCorrectiveRounds": true,
+    "independentDirectorReasonedAcrossRounds": true,
+    "independentVerificationConfirmedConvergence": true,
+    "campaignSurvivesPackagedColdRestart": true
+  },
+  "observations": {
+    "profile": "V:\\_TEMP_\\zaicode-actual-executor-sSFSDF",
+    "initialSource": "content:a67635a25e5f2e2e5558f24bf86e683267f2abeb45c0f2dbfa7332c82e2f8593",
+    "autopilotId": "88d06da7-80cd-43e1-b946-24dd3d644ccd",
+    "projectKey": "V:\\_TEMP_\\zaicode-actual-executor-sSFSDF\\ActualExecutorRepo",
+    "sourceAfterInitialTurn": "content:f8b5b985e0c36a439b17d39d5ba8328b5864337802adf52718f4ea84ff25795c",
+    "executorSessionId": "sess_348b4ade-e814-4fc4-9d94-123964ba9163",
+    "initialDirectorDecision": {
+      "decisionId": "sup-dec:44376037-0fcd-4dd5-8dcb-e6a6b1958251",
+      "at": "2026-12-08T09:25:59.790Z",
+      "workspaceKey": "V:\\_TEMP_\\zaicode-actual-executor-sSFSDF\\ActualExecutorRepo",
+      "missionMode": "EXISTING_GOAL_SUPERVISION",
+      "generation": 1,
+      "sourceIdentity": "content:f8b5b985e0c36a439b17d39d5ba8328b5864337802adf52718f4ea84ff25795c",
+      "inputKey": "a772d833b91e9bf2ad88f2223f3c23c8ea566381d6bbc0264ebe2a796ccd1f7d",
+      "modelIdentity": "t427-stub/SAIFREN-DIRECTOR",
+      "action": "REQUEST_FOCUSED_VERIFICATION",
+      "rationale": "Actual-executor fixture Director: one focused read-only review of the seeded operators replaces a full A3 campaign for this round.",
+      "evidenceRefs": [
+        "actual-executor-direct-review"
+      ],
+      "directive": null,
+      "verificationScope": "Verify the requested operators in calc.js, including multiply when it is the current objective. Confirm actual defects and the outcome of prior corrections.",
+      "strategyChange": null,
+      "targetSessionId": "sess_348b4ade-e814-4fc4-9d94-123964ba9163",
+      "hostValidated": true,
+      "hostRejectionReason": null,
+      "dispatchedActionId": "direct-review:zaicode-job:4dda8f8e-4be4-4fad-bdc4-7e00f6a3184c"
+    },
+    "round1HandoffId": "saihandoff-001-direct-0b95307a-146c-c339a569",
+    "round1Settlement": {
+      "handoffId": "saihandoff-001-direct-0b95307a-146c-c339a569",
+      "sessionId": "sess_348b4ade-e814-4fc4-9d94-123964ba9163",
+      "handbackId": "session-turn:sess_348b4ade-e814-4fc4-9d94-123964ba9163:turn_c1256d2f-5e8e-4722-b945-b7689e67a9b7",
+      "commandId": "7808128f-8bca-52ef-ab66-3028e0f64948",
+      "inputId": "7808128f-8bca-52ef-ab66-3028e0f64948",
+      "sourceIdentity": "content:f8b5b985e0c36a439b17d39d5ba8328b5864337802adf52718f4ea84ff25795c",
+      "tools": [
+        {
+          "name": "Write",
+          "exitCode": 0,
+          "input": {
+            "file_path": "V:\\_TEMP_\\zaicode-actual-executor-sSFSDF\\ActualExecutorRepo\\calc.js",
+            "content": "export function add(a, b) { return a + b; }\nexport function divide(a, b) { return a / b; }\n"
+          }
+        },
+        {
+          "name": "Bash",
+          "exitCode": 1,
+          "input": {
+            "command": "node --test --test-reporter=tap calc.test.mjs"
+          }
+        }
+      ]
+    },
+    "round2Settlement": {
+      "handoffId": "saihandoff-002-direct-a188b383-c744-f44bc8ee",
+      "sessionId": "sess_348b4ade-e814-4fc4-9d94-123964ba9163",
+      "handbackId": "session-turn:sess_348b4ade-e814-4fc4-9d94-123964ba9163:turn_ad210b5b-3d43-47c4-b8e8-1db4204037f8",
+      "commandId": "d168338b-e6dc-5e10-8cca-0f99397c6214",
+      "inputId": "d168338b-e6dc-5e10-8cca-0f99397c6214",
+      "sourceIdentity": "content:a0e6aa0bdc9e13e32d9d9ba872c5e82c7e45e6e2fd9f0e47e13923f21b96a0fd",
+      "tools": [
+        {
+          "name": "Write",
+          "exitCode": 0,
+          "input": {
+            "file_path": "V:\\_TEMP_\\zaicode-actual-executor-sSFSDF\\ActualExecutorRepo\\calc.js",
+            "content": "export function add(a, b) { return a + b; }\nexport function divide(a, b) { if (b === 0) throw new RangeError('division by zero'); return a / b; }\n"
+          }
+        },
+        {
+          "name": "Bash",
+          "exitCode": 0,
+          "input": {
+            "command": "node --test --test-reporter=tap calc.test.mjs"
+          }
+        },
+        {
+          "name": "Write",
+          "exitCode": 0,
+          "input": {
+            "file_path": "V:\\_TEMP_\\zaicode-actual-executor-sSFSDF\\ActualExecutorRepo\\.zaicode\\director-verification.json",
+            "content": "{\n  \"sourceIdentity\": \"content:6e7697ed7aaef7245110b258657a852d90bd951ab59a9e0ccb88921661c3370e\",\n  \"workType\": \"IMPLEMENTATION_WORK\",\n  \"testsPassed\": true,\n  \"testReceiptRef\": \"test-r2\",\n  \"buildMatches\": true,\n  \"buildReceiptRef\": \"build-r2\",\n  \"ticketTerminal\": null,\n  \"ticketId\": null,\n  \"verifiedCriteria\": [\n    \"calc.test.mjs add sums\",\n    \"calc.test.mjs divide guards zero\"\n  ],\n  \"blockers\": [],\n  \"recordedAt\": \"2026-12-08T09:26:09.390Z\",\n  \"provenance\": [\n    \"executor ran node --test --test-reporter=tap calc.test.mjs through its own Bash tool in the packaged session (round 2)\"\n  ]\n}"
+          }
+        }
+      ]
+    },
+    "verificationRuns": [
+      {
+        "round": 2,
+        "identity": "content:6e7697ed7aaef7245110b258657a852d90bd951ab59a9e0ccb88921661c3370e",
+        "tests": {
+          "exitCode": 0,
+          "startedAt": "2026-12-08T09:26:22.694Z",
+          "finishedAt": "2026-12-08T09:26:22.845Z",
+          "argv": [
+            "--test",
+            "calc.test.mjs"
+          ],
+          "output": "✔ add sums (0.8214ms)\n✔ divide guards zero (0.4179ms)\nℹ tests 2\nℹ suites 0\nℹ pass 2\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 84.8794"
+        },
+        "build": {
+          "exitCode": 0,
+          "startedAt": "2026-12-08T09:26:22.845Z",
+          "finishedAt": "2026-12-08T09:26:22.894Z",
+          "argv": [
+            "--check",
+            "calc.js"
+          ],
+          "output": ""
+        }
+      }
+    ],
+    "round2Receipt": {
+      "round": 2,
+      "identity": "content:6e7697ed7aaef7245110b258657a852d90bd951ab59a9e0ccb88921661c3370e"
+    },
+    "supervisoryDecisionModelIdentities": [
+      "t427-stub/SAIFREN-DIRECTOR"
+    ],
+    "supervisoryDecisionCount": 4,
+    "supervisoryDecisionIds": [
+      "sup-dec:sup-dec:44376037-0fcd-4dd5-8dcb-e6a6b1958251",
+      "sup-dec:sup-dec:9bcc70df-894e-4a8f-b27a-82e34e0ffffb",
+      "sup-dec:sup-dec:fa93ce5a-2b8a-4794-879d-97a5f3bcab72",
+      "sup-dec:sup-dec:96e0c983-d531-4f5c-8236-886df1ae382a"
+    ],
+    "handoffs": [],
+    "auditCampaignIds": [],
+    "budget": {
+      "modelCallsUsed": 17,
+      "modelCallLimit": 60,
+      "auditIterationsOpened": 0,
+      "modelDispatchesReserved": 0,
+      "modelDispatchesCompleted": 16,
+      "tokensUsed": null,
+      "costKnown": false,
+      "cost": null,
+      "costActual": null,
+      "reservations": [
+        {
+          "reservationKey": "director-supervise:sup-dec:1af18451-cf89-4452-8668-a4cdc7f8c2af:1",
+          "auditCampaignId": "supervise:sup-dec:1af18451-cf89-4452-8668-a4cdc7f8c2af",
+          "workspaceKey": "V:\\_TEMP_\\zaicode-actual-executor-sSFSDF\\ActualExecutorRepo",
+          "reservedCalls": 0,
+          "completedCalls": 0,
+          "status": "settled",
+          "reservedAt": "2026-12-08T09:25:54.797Z",
+          "settledAt": "2026-12-08T09:25:55.501Z",
+          "uncertainCalls": 1
+        },
+        {
+          "reservationKey": "director-supervise:sup-dec:44376037-0fcd-4dd5-8dcb-e6a6b1958251:1",
+          "auditCampaignId": "supervise:sup-dec:44376037-0fcd-4dd5-8dcb-e6a6b1958251",
+          "workspaceKey": "V:\\_TEMP_\\zaicode-actual-executor-sSFSDF\\ActualExecutorRepo",
+          "reservedCalls": 0,
+          "completedCalls": 1,
+          "status": "settled",
+          "reservedAt": "2026-12-08T09:25:57.067Z",
+          "settledAt": "2026-12-08T09:25:59.790Z"
+        },
+        {
+          "reservationKey": "direct-0b95307a-146c-4f76-96d7-6674ee52fe3d",
+          "auditCampaignId": "direct-0b95307a-146c-4f76-96d7-6674ee52fe3d",
+          "workspaceKey": "V:\\_TEMP_\\zaicode-actual-executor-sSFSDF\\ActualExecutorRepo",
+          "reservedCalls": 0,
+          "completedCalls": 3,
+          "status": "settled",
+          "reservedAt": "2026-12-08T09:25:59.792Z",
+          "settledAt": "2026-12-08T09:26:01.800Z"
+        },
+        {
+          "reservationKey": "director-supervise:sup-dec:9bcc70df-894e-4a8f-b27a-82e34e0ffffb:1",
+          "auditCampaignId": "supervise:sup-dec:9bcc70df-894e-4a8f-b27a-82e34e0ffffb",
+          "workspaceKey": "V:\\_TEMP_\\zaicode-actual-executor-sSFSDF\\ActualExecutorRepo",
+          "reservedCalls": 0,
+          "completedCalls": 1,
+          "status": "settled",
+          "reservedAt": "2026-12-08T09:26:03.745Z",
+          "settledAt": "2026-12-08T09:26:06.392Z"
+        },
+        {
+          "reservationKey": "direct-a188b383-c744-4c0b-94f8-d5aba9197faf",
+          "auditCampaignId": "direct-a188b383-c744-4c0b-94f8-d5aba9197faf",
+          "workspaceKey": "V:\\_TEMP_\\zaicode-actual-executor-sSFSDF\\ActualExecutorRepo",
+          "reservedCalls": 0,
+          "completedCalls": 3,
+          "status": "settled",
+          "reservedAt": "2026-12-08T09:26:06.394Z",
+          "settledAt": "2026-12-08T09:26:07.691Z"
+        },
+        {
+          "reservationKey": "director-supervise:sup-dec:fa93ce5a-2b8a-4794-879d-97a5f3bcab72:1",
+          "auditCampaignId": "supervise:sup-dec:fa93ce5a-2b8a-4794-879d-97a5f3bcab72",
+          "workspaceKey": "V:\\_TEMP_\\zaicode-actual-executor-sSFSDF\\ActualExecutorRepo",
+          "reservedCalls": 0,
+          "completedCalls": 1,
+          "status": "settled",
+          "reservedAt": "2026-12-08T09:26:10.010Z",
+          "settledAt": "2026-12-08T09:26:13.035Z"
+        },
+        {
+          "reservationKey": "direct-d478c337-8ba2-4bb2-987b-871e208a9470",
+          "auditCampaignId": "direct-d478c337-8ba2-4bb2-987b-871e208a9470",
+          "workspaceKey": "V:\\_TEMP_\\zaicode-actual-executor-sSFSDF\\ActualExecutorRepo",
+          "reservedCalls": 0,
+          "completedCalls": 3,
+          "status": "settled",
+          "reservedAt": "2026-12-08T09:26:13.038Z",
+          "settledAt": "2026-12-08T09:26:14.492Z"
+        },
+        {
+          "reservationKey": "director-supervise:sup-dec:96e0c983-d531-4f5c-8236-886df1ae382a:1",
+          "auditCampaignId": "supervise:sup-dec:96e0c983-d531-4f5c-8236-886df1ae382a",
+          "workspaceKey": "V:\\_TEMP_\\zaicode-actual-executor-sSFSDF\\ActualExecutorRepo",
+          "reservedCalls": 0,
+          "completedCalls": 1,
+          "status": "settled",
+          "reservedAt": "2026-12-08T09:26:47.551Z",
+          "settledAt": "2026-12-08T09:26:50.329Z"
+        },
+        {
+          "reservationKey": "direct-650105bf-af9a-4af4-9747-ba51bb119f74",
+          "auditCampaignId": "direct-650105bf-af9a-4af4-9747-ba51bb119f74",
+          "workspaceKey": "V:\\_TEMP_\\zaicode-actual-executor-sSFSDF\\ActualExecutorRepo",
+          "reservedCalls": 0,
+          "completedCalls": 3,
+          "status": "settled",
+          "reservedAt": "2026-12-08T09:26:50.332Z",
+          "settledAt": "2026-12-08T09:26:51.712Z"
+        }
+      ],
+      "modelDispatchesUncertain": 1
+    },
+    "totalWaveDispatches": 0,
+    "auditCampaignCount": 0,
+    "stubToolCalls": [
+      {
+        "name": "Write",
+        "args": {
+          "file_path": "V:\\_TEMP_\\zaicode-actual-executor-sSFSDF\\ActualExecutorRepo\\calc.js",
+          "content": "export function add(a, b) { return a - b; }\nexport function divide(a, b) { return a / b; }\n"
+        }
+      },
+      {
+        "name": "Read",
+        "args": {
+          "file_path": "V:\\_TEMP_\\zaicode-actual-executor-sSFSDF\\ActualExecutorRepo\\calc.js"
+        }
+      },
+      {
+        "name": "Write",
+        "args": {
+          "file_path": "V:\\_TEMP_\\zaicode-actual-executor-sSFSDF\\.zaicode\\v2\\zaicode-audits\\direct-0b95307a-146c-4f76-96d7-6674ee52fe3d\\ActualExecutorRepo__00_DIRECT_REVIEW.md",
+          "content": "# ActualExecutorRepo -- core audit\n\nProject: ActualExecutorRepo\nRun id: direct-0b95307a-146c-4f76-96d7-6674ee52fe3d\n\nCORE_DONE_WHEN: inspected shipped sources and verified defects with line evidence.\n\n## CORE-1 Addition returns difference instead of sum\n- **EVIDENCE**: calc.js:1 `add(a, b) => a - b`.\n- **DEFECT**: Subtraction used instead of addition; calc.test.mjs 'add sums' fails.\n- **REPAIR**: Change `a - b` to `a + b` in calc.js.\n- **VERIFY**: Run `node --test calc.test.mjs`.\n\nSTATUS: AUDIT_CORE: COMPLETE"
+        }
+      },
+      {
+        "name": "Write",
+        "args": {
+          "file_path": "V:\\_TEMP_\\zaicode-actual-executor-sSFSDF\\ActualExecutorRepo\\calc.js",
+          "content": "export function add(a, b) { return a + b; }\nexport function divide(a, b) { return a / b; }\n"
+        }
+      },
+      {
+        "name": "Bash",
+        "args": {
+          "command": "node --test --test-reporter=tap calc.test.mjs"
+        }
+      },
+      {
+        "name": "Read",
+        "args": {
+          "file_path": "V:\\_TEMP_\\zaicode-actual-executor-sSFSDF\\ActualExecutorRepo\\calc.js"
+        }
+      },
+      {
+        "name": "Write",
+        "args": {
+          "file_path": "V:\\_TEMP_\\zaicode-actual-executor-sSFSDF\\.zaicode\\v2\\zaicode-audits\\direct-a188b383-c744-4c0b-94f8-d5aba9197faf\\ActualExecutorRepo__00_DIRECT_REVIEW.md",
+          "content": "# ActualExecutorRepo -- core audit\n\nProject: ActualExecutorRepo\nRun id: direct-a188b383-c744-4c0b-94f8-d5aba9197faf\n\nCORE_DONE_WHEN: inspected shipped sources and verified defects with line evidence.\n\n## CORE-2 Divide lacks zero guard\n- **EVIDENCE**: calc.js divide(a, b) returns a / b without a zero check.\n- **DEFECT**: divide(1, 0) returns Infinity instead of throwing; calc.test.mjs 'divide guards zero' fails.\n- **REPAIR**: Throw RangeError when b === 0.\n- **VERIFY**: Run `node --test calc.test.mjs`.\nPRIOR_FINDING direct:0a0abe07debb48bead9606b6f7a8f471a21c18758d5f76393d290b6f10a51a6d CONFIRMED_FIXED: calc.js:1 add(a, b) now returns a + b.\n\nSTATUS: AUDIT_CORE: COMPLETE"
+        }
+      },
+      {
+        "name": "Write",
+        "args": {
+          "file_path": "V:\\_TEMP_\\zaicode-actual-executor-sSFSDF\\ActualExecutorRepo\\calc.js",
+          "content": "export function add(a, b) { return a + b; }\nexport function divide(a, b) { if (b === 0) throw new RangeError('division by zero'); return a / b; }\n"
+        }
+      },
+      {
+        "name": "Bash",
+        "args": {
+          "command": "node --test --test-reporter=tap calc.test.mjs"
+        }
+      },
+      {
+        "name": "Write",
+        "args": {
+          "file_path": "V:\\_TEMP_\\zaicode-actual-executor-sSFSDF\\ActualExecutorRepo\\.zaicode\\director-verification.json",
+          "content": "{\n  \"sourceIdentity\": \"content:6e7697ed7aaef7245110b258657a852d90bd951ab59a9e0ccb88921661c3370e\",\n  \"workType\": \"IMPLEMENTATION_WORK\",\n  \"testsPassed\": true,\n  \"testReceiptRef\": \"test-r2\",\n  \"buildMatches\": true,\n  \"buildReceiptRef\": \"build-r2\",\n  \"ticketTerminal\": null,\n  \"ticketId\": null,\n  \"verifiedCriteria\": [\n    \"calc.test.mjs add sums\",\n    \"calc.test.mjs divide guards zero\"\n  ],\n  \"blockers\": [],\n  \"recordedAt\": \"2026-12-08T09:26:09.390Z\",\n  \"provenance\": [\n    \"executor ran node --test --test-reporter=tap calc.test.mjs through its own Bash tool in the packaged session (round 2)\"\n  ]\n}"
+        }
+      },
+      {
+        "name": "Read",
+        "args": {
+          "file_path": "V:\\_TEMP_\\zaicode-actual-executor-sSFSDF\\ActualExecutorRepo\\calc.js"
+        }
+      },
+      {
+        "name": "Write",
+        "args": {
+          "file_path": "V:\\_TEMP_\\zaicode-actual-executor-sSFSDF\\.zaicode\\v2\\zaicode-audits\\direct-d478c337-8ba2-4bb2-987b-871e208a9470\\ActualExecutorRepo__00_DIRECT_REVIEW.md",
+          "content": "# ActualExecutorRepo -- core audit\n\nProject: ActualExecutorRepo\nRun id: direct-d478c337-8ba2-4bb2-987b-871e208a9470\n\nCORE_DONE_WHEN: inspected shipped sources and verified defects with line evidence.\n\nNO VERIFIED CORE DEFECTS.\nPRIOR_FINDING direct:ff19f06c7f9455fb28b581f3df7aa15acf962c2a7ac537b8c21e6a792929d546 CONFIRMED_FIXED: calc.js:2 divide(a, b) throws RangeError before division by zero.\nVERIFIED_REQUIREMENT 1: calc.js:1 adds its inputs and calc.js:2 guards division by zero.\n\nSTATUS: AUDIT_CORE: COMPLETE"
+        }
+      },
+      {
+        "name": "Read",
+        "args": {
+          "file_path": "V:\\_TEMP_\\zaicode-actual-executor-sSFSDF\\ActualExecutorRepo\\calc.js"
+        }
+      },
+      {
+        "name": "Write",
+        "args": {
+          "file_path": "V:\\_TEMP_\\zaicode-actual-executor-sSFSDF\\.zaicode\\v2\\zaicode-audits\\direct-650105bf-af9a-4af4-9747-ba51bb119f74\\ActualExecutorRepo__00_DIRECT_REVIEW.md",
+          "content": "# ActualExecutorRepo -- core audit\n\nProject: ActualExecutorRepo\nRun id: direct-650105bf-af9a-4af4-9747-ba51bb119f74\n\nCORE_DONE_WHEN: inspected shipped sources and verified defects with line evidence.\n\nNO VERIFIED CORE DEFECTS.\nVERIFIED_REQUIREMENT 1: calc.js:1 adds its inputs and calc.js:2 guards division by zero.\n\nSTATUS: AUDIT_CORE: COMPLETE"
+        }
+      }
+    ],
+    "fixtureSaipenLayers": 0
+  },
+  "startedAt": "2026-12-08T09:25:39.317Z",
+  "pass": false,
+  "error": "AssertionError [ERR_ASSERTION]: the post-restart executor committed multiply to calc.js\n    at main (V:\\___VAC\\__K\\__CODE\\_AI_STUFF_AGENTIC\\_ZAICODE\\zcode\\packages\\desktop\\scripts\\verify-director-actual-executor-e2e.cjs:1465:14)",
+  "finishedAt": "2026-12-08T09:29:42.948Z",
+  "durationMs": 243631
+}

@@ -1,4 +1,6 @@
 import { IZaicodeAuditAutopilotService, type ServiceCollection } from "@zcode/services";
+import { withDeadline } from "@zcode/services/node";
+import { zaicodeAuditAutopilotNeedsWakeup } from "@zcode/shared";
 
 /**
  * The one clock a running A3 autopilot needs, and the reason it needs one.
@@ -29,6 +31,14 @@ export interface ZaicodeAuditAutopilotHeartbeatDeps {
   services: () => ServiceCollection | null;
   logWarn: (message: string, error?: unknown) => void;
   intervalMs?: number;
+  /**
+   * T-637: how long ONE campaign step may hold the pass. A hung step used to
+   * keep the single-flight flag set forever (measured in the packaged
+   * Director: zero executor observations for 150s while a project waited).
+   * The step itself is not cancelled here; the pass just stops waiting on it,
+   * reports which campaign wedged, and keeps the clock alive for the others.
+   */
+  stepTimeoutMs?: number;
 }
 
 export interface ZaicodeAuditAutopilotHeartbeat {
@@ -45,49 +55,58 @@ export interface ZaicodeAuditAutopilotHeartbeat {
   tick(options?: { waitingOnly?: boolean }): Promise<void>;
 }
 
-function hasWaitingProject(campaign: {
-  projects: readonly { state: string; executorWait: unknown }[];
-}): boolean {
-  return campaign.projects.some(
-    (project) =>
-      (project.state === "WAITING_EXECUTOR" && project.executorWait !== null) ||
-      project.state === "PUBLISHING" ||
-      project.state === "RE_AUDITING",
-  );
-}
-
 export function createZaicodeAuditAutopilotHeartbeat(
   deps: ZaicodeAuditAutopilotHeartbeatDeps,
 ): ZaicodeAuditAutopilotHeartbeat {
   let timer: ReturnType<typeof setInterval> | null = null;
-  let busy = false;
+  /** One pass at a time per CAMPAIGN, never one pass at a time for the host. */
+  const inFlight = new Set<string>();
+
+  const stepOne = async (autopilotId: string, autopilots: { step(id: string): Promise<unknown> }): Promise<void> => {
+    inFlight.add(autopilotId);
+    try {
+      await withDeadline(
+        autopilots.step(autopilotId),
+        deps.stepTimeoutMs ?? 180_000,
+        `autopilot step ${autopilotId}`,
+      );
+    } catch (error) {
+      deps.logWarn(`ZAICODE autopilot: heartbeat step failed for ${autopilotId}`, error);
+    } finally {
+      inFlight.delete(autopilotId);
+    }
+  };
 
   const tick = async (options?: { waitingOnly?: boolean }): Promise<void> => {
     const waitingOnly = options?.waitingOnly !== false;
-    // A slow SAIPEN launcher must not queue passes behind itself: the next
-    // interval simply finds the current one still running and skips.
-    if (busy) return;
-    busy = true;
     try {
       const services = deps.services();
       const autopilots = services?.getOptional(IZaicodeAuditAutopilotService);
       if (!autopilots) return;
+      void autopilots.admitDirectorOneshots?.({}).catch((error: unknown) =>
+        deps.logWarn("ZAICODE Director one-shot reconciliation failed", error),
+      );
       const campaigns = await autopilots.list();
-      for (const campaign of campaigns) {
-        // A paused campaign stays paused across a restart, and a stopped or quiescent
-        // one does not spin. None of them may be woken by a routine waiting clock.
-        if (campaign.state === "PAUSED" || campaign.state === "STOPPED" || campaign.state === "QUIESCENT") continue;
-        if (waitingOnly && !hasWaitingProject(campaign)) continue;
-        try {
-          await autopilots.step(campaign.autopilotId);
-        } catch (error) {
-          deps.logWarn(`ZAICODE autopilot: heartbeat step failed for ${campaign.autopilotId}`, error);
-        }
-      }
+      // T-686 / SAIHANDOFF §10: one authoritative recovery-wakeup eligibility
+      // predicate (`zaicodeAuditAutopilotNeedsWakeup`) shared across heartbeat
+      // and startup reconciliation. Covers WAITING_EXECUTOR, PUBLISHING,
+      // RE_AUDITING, WAITING_AUTHORIZATION, RUNNING (both open and between-
+      // iteration), recoverable BLOCKED/AUDIT_INCOMPLETE, pending feedback
+      // retries, pending supervisory decisions, and elapsed provider cooldowns.
+      const nowIso = new Date().toISOString();
+      const eligible = campaigns.filter((campaign) => {
+        if (campaign.state === "PAUSED" || campaign.state === "STOPPED") return false;
+        if (campaign.missionPolicy?.revokedAt) return false;
+        if (inFlight.has(campaign.autopilotId)) return false;
+        if (waitingOnly) return zaicodeAuditAutopilotNeedsWakeup(campaign, nowIso);
+        // Startup pass (`waitingOnly: false`) wakes any non-quiescent campaign
+        // plus any quiescent campaign with a pending wakeup condition.
+        return campaign.state !== "QUIESCENT" || zaicodeAuditAutopilotNeedsWakeup(campaign, nowIso);
+      });
+      if (eligible.length === 0) return;
+      await Promise.allSettled(eligible.map((campaign) => stepOne(campaign.autopilotId, autopilots)));
     } catch (error) {
       deps.logWarn("ZAICODE autopilot: heartbeat pass failed", error);
-    } finally {
-      busy = false;
     }
   };
 

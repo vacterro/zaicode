@@ -458,10 +458,12 @@ export function buildZaicodeAuditLoopReviewProtocol(): string[] {
     "The artifact must end with the exact line: STATUS: AUDIT_LOOP_REVIEW: COMPLETE",
     "The artifact must contain one AUDIT_LOOP_REVIEW_BEGIN ... AUDIT_LOOP_REVIEW_END block holding a single JSON object with:",
     '  verdict: "findings" | "clean" | "unverified"',
-    "  findings: [{ severity: critical|high|medium|low, location, evidence, expected, observed, reproduction, acceptance }]",
+    "  findings: [{ severity: critical|high|medium|low, category: functional_defect|security_or_correctness|regression|unmet_acceptance|optional_improvement|architectural_preference|cosmetic, location, evidence, expected, observed, reproduction, acceptance }]",
     "  deterministicChecks: [{ command, exitCode }] -- the real commands you ran and their real exit codes",
     "  unknowns: string[], requiredValidation: string[], remainingRisks: string[], stopRecommendation: string|null",
     "",
+    "Distinguish actual defects (functional_defect, security_or_correctness, regression, unmet_acceptance) from preferences (optional_improvement, architectural_preference, cosmetic).",
+    "Preferences, cosmetics, and optional improvements NEVER trigger corrective rework or reopen completed work.",
     'A "clean" verdict requires at least one deterministic check and every check must have exitCode 0.',
     'If you could not verify something, use verdict "unverified" and say what is missing.',
   ];

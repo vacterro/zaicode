@@ -38,5 +38,6 @@ export function retryBudgetMaxAttempts(
   budget: ModelRetryBudget | undefined,
   maxAttempts: number,
 ): number {
+  if (budget === "single-attempt") return 1;
   return isUnboundedRetryBudget(budget) ? UNBOUNDED_RETRY_MAX_ATTEMPTS : maxAttempts;
 }

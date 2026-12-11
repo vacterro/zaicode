@@ -41,7 +41,7 @@ const MODES = (process.env.T414_MODES || "full,compact")
   .map((value) => value.trim())
   .filter((value) => value === "full" || value === "compact");
 fs.mkdirSync(outDir, { recursive: true });
-const tempBase = path.join(process.env.LOCALAPPDATA ?? os.tmpdir(), "Temp");
+const tempBase = os.tmpdir();
 fs.mkdirSync(tempBase, { recursive: true });
 const profile = fs.mkdtempSync(path.join(tempBase, "zaicode-t414-"));
 const workspacePath = process.env.T414_WORKSPACE || path.join(profile, "project");

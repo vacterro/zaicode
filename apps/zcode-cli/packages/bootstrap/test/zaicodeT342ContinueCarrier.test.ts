@@ -53,9 +53,15 @@ function observed(answer: SaipenContinueAnswer): { file: string; text: string } 
 test("T-342: simultaneous sessions retain their own exact continuation carrier bytes", async () => {
   const f = fixture();
   const inputs = ["cc", "saipen continue"];
+  const operatorProvenance = { origin: "real_user", humanAuthored: true } as const;
   const answers = await Promise.all(
     inputs.map((operatorText) =>
-      runSaipenContinueLauncher(f.project, { env: f.env, operatorText, timeoutMs: 10000 }),
+      runSaipenContinueLauncher(f.project, {
+        env: f.env,
+        operatorText,
+        provenance: operatorProvenance,
+        timeoutMs: 10000,
+      }),
     ),
   );
   const actual = answers.map(observed);
@@ -73,9 +79,15 @@ test("T-342: an inherited external carrier is preserved unchanged for both child
   const text = "synthetic inherited transport bytes";
   writeFileSync(file, text);
   const env = { ...f.env, SAIPEN_TASK_FILE: file };
+  const operatorProvenance = { origin: "real_user", humanAuthored: true } as const;
   const answers = await Promise.all(
     ["cc", "saipen continue"].map((operatorText) =>
-      runSaipenContinueLauncher(f.project, { env, operatorText, timeoutMs: 10000 }),
+      runSaipenContinueLauncher(f.project, {
+        env,
+        operatorText,
+        provenance: operatorProvenance,
+        timeoutMs: 10000,
+      }),
     ),
   );
   assert.deepEqual(answers.map(observed), [{ file, text }, { file, text }]);

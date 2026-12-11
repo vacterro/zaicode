@@ -6,6 +6,7 @@ import type {
   HookJSONOutput,
   HookPermissionDecision,
   HookSourceKind,
+  HookStopAwait,
   HooksRuntimeConfig,
   WorkspaceHookBundleSnapshot,
   Logger,
@@ -78,6 +79,8 @@ export interface HookRunResult {
   preventContinuation?: boolean;
   stopShouldContinue?: boolean;
   stopReason?: string;
+  /** SAIHANDOFF XXVII: a gated continuation that must wait on one background job. */
+  saipenAwait?: HookStopAwait;
   updatedInput?: unknown;
 }
 

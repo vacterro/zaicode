@@ -1,6 +1,10 @@
 /* eslint-disable max-lines -- subagent runtime wiring 集中衔接 child runtime、tool pool、权限、MCP 与 activity watchdog，拆分需单独迁移。 */
-import { RESPOND_TO_COORDINATOR_TOOL_NAME } from "@zcode/contracts";
+import { RESPOND_TO_COORDINATOR_TOOL_NAME, SessionEventType } from "@zcode/contracts";
 import type { SubagentRunOptions } from "@zcode/contracts";
+import {
+  DEFAULT_BASH_MAX_TIMEOUT_MS,
+  DEFAULT_BASH_TIMEOUT_MS,
+} from "../../tool/bash-timeout-policy.js";
 import {
   defaultScheduler,
   PermissionService,
@@ -55,6 +59,13 @@ import {
   type OfficialCuaPolicy,
 } from "../../subagent/computer-use-policy.js";
 import { computeOfficialCuaServerNames } from "./mcp.js";
+
+/**
+ * Explore is a read-only auditor: hashing a multi-GB payload or verifying an
+ * archive can legitimately outlive the ordinary Bash ceiling. The default
+ * per-call budget is unchanged; only the model-requestable maximum is raised.
+ */
+const EXPLORE_BASH_MAX_TIMEOUT_MS = 30 * 60_000;
 
 export function createDefaultSubagentPort(
   this: AgentRuntimeInternal,
@@ -225,6 +236,51 @@ export function createDefaultSubagentPort(
         },
       );
       const mirroredToolNameByChildToolCallId = new Map<string, string>();
+      // A running child tool emits no session events between its start and its
+      // result. The parent watchdog must see that boundary, or a legitimate
+      // `du`/`find`/archive verification is killed as an inactive agent.
+      const activeChildToolCallIds = new Set<string>();
+      let lastReportedActiveChildTools = -1;
+      const reportActiveChildTools = () => {
+        if (activeChildToolCallIds.size === lastReportedActiveChildTools) return;
+        lastReportedActiveChildTools = activeChildToolCallIds.size;
+        request.reportToolState?.(activeChildToolCallIds.size);
+      };
+      const observeChildToolLifecycle = (event: { type: string; payload?: unknown }): void => {
+        const payload =
+          event.payload && typeof event.payload === "object"
+            ? (event.payload as { toolCallId?: unknown; toolCallIds?: unknown })
+            : undefined;
+        switch (event.type) {
+          case SessionEventType.ToolCallScheduled:
+          case SessionEventType.ToolCallStarted: {
+            if (typeof payload?.toolCallId === "string") {
+              activeChildToolCallIds.add(payload.toolCallId);
+            }
+            reportActiveChildTools();
+            return;
+          }
+          case SessionEventType.ToolCallResult:
+          case SessionEventType.ToolCallError: {
+            if (typeof payload?.toolCallId === "string") {
+              activeChildToolCallIds.delete(payload.toolCallId);
+            }
+            reportActiveChildTools();
+            return;
+          }
+          case SessionEventType.ToolBatchComplete: {
+            if (Array.isArray(payload?.toolCallIds)) {
+              for (const toolCallId of payload.toolCallIds) {
+                if (typeof toolCallId === "string") activeChildToolCallIds.delete(toolCallId);
+              }
+            }
+            reportActiveChildTools();
+            return;
+          }
+          default:
+            return;
+        }
+      };
       let sessionReadyNotified = false;
       const notifySessionReady = async () => {
         if (sessionReadyNotified) return;
@@ -256,7 +312,16 @@ export function createDefaultSubagentPort(
           // 非流式请求里也返回 SSE `data:` 帧，generateText 会按普通 JSON 解析并报
           // Invalid JSON response；继承父配置可让子 agent 与主链路走同一 streamText 语义。
           modelStreaming: this.config.modelStreaming,
-          bashTimeoutPolicy: this.config.bashTimeoutPolicy,
+          bashTimeoutPolicy: builtInExplore
+            ? {
+                defaultTimeoutMs:
+                  this.config.bashTimeoutPolicy?.defaultTimeoutMs ?? DEFAULT_BASH_TIMEOUT_MS,
+                maxTimeoutMs: Math.max(
+                  this.config.bashTimeoutPolicy?.maxTimeoutMs ?? DEFAULT_BASH_MAX_TIMEOUT_MS,
+                  EXPLORE_BASH_MAX_TIMEOUT_MS,
+                ),
+              }
+            : this.config.bashTimeoutPolicy,
           midConversationSystem: this.config.midConversationSystem,
           bashShellSelection,
           // child 只复用父 runtime 已解析的 instructions snapshot；Project Context 仍不继承。
@@ -332,6 +397,7 @@ export function createDefaultSubagentPort(
           eventSink: {
             onSessionEvent: async (event) => {
               request.reportActivity?.();
+              observeChildToolLifecycle(event);
               // child runtime 的事件已经按 childSessionId 落库，但旧链路只把
               // 少量工具事件镜像给 parent sink，导致 UI 订阅 child topic 后只能拿到打开时
               // 的 hydration，后续流式内容不会更新。raw child event 只通知父 runtime 的

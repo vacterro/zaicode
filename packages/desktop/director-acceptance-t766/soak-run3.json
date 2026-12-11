@@ -1,0 +1,297 @@
+{
+  "ticket": "T-767-DIRECTOR-SOAK",
+  "scenario": "director-on + repeated operator work + mid-cycle cold restart + OFF",
+  "classification": [
+    "controlled fixture SAIPEN settlement",
+    "distinct controlled Director model (t427-stub/SAIFREN-DIRECTOR); executor turns on t427-stub/SAIFREN",
+    "genuine packaged product model/tool execution; loopback provider",
+    "NOT live-provider evidence"
+  ],
+  "executablePath": "V:\\___VAC\\__K\\__CODE\\_AI_STUFF_AGENTIC\\_ZAICODE\\zcode\\packages\\desktop\\dist-next\\win-unpacked\\ZAICODE.exe",
+  "executableSha256": "c2f56f35312de752f5898cb7e4e2e146ee96c78a6fe1a5f3c22a9b25f0c27f84",
+  "asarSha256": "a76ba2aca2fd42899835bf9209ab6b1f15d1713fb2b616d5418ee5b62172cbe4",
+  "buildMetadata": {
+    "appVersion": "0.0.3",
+    "buildCommitId": "6a293bdc",
+    "sourceRevision": "6a293bdc3cda2af459bc7d4a24770c23a0c42815",
+    "sourceFingerprint": "bc485ff71c227c734c05e5ef012f013ff966f572c7c3a239eb3c4d725833464d",
+    "workingTreeDirty": true,
+    "buildTime": "2026-12-08T06:28:28.970Z",
+    "updateChannel": "local",
+    "runtimePackageIdentity": "zaicode-1cb353807327f01ed0a5c758a9964f0fce220e3be56b55f3550a19e742e32df9",
+    "electronBuilderVersion": "26.8.1"
+  },
+  "driverNodeVersion": "v26.13.1",
+  "checks": {
+    "bootstrapCycleConverged": true,
+    "newWorkReopenedAndConverged": true,
+    "midCycleRestartRestoredMission": true,
+    "missionResumedWithoutOperator": true
+  },
+  "cycles": [
+    {
+      "cycle": 1,
+      "kind": "bootstrap",
+      "receipts": {
+        "tag": "c1",
+        "identity": "content:4380870009dc9883b2ef27544f58c4ce93875987c4f15d768a85b623cdd6a785",
+        "verificationCycleKey": "3861cbad1c6c0d4745899dae711a1050e3f62f33d8bf5bdba67160aa167c1fbf",
+        "testRef": "test-r2",
+        "buildRef": "build-r2"
+      },
+      "source": "content:4380870009dc9883b2ef27544f58c4ce93875987c4f15d768a85b623cdd6a785"
+    },
+    {
+      "cycle": 2,
+      "kind": "new-work",
+      "task": "Add multiply(a, b) to calc.js returning a * b. Report when done.",
+      "source": "content:8dfedde1adb1fd074f26ba79a3779fe82e0a9df2c25c580d9275b0d0bed50a68",
+      "receipts": {
+        "tag": "c2",
+        "identity": "content:8dfedde1adb1fd074f26ba79a3779fe82e0a9df2c25c580d9275b0d0bed50a68",
+        "verificationCycleKey": "fd70ab0a1d818d6b2e9ac647162e34a3f48ec37dfd23c9400cf6b6a9669d8a5f",
+        "testRef": "test-soak",
+        "buildRef": "build-soak"
+      }
+    },
+    {
+      "cycle": 3,
+      "kind": "new-work + mid-cycle cold restart",
+      "task": "Add square(a) to calc.js returning a * a. Report when done.",
+      "source": "content:d324e9449591eda38db8067dd4867e5e12178634865d52a8091518e31b02e989",
+      "receipts": {
+        "tag": "c3",
+        "identity": "content:d324e9449591eda38db8067dd4867e5e12178634865d52a8091518e31b02e989",
+        "verificationCycleKey": "5a2f6898a232d6d6af388156f8a5d19298adc9239f50704e13a3f7b24ce2fcbc",
+        "testRef": "test-soak",
+        "buildRef": "build-soak"
+      }
+    }
+  ],
+  "observations": {
+    "profile": "V:\\_TEMP_\\zaicode-director-soak-QVJJaF",
+    "directorEnabledAt": "2026-12-08T07:39:57.273Z",
+    "autopilotId": "cd215c8a-54fd-42e8-88c0-7fa41ce725f0",
+    "projectKey": "V:\\_TEMP_\\zaicode-director-soak-QVJJaF\\ActualExecutorRepo",
+    "executorSessionId": "sess_04173296-eec6-4f2f-922e-45a6053395ae",
+    "multiplyReopenState": "RUNNING",
+    "squareReopenState": "RUNNING",
+    "restarts": 1,
+    "providerRequests": [
+      {
+        "at": 1796715600670,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796715606890,
+        "kind": "audit"
+      },
+      {
+        "at": 1796715607085,
+        "kind": "audit"
+      },
+      {
+        "at": 1796715607211,
+        "kind": "audit"
+      },
+      {
+        "at": 1796715608201,
+        "kind": "executor"
+      },
+      {
+        "at": 1796715608409,
+        "kind": "executor"
+      },
+      {
+        "at": 1796715608530,
+        "kind": "executor"
+      },
+      {
+        "at": 1796715609642,
+        "kind": "executor"
+      },
+      {
+        "at": 1796715612159,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796715614364,
+        "kind": "audit"
+      },
+      {
+        "at": 1796715614464,
+        "kind": "audit"
+      },
+      {
+        "at": 1796715614579,
+        "kind": "audit"
+      },
+      {
+        "at": 1796715615040,
+        "kind": "executor"
+      },
+      {
+        "at": 1796715615205,
+        "kind": "executor"
+      },
+      {
+        "at": 1796715615708,
+        "kind": "executor"
+      },
+      {
+        "at": 1796715615969,
+        "kind": "executor"
+      },
+      {
+        "at": 1796715618114,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796715620616,
+        "kind": "audit"
+      },
+      {
+        "at": 1796715620798,
+        "kind": "audit"
+      },
+      {
+        "at": 1796715620948,
+        "kind": "audit"
+      },
+      {
+        "at": 1796715657086,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796715658674,
+        "kind": "audit"
+      },
+      {
+        "at": 1796715658761,
+        "kind": "audit"
+      },
+      {
+        "at": 1796715658856,
+        "kind": "audit"
+      },
+      {
+        "at": 1796715664117,
+        "kind": "executor"
+      },
+      {
+        "at": 1796715664221,
+        "kind": "executor"
+      },
+      {
+        "at": 1796715664346,
+        "kind": "executor"
+      },
+      {
+        "at": 1796715664990,
+        "kind": "executor"
+      },
+      {
+        "at": 1796715665261,
+        "kind": "executor"
+      },
+      {
+        "at": 1796715665482,
+        "kind": "executor"
+      },
+      {
+        "at": 1796715667427,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796715669201,
+        "kind": "audit"
+      },
+      {
+        "at": 1796715669323,
+        "kind": "audit"
+      },
+      {
+        "at": 1796715669436,
+        "kind": "audit"
+      },
+      {
+        "at": 1796715717413,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796715719513,
+        "kind": "audit"
+      },
+      {
+        "at": 1796715719620,
+        "kind": "audit"
+      },
+      {
+        "at": 1796715719726,
+        "kind": "audit"
+      },
+      {
+        "at": 1796715722123,
+        "kind": "executor"
+      },
+      {
+        "at": 1796715722234,
+        "kind": "executor"
+      },
+      {
+        "at": 1796715722349,
+        "kind": "executor"
+      },
+      {
+        "at": 1796715723197,
+        "kind": "executor"
+      },
+      {
+        "at": 1796715723469,
+        "kind": "executor"
+      },
+      {
+        "at": 1796715723765,
+        "kind": "executor"
+      },
+      {
+        "at": 1796715725946,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796715727863,
+        "kind": "audit"
+      },
+      {
+        "at": 1796715727958,
+        "kind": "audit"
+      },
+      {
+        "at": 1796715728063,
+        "kind": "audit"
+      },
+      {
+        "at": 1796715740407,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796715744914,
+        "kind": "audit"
+      },
+      {
+        "at": 1796715745115,
+        "kind": "audit"
+      },
+      {
+        "at": 1796715745234,
+        "kind": "audit"
+      }
+    ],
+    "fixtureSaipenLayers": 0
+  },
+  "startedAt": "2026-12-08T07:39:48.341Z",
+  "pass": false,
+  "error": "locator.count: Target page, context or browser has been closed\n    at openChatComposer (V:\\___VAC\\__K\\__CODE\\_AI_STUFF_AGENTIC\\_ZAICODE\\zcode\\packages\\desktop\\scripts\\verify-director-soak-e2e.cjs:151:23)\n    at continueExecutorSession (V:\\___VAC\\__K\\__CODE\\_AI_STUFF_AGENTIC\\_ZAICODE\\zcode\\packages\\desktop\\scripts\\verify-director-soak-e2e.cjs:163:9)\n    at cycleStart (V:\\___VAC\\__K\\__CODE\\_AI_STUFF_AGENTIC\\_ZAICODE\\zcode\\packages\\desktop\\scripts\\verify-director-soak-e2e.cjs:368:13)\n    at main (V:\\___VAC\\__K\\__CODE\\_AI_STUFF_AGENTIC\\_ZAICODE\\zcode\\packages\\desktop\\scripts\\verify-director-soak-e2e.cjs:425:22)",
+  "finishedAt": "2026-12-08T07:42:31.755Z",
+  "durationMs": 163414
+}

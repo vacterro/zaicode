@@ -16,8 +16,15 @@
  */
 
 import type { AttachmentRef } from "@zcode/shared/zcode-protocol-v4";
+import { isZcodeTextAttachmentMime } from "@zcode/shared";
 
-export type ZaicodeAttachmentActionId = "preview" | "saveAs" | "copyFile" | "reveal" | "copyPath";
+export type ZaicodeAttachmentActionId =
+  | "preview"
+  | "saveAs"
+  | "copyFile"
+  | "reveal"
+  | "copyPath"
+  | "registerSaipen";
 
 /** The text preview is capped the same way the file viewer caps a file. */
 export const ZAICODE_ATTACHMENT_PREVIEW_MAX_BYTES = 256 * 1024;
@@ -34,22 +41,12 @@ export function isZaicodeLocalAttachmentPath(value: string | undefined | null): 
   return /^[A-Za-z]:[\\/]/.test(trimmed) || trimmed.startsWith("/") || trimmed.startsWith("\\\\");
 }
 
-const TEXT_MIME_EXACT = new Set([
-  "application/json",
-  "application/xml",
-  "application/x-yaml",
-  "application/yaml",
-  "application/toml",
-  "application/sql",
-  "application/javascript",
-  "application/typescript",
-  "application/x-sh",
-]);
-
 /**
  * A text-decodable, small enough attachment can be previewed in the code
  * viewer. Binary documents (docx/xlsx/zip) are not previewable here: their
- * bytes are offered through Save As instead, never half-rendered.
+ * bytes are offered through Save As instead, never half-rendered. The text
+ * allowlist is shared with the Host's preview authorization (T-634) so the
+ * menu can never offer a preview the Host refuses.
  */
 export function isZaicodePreviewableAttachment(
   mime: string,
@@ -57,10 +54,7 @@ export function isZaicodePreviewableAttachment(
   maxBytes: number = ZAICODE_ATTACHMENT_PREVIEW_MAX_BYTES,
 ): boolean {
   if (bytes > maxBytes) return false;
-  const normalized = mime.split(";", 1)[0]?.trim().toLowerCase() ?? "";
-  if (normalized.startsWith("text/")) return true;
-  if (TEXT_MIME_EXACT.has(normalized)) return true;
-  return /\+(json|xml)$/.test(normalized);
+  return isZcodeTextAttachmentMime(mime);
 }
 
 export interface ZaicodeAttachmentActionInput {
@@ -69,6 +63,8 @@ export interface ZaicodeAttachmentActionInput {
   bytes: number;
   /** Absolute Host path when the ref carries one (zero-copy desktop upload). */
   localPath?: string;
+  /** The project that would own the SAIPEN receipt (T-640). */
+  workspacePath?: string;
 }
 
 /** The actions that exist for this attachment, in menu order. */
@@ -87,6 +83,10 @@ export function zaicodeAttachmentActions(
   // Bytes can always be written out through the native Save As dialog.
   if (input.bytes > 0 || hasPath) actions.push("saveAs");
   if (hasPath) actions.push("reveal");
+  // T-640: an operator file that lives on the Host and belongs to a project can
+  // be registered with that project's SAIPEN authority through the original-byte
+  // transport. A pasted artifact has no path, so the action is absent, not broken.
+  if (hasPath && input.workspacePath) actions.push("registerSaipen");
   return actions;
 }
 
@@ -112,12 +112,69 @@ export interface ZaicodeAttachmentActionDeps {
   writeClipboardFiles?: (paths: readonly string[]) => Promise<{ success: boolean; files?: number; error?: string }>;
   writeClipboardText?: (text: string) => Promise<void>;
   openInFileManager?: (path: string) => Promise<{ success: boolean; error?: string }>;
+  /** T-640: the Host runs the fixed SAIPEN capture argv; absent on Web. */
+  registerSaipenSource?: (request: {
+    workspacePath: string;
+    filePath: string;
+  }) => Promise<{ ok: boolean; receipt?: string; code?: string; detail?: string }>;
   notify?: (message: string, variant: "info" | "warning") => void;
 }
 
 export interface ZaicodeAttachmentActionResult {
   ok: boolean;
   message: string;
+}
+
+/**
+ * A validation failure arrives as a zod error whose `message` is the whole issue
+ * array on one line. The operator needs the sentence, not the structure.
+ *
+ * T-662: the `issues` array is only present when the failure stays in-process.
+ * A Host/IPC failure can arrive with the issue serialized INTO the message
+ * (`{"code":"custom","path":[],"mediaType":[],"message":"…"}`), and then the
+ * operator saw the machine payload. The same shape is read out of the text.
+ */
+function attachmentIssueSentence(value: unknown): string | null {
+  if (Array.isArray(value)) {
+    for (const entry of value) {
+      const sentence = attachmentIssueSentence(entry);
+      if (sentence) return sentence;
+    }
+    return null;
+  }
+  if (value && typeof value === "object") {
+    const message = (value as { message?: unknown }).message;
+    if (typeof message === "string" && message.trim().length > 0) return message.trim();
+  }
+  return null;
+}
+
+function serializedIssueSentence(text: string): { lookedLikePayload: boolean; sentence: string | null } {
+  const trimmed = text.trim();
+  if (!trimmed.startsWith("{") && !trimmed.startsWith("[")) {
+    return { lookedLikePayload: false, sentence: null };
+  }
+  try {
+    return { lookedLikePayload: true, sentence: attachmentIssueSentence(JSON.parse(trimmed)) };
+  } catch {
+    return { lookedLikePayload: false, sentence: null };
+  }
+}
+
+/** What the operator reads when a machine payload carries no sentence at all. */
+const UNREADABLE_ATTACHMENT_REFUSAL = "the attachment was refused by validation";
+
+function describeAttachmentError(error: unknown): string {
+  if (error instanceof Error) {
+    const fromIssues = attachmentIssueSentence((error as Error & { issues?: unknown }).issues);
+    if (fromIssues) return fromIssues;
+    const serialized = serializedIssueSentence(error.message);
+    if (serialized.sentence) return serialized.sentence;
+    // Parsed JSON with no human sentence is still a machine payload: never echo it.
+    if (serialized.lookedLikePayload) return UNREADABLE_ATTACHMENT_REFUSAL;
+    return error.message;
+  }
+  return attachmentIssueSentence(error) ?? String(error);
 }
 
 /**
@@ -186,11 +243,37 @@ export async function dispatchZaicodeAttachmentAction(
         }
         return { ok: true, message: `Opened the folder for ${name}` };
       }
+      case "registerSaipen": {
+        const workspacePath = input.workspacePath;
+        if (
+          !workspacePath ||
+          !isZaicodeLocalAttachmentPath(input.localPath) ||
+          !deps.registerSaipenSource
+        )
+          return { ok: false, message: "SAIPEN registration needs a local file and a project" };
+        const result = await deps.registerSaipenSource({
+          workspacePath,
+          filePath: input.localPath!,
+        });
+        if (!result.ok) {
+          const reason = result.code ?? "UNKNOWN";
+          // A refusal is spoken with the Host's own reason; half-success would be
+          // indistinguishable from "nothing happened".
+          say(
+            `SAIPEN refused ${name}: ${reason}${result.detail ? ` — ${result.detail}` : ""}`,
+            "warning",
+          );
+          return { ok: false, message: reason };
+        }
+        const receipt = result.receipt ?? "receipt";
+        say(`${name} registered as SAIPEN ${receipt}`, "info");
+        return { ok: true, message: `Registered as SAIPEN ${receipt}` };
+      }
       default:
         return { ok: false, message: "Unknown attachment action" };
     }
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = describeAttachmentError(error);
     say(`Attachment action failed: ${message}`, "warning");
     return { ok: false, message };
   }
@@ -208,4 +291,5 @@ export const ZAICODE_ATTACHMENT_ACTION_LABELS: Record<ZaicodeAttachmentActionId,
   copyFile: "Copy file",
   copyPath: "Copy path",
   reveal: "Show in folder",
+  registerSaipen: "Register with SAIPEN",
 };

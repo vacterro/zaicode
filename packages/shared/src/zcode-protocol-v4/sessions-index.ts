@@ -1,5 +1,6 @@
 // sessions-index topic：列表活性数据源；conflated 最新态，永不溢出。
 import { z } from "zod";
+import { RECONCILIATION_STATE, TURN_COMMIT_PROVENANCE } from "../replay-safety.js";
 import { timestampSchema } from "./core.js";
 import { sessionWorkflowActivitySchema } from "./sessions-index-workflow-activity.js";
 import { executionLivenessSchema } from "../execution-liveness.js";
@@ -26,6 +27,68 @@ export const pendingInteractionSummarySchema = z.object({
   userInputCount: z.number().int().nonnegative(),
 });
 export type PendingInteractionSummary = z.infer<typeof pendingInteractionSummarySchema>;
+
+/**
+ * ZAICODE T-493: 队列暂停事实的轻量镜像，供后台恢复在 pane 未挂载时发现 error-paused
+ * 队列。只装裁决要的字段；不下发消息文本、附件或完整队列。optional 兼容旧 frame / 旧 CLI。
+ */
+export const sessionQueuePauseSummarySchema = z.object({
+  autoDrain: z.boolean(),
+  itemCount: z.number().int().nonnegative(),
+  headItemId: z.string().optional(),
+  pauseReason: z.string().optional(),
+  pauseOrigin: z.string().optional(),
+  pauseReasonCode: z.string().optional(),
+});
+export type SessionQueuePauseSummary = z.infer<typeof sessionQueuePauseSummarySchema>;
+
+/**
+ * ZAICODE T-493 (handoff 2): the failure facts a session's last error carries, so a
+ * background owner can classify a request-shaped rejection WITHOUT a pane ever being
+ * mounted. The classifiable evidence only -- no prompt text, no request body, no
+ * provider payload beyond its own error code and message.
+ */
+export const sessionFailureSummarySchema = z
+  .object({
+    /** ModelErrorCode / fault code the projection recorded. */
+    code: z.string().max(160),
+    /** ModelFailureReason value, e.g. "invalid_request". */
+    reason: z.string().max(160).optional(),
+    providerErrorCode: z.string().max(160).optional(),
+    providerErrorMessage: z.string().max(600).optional(),
+    /** Provider classifier verdict, when one ran. */
+    providerFailureClass: z.string().max(80).optional(),
+    providerId: z.string().max(160).optional(),
+    modelId: z.string().max(160).optional(),
+    connectionId: z.string().max(160).optional(),
+    accountId: z.string().max(160).optional(),
+    routerUrl: z.string().max(300).optional(),
+    routerInstanceId: z.string().max(160).optional(),
+    statusCode: z.number().int().min(100).max(599).optional(),
+    errorPhase: z.string().max(80).optional(),
+    exceptionKind: z.string().max(80).optional(),
+    retryable: z.boolean().optional(),
+    /**
+     * T-500: visible output was already committed when the request failed. The
+     * headless retry owner reads it to refuse a whole-turn replay of committed work.
+     */
+    streamOutputCommitted: z.boolean().optional(),
+    /**
+     * T-501: what the failed turn committed, in `TurnCommitProvenance` vocabulary, plus
+     * the two facts that pick the recovery branch instead of a plain refusal. Without
+     * these the headless owner can only ever say "unsafe to resend", never "resume from
+     * this anchor" or "reconcile this committed tool result".
+     */
+    commitProvenance: z.enum(TURN_COMMIT_PROVENANCE).optional(),
+    durableRecoveryAnchorId: z.string().min(1).max(200).optional(),
+    awaitingToolResultReconciliation: z.boolean().optional(),
+    /** T-505 / SRC-358: Authoritative multi-state reconciliation status. */
+    reconciliationState: z.enum(RECONCILIATION_STATE).optional(),
+    /** When the failure was recorded (the error's own `at`). */
+    at: timestampSchema,
+  })
+  .strict();
+export type SessionFailureSummary = z.infer<typeof sessionFailureSummarySchema>;
 
 /** 侧栏 Todo 镜像：TodoWrite 条目的状态 + 截断文本，数量有界。 */
 export const SESSION_TODO_SUMMARY_MAX_ITEMS = 40;
@@ -63,6 +126,12 @@ export const sessionSummarySchema = z.object({
   // 侧栏工作流运行行：有界的 run 摘要，
   // 只装画迷你轨道要的字段；会话没有任何 run 时缺席。optional 兼容旧 frame / 旧 CLI。
   workflowActivity: sessionWorkflowActivitySchema.optional(),
+  // ZAICODE T-493: 队列暂停事实（error-paused 队列的后台恢复发现源）。队列空且
+  // autoDrain 时缺席。optional 兼容旧 frame / 旧 CLI。
+  queuePause: sessionQueuePauseSummarySchema.optional(),
+  // ZAICODE T-493 (handoff 2): 最近一次失败的可分类证据，供后台恢复在 pane 未挂载时
+  // 判定 request-shaped 拒绝并决定安全恢复动作。可选字段，兼容旧 frame / 旧 CLI。
+  lastFailure: sessionFailureSummarySchema.optional(),
   pendingInteraction: sessionPendingInteractionSummarySchema.optional(),
   // 侧栏只需要 kind/count，不下发问题、命令或答案等敏感 payload。
   // optional 兼容旧 sessions-index frame / stored summary。

@@ -52,6 +52,7 @@ import type {
   AiSdkModelTextRequest,
   ResolvedAiSdkModel,
 } from "./runner-runtime.js";
+import { waitForGenerateTextOrAbort } from "./runner-runtime.js";
 import { resolveModelForAttempt, RuntimeHeadersRefreshError } from "./runner-runtime-headers.js";
 import { retryAllowedByFailurePolicy } from "./workflow-model-failure-policy.js";
 import { modelFailureStatusFields, providerRequestIdFromHeaders } from "./runner-telemetry.js";
@@ -194,11 +195,13 @@ export async function runGenerateText(input: {
       // 部分非流式 provider/fetch 兼容层收到 AbortSignal 后不会及时 settle
       // generateText promise，导致 runtime 已 Stop，goal verifier 仍要等上游自然返回才收口。
       // adapter 是本地取消契约边界：signal 一旦 abort 就立即拒绝，迟到 provider 结果只丢弃。
+      const sdkInvokedAt = Date.now();
       const pendingResult = input.runtime.generateText(options);
       // options 构造成功不等于 runtime 已接受请求；同步 setup 异常会在调用点直接抛出。
       // 只有 generateText 调用返回 pending promise 后才进入 response 归因边界，避免把本地 setup 记成 provider。
       requestInvocationCompleted = true;
       const result = await waitForGenerateTextOrAbort(pendingResult, input.request.abortSignal);
+      const sdkEndedAt = Date.now();
       const responseHeaders = sanitizeModelNetworkHeaders(
         getGenerateTextResultMetadata(result)?.response?.headers,
       );
@@ -229,7 +232,7 @@ export async function runGenerateText(input: {
         0,
       );
       if (
-        input.request.preserveProviderStreamBoundaries !== true &&
+        retryBudget !== "single-attempt" && input.request.preserveProviderStreamBoundaries !== true &&
         isZeroOutputModelCompletion({
           finishReason: result.finishReason,
           reasoningLength,
@@ -306,6 +309,8 @@ export async function runGenerateText(input: {
           ...statusContext,
           attempt,
           durationMs: completedAt - startedAt,
+          sdkInvokedAt,
+          sdkEndedAt,
           finishReason: result.finishReason,
           requestHeaderCount,
           requestHeaders,
@@ -379,7 +384,7 @@ export async function runGenerateText(input: {
         getResponseHeaders(unwrapRetryError(error)),
       );
       const repairedMessages =
-        !signatureRepairAttempted && resolved.providerKind === "anthropic"
+        retryBudget !== "single-attempt" && !signatureRepairAttempted && resolved.providerKind === "anthropic"
           ? repairReasoningHistoryAfterSignatureRejection(requestMessages, error)
           : undefined;
       const retryWithRepairedHistory = repairedMessages !== undefined;
@@ -404,7 +409,7 @@ export async function runGenerateText(input: {
               retryBudget,
               inspectProviderFailure(error).providerErrorCode,
             );
-      const canRetry = retryWithRepairedHistory || canRetryWithFailurePolicy;
+      const canRetry = retryBudget !== "single-attempt" && (retryWithRepairedHistory || canRetryWithFailurePolicy);
 
       if (options) {
         recordGenerateTextDebug({
@@ -570,46 +575,6 @@ function serializeStructuredOutput(result: unknown): string {
     throw new Error("Structured output is unavailable");
   }
   return serialized;
-}
-
-function waitForGenerateTextOrAbort<T>(
-  pending: Promise<T>,
-  abortSignal: AbortSignal | undefined,
-): Promise<T> {
-  if (!abortSignal) {
-    return pending;
-  }
-
-  return new Promise<T>((resolve, reject) => {
-    const cleanup = (): void => {
-      abortSignal.removeEventListener("abort", onAbort);
-    };
-    const onAbort = (): void => {
-      cleanup();
-      reject(
-        abortSignal.reason instanceof Error
-          ? abortSignal.reason
-          : new Error("Model request was cancelled."),
-      );
-    };
-
-    if (abortSignal.aborted) {
-      onAbort();
-      return;
-    }
-
-    abortSignal.addEventListener("abort", onAbort, { once: true });
-    pending.then(
-      (value) => {
-        cleanup();
-        resolve(value);
-      },
-      (error: unknown) => {
-        cleanup();
-        reject(error);
-      },
-    );
-  });
 }
 
 function statusPublishOptions(

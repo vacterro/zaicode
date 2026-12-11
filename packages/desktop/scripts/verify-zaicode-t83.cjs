@@ -11,7 +11,7 @@ const { QUIET_LAUNCH_ARGS, installQuietWindows } = require("./quiet-electron.cjs
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const executablePath =
   process.argv[2] ?? path.resolve(__dirname, "../dist-next/win-unpacked/ZAICODE.exe");
-const tempBase = path.join(process.env.LOCALAPPDATA ?? os.tmpdir(), "Temp");
+const tempBase = os.tmpdir();
 fs.mkdirSync(tempBase, { recursive: true });
 const profile = fs.mkdtempSync(path.join(tempBase, "zaicode-t83-"));
 const outDir = process.env.ZAICODE_T83_OUT_DIR;

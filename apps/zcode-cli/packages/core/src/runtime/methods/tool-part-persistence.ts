@@ -4,10 +4,14 @@ import type {
   Model,
   PartId,
   ToolCall,
+  ToolExecutionResult,
   TraceContext,
+  TurnId,
 } from "../deps.js";
 import type { AgentRuntimeInternal } from "../internal.js";
-import { requireRuntimeToolCallName } from "../helpers/index.js";
+import { modelContentForToolResult, requireRuntimeToolCallName } from "../helpers/index.js";
+import { persistToolResultMediaAttachments } from "../helpers/tool-result-media-persistence.js";
+import { completedToolPartMetadata, mcpToolPartMetadata } from "./tool-part-metadata.js";
 
 const EMPTY_TOOL_NAME_PLACEHOLDER = "empty_tool_name";
 const PROVIDER_TOOL_NAME_METADATA_KEY = "providerToolName";
@@ -75,4 +79,72 @@ export async function persistPendingToolPart(
     },
     options.traceContext,
   );
+}
+
+export async function persistTerminalToolPart(
+  runtime: AgentRuntimeInternal,
+  options: {
+    assistantMessageId: MessageId;
+    content: string;
+    declarationIndex: number;
+    input: Record<string, unknown>;
+    partID: PartId;
+    result: ToolExecutionResult;
+    signal?: AbortSignal;
+    traceContext: TraceContext;
+    turnId: TurnId;
+  },
+): Promise<number | undefined> {
+  const { result, assistantMessageId, content, declarationIndex, input, partID, traceContext, turnId } = options;
+  const { toolName, metadata } = projectToolNameForNonEmptyBoundary(result.toolName);
+  const media = result.success
+    ? await persistToolResultMediaAttachments({
+        artifactStore: runtime.artifactStore,
+        assistantMessageId,
+        content: modelContentForToolResult(result),
+        sessionId: runtime.sessionId,
+        sessionStore: runtime.sessionStore,
+        signal: options.signal,
+        toolCallId: result.toolCallId,
+        toolName: result.toolName,
+        traceContext,
+        turnId,
+      })
+    : undefined;
+  const time = { start: result.startedAt.getTime(), end: result.completedAt.getTime() };
+  await runtime.persistPart({
+    id: partID,
+    sessionID: runtime.sessionId,
+    messageID: assistantMessageId,
+    type: "tool",
+    callID: result.toolCallId,
+    declarationIndex,
+    tool: toolName,
+    metadata,
+    state: result.success
+      ? {
+          status: "completed",
+          input,
+          output: content,
+          title: toolName,
+          metadata: {
+            ...completedToolPartMetadata(result),
+            ...(media ? { modelContentLayout: media.modelContentLayout } : {}),
+          },
+          time,
+          ...(media ? { attachments: media.attachments } : {}),
+        }
+      : {
+          status: "error",
+          input,
+          error: result.error?.message ?? content,
+          // 冷恢复使用原始模型文本，UI 错误保留概括内容。
+          metadata: {
+            ...mcpToolPartMetadata(runtime.registry.getMetadata(result.toolName)?.mcpPresentation),
+            ...(typeof result.modelContent === "string" ? { modelContent: result.modelContent } : {}),
+          },
+          time,
+        },
+  }, traceContext);
+  return runtime.sessionStore ? Date.now() : undefined;
 }

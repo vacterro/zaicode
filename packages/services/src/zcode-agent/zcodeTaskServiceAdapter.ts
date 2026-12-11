@@ -1,5 +1,6 @@
 /* oxlint-disable eslint(max-lines) -- 迁移期需要在一个门面里集中维护旧 task projection 到 ZCode session 的协议适配。 */
 import { createHash } from "node:crypto";
+import { openDirectorAuditSession } from "../zaicode/zaicodeDirectorAuditSession.js";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -31,6 +32,7 @@ import {
   resolveWorkspaceKey,
   resolveZCodeVisibleSessionTitle,
   textFromZCodeMessageParts,
+  ZAICODE_AUDIT_WAVE_PRODUCER_ID,
   ZCODE_AGENT_PROVIDER,
   zcodeBackgroundTaskNotificationToolUpdateStatus,
   appendZCodeStreamingToolInputDelta,
@@ -108,6 +110,8 @@ import {
   type ZCodeUserInputRequestParams,
   type ZCodeUserInputResponse,
   type ZCodeAgentMcpServer,
+  zcodeStoragePinFactSchema,
+  zcodeStoragePinStateSchema,
 } from "@zcode/shared";
 import type {
   ZCodeTaskListQuery,
@@ -388,6 +392,7 @@ export function createZCodeTaskServiceAdapter(
       logReason?: string;
       modelSelection?: CommandPayloadMap["sendText"]["modelSelection"];
       modelExecution?: CommandPayloadMap["sendText"]["modelExecution"];
+      auditCampaignId?: string;
     } & ZCodeBackgroundTurnAttribution,
   ): Promise<void> {
     const startedAt = Date.now();
@@ -431,6 +436,7 @@ export function createZCodeTaskServiceAdapter(
           // 附件回退只改变载荷传输，不得丢掉本次已解析的模型或执行范围。
           modelSelection: params.modelSelection,
           modelExecution: params.modelExecution,
+          auditCampaignId: params.auditCampaignId,
           ...turnAttributionOf(params),
           ...(params.toolAllowlist ? { toolAllowlist: params.toolAllowlist } : {}),
           toolDenylist: promptToolDenylist,
@@ -454,6 +460,14 @@ export function createZCodeTaskServiceAdapter(
               heldQueueDisposition: "keepQueueAndSend",
               ...(params.modelSelection ? { modelSelection: params.modelSelection } : {}),
               ...(params.modelExecution ? { modelExecution: params.modelExecution } : {}),
+              ...(params.auditCampaignId ? {
+                auditCampaignId: params.auditCampaignId,
+                inputProvenance: {
+                  origin: "agent_runtime",
+                  source: "background_automation",
+                  producerId: ZAICODE_AUDIT_WAVE_PRODUCER_ID,
+                },
+              } : {}),
               ...turnAttributionOf(params),
               ...(params.toolAllowlist ? { toolAllowlist: params.toolAllowlist } : {}),
               ...(promptToolDenylist ? { toolDisallowlist: promptToolDenylist } : {}),
@@ -1187,6 +1201,48 @@ export function createZCodeTaskServiceAdapter(
   }
 
   /**
+   * T-658: explicit task deletion must also retire the backing session in the
+   * CLI SQLite store so HostQueueRecoverySweep cannot resurrect deleted rows.
+   * If work is actively executing, request a stop first and retry deletion once.
+   */
+  async function propagateCliSessionDeletion(target: TaskTarget): Promise<void> {
+    if (typeof options.zcodeAgentService.sendConversationCommandV4 !== "function") return;
+    const sendDelete = () =>
+      options.zcodeAgentService.sendConversationCommandV4({
+        workspacePath: target.workspacePath,
+        workspaceIdentity: target.workspaceIdentity,
+        envelope: createHostCommandEnvelope({
+          type: "deleteSession",
+          payload: {},
+          sessionId: target.taskId,
+        }),
+      });
+    try {
+      const ack = await sendDelete();
+      if (ack?.status === "rejected" && ack.reasonCode === "fault.command.sessionBusy") {
+        await options.zcodeAgentService
+          .sendConversationCommandV4({
+            workspacePath: target.workspacePath,
+            workspaceIdentity: target.workspaceIdentity,
+            envelope: createHostCommandEnvelope({
+              type: "stop",
+              payload: {},
+              sessionId: target.taskId,
+            }),
+          })
+          .catch(() => undefined);
+        await sendDelete();
+      }
+    } catch (error) {
+      logger.warn(undefined, "[TaskDeletion] CLI session delete propagation failed (tombstone retained)", {
+        taskId: target.taskId,
+        workspacePath: target.workspacePath,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+
+  /**
    * session/setMode → v4 switchCollaborationMode。
    * auto 例外保真：v4 命令值域刻意排除 auto（「auto 非用户可切，不进 UI 命令面」，
    * command.ts 裁决），而旧协议 ZCodeSessionMode 含 auto 且旧 op 接受它——为 UI 行为
@@ -1784,6 +1840,13 @@ export function createZCodeTaskServiceAdapter(
           : undefined);
       const draftSessionId = params.draftSessionId?.trim();
       const mcpServers = await resolveProductMcpServers(params.mcpServers);
+      if (params.directorAuditMirror) {
+        const mirror = await openDirectorAuditSession(options.zcodeAgentService, {
+          ...target, mode: toZCodeMode(params.mode), model: requestedSelection, mcpServers,
+          thoughtLevel: requestedSelection?.options?.reasoningLevel,
+        });
+        return { ...snapshotToMeta(mirror), initialSlashCommands: mirror.slashCommands ?? EMPTY_SLASH_COMMANDS };
+      }
       let snapshot: ZCodeSessionStateSnapshot | null = null;
       if (draftSessionId && !mcpServers) {
         try {
@@ -1902,6 +1965,7 @@ export function createZCodeTaskServiceAdapter(
         clientMode: params.clientMode,
         modelSelection: params.modelSelection,
         modelExecution: params.modelExecution,
+        auditCampaignId: params.auditCampaignId,
       });
     },
 
@@ -2821,6 +2885,9 @@ export function createZCodeTaskServiceAdapter(
     async deleteTask(params): Promise<void> {
       setOverlay(params, { deleted: true });
       const meta = await updateIndexedTaskState(params, { deleted: true });
+      // T-658: propagate durable deletion into the CLI session store (cancelling
+      // if busy) so HostQueueRecoverySweep never resurrects deleted tasks.
+      await propagateCliSessionDeletion(params);
       // task_meta_changed 只会重拉普通 membership，不能表达持久删除语义；
       // sessions-index 后续仍会返回 CLI 中保留的 session，必须用 task_deleted 让 UI
       // 立即移除缓存并换代 deleted tombstone join，避免重启或 live upsert 后复活。
@@ -2845,6 +2912,7 @@ export function createZCodeTaskServiceAdapter(
         try {
           setOverlay(target, { deleted: true });
           await updateIndexedTaskState(target, { deleted: true });
+          await propagateCliSessionDeletion(target);
           clearLiveToolProjection(target);
           clearStreamingToolInputCache(target);
           result.deletedTaskIds.push(taskId);
@@ -2865,6 +2933,7 @@ export function createZCodeTaskServiceAdapter(
       if (!meta) return false;
       // 先持久化成功再写 overlay；否则失败项会被内存 deleted 标记提前隐藏。
       setOverlay(params, { deleted: true });
+      await propagateCliSessionDeletion(params);
       emitWorkspaceTaskListChanged(params, meta, "task_deleted");
       return true;
     },
@@ -2892,6 +2961,7 @@ export function createZCodeTaskServiceAdapter(
             continue;
           }
           setOverlay(target, { deleted: true });
+          await propagateCliSessionDeletion(target);
           result.deletedTaskIds.push(taskId);
         } catch (error) {
           result.failedTaskIds.push(taskId);
@@ -2987,12 +3057,35 @@ export function createZCodeTaskServiceAdapter(
       }
     },
 
-    async setTaskPinned(params): Promise<ZCodeTaskMeta> {
-      setOverlay(params, { pinned: params.pinned });
-      const meta = await updateIndexedTaskState(params, {
-        pinned: params.pinned,
+    async setTaskPinned(params: TaskTarget & { pinned: boolean }): Promise<ZCodeTaskMeta> {
+      const { pinned } = params;
+      if (typeof pinned !== "boolean") {
+        throw new TypeError("setTaskPinned requires a boolean pinned value");
+      }
+      const target = {
+        workspacePath: params.workspacePath,
+        workspaceIdentity: params.workspaceIdentity,
+        remoteSessionId: params.remoteSessionId,
+        sessionId: params.taskId,
+      };
+      const current = zcodeStoragePinStateSchema.parse(
+        await options.zcodeAgentService.getSessionPin(target),
+      );
+      // 同库 CAS 先提交；冲突直接失败，不能重读重试覆盖较新的 pin/unpin。
+      const committed = zcodeStoragePinFactSchema.parse(
+        await options.zcodeAgentService.setSessionPin({
+          ...target, pinned, expectedRevision: current.revision,
+        }),
+      );
+      if (committed.pinned !== pinned || committed.revision !== current.revision + 1) {
+        throw new Error("session_pin_commit_mismatch");
+      }
+      // 索引失败不能回滚已提交保护，也不能复用会 resumeSession 的索引补种路径。
+      const meta = await taskIndexRepo.updateTaskState({
+        ...params, patch: { pinned: committed.pinned },
       });
-      emitWorkspaceTaskListChanged(params, meta, params.pinned ? "task_pinned" : "task_unpinned");
+      setOverlay(params, { pinned: committed.pinned });
+      emitWorkspaceTaskListChanged(params, meta, pinned ? "task_pinned" : "task_unpinned");
       return meta;
     },
 

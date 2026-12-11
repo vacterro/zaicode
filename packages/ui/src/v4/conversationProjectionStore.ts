@@ -9,6 +9,7 @@ import {
   applyConversationDeltas,
   parseConversationTopic,
   PROTOCOL_V4_LIMITS,
+  formatV4RuntimeFingerprint,
   type ConversationRow,
   type ConversationSnapshot,
   type ConversationOpenTiming,
@@ -55,8 +56,36 @@ const RECOVERY_RECONNECT_ATTEMPT_LIMIT = 3;
 const ACCEPTED_INPUT_PROJECTION_GRACE_MS = 2_000;
 const ACCEPTED_INPUT_COMMAND_TYPES = new Set(["sendText"]);
 
+/**
+ * ACK 被接受后等待首个 logical frame 的上限。
+ *
+ * 既有恢复链路全部由「帧或故障到达」驱动：initialFrameMissing、frameGap、assembly fault。
+ * 一份完全静默的订阅——ACK 成功、此后既无帧也无 fault——没有任何事件可以驱动恢复：
+ * store 停在 status="live" 且 snapshot=null，正文区永远空白，用户看到的正是
+ * 「切到已存在的会话，等 2-3 分钟什么都没有」。这一段静默路径此前没有任何观测点。
+ *
+ * 超时只走既有 recovery 链（forceSnapshot resync → 有界重连 → fail-closed），
+ * 不新增第二条重连循环；权威帧一旦落地就解除本 watchdog。
+ */
+const INITIAL_FRAME_SILENCE_TIMEOUT_MS = 10_000;
+
 /** 退避耗尽时展示给用户的 lastError（无底层 error 对象可引用的换代路径）。 */
 const RUNTIME_RECYCLED_ERROR = "ZCode agent runtime 已被回收，重连未成功";
+
+/**
+ * T-561 S3：一帧是否携带「投影进展」——即它是否足以证明会话可用。
+ *
+ * 快照与 recovery 帧自带权威水位；普通 online 帧只有在已经落地过 applied base 时
+ * 才是延续。没有 base 的 delta 和 recovery reservation 之后的 online straggler 只是
+ * 通道噪音：它们可以说明「连接还在」，不能让一次永久空白持续免于上报。
+ */
+export function shouldDisarmInitialFrameSilence(
+  kind: string,
+  deliveryKind: string,
+  hasAppliedBase: boolean,
+): boolean {
+  return kind === "snapshot" || deliveryKind === "recovery" || hasAppliedBase;
+}
 
 function monotonicNow(): number {
   return typeof performance !== "undefined" ? performance.now() : Date.now();
@@ -329,11 +358,13 @@ export class ConversationProjectionStore {
     postRecoveryGapPending: boolean;
     frameDeadline: ReturnType<typeof setTimeout> | null;
   } | null = null;
-  private readonly offAssemblyFault: () => void;
+  private readonly offAssemblyFault: (() => void) | null = null;
   private readonly offRuntimeRestart: (() => void) | null = null;
   private readonly offRuntimeLifecycle: (() => void) | null = null;
   private runtimeRecycleRetryTimer: ReturnType<typeof setTimeout> | null = null;
   private runtimeRecycleRetryAttempt = 0;
+  /** ACK 后首帧静默看门狗（见 INITIAL_FRAME_SILENCE_TIMEOUT_MS）。 */
+  private initialFrameSilenceTimer: ReturnType<typeof setTimeout> | null = null;
   /**
    * 整个 recovery episode 共享的有界预算（不随 subscribe ACK 归还）。
    * 归还只有一条路：权威帧真正应用（markProjectionHealthy）。
@@ -344,6 +375,8 @@ export class ConversationProjectionStore {
    * 终止失败是稳定态，只能由用户重连（connect）或权威帧自证健康来解除。
    */
   private recoveryTerminalReason: string | null = null;
+  private terminalRuntimeGeneration: number | null = null;
+  private terminalRuntimeFingerprint: string | null = null;
   /**
    * 首个失败与可复制诊断引用的唯一记录点。生产构建会压制 logger.warn，
    * 所以恢复链路的关键事实必须经 logger.lifecycle 走 host 落盘，并同时留在
@@ -374,16 +407,18 @@ export class ConversationProjectionStore {
   ) {
     this.diagnostics = new SubscriptionDiagnostics(topic);
     liveProjectionStores.add(this);
-    this.offAssemblyFault = transport.onAssemblyFault((fault) => {
-      if (fault.topic === this.topic) {
-        this.handleAssemblyFault(fault.subscriptionId, fault.deliveryKind, {
-          reasonCode: fault.reasonCode,
-          logicalFrameOrdinal: fault.logicalFrameOrdinal,
-          logicalFrameId: fault.logicalFrameId,
-          schemaIssue: fault.schemaIssue,
-        });
-      }
-    });
+    if (transport.onAssemblyFault) {
+      this.offAssemblyFault = transport.onAssemblyFault((fault) => {
+        if (fault.topic === this.topic) {
+          this.handleAssemblyFault(fault.subscriptionId, fault.deliveryKind, {
+            reasonCode: fault.reasonCode,
+            logicalFrameOrdinal: fault.logicalFrameOrdinal,
+            logicalFrameId: fault.logicalFrameId,
+            schemaIssue: fault.schemaIssue,
+          });
+        }
+      });
+    }
     // runtime 换代（CLI 进程换代）按 sessionsIndexStore 的约定优先走 lifecycle：dispose
     // 当场只有 unavailable 可观测，onRuntimeRestart 要等新进程 spawn——懒启动下可能永不到达。
     if (transport.onRuntimeLifecycle) {
@@ -398,11 +433,11 @@ export class ConversationProjectionStore {
       // subscriptionId，帧流静默中断且不自愈。
       // 只认 transportReplaced 即可两不重叠：底层 runtime restart 经 bindRuntimeRestartListener
       // 转发时调的是 listener()（reason 为 undefined），已由 lifecycle 的 available 接管。
-      this.offRuntimeRestart = transport.onRuntimeRestart((reason) => {
+      this.offRuntimeRestart = transport.onRuntimeRestart?.((reason) => {
         if (reason !== "transportReplaced") return;
         this.handleRuntimeRestart(reason);
       });
-    } else {
+    } else if (transport.onRuntimeRestart) {
       this.offRuntimeRestart = transport.onRuntimeRestart((reason) =>
         this.handleRuntimeRestart(reason),
       );
@@ -411,6 +446,10 @@ export class ConversationProjectionStore {
 
   getState(): ConversationStoreState {
     return this.state;
+  }
+
+  getRecoveryTerminalReason(): string | null {
+    return this.recoveryTerminalReason;
   }
 
   /** 错误面板用的只读诊断快照：类别、首个底层原因、可复制诊断 id。 */
@@ -454,9 +493,75 @@ export class ConversationProjectionStore {
       forceSnapshot?: boolean;
       initialOverflowRetry?: boolean;
       rendererPrepareStartedAt?: number;
+      runtimeUpgraded?: boolean;
+      /**
+       * 用户显式点了「重新连接」。
+       *
+       * 语义边界：用户的唯一补救手段必须是真实的——“重连”要么真的发起订阅并把
+       * 实际结果摊开，要么明确报告不兼容；不能因为内部终态守卫而被静默丢弃，
+       * 让按钮看起来成功（T-535）。只允许有界的一次，不进入自动 recovery 阶梯。
+       */
+      userRequested?: boolean;
     } = {},
   ): Promise<void> {
     if (this.closed) return;
+    if (this.recoveryTerminalReason !== null) {
+      const isDeterministicSchema =
+        this.recoveryTerminalReason === "proto.frameAssemblyInvalidPayload" ||
+        this.recoveryTerminalReason.startsWith("proto.schema.");
+
+      const currentFingerprint =
+        this.transport.runtimeFingerprint ?? formatV4RuntimeFingerprint();
+      const currentGeneration = this.transport.runtimeGeneration;
+      const fingerprintChanged =
+        this.terminalRuntimeFingerprint !== null &&
+        currentFingerprint !== this.terminalRuntimeFingerprint;
+      const generationChanged =
+        this.terminalRuntimeGeneration !== null &&
+        currentGeneration !== undefined &&
+        currentGeneration !== this.terminalRuntimeGeneration;
+
+      /**
+       * 解除确定性 schema 终态的三条真实依据，缺一不可：
+       * - runtimeUpgraded：传输层已证明对端换代；
+       * - fingerprintChanged：对端报告的兼容标识变了（旧 runtime 报告 legacy）；
+       * - generationChanged：确实观测到一个新的运行时代际（重启后的部署/修复）。
+       *
+       * 对确定性 schema 失败，同一个运行时代际内部的重试仍然禁止（那是 storm），
+       * 但「新一代 runtime」必须给一次机会——否则兼容部署永远救不回来。
+       * 一次尝试不改变失败事实：帧仍被严格校验，失败会重新落回终态并把新一代
+       * 指纹记为终态事实，因此每个代际最多一次，不会自驱动循环。
+       *
+       * 用户显式重连同样只买一次尝试：它不是自动阶梯，而是让按钮诚实。
+       */
+      const isRuntimeUpgraded = Boolean(
+        options.userRequested ||
+        options.runtimeUpgraded ||
+        fingerprintChanged ||
+        (!isDeterministicSchema && (options.forceSnapshot || generationChanged)) ||
+        (isDeterministicSchema && generationChanged),
+      );
+
+      if (!isRuntimeUpgraded) {
+        logger.lifecycle.warn("v4 conversation store connect suppressed: terminal failure remains in effect for unchanged runtime/transport", {
+          event: "v4.conversation.store.connect.terminal_suppressed",
+          recoveryTerminalReason: this.recoveryTerminalReason,
+          runtimeFingerprint: currentFingerprint,
+          requiredAction: "deploy a runtime reporting a different schemaCompatibility, or restart the runtime",
+          topic: this.topic,
+        });
+        this.diagnostics.noteFault("proto.schema.incompatibleRuntime", {
+          deliveryKind: null,
+          generation: this.generation,
+          subscriptionId: this.state.subscriptionId ?? "",
+          schemaIssue: `consumer=${currentFingerprint} terminal=${this.terminalRuntimeFingerprint ?? "<none>"}`,
+        });
+        return;
+      }
+      this.recoveryTerminalReason = null;
+      this.terminalRuntimeGeneration = null;
+      this.terminalRuntimeFingerprint = null;
+    }
     const generation = ++this.generation;
     this.discardRecovery();
     this.diagnostics.noteGeneration(generation);
@@ -476,6 +581,7 @@ export class ConversationProjectionStore {
       rendererPrepareMs: roundedDuration(connectStartedAt, subscribeStartedAt),
     };
     this.initialSubscribeAckAt = null;
+    this.clearInitialFrameSilenceWatchdog();
     this.connectInFlight += 1;
     this.setState({ status: "connecting", rendererTiming: this.sessionOpenRendererTiming });
     try {
@@ -527,6 +633,12 @@ export class ConversationProjectionStore {
         mode: result.ack.mode,
       };
       this.transport.activate(result.ack.subscriptionId);
+      // 只有「屏幕上本来就没有投影」或「本次明确要一份全量」的打开才需要静默检测：
+      // 已经有一份可见投影时，首帧偏慢不是空白，再强制 snapshot 反而会用尾窗口
+      // 替掉用户已加载的历史行。
+      if (this.state.snapshot === null || options.forceSnapshot === true) {
+        this.armInitialFrameSilenceWatchdog(result.ack.subscriptionId);
+      }
       logger.lifecycle.info("v4 conversation store connect completed", {
         durationMs: roundedDuration(subscribeStartedAt, monotonicNow()),
         event: "v4.conversation.store.connect.completed",
@@ -587,6 +699,48 @@ export class ConversationProjectionStore {
     if (this.runtimeRecycleRetryTimer === null) return;
     clearTimeout(this.runtimeRecycleRetryTimer);
     this.runtimeRecycleRetryTimer = null;
+  }
+
+  /**
+   * ACK 已接受：开始等待首个 logical frame。
+   *
+   * 静默是唯一没有事件可驱动的失败形态，所以必须有本地超时。超时只调用既有
+   * requestRecovery(false, "initial-frame-watchdog")：无 applied base 时它必然
+   * forceSnapshot resync，恢复帧仍不来则由 settleRecovery 的 frameDeadline 升级到
+   * 有界重连，最终 failRecovery 落成可见的 error——不会无限等待，也不会新开循环。
+   */
+  private armInitialFrameSilenceWatchdog(subscriptionId: string): void {
+    this.clearInitialFrameSilenceWatchdog();
+    this.initialFrameSilenceTimer = setTimeout(() => {
+      this.initialFrameSilenceTimer = null;
+      if (this.closed) return;
+      // 换代/退订后旧 watchdog 不再代表当前订阅的沉默。
+      if (this.state.subscriptionId !== subscriptionId) return;
+      if (this.subscriptionHasAppliedBase) return;
+      if (this.recoveryTerminalReason !== null) return;
+      this.diagnostics.noteFault("fault.subscription.initialFrameSilence", {
+        deliveryKind: null,
+        generation: this.generation,
+        subscriptionId,
+      });
+      logger.lifecycle.warn("v4 conversation store initial frame silence watchdog fired", {
+        event: "v4.conversation.store.initial_frame.silence",
+        diagnosticId: this.diagnostics.diagnosticId,
+        framesSeen: this.diagnostics.framesSeen,
+        generation: this.generation,
+        silenceMs: INITIAL_FRAME_SILENCE_TIMEOUT_MS,
+        status: "retrying",
+        subscriptionId,
+        topic: this.topic,
+      });
+      this.requestRecovery(false, "initial-frame-watchdog");
+    }, INITIAL_FRAME_SILENCE_TIMEOUT_MS);
+  }
+
+  private clearInitialFrameSilenceWatchdog(): void {
+    if (this.initialFrameSilenceTimer === null) return;
+    clearTimeout(this.initialFrameSilenceTimer);
+    this.initialFrameSilenceTimer = null;
   }
 
   /**
@@ -656,7 +810,8 @@ export class ConversationProjectionStore {
   retry(): Promise<void> {
     this.clearRuntimeRecycleRetry();
     this.runtimeRecycleRetryAttempt = 0;
-    return this.connect();
+    // 用户显式重连是一等事件：绕过「同一代际不重试」守卫，让真实结果可观测。
+    return this.connect({ forceSnapshot: true, userRequested: true });
   }
 
   /** row command/query 的 epoch/entity authority 失效，复用 same-sub recovery 收敛。 */
@@ -675,6 +830,18 @@ export class ConversationProjectionStore {
     const awaitingInitial =
       this.awaitingInitial?.subscriptionId === frame.subscriptionId ? this.awaitingInitial : null;
     const deliveryKind = delivery?.deliveryKind ?? "online";
+    // T-561 S3：只有真正推进投影的帧才能解除静默看门狗。没有 applied base 的 delta、
+    // recovery reservation 之后的 online straggler 也会到达，它们证明通道活着，却不证明
+    // 会话可用；让它们重置看门狗，等于允许一次永久空白被无关事件无限延后。
+    if (
+      shouldDisarmInitialFrameSilence(
+        frame.payload.kind,
+        deliveryKind,
+        this.subscriptionHasAppliedBase,
+      )
+    ) {
+      this.clearInitialFrameSilenceWatchdog();
+    }
     const frameReceivedAt = monotonicNow();
     const firstFrame = this.diagnostics.framesSeen === 0;
     this.diagnostics.noteFrame(delivery?.deliveryKind ?? null);    if (firstFrame) {
@@ -922,6 +1089,24 @@ export class ConversationProjectionStore {
       logicalFrameOrdinal: detail?.logicalFrameOrdinal ?? null,
       schemaIssue: detail?.schemaIssue ?? null,
     });
+
+    // P0: Fail-fast on deterministic schema mismatch (SRC-356 / SRC-357).
+    // Re-requesting snapshot when strict schema deterministically rejects payload triggers a 14-attempt storm.
+    const isDeterministicSchemaIssue =
+      detail?.reasonCode === "proto.frameAssemblyInvalidPayload" &&
+      Boolean(detail?.schemaIssue && /unrecognized_keys|invalid_type|invalid_enum_value/i.test(detail.schemaIssue));
+
+    if (isDeterministicSchemaIssue) {
+      logger.lifecycle.error("v4 conversation store deterministic schema mismatch; failing fast to prevent recovery storm", {
+        event: "v4.conversation.store.schema_mismatch_fail_fast",
+        subscriptionId,
+        schemaIssue: detail?.schemaIssue,
+        diagnosticId: this.diagnostics.diagnosticId,
+      });
+      this.failRecovery(detail?.reasonCode ?? "fault.subscription.recoveryFailed");
+      return;
+    }
+
     // 缺失/伪 deliveryKind 会以 undefined typed fault 到达；若 recovery 已在途，
     // 必须 fail closed/升级，不能把坏 recovery 当普通 burst 后永远等待。
     const recoveryFault =
@@ -1105,6 +1290,7 @@ export class ConversationProjectionStore {
   private markProjectionHealthy(): void {
     this.recoveryReconnectAttempts = 0;
     this.recoveryTerminalReason = null;
+    this.clearInitialFrameSilenceWatchdog();
     this.diagnostics.noteHealthy();
   }
 
@@ -1136,7 +1322,11 @@ export class ConversationProjectionStore {
    */
   private failRecovery(reasonCode: string): void {
     this.discardRecovery();
+    this.clearInitialFrameSilenceWatchdog();
     this.recoveryTerminalReason = reasonCode;
+    this.terminalRuntimeGeneration = this.transport.runtimeGeneration ?? null;
+    this.terminalRuntimeFingerprint =
+      this.transport.runtimeFingerprint ?? formatV4RuntimeFingerprint();
     // 作废在途 subscribe 的 ACK：ACK 不能声称健康，否则它在 error 之后把 store 拉回 live，
     // 再把这个终态藏起来。
     this.generation += 1;
@@ -1159,10 +1349,29 @@ export class ConversationProjectionStore {
 
   private handleRuntimeRestart(reason?: "runtimeRestart" | "transportReplaced"): void {
     if (this.closed) return;
+    const isDeterministicSchema =
+      this.recoveryTerminalReason === "proto.frameAssemblyInvalidPayload" ||
+      this.recoveryTerminalReason?.startsWith("proto.schema.");
+    if (isDeterministicSchema) {
+      // 重启是唯一的「新代际」事实：终端 schema 失败必须在这里拿到一次重试机会。
+      // 旧实现拿永远相等的 v4:wire=N 字面量做比较，于是兼容部署也被永久压制。
+      // 仍然只有一次：同一代际内的后续 connect 依旧被守卫拦住（无 storm）。
+      logger.lifecycle.warn("v4 conversation store admitting bounded retry after runtime restart for deterministic schema failure", {
+        event: "v4.conversation.store.runtime_restart.schema_retry_admitted",
+        recoveryTerminalReason: this.recoveryTerminalReason,
+        terminalRuntimeFingerprint: this.terminalRuntimeFingerprint,
+        currentFingerprint:
+          this.transport.runtimeFingerprint ?? formatV4RuntimeFingerprint(),
+        runtimeGeneration: this.transport.runtimeGeneration ?? null,
+        terminalRuntimeGeneration: this.terminalRuntimeGeneration,
+        topic: this.topic,
+      });
+    }
     // transport 已先失效旧 ownership/assembler；旧 transport/runtime subId 不得再 unsubscribe，
     // 直接 fresh subscribe，保留旧 snapshot 直到新 snapshot 原子替换。
     this.generation += 1;
     this.discardRecovery();
+    this.clearInitialFrameSilenceWatchdog();
     this.awaitingInitial = null;
     this.subscriptionHasAppliedBase = false;
     this.setState({ status: "connecting", subscriptionId: null });
@@ -1549,10 +1758,11 @@ export class ConversationProjectionStore {
       topic: this.topic,
     });
     this.closed = true;
-    this.offAssemblyFault();
+    this.offAssemblyFault?.();
     this.offRuntimeRestart?.();
     this.offRuntimeLifecycle?.();
     this.clearRuntimeRecycleRetry();
+    this.clearInitialFrameSilenceWatchdog();
     for (const timer of this.acceptedInputProjectionTimers.values()) clearTimeout(timer);
     this.acceptedInputProjectionTimers.clear();
     this.modelTransitionListeners.clear();

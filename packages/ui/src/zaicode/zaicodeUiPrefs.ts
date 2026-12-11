@@ -6,6 +6,10 @@ import {
   normalizeZaicodeSidePaneVisibility,
   type ZaicodeSidePaneVisibilityPrefs,
 } from "./zaicodeSidePaneVisibility.js";
+import {
+  zaicodeQualityPolicySnapshotSchema,
+  type ZaicodeQualityPolicySnapshot,
+} from "@zcode/shared";
 
 /**
  * ZAICODE interface preferences that are not layout or audio: the home
@@ -89,6 +93,13 @@ export interface ZaicodeUiPrefs {
   /** Effective overrides always apply; scope selects which preference the control edits. */
   autoRetryProjects: Record<string, boolean>;
   autoRetrySessions: Record<string, boolean>;
+  /**
+   * T-650: the operator's durable quality policy (FAST/BALANCED/QUALITY_FIRST/
+   * QUALITY_MAX with task/session/project/global overrides and an hour budget).
+   * `null` keeps the legacy continuation ceiling; a policy opts into the derived
+   * multi-day allowance instead of silently changing every existing goal.
+   */
+  qualityPolicy: ZaicodeQualityPolicySnapshot | null;
   /**
    * SRC-132: accounts the operator Ctrl+Clicked off the Scheduler's route list.
    * Only the Scheduler reads this -- the account itself stays usable by hand.
@@ -182,6 +193,7 @@ export const ZAICODE_UI_DEFAULT_PREFS: ZaicodeUiPrefs = {
   autoRetryScope: "global",
   autoRetryProjects: {},
   autoRetrySessions: {},
+  qualityPolicy: null,
   schedulerIneligible: {},
   resumeAfterCrash: true,
   resumeAfterCrashHours: 12,
@@ -275,6 +287,10 @@ export function normalizeZaicodeUiPrefs(raw: unknown): ZaicodeUiPrefs {
           : "global",
     autoRetryProjects: flags(r.autoRetryProjects),
     autoRetrySessions: flags(r.autoRetrySessions),
+    qualityPolicy: (() => {
+      const parsed = zaicodeQualityPolicySnapshotSchema.safeParse(r.qualityPolicy);
+      return parsed.success ? parsed.data : d.qualityPolicy;
+    })(),
     schedulerIneligible: flags(r.schedulerIneligible),
     resumeAfterCrash: flag(r.resumeAfterCrash, d.resumeAfterCrash),
     resumeAfterCrashHours: int(r.resumeAfterCrashHours, 1, 168, d.resumeAfterCrashHours),

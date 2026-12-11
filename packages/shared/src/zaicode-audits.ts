@@ -12,6 +12,8 @@ import { ZAICODE_AUDIT_QUICK3_PROFILE, zaicodeAuditQuick3Wave } from "./zaicode-
 // Type-only, so the delivery module may keep importing this file's policy type
 // without a runtime cycle between the two modules.
 import type { ZaicodeAuditDeliveryReceipt, ZaicodeAuditRemediationOwner } from "./zaicode-audit-delivery.js";
+import type { ZaicodeDirectorPolicyBinding } from "./zaicode-ai-director.js";
+import type { ZaicodeDirectorProviderSignal } from "./zaicode-director-console.js";
 
 /**
  * The one profile a campaign is bound to. The legacy hand-written A3 profile is
@@ -50,6 +52,31 @@ export interface ZaicodeAuditCampaignWaveState {
   findings?: number;
   /** Why the gate refused the last report, in its own words. */
   rejectReason?: string | null;
+  /**
+   * T-686 §10: rejected reports this wave already produced, preserved verbatim
+   * before a corrective re-dispatch overwrites the canonical report path. The
+   * rejected artifact stays available as evidence; only an ACCEPTED report can
+   * contribute to clean convergence.
+   */
+  rejectedReports?: ZaicodeAuditRejectedReport[];
+  /**
+   * T-686 §10: the validator's reason the CURRENT attempt must correct. Set by
+   * `retry`, carried into the wave prompt, cleared when the attempt is judged.
+   */
+  repairReason?: string | null;
+}
+
+/** One rejected wave report kept as evidence (T-686 §10). */
+export interface ZaicodeAuditRejectedReport {
+  /** The attempt whose output was refused, starting at 1. */
+  attempt: number;
+  /** Campaign-relative path under `rejected/`. */
+  file: string;
+  /** Digest of the preserved bytes; the evidence identity. */
+  sha256: string;
+  /** The validator's own refusal, verbatim. */
+  reason: string;
+  preservedAt: string;
 }
 
 /**
@@ -78,6 +105,17 @@ export interface ZaicodeAuditLiveJob {
   attempt: number;
   agentName: string | null;
   /** The model actually used, else the one the agent is configured with. */
+  /** T-619: true ONLY when provider/model inference evidence is observed in flight. */
+  providerRequestInFlight?: boolean;
+  /** T-619: honest provider signal when turn existence alone cannot prove active inference. */
+  providerSignal?: ZaicodeDirectorProviderSignal;
+  /** T-619: active tool call observed via structured session tool events. */
+  activeToolName?: string | null;
+  activeToolCallId?: string | null;
+  /** T-619: bounded sanitized preview of real visible model output when available. */
+  modelOutputPreview?: string | null;
+  /** T-619: explicit terminal marker so retained job IDs never count as active workers. */
+  terminal?: boolean;
   model: string | null;
 }
 
@@ -146,11 +184,22 @@ export interface ZaicodeAuditCampaign {
   /** A stamp of that contract, so a mid-campaign edit cannot excuse a bad report. */
   manifestHash?: string;
   /**
-   * What was audited, frozen at start: git HEAD plus a digest of the dirty
-   * state, or `no-git:<path>` when the project is not a repository. A later
-   * Fix job records the drift between this and its own HEAD.
+   * What was audited, frozen at start: the content-bound workspace identity
+   * (T-659: tracked + relevant untracked bytes, nested repositories included).
+   * A Git status string is not a content identity and cannot invalidate stale
+   * evidence. A later Fix job records the drift between this and its own HEAD.
    */
   sourceIdentity?: string;
+  /**
+   * T-659: the goal this campaign was admitted for. An audit is only reuseable
+   * as independent quality evidence for the goal it actually audited; a
+   * workspace match alone must never re-label a historical campaign.
+   */
+  goalBinding?: {
+    goalId: string;
+    objective: string;
+    objectiveSha256: string;
+  } | null;
   /** The model that actually runs the audit waves, as `provider / model`. */
   modelIdentity?: string | null;
   /** Effective model identity when fallback was used or resolved. */
@@ -176,6 +225,14 @@ export interface ZaicodeAuditCampaign {
   batchId?: string | null;
   /** Quick3 Factory Batch model policy for this campaign. */
   modelPolicy?: ZaicodeAuditBatchModelPolicy | null;
+  /** Director prompt snapshot and fingerprint used by every wave in this campaign. */
+  directorPrompt?: { text: string; binding: ZaicodeDirectorPolicyBinding } | null;
+  /**
+   * T-686 §9: host-selected escalation strategy for this campaign's waves.
+   * Present only when the parent escalated instead of stopping; every wave of
+   * the iteration carries the same directive.
+   */
+  strategyDirective?: string | null;
   /** Per-batch auto-advance policy override. */
   batchAutoWaves?: boolean | null;
   /** Explicit post-audit behavior. REPORTS_ONLY keeps repair as an explicit operator action. */
@@ -282,6 +339,28 @@ export function zaicodeAuditCurrentWave(campaign: ZaicodeAuditCampaign) {
 }
 
 /**
+ * T-737: the independent Reviewer's per-project admission mode.
+ *
+ * OFF      -- no automatic review campaign, no automatic corrective handoff.
+ * ADVISORY -- read-only review and reports are allowed; nothing is repaired
+ *             automatically and no ticket is reopened from a recommendation.
+ * AUTO     -- the existing authorized review + corrected-handoff workflow.
+ *
+ * The independent Reviewer is the automatic A3 audit pipeline. The Director's
+ * own supervised inspection is a separate control (DIR) and is not gated here.
+ */
+export type ZaicodeReviewerMode = "off" | "advisory" | "auto";
+export type ZaicodeReviewerEnabledMode = Exclude<ZaicodeReviewerMode, "off">;
+
+export interface ZaicodeReviewerPolicy {
+  mode: ZaicodeReviewerMode;
+  /** What the compact OFF/ON control restores when it leaves OFF. */
+  lastEnabledMode: ZaicodeReviewerEnabledMode;
+  /** Where the effective mode came from, for the settings surface. */
+  source: "project" | "global" | "legacy";
+}
+
+/**
  * Smart mode (SRC-049): when a project's board is empty and nothing is
  * running, the project improves itself - generate the next A3 campaign, then
  * work it. Pure decision: the caller owns the timers and the write.
@@ -290,9 +369,34 @@ export interface ZaicodeAutoPolicy {
   smartMode: boolean;
   autoAudits: boolean;
   maxCycles: number;
+  /**
+   * T-628: automatic `saipen collect` for ready SubSAIPEN OUTBOX packages.
+   * Independent of `smartMode` and OFF by default, so enabling AUTO does not
+   * submit translation/wiki jobs by itself. An automatic dispatch needs BOTH
+   * `smartMode` and `autoCollect`; the explicit COLLECT action never asks.
+   */
+  autoCollect: boolean;
+  /**
+   * T-737: explicit independent Reviewer mode. Absent or null means the legacy
+   * `autoAudits` boolean decides (true -> AUTO, false -> OFF), so an existing
+   * settings file keeps its current behaviour until the operator sets REV.
+   */
+  reviewerMode?: ZaicodeReviewerMode | null;
+  /** The enabled mode a later OFF->ON toggle should restore. */
+  reviewerLastEnabledMode?: ZaicodeReviewerEnabledMode | null;
 }
 
 export type ZaicodeAutoProjects = Record<string, Partial<ZaicodeAutoPolicy>>;
+
+export function normalizeZaicodeReviewerMode(value: unknown): ZaicodeReviewerMode | undefined {
+  return value === "off" || value === "advisory" || value === "auto" ? value : undefined;
+}
+
+export function normalizeZaicodeReviewerEnabledMode(
+  value: unknown,
+): ZaicodeReviewerEnabledMode | undefined {
+  return value === "advisory" || value === "auto" ? value : undefined;
+}
 
 /** 项目只覆盖明确设置的字段；旧全局配置与其他项目的选择不被改写。 */
 export function normalizeZaicodeAutoProjects(value: unknown): ZaicodeAutoProjects {
@@ -304,6 +408,11 @@ export function normalizeZaicodeAutoProjects(value: unknown): ZaicodeAutoProject
     const policy: Partial<ZaicodeAutoPolicy> = {};
     if (typeof fields.smartMode === "boolean") policy.smartMode = fields.smartMode;
     if (typeof fields.autoAudits === "boolean") policy.autoAudits = fields.autoAudits;
+    if (typeof fields.autoCollect === "boolean") policy.autoCollect = fields.autoCollect;
+    const reviewerMode = normalizeZaicodeReviewerMode(fields.reviewerMode);
+    if (reviewerMode) policy.reviewerMode = reviewerMode;
+    const reviewerLastEnabledMode = normalizeZaicodeReviewerEnabledMode(fields.reviewerLastEnabledMode);
+    if (reviewerLastEnabledMode) policy.reviewerLastEnabledMode = reviewerLastEnabledMode;
     if (typeof fields.maxCycles === "number" && Number.isInteger(fields.maxCycles))
       policy.maxCycles = Math.max(1, Math.min(10, fields.maxCycles));
     if (Object.keys(policy).length) entries.push([key, policy]);
@@ -323,7 +432,69 @@ export function resolveZaicodeAutoPolicy(
     smartMode: project?.smartMode ?? settings.smartMode,
     autoAudits: project?.autoAudits ?? settings.autoAudits,
     maxCycles: project?.maxCycles ?? settings.maxCycles,
+    // T-628: no inheritance from smartMode -- an old settings file without the
+    // field means OFF, and a project override only replaces its own field.
+    autoCollect: project?.autoCollect ?? settings.autoCollect ?? false,
+    ...(project?.reviewerMode !== undefined || settings.reviewerMode !== undefined
+      ? { reviewerMode: project?.reviewerMode ?? settings.reviewerMode }
+      : {}),
+    ...(project?.reviewerLastEnabledMode !== undefined ||
+    settings.reviewerLastEnabledMode !== undefined
+      ? {
+          reviewerLastEnabledMode:
+            project?.reviewerLastEnabledMode ?? settings.reviewerLastEnabledMode,
+        }
+      : {}),
   };
+}
+
+/**
+ * Resolve the independent Reviewer mode by stable project identity.
+ *
+ * Precedence: explicit project override -> explicit global value -> the legacy
+ * `autoAudits` boolean. That last rung is deliberate: a settings file written
+ * before T-737 must keep auditing exactly as it did, and an operator who never
+ * touches REV must not wake up to a different behaviour.
+ */
+export function resolveZaicodeReviewerPolicy(
+  settings: {
+    reviewerMode?: ZaicodeReviewerMode | null;
+    reviewerLastEnabledMode?: ZaicodeReviewerEnabledMode | null;
+    autoAudits?: boolean;
+    autoProjects?: ZaicodeAutoProjects;
+  },
+  workspaceKey: string,
+): ZaicodeReviewerPolicy {
+  const key = workspaceKey.trim();
+  const project =
+    key && settings.autoProjects && Object.hasOwn(settings.autoProjects, key)
+      ? settings.autoProjects[key]
+      : undefined;
+  const projectMode = normalizeZaicodeReviewerMode(project?.reviewerMode);
+  const globalMode = normalizeZaicodeReviewerMode(settings.reviewerMode);
+  // The legacy rung honours a project's own autoAudits override, exactly as
+  // the pre-T-737 resolver did; only then does the global boolean apply.
+  const legacyAutoAudits = project?.autoAudits ?? settings.autoAudits;
+  const mode: ZaicodeReviewerMode =
+    projectMode ?? globalMode ?? (legacyAutoAudits === false ? "off" : "auto");
+  const source: ZaicodeReviewerPolicy["source"] = projectMode
+    ? "project"
+    : globalMode
+      ? "global"
+      : "legacy";
+  const storedLast =
+    normalizeZaicodeReviewerEnabledMode(project?.reviewerLastEnabledMode) ??
+    normalizeZaicodeReviewerEnabledMode(settings.reviewerLastEnabledMode);
+  const lastEnabledMode: ZaicodeReviewerEnabledMode =
+    mode === "off" ? (storedLast ?? "auto") : mode;
+  return { mode, lastEnabledMode, source };
+}
+
+/** What a click on the compact REV control does right now. */
+export function zaicodeReviewerToggleMode(
+  policy: Pick<ZaicodeReviewerPolicy, "mode" | "lastEnabledMode">,
+): ZaicodeReviewerMode {
+  return policy.mode === "off" ? policy.lastEnabledMode : "off";
 }
 
 export function shouldStartZaicodeAuditCampaign(input: {

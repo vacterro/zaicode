@@ -1,4 +1,5 @@
 /* eslint-disable max-lines -- workspace 行同时承载折叠、远端状态和快捷操作，先保持同文件收口。 */
+import { ZaicodeProjectResourceIndicator } from "@/zaicode/ZaicodeProjectResourceIndicator.js";
 import {
   ZAICODE_SAIPEN_START_COMMAND,
   useZaicodePendingCommand,
@@ -38,7 +39,6 @@ import {
 import {
   getTaskListAttention,
   getTaskListRowActivity,
-  isTaskListRowActive,
 } from "@/v4/taskListRowActivity.js";
 
 // sessions-index arrived without TodoWrite: a stable empty array keeps the mirror effect quiet.
@@ -106,6 +106,7 @@ import type { useSortable } from "@dnd-kit/sortable";
 import { BorderBeam } from "border-beam";
 import { STATUS_DOT } from "@/components/workflow-graph/run-status-presentation.js";
 import { Button, buttonVariants } from "@/components/ui/button.js";
+import { Spinner } from "@/components/ui/spinner.js";
 import {
   Collapsible,
   CollapsibleContent,
@@ -160,7 +161,7 @@ import {
 import type { ZCodeTaskMeta } from "@zcode/shared";
 import { ZAICODE_WAITING_COLOR, formatZaicodeDuration } from "@zcode/shared";
 import { zaicodeRunClock } from "@/zaicode/zaicodeRunClock.js";
-import { zaicodeSessionLastHeard, zaicodeSessionStalled, zaicodeSessionWorking } from "@/zaicode/zaicodeStall.js";
+import { zaicodeSessionBackgroundActive, zaicodeSessionBackgroundStale, zaicodeSessionForegroundActive, zaicodeSessionLastHeard, zaicodeSessionStalled, zaicodeSessionWorking } from "@/zaicode/zaicodeStall.js";
 import { useZaicodeGatedNow } from "@/zaicode/zaicodeNowGate.js";
 import { useBaseWorkspaceServices, useWorkspaceServices } from "@/hooks/useWorkspaceServices.js";
 import {
@@ -181,11 +182,7 @@ import { refreshWorkspacePluginCapabilitiesAfterRemoteSync } from "@/lib/remoteP
 import { useMcpStore } from "@/store/mcpStore.js";
 import { TaskRowActionButton } from "@/workspace-grouped-tasks/task-row-action-button.js";
 import { releaseWorkspaceRuntimeAfterProjectRemoval } from "@/lib/workspaceRuntimeRelease.js";
-import {
-  hasRunningWorkspaceChat,
-  scanWindowsReservedDeviceNameFiles,
-} from "@/lib/workspaceRemovalSafety.js";
-import { useConfirmDialog } from "@/hooks/useConfirmDialog.js";
+import { scanWindowsReservedDeviceNameFiles } from "@/lib/workspaceRemovalSafety.js";
 import { toast } from "@/components/ui/toast.js";
 import {
   ZaicodeProjectEngineMenuItems,
@@ -207,6 +204,10 @@ import { createZaicodeContinueHandle } from "@/zaicode/zaicodeContinueHost.js";
 import { setZaicodeSidebarPasteHover } from "@/zaicode/zaicodeSidebarPaste.js";
 import { ZaicodeAuditProgressChip } from "@/zaicode/ZaicodeAuditProgressChip.js";
 import { useZaicodeAuditStore, zaicodeAuditProgressFor } from "@/zaicode/zaicodeAuditStore.js";
+import {
+  useZaicodeDirectorAutopilotIds,
+  useZaicodeDirectorWatching,
+} from "@/zaicode/useZaicodeDirectorWatching.js";
 
 export type SortableBindings = Pick<ReturnType<typeof useSortable>, "attributes" | "listeners">;
 
@@ -364,7 +365,6 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
     tab.workspaceIdentity,
     tab.remoteTarget,
   );
-  const confirmDialog = useConfirmDialog();
   const baseServices = useBaseWorkspaceServices();
   const zcodeTaskService = services.zcodeTaskService;
   const taskItemsRef = useRef(taskItems);
@@ -403,6 +403,18 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
   );
   const showReconnectAction = Boolean(isDisconnectedRemoteWorkspace);
   const showFileTreeAction = Boolean(onOpenFileTree && !isDisconnectedRemoteWorkspace);
+  // T-546: a row that mounts already expanded must not play the reveal keyframe.
+  // A data-only refresh can remount the row (section regroup, folder filter,
+  // reconnect recovery), and every remount used to look like "this folder opened
+  // again" on every poll. Arm the animation on a real state change only; a
+  // remount starts unarmed, so it comes back silent.
+  const previousExpandedRef = useRef(isExpanded);
+  const revealArmedRef = useRef(false);
+  if (previousExpandedRef.current !== isExpanded) {
+    previousExpandedRef.current = isExpanded;
+    revealArmedRef.current = true;
+  }
+  const revealArmed = revealArmedRef.current;
   const showRemoteSkillSyncAction = shouldShowRemoteSyncActions({
     remoteSessionId: tab.remoteSessionId,
     remoteTarget: tab.remoteTarget,
@@ -673,27 +685,6 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
       workspaceKey,
     });
 
-    if (
-      hasRunningWorkspaceChat({
-        workspaceState: workspaceZCodeStateRef.current,
-        taskItems: taskItemsRef.current,
-      })
-    ) {
-      const confirmed = await confirmDialog({
-        title: intl.formatMessage({ id: "workspaceSidebar.removeRunningWorkspace.title" }),
-        description: intl.formatMessage({
-          id: "workspaceSidebar.removeRunningWorkspace.description",
-        }),
-        confirmLabel: intl.formatMessage({ id: "workspaceSidebar.removeRunningWorkspace.confirm" }),
-        cancelLabel: intl.formatMessage({ id: "common.cancel" }),
-        confirmVariant: "destructive",
-      });
-      if (!confirmed) {
-        logger.debug("[WorkspaceSidebarItem] 用户取消移除运行中 workspace", { workspaceKey });
-        return;
-      }
-    }
-
     closeTab(tab.id);
     releaseWorkspaceRuntimeAfterProjectRemoval({
       tab: {
@@ -737,7 +728,6 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
   }, [
     baseServices.fileService,
     closeTab,
-    confirmDialog,
     intl,
     isExpanded,
     isRemoteWorkspace,
@@ -966,7 +956,9 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
     if (!isZaicodeProductMode() || zaicodeSessionsCondition === "always") return zaicodeChildTasks;
     return zaicodeChildTasks.filter((task) => {
       if (task.taskId === zaicodeMainSessionId) return true;
-      const active = isTaskListRowActive(task);
+      // T-628/T-633: "working" is the agent's turn. A quiet background record
+      // must not keep a row listed as working forever; the BG badge reports it.
+      const active = zaicodeSessionForegroundActive(task, Date.now());
       if (zaicodeSessionsCondition === "working") return active;
       return active || getTaskListAttention(task) !== null;
     });
@@ -1082,15 +1074,19 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
     isZaicodeProductMode() ? zaicodeSlotKey : null,
   );
   const zaicodeAuditCampaigns = useZaicodeAuditStore((state) => state.campaigns);
+  const zaicodeDirectorWatching = useZaicodeDirectorWatching(tab.workspacePath);
+  const zaicodeDirectorAutopilotIds = useZaicodeDirectorAutopilotIds(tab.workspacePath);
   const zaicodeAuditRunning = zaicodeAuditCampaigns.some(
     (campaign) => campaign.workspacePath === tab.workspacePath && campaign.status === "running",
   );
   const zaicodeAuditProgress = useMemo(
     () =>
       isZaicodeProductMode()
-        ? zaicodeAuditProgressFor(zaicodeAuditCampaigns, tab.workspacePath)
+        ? zaicodeAuditProgressFor(zaicodeAuditCampaigns, tab.workspacePath, {
+            directorOwnerIds: zaicodeDirectorAutopilotIds,
+          })
         : null,
-    [zaicodeAuditCampaigns, tab.workspacePath],
+    [zaicodeAuditCampaigns, tab.workspacePath, zaicodeDirectorAutopilotIds],
   );
   // ZAICODE rows keep the project name at one width: a fixed zone on the right shows the
   // status while idle and three actions (MAIN, START, more) on hover. Remote rows keep
@@ -1118,13 +1114,30 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
   const zaicodeTestsCount = zaicodeTestActivities.reduce((count, activity) => count + activity.count, 0);
   const zaicodeRunningCount = isZaicodeProductMode()
     ? new Set([
-        ...taskItems.filter((task) => zaicodeSessionWorking(task, zaicodeStallNow)).map((task) => task.taskId),
+        ...taskItems.filter((task) => zaicodeSessionForegroundActive(task, zaicodeStallNow)).map((task) => task.taskId),
         ...zaicodeLiveRunIds,
       ]).size
     : 0;
+  // T-628: background work is its own fact. A finished turn must not keep the
+  // agent's WORKING mark alive, so the row shows a separate compact BG count.
+  const zaicodeBackgroundTasks = isZaicodeProductMode()
+    ? taskItems.filter((task) => zaicodeSessionBackgroundActive(task))
+    : [];
+  const zaicodeBackgroundCount = zaicodeBackgroundTasks.length;
+  // T-633: a live background claim that has gone quiet is reported as stale,
+  // never as the agent working.
+  const zaicodeBackgroundStaleCount = zaicodeBackgroundTasks.filter((task) =>
+    zaicodeSessionBackgroundStale(task, zaicodeStallNow),
+  ).length;
   // Active in the feed but silent for hours: it does not count as working and the row says so.
   const zaicodeStalledTasks: ZCodeTaskMeta[] = isZaicodeProductMode()
-    ? taskItems.filter((task) => zaicodeSessionStalled(task, zaicodeStallNow) && !zaicodeLiveRunIds.includes(task.taskId))
+    ? taskItems.filter(
+        (task) =>
+          zaicodeSessionStalled(task, zaicodeStallNow) &&
+          // A background-only record is reported by the BG badge, not as a stalled turn.
+          !zaicodeSessionBackgroundActive(task) &&
+          !zaicodeLiveRunIds.includes(task.taskId),
+      )
     : [];
   const zaicodeStalledSince = zaicodeStalledTasks.reduce((oldest, task) => {
     const last = zaicodeSessionLastHeard(task);
@@ -1141,7 +1154,7 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
     zaicodeProjectIsMain &&
     Boolean(
       zaicodeMainTask &&
-      (zaicodeLiveRunIds.includes(zaicodeMainTask.taskId) || zaicodeSessionWorking(zaicodeMainTask, zaicodeStallNow)),
+      (zaicodeLiveRunIds.includes(zaicodeMainTask.taskId) || zaicodeSessionForegroundActive(zaicodeMainTask, zaicodeStallNow)),
     );
   // SRC-051: "working for" mini — when the longest current working streak began.
   // SRC-058: read from the run clock the sidebar feeds (projectLiveOf), never
@@ -1151,7 +1164,7 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
     const now = Date.now();
     let since = 0;
     for (const task of taskItems) {
-      if (!zaicodeSessionWorking(task, Date.now())) {
+      if (!zaicodeSessionForegroundActive(task, Date.now())) {
         // SRC-081: an idle session must be OBSERVED idle. Skipping it left its streak open
         // forever, so Stop -> change model -> continue picked up the old start ("11h 29m").
         // A Stop by the operator ends the streak at once; anything else after the grace.
@@ -1256,8 +1269,10 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
   // ZAICODE: archive every idle session of this project in one click; running ones stay visible.
   const archiveAllIdleTasks = useCallback(async (): Promise<ZaicodeArchiveBatch | null> => {
     if (readOnlyReason) return null;
+    // T-628: a stale background record is not a running agent; it must not make
+    // "clear idle" refuse forever. Live work (foreground or fresh background) stays.
     const running = new Set(
-      taskItemsRef.current.filter(isTaskListRowActive).map((task) => task.taskId),
+      taskItemsRef.current.filter((task) => zaicodeSessionWorking(task, Date.now())).map((task) => task.taskId),
     );
     let candidates: ZCodeTaskMeta[];
     try {
@@ -1307,7 +1322,7 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
     async (taskIds: readonly string[]): Promise<ZaicodeArchiveBatch | null> => {
       if (readOnlyReason) return null;
       const running = new Set(
-        taskItemsRef.current.filter(isTaskListRowActive).map((task) => task.taskId),
+        taskItemsRef.current.filter((task) => zaicodeSessionWorking(task, Date.now())).map((task) => task.taskId),
       );
       const archived: ZCodeTaskMeta[] = [];
       const archivedIds: string[] = [];
@@ -1601,7 +1616,7 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
     ],
   );
   // ZAICODE (SRC-038): the operator's highlight for a project with work running / waiting.
-  const zaicodeWorkingModel = taskItems.find((task) => zaicodeLiveRunIds.includes(task.taskId) || zaicodeSessionWorking(task, zaicodeStallNow))?.model;
+  const zaicodeWorkingModel = taskItems.find((task) => zaicodeLiveRunIds.includes(task.taskId) || zaicodeSessionForegroundActive(task, zaicodeStallNow))?.model;
   const zaicodeWaitingModel = taskItems.find((task) => Boolean(task.pendingInteraction) || getTaskListAttention(task) !== null)?.model;
   const zaicodeProjectWaitingLight = useZaicodeHighlight("projectWaiting", zaicodeWaitingCount > 0, undefined, zaicodeWaitingModel);
   // Fresh REQ-005: the row reads the same connection presence as the composer mini.
@@ -1614,7 +1629,21 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
   // Idle face of the ZAICODE row zone: working / waiting / switched off. Hover swaps it for
   // the actions in the same 60px, so nothing to the left ever moves.
   const zaicodeRowStatus = (
-    <span className="flex shrink-0 items-center gap-1 text-ui-xs tabular-nums text-foreground-subtle">
+    <span className="flex min-w-0 items-center gap-1 text-ui-xs tabular-nums text-foreground-subtle">
+      {/* Loading lives in this fixed-height row zone, never inside the expanded
+          list: an in-flow hint changes the height of this project and pushes
+          every following project row down and back on each refresh. */}
+      {taskListLoading ? (
+        <span
+          className="flex size-3.5 shrink-0 items-center justify-center"
+          role="status"
+          title={intl.formatMessage({ id: "taskList.loading" })}
+          aria-label={intl.formatMessage({ id: "taskList.loading" })}
+          data-zaicode-task-list-loading
+        >
+          <Spinner className="size-3 text-foreground-subtlest" />
+        </span>
+      ) : null}
       <ZaicodeTestsIndicator project count={zaicodeTestsCount} commands={zaicodeTestActivities.flatMap((activity) => activity.commands).slice(0, 3)} />
       <ZaicodeDriftProjectTotals workspacePath={tab.workspacePath} workspaceIdentity={tab.workspaceIdentity} />
       {zaicodeProjectOff ? (
@@ -1626,11 +1655,15 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
           OFF
         </span>
       ) : null}
-            <ZaicodeAuditProgressChip
+      {/* T-620: the Director indicator is interactive, so it is NOT rendered
+          here -- this zone is `group-hover:hidden`. It lives in the persistent
+          sibling below the status zone instead. */}
+      <ZaicodeAuditProgressChip
         progress={zaicodeAuditProgress}
         running={zaicodeAuditRunning}
         projectOff={zaicodeProjectOff}
         showMarks={zaicodeShowAuditMarks}
+        watching={null}
       />
       {zaicodeLiveIndicator && zaicodeRunningCount > 0 ? (
         <span
@@ -1655,6 +1688,17 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
           data-zaicode-project-stalled={zaicodeStalledTasks.length}
         >
           STALL {formatZaicodeDuration(Date.now() - zaicodeStalledSince)}
+        </span>
+      ) : null}
+      {zaicodeLiveIndicator && zaicodeBackgroundCount > 0 ? (
+        <span
+          className="shrink-0 border border-border px-0.5 text-[10px] leading-3 text-foreground-subtle"
+          title={`${zaicodeBackgroundCount} session(s) report background work (tool / subagent / build). Background work is separate from the agent's own turn and is not counted as WORKING when it goes quiet.${zaicodeBackgroundStaleCount > 0 ? ` ${zaicodeBackgroundStaleCount} of them have gone quiet (stale).` : ""}`}
+          data-zaicode-project-background={zaicodeBackgroundCount}
+          data-zaicode-project-background-stale={zaicodeBackgroundStaleCount}
+        >
+          BG {zaicodeBackgroundCount}
+          {zaicodeBackgroundStaleCount > 0 ? ` (${zaicodeBackgroundStaleCount} stale)` : ""}
         </span>
       ) : null}
       {zaicodeLiveIndicator && zaicodeWaitingCount > 0 ? (
@@ -1721,6 +1765,9 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
       >
         {workspaceSidebarLabel}
       </div>
+      {isZaicodeProductMode() && !zaicodeProjectOff ? (
+        <ZaicodeProjectResourceIndicator workspacePath={tab.workspacePath} workspaceIdentity={tab.workspaceIdentity} />
+      ) : null}
       {isZaicodeProductMode() && projectFolderId !== "unfiled" ? (
         <span className="max-w-12 shrink-0 truncate border border-border px-0.5 text-ui-xs text-foreground-subtle"
           data-zaicode-project-folder={projectFolderId}
@@ -1760,6 +1807,20 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
             </span>
           ) : null}
         </>
+      ) : null}
+      {!zaicodeCompactRow &&
+      isZaicodeProductMode() &&
+      zaicodeLiveIndicator &&
+      zaicodeBackgroundCount > 0 ? (
+        <span
+          className="shrink-0 border border-border px-0.5 text-[10px] leading-3 text-foreground-subtle"
+          title={`${zaicodeBackgroundCount} session(s) report background work (tool / subagent / build). Background work is separate from the agent's own turn and is not counted as WORKING when it goes quiet.${zaicodeBackgroundStaleCount > 0 ? ` ${zaicodeBackgroundStaleCount} of them have gone quiet (stale).` : ""}`}
+          data-zaicode-project-background={zaicodeBackgroundCount}
+          data-zaicode-project-background-stale={zaicodeBackgroundStaleCount}
+        >
+          BG {zaicodeBackgroundCount}
+          {zaicodeBackgroundStaleCount > 0 ? ` (${zaicodeBackgroundStaleCount} stale)` : ""}
+        </span>
       ) : null}
       {!zaicodeCompactRow &&
       isZaicodeProductMode() &&
@@ -1835,7 +1896,10 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
           <div
             data-zaicode-project-selected={isZaicodeProductMode() && isActiveWorkspace ? "" : undefined}
             className={cn(
-              "group flex items-center gap-2 rounded-lg transition-[background-color,box-shadow]",
+              // T-630: the row can never paint past the panel edge. The trigger
+              // already shrinks; the clipped box keeps an over-wide status zone
+              // inside the row instead of letting its tail escape the sidebar.
+              "group flex min-w-0 items-center gap-2 overflow-hidden rounded-lg transition-[background-color,box-shadow]",
               isReconnectPending
                 ? "bg-brand/10 workspace-remote-connecting-breathe"
                 : isDisconnectedRemoteWorkspace
@@ -2025,8 +2089,28 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
                           : undefined
                     }
                   >
+                    {/* T-620 (SRC-457): the Director indicator is the operator's only
+                        click-through to a live audit, so it must survive row hover.
+                        It sits OUTSIDE the hideable status zone and keeps its width,
+                        which is why the row geometry does not shift. */}
+                    {zaicodeCompactRow && zaicodeDirectorWatching && (!zaicodeProjectOff || zaicodeDirectorWatching.kind === "AUDITING") ? (
+                      <span className="flex shrink-0" data-zaicode-director-persistent="1">
+                        <ZaicodeAuditProgressChip
+                          progress={null}
+                          running={false}
+                          projectOff={false}
+                          showMarks={false}
+                          watching={zaicodeDirectorWatching}
+                          workspaceKey={zaicodeSlotKey}
+                          workspacePath={tab.workspacePath}
+                        />
+                      </span>
+                    ) : null}
                     {zaicodeCompactRow && (zaicodeHoverZone || !shouldMountWorkspaceRowActions) ? (
-                      <span className={cn("flex", zoneStatusClass)}>{zaicodeRowStatus}</span>
+                      // T-630: bounded status zone. The badges (timer text, STALL,
+                      // BG, waiting) are shortcuts; the tooltips carry the full
+                      // fact, so the zone clips instead of pushing the row out.
+                      <span className={cn("flex min-w-0 max-w-[84px] overflow-hidden", zoneStatusClass)}>{zaicodeRowStatus}</span>
                     ) : null}
                     {mountRowActions ? (
                       <DropdownMenu
@@ -2487,7 +2571,7 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
           </div>
         </BorderBeam>
 
-        <CollapsibleContent>
+        <CollapsibleContent animationEnabled={revealArmed}>
           <TaskList
             workspacePath={tab.workspacePath}
             remoteSessionId={tab.remoteSessionId}
@@ -2499,6 +2583,7 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
             showCreateButton={false}
             showFooter={false}
             loading={taskListLoading}
+            suppressLoadingHint
             hasMore={taskListHasMore}
             onShowMore={onShowMoreTasks}
             onRenameTask={handleRenameTask}

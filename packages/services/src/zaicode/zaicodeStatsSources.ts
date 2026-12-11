@@ -25,10 +25,13 @@ type DatabaseSyncInstance = InstanceType<typeof DatabaseSync>;
 /** Re-read this far behind the cursor: a row completed a moment late is still picked up. */
 export { ZAICODE_STATS_OVERLAP_MS } from "./zaicodeStatsScan.js";
 
-/** The agent CLI's session store (same rule as the CLI: ZCODE_SESSION_DB_PATH, else ~/.zcode/cli/db/db.sqlite). */
+/** The agent CLI's session store (same rule as the CLI: ZCODE_SESSION_DB_PATH, ZCODE_SESSIONS_STORAGE_DIR/db.sqlite, else ~/.zcode/cli/db/db.sqlite). */
 export function resolveZaicodeAgentDbPath(env: NodeJS.ProcessEnv = process.env): string {
   const configured = env.ZCODE_SESSION_DB_PATH?.trim() || env.ZCODE_SESSION_DB?.trim();
-  return configured || join(homedir(), ".zcode", "cli", "db", "db.sqlite");
+  if (configured) return configured;
+  const sessionsDir = env.ZCODE_SESSIONS_STORAGE_DIR?.trim();
+  if (sessionsDir) return join(sessionsDir, "db.sqlite");
+  return join(homedir(), ".zcode", "cli", "db", "db.sqlite");
 }
 
 export interface ZaicodeAgentDbRead {
@@ -40,6 +43,30 @@ export interface ZaicodeAgentDbRead {
 function hasColumns(db: DatabaseSyncInstance, table: string, columns: readonly string[]): boolean {
   const found = new Set(db.prepare(`PRAGMA table_info(${table})`).all().map((row) => String(row.name)));
   return columns.every((column) => found.has(column));
+}
+
+/** Read provider attempts and successful file reads bound to a serial private-session run. */
+export function readZaicodeReviewUsage(path: string, sessionId: string, startedAt: number, finishedAt: number): {
+  calls: number | null;
+  filesRead: string[];
+} | null {
+  if (!existsSync(path)) return null;
+  let db: DatabaseSyncInstance | null = null;
+  try {
+    db = new DatabaseSync(path, { readOnly: true });
+    const row = db.prepare(`SELECT COUNT(*) AS calls FROM model_usage
+      WHERE session_id = ? AND started_at BETWEEN ? AND ?`).get(sessionId, startedAt, finishedAt);
+    const calls = Number(row?.calls);
+    const filesRead = db.prepare(`SELECT DISTINCT json_extract(data, '$.state.input.file_path') AS path FROM part
+      WHERE session_id = ? AND time_created BETWEEN ? AND ? AND json_valid(data)
+      AND json_extract(data, '$.tool') = 'Read' AND json_extract(data, '$.state.status') = 'completed'`)
+      .all(sessionId, startedAt, finishedAt).flatMap(({ path: file }) => typeof file === "string" && file ? [file] : []);
+    return { calls: Number.isSafeInteger(calls) && calls > 0 ? calls : null, filesRead };
+  } catch {
+    return null;
+  } finally {
+    db?.close();
+  }
 }
 
 const MODEL_COLUMNS = [

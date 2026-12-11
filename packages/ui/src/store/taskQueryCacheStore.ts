@@ -32,6 +32,20 @@ interface TaskQueryCacheState {
   taskMetaByEntityKey: Record<TaskEntityKey, CachedTaskListItem>;
   /** 覆盖正在提交或等待 membership 确认的 unreadAt 字段；null 表示清除。 */
   taskUnreadOverlayByEntityKey: Record<TaskEntityKey, number | null>;
+  /**
+   * 当前挂载中的 workspace 查询 key。保留上限是给搜索等临时 query 形状用的，
+   * 已挂载的 workspace 结果不能被 FIFO 淘汰，否则后台刷新会把它误判成"从未加载"。
+   */
+  pinnedQueryKeys: Record<TaskListCacheKey, true>;
+  setPinnedQueryKeys: (queryKeys: TaskListCacheKey[]) => void;
+  /**
+   * Workspaces that already completed one authoritative task-list load. Kept in
+   * the store instead of a hook-local ref: a remount would otherwise forget
+   * that an empty list is real data and re-enter the blocking "Loading tasks…"
+   * state on the next background refresh.
+   */
+  hydratedWorkspaceKeys: Record<string, true>;
+  markWorkspaceHydrated: (workspaceKey: string) => void;
   setQueryResult: (params: {
     queryKey: TaskListCacheKey;
     descriptor: TaskListCacheDescriptor;
@@ -375,6 +389,29 @@ export const useTaskQueryCacheStore = create<TaskQueryCacheState>()((set) => ({
   resultsByQueryKey: {},
   taskMetaByEntityKey: {},
   taskUnreadOverlayByEntityKey: {},
+  pinnedQueryKeys: {},
+  hydratedWorkspaceKeys: {},
+  markWorkspaceHydrated: (workspaceKey) =>
+    set((state) =>
+      state.hydratedWorkspaceKeys[workspaceKey]
+        ? state
+        : {
+            hydratedWorkspaceKeys: { ...state.hydratedWorkspaceKeys, [workspaceKey]: true },
+          },
+    ),
+  setPinnedQueryKeys: (queryKeys) =>
+    set((state) => {
+      const nextPinned: Record<TaskListCacheKey, true> = {};
+      for (const queryKey of queryKeys) nextPinned[queryKey] = true;
+      const currentKeys = Object.keys(state.pinnedQueryKeys);
+      if (
+        currentKeys.length === queryKeys.length &&
+        queryKeys.every((queryKey) => state.pinnedQueryKeys[queryKey] === true)
+      ) {
+        return state;
+      }
+      return { pinnedQueryKeys: nextPinned };
+    }),
   setQueryResult: ({
     membership,
     queryKey,
@@ -498,6 +535,8 @@ export const useTaskQueryCacheStore = create<TaskQueryCacheState>()((set) => ({
             [queryKey]: buildCachedTaskListResult(resultParams),
           },
           ZAICODE_QUERY_CACHE_RETENTION,
+          Object.keys(state.pinnedQueryKeys),
+          "additional",
         ),
         taskMetaByEntityKey: taskMetaChanged ? nextTaskMetaByEntityKey : state.taskMetaByEntityKey,
         taskUnreadOverlayByEntityKey: taskUnreadOverlayChanged
@@ -630,7 +669,12 @@ export const useTaskQueryCacheStore = create<TaskQueryCacheState>()((set) => ({
 
       return {
         resultsByQueryKey: resultsChanged
-          ? boundRecordByFirstTouch(nextResultsByQueryKey, ZAICODE_QUERY_CACHE_RETENTION)
+          ? boundRecordByFirstTouch(
+              nextResultsByQueryKey,
+              ZAICODE_QUERY_CACHE_RETENTION,
+              Object.keys(state.pinnedQueryKeys),
+              "additional",
+            )
           : state.resultsByQueryKey,
         taskMetaByEntityKey: taskMetaChanged ? nextTaskMetaByEntityKey : state.taskMetaByEntityKey,
         taskUnreadOverlayByEntityKey: taskUnreadOverlayChanged
@@ -969,6 +1013,8 @@ export const useTaskQueryCacheStore = create<TaskQueryCacheState>()((set) => ({
       resultsByQueryKey: {},
       taskMetaByEntityKey: {},
       taskUnreadOverlayByEntityKey: {},
+      pinnedQueryKeys: {},
+      hydratedWorkspaceKeys: {},
     })),
 }));
 

@@ -1,0 +1,368 @@
+{
+  "ticket": "T-767-DIRECTOR-SOAK",
+  "scenario": "director-on + repeated operator work + mid-cycle cold restart + OFF",
+  "classification": [
+    "controlled fixture SAIPEN settlement",
+    "distinct controlled Director model (t427-stub/SAIFREN-DIRECTOR); executor turns on t427-stub/SAIFREN",
+    "genuine packaged product model/tool execution; loopback provider",
+    "NOT live-provider evidence"
+  ],
+  "executablePath": "V:\\___VAC\\__K\\__CODE\\_AI_STUFF_AGENTIC\\_ZAICODE\\zcode\\packages\\desktop\\dist-next\\win-unpacked\\ZAICODE.exe",
+  "executableSha256": "c2f56f35312de752f5898cb7e4e2e146ee96c78a6fe1a5f3c22a9b25f0c27f84",
+  "asarSha256": "a76ba2aca2fd42899835bf9209ab6b1f15d1713fb2b616d5418ee5b62172cbe4",
+  "buildMetadata": {
+    "appVersion": "0.0.3",
+    "buildCommitId": "6a293bdc",
+    "sourceRevision": "6a293bdc3cda2af459bc7d4a24770c23a0c42815",
+    "sourceFingerprint": "bc485ff71c227c734c05e5ef012f013ff966f572c7c3a239eb3c4d725833464d",
+    "workingTreeDirty": true,
+    "buildTime": "2026-12-08T06:28:28.970Z",
+    "updateChannel": "local",
+    "runtimePackageIdentity": "zaicode-1cb353807327f01ed0a5c758a9964f0fce220e3be56b55f3550a19e742e32df9",
+    "electronBuilderVersion": "26.8.1"
+  },
+  "driverNodeVersion": "v26.13.1",
+  "checks": {
+    "bootstrapCycleConverged": true,
+    "newWorkReopenedAndConverged": true,
+    "midCycleRestartRestoredMission": true,
+    "missionResumedWithoutOperator": true,
+    "repeatedCyclesConverge": true
+  },
+  "cycles": [
+    {
+      "cycle": 1,
+      "kind": "bootstrap",
+      "receipts": {
+        "tag": "c1",
+        "identity": "content:773dea3298599ee08fadc1bf70d69099508d9e6c5956aa4e135491d172af502a",
+        "verificationCycleKey": "7296787369872d5d6454010149dafb712f47c158f3068529810e339777a47277",
+        "testRef": "test-r2",
+        "buildRef": "build-r2"
+      },
+      "source": "content:773dea3298599ee08fadc1bf70d69099508d9e6c5956aa4e135491d172af502a"
+    },
+    {
+      "cycle": 2,
+      "kind": "new-work",
+      "task": "Add multiply(a, b) to calc.js returning a * b. Report when done.",
+      "source": "content:95a271eaaccec14f32ac4d45e3194b95319a3f8918aadfd7d617258a446d0038",
+      "receipts": {
+        "tag": "c2",
+        "identity": "content:95a271eaaccec14f32ac4d45e3194b95319a3f8918aadfd7d617258a446d0038",
+        "verificationCycleKey": "7daad6f3f91f28ff5509098977947c66498de817a5b7197de00a0026fae1b972",
+        "testRef": "test-soak",
+        "buildRef": "build-soak"
+      }
+    },
+    {
+      "cycle": 3,
+      "kind": "new-work + mid-cycle cold restart",
+      "task": "Add square(a) to calc.js returning a * a. Report when done.",
+      "source": "content:db134586e2a7e459ddbf6f1a9e69302b51938a02b566a292bb10a9384e983e93",
+      "receipts": {
+        "tag": "c3",
+        "identity": "content:db134586e2a7e459ddbf6f1a9e69302b51938a02b566a292bb10a9384e983e93",
+        "verificationCycleKey": "5e093e334e40bc72383f02ad6ef566c431e1e76b86e31f2727985350c2a45cbf",
+        "testRef": "test-soak",
+        "buildRef": "build-soak"
+      }
+    },
+    {
+      "cycle": 4,
+      "kind": "new-work",
+      "task": "Add negate(a) to calc.js returning -a. Report when done.",
+      "source": "content:57c424abe0eb8109bcd1b0dde4f2e8361c5eda9774ed1c032a3d9b024ca613a7",
+      "receipts": {
+        "tag": "c4",
+        "identity": "content:57c424abe0eb8109bcd1b0dde4f2e8361c5eda9774ed1c032a3d9b024ca613a7",
+        "verificationCycleKey": "91c163020a00947f61c3b439bc385973ba9039cec5ce31fd82fd155146a03a37",
+        "testRef": "test-soak",
+        "buildRef": "build-soak"
+      }
+    }
+  ],
+  "observations": {
+    "profile": "V:\\_TEMP_\\zaicode-director-soak-a6EVuU",
+    "directorEnabledAt": "2026-12-08T07:49:01.855Z",
+    "autopilotId": "0e270029-f2a0-434e-8026-293096bf1051",
+    "projectKey": "V:\\_TEMP_\\zaicode-director-soak-a6EVuU\\ActualExecutorRepo",
+    "executorSessionId": "sess_a8906ac2-0b13-4f1e-a471-868857271077",
+    "multiplyReopenState": "RUNNING",
+    "squareReopenState": "RUNNING",
+    "restarts": 1,
+    "negateReopenState": "RUNNING",
+    "providerRequests": [
+      {
+        "at": 1796716145207,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796716150296,
+        "kind": "audit"
+      },
+      {
+        "at": 1796716150475,
+        "kind": "audit"
+      },
+      {
+        "at": 1796716150642,
+        "kind": "audit"
+      },
+      {
+        "at": 1796716151867,
+        "kind": "executor"
+      },
+      {
+        "at": 1796716152069,
+        "kind": "executor"
+      },
+      {
+        "at": 1796716152205,
+        "kind": "executor"
+      },
+      {
+        "at": 1796716153257,
+        "kind": "executor"
+      },
+      {
+        "at": 1796716155568,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796716157939,
+        "kind": "audit"
+      },
+      {
+        "at": 1796716158054,
+        "kind": "audit"
+      },
+      {
+        "at": 1796716158170,
+        "kind": "audit"
+      },
+      {
+        "at": 1796716158605,
+        "kind": "executor"
+      },
+      {
+        "at": 1796716158807,
+        "kind": "executor"
+      },
+      {
+        "at": 1796716159391,
+        "kind": "executor"
+      },
+      {
+        "at": 1796716159666,
+        "kind": "executor"
+      },
+      {
+        "at": 1796716162082,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796716164576,
+        "kind": "audit"
+      },
+      {
+        "at": 1796716164751,
+        "kind": "audit"
+      },
+      {
+        "at": 1796716164899,
+        "kind": "audit"
+      },
+      {
+        "at": 1796716202261,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796716204520,
+        "kind": "audit"
+      },
+      {
+        "at": 1796716204625,
+        "kind": "audit"
+      },
+      {
+        "at": 1796716204742,
+        "kind": "audit"
+      },
+      {
+        "at": 1796716210861,
+        "kind": "executor"
+      },
+      {
+        "at": 1796716210975,
+        "kind": "executor"
+      },
+      {
+        "at": 1796716211108,
+        "kind": "executor"
+      },
+      {
+        "at": 1796716211909,
+        "kind": "executor"
+      },
+      {
+        "at": 1796716212192,
+        "kind": "executor"
+      },
+      {
+        "at": 1796716212477,
+        "kind": "executor"
+      },
+      {
+        "at": 1796716215044,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796716217452,
+        "kind": "audit"
+      },
+      {
+        "at": 1796716217567,
+        "kind": "audit"
+      },
+      {
+        "at": 1796716217682,
+        "kind": "audit"
+      },
+      {
+        "at": 1796716262251,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796716264434,
+        "kind": "audit"
+      },
+      {
+        "at": 1796716264551,
+        "kind": "audit"
+      },
+      {
+        "at": 1796716264668,
+        "kind": "audit"
+      },
+      {
+        "at": 1796716267606,
+        "kind": "executor"
+      },
+      {
+        "at": 1796716267712,
+        "kind": "executor"
+      },
+      {
+        "at": 1796716267828,
+        "kind": "executor"
+      },
+      {
+        "at": 1796716268608,
+        "kind": "executor"
+      },
+      {
+        "at": 1796716268874,
+        "kind": "executor"
+      },
+      {
+        "at": 1796716269171,
+        "kind": "executor"
+      },
+      {
+        "at": 1796716271859,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796716274197,
+        "kind": "audit"
+      },
+      {
+        "at": 1796716274304,
+        "kind": "audit"
+      },
+      {
+        "at": 1796716274411,
+        "kind": "audit"
+      },
+      {
+        "at": 1796716291567,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796716296566,
+        "kind": "audit"
+      },
+      {
+        "at": 1796716296724,
+        "kind": "audit"
+      },
+      {
+        "at": 1796716296846,
+        "kind": "audit"
+      },
+      {
+        "at": 1796716300993,
+        "kind": "executor"
+      },
+      {
+        "at": 1796716301136,
+        "kind": "executor"
+      },
+      {
+        "at": 1796716301306,
+        "kind": "executor"
+      },
+      {
+        "at": 1796716302669,
+        "kind": "executor"
+      },
+      {
+        "at": 1796716302974,
+        "kind": "executor"
+      },
+      {
+        "at": 1796716303350,
+        "kind": "executor"
+      },
+      {
+        "at": 1796716306927,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796716310071,
+        "kind": "audit"
+      },
+      {
+        "at": 1796716310206,
+        "kind": "audit"
+      },
+      {
+        "at": 1796716310377,
+        "kind": "audit"
+      },
+      {
+        "at": 1796716350822,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796716353175,
+        "kind": "audit"
+      },
+      {
+        "at": 1796716353298,
+        "kind": "audit"
+      },
+      {
+        "at": 1796716353449,
+        "kind": "audit"
+      }
+    ],
+    "fixtureSaipenLayers": 0
+  },
+  "startedAt": "2026-12-08T07:48:49.365Z",
+  "pass": false,
+  "error": "locator.click: Timeout 30000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByTestId('ai-director-panel').getByTestId('ai-director-off')\u001b[22m\n\u001b[2m    - locator resolved to <button disabled data-size=\"sm\" data-slot=\"button\" data-variant=\"secondary\" data-testid=\"ai-director-off\" class=\"group/button inline-flex shrink-0 items-center justify-center border border-transparent bg-clip-padding whitespace-nowrap transition-colors outline-none select-none disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-2 aria-invalid:ring-destructive/20 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-…>Остановить все активные кампании директора</button>\u001b[22m\n\u001b[2m  - attempting click action\u001b[22m\n\u001b[2m    2 × waiting for element to be visible, enabled and stable\u001b[22m\n\u001b[2m      - element is not enabled\u001b[22m\n\u001b[2m    - retrying click action\u001b[22m\n\u001b[2m    - waiting 20ms\u001b[22m\n\u001b[2m    2 × waiting for element to be visible, enabled and stable\u001b[22m\n\u001b[2m      - element is not enabled\u001b[22m\n\u001b[2m    - retrying click action\u001b[22m\n\u001b[2m      - waiting 100ms\u001b[22m\n\u001b[2m    58 × waiting for element to be visible, enabled and stable\u001b[22m\n\u001b[2m       - element is not enabled\u001b[22m\n\u001b[2m     - retrying click action\u001b[22m\n\u001b[2m       - waiting 500ms\u001b[22m\n\n    at main (V:\\___VAC\\__K\\__CODE\\_AI_STUFF_AGENTIC\\_ZAICODE\\zcode\\packages\\desktop\\scripts\\verify-director-soak-e2e.cjs:440:49)",
+  "finishedAt": "2026-12-08T07:53:08.727Z",
+  "durationMs": 259362
+}

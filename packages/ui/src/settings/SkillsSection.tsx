@@ -33,7 +33,6 @@ import {
   useBaseWorkspaceServices,
   useWorkspaceServicesResolution,
 } from "@/hooks/useWorkspaceServices.js";
-import { useConfirmDialog } from "@/hooks/useConfirmDialog.js";
 import { buildSkillMentionMarkdown } from "@/mentions/mentionMarkdown.js";
 import { filterSkillsForProvider } from "@/lib/skillSourceFilter.js";
 import { invalidateDeferredDraftSessionForSkillChange } from "@/lib/zcodeDraftSkillInvalidation.js";
@@ -185,9 +184,6 @@ export function SkillsSection({
   const pluginWorkspaceIdentity = usePluginManagementStore((state) => state.workspaceIdentity);
   const pluginConfigScope = usePluginManagementStore((state) => state.configScope);
   const initializePlugins = usePluginManagementStore((state) => state.initialize);
-  // useConfirmDialog 是纯 Zustand selector（不含 useState），放在这里不会影响 SkillsSection
-  // 既有的「按 useState 调用次序」单测桩（见下方 selectedSkill 附近的注释）。
-  const confirmDialog = useConfirmDialog();
   const activeWorkspacePath = workspacePath ?? null;
   const activeWorkspaceIdentity = workspaceIdentity;
   const targetServiceResolution = useWorkspaceServicesResolution(
@@ -404,21 +400,9 @@ export function SkillsSection({
   );
 
   // 删除本地技能：plugin 作用域技能不可单独删除（由卸载插件管理），调用方已在 UI 层屏蔽其入口。
-  // 复用应用根部已挂载的确认弹窗 store（useConfirmDialog），与子智能体删除流程保持一致。
   const handleDeleteSkill = useCallback(
     async (skill: SkillSummary) => {
       if (!activeWorkspacePath || skill.scope === "plugin") {
-        return;
-      }
-      const confirmed = await confirmDialog({
-        title: intl.formatMessage({ id: "settings.skills.delete.title" }),
-        description: intl.formatMessage(
-          { id: "settings.skills.delete.description" },
-          { name: skill.name },
-        ),
-        confirmLabel: intl.formatMessage({ id: "common.delete" }),
-      });
-      if (!confirmed) {
         return;
       }
       try {
@@ -444,7 +428,6 @@ export function SkillsSection({
     [
       activeWorkspaceIdentity,
       activeWorkspacePath,
-      confirmDialog,
       intl,
       loadSkills,
       selectedSkill,

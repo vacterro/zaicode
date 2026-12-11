@@ -1,9 +1,18 @@
 import { createLocalTtftExporter } from "./localTtftExporter.js";
+import { mkdir } from "node:fs/promises";
 /* eslint-disable max-lines */
 import "./desktopEarlyDataBaseDirBootstrap.js";
 import "./desktopEarlyChromiumHardwareAccelerationBootstrap.js";
 import { powerMonitor, powerSaveBlocker } from "electron";
 import { crashCapturePaths } from "./appCrashCaptureBootstrap.js";
+import {
+  buildZaicodeCrashDiagnosticPage,
+  initialZaicodeCrashRecoveryState,
+  planZaicodeCrashRecovery,
+  shouldRecoverAfterSystemResume,
+  shouldRecoverHungRenderer,
+  ZAICODE_UNRESPONSIVE_RECOVERY_MS,
+} from "./zaicodeCrashRecovery.js";
 import { armsInitPromise } from "./appARMSBootstrap.js";
 import {
   onLocalDatabaseStartupReady,
@@ -35,12 +44,15 @@ import {
 import {
   app,
   BrowserWindow,
+  clipboard,
   dialog,
   ipcMain,
   nativeImage,
   net,
+  Notification,
   protocol,
   session,
+  shell,
   webContents,
 } from "electron";
 import type { UtilityProcess as ElectronUtilityProcess } from "electron";
@@ -57,11 +69,15 @@ import {
   createTelemetryAuthorizationLoader,
   buildRuntimeProcessEnvPatch,
   captureLoginShellEnvSnapshot,
+  getAppConfigDir,
   getConversationWorkspaceDir,
   getDataBaseDir,
   getZCodeDataRootDir,
   normalizeRuntimeProcessEnv,
   setDataBaseDir,
+  setInkwellDir,
+  resolveInkwellDir,
+  setSessionsStorageDir,
 } from "@zcode/services/node";
 import {
   desktopMenuMessageIds,
@@ -82,6 +98,7 @@ import {
   type DesktopCommandOptions,
   HostMessageTypes,
   isZaicodeProductMode,
+  resolveWorkspaceKey,
 } from "@zcode/shared";
 import { logger } from "./logger.js";
 import { markMainLaunchAppReady } from "./desktopLaunchMarks.js";
@@ -114,6 +131,7 @@ import {
   type AppShutdownKind,
 } from "./appShutdownPolicy.js";
 import { createPrimaryWindowCoordinator } from "./primaryWindowCoordinator.js";
+import { buildZaicodeTrayDiagnosticReport } from "./desktopTrayDiagnostics.js";
 
 import { flushMainE2ECoverage } from "./e2eCoverage.js";
 import { resolveStartupWindowBootstrap, type StartupWindowBootstrap } from "./startupWorkspace.js";
@@ -131,11 +149,17 @@ import {
   updateZCodeStdioTapDevMenuState,
 } from "./desktopApplicationMenu.js";
 import { applyAppIcon } from "./desktopWindowChrome.js";
+import { registerNativeTitleBarOverlay } from "./desktopWindowButtonPosition.js";
+import { hostExecutionLifecycle } from "./hostExecutionLifecycleHost.js";
 import { resolveWindowsAppUserModelIdForFlavor } from "../../scripts/desktop-product-identity.mjs";
 import type { DesktopWindowSize } from "./desktopWindowSize.js";
 import { maybeWarnArchitectureMismatch } from "./desktopArchitectureGuard.js";
 import { maybeBlockStartupForForceUpdate } from "./forceUpdateGuard.js";
-import { createWindowsDesktopTray, updateWindowsDesktopTrayMenu } from "./desktopTray.js";
+import {
+  createWindowsDesktopTray,
+  hasWindowsDesktopTray,
+  updateWindowsDesktopTrayMenu,
+} from "./desktopTray.js";
 import { createWindowsCuaOperationIndicator } from "./windowsCuaOperationIndicator.js";
 import {
   configureDockMenu,
@@ -257,6 +281,7 @@ import { isZaicodeProtrailWindow } from "./zaicodeProtrailGlobal.js";
 import { startZaicodeRouterHost, stopZaicodeRouterHost } from "./zaicodeRouterHost.js";
 import { startZaicodeOrphanShellSweeps } from "./zaicodeOrphanShells.js";
 import { applyZaicodeLocalTimeZone, shouldRelaunchForLocalTimeZone } from "./zaicodeTimeZone.js";
+import { zaicodePrivateSettingsPath } from "./zaicodePrivateSettings.js";
 
 registerLocalMediaPreviewScheme(protocol);
 const localMediaPreviewPathRegistry = createLocalMediaPreviewPathRegistry();
@@ -566,7 +591,12 @@ let activeAppShutdownKind: AppShutdownKind | null = null;
 const WINDOWS_AGENT_FORCE_KILL_TIMEOUT_MS = 2_000;
 
 const broadcastHub = new BroadcastHub();
-const taskRealtimeBus = new TaskRealtimeBus({ logger });
+const taskRealtimeBus = new TaskRealtimeBus({
+  logger,
+  // SRC-373/T-521: the bus sees the executor's run lease and terminal stream
+  // batch, which is the only authoritative execution signal the Host has.
+  executionLifecycle: hostExecutionLifecycle(),
+});
 // 内存诊断计数器：desktopResourceTelemetry 每 60s collect
 // 一次写主日志。will-download 监听数用于观察关窗后 defaultSession 是否残留监听。
 mainMemoryDiagnosticsRegistry.register("taskBus", () => taskRealtimeBus.collectMemoryDiagnostics());
@@ -649,6 +679,18 @@ const windowWorkspaceMap = new Map<number, Set<string>>();
 const windowTaskRealtimeHostIdMap = new Map<number, string>();
 const windowUnreadCountMap = new Map<number, number>();
 const windowHostProcessMap = new Map<number, ElectronUtilityProcess>();
+// T-617: Director Live Console is a read-only presentation client of the
+// existing Local Host. Runtime wiring is set once; opening never spawns a Host.
+import {
+  configureDirectorConsoleRuntime,
+  notifyDirectorConsoleHostExited,
+  notifyDirectorConsoleHostReady,
+} from "./zaicodeDirectorConsoleOpener.js";
+configureDirectorConsoleRuntime({
+  getMainWindows: () => getMainApplicationWindows(),
+  windowHostProcessMap,
+  get currentLocale() { return currentApplicationLocale; },
+});
 const cuaPipFocusRouter = createCuaPipFocusRouter({
   send: (windowId, event) => {
     windowHostProcessMap.get(windowId)?.postMessage({
@@ -913,11 +955,201 @@ function focusForceUpdateGateWindow() {
   gateWindow.focus();
 }
 
+// T-735: the tray reveal and the native tray recovery actions share these
+// main-process facts. `unresponsive`/`responsive` are the authoritative signal;
+// `isWaitingForResponse` is only a fallback probe for a window that went stale
+// while hidden and never emitted the event again.
+const unresponsiveRendererWindowIds = new Set<number>();
+const lastHungRendererRecoveryAt = new Map<number, number>();
+/** Renderer processes this main process is deliberately killing to unstick them. */
+const presentationRecoveryInFlight = new Set<number>();
+
+function isApplicationWindowUnhealthy(window: BrowserWindow): boolean {
+  if (window.isDestroyed() || window.webContents.isDestroyed()) {
+    return false;
+  }
+  if (unresponsiveRendererWindowIds.has(window.id)) {
+    return true;
+  }
+  const contents = window.webContents;
+  // A loading page also reports waiting-for-response; that is progress, not a hang.
+  return (
+    typeof contents.isLoading === "function" &&
+    !contents.isLoading() &&
+    contents.isWaitingForResponse()
+  );
+}
+
+/**
+ * T-735: recover a hung presentation without touching the session Host. A
+ * renderer reload reattaches to the surviving Host in createWindow's dom-ready
+ * path, so active agents keep running. `force` is only for an explicit tray
+ * action; the automatic path stays inside the cooldown.
+ */
+function recoverApplicationWindowPresentation(
+  window: BrowserWindow,
+  reason: string,
+  options?: { force?: boolean; forceCrash?: boolean },
+): boolean {
+  if (ZCODE_PRODUCT_FLAVOR !== "zaicode") return false;
+  if (
+    hasPreparedAppQuit ||
+    appQuitPreparationInFlight ||
+    forceQuitRef.current ||
+    explicitQuitRef.current
+  ) {
+    return false;
+  }
+  if (window.isDestroyed() || window.webContents.isDestroyed()) return false;
+
+  const now = Date.now();
+  const lastRecoveryAt = lastHungRendererRecoveryAt.get(window.id) ?? 0;
+  if (!options?.force && !shouldRecoverHungRenderer({ now, lastRecoveryAt })) {
+    logger.info("[zaicode] renderer still unresponsive; recovery already ran inside the cooldown", {
+      reason,
+      windowId: window.id,
+    });
+    return false;
+  }
+
+  lastHungRendererRecoveryAt.set(window.id, now);
+  const contents = window.webContents;
+  const waitProbe =
+    typeof contents.isLoading === "function" && !contents.isLoading() && contents.isWaitingForResponse();
+  const hung = options?.forceCrash === true || unresponsiveRendererWindowIds.has(window.id) || waitProbe;
+  logger.warn(`[zaicode] ${reason}; reloading the window renderer (the session host keeps running)`, {
+    hung,
+    windowId: window.id,
+    webContentsId: contents.id,
+  });
+  if (hung) {
+    // `reload()` is an IPC request to the very loop that is stuck, so a frozen
+    // renderer ignores it and stays gray. Kill only that renderer process; the
+    // BrowserWindow and the session Host are untouched, and the delayed reload
+    // builds a fresh renderer that reattaches to the surviving Host.
+    unresponsiveRendererWindowIds.delete(window.id);
+    presentationRecoveryInFlight.add(contents.id);
+    try {
+      contents.forcefullyCrashRenderer();
+    } catch (error) {
+      logger.warn("[zaicode] forcefullyCrashRenderer failed; reloading anyway", error);
+      presentationRecoveryInFlight.delete(contents.id);
+    }
+    const cleanup = setTimeout(() => presentationRecoveryInFlight.delete(contents.id), 10_000);
+    cleanup.unref?.();
+  }
+  const reloadDelayMs = hung ? 350 : 0;
+  const reloadTimer = setTimeout(() => {
+    if (!window.isDestroyed() && !contents.isDestroyed()) {
+      contents.reload();
+    }
+  }, reloadDelayMs);
+  reloadTimer.unref?.();
+  return true;
+}
+
+function notifyNativeTrayAction(body: string): void {
+  try {
+    if (Notification.isSupported()) {
+      new Notification({ title: "ZAICODE", body }).show();
+    }
+  } catch (error) {
+    logger.warn("[desktop-tray] native notification failed", error);
+  }
+}
+
+const presentationProbeGenerations = new Map<number, number>();
+
+/**
+ * T-735: bounded active health check for an operator-initiated reveal. Asking
+ * the renderer to execute `1` only answers when its event loop is still
+ * pumping; a frozen loop times out and the same host-preserving reload as a
+ * crash recovery runs. The probe never delays the reveal.
+ */
+function probeRevealedWindowHealth(window: BrowserWindow, reason: string): void {
+  if (ZCODE_PRODUCT_FLAVOR !== "zaicode") return;
+  if (window.isDestroyed() || window.webContents.isDestroyed()) return;
+  // A loading page cannot answer yet; its own load/reload path owns that state.
+  if (window.webContents.isLoading()) return;
+
+  const generation = (presentationProbeGenerations.get(window.id) ?? 0) + 1;
+  presentationProbeGenerations.set(window.id, generation);
+  let settled = false;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const finish = () => {
+    settled = true;
+    if (timer) clearTimeout(timer);
+  };
+  timer = setTimeout(() => {
+    if (settled) return;
+    settled = true;
+    if (presentationProbeGenerations.get(window.id) !== generation) return;
+    logger.warn("[zaicode] reveal health probe timed out; recovering the frozen renderer", {
+      reason,
+      windowId: window.id,
+    });
+    recoverApplicationWindowPresentation(window, `reveal health probe timed out (${reason})`, {
+      force: true,
+      forceCrash: true,
+    });
+  }, 2_500);
+  timer.unref?.();
+
+  void window.webContents
+    .executeJavaScript("1", true)
+    .then(finish, () => {
+      if (settled) return;
+      finish();
+      recoverApplicationWindowPresentation(window, `reveal health probe failed (${reason})`, {
+        force: true,
+        forceCrash: true,
+      });
+    });
+}
+
+function buildTrayDiagnosticReportInput() {
+  return {
+    generatedAt: new Date().toISOString(),
+    appVersion: ZCODE_VERSION,
+    pid: process.pid,
+    platform: process.platform,
+    executablePath: app.getPath("exe"),
+    appPath: app.getAppPath(),
+    packaged: app.isPackaged,
+    logsDir: join(getAppConfigDir(), "logs"),
+    crashDir: crashCapturePaths.rootDir,
+    autoRestartOnCrash: readZaicodeLauncherPreferences().autoRestartOnCrash,
+    windows: getApplicationWindowsExcludingCuaIndicator().map((window) => {
+      const destroyed = window.isDestroyed();
+      const contentsDestroyed = destroyed || window.webContents.isDestroyed();
+      return {
+        id: window.id,
+        visible: !destroyed && window.isVisible(),
+        minimized: !destroyed && window.isMinimized(),
+        unresponsive: unresponsiveRendererWindowIds.has(window.id),
+        waitingForResponse: !contentsDestroyed && window.webContents.isWaitingForResponse(),
+        lastRecoveryAt: lastHungRendererRecoveryAt.get(window.id) ?? null,
+        url: contentsDestroyed ? "" : window.webContents.getURL(),
+      };
+    }),
+  };
+}
+
 const primaryWindowCoordinator = createPrimaryWindowCoordinator({
   listWindows: getApplicationWindowsExcludingCuaIndicator,
   // SRC-060: tray, dock and app-activate all land here; a window the splash
   // is holding must stay hidden until the splash itself reveals it.
   isHeldWindow: (window) => isZaicodeWindowHeld(window as BrowserWindow),
+  isRendererUnhealthy: (window) => isApplicationWindowUnhealthy(window as BrowserWindow),
+  recoverUnhealthyRenderer: (window, reason) => {
+    recoverApplicationWindowPresentation(
+      window as BrowserWindow,
+      `operator reveal found a hung renderer (${reason})`,
+    );
+  },
+  probeRendererHealth: (window, reason) => {
+    probeRevealedWindowHealth(window as BrowserWindow, reason);
+  },
   resolveStartupWindowBootstrap: () => {
     if (startupOpenWorkspaceRequest) {
       const request = startupOpenWorkspaceRequest;
@@ -1638,6 +1870,9 @@ function openUpdateStatusWindow() {
       additionalArguments: [`--device-id=${deviceMid}`],
     },
   });
+  // Only this constructor enabled the native Windows title bar overlay, so it is
+  // the window that may receive native overlay updates (SRC-372/T-520 P3).
+  if (process.platform === "win32") registerNativeTitleBarOverlay(win);
   // 更新窗口要保留系统窗口控件，但不能允许缩放或全屏。
   // 构造参数之外再显式锁定一次，避免不同平台对标题栏控件能力的默认处理不一致。
   win.setResizable(false);
@@ -1735,7 +1970,7 @@ function createWindowInstance(startupBootstrap: StartupWindowBootstrap = {}) {
         shiftCloseRequested:
           (ZCODE_PRODUCT_FLAVOR === "zaicode" || isZaicodeProductMode()) &&
           (explicitShiftClose || shiftPressed),
-        closeToTrayOnWindows,
+        closeToTrayOnWindows: closeToTrayOnWindows && hasWindowsDesktopTray(),
         isLastWindow: getMainApplicationWindows().length === 1,
         label,
         logger,
@@ -1750,7 +1985,10 @@ function createWindowInstance(startupBootstrap: StartupWindowBootstrap = {}) {
       });
     },
     windowHostProcessMap,
-    onHostProcessReady: (windowKey) => cuaPipFocusRouter.refreshWindow(windowKey),
+    onHostProcessReady: (windowKey) => {
+      cuaPipFocusRouter.refreshWindow(windowKey);
+      notifyDirectorConsoleHostReady();
+    },
     awaitFirstHostSpawnDecision,
     spawnHostProcess: (win, label, initMessage) =>
       spawnHostProcess(
@@ -1761,6 +1999,9 @@ function createWindowInstance(startupBootstrap: StartupWindowBootstrap = {}) {
           zcodeBuiltinProviderConfigFilePath: resolveZCodeBuiltinProviderConfigFilePath({
             env: { ...hostProcessLocalEnv, ...process.env },
           }),
+          // T-653: the Host mirrors the durable Auto Retry projection from this
+          // document; Main owns the Electron userData layout.
+          zaicodePrivateSettingsFilePath: zaicodePrivateSettingsPath(),
         },
         {
           hostProcessLocalEnv,
@@ -1774,6 +2015,7 @@ function createWindowInstance(startupBootstrap: StartupWindowBootstrap = {}) {
             windowsCuaOperationIndicator.handleState(source, event),
           onCuaOperationStateSourceExited: (source) =>
             windowsCuaOperationIndicator.clearSource(source),
+          onHostProcessExited: () => notifyDirectorConsoleHostExited(),
           onAgentProcessExited: (event) => reportAgentProcessExitToArms(event, logger),
           onAgentProcessError: (event) => reportAgentProcessSpawnErrorToArms(event, logger),
           onAgentProcessException: (event) => reportAgentProcessExceptionToArms(event, logger),
@@ -1964,6 +2206,19 @@ app.whenReady().then(async () => {
     if (bootstrapSettings.dataBaseDir) {
       setDataBaseDir(bootstrapSettings.dataBaseDir);
     }
+    if (bootstrapSettings.sessionsStorageDir) {
+      setSessionsStorageDir(bootstrapSettings.sessionsStorageDir);
+    }
+    if (bootstrapSettings.inkwellDir) {
+      setInkwellDir(bootstrapSettings.inkwellDir);
+    }
+    try {
+      await mkdir(resolveInkwellDir(), { recursive: true });
+    } catch (error) {
+      // A missing inkwell folder must not stop the app from booting: agents
+      // fall back to the system temp root and the settings panel reports it.
+      console.warn("[inkwell] could not create the agent scratch root", error);
+    }
     if (bootstrapSettings.locale) {
       loadedBootstrapLocale = true;
       currentApplicationLocale = bootstrapSettings.locale;
@@ -1991,6 +2246,12 @@ app.whenReady().then(async () => {
         resolveDispatchHost: resolveCronDispatchHost,
         // keep-awake 已改为纯设置驱动；计数上报保留给后续诊断/配额用途，不再联动 blocker。
         onOffPeakActiveCountChanged: () => {},
+        shouldRestart: () =>
+          !hasPreparedAppQuit &&
+          !appQuitPreparationInFlight &&
+          !forceQuitRef.current &&
+          !explicitQuitRef.current &&
+          getMainApplicationWindows().length > 0,
       });
     } catch (error) {
       logger.error("[cron-scheduler] failed to spawn scheduler process:", error);
@@ -2072,6 +2333,31 @@ app.whenReady().then(async () => {
     showCurrentWindow: () =>
       primaryWindowCoordinator.ensurePrimaryWindow("tray-show-current-window"),
     executeDesktopCommand: executeDesktopCommandForApp,
+    reloadInterface: () => {
+      const window = getApplicationWindowsExcludingCuaIndicator()[0];
+      if (!window) return;
+      if (!window.isVisible()) window.show();
+      window.focus();
+      recoverApplicationWindowPresentation(window, "tray reload interface requested", {
+        force: true,
+      });
+    },
+    copyDiagnosticReport: () => {
+      try {
+        clipboard.writeText(buildZaicodeTrayDiagnosticReport(buildTrayDiagnosticReportInput()));
+        logger.info("[desktop-tray] diagnostic report copied to clipboard");
+        notifyNativeTrayAction("Diagnostic report copied to clipboard.");
+      } catch (error) {
+        logger.warn("[desktop-tray] failed to copy diagnostic report", error);
+        notifyNativeTrayAction("Could not copy the diagnostic report; the log has the details.");
+      }
+    },
+    openDiagnosticFolder: () => {
+      const logsDir = join(getAppConfigDir(), "logs");
+      void shell.openPath(logsDir).then((error) => {
+        if (error) logger.warn("[desktop-tray] failed to open diagnostic folder", { error, logsDir });
+      });
+    },
     quitApp: () => {
       markExplicitQuit("tray-quit");
       app.quit();
@@ -2173,6 +2459,21 @@ app.whenReady().then(async () => {
       if (hostId) {
         taskRealtimeBus.updateHostWorkspaceKeys(hostId, workspaceKeys);
       }
+    },
+    // SRC-373/T-521: an admitted execution lease gets the executor Host's own
+    // run observation, the only production producer of a real run identity.
+    watchSessionExecution: (windowId, request) => {
+      const hostId = windowTaskRealtimeHostIdMap.get(windowId);
+      if (!hostId) return;
+      // The lease knows the workspace key; the Host's subscription needs the
+      // path behind it, which is the set this window already reported.
+      const workspacePath = [...(windowWorkspaceMap.get(windowId) ?? [])].find(
+        (path) => resolveWorkspaceKey({ workspacePath: path }) === request.workspaceKey,
+      );
+      taskRealtimeBus.watchSessionExecution(hostId, {
+        ...request,
+        ...(workspacePath ? { workspacePath } : {}),
+      });
     },
     getUpdateState: getAutoUpdaterState,
     openUpdateStatusWindow,
@@ -2333,11 +2634,13 @@ app.whenReady().then(async () => {
 
 app.on("browser-window-created", (_, win) => {
   const windowWebContentsId = win.webContents.id;
-  let recentRendererCrashes = 0;
-  let lastRendererCrashAt = 0;
+  let crashRecovery = initialZaicodeCrashRecoveryState();
   win.on("closed", () => {
     browserScreenshotSurfaceCoordinator.handleWindowDestroyed(win.id);
     browserGuestManager.closeWindow(win.id);
+    unresponsiveRendererWindowIds.delete(win.id);
+    lastHungRendererRecoveryAt.delete(win.id);
+    presentationProbeGenerations.delete(win.id);
     windowWorkspaceMap.delete(win.id);
     windowTaskRealtimeHostIdMap.delete(win.id);
     if (windowUnreadCountMap.delete(win.id)) {
@@ -2353,26 +2656,119 @@ app.on("browser-window-created", (_, win) => {
   });
   // 渲染进程崩溃但窗口存活时 closed 不会触发，崩溃路径同样按 owner 复位
   // （owner 不匹配时天然幂等）。
+  // T-680: never leave a dead gray window. Reload, degrade to safe boot, and only
+  // then replace the content with a page that names what happened.
+  const recoverWindow = (crashReason: string) => {
+    if (
+      ZCODE_PRODUCT_FLAVOR !== "zaicode" ||
+      hasPreparedAppQuit ||
+      appQuitPreparationInFlight ||
+      forceQuitRef.current ||
+      explicitQuitRef.current
+    ) {
+      return;
+    }
+    const plan = planZaicodeCrashRecovery({
+      crashReason,
+      now: Date.now(),
+      state: crashRecovery,
+      autoRestart: readZaicodeLauncherPreferences().autoRestartOnCrash,
+    });
+    crashRecovery = plan.state;
+    if (plan.action === "ignore") return;
+    logger.warn(`[zaicode] ${plan.reason}`, { crashReason, action: plan.action });
+    if (plan.action === "diagnostic") {
+      const page = buildZaicodeCrashDiagnosticPage({
+        reason: plan.reason,
+        crashes: plan.state.recentCrashes,
+        logDirectory: join(getAppConfigDir(), "logs"),
+      });
+      if (!win.isDestroyed() && !win.webContents.isDestroyed()) {
+        void win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(page)}`);
+      }
+      return;
+    }
+    setTimeout(() => {
+      if (!win.isDestroyed() && !win.webContents.isDestroyed()) win.reload();
+    }, plan.action === "safe-boot" ? 1500 : 750);
+  };
   win.webContents.on("render-process-gone", (_event, details) => {
     resetShortcutRecordingForWebContents(windowWebContentsId);
-    if (
-      ZCODE_PRODUCT_FLAVOR === "zaicode" &&
-      details.reason !== "clean-exit" &&
-      readZaicodeLauncherPreferences().autoRestartOnCrash
-    ) {
-      const now = Date.now();
-      recentRendererCrashes = now - lastRendererCrashAt > 60_000 ? 1 : recentRendererCrashes + 1;
-      lastRendererCrashAt = now;
-      if (recentRendererCrashes > 5) {
-        logger.error("[zaicode] renderer crashed repeatedly; automatic reload paused");
-        return;
-      }
-      setTimeout(() => {
-        if (!win.isDestroyed() && !win.webContents.isDestroyed()) win.reload();
-      }, 750);
+    // T-735: this death was requested by a presentation recovery; the delayed
+    // reload after it is already scheduled, so it is not a crash to classify.
+    if (presentationRecoveryInFlight.delete(windowWebContentsId)) {
+      logger.info("[zaicode] renderer killed deliberately to recover a hung window; reloading", {
+        reason: details.reason,
+        windowId: win.id,
+      });
+      return;
+    }
+    recoverWindow(details.reason);
+  });
+  // A hung renderer looks identical to a dead one from the operator side.
+  let unresponsiveTimer: NodeJS.Timeout | null = null;
+  win.webContents.on("unresponsive", () => {
+    // T-735: remember the state for the next tray/dock reveal too; a single
+    // `unresponsive` event is not enough to decide, the timer below is.
+    unresponsiveRendererWindowIds.add(win.id);
+    if (unresponsiveTimer) return;
+    unresponsiveTimer = setTimeout(() => {
+      unresponsiveTimer = null;
+      // A hung renderer is a presentation fault, not an app crash: one bounded
+      // renderer reload keeps the session Host (and every agent) alive.
+      recoverApplicationWindowPresentation(win, `renderer did not answer for ${ZAICODE_UNRESPONSIVE_RECOVERY_MS}ms`);
+    }, ZAICODE_UNRESPONSIVE_RECOVERY_MS);
+  });
+  win.webContents.on("responsive", () => {
+    unresponsiveRendererWindowIds.delete(win.id);
+    if (unresponsiveTimer) {
+      clearTimeout(unresponsiveTimer);
+      unresponsiveTimer = null;
     }
   });
+  win.on("closed", () => {
+    if (unresponsiveTimer) clearTimeout(unresponsiveTimer);
+  });
 });
+// T-680: a dead GPU process leaves every window blank until its renderer is
+// recreated. T-735: that is a presentation fault, not an app crash, so it is
+// not gated by the launcher's crash-restart preference; one bounded reload per
+// GPU death, never a tight restart loop.
+let lastGpuRecoveryAt = 0;
+app.on("child-process-gone", (_event, details) => {
+  if (details.type !== "GPU") return;
+  if (details.reason === "clean-exit" || details.reason === "killed") return;
+  if (ZCODE_PRODUCT_FLAVOR !== "zaicode") return;
+  const now = Date.now();
+  if (now - lastGpuRecoveryAt < 30_000) return;
+  lastGpuRecoveryAt = now;
+  logger.warn("[zaicode] GPU process left; recovering application windows", {
+    reason: details.reason,
+  });
+  for (const win of getApplicationWindowsExcludingCuaIndicator()) {
+    recoverApplicationWindowPresentation(win, `GPU process died (${details.reason})`, {
+      force: true,
+    });
+  }
+});
+// T-686/wake: after sleep a renderer's subscription link can be a zombie -- the
+// host keeps running the turn, but the open pane sits on "connecting to
+// session" forever and no timeout fires. Reload the windows once per wake so
+// they cold-restore against the live host. `resume` and `unlock-screen` often
+// arrive together, which is why the policy coalesces them into one recovery.
+let lastSystemResumeRecoveryAt = 0;
+const recoverAfterSystemResume = (source: "resume" | "unlock-screen"): void => {
+  if (ZCODE_PRODUCT_FLAVOR !== "zaicode") return;
+  const now = Date.now();
+  if (!shouldRecoverAfterSystemResume({ now, lastRecoveryAt: lastSystemResumeRecoveryAt })) return;
+  lastSystemResumeRecoveryAt = now;
+  logger.info("[zaicode] system resumed; reloading application windows", { source });
+  for (const win of getApplicationWindowsExcludingCuaIndicator()) {
+    if (!win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.reload();
+  }
+};
+powerMonitor.on("resume", () => recoverAfterSystemResume("resume"));
+powerMonitor.on("unlock-screen", () => recoverAfterSystemResume("unlock-screen"));
 app.on("window-all-closed", () => {
   if (process.platform === "darwin") {
     // macOS: keep app running when all windows are closed

@@ -56,6 +56,7 @@ import {
   setResourceUsageSamplingActive,
 } from "./resourceManagerWindow.js";
 import { registerResourceManagerStorageIpc } from "./resourceManagerStorage.js";
+import { openDirectorLiveConsole } from "./zaicodeDirectorConsoleOpener.js";
 import { applyWindowsTitleBarTheme, getWindowOverlayTheme } from "./desktopWindowChrome.js";
 import { syncWindowControlsOverlayForZoomLevel } from "./desktopWindowButtonPosition.js";
 import { resolveDesktopZoomLevelFromFactor } from "./desktopZoom.js";
@@ -77,6 +78,8 @@ import {
 } from "./mcpUserDirectory/index.js";
 import { createTempTextAttachment } from "./tempTextAttachment.js";
 import { registerDesktopSaveFileIpcHandler } from "./desktopSaveFile.js";
+import { registerDesktopSaipenSourceIpcHandler } from "./desktopSaipenSourceIngress.js";
+import { registerDesktopSaipenCollectIpcHandler } from "./desktopSaipenCollect.js";
 import { registerDesktopPrintToPdfIpcHandler } from "./desktopPrintToPdf.js";
 import { registerDesktopClipboardFileDropIpcHandler } from "./desktopClipboardFileDrop.js";
 import { registerCuaPipActiveSessionIpc } from "./desktopCuaPipIpc.js";
@@ -113,7 +116,17 @@ import {
 import { setZaicodeGlobalHotkeys } from "./zaicodeGlobalHotkeys.js";
 import { registerZaicodeProtrailGlobalIpc } from "./zaicodeProtrailGlobal.js";
 import { registerZaicodeCustomizationIpc } from "./zaicodeCustomizationHost.js";
+import { registerHostExecutionLeaseIpc } from "./hostExecutionLeaseIpc.js";
+import { registerHostRetryIpc } from "./hostRetryIpc.js";
+import { registerHostGoalBudgetIpc } from "./hostGoalBudgetIpc.js";
+import { registerHostSweepIpc } from "./hostSweepIpc.js";
+import {
+  hostExecutionLifecycle,
+  recoverLostHostExecutions,
+  registerHostExecutionLifecycleConsumers,
+} from "./hostExecutionLifecycleHost.js";
 import { registerZaicodeUpdatesIpc } from "./zaicodeUpdatesHost.js";
+import { registerZaicodeSharedLimitsIpc } from "./zaicodeSharedLimitsHost.js";
 import { zaicodePixelExactApplied } from "./zaicodeCrispFonts.js";
 
 export function registerPlatformIpcHandlers(options: {
@@ -139,6 +152,16 @@ export function registerPlatformIpcHandlers(options: {
   acknowledgePostUpdateReleaseNotes: (version: string) => Promise<void>;
   syncActiveTaskSession: (windowId: number, sessionId: string | null) => void;
   syncTaskRealtimeWorkspaceKeys: (windowId: number, workspaceKeys: Iterable<string>) => void;
+  /** SRC-373/T-521: arm the executor Host to report a leased session's next run. */
+  watchSessionExecution?: (
+    windowId: number,
+    request: {
+      requestId: string;
+      sessionId: string;
+      workspaceKey: string;
+      workspacePath?: string;
+    },
+  ) => void;
   getUpdateState: () => UpdateStatePayload;
   openUpdateStatusWindow: () => void;
   getDesktopSessionActivity: () => {
@@ -198,6 +221,8 @@ export function registerPlatformIpcHandlers(options: {
   });
 
   registerDesktopSaveFileIpcHandler(options.logger);
+  registerDesktopSaipenSourceIpcHandler(options.logger);
+  registerDesktopSaipenCollectIpcHandler(options.logger);
   ipcMain.handle(PlatformChannels.WriteClipboardText, (event, text: unknown) => {
     if (!BrowserWindow.fromWebContents(event.sender) || typeof text !== "string") {
       throw new Error("Invalid clipboard text request");
@@ -207,6 +232,50 @@ export function registerPlatformIpcHandlers(options: {
   });
   registerDesktopPrintToPdfIpcHandler(options.logger);
   registerDesktopClipboardFileDropIpcHandler();
+  // SRC-358/T-510: Host-owned atomic execution admission, not renderer localStorage.
+  const hostExecutionLeases = registerHostExecutionLeaseIpc({
+    logger: options.logger,
+    // SRC-373/T-521: the Host that executes the workspace reports this run's
+    // start and terminal, so the lease settles on real execution evidence.
+    ...(options.watchSessionExecution
+      ? {
+          onAdmitted: (
+            lease: { leaseId: string; projectKey: string; sessionId: string },
+            windowId: number,
+          ) =>
+            options.watchSessionExecution?.(windowId, {
+              requestId: lease.leaseId,
+              sessionId: lease.sessionId,
+              workspaceKey: lease.projectKey,
+            }),
+        }
+      : {}),
+  });
+  // SRC-372/T-520 P0-D: the Host owns retry deadlines durably, so a hidden or
+  // reloaded renderer no longer decides whether an autonomous retry happens.
+  const hostRetryScheduler = registerHostRetryIpc({ logger: options.logger });
+  // T-661 / SAIHANDOFF MODE 2 §12: the multiday campaign budget is Host-owned,
+  // so renderer navigation, disconnect and Host restart keep the accounting.
+  registerHostGoalBudgetIpc({ logger: options.logger });
+  // SRC-373/T-521: a terminal execution observed by the Host settles the live
+  // lease and the pending retry episode of that session.
+  registerHostExecutionLifecycleConsumers({
+    leases: hostExecutionLeases,
+    retries: hostRetryScheduler,
+    logger: options.logger,
+  });
+  ipcMain.handle(PlatformChannels.GetHostExecutionLifecycle, () =>
+    hostExecutionLifecycle().list(),
+  );
+  // SRC-373/T-522: the Host owns the sweep cadence; the renderer only reacts.
+  // T-708: the same tick recovers an executing lease whose terminal event was
+  // lost, so a crashed execution cannot hold a session's queue forever.
+  registerHostSweepIpc({
+    logger: options.logger,
+    onDue: () => {
+      recoverLostHostExecutions();
+    },
+  });
 
   ipcMain.handle(
     PlatformChannels.CreateTempTextAttachment,
@@ -246,16 +315,28 @@ export function registerPlatformIpcHandlers(options: {
     return { activated: false };
   });
 
-  ipcMain.handle(PlatformChannels.GetResourceUsageSnapshot, (event) =>
-    getResourceUsageSnapshot(event.sender.id),
-  );
+  ipcMain.handle(PlatformChannels.GetResourceUsageSnapshot, (event) => {
+    if (event.senderFrame !== event.sender.mainFrame) {
+      throw new Error("Resource sampling is unavailable in this frame");
+    }
+    return getResourceUsageSnapshot(event.sender.id);
+  });
   ipcMain.on(PlatformChannels.SetResourceUsageSamplingActive, (event, active: unknown) => {
-    if (typeof active === "boolean") setResourceUsageSamplingActive(event.sender.id, active);
+    if (event.senderFrame === event.sender.mainFrame && typeof active === "boolean") {
+      setResourceUsageSamplingActive(event.sender.id, active);
+    }
   });
   registerResourceManagerStorageIpc();
   ipcMain.handle(PlatformChannels.GetZCodeStdioTapDevState, () => readZCodeStdioTapDevState());
   ipcMain.on(PlatformChannels.OpenResourceManager, () => {
     openResourceManager();
+  });
+  ipcMain.on(PlatformChannels.OpenDirectorLiveConsole, (_event, payload: unknown) => {
+    const selection =
+      payload && typeof payload === "object"
+        ? (payload as { directorWorkspaceKey?: string; directorWorkspacePath?: string })
+        : null;
+    openDirectorLiveConsole(selection);
   });
 
   ipcMain.handle(
@@ -468,6 +549,12 @@ export function registerPlatformIpcHandlers(options: {
     registerZaicodeUpdatesIpc({ log: (message) => options.logger.info(`[updates] ${message}`) });
   } catch (error) {
     options.logger.info(`[updates] not available: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  // T-371: the shared LIMISAW quota document. Read-only, local, and never a reason the app does not start.
+  try {
+    registerZaicodeSharedLimitsIpc({ log: (message) => options.logger.info(`[limits] ${message}`) });
+  } catch (error) {
+    options.logger.info(`[limits] not available: ${error instanceof Error ? error.message : String(error)}`);
   }
   ipcMain.handle(PlatformChannels.SetZaicodeSplashPrefs, (_event, input: unknown) =>
     setZaicodeSplashPrefs(parseZaicodeSplashPrefsInput(input)),

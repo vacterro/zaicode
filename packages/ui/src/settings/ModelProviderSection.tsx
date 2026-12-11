@@ -22,7 +22,6 @@ import {
 } from "@zcode/shared";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { Button } from "@/components/ui/button.js";
-import { useConfirmDialog } from "@/hooks/useConfirmDialog.js";
 import { useModelProviders } from "@/hooks/useModelProviders.js";
 import { resolveEntitledAccountProviderAccess } from "@/lib/accountProviderAccess.js";
 import { usePlatform } from "@/hooks/usePlatform.js";
@@ -245,7 +244,6 @@ export function ModelProviderSection({
   onConsumePendingModelProviderTarget?: () => void;
 } = {}) {
   const { intl, locale } = useZCodeIntl();
-  const confirmDialog = useConfirmDialog();
   const platform = usePlatform();
   const { modelSelectionService, oauthService, credentialService } = useServices();
   const {
@@ -763,14 +761,9 @@ export function ModelProviderSection({
 
   const handleDelete = useCallback(
     async (provider: ProviderSettingsFormProvider) => {
-      await confirmAndDeleteModelProvider({
-        provider,
-        confirmDialog,
-        intl,
-        deleteProvider,
-      });
+      await confirmAndDeleteModelProvider({ provider, deleteProvider });
     },
-    [confirmDialog, deleteProvider, intl],
+    [deleteProvider],
   );
 
   const handleOpenApiKeyUrl = useCallback(

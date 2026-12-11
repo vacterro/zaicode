@@ -85,6 +85,7 @@ import {
   formatConversationWorkDuration,
 } from "@/v4/conversationWorkDuration.js";
 import { ConversationTurnRow, resolveAssistantCopyText } from "@/v4/ConversationTurnRow.js";
+import { ConversationGroupedToolTiming } from "@/v4/ConversationEventTiming.js";
 import { ConversationHookDetailsAction } from "@/v4/ConversationHookDetailsAction.js";
 import { toolCallRowToLegacyNode } from "@/v4/toolCallRowAdapter.js";
 
@@ -194,6 +195,7 @@ function ConversationExploreGroupRow({
         onOpenBrowserUrl={context.onOpenBrowserUrl}
         onOpenAutomationsMain={context.onOpenAutomationsMain}
       />
+      <ConversationGroupedToolTiming rows={item.rows} />
     </div>
   );
 }
@@ -258,6 +260,7 @@ function ConversationToolGroupRow({
         renderCuaAssistantMessage={item.kind === "cuaGroup" ? renderAssistantMessage : undefined}
         renderCuaReasoning={item.kind === "cuaGroup" ? renderReasoning : undefined}
       />
+      <ConversationGroupedToolTiming rows={item.rows} />
     </div>
   );
 }
@@ -314,6 +317,7 @@ function ConversationCuaGroupRow({
         renderCuaAssistantMessage={renderAssistantMessage}
         renderCuaReasoning={renderReasoning}
       />
+      <ConversationGroupedToolTiming rows={item.rows} />
     </div>
   );
 }

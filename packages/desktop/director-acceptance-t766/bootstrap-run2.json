@@ -1,0 +1,345 @@
+{
+  "ticket": "SAIHANDOFF-XXIX-BOOTSTRAP",
+  "scenario": "director-on-only-operator-action",
+  "classification": [
+    "controlled fixture SAIPEN settlement",
+    "distinct controlled Director model (t427-stub/SAIFREN-DIRECTOR) supervises while executor turns stay on t427-stub/SAIFREN",
+    "genuine packaged product model/tool execution; no operator turn was submitted by the driver",
+    "NOT live-provider evidence (SAIHANDOFF §24)"
+  ],
+  "executablePath": "V:\\___VAC\\__K\\__CODE\\_AI_STUFF_AGENTIC\\_ZAICODE\\zcode\\packages\\desktop\\dist-next\\win-unpacked\\ZAICODE.exe",
+  "executableSha256": "5d974d7c9c3d1733ba8f70aa4b81a1a83ae5505ef3dc1b7556600d1e930af21b",
+  "asarSha256": "1e4bca3a7321e6e950053adb4ba0fbfefda5053d1a0e5b65b6e48d510ef389e2",
+  "buildMetadata": {
+    "appVersion": "0.0.3",
+    "buildCommitId": "6a293bdc",
+    "sourceRevision": "6a293bdc3cda2af459bc7d4a24770c23a0c42815",
+    "sourceFingerprint": "312b90541575f6e1f9e1357a3c4b37b3d53a416c0bd7350bdf9806aecc5a594c",
+    "workingTreeDirty": true,
+    "buildTime": "2026-12-08T02:54:45.613Z",
+    "updateChannel": "local",
+    "runtimePackageIdentity": "zaicode-a871c99e1e03989a15ff3e67c698dfb954a6d7e74c094666bf06581d08adebd2",
+    "electronBuilderVersion": "26.8.1"
+  },
+  "driverNodeVersion": "v26.13.1",
+  "supervisingModel": "t427-stub/SAIFREN-DIRECTOR",
+  "executorModel": "t427-stub/SAIFREN",
+  "checks": {},
+  "observations": {
+    "profile": "V:\\_TEMP_\\zaicode-director-bootstrap-T1thZV",
+    "initialSource": "content:0cb0302ae9a7cbe284dea6cf55c04e1cb43b24f87c826940d70cd1064f64af6a",
+    "seededSource": "export function add(a, b) { return a - b; }\nexport function divide(a, b) { return a / b; }\n",
+    "sessionsBeforeDirectorOn": [],
+    "providerRequestsBeforeDirectorOn": 0,
+    "directorEnabledAt": "2026-12-08T04:32:56.705Z",
+    "autopilotId": "5b4061a3-4197-4d2b-83fa-56435bc9ccb7",
+    "projectKey": "V:\\_TEMP_\\zaicode-director-bootstrap-T1thZV\\ActualExecutorRepo",
+    "bootstrapBoundary": {
+      "directorLifecycle": {
+        "stage": "REQUESTING_DIRECTOR_DECISION",
+        "detail": "Requesting independent Director decision for t427-stub/SAIFREN-DIRECTOR on revision content:0cb0302ae9a7cbe2",
+        "updatedAt": "2026-12-08T04:42:55.012Z",
+        "nextAction": "Await independent Director supervisory decision"
+      },
+      "lastDirectReviewOutcome": {
+        "reviewId": "direct-bbd85867-1555-4a19-9971-915c26948f2b",
+        "detail": "the DIRECT REVIEW found 1 defect(s); the corrective handoff was not deliverable yet"
+      },
+      "lastSupervisoryConsult": {
+        "inputKey": "88ca6cccf3a2202ca1ed88c357614362cd2909f9d4a88eb88aba66e2d271c838",
+        "decisionId": "sup-dec:9585c3cb-1307-4e1e-8da0-7cb7c8aab8d9",
+        "sourceIdentity": "content:0cb0302ae9a7cbe284dea6cf55c04e1cb43b24f87c826940d70cd1064f64af6a",
+        "generation": 1,
+        "outcome": "DECIDED",
+        "at": "2026-12-08T04:41:57.105Z",
+        "reason": "REQUEST_FOCUSED_VERIFICATION",
+        "nextEligibleAt": null
+      },
+      "lastSupervisoryDecision": {
+        "decisionId": "sup-dec:9585c3cb-1307-4e1e-8da0-7cb7c8aab8d9",
+        "at": "2026-12-08T04:41:57.105Z",
+        "workspaceKey": "V:\\_TEMP_\\zaicode-director-bootstrap-T1thZV\\ActualExecutorRepo",
+        "missionMode": "EXISTING_GOAL_SUPERVISION",
+        "generation": 1,
+        "sourceIdentity": "content:0cb0302ae9a7cbe284dea6cf55c04e1cb43b24f87c826940d70cd1064f64af6a",
+        "inputKey": "88ca6cccf3a2202ca1ed88c357614362cd2909f9d4a88eb88aba66e2d271c838",
+        "modelIdentity": "t427-stub/SAIFREN-DIRECTOR",
+        "action": "REQUEST_FOCUSED_VERIFICATION",
+        "rationale": "Actual-executor fixture Director: one focused read-only review of the seeded operators replaces a full A3 campaign for this round.",
+        "evidenceRefs": [
+          "actual-executor-direct-review"
+        ],
+        "directive": null,
+        "verificationScope": "Verify the requested operators in calc.js, including multiply when it is the current objective. Confirm actual defects and the outcome of prior corrections.",
+        "strategyChange": null,
+        "targetSessionId": null,
+        "hostValidated": true,
+        "hostRejectionReason": null,
+        "dispatchedActionId": "direct-review:zaicode-job:185f75a1-6450-4cab-9faf-352bcba0786a"
+      },
+      "latestHandoffId": null,
+      "lastExecutorSessionId": null,
+      "directorStopReason": null,
+      "state": "RUNNING",
+      "directReview": null,
+      "sessions": [
+        {
+          "id": "director-a3-817f2839223046f993c895246b0ea0e734482e7cd9c74d08e7ecb55c4d4eb843",
+          "slug": "director-a3-817f2839223046f993c895246b0ea0e734482e7cd9c74d08e7ecb55c4d4eb843",
+          "title": "You are the ZAICODE Auditor. Inspect and verify; do not m...",
+          "createdAt": 1796704382084
+        }
+      ],
+      "providerRequests": [
+        {
+          "at": 1796704379894,
+          "kind": "supervisory"
+        },
+        {
+          "at": 1796704385316,
+          "kind": "audit"
+        },
+        {
+          "at": 1796704385564,
+          "kind": "audit"
+        },
+        {
+          "at": 1796704385700,
+          "kind": "audit"
+        },
+        {
+          "at": 1796704436927,
+          "kind": "supervisory"
+        },
+        {
+          "at": 1796704439158,
+          "kind": "audit"
+        },
+        {
+          "at": 1796704439270,
+          "kind": "audit"
+        },
+        {
+          "at": 1796704439392,
+          "kind": "audit"
+        },
+        {
+          "at": 1796704496981,
+          "kind": "supervisory"
+        },
+        {
+          "at": 1796704498892,
+          "kind": "audit"
+        },
+        {
+          "at": 1796704498990,
+          "kind": "audit"
+        },
+        {
+          "at": 1796704499139,
+          "kind": "audit"
+        },
+        {
+          "at": 1796704556607,
+          "kind": "supervisory"
+        },
+        {
+          "at": 1796704558412,
+          "kind": "audit"
+        },
+        {
+          "at": 1796704558527,
+          "kind": "audit"
+        },
+        {
+          "at": 1796704558630,
+          "kind": "audit"
+        },
+        {
+          "at": 1796704616877,
+          "kind": "supervisory"
+        },
+        {
+          "at": 1796704618737,
+          "kind": "audit"
+        },
+        {
+          "at": 1796704618838,
+          "kind": "audit"
+        },
+        {
+          "at": 1796704618974,
+          "kind": "audit"
+        }
+      ]
+    },
+    "providerRequests": [
+      {
+        "at": 1796704379894,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796704385316,
+        "kind": "audit"
+      },
+      {
+        "at": 1796704385564,
+        "kind": "audit"
+      },
+      {
+        "at": 1796704385700,
+        "kind": "audit"
+      },
+      {
+        "at": 1796704436927,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796704439158,
+        "kind": "audit"
+      },
+      {
+        "at": 1796704439270,
+        "kind": "audit"
+      },
+      {
+        "at": 1796704439392,
+        "kind": "audit"
+      },
+      {
+        "at": 1796704496981,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796704498892,
+        "kind": "audit"
+      },
+      {
+        "at": 1796704498990,
+        "kind": "audit"
+      },
+      {
+        "at": 1796704499139,
+        "kind": "audit"
+      },
+      {
+        "at": 1796704556607,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796704558412,
+        "kind": "audit"
+      },
+      {
+        "at": 1796704558527,
+        "kind": "audit"
+      },
+      {
+        "at": 1796704558630,
+        "kind": "audit"
+      },
+      {
+        "at": 1796704616877,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796704618737,
+        "kind": "audit"
+      },
+      {
+        "at": 1796704618838,
+        "kind": "audit"
+      },
+      {
+        "at": 1796704618974,
+        "kind": "audit"
+      },
+      {
+        "at": 1796704676790,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796704678936,
+        "kind": "audit"
+      },
+      {
+        "at": 1796704679034,
+        "kind": "audit"
+      },
+      {
+        "at": 1796704679139,
+        "kind": "audit"
+      },
+      {
+        "at": 1796704737130,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796704739308,
+        "kind": "audit"
+      },
+      {
+        "at": 1796704739399,
+        "kind": "audit"
+      },
+      {
+        "at": 1796704739503,
+        "kind": "audit"
+      },
+      {
+        "at": 1796704796859,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796704798901,
+        "kind": "audit"
+      },
+      {
+        "at": 1796704799002,
+        "kind": "audit"
+      },
+      {
+        "at": 1796704799138,
+        "kind": "audit"
+      },
+      {
+        "at": 1796704856843,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796704858578,
+        "kind": "audit"
+      },
+      {
+        "at": 1796704858665,
+        "kind": "audit"
+      },
+      {
+        "at": 1796704858804,
+        "kind": "audit"
+      },
+      {
+        "at": 1796704916287,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796704917725,
+        "kind": "audit"
+      },
+      {
+        "at": 1796704917812,
+        "kind": "audit"
+      },
+      {
+        "at": 1796704917910,
+        "kind": "audit"
+      }
+    ],
+    "fixtureSaipenLayers": 0
+  },
+  "startedAt": "2026-12-08T04:32:46.575Z",
+  "pass": false,
+  "error": "AssertionError [ERR_ASSERTION]: Director independently produced and admitted the first corrective SAIHANDOFF\n    at main (V:\\___VAC\\__K\\__CODE\\_AI_STUFF_AGENTIC\\_ZAICODE\\zcode\\packages\\desktop\\scripts\\verify-director-bootstrap-e2e.cjs:318:12)",
+  "finishedAt": "2026-12-08T04:43:01.419Z",
+  "durationMs": 614844
+}

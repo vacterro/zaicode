@@ -45,18 +45,20 @@ export function createHostResourceUsageResponder(
     message: HostResourceUsageSnapshotRequestMessage,
     signal: AbortSignal,
   ): Promise<void> {
-    const [samples, agents] = await Promise.all([
-      sampler.sample(signal).catch(() => undefined),
-      options
-        .getAgentService()
-        ?.collectLocalRuntimeChildProcesses(signal)
-        .catch(() => []) ?? Promise.resolve([]),
-    ]);
+    const samples = await sampler.sample(signal).catch(() => undefined);
+    const sampledAt = now();
+    if (signal.aborted) return;
+    const agents = samples
+      ? await options.getAgentService()
+          ?.collectLocalRuntimeChildProcesses(signal, new Set([...samples.values()].map(({ ppid }) => ppid)))
+          .catch(() => []) ?? []
+      : [];
     if (signal.aborted) return;
     const processes = samples
       ? attributeHostProcessTree({
           samples,
           hostPid,
+          hostGeneration: `${hostPid}:${performance.timeOrigin}`,
           agents,
           builtinPluginPids: options.getBuiltinPluginPids?.(),
         })
@@ -64,7 +66,8 @@ export function createHostResourceUsageResponder(
     options.postMessage({
       type: HostResponseTypes.ResourceUsageSnapshotResult,
       requestId: message.requestId,
-      sampledAt: now(),
+      sampledAt,
+      available: samples !== undefined,
       processes,
     });
   }
@@ -79,6 +82,7 @@ export function createHostResourceUsageResponder(
             type: HostResponseTypes.ResourceUsageSnapshotResult,
             requestId: message.requestId,
             sampledAt: now(),
+            available: false,
             processes: [],
           });
           return;

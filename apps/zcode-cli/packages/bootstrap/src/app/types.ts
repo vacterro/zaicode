@@ -1,30 +1,7 @@
 import type { ZCodeToolExecResource, BackgroundBashOutputResult } from "@zcode/shared";
 import type { AiSdkModelAdapter } from "@zcode/adapters/model";
-import type {
-  AgentRuntime,
-  AgentRuntimeConfig,
-  ExecuteTurnOptions,
-  ExpertWorkflowCommandResult,
-  ProviderRuntimeHeadersPort,
-  PresentationSurface,
-  ResumeSessionResult,
-  StartSavedWorkflowRunResult,
-  AmendWorkflowRunSettingsInput,
-  AmendWorkflowRunSettingsResult,
-  TurnAttachment,
-  ModelExecutionContext,
-  TurnResult,
-  WorkflowAgentRunner,
-  WorkspaceCheckpointSummary,
-  WorkspaceForkResult,
-  WorkspaceGenerateTextInput,
-  WorkspaceHookReviewTarget,
-  WorkspaceHookPolicyProvider,
-} from "@zcode/core";
-import type {
-  WorkspaceHookReviewDecision,
-  WorkspaceHookTrustRevokeTarget,
-} from "@zcode/shared/zcode-protocol-v4";
+import type { AgentRuntime, AgentRuntimeConfig, ExecuteTurnOptions, ExpertWorkflowCommandResult, ProviderRuntimeHeadersPort, PresentationSurface, ResumeSessionResult, StartSavedWorkflowRunResult, AmendWorkflowRunSettingsInput, AmendWorkflowRunSettingsResult, TurnAttachment, ModelExecutionContext, TurnResult, WorkflowAgentRunner, WorkspaceCheckpointSummary, WorkspaceForkResult, WorkspaceGenerateTextInput, WorkspaceHookReviewTarget, WorkspaceHookPolicyProvider } from "@zcode/core";
+import type { WorkspaceHookReviewDecision, WorkspaceHookTrustRevokeTarget } from "@zcode/shared/zcode-protocol-v4";
 import type { ZCodeModelOption } from "@zcode/shared";
 import type { EffectiveModelSelectionResult } from "@zcode/shared/model-selection";
 export type { ZCodeModelOption } from "@zcode/shared";
@@ -122,8 +99,7 @@ export type RevokeWorkspaceHookTrustInput =
 export type ZCodeAppRuntimeConfigInput = AgentRuntimeConfig;
 
 export interface ZCodeAppOptions {
-  sessionId?: SessionId;
-  resume?: boolean;
+  sessionId?: SessionId; freshIdentity?: true; resume?: boolean;
   version?: string;
   traceContext?: TraceContext;
   runtimeConfig?: ZCodeAppRuntimeConfigInput;
@@ -373,7 +349,25 @@ export interface ZCodeApp {
     status?: GoalStatus;
     tokenBudget?: number | null;
     intent?: TurnInputIntentMetadata;
+    /**
+     * Wave 1 P0: compare-and-apply generation identity. Pass the generation this
+     * decision was made against; the store refuses (row untouched) when an
+     * interleaved write replaced it, and the caller detects the refusal by the
+     * returned `targetID`. Omit only when there is no generation to protect.
+     */
+    expectedTargetID?: string | null;
+    expectedTargetStatus?: GoalStatus | null;
+    expectedTargetUpdatedAt?: number | null;
   }): Promise<SessionGoal>;
+  /**
+   * Wave 1 P1: the newest real-user ingress this session durably recorded.
+   *
+   * The fence's over-terminal authorization derives from it (the operator
+   * submission that armed new work over a finished goal), so it must be a stored
+   * fact, not a renderer-local flag. Optional: a host without the ledger answers
+   * nothing, which is NO authority.
+   */
+  readLatestHumanIngress?(): Promise<{ id: string; time: { created: number } } | null>;
   updateTargetStatus(
     status: GoalStatus,
     /**
@@ -381,6 +375,16 @@ export interface ZCodeApp {
      * did not say, and the row keeps no origin (readers then claim nothing).
      */
     pauseOrigin?: GoalPauseOrigin,
+    /**
+     * Wave 1 P0: compare-and-apply generation facts. When supplied, the status
+     * write applies only while the durable row still carries them; a mismatch
+     * leaves the row untouched.
+     */
+    expectation?: {
+      targetID: string;
+      status: GoalStatus;
+      updatedAt: number;
+    },
   ): Promise<SessionGoal | null>;
   clearTarget(): Promise<boolean>;
   continueActiveTarget(options?: SubmitPromptOptions): Promise<TurnResult | null>;
@@ -703,6 +707,17 @@ export interface ZCodeApp {
     options?: { traceContext?: TraceContext },
   ): Promise<boolean>;
   /**
+   * T-738: change ONE pending input's delivery lane (queue <-> guide) without
+   * preempting the active turn. Identity, text, attachments and position stay.
+   */
+  setQueueItemDelivery(
+    pendingInputId: string,
+    delivery: "guide" | "queue",
+    options?: { expectedTurnId?: string; attachments?: TurnAttachment[]; traceContext?: TraceContext },
+  ): Promise<
+    "changed" | "unchanged" | "missing" | "reserved" | "turn_mismatch" | "not_steerable" | "not_guideable"
+  >;
+  /**
    * v4 queue 附件替换：按 pendingInputId 改写排队项的 durable 附件引用（保位）。
    * refs 必须已 durable（调用方先落盘字节）；`attachments` 是同一批 ref 经协议
    * 边界映射后的结果，两处必须一起移动，否则 live guide 仍读旧字节。
@@ -729,6 +744,14 @@ export interface ZCodeApp {
       pauseReason?: "stopped" | "manual" | "error" | "system_error";
       pauseOrigin?: "user" | "system";
       pauseReasonCode?: string;
+      /** T-649 §8: durable pause episode the recovery decision was made from. */
+      expected?: {
+        pauseOrigin?: string;
+        pauseReason?: string;
+        pauseReasonCode?: string | null;
+        headItemId?: string;
+        pausedAt?: number;
+      };
     },
   ): Promise<void>;
   /** 暂停队列已由 CLI 外层消费到空：恢复 core 对后续 running queue 的行内 drain。 */

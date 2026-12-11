@@ -1,4 +1,9 @@
-import type { ReplaySafetyDecision, ReplaySafetyVerdict, TurnCommitProvenance } from "@zcode/shared";
+import type {
+  InvalidRequestRecoveryDecision,
+  ReplaySafetyDecision,
+  ReplaySafetyVerdict,
+  TurnCommitProvenance,
+} from "@zcode/shared";
 import type { InputProvenanceClaim } from "@zcode/shared/zcode-protocol-v4";
 import type { ZaicodeContinueCommand, ZaicodeProjectContinueHandle } from "./zaicodeContinue.js";
 import {
@@ -7,9 +12,14 @@ import {
 } from "./zaicodeReplaySafety.js";
 import {
   claimZaicodeRecovery,
+  recordZaicodeInvalidRequestFailure,
   releaseZaicodeRecovery,
   zaicodeRecoveryClaimed,
 } from "./zaicodeRetrySafety.js";
+import {
+  postCommitInvalidRequestPlan,
+  precommitInvalidRequestPlan,
+} from "./zaicodeReplayInvalidRoute.js";
 import type { ZaicodeSessionBrief, ZaicodeSessionFailureBrief } from "./zaicodeSessionBrief.js";
 
 /**
@@ -56,6 +66,21 @@ export type ZaicodeReplayRecoveryPlan =
       why: string;
     }
   | {
+      action: "switch-route";
+      decision: "SWITCH_COMPATIBLE_ROUTE";
+      why: string;
+      fingerprint?: string;
+    }
+  | {
+      action: "repair";
+      decision:
+        | "REPAIR_DETERMINISTIC_REQUEST"
+        | "REBUILD_CONTEXT_PROJECTION"
+        | "REFRESH_PROVIDER_CONFIGURATION";
+      why: string;
+      fingerprint?: string;
+    }
+  | {
       action: "wait";
       decision: "WAIT_FOR_RUNNING_EXECUTION" | "WAIT_FOR_PROVIDER";
       why: string;
@@ -66,7 +91,9 @@ export type ZaicodeReplayRecoveryPlan =
         | "BLOCK_UNSAFE_WHOLE_TURN_REPLAY"
         | "BLOCK_UNKNOWN_OUTCOME"
         | "BLOCK_AUTHORIZATION"
-        | "BLOCK_OPERATOR_STOP";
+        | "BLOCK_OPERATOR_STOP"
+        | "BLOCK_POLICY_REFUSAL"
+        | "BLOCK_UNKNOWN";
       why: string;
     };
 
@@ -87,20 +114,34 @@ export function planZaicodeReplayRecovery(
 ): ZaicodeReplayRecoveryPlan | undefined {
   const verdict = zaicodeReplaySafetyOfBrief(brief);
   if (!verdict) return undefined;
-  return planOfVerdict(brief.failure, verdict);
+  return planOfVerdict(brief.failure, verdict, brief);
 }
 
+/**
+ * SRC-362 / T-508: the switch/repair/retry reading of a request-shaped failure.
+ * `postCommitInvalidRequestPlan` answers the committed turn, `precommitInvalidRequestPlan`
+ * the rejected one; both live in `zaicodeReplayInvalidRoute.ts`.
+ */
 function planOfVerdict(
   failure: ZaicodeSessionFailureBrief | undefined,
   verdict: ReplaySafetyVerdict,
+  brief?: ZaicodeSessionBrief,
 ): ZaicodeReplayRecoveryPlan {
   const decision: ReplaySafetyDecision = verdict.decision;
+  const switched = postCommitInvalidRequestPlan(brief, decision);
+  if (switched) return switched;
   switch (decision) {
     case "BLOCK_OPERATOR_STOP":
     case "BLOCK_AUTHORIZATION":
     case "BLOCK_UNKNOWN_OUTCOME":
-    case "BLOCK_UNSAFE_WHOLE_TURN_REPLAY":
       return { action: "block", decision, why: verdict.reason };
+    case "BLOCK_UNSAFE_WHOLE_TURN_REPLAY": {
+      if (!verdict.commitDriven && brief) {
+        const recovered = precommitInvalidRequestPlan(brief);
+        if (recovered) return recovered;
+      }
+      return { action: "block", decision: "BLOCK_UNSAFE_WHOLE_TURN_REPLAY", why: verdict.reason };
+    }
     case "WAIT_FOR_RUNNING_EXECUTION":
     case "WAIT_FOR_PROVIDER":
       return { action: "wait", decision, why: verdict.reason };
@@ -137,8 +178,15 @@ function planOfVerdict(
 /** True when this plan means "one continuation leaves this window now". */
 export function isZaicodeReplayRecoverySend(
   plan: ZaicodeReplayRecoveryPlan | undefined,
-): plan is Extract<ZaicodeReplayRecoveryPlan, { action: "retry" | "resume" | "reconcile" }> {
-  return plan !== undefined && (plan.action === "retry" || plan.action === "resume" || plan.action === "reconcile");
+): plan is Extract<ZaicodeReplayRecoveryPlan, { action: "retry" | "resume" | "reconcile" | "switch-route" | "repair" }> {
+  return (
+    plan !== undefined &&
+    (plan.action === "retry" ||
+      plan.action === "resume" ||
+      plan.action === "reconcile" ||
+      plan.action === "switch-route" ||
+      plan.action === "repair")
+  );
 }
 
 /**
@@ -163,14 +211,27 @@ export function zaicodeReplayRecoveryPending(sessionId: string, episodeUpdatedAt
 export type ZaicodeReplayRecoveryOutcome =
   | {
       status: "dispatched";
-      action: "retry" | "resume" | "reconcile";
-      decision: ReplaySafetyDecision;
+      action: "retry" | "resume" | "reconcile" | "switch-route" | "repair";
+      decision: ReplaySafetyDecision | InvalidRequestRecoveryDecision;
       anchorId?: string;
     }
-  | { status: "held"; action: "wait" | "block"; decision: ReplaySafetyDecision; why: string }
-  | { status: "already-claimed"; decision: ReplaySafetyDecision }
-  | { status: "no-host"; action: "retry" | "resume" | "reconcile" }
-  | { status: "refused"; action: "retry" | "resume" | "reconcile"; reason: string };
+  | {
+      status: "held";
+      action: "wait" | "block";
+      decision: ReplaySafetyDecision | InvalidRequestRecoveryDecision;
+      why: string;
+    }
+  | { status: "already-claimed"; decision: ReplaySafetyDecision | InvalidRequestRecoveryDecision }
+  | { status: "no-host"; action: "retry" | "resume" | "reconcile" | "switch-route" | "repair" }
+  | {
+      status: "refused";
+      action: "retry" | "resume" | "reconcile" | "switch-route" | "repair";
+      reason: string;
+    };
+
+export { computeZaicodeRepairedPayload } from "./zaicodeReplayPayloadRepair.js";
+export type { ZaicodeRepairedPayload } from "./zaicodeReplayPayloadRepair.js";
+import { computeZaicodeRepairedPayload } from "./zaicodeReplayPayloadRepair.js";
 
 /**
  * Perform the recovery the plan names, exactly once, through the canonical send path.
@@ -186,6 +247,9 @@ export async function dispatchZaicodeReplayRecovery(input: {
   handle: Pick<ZaicodeProjectContinueHandle, "send"> | null;
   canDispatch?: () => boolean;
   inputProvenance?: InputProvenanceClaim;
+  modelSelection?: { providerId: string; modelId: string; options?: { reasoningLevel?: string } };
+  toolAllowlist?: readonly string[];
+  toolDisallowlist?: readonly string[];
 }): Promise<ZaicodeReplayRecoveryOutcome> {
   const plan = planZaicodeReplayRecovery(input.brief);
   if (!plan) {
@@ -205,10 +269,32 @@ export async function dispatchZaicodeReplayRecovery(input: {
     };
   }
   if (!input.handle) return { status: "no-host", action: plan.action };
-  // One durable lease per episode for the checkpoint branches. A plain pre-commit retry
-  // keeps its existing attempt budget: taking the lease there would make an ordinary
-  // transient failure one-shot across a reload, which the handoff forbids.
-  const leased = plan.action === "resume" || plan.action === "reconcile";
+
+  let effectiveModelSelection = input.modelSelection;
+  let effectiveToolAllowlist = input.toolAllowlist;
+  let effectiveToolDisallowlist = input.toolDisallowlist;
+
+  if (plan.action === "repair") {
+    const repaired = computeZaicodeRepairedPayload(input.brief, plan);
+    if (repaired.mutated) {
+      effectiveModelSelection = effectiveModelSelection ?? repaired.modelSelection;
+      effectiveToolAllowlist = effectiveToolAllowlist ?? repaired.toolAllowlist;
+      effectiveToolDisallowlist = effectiveToolDisallowlist ?? repaired.toolDisallowlist;
+    } else if (!effectiveModelSelection) {
+      return {
+        status: "refused",
+        action: "repair",
+        reason: "No deterministic payload repair could be proven for this failure; route switch required.",
+      };
+    }
+  }
+
+  // One durable lease per episode for the checkpoint/repair/switch branches.
+  const leased =
+    plan.action === "resume" ||
+    plan.action === "reconcile" ||
+    plan.action === "switch-route" ||
+    plan.action === "repair";
   if (leased && !claimZaicodeRecovery(input.brief.sessionId, input.brief.updatedAt)) {
     return { status: "already-claimed", decision: plan.decision };
   }
@@ -217,6 +303,9 @@ export async function dispatchZaicodeReplayRecovery(input: {
     await input.handle.send(input.brief.sessionId, input.command, {
       idleOnly: true,
       commandId,
+      ...(effectiveModelSelection ? { modelSelection: effectiveModelSelection } : {}),
+      ...(effectiveToolAllowlist ? { toolAllowlist: effectiveToolAllowlist } : {}),
+      ...(effectiveToolDisallowlist ? { toolDisallowlist: effectiveToolDisallowlist } : {}),
       ...(input.canDispatch ? { canDispatch: input.canDispatch } : {}),
       inputProvenance: input.inputProvenance ?? {
         origin: "agent_runtime",
@@ -232,11 +321,23 @@ export async function dispatchZaicodeReplayRecovery(input: {
       reason: error instanceof Error ? error.message : String(error),
     };
   }
+  if ((plan.action === "switch-route" || plan.action === "repair") && "fingerprint" in plan && plan.fingerprint) {
+    recordZaicodeInvalidRequestFailure({
+      sessionId: input.brief.sessionId,
+      fingerprint: plan.fingerprint,
+      rootCause: plan.decision,
+      decision: plan.decision,
+      lastOutcome: "accepted",
+      maxAttempts: 1,
+    });
+  }
   return {
     status: "dispatched",
     action: plan.action,
     decision: plan.decision,
-    ...(plan.action === "retry" ? {} : { anchorId: plan.anchorId }),
+    ...(plan.action === "retry" || plan.action === "switch-route" || plan.action === "repair"
+      ? {}
+      : { anchorId: plan.anchorId }),
   };
 }
 
@@ -304,18 +405,23 @@ export function decideZaicodeQueuePromotion(input: {
       why: "This turn's side effects cannot be bounded; promotion needs exact reconciliation first.",
     };
   }
-  if (failure.awaitingToolResultReconciliation && !failure.durableRecoveryAnchorId) {
+  if (
+    failure.awaitingToolResultReconciliation ||
+    failure.reconciliationState === "pending" ||
+    failure.reconciliationState === "failed" ||
+    failure.reconciliationState === "unknown"
+  ) {
     return {
       admit: false,
       reason: "unreconciled-effect",
-      why: "A committed tool result has no operation identity to reconcile against.",
+      why: "A committed tool result is awaiting reconciliation or unconfirmed; promotion waits for it to complete.",
     };
   }
   if (!zaicodeReplaySafetyAllowsQueuePromotion(failure)) {
     return {
       admit: false,
       reason: "unreconciled-effect",
-      why: "The failed turn committed work that a next item would run on top of.",
+      why: "The failed turn committed work that is unanchored or unreconciled.",
     };
   }
   return {

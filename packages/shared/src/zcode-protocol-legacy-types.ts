@@ -8,6 +8,11 @@
 import { z } from "zod";
 import { GoalCompletionDispositionSchema } from "./goal-completion-disposition.js";
 import { GoalCompletionEvidenceReceiptSchema } from "./goal-completion-evidence.js";
+import {
+  ZAICODE_QUALITY_LEVELS,
+  ZAICODE_QUALITY_OBLIGATION_STATUSES,
+  ZAICODE_QUALITY_OBLIGATIONS,
+} from "./zaicode-quality-policy.js";
 import { modelSelectionSchema } from "./model-selection.js";
 
 const nonEmptyString = z.string().trim().min(1);
@@ -236,6 +241,21 @@ export const zcodeAssistantMessageInfoSchema = z
     role: z.literal("assistant"),
     time: messageTimeSchema,
     parentMessageId: nonEmptyString,
+    timing: z.object({
+      provider: z.array(z.object({
+        invokedAt: timestampMsSchema,
+        firstContentAt: timestampMsSchema.optional(),
+        firstTextAt: timestampMsSchema.optional(),
+        endedAt: timestampMsSchema,
+      }).strict()).max(32).optional(),
+      tools: z.array(z.object({
+        callId: nonEmptyString,
+        initializedAt: timestampMsSchema.optional(),
+        serializedAt: timestampMsSchema,
+        persistedAt: timestampMsSchema,
+        availableToHistoryAt: timestampMsSchema,
+      }).strict()).optional(),
+    }).strict().optional(),
     agent: nonEmptyString,
     model: modelSelectionSchema.optional(),
     path: z
@@ -330,6 +350,44 @@ export const zcodeTimelineVerificationSchema = z
     nextAction: z.string().nullable().optional(),
     disposition: GoalCompletionDispositionSchema.optional(),
     evidence: GoalCompletionEvidenceReceiptSchema.optional(),
+    // T-650: mirrored from GoalCompletionVerificationOutputSchema; the
+    // persistence conformance test compares both key sets.
+    quality: z
+      .object({
+        level: z.enum(ZAICODE_QUALITY_LEVELS),
+        obligations: z
+          .array(
+            z
+              .object({
+                id: z.enum(ZAICODE_QUALITY_OBLIGATIONS),
+                evidence: z.string().min(1),
+                status: z.enum(ZAICODE_QUALITY_OBLIGATION_STATUSES).optional(),
+                justification: z.string().min(1).optional(),
+                evidenceId: z.string().min(1).optional(),
+                evidenceKind: z.string().min(1).optional(),
+                artifactPath: z.string().min(1).optional(),
+                artifactDigest: z.string().min(1).optional(),
+                executionId: z.string().min(1).optional(),
+                producerId: z.string().min(1).optional(),
+                sourceFingerprint: z.string().min(1).optional(),
+                goalId: z.string().min(1).optional(),
+                result: z.enum(["PASS", "FAIL", "APPROVED", "REJECTED", "NOT_APPLICABLE"]).optional(),
+                exitCode: z.number().int().optional(),
+                recordedAt: z.string().optional(),
+                requirementIds: z.array(z.string().min(1)).optional(),
+              })
+              .strict(),
+          )
+          .max(16),
+        sourceFingerprint: z.string().min(1).optional(),
+        escalationStep: z.string().min(1).optional(),
+        strategyExhausted: z.boolean().optional(),
+        missingObligations: z.array(z.enum(ZAICODE_QUALITY_OBLIGATIONS)).optional(),
+        protocolDisposition: GoalCompletionDispositionSchema.optional(),
+        reviewDisposition: GoalCompletionDispositionSchema.optional(),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 const zcodeTimelinePartTimeSchema = z

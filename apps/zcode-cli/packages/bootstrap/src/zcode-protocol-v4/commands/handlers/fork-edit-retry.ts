@@ -19,7 +19,7 @@ import { mapAttachmentRefsToTurnAttachments } from "../attachment-refs.js";
 import { admitRecognizedContinue, isRecognizedContinueCommand } from "../continue-command.js";
 import { inputIntentMetadataFromCanonical } from "../input-intent.js";
 import { startPromptTurn } from "../prompt-turn.js";
-import { commandAdmissionOf } from "../executor.js";
+import { commandAdmissionOf } from "../command-admission.js";
 import { requireRecord } from "../record-access.js";
 import type { V4CommandCoreHost, V4SessionRecordView } from "../types.js";
 import {
@@ -144,7 +144,9 @@ async function editUserQuery(
   if (record.activeAbortController) {
     await preemptActiveTurnAndWait(host, record, {
       abortMessage: "v4 editUserQuery preempts active turn",
-      goalPausedMutationReason: "edit_user_query_goal_paused",
+      // The edit is the operator's own gesture; it keeps the historical pause it
+      // has always recorded, attributed to the operator instead of "system".
+      operatorGoalPause: { mutationReason: "edit_user_query_goal_paused" },
     });
   }
   let conversationRewindCommitted = false;
@@ -290,7 +292,9 @@ async function clearConversation(
   // Safe when idle: the runtime reports nothing stopped and the idle wait returns at once.
   await preemptActiveTurnAndWait(host, record, {
     abortMessage: "v4 clearConversation preempts active turn",
-    goalPausedMutationReason: "clear_conversation_goal_paused",
+    // CLEAR is the operator's own gesture and drops the goal right below, so the
+    // pause it records is the operator's, not a technical one.
+    operatorGoalPause: { mutationReason: "clear_conversation_goal_paused" },
   });
   const goalCleared = await record.app.clearTarget();
   const droppedQueueItems = await record.app.clearQueueItems({ traceContext: record.traceContext });

@@ -7,6 +7,7 @@ import type { SessionId } from "../interfaces/shared.js";
 import { toToolJsonSchema } from "./json-schema.js";
 import { GoalCompletionDisposition, GoalCompletionDispositionSchema } from "./goal-completion-disposition.js";
 import { GoalCompletionEvidenceReceiptSchema } from "./goal-completion-evidence.js";
+import { GoalCompletionQualitySchema } from "./target-quality-schema.js";
 
 export const GoalStatus = {
   Active: "active",
@@ -161,6 +162,13 @@ export const GoalCompletionVerificationOutputSchema = z
      * verdict it reports when its own evidence is insufficient.
      */
     evidence: GoalCompletionEvidenceReceiptSchema.optional(),
+    /**
+     * T-650: the obligations this verdict claims, each with an inspectable
+     * evidence pointer. The runtime gate (not this schema) decides whether the
+     * effective policy accepts the claim; a missing block is an incomplete
+     * claim, never an implicit pass.
+     */
+    quality: GoalCompletionQualitySchema.optional(),
   })
   .strict();
 
@@ -253,9 +261,20 @@ export function formatGoalContinuationPrompt(
 
 export function formatGoalCompletionVerificationPrompt(
   goal: SessionGoal,
+  quality?: { level: string; obligations: readonly string[] },
 ): string {
   const tokenBudget =
     goal.tokenBudget === null ? "none" : goal.tokenBudget.toString();
+
+  const qualityLines = quality
+    ? [
+        "",
+        `The operator's effective quality policy requires these obligations: ${quality.level} -> ${quality.obligations.join(", ")}.`,
+        'Also include a "quality" key: {"level": string, "obligations": [{"id": string, "evidence": string}]}.',
+        "Every claimed obligation needs an inspectable evidence pointer from the conversation or artifacts (file:line, command result, test output, artifact path). An obligation without evidence counts as missing.",
+        "Do not claim an obligation you cannot point at; the runtime refuses completion when a required obligation is absent.",
+      ]
+    : [];
 
   return [
     "Verify whether the active session goal is actually complete.",
@@ -263,6 +282,7 @@ export function formatGoalCompletionVerificationPrompt(
     "This is a verification request only. Do not continue implementation work, do not write files, and do not call tools.",
     "Return only a JSON object with this exact shape:",
     '{"passed": boolean, "reason": string, "nextAction": string}',
+    ...qualityLines,
     // nextAction 会作为下一轮迭代标题展示；不限定语言时中文 goal 容易被 verifier 写成英文。
     "Write reason and nextAction in the primary natural language of the objective. Keep JSON property names exactly in English.",
     "If the objective mixes languages, use the language that carries the main task request. Preserve code, commands, file paths, API names, model names, and other technical identifiers verbatim.",
@@ -361,11 +381,17 @@ export function parseGoalCompletionVerificationText(
   const reason =
     readString(parsed.reason) ?? GOAL_COMPLETION_VERIFICATION_FALLBACK_REASON;
   const nextAction = readString(parsed.nextAction);
+  // T-650: a malformed quality block is a claim without evidence, so it is
+  // dropped rather than partially trusted.
+  const quality = GoalCompletionVerificationOutputSchema.shape.quality.safeParse(
+    parsed.quality,
+  );
 
   return {
     ...(nextAction ? { nextAction } : {}),
     passed,
     reason,
+    ...(quality.success && quality.data ? { quality: quality.data } : {}),
   };
 }
 

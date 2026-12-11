@@ -1,0 +1,8 @@
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'README.md', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'calc.test.mjs', LF will be replaced by CRLF the next time Git touches it
+{
+  "pass": false,
+  "receiptPath": "packages/desktop/director-acceptance-t766/regression-on-de9b.json",
+  "error": "AssertionError [ERR_ASSERTION]: the post-restart executor committed multiply to calc.js\n    at main (V:\\___VAC\\__K\\__CODE\\_AI_STUFF_AGENTIC\\_ZAICODE\\zcode\\packages\\desktop\\scripts\\verify-director-actual-executor-e2e.cjs:1465:14)"
+}

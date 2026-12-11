@@ -55,6 +55,7 @@ import {
   applyStreamRecoveryAnchorCreated,
   applyStreamingToolLedgerUpdate,
   initialSessionProjection,
+  reduceSessionEventsFrom,
 } from "./event-reducer-helpers.js";
 
 function shouldModelCompleteUpdateContextUsed(payload: ModelCompletePayload): boolean {
@@ -73,11 +74,9 @@ function shouldModelCompleteUpdateContextUsed(payload: ModelCompletePayload): bo
 
 export class EventReducer {
   reduce(events: SessionEvent[]): SessionProjection {
-    return events.reduce((projection, event) => this.apply(projection, event), {
-      ...initialSessionProjection,
-      id: events[0]?.sessionId ?? ("unknown" as any),
-    } as SessionProjection);
+    return this.reduceFrom({ ...initialSessionProjection, id: events[0]?.sessionId ?? ("unknown" as any) } as SessionProjection, events);
   }
+  reduceFrom(base: SessionProjection, events: readonly SessionEvent[]): SessionProjection { return reduceSessionEventsFrom(base, events, this.handlers); }
 
   apply(projection: SessionProjection, event: SessionEvent): SessionProjection {
     const handler = this.handlers[event.type];

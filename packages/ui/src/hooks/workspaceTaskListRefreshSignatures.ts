@@ -65,3 +65,34 @@ export function selectPendingWorkspaceTaskQueries<T extends PendingWorkspaceTask
   );
   return activeColdStart.length > 0 ? activeColdStart : pending;
 }
+
+/**
+ * Which workspaces still need the blocking "Loading tasks…" state.
+ *
+ * Only a workspace that has never completed its first hydration is blocking. An empty list
+ * is legitimate committed data: once it has been loaded, every later round is a background
+ * refresh (stale-while-revalidate) and must not blank or re-spin the row. A workspace whose
+ * identity changed gets a new workspaceKey, which is not in the hydrated set, so it may
+ * legitimately load again.
+ */
+export function selectBlockingWorkspaceKeys<T extends PendingWorkspaceTaskQuery>(params: {
+  pendingConfigs: ReadonlyArray<T>;
+  resultsByQueryKey: Readonly<Record<string, unknown>>;
+  hydratedWorkspaceKeys: ReadonlySet<string>;
+  previousGroupOf: (
+    workspaceKey: string,
+  ) => { items: readonly unknown[]; total: number } | undefined;
+}): string[] {
+  return params.pendingConfigs
+    .filter((config) => {
+      if (params.hydratedWorkspaceKeys.has(config.workspaceKey)) {
+        return false;
+      }
+      if (params.resultsByQueryKey[config.queryKey] != null) {
+        return false;
+      }
+      const previousGroup = params.previousGroupOf(config.workspaceKey);
+      return !previousGroup || (previousGroup.items.length === 0 && previousGroup.total === 0);
+    })
+    .map((config) => config.workspaceKey);
+}

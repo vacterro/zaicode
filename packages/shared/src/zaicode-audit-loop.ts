@@ -141,10 +141,48 @@ export function zaicodeAuditLoopFindingIsResolved(disposition: ZaicodeAuditLoopF
   return disposition === "FIXED_VERIFIED" || disposition === "REJECTED_WITH_EVIDENCE";
 }
 
+export type ZaicodeAuditFindingCategory =
+  | "functional_defect"
+  | "security_or_correctness"
+  | "regression"
+  | "unmet_acceptance"
+  | "optional_improvement"
+  | "architectural_preference"
+  | "cosmetic";
+
+const FINDING_CATEGORIES: readonly ZaicodeAuditFindingCategory[] = [
+  "functional_defect",
+  "security_or_correctness",
+  "regression",
+  "unmet_acceptance",
+  "optional_improvement",
+  "architectural_preference",
+  "cosmetic",
+];
+
+const NON_BLOCKING_FINDING_CATEGORIES = new Set<ZaicodeAuditFindingCategory>([
+  "optional_improvement",
+  "architectural_preference",
+  "cosmetic",
+]);
+
+/**
+ * T-742 (§7): preferences, cosmetics and optional improvements never trigger
+ * automatic corrective rework or reopen completed work. Legacy findings without
+ * a category remain actionable so existing reviews stay backward-compatible.
+ */
+export function zaicodeAuditFindingIsActionableDefect(
+  finding: Pick<ZaicodeAuditLoopFinding, "category">,
+): boolean {
+  return !finding.category || !NON_BLOCKING_FINDING_CATEGORIES.has(finding.category);
+}
+
 /** One reviewer claim. A claim is never a fact and never an authorization. */
 export interface ZaicodeAuditLoopFinding {
   id: string;
   severity: ZaicodeAuditFindingSeverity;
+  /** §7 defect vs preference classification; optional for legacy reviews. */
+  category?: ZaicodeAuditFindingCategory;
   /** File:line, or the verified component when no single file owns the defect. */
   location: string;
   evidence: string;
@@ -628,11 +666,23 @@ export function normalizeZaicodeAuditReview(text: string): ZaicodeAuditReviewPar
     if (!SEVERITIES.includes(severity)) {
       return reject("finding-bad-severity", `severity must be one of ${SEVERITIES.join("|")}, got "${String(finding.severity)}"`);
     }
+    let category: ZaicodeAuditFindingCategory | undefined;
+    if (finding.category !== undefined && finding.category !== null && String(finding.category).trim() !== "") {
+      const normalizedCategory = String(finding.category).trim().toLowerCase() as ZaicodeAuditFindingCategory;
+      if (!FINDING_CATEGORIES.includes(normalizedCategory)) {
+        return reject(
+          "finding-missing-field",
+          `category must be one of ${FINDING_CATEGORIES.join("|")}, got "${String(finding.category)}"`,
+        );
+      }
+      category = normalizedCategory;
+    }
     const location = String(finding.location).trim();
     const observed = String(finding.observed).trim();
     findings.push({
       id: typeof finding.id === "string" && finding.id.trim() ? finding.id.trim() : zaicodeAuditLoopFindingId({ severity, location, observed }),
       severity,
+      ...(category ? { category } : {}),
       location,
       evidence: String(finding.evidence).trim(),
       expected: String(finding.expected).trim(),

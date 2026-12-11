@@ -53,6 +53,7 @@ export type ZaicodeNavItemId =
   | "newTask"
   | "zaicode"
   | "scheduler"
+  | "aiDirector"
   | "search"
   | "plugins"
   | "timers"
@@ -268,6 +269,12 @@ export const ZAICODE_NAV_ITEMS: readonly ZaicodeLayoutItemDef<ZaicodeNavItemId>[
     id: "scheduler",
     label: "SCHEDULER",
     hint: "Prompts that start by themselves: times, intervals, quota resets",
+    visible: true,
+  },
+  {
+    id: "aiDirector",
+    label: "AI DIRECTOR",
+    hint: "Independent quality auditor and autonomous night-shift supervisor",
     visible: true,
   },
   {

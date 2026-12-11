@@ -187,7 +187,7 @@ export class AgentRuntime {
   private workingDirectory: string;
   private workspaceRoot: string;
   private sessionStore?: SessionStorePort;
-  private sessionPersisted = false;
+  private freshIdentity?: true; private sessionPersisted = false;
   private needsPlanModeExitReminder = false;
   private latestConversationMessageId?: MessageId;
   private latestAssistantMessageId?: MessageId;
@@ -212,6 +212,8 @@ export class AgentRuntime {
   private pendingInputSequence = 0;
   /** sendQueuedNow reservation；只活在当前 CLI 进程，防 drain/多端重复提升。 */
   private pendingInputReservations = new Map<string, string>();
+  /** T-738: an item being edited is not drainable until the combined edit lands. */
+  private pendingInputEdits = new Set<string>();
   // v4 setAutoDrain：false 时排队输入不自动消费
   // （turn-stop 不续跑、roundtrip 间不 drain），保留成 held 供显式消费。
   private queueAutoDrain = true;
@@ -256,7 +258,7 @@ export class AgentRuntime {
     this.eventReducer = new EventReducer();
     this.eventStore = deps.eventStore;
     this.sessionStore = deps.sessionStore;
-    this.rootTraceContext = deps.traceContext ?? createRootTraceContext({ sessionId });
+    this.freshIdentity = deps.freshIdentity; this.rootTraceContext = deps.traceContext ?? createRootTraceContext({ sessionId });
     this.appVersion = deps.appVersion ?? "0.0.0";
     this.logger = deps.logger?.child({
       ...traceContextToLogContext(this.rootTraceContext),
@@ -305,7 +307,6 @@ export class AgentRuntime {
       runtime.initializeMessageHistoryFromContext(this.contextBuilder, this.rootTraceContext);
       this.contextInitialized = true;
     }
-    runtime.startMcpStartup(this.rootTraceContext);
   }
 
   async closeBrowserSession(): Promise<void> {
@@ -339,9 +340,7 @@ export interface AgentRuntime {
   getExecutionLiveness(workIds: readonly string[]): Promise<import("@zcode/shared").ExecutionLivenessSnapshot>;
   lastPermissionGrantId?: string;
   closeBrowserSession(): Promise<void>;
-  updateConfig(
-    patch: Pick<AgentRuntimeConfig, "mode" | "planEnabled" | "language" | "outputStyle">,
-  ): void;
+  updateConfig(patch: Pick<AgentRuntimeConfig, "mode" | "planEnabled" | "language" | "outputStyle" | "qualityPolicy">): void;
   initializeSessionShellEnvironmentIfNeeded(
     selection: ExecutionShellSelection | (() => ExecutionShellSelection),
   ): boolean;
@@ -451,6 +450,19 @@ export interface AgentRuntime {
     newText: string;
     traceContext?: TraceContext;
   }): Promise<boolean>;
+  /** T-738: queue <-> guide delivery change without preempting the active turn. */
+  setPendingInputDelivery(options: {
+    pendingInputId: string;
+    delivery: "guide" | "queue";
+    expectedTurnId?: TurnId;
+    attachments?: TurnAttachment[];
+    traceContext?: TraceContext;
+  }): Promise<
+    "changed" | "unchanged" | "missing" | "reserved" | "turn_mismatch" | "not_steerable" | "not_guideable"
+  >;
+  /** T-738: hold/ release one item out of the drain lane while its edit lands. */
+  beginPendingInputEdit(pendingInputId: string): void;
+  endPendingInputEdit(pendingInputId: string): void;
   /**
    * v4 queue 单项附件替换：改写已排队项的 durable 附件引用（保位）。refs 必须已是
    * durable 形态；`attachments` 是同一批 ref 经协议边界映射后的结果，两处必须一起
@@ -479,6 +491,14 @@ export interface AgentRuntime {
     pauseReason?: "stopped" | "manual" | "error" | "system_error";
     pauseOrigin?: "user" | "system";
     pauseReasonCode?: string;
+    /** T-649 §8: durable pause episode the recovery decision was made from. */
+    expected?: {
+      pauseOrigin?: string;
+      pauseReason?: string;
+      pauseReasonCode?: string | null;
+      headItemId?: string;
+      pausedAt?: number;
+    };
   }): Promise<void>;
   /** 暂停队列外层 FIFO 已消费到空，恢复后续 running queue 的行内 drain。 */
   completeExternalQueueDrain(): void;

@@ -1,0 +1,673 @@
+{
+  "ticket": "T-767-DIRECTOR-SOAK",
+  "scenario": "director-on + repeated operator work + mid-cycle cold restart + OFF",
+  "classification": [
+    "controlled fixture SAIPEN settlement",
+    "distinct controlled Director model (t427-stub/SAIFREN-DIRECTOR); executor turns on t427-stub/SAIFREN",
+    "genuine packaged product model/tool execution; loopback provider",
+    "NOT live-provider evidence"
+  ],
+  "executablePath": "V:\\___VAC\\__K\\__CODE\\_AI_STUFF_AGENTIC\\_ZAICODE\\zcode\\packages\\desktop\\dist-next\\win-unpacked\\ZAICODE.exe",
+  "executableSha256": "c2f56f35312de752f5898cb7e4e2e146ee96c78a6fe1a5f3c22a9b25f0c27f84",
+  "asarSha256": "a76ba2aca2fd42899835bf9209ab6b1f15d1713fb2b616d5418ee5b62172cbe4",
+  "buildMetadata": {
+    "appVersion": "0.0.3",
+    "buildCommitId": "6a293bdc",
+    "sourceRevision": "6a293bdc3cda2af459bc7d4a24770c23a0c42815",
+    "sourceFingerprint": "bc485ff71c227c734c05e5ef012f013ff966f572c7c3a239eb3c4d725833464d",
+    "workingTreeDirty": true,
+    "buildTime": "2026-12-08T06:28:28.970Z",
+    "updateChannel": "local",
+    "runtimePackageIdentity": "zaicode-1cb353807327f01ed0a5c758a9964f0fce220e3be56b55f3550a19e742e32df9",
+    "electronBuilderVersion": "26.8.1"
+  },
+  "driverNodeVersion": "v26.13.1",
+  "checks": {
+    "bootstrapCycleConverged": true,
+    "newWorkReopenedAndConverged": true,
+    "midCycleRestartRestoredMission": true,
+    "missionResumedWithoutOperator": true,
+    "repeatedCyclesConverge": true,
+    "offIsAuthoritative": true,
+    "singleExecutorSessionAcrossCycles": true,
+    "allTrafficStayedControlledAcrossRestarts": true
+  },
+  "cycles": [
+    {
+      "cycle": 1,
+      "kind": "bootstrap",
+      "receipts": {
+        "tag": "c1",
+        "identity": "content:5d30928a7fe214664e1ceefc566aeb36b9adaa711f30272513b97765535691af",
+        "verificationCycleKey": "50ced6bcca74e47d9493855e530b489ffd29916eedeee3283e595832a32bf762",
+        "testRef": "test-r2",
+        "buildRef": "build-r2"
+      },
+      "source": "content:5d30928a7fe214664e1ceefc566aeb36b9adaa711f30272513b97765535691af"
+    },
+    {
+      "cycle": 2,
+      "kind": "new-work",
+      "task": "Add multiply(a, b) to calc.js returning a * b. Report when done.",
+      "source": "content:3d78debb6ce01a287c0c83da1c63797d225bee4ca438c90e371734dac273e924",
+      "receipts": {
+        "tag": "c2",
+        "identity": "content:3d78debb6ce01a287c0c83da1c63797d225bee4ca438c90e371734dac273e924",
+        "verificationCycleKey": "f77f3c190a70e12b05c2af3477b325a825907b8643cd557df397ad62bc6bcf3e",
+        "testRef": "test-soak",
+        "buildRef": "build-soak"
+      }
+    },
+    {
+      "cycle": 3,
+      "kind": "new-work + mid-cycle cold restart",
+      "task": "Add square(a) to calc.js returning a * a. Report when done.",
+      "source": "content:276dfdf47c10559db59195e49d6ef333faf48d6243624c8026ec22d89545f87e",
+      "receipts": {
+        "tag": "c3",
+        "identity": "content:276dfdf47c10559db59195e49d6ef333faf48d6243624c8026ec22d89545f87e",
+        "verificationCycleKey": "c5df38805d87303ad8ff29c12579dce691c96d0083a8a2a3fffddbfb7219bf62",
+        "testRef": "test-soak",
+        "buildRef": "build-soak"
+      }
+    },
+    {
+      "cycle": 4,
+      "kind": "new-work",
+      "task": "Add negate(a) to calc.js returning -a. Report when done.",
+      "source": "content:82b3a1451f92983b57bfffcb4563d218bdd30b96c7aa020716fba049638a2d82",
+      "receipts": {
+        "tag": "c4",
+        "identity": "content:82b3a1451f92983b57bfffcb4563d218bdd30b96c7aa020716fba049638a2d82",
+        "verificationCycleKey": "e4c8c31f4f09eee41670eec0bad974158ffad54f854fbb05642513b89efe3672",
+        "testRef": "test-soak",
+        "buildRef": "build-soak"
+      }
+    },
+    {
+      "cycle": 5,
+      "kind": "new-work then OFF",
+      "task": "Add double(a) to calc.js returning a * 2. Report when done.",
+      "source": "content:9ef8daed7566788de9bf597bfc40f2d9c397cc2afe5ba63983cf0622d24d4295"
+    }
+  ],
+  "observations": {
+    "profile": "V:\\_TEMP_\\zaicode-director-soak-2GalCZ",
+    "directorEnabledAt": "2026-12-08T07:56:29.274Z",
+    "autopilotId": "3e582bae-0644-4232-9380-36bc7c4bbd52",
+    "projectKey": "V:\\_TEMP_\\zaicode-director-soak-2GalCZ\\ActualExecutorRepo",
+    "executorSessionId": "sess_64964cc6-bec2-4170-b28c-b8fe93d21ea2",
+    "multiplyReopenState": "RUNNING",
+    "squareReopenState": "RUNNING",
+    "restarts": 1,
+    "negateReopenState": "RUNNING",
+    "doubleReopenState": "RUNNING",
+    "offHandoffCount": {
+      "before": 2,
+      "after": 2
+    },
+    "final": {
+      "state": "STOPPED",
+      "projectState": "STOPPED",
+      "lifecycle": {
+        "stage": "REQUESTING_DIRECTOR_DECISION",
+        "detail": "Requesting independent Director decision for t427-stub/SAIFREN-DIRECTOR on revision content:9ef8daed7566788d",
+        "updatedAt": "2026-12-08T08:00:03.849Z",
+        "nextAction": "Await independent Director supervisory decision"
+      },
+      "findings": [
+        {
+          "ticket": "CORE-1 Addition returns difference instead of sum",
+          "resolved": true
+        },
+        {
+          "ticket": "CORE-2 Divide lacks zero guard",
+          "resolved": true
+        }
+      ],
+      "directReviewPasses": 8,
+      "reviewCycle": 4,
+      "budget": {
+        "modelCallsUsed": 41,
+        "modelCallLimit": 24,
+        "unlimitedModelCalls": true,
+        "auditIterationsOpened": 0,
+        "modelDispatchesReserved": 0,
+        "modelDispatchesCompleted": 40,
+        "tokensUsed": null,
+        "costKnown": false,
+        "cost": null,
+        "costActual": null,
+        "reservations": [
+          {
+            "reservationKey": "director-supervise:sup-dec:a3fb883d-1471-4c67-85d4-00db9bb5cc60:1",
+            "auditCampaignId": "supervise:sup-dec:a3fb883d-1471-4c67-85d4-00db9bb5cc60",
+            "workspaceKey": "V:\\_TEMP_\\zaicode-director-soak-2GalCZ\\ActualExecutorRepo",
+            "reservedCalls": 0,
+            "completedCalls": 1,
+            "status": "settled",
+            "reservedAt": "2026-12-08T07:56:29.989Z",
+            "settledAt": "2026-12-08T07:56:32.799Z"
+          },
+          {
+            "reservationKey": "direct-c99f647a-e8b8-4439-aa3b-fa866eefe379",
+            "auditCampaignId": "direct-c99f647a-e8b8-4439-aa3b-fa866eefe379",
+            "workspaceKey": "V:\\_TEMP_\\zaicode-director-soak-2GalCZ\\ActualExecutorRepo",
+            "reservedCalls": 0,
+            "completedCalls": 3,
+            "status": "settled",
+            "reservedAt": "2026-12-08T07:56:32.803Z",
+            "settledAt": "2026-12-08T07:56:36.745Z"
+          },
+          {
+            "reservationKey": "director-supervise:sup-dec:d3acbd7f-34fe-4eb1-9e71-03f28e49a5aa:1",
+            "auditCampaignId": "supervise:sup-dec:d3acbd7f-34fe-4eb1-9e71-03f28e49a5aa",
+            "workspaceKey": "V:\\_TEMP_\\zaicode-director-soak-2GalCZ\\ActualExecutorRepo",
+            "reservedCalls": 0,
+            "completedCalls": 1,
+            "status": "settled",
+            "reservedAt": "2026-12-08T07:56:39.703Z",
+            "settledAt": "2026-12-08T07:56:42.182Z"
+          },
+          {
+            "reservationKey": "direct-2b03ecf5-b5e9-46d8-94f0-75bb824d9708",
+            "auditCampaignId": "direct-2b03ecf5-b5e9-46d8-94f0-75bb824d9708",
+            "workspaceKey": "V:\\_TEMP_\\zaicode-director-soak-2GalCZ\\ActualExecutorRepo",
+            "reservedCalls": 0,
+            "completedCalls": 3,
+            "status": "settled",
+            "reservedAt": "2026-12-08T07:56:42.184Z",
+            "settledAt": "2026-12-08T07:56:43.645Z"
+          },
+          {
+            "reservationKey": "director-supervise:sup-dec:ace36058-3505-4b98-8381-e0561c8ca7d4:1",
+            "auditCampaignId": "supervise:sup-dec:ace36058-3505-4b98-8381-e0561c8ca7d4",
+            "workspaceKey": "V:\\_TEMP_\\zaicode-director-soak-2GalCZ\\ActualExecutorRepo",
+            "reservedCalls": 0,
+            "completedCalls": 1,
+            "status": "settled",
+            "reservedAt": "2026-12-08T07:56:45.764Z",
+            "settledAt": "2026-12-08T07:56:48.652Z"
+          },
+          {
+            "reservationKey": "direct-9b41c779-65d5-457b-85a5-5c67898f5c84",
+            "auditCampaignId": "direct-9b41c779-65d5-457b-85a5-5c67898f5c84",
+            "workspaceKey": "V:\\_TEMP_\\zaicode-director-soak-2GalCZ\\ActualExecutorRepo",
+            "reservedCalls": 0,
+            "completedCalls": 3,
+            "status": "settled",
+            "reservedAt": "2026-12-08T07:56:48.657Z",
+            "settledAt": "2026-12-08T07:56:50.272Z"
+          },
+          {
+            "reservationKey": "director-supervise:sup-dec:d093877b-210b-4c0a-bf8a-14904aaf94f1:1",
+            "auditCampaignId": "supervise:sup-dec:d093877b-210b-4c0a-bf8a-14904aaf94f1",
+            "workspaceKey": "V:\\_TEMP_\\zaicode-director-soak-2GalCZ\\ActualExecutorRepo",
+            "reservedCalls": 0,
+            "completedCalls": 1,
+            "status": "settled",
+            "reservedAt": "2026-12-08T07:57:27.782Z",
+            "settledAt": "2026-12-08T07:57:31.046Z"
+          },
+          {
+            "reservationKey": "direct-2482d731-5dd9-4980-a832-4d32cc5ee892",
+            "auditCampaignId": "direct-2482d731-5dd9-4980-a832-4d32cc5ee892",
+            "workspaceKey": "V:\\_TEMP_\\zaicode-director-soak-2GalCZ\\ActualExecutorRepo",
+            "reservedCalls": 0,
+            "completedCalls": 3,
+            "status": "settled",
+            "reservedAt": "2026-12-08T07:57:31.049Z",
+            "settledAt": "2026-12-08T07:57:32.348Z"
+          },
+          {
+            "reservationKey": "director-supervise:sup-dec:ed47c4e6-bef3-4835-8fdf-94601f0a4dfd:1",
+            "auditCampaignId": "supervise:sup-dec:ed47c4e6-bef3-4835-8fdf-94601f0a4dfd",
+            "workspaceKey": "V:\\_TEMP_\\zaicode-director-soak-2GalCZ\\ActualExecutorRepo",
+            "reservedCalls": 0,
+            "completedCalls": 1,
+            "status": "settled",
+            "reservedAt": "2026-12-08T07:57:42.721Z",
+            "settledAt": "2026-12-08T07:57:46.248Z"
+          },
+          {
+            "reservationKey": "direct-2d490b63-fea1-4775-a6ce-489775403ca9",
+            "auditCampaignId": "direct-2d490b63-fea1-4775-a6ce-489775403ca9",
+            "workspaceKey": "V:\\_TEMP_\\zaicode-director-soak-2GalCZ\\ActualExecutorRepo",
+            "reservedCalls": 0,
+            "completedCalls": 3,
+            "status": "settled",
+            "reservedAt": "2026-12-08T07:57:46.251Z",
+            "settledAt": "2026-12-08T07:57:47.749Z"
+          },
+          {
+            "reservationKey": "director-supervise:sup-dec:116f08ac-7c30-48c4-862b-cd0c2427539d:1",
+            "auditCampaignId": "supervise:sup-dec:116f08ac-7c30-48c4-862b-cd0c2427539d",
+            "workspaceKey": "V:\\_TEMP_\\zaicode-director-soak-2GalCZ\\ActualExecutorRepo",
+            "reservedCalls": 0,
+            "completedCalls": 1,
+            "status": "settled",
+            "reservedAt": "2026-12-08T07:58:27.838Z",
+            "settledAt": "2026-12-08T07:58:31.213Z"
+          },
+          {
+            "reservationKey": "direct-99d4c6d9-51b6-4208-adcc-42505cc311e2",
+            "auditCampaignId": "direct-99d4c6d9-51b6-4208-adcc-42505cc311e2",
+            "workspaceKey": "V:\\_TEMP_\\zaicode-director-soak-2GalCZ\\ActualExecutorRepo",
+            "reservedCalls": 0,
+            "completedCalls": 3,
+            "status": "settled",
+            "reservedAt": "2026-12-08T07:58:31.217Z",
+            "settledAt": "2026-12-08T07:58:32.758Z"
+          },
+          {
+            "reservationKey": "director-supervise:sup-dec:b54d00d0-9914-4226-910c-b59996f0313b:1",
+            "auditCampaignId": "supervise:sup-dec:b54d00d0-9914-4226-910c-b59996f0313b",
+            "workspaceKey": "V:\\_TEMP_\\zaicode-director-soak-2GalCZ\\ActualExecutorRepo",
+            "reservedCalls": 0,
+            "completedCalls": 1,
+            "status": "settled",
+            "reservedAt": "2026-12-08T07:58:37.743Z",
+            "settledAt": "2026-12-08T07:58:40.699Z"
+          },
+          {
+            "reservationKey": "direct-53d0b3ae-0b75-4680-8f58-841aa5706c61",
+            "auditCampaignId": "direct-53d0b3ae-0b75-4680-8f58-841aa5706c61",
+            "workspaceKey": "V:\\_TEMP_\\zaicode-director-soak-2GalCZ\\ActualExecutorRepo",
+            "reservedCalls": 0,
+            "completedCalls": 3,
+            "status": "settled",
+            "reservedAt": "2026-12-08T07:58:40.703Z",
+            "settledAt": "2026-12-08T07:58:42.305Z"
+          },
+          {
+            "reservationKey": "director-supervise:sup-dec:95514ea2-6250-4a8e-b9dd-b71910cef6f9:1",
+            "auditCampaignId": "supervise:sup-dec:95514ea2-6250-4a8e-b9dd-b71910cef6f9",
+            "workspaceKey": "V:\\_TEMP_\\zaicode-director-soak-2GalCZ\\ActualExecutorRepo",
+            "reservedCalls": 0,
+            "completedCalls": 1,
+            "status": "settled",
+            "reservedAt": "2026-12-08T07:58:54.983Z",
+            "settledAt": "2026-12-08T07:58:58.533Z"
+          },
+          {
+            "reservationKey": "direct-f072bb2f-d3c3-4315-9601-f0c68ccddcc6",
+            "auditCampaignId": "direct-f072bb2f-d3c3-4315-9601-f0c68ccddcc6",
+            "workspaceKey": "V:\\_TEMP_\\zaicode-director-soak-2GalCZ\\ActualExecutorRepo",
+            "reservedCalls": 0,
+            "completedCalls": 3,
+            "status": "settled",
+            "reservedAt": "2026-12-08T07:58:58.582Z",
+            "settledAt": "2026-12-08T07:59:02.369Z"
+          },
+          {
+            "reservationKey": "director-supervise:sup-dec:94f2b310-7648-450d-be6c-b1e1a48a459a:1",
+            "auditCampaignId": "supervise:sup-dec:94f2b310-7648-450d-be6c-b1e1a48a459a",
+            "workspaceKey": "V:\\_TEMP_\\zaicode-director-soak-2GalCZ\\ActualExecutorRepo",
+            "reservedCalls": 0,
+            "completedCalls": 1,
+            "status": "settled",
+            "reservedAt": "2026-12-08T07:59:09.048Z",
+            "settledAt": "2026-12-08T07:59:12.266Z"
+          },
+          {
+            "reservationKey": "direct-18abee8d-dc9a-481b-893b-3972f9b37251",
+            "auditCampaignId": "direct-18abee8d-dc9a-481b-893b-3972f9b37251",
+            "workspaceKey": "V:\\_TEMP_\\zaicode-director-soak-2GalCZ\\ActualExecutorRepo",
+            "reservedCalls": 0,
+            "completedCalls": 3,
+            "status": "settled",
+            "reservedAt": "2026-12-08T07:59:12.269Z",
+            "settledAt": "2026-12-08T07:59:14.040Z"
+          },
+          {
+            "reservationKey": "director-supervise:sup-dec:f95a38c2-4d9d-433a-b234-592999d4d072:1",
+            "auditCampaignId": "supervise:sup-dec:f95a38c2-4d9d-433a-b234-592999d4d072",
+            "workspaceKey": "V:\\_TEMP_\\zaicode-director-soak-2GalCZ\\ActualExecutorRepo",
+            "reservedCalls": 0,
+            "completedCalls": 1,
+            "status": "settled",
+            "reservedAt": "2026-12-08T07:59:54.669Z",
+            "settledAt": "2026-12-08T07:59:57.702Z"
+          },
+          {
+            "reservationKey": "direct-aab732f2-6e64-4442-bac3-dda9a66ad5ad",
+            "auditCampaignId": "direct-aab732f2-6e64-4442-bac3-dda9a66ad5ad",
+            "workspaceKey": "V:\\_TEMP_\\zaicode-director-soak-2GalCZ\\ActualExecutorRepo",
+            "reservedCalls": 0,
+            "completedCalls": 3,
+            "status": "settled",
+            "reservedAt": "2026-12-08T07:59:57.705Z",
+            "settledAt": "2026-12-08T07:59:59.053Z"
+          },
+          {
+            "reservationKey": "director-supervise:sup-dec:8f9561e8-367e-4ab9-9acd-1ec402e47846:1",
+            "auditCampaignId": "supervise:sup-dec:8f9561e8-367e-4ab9-9acd-1ec402e47846",
+            "workspaceKey": "V:\\_TEMP_\\zaicode-director-soak-2GalCZ\\ActualExecutorRepo",
+            "reservedCalls": 0,
+            "completedCalls": 0,
+            "status": "settled",
+            "reservedAt": "2026-12-08T08:00:03.956Z",
+            "settledAt": "2026-12-08T08:00:05.088Z",
+            "uncertainCalls": 1
+          }
+        ],
+        "modelDispatchesUncertain": 1
+      },
+      "eventCount": 24,
+      "eventsTotal": 24
+    },
+    "sessionProviderCalls": [
+      {
+        "sessionId": "director-a3-b9fb6ea7d5997d16ee15382b8d10ce3b421338f8667e5de379424ae0af2c47d0",
+        "providerId": "t427-stub",
+        "modelId": "SAIFREN-DIRECTOR",
+        "calls": 30
+      },
+      {
+        "sessionId": "sess_64964cc6-bec2-4170-b28c-b8fe93d21ea2",
+        "providerId": "t427-stub",
+        "modelId": "SAIFREN",
+        "calls": 33
+      }
+    ],
+    "providerRequests": [
+      {
+        "at": 1796716591688,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796716596168,
+        "kind": "audit"
+      },
+      {
+        "at": 1796716596405,
+        "kind": "audit"
+      },
+      {
+        "at": 1796716596618,
+        "kind": "audit"
+      },
+      {
+        "at": 1796716597614,
+        "kind": "executor"
+      },
+      {
+        "at": 1796716598009,
+        "kind": "executor"
+      },
+      {
+        "at": 1796716598405,
+        "kind": "executor"
+      },
+      {
+        "at": 1796716599337,
+        "kind": "executor"
+      },
+      {
+        "at": 1796716601177,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796716603152,
+        "kind": "audit"
+      },
+      {
+        "at": 1796716603352,
+        "kind": "audit"
+      },
+      {
+        "at": 1796716603533,
+        "kind": "audit"
+      },
+      {
+        "at": 1796716604150,
+        "kind": "executor"
+      },
+      {
+        "at": 1796716604408,
+        "kind": "executor"
+      },
+      {
+        "at": 1796716605046,
+        "kind": "executor"
+      },
+      {
+        "at": 1796716605382,
+        "kind": "executor"
+      },
+      {
+        "at": 1796716607554,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796716609847,
+        "kind": "audit"
+      },
+      {
+        "at": 1796716609990,
+        "kind": "audit"
+      },
+      {
+        "at": 1796716610195,
+        "kind": "audit"
+      },
+      {
+        "at": 1796716649628,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796716652008,
+        "kind": "audit"
+      },
+      {
+        "at": 1796716652130,
+        "kind": "audit"
+      },
+      {
+        "at": 1796716652294,
+        "kind": "audit"
+      },
+      {
+        "at": 1796716658134,
+        "kind": "executor"
+      },
+      {
+        "at": 1796716658279,
+        "kind": "executor"
+      },
+      {
+        "at": 1796716658460,
+        "kind": "executor"
+      },
+      {
+        "at": 1796716660180,
+        "kind": "executor"
+      },
+      {
+        "at": 1796716661027,
+        "kind": "executor"
+      },
+      {
+        "at": 1796716662089,
+        "kind": "executor"
+      },
+      {
+        "at": 1796716664780,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796716667397,
+        "kind": "audit"
+      },
+      {
+        "at": 1796716667570,
+        "kind": "audit"
+      },
+      {
+        "at": 1796716667694,
+        "kind": "audit"
+      },
+      {
+        "at": 1796716709838,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796716712326,
+        "kind": "audit"
+      },
+      {
+        "at": 1796716712484,
+        "kind": "audit"
+      },
+      {
+        "at": 1796716712691,
+        "kind": "audit"
+      },
+      {
+        "at": 1796716714997,
+        "kind": "executor"
+      },
+      {
+        "at": 1796716715117,
+        "kind": "executor"
+      },
+      {
+        "at": 1796716715258,
+        "kind": "executor"
+      },
+      {
+        "at": 1796716716364,
+        "kind": "executor"
+      },
+      {
+        "at": 1796716716692,
+        "kind": "executor"
+      },
+      {
+        "at": 1796716716992,
+        "kind": "executor"
+      },
+      {
+        "at": 1796716719482,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796716721785,
+        "kind": "audit"
+      },
+      {
+        "at": 1796716721952,
+        "kind": "audit"
+      },
+      {
+        "at": 1796716722217,
+        "kind": "audit"
+      },
+      {
+        "at": 1796716737297,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796716741900,
+        "kind": "audit"
+      },
+      {
+        "at": 1796716742114,
+        "kind": "audit"
+      },
+      {
+        "at": 1796716742276,
+        "kind": "audit"
+      },
+      {
+        "at": 1796716746195,
+        "kind": "executor"
+      },
+      {
+        "at": 1796716746376,
+        "kind": "executor"
+      },
+      {
+        "at": 1796716746528,
+        "kind": "executor"
+      },
+      {
+        "at": 1796716747793,
+        "kind": "executor"
+      },
+      {
+        "at": 1796716748099,
+        "kind": "executor"
+      },
+      {
+        "at": 1796716748422,
+        "kind": "executor"
+      },
+      {
+        "at": 1796716751081,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796716753568,
+        "kind": "audit"
+      },
+      {
+        "at": 1796716753736,
+        "kind": "audit"
+      },
+      {
+        "at": 1796716753959,
+        "kind": "audit"
+      },
+      {
+        "at": 1796716796508,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796716798754,
+        "kind": "audit"
+      },
+      {
+        "at": 1796716798855,
+        "kind": "audit"
+      },
+      {
+        "at": 1796716798999,
+        "kind": "audit"
+      },
+      {
+        "at": 1796716801452,
+        "kind": "executor"
+      },
+      {
+        "at": 1796716801589,
+        "kind": "executor"
+      },
+      {
+        "at": 1796716801744,
+        "kind": "executor"
+      },
+      {
+        "at": 1796716802561,
+        "kind": "executor"
+      },
+      {
+        "at": 1796716802876,
+        "kind": "executor"
+      },
+      {
+        "at": 1796716803210,
+        "kind": "executor"
+      },
+      {
+        "at": 1796716807481,
+        "kind": "executor"
+      }
+    ],
+    "fixtureSaipenLayers": 0
+  },
+  "startedAt": "2026-12-08T07:56:20.092Z",
+  "pass": true,
+  "finishedAt": "2026-12-08T08:00:52.504Z",
+  "durationMs": 272412
+}

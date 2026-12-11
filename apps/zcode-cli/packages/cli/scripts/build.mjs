@@ -192,6 +192,12 @@ export const resolveBuildAliases = ({
     rootDirectory,
     "../../packages/shared/src/workspace-hook-trust-store-file.ts",
   ),
+  // T-647: the queue failure contract is a shared subpath; esbuild aliases by
+  // prefix, so it must be declared here before the generic shared entry.
+  "@zcode/shared/zaicode-queue-failure": resolve(
+    rootDirectory,
+    "../../packages/shared/src/zaicode-queue-failure.ts",
+  ),
   "@zcode/shared/zcodeEndpoint": resolve(
     rootDirectory,
     "../../packages/shared/src/zcodeEndpoint.ts",

@@ -560,3 +560,114 @@ test("20-24: Idempotence, multi-workspace isolation, and warm cache invalidation
   assert.equal(repeatResult.cleared, 0);
   assert.equal(repeatResult.totalFound, 0);
 });
+
+const storageStatus = (reclaimableBytes: number) => ({
+  storage: {
+    dbPath: "V:/fixture/db.sqlite",
+    dbSizeBytes: 1024 * 1024 * 1024,
+    walSizeBytes: 0,
+    shmSizeBytes: 0,
+    totalSizeBytes: 1024 * 1024 * 1024,
+    pageSize: 4096,
+    pageCount: 262144,
+    freelistCount: 65536,
+    reclaimableBytes,
+    totalSessions: 10,
+    eligibleSessions: 0,
+    activeOrProtectedSessions: 1,
+  },
+  config: {
+    autoCleanupEnabled: true,
+    retentionMinutes: 30,
+    scanIntervalMinutes: 5,
+    allowManualCleanup: true,
+  },
+});
+
+test("T-666: Clear All physically purges orphan sessions and reclaims disk space", async () => {
+  const sessions = [makeBrief({ sessionId: "clear-me", projectKey: "P1" })];
+  const plan = planZaicodeClearAllSessions(sessions);
+  const calls: string[] = [];
+
+  const result = await runZaicodeClearAllSessions({
+    plan,
+    policy: "ALL_SESSIONS",
+    taskService: {
+      deleteTasks: async (params) => ({
+        deletedTaskIds: params.taskIds,
+        skippedTaskIds: [],
+        failedTaskIds: [],
+      }),
+    },
+    agentService: {
+      cleanStorageNow: async (params) => {
+        calls.push(`clean:${params?.purgeAllIdle === true ? "all" : "retention"}`);
+        return {
+          deletedSessions: 7,
+          remainingEligible: 0,
+          preservedActive: 0,
+          durationMs: 1,
+          status: "completed",
+        };
+      },
+      getStorageStatus: async () => storageStatus(600 * 1024 * 1024),
+      optimizeStorage: async () => {
+        calls.push("optimize");
+        return {
+          beforeBytes: 1024 * 1024 * 1024,
+          afterBytes: 400 * 1024 * 1024,
+          reclaimedBytes: 624 * 1024 * 1024,
+          vacuumed: true,
+          walBusy: 0,
+        };
+      },
+    },
+  });
+
+  assert.deepEqual(calls, ["clean:all", "optimize"]);
+  assert.equal(result.storagePurgedSessions, 7);
+  assert.equal(result.reclaimedBytes, 624 * 1024 * 1024);
+  const text = formatZaicodeClearAllSessionsRun(result);
+  assert.ok(text.includes("Storage purged: 7 additional sessions"));
+  assert.ok(text.includes("Disk space reclaimed: 624 MB"));
+});
+
+test("T-666: IDLE_ONLY sweep stays inside retention and skips compaction when nothing is reclaimable", async () => {
+  const sessions = [makeBrief({ sessionId: "idle-one", projectKey: "P1" })];
+  const plan = planZaicodeClearAllSessions(sessions, "IDLE_ONLY");
+  const calls: string[] = [];
+
+  const result = await runZaicodeClearAllSessions({
+    plan,
+    policy: "IDLE_ONLY",
+    taskService: {
+      deleteTasks: async (params) => ({
+        deletedTaskIds: params.taskIds,
+        skippedTaskIds: [],
+        failedTaskIds: [],
+      }),
+    },
+    agentService: {
+      cleanStorageNow: async (params) => {
+        calls.push(`clean:${params?.purgeAllIdle === true ? "all" : "retention"}`);
+        return {
+          deletedSessions: 0,
+          remainingEligible: 0,
+          preservedActive: 0,
+          durationMs: 1,
+          status: "completed",
+        };
+      },
+      getStorageStatus: async () => storageStatus(1024),
+      optimizeStorage: async () => {
+        calls.push("optimize");
+        throw new Error("must not compact for 1 KB");
+      },
+    },
+  });
+
+  assert.deepEqual(calls, ["clean:retention"]);
+  assert.equal(result.storagePurgedSessions, 0);
+  assert.equal(result.reclaimedBytes, 0);
+});
+

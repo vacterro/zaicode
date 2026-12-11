@@ -3,6 +3,9 @@ import type {
   ModelApiErrorPhase,
   ModelFailureExceptionKind,
 } from "@zcode/contracts";
+import { selectContextCommitProvenance } from "./error-payload-commit.js";
+
+export { mergeCommitFacts } from "./error-payload-commit.js";
 
 interface ExecutionErrorPayloadProjection {
   attribution?: ErrorAttribution;
@@ -10,8 +13,7 @@ interface ExecutionErrorPayloadProjection {
   detail?: string;
   underlyingErrorDetail?: string;
   underlyingErrorMessage?: string;
-  message: string;
-}
+  message: string;}
 
 export const ErrorPayloadRole = {
   Primary: "primary",
@@ -99,7 +101,11 @@ function projectErrorAttribution(
   const comboName = selectContextText(contexts, ["comboName"]);
   const upstreamModelId = selectContextText(contexts, ["upstreamModelId"]);
   const upstreamProviderId = selectContextText(contexts, ["upstreamProviderId"]);
-  const upstreamConnectionId = selectContextText(contexts, ["upstreamConnectionId"]);
+  const upstreamConnectionId = selectContextText(contexts, ["upstreamConnectionId", "connectionId", "accountId"]);
+  const connectionId = selectContextText(contexts, ["connectionId", "upstreamConnectionId", "accountId"]);
+  const accountId = selectContextText(contexts, ["accountId"]);
+  const routerUrl = selectContextText(contexts, ["routerUrl"]);
+  const routerInstanceId = selectContextText(contexts, ["routerInstanceId"]);
   const attempt = selectContextNumber(contexts, ["attempt"]);
   const retryAfterMs = selectContextNumber(contexts, ["retryAfterMs"]);
   const providerErrorMessage = selectContextText(contexts, ["providerErrorMessage", "providerMessage"]);
@@ -107,6 +113,17 @@ function projectErrorAttribution(
   const streamedContent = selectContextBoolean(contexts, "streamedContent");
   const candidateTried = selectContextBoolean(contexts, "candidateTried");
   const fallbackReason = selectContextText(contexts, ["fallbackReason"]);
+  // T-500: only the adapter knows whether visible output already went out. Losing it
+  // here makes a post-commit stream failure indistinguishable from a pre-commit one.
+  const streamOutputCommitted = selectContextBoolean(contexts, "streamOutputCommitted");
+  // T-501: the finer fact behind that boolean, plus the anchor and reconciliation
+  // facts the core attaches. Unknown vocabulary is dropped, never coerced.
+  const commitProvenance = selectContextCommitProvenance(contexts);
+  const durableRecoveryAnchorId = selectContextText(contexts, ["durableRecoveryAnchorId"]);
+  const awaitingToolResultReconciliation = selectContextBoolean(
+    contexts,
+    "awaitingToolResultReconciliation",
+  );
 
   const attribution: ErrorAttribution = {
     ...(source ? { source } : {}),
@@ -127,6 +144,10 @@ function projectErrorAttribution(
     ...(upstreamModelId ? { upstreamModelId } : {}),
     ...(upstreamProviderId ? { upstreamProviderId } : {}),
     ...(upstreamConnectionId ? { upstreamConnectionId } : {}),
+    ...(connectionId ? { connectionId } : {}),
+    ...(accountId ? { accountId } : {}),
+    ...(routerUrl ? { routerUrl } : {}),
+    ...(routerInstanceId ? { routerInstanceId } : {}),
     ...(attempt !== undefined ? { attempt } : {}),
     ...(retryAfterMs !== undefined ? { retryAfterMs } : {}),
     ...(providerErrorMessage ? { providerErrorMessage } : {}),
@@ -134,10 +155,15 @@ function projectErrorAttribution(
     ...(streamedContent !== undefined ? { streamedContent } : {}),
     ...(candidateTried !== undefined ? { candidateTried } : {}),
     ...(fallbackReason ? { fallbackReason } : {}),
+    ...(streamOutputCommitted !== undefined ? { streamOutputCommitted } : {}),
+    ...(commitProvenance !== undefined ? { commitProvenance } : {}),
+    ...(durableRecoveryAnchorId ? { durableRecoveryAnchorId } : {}),
+    ...(awaitingToolResultReconciliation !== undefined
+      ? { awaitingToolResultReconciliation }
+      : {}),
   };
 
-  return Object.keys(attribution).length > 0 ? attribution : undefined;
-}
+  return Object.keys(attribution).length > 0 ? attribution : undefined;}
 
 function selectErrorPhase(
   contexts: readonly Record<string, unknown>[],

@@ -20,6 +20,14 @@ import type {
   StopActiveForegroundExecutionResult,
 } from "../types.js";
 
+/**
+ * T-780: a cancelled foreground command that never settles (a provider stream
+ * or tool that ignores the abort) must not hold the session's foreground
+ * authority forever. After this grace the authority is released; the handler's
+ * later `finally` is identity-guarded and cannot clear a newer execution.
+ */
+export const FOREGROUND_ABORT_RELEASE_GRACE_MS = 2_000;
+
 export function enqueueRuntimeCommand(this: AgentRuntimeInternal, command: RuntimeCommand): void {
   this.runtimeCommandQueue.enqueue(command);
   if (command.mode === "task-notification") {
@@ -393,7 +401,7 @@ async function runTaskNotificationBatch(
   }
 }
 
-function beginForegroundExecution(
+export function beginForegroundExecution(
   this: AgentRuntimeInternal,
   command: RuntimeCommand,
 ): ActiveForegroundExecutionState {
@@ -414,11 +422,32 @@ function beginForegroundExecution(
     },
     foregroundExecutionId: String(command.id),
     preserveQueueAutoDrainOnCancel: false,
+    operatorStopped: false,
   };
   // 旧 Stop 只持有 bootstrap 外层 controller，而 goal verifier/continuation
   // 已经越过普通 turn 生命周期。取消域必须覆盖整条 runtime command，才能在两个阶段
   // 的交界处仍命中同一次前台执行。
   this.activeForegroundExecution = state;
+  const scheduleAbortRelease = (): void => {
+    if (state.abortReleaseTimer !== undefined) return;
+    state.abortReleaseTimer = setTimeout(() => {
+      state.abortReleaseTimer = undefined;
+      if (this.activeForegroundExecution === state && state.controller.signal.aborted) {
+        this.logger?.warn?.("Foreground execution released after abort grace", {
+          ...traceContextToLogContext(command.traceContext),
+          event: "foreground.execution.abort_release",
+          foregroundExecutionId: state.foregroundExecutionId,
+          module: "core.runtime",
+          status: "cancelled",
+          sessionId: this.sessionId,
+        });
+        finishForegroundExecution.call(this, state);
+      }
+    }, FOREGROUND_ABORT_RELEASE_GRACE_MS);
+    state.abortReleaseTimer.unref?.();
+  };
+  state.controller.signal.addEventListener("abort", scheduleAbortRelease, { once: true });
+  if (state.controller.signal.aborted) scheduleAbortRelease();
   return state;
 }
 
@@ -427,6 +456,10 @@ function finishForegroundExecution(
   state: ActiveForegroundExecutionState,
 ): void {
   state.disposeParentAbort();
+  if (state.abortReleaseTimer !== undefined) {
+    clearTimeout(state.abortReleaseTimer);
+    state.abortReleaseTimer = undefined;
+  }
   if (this.activeForegroundExecution === state) {
     this.activeForegroundExecution = undefined;
   }
@@ -464,6 +497,9 @@ export function stopActiveForegroundExecution(
   // turn catch 因而把 queueAutoDrain 关闭。把调用意图固定在当前 foreground
   // execution 上，保证超时后迟到的 TurnComplete 仍能保留原队列授权。
   active.preserveQueueAutoDrainOnCancel = options.preserveQueueAutoDrainOnCancel === true;
+  // A later internal preemption must not erase an operator Stop that already
+  // wrote its own durable pause fact.
+  if (options.operatorStop === true) active.operatorStopped = true;
   active.controller.abort(new Error(options.reason ?? "foreground execution stopped"));
   return {
     kind: "stopped",

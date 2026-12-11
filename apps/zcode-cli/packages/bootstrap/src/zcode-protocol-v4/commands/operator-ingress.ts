@@ -27,8 +27,13 @@ import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { spawn } from "node:child_process";
 import type { ZaicodeOperatorIngressState } from "@zcode/shared/zaicode-operator-ingress";
+import {
+  resolveOperatorIngressPython,
+  runOperatorIngressHookProcess as runHook,
+} from "./operator-ingress-process.js";
+
+export { resolveOperatorIngressPython };
 
 /** The host id SAIPEN's adapter registry knows this product as. */
 export const OPERATOR_INGRESS_HOST_ID = "zaicode";
@@ -81,10 +86,23 @@ export function isOperatorIngressSubmission(provenance: {
 /** The ingress envelope SAIPEN's engine reads back from the ingress cache. */
 export interface OperatorIngressEnvelope {
   message_id: string;
+  delivery_id?: string;
+  /** T-752: explicit per-message revision identity so superseded revisions are distinguishable. */
+  revision_id?: string;
   request_text: string;
   request_digest: string;
   session_id: string | null;
   project_lineage?: string | null;
+  /**
+   * T-749: the Host-written carrier holding these exact bytes. The engine
+   * validates the file against `request_digest` before recording it, so a later
+   * refusal can name a runnable `saipen start --file "<path>"` route instead of
+   * sending the session into a digest-guessing loop.
+   */
+  file_path?: string;
+  /** SAIHANDOFF XXIV §7: request machine-owned intake inside the registered hook worker. */
+  auto_intake?: boolean;
+  mid_turn?: boolean;
 }
 
 /** Build the envelope for the operator's verbatim bytes. */
@@ -93,14 +111,23 @@ export function buildOperatorIngressEnvelope(input: {
   messageId: string;
   sessionId: string | null;
   projectLineage?: string | null;
+  carrierPath?: string | null;
+  revisionId?: string | null;
+  autoIntake?: boolean;
+  midTurn?: boolean;
 }): OperatorIngressEnvelope {
   const text = normalizeOperatorIngressText(input.text);
   return {
     message_id: input.messageId,
+    delivery_id: input.messageId,
+    ...(input.revisionId?.trim() ? { revision_id: input.revisionId.trim() } : {}),
     request_text: text,
     request_digest: operatorIngressDigest(text),
     session_id: input.sessionId,
     ...(input.projectLineage ? { project_lineage: input.projectLineage } : {}),
+    ...(input.carrierPath?.trim() ? { file_path: input.carrierPath.trim() } : {}),
+    ...(input.autoIntake ? { auto_intake: true } : {}),
+    ...(input.midTurn ? { mid_turn: true } : {}),
   };
 }
 
@@ -145,6 +172,20 @@ export function resolveOperatorIngressHook(env: NodeJS.ProcessEnv = process.env)
   return null;
 }
 
+/** SAIHANDOFF XXIV §7: machine-owned mid-turn intake outcome from the hook worker. */
+export interface OperatorAutoIntakeResult {
+  ok: boolean;
+  code?: string | null;
+  disposition?: string | null;
+  receipt?: string | null;
+  source?: string | null;
+  ticket?: string | null;
+  amended?: boolean;
+  added_requirements?: string[];
+  next_action?: string | null;
+  detail?: string | null;
+}
+
 /** The outcome of one ingress attempt. */
 export interface OperatorIngressAttempt {
   /** The envelope was delivered and the engine can read it. */
@@ -161,6 +202,8 @@ export interface OperatorIngressAttempt {
   sealStage?: string | null;
   /** T-442: exact broker sealing failure code (e.g. ORIGIN_SERVICE_UNAVAILABLE). */
   sealCode?: string | null;
+  /** SAIHANDOFF XXIV §7: machine-owned intake disposition when executed by the hook. */
+  autoIntake?: OperatorAutoIntakeResult | null;
 }
 
 /**
@@ -197,6 +240,28 @@ const EVENT_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "INGRESS_TASK_CARRIER_INVALID",
 ]);
 
+/**
+ * T-548 / SRC-390: the identity verdicts the authority broker actually returns.
+ *
+ * `NOT_HOST_DESCENDANT` is not a broker fault -- it is the identity proof's own
+ * answer that this caller did not descend from the registered host image
+ * (`tools/saipen_engine/host_authority_identity.py`). The `HOST_*` and
+ * `HOOK_NOT_FOUND` spellings are the hook-level names for the same fact, and
+ * `HOST_IMAGE_UNVERIFIED` is its signer-level variant. None of them means the
+ * service is sick, so none may land on `broker-unhealthy`: that sentence sends
+ * the operator to restart a broker that had just answered and takes the desktop
+ * down its broker-recovery route. The truthful state is the boundary one -- no
+ * trusted ingress exists for this caller on this host, so the command runs
+ * without operator authority instead of being reported as refused by a broken
+ * service.
+ */
+const HOST_IDENTITY_UNPROVEN_CODES: ReadonlySet<string> = new Set([
+  "NOT_HOST_DESCENDANT",
+  "HOST_NOT_DESCENDANT",
+  "HOOK_NOT_FOUND",
+  "HOST_IMAGE_UNVERIFIED",
+]);
+
 /** Refusals that mean no trusted boundary exists for this event at all. */
 const BOUNDARY_MISSING_CODES: ReadonlySet<string> = new Set([
   "PROJECT_UNBOUND",
@@ -210,6 +275,7 @@ export function operatorIngressStateForCode(
   const normalized = (code ?? "").trim().toUpperCase();
   if (normalized.includes("RUNTIME_STALE")) return "runtime-stale";
   if (normalized.includes("HOOK_STALE")) return "trusted-ingress-unavailable";
+  if (HOST_IDENTITY_UNPROVEN_CODES.has(normalized)) return "trusted-ingress-unavailable";
   if (BOUNDARY_MISSING_CODES.has(normalized)) return "trusted-ingress-unavailable";
   if (EVENT_REFUSAL_CODES.has(normalized)) return "operator-authorization-required";
   return "broker-unhealthy";
@@ -232,14 +298,7 @@ interface HookAnswer {
   authenticated?: boolean;
   seal?: HookSealDiagnostic | null;
   operator_origin?: unknown;
-}
-
-export function resolveOperatorIngressPython(env: NodeJS.ProcessEnv = process.env): string {
-  const declared = env.SAIPEN_PYTHON?.trim();
-  if (declared && existsSync(declared)) return declared;
-  const machine = "C:\\ProgramData\\SAI\\SAIPEN\\python\\3.11.9-64\\python.exe";
-  if (process.platform === "win32" && existsSync(machine)) return machine;
-  return "python";
+  auto_intake?: OperatorAutoIntakeResult | null;
 }
 
 async function attemptHostRecovery(input: {
@@ -316,6 +375,13 @@ export async function attemptOperatorIngress(input: {
   env?: NodeJS.ProcessEnv;
   timeoutMs?: number;
   python?: string;
+  /** T-749: Host-written carrier path for these exact bytes. */
+  carrierPath?: string | null;
+  /** T-752: explicit per-message revision identity. */
+  revisionId?: string | null;
+  /** SAIHANDOFF XXIV §7: request machine-owned intake inside the hook worker. */
+  autoIntake?: boolean;
+  midTurn?: boolean;
 }): Promise<OperatorIngressAttempt> {
   const env = input.env ?? process.env;
   const python = input.python ?? (env.SAIPEN_PYTHON?.trim() || resolveOperatorIngressPython(env));
@@ -353,6 +419,10 @@ export async function attemptOperatorIngress(input: {
     text: input.text,
     messageId: input.messageId,
     sessionId: input.sessionId,
+    carrierPath: input.carrierPath ?? null,
+    revisionId: input.revisionId ?? null,
+    autoIntake: input.autoIntake === true,
+    midTurn: input.midTurn === true,
   });
   const event = buildOperatorIngressEvent(envelope, {
     cwd: input.projectPath,
@@ -493,53 +563,6 @@ export async function attemptOperatorIngress(input: {
     sealed: true,
     sealStage: "sealed",
     sealCode: "OPERATOR_ORIGIN_SEALED",
+    autoIntake: answer.auto_intake ?? null,
   };
-}
-
-interface HookOutcome {
-  stdout: string;
-  exitCode: number | null;
-  error: string | null;
-}
-
-function runHook(
-  python: string,
-  args: string[],
-  payload: string,
-  cwd: string,
-  env: NodeJS.ProcessEnv,
-  timeoutMs: number,
-): Promise<HookOutcome> {
-  return new Promise<HookOutcome>((resolve) => {
-    let stdout = "";
-    let settled = false;
-    const child = spawn(python, args, {
-      cwd,
-      env,
-      windowsHide: true,
-      stdio: ["pipe", "pipe", "pipe"],
-    });
-    const finish = (outcome: HookOutcome): void => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      resolve(outcome);
-    };
-    const timer = setTimeout(() => {
-      child.kill();
-      finish({ stdout, exitCode: null, error: "the SAIPEN ingress hook did not answer in time" });
-    }, timeoutMs);
-    child.stdout.setEncoding("utf8");
-    child.stdout.on("data", (chunk: string) => {
-      stdout += chunk;
-    });
-    child.on("error", (error) =>
-      finish({ stdout, exitCode: null, error: `the SAIPEN ingress hook could not be started: ${error.message}` }),
-    );
-    child.on("close", (code) => finish({ stdout, exitCode: code, error: null }));
-    child.stdin.on("error", () => {
-      /* the hook may exit before reading stdin; the exit code is the verdict */
-    });
-    child.stdin.end(payload, "utf8");
-  });
 }

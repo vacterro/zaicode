@@ -7,6 +7,10 @@ import {
 } from "../zcode-protocol-v4/task-list-session-membership.js";
 import { resolveEffectiveBashShellSelection } from "@zcode/adapters/exec";
 import { inputIntentMetadata } from "../zcode-protocol-v4/commands/input-intent.js";
+import {
+  terminalReactivationRefusal,
+  unclassifiedGoalWriteReason,
+} from "../zcode-protocol-v4/commands/goal-generation-fence.js";
 import { createModelExecutionContext } from "./model-execution.js";
 import type { SendInputOptions } from "../app/types.js";
 import { repairPersistedRemoteSessionPaths, type TurnAttachment } from "@zcode/core";
@@ -87,8 +91,10 @@ import {
   buildSessionSnapshot,
   buildWorkspaceRef,
   formatProtocolModelSelection,
+  mapMessageWithParts,
   mapSessionEventForProtocol,
   mapSessionInfo,
+  mapSessionSettings,
   resolveSessionContextUsage,
   shouldExposeSessionEventToProtocol,
 } from "./mapper.js";
@@ -1229,13 +1235,182 @@ export async function createSession(
 export async function createSessionRecordForV4(
   context: ZCodeProtocolAgentServerContext,
   rawParams: unknown,
+  options?: { dedupeParentReplacement?: boolean },
 ) {
-  return createSessionWithProjection(context, rawParams, undefined, async (record) => ({
-    value: { sessionId: record.app.sessionId },
-  }));
+  return createSessionWithProjection(
+    context,
+    rawParams,
+    undefined,
+    async (record) => ({
+      value: { sessionId: record.app.sessionId },
+    }),
+    options,
+  );
+}
+
+/**
+ * T-756: in-flight replacement creations keyed by workspace + original session.
+ * Scanning `context.sessions` is only a check; it cannot serialize the create
+ * that has not registered its record yet. Two genuinely concurrent fallbacks
+ * must converge on ONE replacement, so the await itself is the lock.
+ */
+const replacementCreationsInFlight = new WeakMap<
+  ZCodeProtocolAgentServerContext,
+  Map<string, Promise<unknown>>
+>();
+
+function findReplacementCreationReceipt(
+  context: ZCodeProtocolAgentServerContext,
+  workspaceKey: string,
+  parentSessionId: string,
+): ZCodeProtocolSessionRecord | null {
+  for (const existing of context.sessions.values()) {
+    if (
+      String(existing.parentSessionId ?? "") !== parentSessionId ||
+      existing.taskType !== "interactive" ||
+      existing.workspace.workspaceKey !== workspaceKey
+    ) {
+      continue;
+    }
+    return existing;
+  }
+  return null;
+}
+
+export interface ReplacementSingleFlightInput<T> {
+  context: ZCodeProtocolAgentServerContext;
+  workspaceKey: string;
+  parentSessionId: string;
+  /** The loaded record, when this process already materialized the replacement. */
+  findLoaded: () => ZCodeProtocolSessionRecord | null;
+  /** A persisted replacement, when the creating process already exited. */
+  findPersisted: () => Promise<string | null>;
+  project: (record: ZCodeProtocolSessionRecord) => Promise<{ value: T }>;
+  create: () => Promise<T>;
+}
+
+/**
+ * T-756 / MODE2-42 §5: genuinely single-flight replacement creation.
+ *
+ * Scanning loaded sessions is a check, not a serialization boundary: two create
+ * requests can both observe `absence` before either awaits materialization. The
+ * in-flight await IS the boundary here, so the second request joins the first
+ * instead of minting a competing conversation. A failed attempt releases the
+ * slot, so recovery can retry; a persisted replacement from a previous process
+ * is reused rather than duplicated.
+ */
+export async function createReplacementSingleFlight<T>(
+  input: ReplacementSingleFlightInput<T>,
+): Promise<T> {
+  const { context, workspaceKey, parentSessionId } = input;
+  let inFlight = replacementCreationsInFlight.get(context);
+  if (!inFlight) {
+    inFlight = new Map();
+    replacementCreationsInFlight.set(context, inFlight);
+  }
+  const map = inFlight;
+  const key = `${workspaceKey}\u0000${parentSessionId}`;
+  for (let pass = 0; pass < 2; pass += 1) {
+    const loaded = input.findLoaded();
+    if (loaded) {
+      context.logger?.info("v4 recovery replacement reused existing creation receipt", {
+        event: "zcode_protocol.session_create.replacement_reused",
+        module: "bootstrap.zcode_protocol",
+        parentSessionId,
+        sessionId: loaded.app.sessionId,
+        workspaceKey,
+      });
+      return (await input.project(loaded)).value;
+    }
+    const running = map.get(key);
+    if (running) {
+      await running.catch(() => undefined);
+      const settled = input.findLoaded();
+      if (settled) {
+        context.logger?.info("v4 recovery replacement joined concurrent creation", {
+          event: "zcode_protocol.session_create.replacement_joined",
+          module: "bootstrap.zcode_protocol",
+          parentSessionId,
+          sessionId: settled.app.sessionId,
+          workspaceKey,
+        });
+        return (await input.project(settled)).value;
+      }
+      // The joined attempt failed; loop once with the released slot.
+      continue;
+    }
+    // Reserve the slot SYNCHRONOUSLY, before any await: reserving after an
+    // awaited check is the exact race this function exists to close.
+    let attempt: Promise<T>;
+    attempt = (async () => {
+      const persisted = await input.findPersisted();
+      if (persisted) {
+        context.logger?.info("v4 recovery replacement reused persisted identity", {
+          event: "zcode_protocol.session_create.replacement_persisted",
+          module: "bootstrap.zcode_protocol",
+          parentSessionId,
+          sessionId: persisted,
+          workspaceKey,
+        });
+        // No record is materialized in this process: the caller gets the one
+        // durable replacement identity and resumes it, like createSession.
+        return { sessionId: persisted } as T;
+      }
+      return input.create();
+    })().finally(() => {
+      if (map.get(key) === attempt) map.delete(key);
+    });
+    map.set(key, attempt);
+    return attempt;
+  }
+  // Two joined attempts failed in a row; make one final serialized attempt.
+  return input.create();
 }
 
 async function createSessionWithProjection<T>(
+  context: ZCodeProtocolAgentServerContext,
+  rawParams: unknown,
+  trace: ZCodeProtocolTrace | undefined,
+  project: (
+    record: ZCodeProtocolSessionRecord,
+  ) => Promise<{ value: T; phaseDurationsMs?: SnapshotPhaseDurationsMs; messageCount?: number }>,
+  options?: { dedupeParentReplacement?: boolean },
+): Promise<T> {
+  const params = parseParams(zcodeSessionCreateParamsSchema, rawParams);
+  if (!options?.dedupeParentReplacement || !params.parentSessionId) {
+    return createSessionWithProjectionInner(context, rawParams, trace, project);
+  }
+  const parentSessionId = String(params.parentSessionId);
+  const workspaceKey = params.workspace.workspaceKey;
+  const workspacePath = params.workspace.workspacePath;
+  return createReplacementSingleFlight<T>({
+    context,
+    workspaceKey,
+    parentSessionId,
+    findLoaded: () => findReplacementCreationReceipt(context, workspaceKey, parentSessionId),
+    findPersisted: async () => {
+      const store = context.deps.sessionStore;
+      if (!store?.listSessions) return null;
+      try {
+        const sessions = await store.listSessions({
+          directory: workspacePath,
+          taskTypes: ["interactive"],
+          limit: 200,
+        });
+        const match = sessions.find((session) => String(session.parentID ?? "") === parentSessionId);
+        return match ? String(match.id) : null;
+      } catch {
+        // An unreadable index is not proof that no replacement exists; the
+        // creation below is still serialized by the in-flight slot.
+        return null;
+      }
+    },
+    project,
+    create: () => createSessionWithProjectionInner(context, rawParams, trace, project),
+  });
+}
+
+async function createSessionWithProjectionInner<T>(
   context: ZCodeProtocolAgentServerContext,
   rawParams: unknown,
   trace: ZCodeProtocolTrace | undefined,
@@ -1247,11 +1422,25 @@ async function createSessionWithProjection<T>(
   const startedAt = Date.now();
   if (params.sessionId && !params.importedHistory) {
     // 普通 session/create 若允许外部指定 id，会覆盖 context.sessions 里的 active record，
-    // 造成运行中会话被接管、runtime 泄漏或后续 setModel/sendPrompt 路由错位。
-    throw new ProtocolRequestError(
-      -32602,
-      "sessionId is only supported for imported history creates",
-    );
+    // 造成运行中会话被接管、runtime 泄漏或后续 setModel/sendPrompt 路由错位。因此已存在的
+    // id 一律拒绝（接管防护完整保留）。但 Host 私有 Director audit lane 需要以固定身份
+    // （director-a3-*，见 zaicodeDirectorAuditSession.ts）首次创建它的私有审计会话，该 id
+    // 是进程内派生的、不指向任何已有会话；仅当该 id 既无活跃 record 也无持久化会话时允许
+    // 创建，已存在时调用方必须走 resume。
+    const pinnedId = params.sessionId as SessionId;
+    if (context.sessions.has(pinnedId)) {
+      throw new ProtocolRequestError(
+        -32602,
+        "sessionId is only supported for imported history creates",
+      );
+    }
+    const persisted = (await context.deps.sessionStore?.getSession(pinnedId)) ?? null;
+    if (persisted) {
+      throw new ProtocolRequestError(
+        -32602,
+        "sessionId already exists; resume the session instead of re-creating it",
+      );
+    }
   }
   const sessionId = (params.sessionId ?? createSessionId()) as SessionId;
   const workspace = params.workspace;
@@ -1275,6 +1464,9 @@ async function createSessionWithProjection<T>(
     false,
     { kind: "host" },
     trace,
+    // 首次创建（含固定身份的 Director audit 私有会话）与普通 create 一样是全新身份；
+    // 仅历史导入沿用 undefined —— 导入路径自己写历史并 resume。
+    !params.importedHistory ? true : undefined,
   );
   const recordCreateDurationMs = Date.now() - recordStartedAt;
   context.assertServing?.();
@@ -1683,6 +1875,7 @@ export async function listSessionSubagents(
   context: ZCodeProtocolAgentServerContext,
   rawParams: unknown,
   persistedMessages?: MessageWithParts[],
+  options?: { activeBranchOnly?: boolean },
 ) {
   const params = parseParams(zcodeSessionSubagentsParamsSchema, rawParams ?? {});
   const store = context.deps.sessionStore;
@@ -1713,18 +1906,44 @@ export async function listSessionSubagents(
       `Session not found: ${params.sessionId}`,
     );
   }
-  const messages = persistedMessages ?? (await store.messages({ sessionID: parentSession.id }));
+  const canUseParentActiveBranch =
+    !persistedMessages &&
+    Boolean(store.activeBranchMessages) &&
+    Boolean(parentSession.revert?.branchCutAfterMessageID) &&
+    Boolean(parentSession.revert?.keptMessageIDs) &&
+    !parentSession.revert?.createdMessageID;
+  const messages = persistedMessages
+    ? persistedMessages
+    : canUseParentActiveBranch
+      ? await store.activeBranchMessages!({
+          sessionID: parentSession.id,
+          branchCutAfterMessageID: parentSession.revert!.branchCutAfterMessageID!,
+          keptMessageIDs: parentSession.revert!.keptMessageIDs!,
+        })
+      : await store.messages({ sessionID: parentSession.id });
+  const effectiveParentSession =
+    options?.activeBranchOnly || canUseParentActiveBranch
+      ? { ...parentSession, revert: undefined }
+      : parentSession;
   const parentEvents = liveParent
     ? await liveParent.eventStore.getEvents(parentSession.id).catch(() => [])
     : [];
-  const childSessionIds = collectSubagentChildSessionIds(parentSession, messages, parentEvents);
+  const childSessionIds = collectSubagentChildSessionIds(effectiveParentSession, messages, parentEvents);
   const childEntries = await Promise.all(
     childSessionIds.map(async (childSessionId) => {
       const childSession = await store.getSession(childSessionId as SessionId);
       if (!childSession || childSession.taskType !== "subagent_child") return null;
-      const childMessages = await store.messages({
-        sessionID: childSession.id,
-      });
+      const childMessages =
+        store.activeBranchMessages &&
+        childSession.revert?.branchCutAfterMessageID &&
+        childSession.revert.keptMessageIDs &&
+        !childSession.revert.createdMessageID
+          ? await store.activeBranchMessages({
+              sessionID: childSession.id,
+              branchCutAfterMessageID: childSession.revert.branchCutAfterMessageID,
+              keptMessageIDs: childSession.revert.keptMessageIDs,
+            })
+          : await store.messages({ sessionID: childSession.id });
       const liveChild = context.sessions.get(childSessionId);
       const childProjection = liveChild
         ? await liveChild.app.runtime.getProjection().catch(() => undefined)
@@ -1740,7 +1959,7 @@ export async function listSessionSubagents(
     : undefined;
   const projection = projectSessionSubagents({
     revision: liveParent?.stateRevision ?? parentSession.time.updated,
-    parentSession,
+    parentSession: effectiveParentSession,
     messages,
     childSessionsById: new Map(
       persistedChildren.map((entry) => [entry.childSessionId, entry.childSession]),
@@ -1880,8 +2099,11 @@ export async function readMessages(context: ZCodeProtocolAgentServerContext, raw
     ? allMessages.findIndex((message) => String(message.info.id) === params.afterMessageId)
     : -1;
   const messages = afterMessageIndex >= 0 ? allMessages.slice(afterMessageIndex + 1) : allMessages;
+  // T-550: this read also returns the wire shape, so it must go through the same
+  // projection as the snapshot — a persisted file part without a reference would
+  // otherwise fail the client-side schema exactly like the snapshot did.
   return {
-    messages: params.limit ? messages.slice(-params.limit) : messages,
+    messages: (params.limit ? messages.slice(-params.limit) : messages).map(mapMessageWithParts),
   };
 }
 
@@ -2125,7 +2347,7 @@ async function runCompactTurnInBackground(
       record.activeAbortController = undefined;
     }
   }
-  await afterStateMutation(context, record, mutationReason);
+  await afterStateMutationSettingsOnly(context, record, mutationReason);
 }
 
 export async function goalSession(context: ZCodeProtocolAgentServerContext, rawParams: unknown) {
@@ -2184,10 +2406,38 @@ export async function goalSession(context: ZCodeProtocolAgentServerContext, rawP
   }
 
   if (params.action === "resume") {
-    const target = await record.app.updateTargetStatus("active");
+    // P2: the legacy resume used to set status back to active in place, which
+    // silently revived a terminal generation under the same targetID. The same
+    // decision `resumeGoal` performs; no ledger, no authority.
+    const currentTarget = await record.app.readTarget();
+    const reactivationRefusal = terminalReactivationRefusal(
+      currentTarget,
+      await record.app.readLatestHumanIngress?.(),
+    );
+    if (reactivationRefusal) {
+      return {
+        response: reactivationRefusal,
+        snapshot: await snapshot(context, record),
+        startedTurn: false,
+      };
+    }
+    const target = await record.app.updateTargetStatus("active", undefined, currentTarget
+      ? {
+          targetID: currentTarget.targetID,
+          status: currentTarget.status,
+          updatedAt: currentTarget.time.updated,
+        }
+      : undefined);
     if (!target) {
       return {
         response: "No goal to resume.",
+        snapshot: await snapshot(context, record),
+        startedTurn: false,
+      };
+    }
+    if (target.targetID !== currentTarget?.targetID || target.status !== "active") {
+      return {
+        response: "The durable goal changed before resume; resend the command explicitly.",
         snapshot: await snapshot(context, record),
         startedTurn: false,
       };
@@ -2222,12 +2472,38 @@ export async function goalSession(context: ZCodeProtocolAgentServerContext, rawP
     };
   }
 
-  // App 输入框里的 `/goal 新目标` 是用户显式提交的新目标；已有目标时继续要求
-  // replace 会让用户以为目标已变更但数据库仍保留旧目标。这里把重复 set 收敛成 replace 语义。
-  const replacesExistingGoal =
-    params.action === "replace" || Boolean(await record.app.readTarget());
+  const existingTarget = await record.app.readTarget();
+  const replacesExistingGoal = params.action === "replace" || Boolean(existingTarget);
 
-  const target = await record.app.setTarget({ objective, status: "active" });
+  // Wave 1: the legacy op used to write straight to the store, bypassing the
+  // fence entirely. Route it through the SAME decision: this op carries no
+  // admission classification, so it cannot be proven human and cannot be used
+  // by an automatic caller to resurrect a terminal generation. Replacing a
+  // LIVE goal keeps its existing manual `replace` semantics (the operator's own
+  // new objective) — only writing over a terminal generation is refused.
+  const staleReason = unclassifiedGoalWriteReason(existingTarget);
+  if (staleReason) {
+    throw new Error(`goal write refused: ${staleReason}`);
+  }
+
+  const target = await record.app.setTarget({
+    objective,
+    status: "active",
+    // Wave 1: the same compare-and-apply the v4 fence uses. The legacy op has no
+    // admission-classified provenance, so it can never be proven automatic-only;
+    // the row-conditioned write still refuses a generation that changed between
+    // the read above and this write instead of silently minting a new one.
+    ...(existingTarget
+      ? {
+          expectedTargetID: existingTarget.targetID,
+          expectedTargetStatus: existingTarget.status,
+          expectedTargetUpdatedAt: existingTarget.time.updated,
+        }
+      : {}),
+  });
+  if (existingTarget && target.targetID === existingTarget.targetID) {
+    throw new Error("goal write refused: the durable goal changed before the write");
+  }
   return await continueGoalAfterChange(context, record, {
     inputId: params.inputId,
     reason: replacesExistingGoal ? "goal_replaced" : "goal_set",
@@ -2480,7 +2756,7 @@ async function runPromptTurnInBackground(
     record.activeAutomationId = previousAutomationId;
     record.activeOffPeakTaskId = previousOffPeakTaskId;
   }
-  await afterStateMutation(context, record, mutationReason);
+  await afterStateMutationSettingsOnly(context, record, mutationReason);
 }
 
 function buildPromptTurnToolDisallowlist(
@@ -2592,7 +2868,7 @@ async function runGoalContinuationInBackground(
       record.activeAbortController = undefined;
     }
   }
-  await afterStateMutation(context, record, mutationReason);
+  await afterStateMutationSettingsOnly(context, record, mutationReason);
 }
 
 export async function stopSession(context: ZCodeProtocolAgentServerContext, rawParams: unknown) {
@@ -2612,7 +2888,7 @@ export async function stopSession(context: ZCodeProtocolAgentServerContext, rawP
   }
   record.activeAbortController?.abort(new Error("ZCode Protocol session stopped"));
   if (pausedTarget) {
-    await afterStateMutation(context, record, "session_stop_goal_paused");
+    await afterStateMutationSettingsOnly(context, record, "session_stop_goal_paused");
   }
   return {};
 }
@@ -2680,7 +2956,7 @@ export async function cancelBackgroundTask(
   const result = await record.app.cancelBackgroundTask(params.taskId);
   // 后台 bash 取消是运行态变更，不会经过普通 prompt 终态。
   // 取消后立即发 state.updated，让桌面 continuous 和手机 replayable 都通过各自 snapshot 边界刷新投影。
-  await afterStateMutation(context, record, "background_task_cancelled");
+  await afterStateMutationSettingsOnly(context, record, "background_task_cancelled");
   return result;
 }
 
@@ -3290,6 +3566,7 @@ async function materializeSessionRecord(
   resume: boolean,
   source: SessionStartupPreferencesSource,
   trace?: ZCodeProtocolTrace,
+  freshIdentity?: true,
 ): Promise<ZCodeProtocolSessionRecord> {
   const startupPreferences = await resolveSessionStartupPreferences(
     context,
@@ -3297,7 +3574,7 @@ async function materializeSessionRecord(
     source,
     trace,
   );
-  return createRecord(context, params, sessionId, resume, startupPreferences, trace);
+  return createRecord(context, params, sessionId, resume, startupPreferences, trace, freshIdentity);
 }
 
 async function createRecord(
@@ -3307,6 +3584,7 @@ async function createRecord(
   resume: boolean,
   startupPreferences: SessionStartupPreferences,
   trace?: ZCodeProtocolTrace,
+  freshIdentity?: true,
 ): Promise<ZCodeProtocolSessionRecord> {
   const workspace =
     "workspace" in params && params.workspace
@@ -3339,6 +3617,7 @@ async function createRecord(
     env: context.deps.env,
     eventStore,
     resume,
+    freshIdentity,
     runtimeConfig: {
       mode: "mode" in params ? params.mode : undefined,
       modelSelection: "model" in params ? toRuntimeModelSelection(initialModel) : undefined,
@@ -3571,15 +3850,33 @@ async function snapshotWithDiagnostics(
       readSessionContextUsageBreakdownEvents(record),
     ),
   ]);
-  // T-471: 首屏只要最后 N 条，就不该先把整条 transcript 读出来再切片。只有投影可能是
-  // 非恒等映射（会话有 rewind 账本或 rewind 事件）时才必须读全量——那时尾部切片会
-  // 错误地保留被回滚的旧分支。无 rewind 时 projectActiveSessionMessages 是恒等，
-  // 先按 limit 取尾部与"全量后 slice(-limit)"逐字节等价。
-  const boundedHistory = !hasActiveConversationRewind(session, rewindEvents);
-  const persistedMessages = await measureSnapshotPhase("persistedMessages", () =>
-    readSessionMessages(context, record, boundedHistory ? options.messageLimit : undefined),
+  const store = context.deps.sessionStore;
+  const hasLegacyRewindEvent = rewindEvents.some(
+    (event) => parseActiveConversationRewindPayload(event) !== null,
   );
-  const messages = projectActiveSessionMessages(persistedMessages, session, rewindEvents);
+  const canUseActiveBranchSql =
+    Boolean(store?.activeBranchMessages) &&
+    Boolean(session?.revert?.branchCutAfterMessageID) &&
+    Boolean(session?.revert?.keptMessageIDs) &&
+    !session?.revert?.createdMessageID &&
+    !hasLegacyRewindEvent;
+  const boundedHistory = !hasActiveConversationRewind(session, rewindEvents);
+  const messages = canUseActiveBranchSql
+    ? await measureSnapshotPhase("persistedMessages", () =>
+        store!.activeBranchMessages!({
+          sessionID: record.app.sessionId as SessionId,
+          branchCutAfterMessageID: session!.revert!.branchCutAfterMessageID!,
+          keptMessageIDs: session!.revert!.keptMessageIDs!,
+          ...(options.messageLimit && options.messageLimit > 0 ? { limit: options.messageLimit } : {}),
+        }),
+      )
+    : projectActiveSessionMessages(
+        await measureSnapshotPhase("persistedMessages", () =>
+          readSessionMessages(context, record, boundedHistory ? options.messageLimit : undefined),
+        ),
+        session,
+        rewindEvents,
+      );
   const buildStartedAt = Date.now();
   const builtSnapshot = await buildSessionSnapshot({
     app: record.app,
@@ -3804,11 +4101,28 @@ async function readActiveSessionMessages(
   context: ZCodeProtocolAgentServerContext,
   record: ZCodeProtocolSessionRecord,
 ): Promise<MessageWithParts[]> {
-  const [messages, session, rewindEvents] = await Promise.all([
-    readSessionMessages(context, record),
+  const [session, rewindEvents] = await Promise.all([
     getPersistedSession(context, record.app.sessionId),
     readSessionRewindEvents(record),
   ]);
+  const store = context.deps.sessionStore;
+  const hasLegacyRewindEvent = rewindEvents.some(
+    (event) => parseActiveConversationRewindPayload(event) !== null,
+  );
+  if (
+    store?.activeBranchMessages &&
+    session?.revert?.branchCutAfterMessageID &&
+    session.revert.keptMessageIDs &&
+    !session.revert.createdMessageID &&
+    !hasLegacyRewindEvent
+  ) {
+    return await store.activeBranchMessages({
+      sessionID: record.app.sessionId as SessionId,
+      branchCutAfterMessageID: session.revert.branchCutAfterMessageID,
+      keptMessageIDs: session.revert.keptMessageIDs,
+    });
+  }
+  const messages = await readSessionMessages(context, record);
   return projectActiveSessionMessages(messages, session, rewindEvents);
 }
 
@@ -4035,6 +4349,33 @@ const CONFIG_ONLY_MUTATION_REASONS = new Set([
   "thought_level_changed",
   "mode_changed",
 ]);
+
+/**
+ * T-599: Lightweight settings-only variant of `afterStateMutation` for callers
+ * that discard the returned snapshot (v4 Clear/stop/turn/compact/goal events).
+ * Emits the exact same `state.updated` notification with `settings` without
+ * reading SQLite history, hydrating image artifacts, or scanning slash commands.
+ */
+export async function afterStateMutationSettingsOnly(
+  context: ZCodeProtocolAgentServerContext,
+  record: ZCodeProtocolSessionRecord,
+  reason: string,
+): Promise<void> {
+  if (!record.activeAbortController) {
+    await ensureSessionModelAvailable(context, record);
+  }
+  record.stateRevision++;
+  const configOnlyMutation = CONFIG_ONLY_MUTATION_REASONS.has(reason);
+  if (!configOnlyMutation) {
+    record.updatedAt = Date.now();
+  }
+  const runtimeProjection = await record.app.runtime.getProjection();
+  const settings = await mapSessionSettings(record.app, {
+    currentModelContextWindow: runtimeProjection.contextWindow,
+    modelAvailability: "current",
+  });
+  emitStateUpdated(context, record, reason, settings);
+}
 
 export async function afterStateMutation(
   context: ZCodeProtocolAgentServerContext,

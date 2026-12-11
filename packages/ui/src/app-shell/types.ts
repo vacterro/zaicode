@@ -29,7 +29,7 @@ import type {
   WorkspaceSidePaneState,
 } from "@/lib/workspaceSidePane.js";
 import type { TreemappingSidePaneTab } from "@/lib/workspaceSidePane.js";
-import type { WorkspaceZCodeUIState } from "@/store/zcodeSessionStore.js";
+import type { WorkspaceZCodeUIState, DraftRecoveryIncident } from "@/store/zcodeSessionStore.js";
 import type { RemoteConnectionLogEntry } from "@/hooks/useRemoteConnectionLogs.js";
 import type { Theme } from "@/useTheme.js";
 import type {
@@ -118,7 +118,13 @@ export interface GitChangeSummary {
 }
 
 // ZAICODE: "saihome" is SAIHOME, the operator home (T-56); it is never the composer ("chat").
-export type WorkspaceMainView = "chat" | "automations" | "plugin-store" | "zaicode" | "saihome";
+export type WorkspaceMainView =
+  | "chat"
+  | "automations"
+  | "plugin-store"
+  | "zaicode"
+  | "saihome"
+  | "ai-director";
 
 export interface WorkspaceShellLayoutProps extends Omit<AppProps, "baseFeedbackService"> {
   workspaceReadOnlyReason?: string;
@@ -226,6 +232,7 @@ export interface WorkspaceShellLayoutProps extends Omit<AppProps, "baseFeedbackS
     targetWorkspaceIdentity?: string,
     targetWorkspacePurpose?: import("@zcode/shared").WorkspacePurpose,
     createSource?: SessionCreateSource,
+    recoveryIncident?: DraftRecoveryIncident | null,
   ) => void;
   handleOpenCommandCenter: () => void;
   handleRefreshGit: () => void;

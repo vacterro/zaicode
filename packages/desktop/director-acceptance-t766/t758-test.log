@@ -1,0 +1,18 @@
+(node:17620) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ T-758 XXV §3: the supervisory prompt mandates proactive discovery, not waiting (1.0602ms)
+✔ T-758 XXV §3: an unexamined project is labelled NOT ESTABLISHED with no producers (0.6831ms)
+✔ T-758 XXV §6: WAIT_FOR_DEPENDENCY without an assigned producer is refused (1.0707ms)
+✔ T-758 XXV §6: a voided wait settles instead of stalling forever (1.3104ms)
+✔ T-758 XXV §6/§9: the Host wires producer refusal, meaningful lifecycle and audit dispatch (0.9844ms)
+✔ T-758 XXV §9: the shared lifecycle vocabulary exposes every required state (0.4257ms)
+✔ T-758 XXV §6: a progressed handoff is not re-reconciled or downgraded (5.847ms)
+✔ T-758: a project with no recorded lifecycle evidence projects as unexamined, never fabricated clean (0.6085ms)
+ℹ tests 8
+ℹ suites 0
+ℹ pass 8
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1437.5757

@@ -151,11 +151,6 @@ export function ZaicodeDriftSettings({
             checked={settings.notifyOnComplete}
             onChange={(value) => updateSettings({ notifyOnComplete: value })}
           />
-          <BooleanField
-            label="Ask before deleting evidence"
-            checked={settings.confirmDeleteEvidence}
-            onChange={(value) => updateSettings({ confirmDeleteEvidence: value })}
-          />
         </div>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <label className="text-foreground-subtle">
@@ -219,8 +214,7 @@ export function ZaicodeDriftSettings({
         </div>
         <p className="text-ui-xs text-foreground-subtlest">
           Evidence is read-only. Retiring a session removes its marker but keeps the archived
-          files; deleting evidence is an explicit action that{" "}
-          {settings.confirmDeleteEvidence ? "asks first" : "deletes without asking"}.
+          files; deleting evidence is an explicit action that deletes without asking.
         </p>
       </div>
     </details>

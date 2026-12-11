@@ -1,0 +1,42 @@
+{
+  "ticket": "SAIHANDOFF-XXIX-BOOTSTRAP",
+  "scenario": "director-on-only-operator-action",
+  "classification": [
+    "controlled fixture SAIPEN settlement",
+    "distinct controlled Director model (t427-stub/SAIFREN-DIRECTOR) supervises while executor turns stay on t427-stub/SAIFREN",
+    "genuine packaged product model/tool execution; no operator turn was submitted by the driver",
+    "NOT live-provider evidence (SAIHANDOFF §24)"
+  ],
+  "executablePath": "V:\\___VAC\\__K\\__CODE\\_AI_STUFF_AGENTIC\\_ZAICODE\\zcode\\packages\\desktop\\dist-next\\win-unpacked\\ZAICODE.exe",
+  "executableSha256": "5d974d7c9c3d1733ba8f70aa4b81a1a83ae5505ef3dc1b7556600d1e930af21b",
+  "asarSha256": "1e4bca3a7321e6e950053adb4ba0fbfefda5053d1a0e5b65b6e48d510ef389e2",
+  "buildMetadata": {
+    "appVersion": "0.0.3",
+    "buildCommitId": "6a293bdc",
+    "sourceRevision": "6a293bdc3cda2af459bc7d4a24770c23a0c42815",
+    "sourceFingerprint": "312b90541575f6e1f9e1357a3c4b37b3d53a416c0bd7350bdf9806aecc5a594c",
+    "workingTreeDirty": true,
+    "buildTime": "2026-12-08T02:54:45.613Z",
+    "updateChannel": "local",
+    "runtimePackageIdentity": "zaicode-a871c99e1e03989a15ff3e67c698dfb954a6d7e74c094666bf06581d08adebd2",
+    "electronBuilderVersion": "26.8.1"
+  },
+  "driverNodeVersion": "v26.13.1",
+  "supervisingModel": "t427-stub/SAIFREN-DIRECTOR",
+  "executorModel": "t427-stub/SAIFREN",
+  "checks": {},
+  "observations": {
+    "profile": "V:\\_TEMP_\\zaicode-director-bootstrap-ChRfxU",
+    "initialSource": "content:a2d321dd9389946cb80e60fffc765cc44d2750d0aff3c319ba51edb044b1bed7",
+    "seededSource": "export function add(a, b) { return a - b; }\nexport function divide(a, b) { return a / b; }\n",
+    "sessionsBeforeDirectorOn": [],
+    "providerRequestsBeforeDirectorOn": 0,
+    "providerRequests": [],
+    "fixtureSaipenLayers": 0
+  },
+  "startedAt": "2026-12-08T04:28:52.807Z",
+  "pass": false,
+  "error": "AssertionError [ERR_ASSERTION]: the project appears in the AI Director project list\n    at main (V:\\___VAC\\__K\\__CODE\\_AI_STUFF_AGENTIC\\_ZAICODE\\zcode\\packages\\desktop\\scripts\\verify-director-bootstrap-e2e.cjs:229:12)",
+  "finishedAt": "2026-12-08T04:30:10.547Z",
+  "durationMs": 77740
+}

@@ -116,6 +116,7 @@ export const ZAICODE_ICON_SLOTS = {
   // ... and every sidebar menu line.
   "nav.saihome": House,
   "nav.scheduler": CalendarClock,
+  "nav.aiDirector": Shield,
   "nav.search": Search,
   "nav.plugins": Blocks,
   "nav.timers": AlarmClock,

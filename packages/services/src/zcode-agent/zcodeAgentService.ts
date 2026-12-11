@@ -1,4 +1,5 @@
 import { requestPluginReferenceCatalog } from "#src/zcode-agent/pluginReferenceCatalogRequest.js";
+import { DirectorInferenceWorkers } from "../zaicode/zaicodeDirectorWorkerCleanup.js";
 import {
   localTtftFactsSchema,
   sessionDebugSnapshotSchema,
@@ -72,6 +73,15 @@ import {
   summarizeOfficialMcpIdentityHeaders,
   zcodeProtocolEmptyResultSchema,
   zcodeProtocolMethods,
+  zcodeStorageCleanNowRequestSchema,
+  zcodeStorageCleanupResultSchema,
+  zcodeStorageConfigUpdateSchema,
+  zcodeStorageOptimizeRequestSchema,
+  zcodeStorageOptimizeResultSchema,
+  zcodeStoragePinStateSchema,
+  zcodeStoragePinTargetSchema,
+  zcodeStoragePinUpdateSchema,
+  zcodeStorageRetentionConfigSchema,
   zcodeProtocolNotifications,
   zcodeMcpTelemetryEventSchema,
   zcodeMcpResourceSamplesSchema,
@@ -104,6 +114,10 @@ import {
   type ZCodeAutomationRun,
   zcodeWorkspaceUpdateOffPeakToolPolicyResultSchema,
   zcodeWorkspaceUpdateDynamicWorkflowPolicyResultSchema,
+  zcodeWorkspaceUpdateAutoRetryPolicyResultSchema,
+  zcodeWorkspaceUpdateQualityPolicyResultSchema,
+  type ZCodeAutoRetryPolicySnapshot,
+  type ZaicodeQualityPolicySnapshot,
   type DynamicWorkflowClientConfig,
   type AgentLaneResourceSample,
   type ProcessResourceCliLane,
@@ -224,6 +238,11 @@ import type {
   ZCodeAgentConnectionFlowParams,
   ZCodeAgentSessionsIndexSubscribeParams,
   ZCodeAgentWorkspaceConfigSubscribeParams,
+  ZCodeStorageCleanupPassResult,
+  ZCodeStorageOptimizeResult,
+  ZCodeStorageRetentionConfig,
+  ZCodeStorageStatusResult,
+  ZCodeAgentSetSessionPinParams,
 } from "./zcodeAgent.js";
 import {
   backgroundBashOutputResultSchema,
@@ -320,6 +339,10 @@ const cuaOperationLogger = createServiceLogger("cua-operation-turn");
 const PLUGIN_MANAGEMENT_WORKSPACE_DIR_NAME = "plugin-workspace";
 // 状态探测完成后释放闲置的 MCP 子进程；只作用于控制面，不回收会话进程。
 const MCP_STATUS_LANE_IDLE_TIMEOUT_MS = 5 * 60_000;
+// T-723 §9: 插件控制面同样没有会话转或流式输出，请求归零即真正空闲；
+// 此前该独立进程只启动不回收，每个打开过的 workspace 都常驻一个 app-server。
+// 与 MCP 状态通道同一机制：下一次插件操作按需冷启动。
+const PLUGIN_LANE_IDLE_TIMEOUT_MS = 5 * 60_000;
 // 官方 Claude marketplace 首次接入需要 clone/copy GitHub 仓库，30s 默认协议超时会杀掉健康 agent。
 // 插件市场管理属于低频网络 I/O 操作，单独放宽超时，不影响普通会话消息的实时失败边界。
 const PLUGIN_MANAGEMENT_REQUEST_TIMEOUT_MS = 5 * 60_000;
@@ -704,6 +727,7 @@ function buildSessionSendParams(
     // 执行身份/约束不是可忽略的兼容字段；旧 Worker 不支持时必须失败，不能静默剥掉。
     ...(params.modelSelection ? { modelSelection: params.modelSelection } : {}),
     ...(params.modelExecution ? { modelExecution: params.modelExecution } : {}),
+    ...(params.auditCampaignId !== undefined ? { auditCampaignId: params.auditCampaignId } : {}),
     inputId: params.inputId,
     queryId: params.queryId,
     content: params.content,
@@ -863,6 +887,8 @@ interface CreateZCodeAgentServiceOptions extends Omit<
 > {
   /** 仅供 MCP 状态探测进程使用，不能把空闲回收传给 chat。 */
   mcpStatusIdleTimeoutMs?: number;
+  /** 仅供插件控制面进程使用；同样不能把空闲回收传给 chat。 */
+  pluginIdleTimeoutMs?: number;
   accountProviderConfigSource?: ProviderSource<AccountProviderConfigSnapshot>;
   accountRequestAuthService?: IAccountRequestAuthService;
   /** Desktop Host 请求 Main 登记 Agent 已授权的精确本地视频路径。 */
@@ -890,6 +916,20 @@ interface CreateZCodeAgentServiceOptions extends Omit<
    * dynamicWorkflowEnabled。缺省不传（纯 CLI 装配）= 永远关闭，与 CLI 缺省一致。
    */
   resolveDynamicWorkflowClientConfig?: () => Promise<DynamicWorkflowClientConfig | undefined>;
+  /**
+   * T-653: the durable, host-readable mirror of the renderer's ONE Auto Retry
+   * projection. The Host owns retry timing, so the CLI queue-recovery planner
+   * must resolve the same global/project/session preference the operator sees.
+   * Absent (pure CLI / tests) = no push and the CLI keeps its built-in default.
+   * It never starts a failed-operation retry by itself.
+   */
+  resolveAutoRetryPolicySnapshot?: () => Promise<ZCodeAutoRetryPolicySnapshot | null | undefined>;
+  /**
+   * T-650: the durable quality policy mirror. Same durable document and push
+   * pattern as Auto Retry; absent = the CLI keeps the legacy continuation
+   * ceiling and completion semantics.
+   */
+  resolveQualityPolicySnapshot?: () => Promise<ZaicodeQualityPolicySnapshot | null | undefined>;
   resolveOffPeakTaskService?: () =>
     | Pick<IOffPeakTaskService, "createTask" | "list" | "getCodingPlanSupport">
     | undefined;
@@ -1081,9 +1121,12 @@ export function createZCodeAgentService(
   const pluginProcessManager = new ZCodeAgentProcessManager({
     commandResolver: options?.commandResolver,
     presentationSurface: options?.presentationSurface,
+    processLifecycleReporter: options?.processLifecycleReporter,
     requestTimeoutMs: options?.requestTimeoutMs,
     resolveSpawnEnv: options?.resolveSpawnEnv,
     waitForSpawnAdmission: options?.waitForSpawnAdmission,
+    lane: "plugin",
+    idleTimeoutMs: options?.pluginIdleTimeoutMs ?? PLUGIN_LANE_IDLE_TIMEOUT_MS,
   });
   // 合并时误删了独立进程：mcp/list 的慢握手会堵住串行 stdio 队列，连带卡住插件卸载。
   // 恢复专用控制面进程及空闲回收；共享 workspace 路径，不共享请求队列或 watchdog。
@@ -1096,6 +1139,9 @@ export function createZCodeAgentService(
     waitForSpawnAdmission: options?.waitForSpawnAdmission,
     lane: "mcp-status",
     idleTimeoutMs: options?.mcpStatusIdleTimeoutMs ?? MCP_STATUS_LANE_IDLE_TIMEOUT_MS,
+  });
+  const directorInferenceWorkers = new DirectorInferenceWorkers<ZCodeAgentProcessManager>((operationId, attempt, error) => {
+    logger.warn(undefined, "Director inference worker cleanup attempt failed", { operationId, attempt, error });
   });
   const sessionEmitters = new Map<string, Emitter<ZCodeAgentServiceEvent>>();
   /**
@@ -2920,6 +2966,7 @@ export function createZCodeAgentService(
 
   async function getOrStartReadOnlyClient(
     params: ZCodeAgentWorkspaceTarget,
+    startReason: "execution" | "initialize" | "read-only" = "read-only",
   ): Promise<ActiveWorkspaceClient> {
     const workspaceKey = resolveWorkspaceKey(params);
     const active = activeClientsByWorkspaceKey.get(workspaceKey);
@@ -2929,7 +2976,7 @@ export function createZCodeAgentService(
       return active;
     }
 
-    const client = await processManager.getClient(params);
+    const client = await processManager.getClient(params, startReason);
     wireClient(client, params, "chat");
 
     // processManager 会按 workspaceKey 对并发启动 single-flight。await 期间若另一条
@@ -3004,10 +3051,79 @@ export function createZCodeAgentService(
         }
       }
     })();
+    // T-653: mirror the ONE Auto Retry projection into the CLI before any
+    // session work, so the Host queue-recovery planner resolves the same
+    // preference the operator sees. No snapshot resolver = no push; the CLI
+    // default keeps valid queues deliverable. The resolver is expected to read
+    // the durable settings document, never a renderer store.
+    const autoRetryPolicyReady = (async () => {
+      const resolve = options?.resolveAutoRetryPolicySnapshot;
+      if (!resolve) return;
+      let policy: ZCodeAutoRetryPolicySnapshot | null | undefined;
+      try {
+        policy = await resolve();
+      } catch (error) {
+        logger.warn(undefined, "Auto Retry 策略读取失败，CLI 维持内建缺省", {
+          workspaceKey,
+          errorMessage: error instanceof Error ? error.message : String(error),
+        });
+        return;
+      }
+      if (!policy || policy.version !== 1) return;
+      try {
+        await client.request(
+          zcodeProtocolMethods.workspaceUpdateAutoRetryPolicy,
+          { workspace: buildWorkspaceRef(params), policy },
+          zcodeWorkspaceUpdateAutoRetryPolicyResultSchema,
+        );
+      } catch (error) {
+        // Old CLI = method-not-found is a normal downgrade (it keeps its built-in
+        // default); anything else is only a warning: this is a best-effort mirror.
+        if (!isProtocolMethodNotFoundError(error)) {
+          logger.warn(undefined, "Auto Retry 策略同步失败，CLI 维持内建缺省", {
+            workspaceKey,
+            errorMessage: error instanceof Error ? error.message : String(error),
+          });
+        }
+      }
+    })();
+    // T-650: mirror the durable quality policy before session work, exactly like
+    // Auto Retry. No resolver = no push; the CLI keeps the legacy ceiling.
+    const qualityPolicyReady = (async () => {
+      const resolve = options?.resolveQualityPolicySnapshot;
+      if (!resolve) return;
+      let policy: ZaicodeQualityPolicySnapshot | null | undefined;
+      try {
+        policy = await resolve();
+      } catch (error) {
+        logger.warn(undefined, "Quality policy 读取失败，CLI 维持内建缺省", {
+          workspaceKey,
+          errorMessage: error instanceof Error ? error.message : String(error),
+        });
+        return;
+      }
+      if (!policy || policy.version !== 1) return;
+      try {
+        await client.request(
+          zcodeProtocolMethods.workspaceUpdateQualityPolicy,
+          { workspace: buildWorkspaceRef(params), policy },
+          zcodeWorkspaceUpdateQualityPolicyResultSchema,
+        );
+      } catch (error) {
+        if (!isProtocolMethodNotFoundError(error)) {
+          logger.warn(undefined, "Quality policy 同步失败，CLI 维持内建缺省", {
+            workspaceKey,
+            errorMessage: error instanceof Error ? error.message : String(error),
+          });
+        }
+      }
+    })();
     entry.interactionPreferencesReady = Promise.all([
       interactionPreferencesReady,
       offPeakToolPolicyReady,
       dynamicWorkflowPolicyReady,
+      autoRetryPolicyReady,
+      qualityPolicyReady,
     ]).then(() => undefined);
     try {
       // 新建或重启 runtime 在允许任何 session 工作前追平缓存；同步期间的新开关
@@ -3028,7 +3144,10 @@ export function createZCodeAgentService(
     return entry;
   }
 
-  async function getClient(params: ZCodeAgentWorkspaceTarget) {
+  async function getClient(
+    params: ZCodeAgentWorkspaceTarget,
+    startReason: "execution" | "initialize" = "execution",
+  ) {
     const workspaceKey = resolveWorkspaceKey(params);
     const active = activeClientsByWorkspaceKey.get(workspaceKey);
     if (active?.modelExecutionEnabled && isReusableActiveClientEntry(params, active)) {
@@ -3070,7 +3189,7 @@ export function createZCodeAgentService(
       throw createProviderNotReadyError({ snapshot: readinessSnapshot, workspace: params });
     }
 
-    const entry = await getOrStartReadOnlyClient(params);
+    const entry = await getOrStartReadOnlyClient(params, startReason);
     if (waiting.cancelled) {
       throw createRuntimeUnavailableError(params);
     }
@@ -3088,39 +3207,113 @@ export function createZCodeAgentService(
     return entry.client;
   }
 
+  async function generateWorkspaceText(
+    params: ZCodeAgentGenerateWorkspaceTextParams,
+    worker?: ZCodeAgentProcessManager,
+  ) {
+    if (worker && modelSelectionReadinessSource) {
+      const { selection } = params;
+      const view = await modelSelectionReadinessSource.getView();
+      const provider = view.providers.find((entry) => entry.providerId === selection.providerId);
+      if (!provider?.models.some((entry) => entry.modelId === selection.modelId)) {
+        throw Object.assign(new Error("Director provider or model is unavailable in the current configuration"), {
+          code: "PRE_DISPATCH",
+        });
+      }
+    }
+    params.signal?.throwIfAborted();
+    const client = worker ? await worker.getClient(params, "director-inference") : await getClient(params);
+    params.signal?.throwIfAborted();
+    if (worker) wireClient(client, params, "director-inference");
+    // Worker 自己读取 ZCode Built-in / Personal Config；Host 只在执行前确保账号状态形成的
+    // Account Config Overlay 已同步，避免新进程先按旧套餐状态创建 Model。
+    await ensureAccountProviderConfigSynced({
+      client,
+      reason: "workspace_generate_text",
+      workspace: params,
+    });
+    params.signal?.throwIfAborted();
+    const operationId = params.isolatedOperationId ?? (params.signal ? randomUUID() : undefined);
+    const cancel = () => {
+      if (!operationId) return;
+      void client
+        .request(
+          zcodeProtocolMethods.workspaceCancelGenerateText,
+          { operationId },
+          zcodeWorkspaceCancelGenerateTextResultSchema,
+          { timeoutMs: 5_000 },
+        )
+        .catch((error: unknown) => {
+          // 取消是 best-effort 控制面操作，失败不能覆盖调用方原本的 AbortError；
+          // 保留 debug 轨迹用于区分“本地停止等待”和“CLI 已收到取消”。
+          logger.debug(undefined, "workspace 模型请求取消通知失败", {
+            operationId,
+            workspaceKey: resolveWorkspaceKey(params),
+            error: error instanceof Error ? error.message : String(error),
+          });
+        });
+    };
+    params.signal?.addEventListener("abort", cancel, { once: true });
+    try {
+      return await client.request(
+        zcodeProtocolMethods.workspaceGenerateText,
+        {
+          workspace: buildWorkspaceRef(params),
+          selection: params.selection,
+          ...(params.prompt ? { prompt: params.prompt } : {}),
+          ...(params.messages ? { messages: params.messages } : {}),
+          ...(params.tools ? { tools: params.tools } : {}),
+          querySource: params.querySource,
+          ...(params.maxOutputTokens ? { maxOutputTokens: params.maxOutputTokens } : {}),
+          ...(operationId ? { operationId } : {}),
+        },
+        zcodeWorkspaceGenerateTextResultSchema,
+        // 不传 timeoutMs 时协议 client 默认 3 分钟超时会对 thinking 模型的长请求
+        // 先于调用方自身 deadline 触发，并被 onRequestTimeout 误判 stale 杀进程。
+        // 调用方显式传入 requestTimeoutMs（自身 deadline + 取消缓冲）时以其为准。
+        {
+          signal: params.signal,
+          ...(params.requestTimeoutMs ? { timeoutMs: params.requestTimeoutMs } : {}),
+        },
+      );
+    } finally {
+      params.signal?.removeEventListener("abort", cancel);
+    }
+  }
+
+  function getExistingReadOnlyClient(params: ZCodeAgentWorkspaceTarget): ZCodeProtocolClient | undefined {
+    const workspaceKey = resolveWorkspaceKey(params);
+    const active = activeClientsByWorkspaceKey.get(workspaceKey);
+    if (active && isReusableActiveClientEntry(params, active)) {
+      active.workspace = params;
+      return active.client;
+    }
+    // The manager can announce availability before its original startup caller
+    // resumes. Adopt that generation so passive observers can attach to it.
+    const existing = processManager.getExistingClient(params);
+    if (!existing || existing.isDisposed) return undefined;
+    wireClient(existing, params, "chat");
+    activeClientsByWorkspaceKey.set(workspaceKey, {
+      client: existing,
+      modelExecutionEnabled: false,
+      workspace: params,
+    });
+    return existing;
+  }
+
   async function getReadOnlyClient(
     params: ZCodeAgentWorkspaceTarget,
     runtimePolicy: "start-if-needed" | "existing-only" = "start-if-needed",
   ) {
-    if (runtimePolicy === "existing-only") {
-      const workspaceKey = resolveWorkspaceKey(params);
-      const active = activeClientsByWorkspaceKey.get(workspaceKey);
-      // 观察者路径同样要拒绝 disposed 的 stale entry；清理后按“无运行时”处理，
-      // 绝不为观察者拉起新进程（保持 existing-only 语义）。
-      if (active && isReusableActiveClientEntry(params, active)) {
-        active.workspace = params;
-        return active.client;
-      }
-      // runtime available 可能先于原启动调用的 await continuation 到达。这里允许把
-      // process manager 已登记的 client 提升为 service active entry，但绝不创建新进程。
-      const existingClient = processManager.getExistingClient(params);
-      if (!existingClient) {
-        throw createRuntimeUnavailableError(params);
-      }
-      wireClient(existingClient, params, "chat");
-      activeClientsByWorkspaceKey.set(workspaceKey, {
-        client: existingClient,
-        modelExecutionEnabled: false,
-        workspace: params,
-      });
-      return existingClient;
-    }
-    return (await getOrStartReadOnlyClient(params)).client;
+    if (runtimePolicy === "start-if-needed") return (await getOrStartReadOnlyClient(params)).client;
+    const existing = getExistingReadOnlyClient(params);
+    if (!existing) throw createRuntimeUnavailableError(params);
+    return existing;
   }
 
   async function getPluginManagementClient(): Promise<ZCodeProtocolClient> {
     const workspace = { workspacePath: ensurePluginManagementWorkspacePath() };
-    const client = await pluginProcessManager.getClient(workspace);
+    const client = await pluginProcessManager.getClient(workspace, "plugin-control");
     wireClient(client, workspace, "plugin");
     return client;
   }
@@ -3176,7 +3369,7 @@ export function createZCodeAgentService(
   // mcp/list 专用：与插件管理命令隔离进程，见 mcpStatusProcessManager 处的说明。
   async function getMcpStatusClient(): Promise<ZCodeProtocolClient> {
     const workspace = { workspacePath: ensurePluginManagementWorkspacePath() };
-    const client = await mcpStatusProcessManager.getClient(workspace);
+    const client = await mcpStatusProcessManager.getClient(workspace, "mcp-status");
     wireClient(client, workspace, "mcp-status");
     return client;
   }
@@ -3324,11 +3517,89 @@ export function createZCodeAgentService(
     return envelope;
   }
 
+  async function resolveStorageCarrier(): Promise<ZCodeProtocolClient> {
+    for (const active of activeClientsByWorkspaceKey.values()) {
+      if (!isLocalActiveWorkspaceClient(active.workspace)) continue;
+      if (!active.client.isDisposed && !active.client.storageStartup.isWaiting) {
+        return active.client;
+      }
+    }
+    return getPluginManagementClient();
+  }
+
+  // pin 必须命中目标库，不能借用其他本地 carrier；只准备协议，不恢复或创建会话。
+  async function requireReadyProtocolClientForTarget(
+    params: ZCodeAgentWorkspaceTarget,
+  ): Promise<ZCodeProtocolClient> {
+    const client = await getReadOnlyClient(params);
+    await client.storageStartup.wait();
+    return client;
+  }
+
   return {
+    async getStorageStatus(): Promise<ZCodeStorageStatusResult> {
+      const client = await resolveStorageCarrier();
+      return client.request(zcodeProtocolMethods.storageStatus, {});
+    },
+    async updateStorageConfig(
+      config: Partial<ZCodeStorageRetentionConfig>,
+    ): Promise<ZCodeStorageRetentionConfig> {
+      const update = zcodeStorageConfigUpdateSchema.parse(config);
+      const client = await resolveStorageCarrier();
+      return zcodeStorageRetentionConfigSchema.parse(
+        await client.request(zcodeProtocolMethods.storageUpdateConfig, update),
+      );
+    },
+    async cleanStorageNow(params?: { purgeAllIdle?: boolean }): Promise<ZCodeStorageCleanupPassResult> {
+      const client = await resolveStorageCarrier();
+      const request = zcodeStorageCleanNowRequestSchema.parse(
+        params?.purgeAllIdle === true ? { purgeAllIdle: true } : {},
+      );
+      return zcodeStorageCleanupResultSchema.parse(
+        await client.request(zcodeProtocolMethods.storageCleanNow, request),
+      );
+    },
+    async optimizeStorage(params?: { force?: boolean }): Promise<ZCodeStorageOptimizeResult> {
+      const client = await resolveStorageCarrier();
+      const request = zcodeStorageOptimizeRequestSchema.parse(
+        params?.force === true ? { force: true } : {},
+      );
+      // A full VACUUM of a multi-gigabyte store legitimately outlives the
+      // default three-minute request window; the operator waits for the real
+      // measured result instead of a timeout.
+      return zcodeStorageOptimizeResultSchema.parse(
+        await client.request(zcodeProtocolMethods.storageOptimize, request, undefined, {
+          timeoutMs: 30 * 60_000,
+        }),
+      );
+    },
     async prepareStorage(params) {
-      const client = await processManager.getClient(params);
+      const client = await processManager.getClient(params, "storage");
       wireClient(client, params, "chat");
       await client.storageStartup.wait();
+    },
+    async getSessionPin(params: ZCodeAgentSessionTarget) {
+      const target = zcodeStoragePinTargetSchema.parse({
+        sessionId: params.sessionId,
+        workspace: buildWorkspaceRef(params),
+      });
+      const client = await requireReadyProtocolClientForTarget(target.workspace);
+      return zcodeStoragePinStateSchema.parse(
+        await client.request(zcodeProtocolMethods.storageGetSessionPin, target),
+      );
+    },
+    async setSessionPin(params: ZCodeAgentSetSessionPinParams) {
+      const update = zcodeStoragePinUpdateSchema.parse({
+        sessionId: params.sessionId,
+        workspace: buildWorkspaceRef(params),
+        pinned: params.pinned,
+        expectedRevision: params.expectedRevision,
+        ...(params.importLegacy === undefined ? {} : { importLegacy: params.importLegacy }),
+      });
+      const client = await requireReadyProtocolClientForTarget(update.workspace);
+      return zcodeStoragePinStateSchema.parse(
+        await client.request(zcodeProtocolMethods.storageSetSessionPin, update),
+      );
     },
     async getStorageStartupState(params) {
       return processManager.getStorageStartupState(params);
@@ -3351,7 +3622,7 @@ export function createZCodeAgentService(
         workspacePath: params.workspacePath,
       });
       try {
-        const client = await getClient(params);
+        const client = await getClient(params, "initialize");
         logger.info(undefined, "ZCode agent 初始化完成", {
           durationMs: Date.now() - startedAt,
           transportKind: client.transportKind === "websocket" ? "websocket" : "stdio",
@@ -4011,30 +4282,40 @@ export function createZCodeAgentService(
       return getPluginOperationProgressEmitter(operationId).event;
     },
 
-    async collectLocalRuntimeChildProcesses(signal?: AbortSignal) {
-      const managed = [processManager, pluginProcessManager, mcpStatusProcessManager]
-        .flatMap((manager) => manager.listManagedProcesses())
-        .filter(
-          (runtime) => !runtime.client.isDisposed && !runtime.client.storageStartup.isWaiting,
-        );
+    async collectLocalRuntimeChildProcesses(signal?: AbortSignal, sampledParentPids?: ReadonlySet<number>) {
+      const managed = [processManager, pluginProcessManager, mcpStatusProcessManager, ...directorInferenceWorkers.managers()]
+        .flatMap((manager) => manager.listManagedProcesses().map((runtime) => ({
+          ...runtime,
+          shared: manager === pluginProcessManager || manager === mcpStatusProcessManager,
+          lane: manager === pluginProcessManager ? "plugin-control" : runtime.lane,
+        })));
       return Promise.all(
         managed.map(async (runtime) => {
           let children: ZCodeProcessChildProcess[] = [];
-          try {
-            const result = await runtime.client.request(
-              zcodeProtocolMethods.processChildProcesses,
-              {},
-              zcodeProcessChildProcessesResultSchema,
-              { timeoutMs: CHILD_PROCESSES_REQUEST_TIMEOUT_MS, lifecycle: "observation", signal },
-            );
-            children = result.processes;
-          } catch {
-            // 旧 CLI 不认识该方法或 runtime 正忙：本轮该 Agent 的后代全部归 cli，不影响其它 runtime。
+          // A runtime with no children in the sampled tree needs no protocol
+          // request. The root still belongs to its manager during startup.
+          if (!runtime.client.isDisposed && !runtime.client.storageStartup.isWaiting &&
+              (sampledParentPids === undefined || sampledParentPids.has(runtime.pid))) {
+            try {
+              const result = await runtime.client.request(
+                zcodeProtocolMethods.processChildProcesses,
+                {},
+                zcodeProcessChildProcessesResultSchema,
+                { timeoutMs: CHILD_PROCESSES_REQUEST_TIMEOUT_MS, lifecycle: "observation", signal },
+              );
+              children = result.processes;
+            } catch {
+              // Older or busy runtimes keep their nearest-root attribution.
+            }
           }
           return {
             pid: runtime.pid,
             provider: ZCODE_AGENT_PROVIDER,
             workspacePath: runtime.workspacePath,
+            workspaceIdentity: runtime.workspaceIdentity,
+            startedAt: runtime.startedAt,
+            runtimeInstanceId: runtime.runtimeInstanceId,
+            shared: runtime.shared,
             ...(runtime.lane ? { lane: runtime.lane } : {}),
             children,
           };
@@ -4347,59 +4628,43 @@ export function createZCodeAgentService(
     },
 
     async generateWorkspaceText(params: ZCodeAgentGenerateWorkspaceTextParams) {
-      const client = await getClient(params);
-      // Worker 自己读取 ZCode Built-in / Personal Config；Host 只在执行前确保账号状态形成的
-      // Account Config Overlay 已同步，避免新进程先按旧套餐状态创建 Model。
-      await ensureAccountProviderConfigSynced({
-        client,
-        reason: "workspace_generate_text",
-        workspace: params,
-      });
-      const operationId = params.signal ? randomUUID() : undefined;
-      const cancel = () => {
-        if (!operationId) return;
-        void client
-          .request(
-            zcodeProtocolMethods.workspaceCancelGenerateText,
-            { operationId },
-            zcodeWorkspaceCancelGenerateTextResultSchema,
-            { timeoutMs: 5_000 },
-          )
-          .catch((error: unknown) => {
-            // 取消是 best-effort 控制面操作，失败不能覆盖调用方原本的 AbortError；
-            // 保留 debug 轨迹用于区分“本地停止等待”和“CLI 已收到取消”。
-            logger.debug(undefined, "workspace 模型请求取消通知失败", {
-              operationId,
-              workspaceKey: resolveWorkspaceKey(params),
-              error: error instanceof Error ? error.message : String(error),
-            });
-          });
-      };
-      params.signal?.addEventListener("abort", cancel, { once: true });
+      if (!params.isolatedOperationId) return await generateWorkspaceText(params);
+
+      const signal = AbortSignal.any([
+        AbortSignal.timeout(params.requestTimeoutMs ?? 120_000),
+        ...(params.signal ? [params.signal] : []),
+      ]);
+      signal.throwIfAborted();
+      const worker = directorInferenceWorkers.admit(params.isolatedOperationId, () => new ZCodeAgentProcessManager({
+        commandResolver: options?.commandResolver,
+        presentationSurface: options?.presentationSurface,
+        processLifecycleReporter: options?.processLifecycleReporter,
+        resolveSpawnEnv: options?.resolveSpawnEnv,
+        waitForSpawnAdmission: options?.waitForSpawnAdmission,
+        lane: "director-inference",
+      }));
+      const cancellation = Promise.withResolvers<never>();
+      const abort = () => cancellation.reject(signal.reason);
+      signal.addEventListener("abort", abort, { once: true });
       try {
-        return await client.request(
-          zcodeProtocolMethods.workspaceGenerateText,
-          {
-            workspace: buildWorkspaceRef(params),
-            selection: params.selection,
-            ...(params.prompt ? { prompt: params.prompt } : {}),
-            ...(params.messages ? { messages: params.messages } : {}),
-            ...(params.tools ? { tools: params.tools } : {}),
-            querySource: params.querySource,
-            ...(params.maxOutputTokens ? { maxOutputTokens: params.maxOutputTokens } : {}),
-            ...(operationId ? { operationId } : {}),
-          },
-          zcodeWorkspaceGenerateTextResultSchema,
-          // 不传 timeoutMs 时协议 client 默认 3 分钟超时会对 thinking 模型的长请求
-          // 先于调用方自身 deadline 触发，并被 onRequestTimeout 误判 stale 杀进程。
-          // 调用方显式传入 requestTimeoutMs（自身 deadline + 取消缓冲）时以其为准。
-          {
-            signal: params.signal,
-            ...(params.requestTimeoutMs ? { timeoutMs: params.requestTimeoutMs } : {}),
-          },
-        );
+        return await Promise.race([
+          generateWorkspaceText({ ...params, signal }, worker),
+          cancellation.promise,
+        ]);
       } finally {
-        params.signal?.removeEventListener("abort", cancel);
+        signal.removeEventListener("abort", abort);
+        // stdio 的 AbortError 只表示调用方停止等待。必须确认专用进程树退出，
+        // 才能把监督请求的容量交给下一个调用，避免超时后累积实际请求。
+        // SAIHANDOFF-6 §7 (T-686)：清理是有界的。未确认的进程树绝不无限重试，
+        // 也不会被静默遗忘——本地终止也不是远端未计费的证明，所以未确认的
+        // worker 留在隔离区（不删除），容量保持记账。
+        if (signal.aborted) await new Promise((resolve) => setTimeout(resolve, 500));
+        const outcome = await directorInferenceWorkers.cleanup(worker);
+        if (!outcome.confirmed) {
+          logger.warn(undefined, "Director inference worker cleanup is unconfirmed; the worker stays quarantined and its capacity stays accounted", {
+            operationId: params.isolatedOperationId, failedAttempts: outcome.failedAttempts,
+          });
+        }
       }
     },
 
@@ -5107,7 +5372,10 @@ export function createZCodeAgentService(
         commands: params.commands,
         ...(params.clock ? { clock: true } : {}),
       });
-      const client = await getReadOnlyClient(params);
+      const client = query.clock ? getExistingReadOnlyClient(params) : await getReadOnlyClient(params);
+      if (!client) {
+        return { results: query.commands.map((key) => ({ key, result: "unknown" as const })) };
+      }
       return client.request(V4_METHODS.commandsQuery, query, commandsQueryResultSchema);
     },
 
@@ -5185,6 +5453,7 @@ export function createZCodeAgentService(
         ...(params.attachmentIndex !== undefined
           ? { attachmentIndex: params.attachmentIndex }
           : {}),
+        ...(params.purpose ? { purpose: params.purpose } : {}),
         offset: params.offset,
         limit: params.limit,
       });
@@ -5634,6 +5903,7 @@ export function createZCodeAgentService(
       processManager.disposeAll();
       pluginProcessManager.disposeAll();
       mcpStatusProcessManager.disposeAll();
+      void directorInferenceWorkers.shutdown().catch((error: unknown) => logger.warn(undefined, "Director shutdown incomplete", { error }));
       // automation 专用的 AutomationRepo / TaskIndexRepo 各持 tasks-index.sqlite
       // 连接句柄，dispose 后必须收口，否则 Windows 上句柄悬着（临时目录清理撞 EBUSY）
       automationRepo.close();
@@ -5642,7 +5912,8 @@ export function createZCodeAgentService(
     },
 
     async disposeAllAndWait(): Promise<void> {
-      await Promise.all([
+      const [director] = await Promise.all([
+        directorInferenceWorkers.shutdown().then(() => null, (error: unknown) => ({ error })),
         processManager.disposeAllAndWait(),
         pluginProcessManager.disposeAllAndWait(),
         mcpStatusProcessManager.disposeAllAndWait(),
@@ -5650,6 +5921,7 @@ export function createZCodeAgentService(
       automationRepo.close();
       automationTaskIndexRepo.close();
       disposeLocalState();
+      if (director) throw director.error;
     },
   };
 }

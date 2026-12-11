@@ -2,7 +2,6 @@ import { useState } from "react";
 import { ChevronDown, ChevronRight, Folder, FolderPlus, MoreHorizontal, Pin, PinOff } from "lucide-react";
 import { cn } from "@/components/lib/utils.js";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover.js";
-import { useConfirmDialogStore } from "@/store/confirmDialogStore.js";
 import { ZaicodeNameField } from "./ZaicodeNameField.js";
 import {
   ZAICODE_UNFILED,
@@ -102,19 +101,8 @@ export function ZaicodeFolderMenu({ folder, onClose }: { folder: ZaicodeProjectF
               className="block w-full px-1.5 py-0.5 text-left text-destructive hover:bg-hover"
               title="The projects inside move to No folder. Nothing is deleted."
               onClick={() => {
-                // Two steps for the one destructive act here, because the wording in the menu is the operator's only warning.
                 onClose();
-                void useConfirmDialogStore
-                  .getState()
-                  .requestConfirmation({
-                    title: `${ZAICODE_PROJECT_DESTRUCTIVE_LABELS.deleteFolder}?`,
-                    description: `"${folder.name}": the projects inside move out of it. Nothing on disk is deleted.`,
-                    confirmLabel: ZAICODE_PROJECT_DESTRUCTIVE_LABELS.deleteFolder,
-                    confirmVariant: "destructive",
-                  })
-                  .then((confirmed) => {
-                    if (confirmed) deleteFolder(folder.id);
-                  });
+                deleteFolder(folder.id);
               }}
             >
               {ZAICODE_PROJECT_DESTRUCTIVE_LABELS.deleteFolder}

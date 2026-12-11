@@ -26,6 +26,7 @@ import {
   describeZaicodeAuditLoopState,
   normalizeZaicodeAuditLoopFixReport,
   normalizeZaicodeAuditReview,
+  zaicodeAuditFindingIsActionableDefect,
   zaicodeAuditLoopCleanConfirmed,
   zaicodeAuditLoopFeedbackProvenance,
   zaicodeAuditLoopFindingIsResolved,
@@ -44,6 +45,7 @@ import {
   type ZaicodeAuditLoopRun,
   type ZaicodeAuditLoopState,
   type ZaicodeJob,
+  type ZaicodeReviewerMode,
   type ZaicodeAgentDefinition as ZaicodeAgent,
 } from "@zcode/shared";
 import { getAppConfigDir } from "../paths.js";
@@ -136,6 +138,8 @@ export interface ZaicodeAuditLoopDeps {
   now?: () => number;
   /** Check if parent A3 Autopilot campaign holds/claims this workspace (Brick B / G1). */
   isAutopilotClaimed?: (workspaceKey: string) => boolean;
+  /** T-742: resolve effective per-project Independent Reviewer mode (off | advisory | auto). */
+  resolveProjectReviewerMode?: (workspaceKey: string) => Promise<ZaicodeReviewerMode> | ZaicodeReviewerMode;
   logger?: { warn(message: string, error?: unknown): void; info?(message: string): void };
 }
 
@@ -493,13 +497,26 @@ export class ZaicodeAuditLoopService implements IZaicodeAuditLoopService {
     );
   }
 
+  private async projectReviewerMode(workspaceKey: string): Promise<ZaicodeReviewerMode | null> {
+    if (!this.deps.resolveProjectReviewerMode) return null;
+    try {
+      return await this.deps.resolveProjectReviewerMode(workspaceKey);
+    } catch (error) {
+      this.deps.logger?.warn(`ZAICODE audit loop: could not resolve reviewer mode for ${workspaceKey}`, error);
+      return null;
+    }
+  }
+
   private async admitLocked(input: ZaicodeAuditLoopAdmitInput, mode: "auto" | "manual"): Promise<ZaicodeAuditLoopAdmitResult> {
     const settings = this.readSettings();
     if (!settings.enabled) return { ok: false, code: "AUDIT_MODE_DISABLED", reason: "the audit loop layer is switched off" };
     // Automatic admission additionally needs the project's own audit mode. Manual
     // "audit now" is independent of it, which is what makes it usable on demand.
-    if (mode === "auto" && !input.autoAudits) {
-      return { ok: false, code: "AUDIT_MODE_DISABLED", reason: "this project's automatic audit mode is off" };
+    if (mode === "auto") {
+      const reviewerMode = await this.projectReviewerMode(input.workspaceKey);
+      if (reviewerMode === "off" || !input.autoAudits) {
+        return { ok: false, code: "AUDIT_MODE_DISABLED", reason: "this project's independent Reviewer is OFF" };
+      }
     }
     if (!input.terminalDisposition || !input.terminalDisposition.trim()) {
       return { ok: false, code: "NO_TERMINAL_DISPOSITION", reason: "admission requires a terminal job disposition, not prose" };
@@ -860,6 +877,17 @@ export class ZaicodeAuditLoopService implements IZaicodeAuditLoopService {
   }
 
   private async stepSnapshot(run: ZaicodeAuditLoopRun): Promise<ZaicodeAuditLoopRun> {
+    if (run.admission.mode === "auto") {
+      const projectReviewerMode = await this.projectReviewerMode(run.workspaceKey);
+      if (projectReviewerMode === "off") {
+        return this.park(
+          run,
+          "DISABLED",
+          "REVIEWER_DISABLED",
+          "this project's independent Reviewer is OFF; automatic snapshot refused",
+        );
+      }
+    }
     let source: { fingerprint: string; head: string | null } | null = null;
     try {
       source = await this.sourceFingerprintOf(run.workspacePath);
@@ -941,6 +969,18 @@ export class ZaicodeAuditLoopService implements IZaicodeAuditLoopService {
 
   private async stepDispatchReview(run: ZaicodeAuditLoopRun): Promise<ZaicodeAuditLoopRun> {
     if (!run.evidence) return this.fail(run, "EVIDENCE_MISSING", "no durable evidence package exists for this cycle");
+
+    if (run.admission.mode === "auto") {
+      const projectReviewerMode = await this.projectReviewerMode(run.workspaceKey);
+      if (projectReviewerMode === "off") {
+        return this.park(
+          run,
+          "DISABLED",
+          "REVIEWER_DISABLED",
+          "this project's independent Reviewer is OFF; automatic review dispatch refused",
+        );
+      }
+    }
 
     const stop = zaicodeAuditLoopStopDecision(run);
     if (stop.stop && stop.code === "CYCLE_LIMIT") return this.park(run, "STOPPED_LIMIT", stop.code, stop.reason!);
@@ -1041,8 +1081,19 @@ export class ZaicodeAuditLoopService implements IZaicodeAuditLoopService {
   }
 
   private async stepAwaitReview(run: ZaicodeAuditLoopRun): Promise<ZaicodeAuditLoopRun> {
+    const reviewerOff =
+      run.admission.mode === "auto" &&
+      (await this.projectReviewerMode(run.workspaceKey)) === "off";
     const jobId = run.pending?.jobId;
     if (!jobId) {
+      if (reviewerOff) {
+        return this.park(
+          run,
+          "DISABLED",
+          "REVIEWER_DISABLED",
+          "this project's independent Reviewer is OFF; automatic review recovery cancelled",
+        );
+      }
       // The intent survived but the queue write did not: adopt or create it.
       return this.stepDispatchReviewAfterCrash(run);
     }
@@ -1054,9 +1105,47 @@ export class ZaicodeAuditLoopService implements IZaicodeAuditLoopService {
       this.recordReadError(run, "jobService.get", error);
       return run;
     }
-    if (!job) return this.fail(run, "REVIEW_JOB_LOST", "the reviewer job vanished from the durable queue");
-    if (!["completed", "failed", "cancelled", "blocked"].includes(job.status)) return run;
+    if (!job) {
+      if (reviewerOff) {
+        return this.park(
+          run,
+          "DISABLED",
+          "REVIEWER_DISABLED",
+          "this project's independent Reviewer is OFF; missing reviewer job not retried",
+        );
+      }
+      return this.fail(run, "REVIEW_JOB_LOST", "the reviewer job vanished from the durable queue");
+    }
+    if (!["completed", "failed", "cancelled", "blocked"].includes(job.status)) {
+      if (reviewerOff) {
+        try {
+          await this.deps.jobService.cancel(jobId);
+        } catch (error) {
+          run.blocker = {
+            code: "CANCEL_STOP_FAILED",
+            reason: error instanceof Error ? error.message : String(error),
+            since: this.now(),
+          };
+          return run;
+        }
+        return this.park(
+          run,
+          "DISABLED",
+          "REVIEWER_DISABLED",
+          "this project's independent Reviewer was switched OFF; active review job cancelled",
+        );
+      }
+      return run;
+    }
     if (job.status !== "completed") {
+      if (reviewerOff) {
+        return this.park(
+          run,
+          "DISABLED",
+          "REVIEWER_DISABLED",
+          `this project's independent Reviewer is OFF; review job ended as ${job.status}`,
+        );
+      }
       return this.fail(run, "REVIEW_JOB_FAILED", `the reviewer job ended as ${job.status}`);
     }
     run.state = "VALIDATING_REVIEW";
@@ -1089,11 +1178,29 @@ export class ZaicodeAuditLoopService implements IZaicodeAuditLoopService {
     const text = existsSync(file) ? readFileSync(file, "utf8") : "";
     const identityLine = `${REVIEW_IDENTITY_PREFIX} ${run.loopId}#${cycle} ${run.sourceFingerprint}`;
     const reviewerIdentity = run.activeReviewerIdentity ?? "self:unknown";
+    const autoReviewerMode =
+      run.admission.mode === "auto" ? await this.projectReviewerMode(run.workspaceKey) : null;
 
     if (!text.trim()) {
+      if (autoReviewerMode === "off") {
+        return this.park(
+          run,
+          "DISABLED",
+          "REVIEWER_DISABLED",
+          "independent Reviewer is OFF; missing late review artifact not retried",
+        );
+      }
       return this.reviewRejected(run, "REVIEW_ARTIFACT_MISSING", "the reviewer wrote no artifact for this cycle");
     }
     if (!text.includes(identityLine)) {
+      if (autoReviewerMode === "off") {
+        return this.park(
+          run,
+          "DISABLED",
+          "REVIEWER_DISABLED",
+          "independent Reviewer is OFF; stale late review artifact fenced without retry",
+        );
+      }
       // A previous run's report, or a report from another source revision. It is
       // not this run's evidence, so it is refused rather than reconciled.
       return this.reviewRejected(run, "STALE_REVIEW_ARTIFACT", "the review artifact does not carry this loop, cycle and source identity");
@@ -1101,6 +1208,14 @@ export class ZaicodeAuditLoopService implements IZaicodeAuditLoopService {
 
     const parsed = normalizeZaicodeAuditReview(text);
     if (!parsed.ok) {
+      if (autoReviewerMode === "off") {
+        return this.park(
+          run,
+          "DISABLED",
+          "REVIEWER_DISABLED",
+          `independent Reviewer is OFF; malformed late review fenced without retry (${parsed.reason})`,
+        );
+      }
       const claimsClean = /"verdict"\s*:\s*"clean"/.test(text) || /\bverdict[:\s]+clean\b/i.test(text);
       if (claimsClean) {
         // Clean prose without the deterministic evidence it promised. The claim
@@ -1167,6 +1282,14 @@ export class ZaicodeAuditLoopService implements IZaicodeAuditLoopService {
     }
 
     if (parsed.verdict === "clean") {
+      if (autoReviewerMode === "off") {
+        return this.park(
+          run,
+          "WAITING_OPERATOR",
+          "REVIEWER_DISABLED",
+          "independent Reviewer was switched OFF; late clean review receipt preserved without advancing",
+        );
+      }
       const gates = await this.runGates(run);
       const gate = zaicodeAuditLoopCleanConfirmed({ run, review: receipt, gates, reviewedSourceFingerprint: run.evidence?.sourceFingerprint ?? run.sourceFingerprint });
       if (!gate.confirmed) {
@@ -1180,13 +1303,44 @@ export class ZaicodeAuditLoopService implements IZaicodeAuditLoopService {
       return run;
     }
 
+    // §7: Preferences, cosmetics and optional improvements never trigger
+    // automatic corrective rework or reopen completed work.
+    const actionableFindings = receipt.findings.filter(zaicodeAuditFindingIsActionableDefect);
+    if (receipt.findings.length > 0 && actionableFindings.length === 0) {
+      return this.park(
+        run,
+        "WAITING_OPERATOR",
+        "REVIEWER_PREFERENCE_ONLY",
+        "reviewer reported only optional preferences/cosmetics; recorded as advisory notes without triggering corrective rework",
+      );
+    }
+
     // Findings. They fold into the run's unresolved ledger, so a finding that is
     // never proven closed survives every later cycle and blocks a later clean
     // verdict. The identity set is what the no-progress guard reads.
-    run.unresolvedFindings = zaicodeAuditLoopMergeFindings(run.unresolvedFindings, receipt.findings);
+    run.unresolvedFindings = zaicodeAuditLoopMergeFindings(run.unresolvedFindings, actionableFindings);
     run.progressFingerprints[String(cycle)] = zaicodeAuditLoopFindingsFingerprintFor(zaicodeAuditLoopUnresolvedFindings(run));
     const stop = zaicodeAuditLoopStopDecision(run);
     if (stop.stop) return this.park(run, stop.state!, stop.code!, stop.reason!);
+    if (run.admission.mode === "auto") {
+      const projectReviewerMode = await this.projectReviewerMode(run.workspaceKey);
+      if (projectReviewerMode === "off") {
+        return this.park(
+          run,
+          "WAITING_OPERATOR",
+          "REVIEWER_DISABLED",
+          "independent Reviewer was switched OFF; late review findings are preserved without dispatching corrective rework",
+        );
+      }
+      if (projectReviewerMode === "advisory") {
+        return this.park(
+          run,
+          "WAITING_OPERATOR",
+          "REVIEWER_ADVISORY_ONLY",
+          "independent Reviewer is in ADVISORY mode; findings are recorded without automatic corrective rework",
+        );
+      }
+    }
     run.pending = null;
     run.state = "WAITING_FOR_REMEDIATION";
     return run;
@@ -1252,6 +1406,25 @@ export class ZaicodeAuditLoopService implements IZaicodeAuditLoopService {
   }
 
   private async stepDispatchRemediation(run: ZaicodeAuditLoopRun): Promise<ZaicodeAuditLoopRun> {
+    if (run.admission.mode === "auto") {
+      const projectReviewerMode = await this.projectReviewerMode(run.workspaceKey);
+      if (projectReviewerMode === "off") {
+        return this.park(
+          run,
+          "WAITING_OPERATOR",
+          "REVIEWER_DISABLED",
+          "independent Reviewer is OFF; automatic corrective rework refused",
+        );
+      }
+      if (projectReviewerMode === "advisory") {
+        return this.park(
+          run,
+          "WAITING_OPERATOR",
+          "REVIEWER_ADVISORY_ONLY",
+          "independent Reviewer is in ADVISORY mode; automatic corrective rework refused",
+        );
+      }
+    }
     const findings = zaicodeAuditLoopUnresolvedFindings(run);
     if (findings.length === 0) {
       run.state = "READY_FOR_REVIEW";
@@ -1430,6 +1603,17 @@ export class ZaicodeAuditLoopService implements IZaicodeAuditLoopService {
   }
 
   private async stepNextCycle(run: ZaicodeAuditLoopRun): Promise<ZaicodeAuditLoopRun> {
+    if (run.admission.mode === "auto") {
+      const projectReviewerMode = await this.projectReviewerMode(run.workspaceKey);
+      if (projectReviewerMode === "off") {
+        return this.park(
+          run,
+          "DISABLED",
+          "REVIEWER_DISABLED",
+          "this project's independent Reviewer was switched OFF mid-run",
+        );
+      }
+    }
     const stop = zaicodeAuditLoopStopDecision(run);
     if (stop.stop) return this.park(run, stop.state!, stop.code!, stop.reason!);
     if (!run.settings.autoAudits) {
@@ -1489,6 +1673,75 @@ export class ZaicodeAuditLoopService implements IZaicodeAuditLoopService {
   async readReviewArtifact(loopId: string, cycle: number): Promise<string | null> {
     const file = this.reviewPath(loopId, cycle);
     return existsSync(file) ? readFileSync(file, "utf8") : null;
+  }
+
+  /**
+   * T-752: Host job-dispatch gate for AuditLoop jobs. Manual on-demand runs
+   * (`admission.mode === "manual"`) stay permitted; automatic independent
+   * Reviewer jobs are refused whenever the project's live REV policy is OFF.
+   */
+  async canDispatchJob(job: ZaicodeJob): Promise<boolean> {
+    if (!job.title.startsWith(AUDIT_LOOP_JOB_PREFIX)) return true;
+    const match = /^AuditLoop (\S+) c\d+ (?:review|fix)$/.exec(job.title);
+    if (!match?.[1]) return true;
+    const run = this.findRun(match[1]);
+    if (!run) return false;
+    if (zaicodeAuditLoopIsTerminal(run.state) || run.state === "DISABLED") return false;
+    if (run.admission.mode !== "auto") return true;
+    return (await this.projectReviewerMode(run.workspaceKey)) !== "off";
+  }
+
+  /**
+   * T-752: actively cancel running automatic Reviewer loops when project or
+   * global policy flips to OFF. Manual on-demand runs are left untouched.
+   */
+  async cancelAutomaticRuns(workspaceKey: string | null): Promise<{ cancelled: string[] }> {
+    const cancelled: string[] = [];
+    for (const candidate of this.loadRuns()) {
+      if (candidate.admission.mode !== "auto") continue;
+      if (zaicodeAuditLoopIsTerminal(candidate.state) || candidate.state === "DISABLED") continue;
+      if (workspaceKey && candidate.workspaceKey !== workspaceKey) continue;
+      if (!workspaceKey && (await this.projectReviewerMode(candidate.workspaceKey)) !== "off") continue;
+      const stopped = await this.withRun(candidate.loopId, async () => {
+        const run = this.findRun(candidate.loopId);
+        if (!run || run.admission.mode !== "auto" || zaicodeAuditLoopIsTerminal(run.state) || run.state === "DISABLED") {
+          return false;
+        }
+        const jobId = run.pending?.jobId ?? null;
+        if (jobId) {
+          let job: ZaicodeJob | null = null;
+          try {
+            job = await this.deps.jobService.get(jobId);
+            this.clearReadError(run);
+          } catch (error) {
+            this.recordReadError(run, "jobService.get", error);
+          }
+          if (job && !["completed", "failed", "cancelled"].includes(job.status)) {
+            try {
+              await this.deps.jobService.cancel(jobId);
+            } catch (error) {
+              run.blocker = {
+                code: "CANCEL_STOP_FAILED",
+                reason: error instanceof Error ? error.message : String(error),
+                since: this.now(),
+              };
+              this.saveRun(run);
+              return false;
+            }
+          }
+        }
+        this.park(
+          run,
+          "DISABLED",
+          "REVIEWER_DISABLED",
+          "this project's independent Reviewer was switched OFF; automatic review stopped",
+        );
+        this.saveRun(run);
+        return true;
+      });
+      if (stopped) cancelled.push(candidate.loopId);
+    }
+    return { cancelled };
   }
 
   async cancel(loopId: string): Promise<ZaicodeAuditLoopRun | null> {

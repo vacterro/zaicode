@@ -118,9 +118,17 @@ test("F: every operator gesture stamps the origin, so the store never has to gue
     goalCompact.includes('updateTargetStatus("paused", "operator")'),
     "/goal pause stamps the operator origin",
   );
+  // T-620 §5: only an explicit operator Stop writes a durable pause. A technical
+  // preemption (startNow, Suuna, internal recovery) keeps the goal ACTIVE, so the
+  // bootstrap must not reach `pauseActiveGoal` from `preemptActiveTurnAndWait`.
   assert.ok(
-    sessionFlow.includes('updateTargetStatus("paused", "operator")'),
-    "stop / sendQueuedNow preemption stamp the operator origin",
+    sessionFlow.includes("pauseActiveGoal(host, record)"),
+    "an operator stop still pauses the goal",
+  );
+  assert.equal(
+    /pauseActiveGoal\([^)]*"system"/.test(sessionFlow),
+    false,
+    "no technical preemption persists a system pause",
   );
   assert.equal(
     serverOps.match(/updateTargetStatus\("paused", "operator"\)/g)?.length,

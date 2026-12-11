@@ -83,6 +83,10 @@ import type {
   SaveCliMcpToUserDirectoryRequest,
   SaveFileRequest,
   SaveFileResult,
+  RegisterSaipenSourceRequest,
+  RegisterSaipenSourceResult,
+  CollectSaipenProducerRequest,
+  CollectSaipenProducerResult,
   WriteClipboardFilesResult,
   PrintPageToPdfResult,
   SSHConfigAliasOption,
@@ -98,6 +102,10 @@ import type {
   ZaicodeProtrailGlobalStatus,
   ZaicodeSaimailPostAction,
   ZaicodeSaimailPostResult,
+  ZaicodeHostExecutionLease,
+  ZaicodeHostExecutionLeaseAdmitRequest,
+  ZaicodeHostExecutionLeaseMutationRequest,
+  ZaicodeHostExecutionLeaseResult,
   ZaicodeSaimailPostStatus,
   ZaicodeScreenMode,
 } from "@zcode/shared"
@@ -273,6 +281,13 @@ window.addEventListener("DOMContentLoaded", updateRendererProcessTitle, {
  * 通过 MessagePort RPC 访问，不再经过此 bridge。
  */
 contextBridge.exposeInMainWorld("zcode", {
+  // T-711: the SAIHOME "Project load" widget reads the same Host-owned process
+  // snapshot the Resource Manager window already uses; the main window had no
+  // route to it. Read-only, no sampling is started by this call.
+  getResourceUsageSnapshot: (): Promise<import("@zcode/shared").ResourceUsageSnapshot> =>
+    ipcRenderer.invoke(PlatformChannels.GetResourceUsageSnapshot),
+  setResourceUsageSamplingActive: (active: boolean): void =>
+    ipcRenderer.send(PlatformChannels.SetResourceUsageSamplingActive, active),
   connectRemote: (
     options: RemoteTarget,
     requestId?: string,
@@ -323,6 +338,16 @@ contextBridge.exposeInMainWorld("zcode", {
   /** 通过 main process 的原生另存为对话框明确落盘 */
   saveFile: (payload: SaveFileRequest): Promise<SaveFileResult> =>
     ipcRenderer.invoke(PlatformChannels.SaveFile, payload),
+  /** T-640: 把操作员的文件注册为项目 SAIPEN 收据（原始字节，固定 argv） */
+  registerSaipenSource: (
+    request: RegisterSaipenSourceRequest,
+  ): Promise<RegisterSaipenSourceResult> =>
+    ipcRenderer.invoke(PlatformChannels.RegisterSaipenSource, request),
+  /** T-635: 运行项目规范 collect 并返回机器可读终态 */
+  collectSaipenProducer: (
+    request: CollectSaipenProducerRequest,
+  ): Promise<CollectSaipenProducerResult> =>
+    ipcRenderer.invoke(PlatformChannels.CollectSaipenProducer, request),
   writeClipboardText: (text: string): Promise<void> =>
     ipcRenderer.invoke(PlatformChannels.WriteClipboardText, text),
   /** T-477: 把宿主上真实存在的文件放进剪贴板作为原生文件投放（Windows CF_HDROP） */
@@ -848,6 +873,9 @@ contextBridge.exposeInMainWorld("zcode", {
       ipcRenderer.removeListener(PlatformChannels.ZaicodeUpdatesChanged, listener);
     };
   },
+  /** T-371: the shared LIMISAW quota snapshot; one local read, never a vendor call. */
+  getZaicodeSharedLimits: (): Promise<import("@zcode/shared").ZaicodeSharedLimitsRead> =>
+    ipcRenderer.invoke(PlatformChannels.GetZaicodeSharedLimits),
   moveWindowBy: (delta: { dx: number; dy: number }): Promise<{ success: boolean }> =>
     ipcRenderer.invoke(PlatformChannels.MoveWindowBy, delta),
   snapWindowZone: (zone: { fx: number; fy: number; fw: number; fh: number; state?: "normal" | "maximized" }): Promise<{ success: boolean }> =>
@@ -984,6 +1012,79 @@ contextBridge.exposeInMainWorld("zcode", {
     ipcRenderer.invoke(PlatformChannels.SetTitleBarTheme, theme),
   /** 获取桌面端设备标识符（deviceMid） */
   getDeviceId: () => ipcRenderer.invoke(PlatformChannels.GetDeviceId),
+  /** 申请主机执行租约（SRC-358/T-510：由 main 进程原子裁定，渲染层不再自行裁决） */
+  acquireHostExecutionLease: (request: ZaicodeHostExecutionLeaseAdmitRequest): Promise<ZaicodeHostExecutionLeaseResult> =>
+    ipcRenderer.invoke(PlatformChannels.AcquireHostExecutionLease, request),
+  /** 标记主机执行已被 Host 接受；leaseId 即 owner fencing token */
+  markHostExecutionAccepted: (
+    request: ZaicodeHostExecutionLeaseMutationRequest,
+  ): Promise<ZaicodeHostExecutionLeaseResult> =>
+    ipcRenderer.invoke(PlatformChannels.MarkHostExecutionAccepted, request),
+  /** 执行器报告该租约已真正开始执行（SRC-372/T-520 P0-B） */
+  markHostExecutionRunning: (
+    request: ZaicodeHostExecutionLeaseMutationRequest,
+  ): Promise<ZaicodeHostExecutionLeaseResult> =>
+    ipcRenderer.invoke(PlatformChannels.MarkHostExecutionRunning, request),
+  /** 执行器报告权威终态；仅租约持有者可以结算 */
+  settleHostExecutionLease: (
+    request: ZaicodeHostExecutionLeaseMutationRequest,
+  ): Promise<ZaicodeHostExecutionLeaseResult> =>
+    ipcRenderer.invoke(PlatformChannels.SettleHostExecutionLease, request),
+  /** 释放主机执行租约；执行中的租约只会记录释放意图，由 Host 结算 */
+  releaseHostExecutionLease: (
+    request: ZaicodeHostExecutionLeaseMutationRequest,
+  ): Promise<ZaicodeHostExecutionLeaseResult> =>
+    ipcRenderer.invoke(PlatformChannels.ReleaseHostExecutionLease, request),
+  /** 上报一次失败，由 Host 排定并持久化重试截止时间（SRC-372/T-520 P0-D） */
+  reportHostRetryFailure: (report: unknown): Promise<unknown> =>
+    ipcRenderer.invoke(PlatformChannels.ReportHostRetryFailure, report),
+  /** 认领已到期的重试；Host 拒绝说明尚未到期或已被其他窗口认领 */
+  claimHostRetryEpisode: (request: { episodeId: string }): Promise<unknown> =>
+    ipcRenderer.invoke(PlatformChannels.ClaimHostRetryEpisode, request),
+  settleHostRetryEpisode: (request: { episodeId: string }): Promise<unknown> =>
+    ipcRenderer.invoke(PlatformChannels.SettleHostRetryEpisode, request),
+  cancelHostRetryEpisode: (request: { episodeId: string }): Promise<unknown> =>
+    ipcRenderer.invoke(PlatformChannels.CancelHostRetryEpisode, request),
+  getHostRetryEpisodes: (): Promise<unknown[]> =>
+    ipcRenderer.invoke(PlatformChannels.GetHostRetryEpisodes),
+  /** 重试到期事件；渲染层只是投影，不自己决定时间 */
+  onHostRetryDue: (callback: (episode: unknown) => void): (() => void) => {
+    const handler = (_event: unknown, episode: unknown) => callback(episode);
+    ipcRenderer.on(PlatformChannels.HostRetryDue, handler);
+    return () => ipcRenderer.removeListener(PlatformChannels.HostRetryDue, handler);
+  },
+  /** 读取 Host 持久化的多日目标预算账本（T-661 §12） */
+  readHostGoalBudget: (request: { intentIds: string[] }): Promise<unknown> =>
+    ipcRenderer.invoke(PlatformChannels.ReadHostGoalBudget, request),
+  /** 提交目标预算花费；Host 是账本所有者，回退需要显式重置 */
+  writeHostGoalBudget: (request: unknown): Promise<unknown> =>
+    ipcRenderer.invoke(PlatformChannels.WriteHostGoalBudget, request),
+  /** 读取 Host 拥有的执行生命周期（SRC-373/T-521） */
+  getHostExecutionLifecycle: (): Promise<unknown[]> =>
+    ipcRenderer.invoke(PlatformChannels.GetHostExecutionLifecycle),
+  onHostExecutionLifecycleChanged: (callback: (record: unknown) => void): (() => void) => {
+    const handler = (_event: unknown, record: unknown) => callback(record);
+    ipcRenderer.on(PlatformChannels.HostExecutionLifecycleChanged, handler);
+    return () => ipcRenderer.removeListener(PlatformChannels.HostExecutionLifecycleChanged, handler);
+  },
+  /** 读取 Host 扫描节拍（SRC-373/T-522） */
+  getHostSweepState: (): Promise<{ nextAt: number; tick: number; intervalMs: number }> =>
+    ipcRenderer.invoke(PlatformChannels.GetHostSweepState),
+  /** Host 扫描到期；渲染层不再自己决定节拍 */
+  onHostSweepDue: (callback: (payload: { nextAt: number; tick: number; overdue: boolean }) => void): (() => void) => {
+    const handler = (_event: unknown, payload: { nextAt: number; tick: number; overdue: boolean }) =>
+      callback(payload);
+    ipcRenderer.on(PlatformChannels.HostSweepDue, handler);
+    return () => ipcRenderer.removeListener(PlatformChannels.HostSweepDue, handler);
+  },
+  /** 订阅租约状态变更，返回 disposer */
+  onHostExecutionLeaseChanged: (
+    callback: (lease: ZaicodeHostExecutionLease) => void,
+  ): (() => void) => {
+    const handler = (_event: unknown, lease: ZaicodeHostExecutionLease) => callback(lease);
+    ipcRenderer.on(PlatformChannels.HostExecutionLeaseChanged, handler);
+    return () => ipcRenderer.removeListener(PlatformChannels.HostExecutionLeaseChanged, handler);
+  },
 });
 
 /**
@@ -1078,6 +1179,16 @@ ipcRenderer.on(InternalChannels.DatabaseStartupState, (_event, raw: unknown) => 
   const parsed = databaseStartupStateSchema.safeParse(raw);
   if (parsed.success)
     window.postMessage({ type: InternalChannels.DatabaseStartupState, state: parsed.data }, "*");
+});
+ipcRenderer.on(InternalChannels.DirectorHostStatus, (_event, payload: unknown) => {
+  if (payload && typeof payload === "object") {
+    window.postMessage({ type: InternalChannels.DirectorHostStatus, payload }, "*");
+  }
+});
+ipcRenderer.on(InternalChannels.DirectorSelection, (_event, payload: unknown) => {
+  if (payload && typeof payload === "object") {
+    window.postMessage({ type: InternalChannels.DirectorSelection, payload }, "*");
+  }
 });
 window.addEventListener("message", (event) => {
   if (event.source !== window || event.data?.type !== InternalChannels.DatabaseStartupControl)

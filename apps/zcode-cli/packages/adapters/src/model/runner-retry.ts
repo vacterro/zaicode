@@ -34,6 +34,10 @@ const RELIABLE_ATTRIBUTION_CONTEXT_KEYS = [
   "timeoutStage",
   "candidateTried",
   "fallbackReason",
+  // T-501: a wrapper closer to the failure already recorded what the turn committed.
+  // Re-wrapping must not drop the finer fact again, or the retry gate falls back to
+  // reading a committed tool result as an unbounded unknown side effect.
+  "commitProvenance",
 ] as const;
 
 /**

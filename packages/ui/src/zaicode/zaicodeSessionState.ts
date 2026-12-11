@@ -5,6 +5,7 @@ import {
   getTaskListRowActivity,
   isTaskListRowActive,
 } from "@/v4/taskListRowActivity.js";
+import { zaicodeSessionBackgroundActive, zaicodeSessionForegroundActive } from "./zaicodeStall.js";
 
 /**
  * One word for where a session stands (SRC-044): the DONE inbox, CONTINUE ALL,
@@ -29,11 +30,17 @@ export type ZaicodeSessionState =
   | "done"
   | "idle";
 
-export function zaicodeSessionStateOf(task: ZCodeTaskMeta): ZaicodeSessionState {
-  if (isTaskListRowActive(task)) return "running";
+export function zaicodeSessionStateOf(task: ZCodeTaskMeta, now: number = Date.now()): ZaicodeSessionState {
+  // T-628/T-633: RUNNING is the agent's turn. A record that still claims
+  // background work after the turn settled must not keep the MAIN glyph
+  // spinning or the working timer alive; the row reports that claim as its own
+  // BG badge, and broad activity stays in isTaskListRowActive for ordering.
+  if (zaicodeSessionForegroundActive(task, now)) return "running";
   if (getTaskListAttention(task) !== null || task.pendingInteraction) return "waiting";
   const activity = getTaskListRowActivity(task);
   if (activity ? activity.phase === "error" : task.status === "error") return "failed";
+  // A cut-off turn stays INTERRUPTED (recoverable). A background record whose
+  // turn already settled falls through to idle: the row's BG badge owns it.
   if (zaicodeWasCutOff(task)) return "interrupted";
   return typeof task.unreadAt === "number" ? "done" : "idle";
 }
@@ -43,9 +50,14 @@ export function zaicodeSessionStateOf(task: ZCodeTaskMeta): ZaicodeSessionState 
  * nothing running, waiting or failed). Opening it shows a window with nothing to read, so the
  * project row offers the new-task screen instead. Unknown (no assistant flag yet) is not empty.
  */
-export function zaicodeSessionIsEmptyChat(task: ZCodeTaskMeta): boolean {
+export function zaicodeSessionIsEmptyChat(task: ZCodeTaskMeta, now: number = Date.now()): boolean {
   if (getTaskListRowActivity(task)?.hasAssistantOutput !== false) return false;
-  return zaicodeSessionStateOf(task) === "idle";
+  // T-628/T-633: a record that still claims work is not an "empty chat" even
+  // when its silence window has passed -- it has an unfinished turn to
+  // reconcile, and opening the new-task screen must not hide it.
+  if (isTaskListRowActive(task, now)) return false;
+  if (zaicodeSessionBackgroundActive(task)) return false;
+  return zaicodeSessionStateOf(task, now) === "idle";
 }
 
 /** Cut off mid-turn (see above); a finished goal or a clean last turn is not. */
@@ -58,12 +70,13 @@ export function zaicodeWasCutOff(task: ZCodeTaskMeta): boolean {
     (proof.orphaned ||
       proof.unconfirmed ||
       phase === "running" ||
-      phase === "prewarming" ||
-      activity.hasBackgroundWork) &&
+      phase === "prewarming") &&
     (!executionLivenessRunning(proof) ||
       !executionLivenessFresh(proof, activity.livenessReceivedAt, Date.now()))
   )
     return true;
+  // T-633: a background claim is not a cut-off turn. It is reported as the
+  // row's BG fact (fresh or stale); the AGENT's state must not inherit it.
   if (phase === "running" || phase === "prewarming") return false;
   if (phase === "completedInterrupted") return true;
   // tasks-index is written when a turn starts and when it ends (a Stop ends as "completed");

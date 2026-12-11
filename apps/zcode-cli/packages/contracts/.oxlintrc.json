@@ -11,7 +11,7 @@
         "max-lines": [
           "error",
           {
-            "max": 517,
+            "max": 516,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -56,7 +56,7 @@
         "max-lines": [
           "error",
           {
-            "max": 1090,
+            "max": 1014,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -91,6 +91,28 @@
             "skipComments": true
           }
         ]
+      }
+    },
+    {
+      "files": [
+        "src/tools/target.ts"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 427,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      // T-771: measured at the current tree; cap equals the counted lines.
+      "files": ["src/hooks/index.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 407, "skipBlankLines": true, "skipComments": true }]
       }
     }
   ]

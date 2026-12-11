@@ -27,6 +27,7 @@ import {
   resolveOperatorIngressHook,
 } from "../src/zcode-protocol-v4/commands/operator-ingress.js";
 import { buildSaipenContinueChildEnv } from "../src/zcode-protocol-v4/commands/continue-carrier.js";
+import { runOperatorIngressHookProcess } from "../src/zcode-protocol-v4/commands/operator-ingress-process.js";
 import { saipenRefusalCode } from "../src/zcode-protocol-v4/commands/continue-diagnostics.js";
 import { admittedInputProvenance } from "../src/zcode-protocol-v4/commands/input-intent.js";
 import {
@@ -37,6 +38,8 @@ import {
   isRecognizedContinueCommand,
   RECOGNIZED_CONTINUE_TOKENS,
 } from "@zcode/shared/zcode-protocol-v4";
+import { normalizeOperatorTaskText } from "@zcode/shared";
+import { operatorTaskCarrierPath } from "../src/zcode-protocol-v4/commands/operator-task-carrier.js";
 import type { SaipenContinueAnswer } from "../src/zcode-protocol-v4/commands/continue-owner.js";
 
 const FIXTURE = fileURLToPath(new URL("./saipen-operator-ingress-fixture.py", import.meta.url));
@@ -126,7 +129,13 @@ function makeProject(): string {
 
 interface EngineAnswer {
   admit: { ok?: boolean; code?: string | null; detail?: string | null };
-  provenance: { witness?: string; code?: string; detail?: string };
+  provenance: {
+    witness?: string;
+    code?: string;
+    detail?: string;
+    canonical_next_command?: string | null;
+    operator_text_reachable?: boolean;
+  };
   authority: { witness?: string; user_explicit?: boolean; preempt_active_work?: boolean; reset_bounded_authority?: boolean };
   fresh: { witness?: string } | null;
   engine_digest: string;
@@ -171,6 +180,27 @@ test("T-415: the envelope carries the operator's bytes as SAIPEN digests them", 
   assert.equal(envelope.request_digest, operatorIngressDigest("cc"));
   assert.equal(envelope.session_id, "session-A");
   assert.equal(envelope.message_id, "m-1");
+});
+
+test("T-774: the hook child is told to decode its UTF-8 stdin payload as UTF-8", async () => {
+  // Python decodes `sys.stdin` with the process locale. On a non-UTF-8 Windows
+  // code page the operator's own Cyrillic bytes arrived mojibake'd, the hook's
+  // request_digest check failed, and a valid prompt was refused as
+  // INGRESS_TASK_MISMATCH. The product owns its child's contract: it writes
+  // UTF-8, so it must say so.
+  const outcome = await runOperatorIngressHookProcess(
+    process.execPath,
+    ["-e", "process.stdout.write(JSON.stringify({ utf8: process.env.PYTHONUTF8, io: process.env.PYTHONIOENCODING, payload: JSON.parse(require('node:fs').readFileSync(0, 'utf8')).text }))"] ,
+    JSON.stringify({ text: "Продолжи •" }),
+    process.cwd(),
+    { ...process.env, PYTHONUTF8: undefined, PYTHONIOENCODING: undefined },
+    20_000,
+  );
+  assert.equal(outcome.error, null, outcome.error ?? "");
+  const seen = JSON.parse(outcome.stdout) as { utf8?: string; io?: string; payload?: string };
+  assert.equal(seen.utf8, "1");
+  assert.equal(seen.io, "utf-8");
+  assert.equal(seen.payload, "Продолжи •");
 });
 
 test("T-415: the event names the host and carries the envelope", () => {
@@ -254,6 +284,27 @@ test("T-417: a refusal that proves something about the event is not a sick broke
   for (const code of ["BROKER_UNREACHABLE", "BROKER_BAD_REQUEST", "ENGINE_UNREACHABLE"]) {
     assert.equal(operatorIngressStateForCode(code), "broker-unhealthy", code);
   }
+});
+
+test("T-548: a host-identity verdict is a boundary answer, not a sick broker", () => {
+  // SRC-390: the broker answers NOT_HOST_DESCENDANT when the caller did not
+  // descend from the registered host image. The service is working; there is
+  // simply no trusted ingress for this caller. Reporting it as `broker-unhealthy`
+  // told the operator to restart a broker that had just answered and routed the
+  // live cc down the broker-recovery path.
+  for (const code of [
+    "NOT_HOST_DESCENDANT",
+    "HOST_NOT_DESCENDANT",
+    "HOOK_NOT_FOUND",
+    "HOST_IMAGE_UNVERIFIED",
+  ]) {
+    assert.equal(operatorIngressStateForCode(code), "trusted-ingress-unavailable", code);
+    assert.equal(operatorIngressStateForCode(code.toLowerCase()), "trusted-ingress-unavailable", code);
+    assert.equal(operatorIngressStateForCode(` ${code} `), "trusted-ingress-unavailable", code);
+  }
+  // The service's own faults keep their state.
+  assert.equal(operatorIngressStateForCode("IDENTITY_UNAVAILABLE"), "broker-unhealthy");
+  assert.equal(operatorIngressStateForCode("ORIGIN_SERVICE_UNAVAILABLE"), "broker-unhealthy");
 });
 
 test("T-417: a hook that writes an envelope without a seal is not an admitted ingress", async (t) => {
@@ -443,6 +494,62 @@ test("T-415: a model-issued envelope never carries operator authority", { skip: 
   assert.equal(answer.authority.user_explicit, false);
   assert.equal(answer.authority.reset_bounded_authority, false);
   assert.equal(answer.fresh, null);
+});
+
+test("T-749: a Host carrier in the envelope grants start authority for the EXACT file", { skip: SKIP }, async () => {
+  const text = "• Нужно сделать AltToSpace плагин\n\nДефолт Alt. \n\nНапиши плагин и закинь его в plugins.";
+  const session = "session-A";
+
+  // Case 1 (own project: the fixture's disposable broker identity is per run):
+  // a paraphrase is refused WITH the exact file route.
+  const refusalRoot = makeProject();
+  const refusalCarrier = operatorTaskCarrierPath(refusalRoot, "queue_t749");
+  mkdirSync(path.dirname(refusalCarrier), { recursive: true });
+  writeFileSync(refusalCarrier, normalizeOperatorTaskText(text), "utf8");
+  const refusalEnvelope = buildOperatorIngressEnvelope({
+    text,
+    messageId: "queue_t749",
+    sessionId: session,
+    carrierPath: refusalCarrier,
+  });
+  assert.equal(refusalEnvelope.file_path, refusalCarrier);
+  const early = askEngine({
+    root: refusalRoot,
+    session,
+    text: "Add an AltToSpace plugin to Cinema 4D",
+    envelope: { ...refusalEnvelope },
+    env: { SAIPEN_TASK_FILE: refusalCarrier, SAIPEN_HOST_SESSION: session },
+    origin: "real",
+    action: "start",
+  });
+  assert.equal(early.provenance.code, "INGRESS_TASK_MISMATCH");
+  assert.equal(early.provenance.canonical_next_command, `saipen start --file "${refusalCarrier}"`);
+  assert.equal(early.provenance.operator_text_reachable, true);
+
+  // Case 2 (fresh project/identity): the exact bytes with the same carrier
+  // path admitted in THIS run carry operator authority.
+  const authRoot = makeProject();
+  const carrier = operatorTaskCarrierPath(authRoot, "queue_t749");
+  mkdirSync(path.dirname(carrier), { recursive: true });
+  writeFileSync(carrier, normalizeOperatorTaskText(text), "utf8");
+  const envelope = buildOperatorIngressEnvelope({
+    text,
+    messageId: "queue_t749",
+    sessionId: session,
+    carrierPath: carrier,
+  });
+  const answer = askEngine({
+    root: authRoot,
+    session,
+    text,
+    envelope: { ...envelope },
+    env: { SAIPEN_TASK_FILE: carrier, SAIPEN_HOST_SESSION: session },
+    origin: "real",
+    action: "start",
+  });
+  assert.equal(answer.engine_digest, envelope.request_digest);
+  assert.equal(answer.provenance.witness, "operator_carrier");
+  assert.equal(answer.authority.user_explicit, true);
 });
 
 test("T-415: a forged origin is refused and its envelope is not consumed", { skip: SKIP }, async () => {

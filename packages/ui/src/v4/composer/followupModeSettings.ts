@@ -10,9 +10,9 @@ export function resolveAppFollowupMode(
 
 export function resolveOppositeFollowupDelivery(
   mode: SessionConfigState["followupMode"],
-): "startNow" | "queue" {
-  // queue 模式的修饰键发送曾被解释成 guide；“立即发送”实际是队列既有的抢占语义。
-  return mode === "guide" ? "queue" : "startNow";
+): "guide" | "queue" {
+  // 修饰键只切换跟进投递：排队模式下在当前轮的安全工具边界插入消息。
+  return mode === "guide" ? "queue" : "guide";
 }
 
 export function shouldEnableModifiedEnterSubmit({
@@ -55,9 +55,9 @@ export function isPrimaryFollowupModifierPressed({
 }
 
 interface FollowupModifierTooltip {
-  delivery: "startNow" | "queue";
+  delivery: ReturnType<typeof resolveOppositeFollowupDelivery>;
   shortcut: string;
-  titleId: "chat.followup.sendNow" | "chat.followup.addToQueue";
+  titleId: "chat.followup.guideCurrent" | "chat.followup.addToQueue";
 }
 
 export function resolveFollowupModifierTooltip({
@@ -78,6 +78,6 @@ export function resolveFollowupModifierTooltip({
   return {
     delivery,
     shortcut: isApplePlatform ? "⌘ + Enter" : "Ctrl + Enter",
-    titleId: delivery === "startNow" ? "chat.followup.sendNow" : "chat.followup.addToQueue",
+    titleId: delivery === "guide" ? "chat.followup.guideCurrent" : "chat.followup.addToQueue",
   };
 }

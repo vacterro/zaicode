@@ -1,6 +1,85 @@
 {
-  "extends": [
-    "../../.oxlintrc.json"
-  ],
-  "ignorePatterns": ["packages/browser-use-plugin/skills"]
+  "extends": ["../../.oxlintrc.json"],
+  "ignorePatterns": ["packages/browser-use-plugin/skills"],
+  "overrides": [
+    {
+      "files": ["packages/bootstrap/src/app/session-facade.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 737, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      "files": ["packages/bootstrap/src/zcode-protocol-v4/commands/handlers/session-flow.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 430, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      "files": ["packages/bootstrap/src/zcode-protocol-v4/commands/operator-ingress.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 402, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      "files": ["packages/bootstrap/src/zcode-protocol-v4/conversation-telemetry-facts.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 696, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      "files": ["packages/bootstrap/src/zcode-protocol-v4/conversation-topic-publisher.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 871, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      "files": ["packages/bootstrap/src/zcode-protocol/v4-bridge.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 2027, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      "files": ["packages/contracts/src/tools/target.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 427, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      "files": ["packages/core/src/permission/service.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 641, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      "files": ["packages/core/src/runtime/methods/compact.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 444, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      "files": ["packages/core/src/runtime/methods/runtime-command-queue.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 444, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      "files": ["packages/core/src/runtime/methods/steering.ts"],
+      "rules": {
+        // T-738: +3 counted lines for the edit-in-flight drain guards.
+        "max-lines": ["error", { "max": 1306, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      "files": ["packages/core/src/runtime/methods/target.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 402, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      "files": ["packages/core/src/runtime/methods/turn.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 824, "skipBlankLines": true, "skipComments": true }]
+      }
+    }
+  ]
 }

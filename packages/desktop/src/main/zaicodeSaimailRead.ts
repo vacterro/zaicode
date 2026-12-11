@@ -37,10 +37,10 @@ export async function openZaicodeSaimailLetter(input: {
   run?: SaimailCliRunner;
 }): Promise<ZaicodeSaimailOpenedLetter> {
   if (!input.workspace) {
-    return { ok: false, state: null, body: null, message: "Choose your mailbox folder in Settings first." };
+    return { ok: false, code: null, state: null, body: null, message: "Choose your mailbox folder in Settings first." };
   }
   if (!isZaicodeSaimailEnvelopeId(input.envelopeId)) {
-    return { ok: false, state: null, body: null, message: "Not a valid envelope id." };
+    return { ok: false, code: null, state: null, body: null, message: "Not a valid envelope id." };
   }
   const run = input.run ?? runSaimailCli;
   const command = zaicodeSaimailOpenCommand(input.state);
@@ -53,7 +53,29 @@ export async function openZaicodeSaimailLetter(input: {
     "--json",
   ]);
   if (result.missing) {
-    return { ok: false, state: null, body: null, message: "saimail-local was not found on PATH. Install SAIMAIL, then restart ZAICODE." };
+    return { ok: false, code: null, state: null, body: null, message: "saimail-local was not found on PATH. Install SAIMAIL, then restart ZAICODE." };
   }
-  return parseZaicodeSaimailOpenedLetter(result.json);
+  const opened = parseZaicodeSaimailOpenedLetter(result.json);
+  // T-676: the widget's list can be stale (a letter read in another window or
+  // between refreshes), and the CLI then refuses the first-read command with
+  // ALREADY_READ - a dead end for the operator. The durable state is the CLI's
+  // fact, so retry once with the command that matches it. Same for the reverse
+  // (REOPEN_NOT_READ). The CLI still owns decryption and the state transition.
+  const corrected =
+    !opened.ok && command === "open" && opened.code === "ALREADY_READ"
+      ? "reopen"
+      : !opened.ok && command === "reopen" && opened.code === "REOPEN_NOT_READ"
+        ? "open"
+        : null;
+  if (!corrected) return opened;
+  const retry = await run([
+    corrected,
+    "--workspace",
+    absoluteSaimailPath(input.workspace),
+    "--envelope",
+    input.envelopeId,
+    "--json",
+  ]);
+  if (retry.missing) return opened;
+  return parseZaicodeSaimailOpenedLetter(retry.json);
 }

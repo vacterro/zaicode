@@ -12,6 +12,7 @@ import { zaicodeGoalIntentId } from "./zaicodeGoalSupervisor.js";
 import { useZaicodeHomeProjects } from "./home/ZaicodeHomeFleet.js";
 import { useZaicodeRetryLedger } from "./zaicodeRetryPolicy.js";
 import { isZaicodeCleanupInProgress, isSessionRetired } from "./zaicodeCleanupFence.js";
+import { zaicodeGoalTerminalAtArm, zaicodeGoalTerminalStatus } from "./zaicodeGoalTerminal.js";
 
 /**
  * T-482 (SRC-345): the Auto Goal TAIL.
@@ -66,7 +67,16 @@ export interface ZaicodeAutoGoalTail {
   reason: string;
   commandId: string;
   failures: number;
+  /**
+   * T-524 (P0): whether this tail was armed by a NEW human submission over a
+   * goal that had already reached its terminal state. The discriminator the
+   * gate needs: a completed goal must never let an OLDER tail resurrect it, and
+   * a tail the operator armed afterwards is genuinely new authorized work.
+   */
+  armedOverTerminalGoal: boolean;
 }
+
+
 
 export function zaicodeAutoGoalTailTarget(projectKey: string, sessionId: string | null): string {
   return projectKey.trim() + "::" + (sessionId ?? "-");
@@ -110,6 +120,9 @@ function readTails(): ZaicodeAutoGoalTail[] {
         reason: typeof r.reason === "string" ? r.reason : AUTO_GOAL_QUEUE_DRAIN,
         commandId: typeof r.commandId === "string" ? r.commandId : "",
         failures: typeof r.failures === "number" && Number.isFinite(r.failures) ? r.failures : 0,
+        // A record written before T-524 cannot prove it was armed over a
+        // finished goal, and "cannot prove" must never grant an automatic send.
+        armedOverTerminalGoal: r.armedOverTerminalGoal === true,
       });
     }
     return out;
@@ -199,6 +212,7 @@ export function armZaicodeAutoGoalTail(input: {
   const sessionId = input.sessionId ?? null;
   const targetKey = zaicodeAutoGoalTailTarget(projectKey, sessionId);
   const objective = (input.objective?.trim() || ZAICODE_AUTO_GOAL_OBJECTIVE);
+  const armedOverTerminalGoal = zaicodeGoalTerminalAtArm(projectKey, sessionId);
   seqCounter += 1;
   const seq = seqCounter;
   const existing = tails.find((t) => t.targetKey === targetKey);
@@ -215,6 +229,7 @@ export function armZaicodeAutoGoalTail(input: {
     reason: AUTO_GOAL_QUEUE_DRAIN,
     commandId: `auto-goal:tail:${targetKey}:${seq}`,
     failures: existing?.failures ?? 0,
+    armedOverTerminalGoal,
   };
   tails = [...tails.filter((t) => t.targetKey !== targetKey), next];
   if (tails.length > MAX_TAILS) {
@@ -289,6 +304,10 @@ export interface ZaicodeAutoGoalTailFacts {
   failed: boolean;
   /** A goal is already open (manual /goal, scheduler START, an earlier tail). */
   goalOpen: boolean;
+  /** The target's goal already reached its terminal state (`complete`). */
+  goalTerminal: boolean;
+  /** This tail was armed by a new human submission over that finished goal. */
+  armedOverTerminalGoal: boolean;
   /** This tail watched its submitted work run (the user-work queue drained). */
   sawTurnEnd: boolean;
   /** A dispatch is already in flight. */
@@ -315,6 +334,12 @@ export function zaicodeAutoGoalTailShouldDispatch(facts: ZaicodeAutoGoalTailFact
   if (facts.running) return { dispatch: false, reason: "the user work has not drained: the turn is still running" };
   if (facts.waiting) return { dispatch: false, reason: "the session waits for your answer" };
   if (facts.failed) return { dispatch: false, reason: "the last turn failed: the retry watch owns it" };
+  // T-524 (P0): a verified terminal goal is closed work. A tail armed before or
+  // during that goal belongs to it and may never open a second one; only a tail
+  // the operator armed over the finished goal is new authorization.
+  if (facts.goalTerminal && !facts.armedOverTerminalGoal) {
+    return { dispatch: false, reason: "the goal is complete: this tail belongs to the settled goal" };
+  }
   if (facts.goalOpen) return { dispatch: false, reason: "a goal is already open: no second goal" };
   if (!facts.sawTurnEnd) return { dispatch: false, reason: "the submitted work has not run yet" };
   return { dispatch: true, reason: "the user-work queue is drained and no goal is open" };
@@ -442,6 +467,7 @@ export function useZaicodeAutoGoalTail(): void {
       const autoGoalOn = zaicodeAutoGoalEnabled(autoGoalState, tail.projectKey);
       const goalOpen =
         brief.goalStatus === "active" || brief.goalStatus === "paused" || brief.goalStatus === "budget_limited";
+      const goalTerminal = zaicodeGoalTerminalStatus(brief.goalStatus);
       const decision = zaicodeAutoGoalTailShouldDispatch({
         autoGoalOn,
         halted,
@@ -450,6 +476,8 @@ export function useZaicodeAutoGoalTail(): void {
         waiting: brief.waiting,
         failed: brief.failed,
         goalOpen,
+        goalTerminal,
+        armedOverTerminalGoal: tail.armedOverTerminalGoal,
         sawTurnEnd: sawTurnEnd.has(tail.targetKey),
         inFlight: tail.state === "in_flight",
         waitingOperator: tail.state === "waiting_operator",
@@ -460,6 +488,20 @@ export function useZaicodeAutoGoalTail(): void {
         if (!autoGoalOn || halted || projectRows[tail.projectKey]?.disabled === true) {
           clearZaicodeAutoGoalTail(tail.projectKey, tail.sessionId);
           sawTurnEnd.delete(tail.targetKey);
+          continue;
+        }
+        // T-524 (P0): the goal this tail waited behind is verified terminal. The
+        // tail is settled durably here, not merely skipped: a pending record in
+        // localStorage would be re-dispatched by the next brief, reload or window.
+        if (goalTerminal && !tail.armedOverTerminalGoal) {
+          settleZaicodeAutoGoalTail(tail.projectKey, tail.sessionId);
+          sawTurnEnd.delete(tail.targetKey);
+          logger.info("[zaicode] Auto Goal tail settled on a terminal goal", {
+            sessionId: brief.sessionId,
+            projectKey: tail.projectKey,
+            objective: tail.objective,
+            goalStatus: brief.goalStatus,
+          });
         }
         continue;
       }
@@ -469,8 +511,8 @@ export function useZaicodeAutoGoalTail(): void {
         ...(brief.workspaceIdentity ? { identity: brief.workspaceIdentity } : {}),
       });
       if (!handle) continue;
-      // The SAME decision vocabulary the operator's ▶ uses. If the planner
-      // refuses for a SAIPEN reason, park it honestly instead of forcing a send.
+      // The SAME decision vocabulary the operator's ▶ uses, and it is
+      // AUTHORITATIVE: a planner refusal parks the tail instead of sending.
       const send = decideZaicodeSessionContinue(
         {
           running: brief.running,
@@ -480,6 +522,11 @@ export function useZaicodeAutoGoalTail(): void {
         },
         projectRows[tail.projectKey]?.hasSaipen ?? true,
       );
+      if (send.action !== "send") {
+        parkZaicodeAutoGoalTail(tail.projectKey, tail.sessionId, send.why);
+        sawTurnEnd.delete(tail.targetKey);
+        continue;
+      }
       const claim = claimZaicodeAutoGoalTail(tail.projectKey, tail.sessionId);
       if (!claim.claimed) continue;
       sawTurnEnd.delete(tail.targetKey);
@@ -506,12 +553,55 @@ export function useZaicodeAutoGoalTail(): void {
             goalIntentId: claim.tail.targetKey,
             producerId: AUTO_GOAL_TAIL_PRODUCER_ID,
           },
+          // Recheck the authoritative state at the moment of dispatch, not only
+          // at the render that decided to dispatch (T-524): a goal that reached
+          // its terminal state while this send was being prepared (or a tail
+          // another observer already settled) must never open a second goal.
+          canDispatch: () => {
+            const live = useZaicodeSessionBriefs
+              .getState()
+              .sessions.find(
+                (row) => row.sessionId === brief.sessionId && row.projectKey === tail.projectKey,
+              );
+            if (!live) return false;
+            const liveTail = zaicodeAutoGoalTailFor(tail.projectKey, tail.sessionId);
+            if (!liveTail || liveTail.commandId !== claim.tail.commandId || liveTail.state !== "in_flight") {
+              return false;
+            }
+            if (live.running || live.waiting) return false;
+            if (
+              live.goalStatus === "active" ||
+              live.goalStatus === "paused" ||
+              live.goalStatus === "budget_limited"
+            ) {
+              return false;
+            }
+            return !(
+              zaicodeGoalTerminalStatus(live.goalStatus) && !claim.tail.armedOverTerminalGoal
+            );
+          },
         })
         .then(() => {
           settleZaicodeAutoGoalTail(tail.projectKey, tail.sessionId);
         })
         .catch((error: unknown) => {
           const message = error instanceof Error ? error.message : String(error);
+          // T-524: the pre-send recheck refused because the goal went terminal
+          // while this send was prepared. That is settlement, not a failure.
+          const live = useZaicodeSessionBriefs
+            .getState()
+            .sessions.find(
+              (row) => row.sessionId === brief.sessionId && row.projectKey === tail.projectKey,
+            );
+          if (zaicodeGoalTerminalStatus(live?.goalStatus) && !claim.tail.armedOverTerminalGoal) {
+            settleZaicodeAutoGoalTail(tail.projectKey, tail.sessionId);
+            logger.info("[zaicode] Auto Goal tail settled on a terminal goal", {
+              sessionId: brief.sessionId,
+              projectKey: tail.projectKey,
+              objective: tail.objective,
+            });
+            return;
+          }
           // A refusal is not a transport hiccup: park it, never hammer. Anything
           // else releases the claim for the next real turn end.
           if (/refus|authoriz|safety valve|OPERATOR_REQUIRED|SAIPEN/i.test(message)) {

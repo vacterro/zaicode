@@ -1,0 +1,301 @@
+{
+  "ticket": "T-767-FLEET",
+  "scenario": "one Director campaign, five projects, Unlimited concurrency, DIRECTOR ON only",
+  "classification": [
+    "controlled fixture SAIPEN settlement",
+    "five loopback-controlled projects; Director model t427-stub/SAIFREN-DIRECTOR",
+    "genuine packaged product model/tool execution; loopback provider",
+    "NOT live-provider evidence"
+  ],
+  "executablePath": "V:\\___VAC\\__K\\__CODE\\_AI_STUFF_AGENTIC\\_ZAICODE\\zcode\\packages\\desktop\\dist-next\\win-unpacked\\ZAICODE.exe",
+  "executableSha256": "c2f56f35312de752f5898cb7e4e2e146ee96c78a6fe1a5f3c22a9b25f0c27f84",
+  "asarSha256": "a76ba2aca2fd42899835bf9209ab6b1f15d1713fb2b616d5418ee5b62172cbe4",
+  "driverNodeVersion": "v26.13.1",
+  "checks": {},
+  "projects": [
+    {
+      "workspace": "V:\\_TEMP_\\zaicode-director-fleet-pPAp0z\\FleetAlpha"
+    },
+    {
+      "workspace": "V:\\_TEMP_\\zaicode-director-fleet-pPAp0z\\FleetBravo"
+    },
+    {
+      "workspace": "V:\\_TEMP_\\zaicode-director-fleet-pPAp0z\\FleetCharlie"
+    },
+    {
+      "workspace": "V:\\_TEMP_\\zaicode-director-fleet-pPAp0z\\FleetDelta"
+    },
+    {
+      "workspace": "V:\\_TEMP_\\zaicode-director-fleet-pPAp0z\\FleetEcho"
+    }
+  ],
+  "observations": {
+    "profile": "V:\\_TEMP_\\zaicode-director-fleet-pPAp0z",
+    "restoredTabs": 5,
+    "directorEnabledAt": "2026-12-08T08:35:24.169Z",
+    "autopilotId": "8a1764d5-8788-42ac-ada3-c6d4041b331a",
+    "concurrency": {
+      "auditDepth": "deep",
+      "concurrencyMode": "unlimited",
+      "maxConcurrency": 4,
+      "maxIterations": null,
+      "maxModelCalls": null,
+      "unlimitedModelCalls": true,
+      "costCeiling": null
+    },
+    "projectKeys": [
+      "V:\\_TEMP_\\zaicode-director-fleet-pPAp0z\\FleetAlpha",
+      "V:\\_TEMP_\\zaicode-director-fleet-pPAp0z\\FleetBravo",
+      "V:\\_TEMP_\\zaicode-director-fleet-pPAp0z\\FleetCharlie",
+      "V:\\_TEMP_\\zaicode-director-fleet-pPAp0z\\FleetDelta",
+      "V:\\_TEMP_\\zaicode-director-fleet-pPAp0z\\FleetEcho"
+    ],
+    "providerRequests": [
+      {
+        "at": 1796718937994,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796718938008,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796718938092,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796718938448,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796718938716,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796718943664,
+        "kind": "audit"
+      },
+      {
+        "at": 1796718943831,
+        "kind": "audit"
+      },
+      {
+        "at": 1796718943952,
+        "kind": "audit"
+      },
+      {
+        "at": 1796718944130,
+        "kind": "audit"
+      },
+      {
+        "at": 1796718944301,
+        "kind": "audit"
+      },
+      {
+        "at": 1796718944380,
+        "kind": "audit"
+      },
+      {
+        "at": 1796718944534,
+        "kind": "audit"
+      },
+      {
+        "at": 1796718944654,
+        "kind": "audit"
+      },
+      {
+        "at": 1796718944827,
+        "kind": "audit"
+      },
+      {
+        "at": 1796718944960,
+        "kind": "audit"
+      },
+      {
+        "at": 1796718945099,
+        "kind": "audit"
+      },
+      {
+        "at": 1796718945238,
+        "kind": "audit"
+      },
+      {
+        "at": 1796718945772,
+        "kind": "executor"
+      },
+      {
+        "at": 1796718945989,
+        "kind": "executor"
+      },
+      {
+        "at": 1796718946344,
+        "kind": "executor"
+      },
+      {
+        "at": 1796718946584,
+        "kind": "executor"
+      },
+      {
+        "at": 1796718946830,
+        "kind": "executor"
+      },
+      {
+        "at": 1796718947088,
+        "kind": "executor"
+      },
+      {
+        "at": 1796718947386,
+        "kind": "executor"
+      },
+      {
+        "at": 1796718947691,
+        "kind": "executor"
+      },
+      {
+        "at": 1796718947916,
+        "kind": "executor"
+      },
+      {
+        "at": 1796718948028,
+        "kind": "executor"
+      },
+      {
+        "at": 1796718948395,
+        "kind": "executor"
+      },
+      {
+        "at": 1796718948573,
+        "kind": "executor"
+      },
+      {
+        "at": 1796718948685,
+        "kind": "executor"
+      },
+      {
+        "at": 1796718948853,
+        "kind": "executor"
+      },
+      {
+        "at": 1796718949181,
+        "kind": "executor"
+      },
+      {
+        "at": 1796718950332,
+        "kind": "executor"
+      },
+      {
+        "at": 1796718950968,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796718953213,
+        "kind": "audit"
+      },
+      {
+        "at": 1796718953377,
+        "kind": "audit"
+      },
+      {
+        "at": 1796718953519,
+        "kind": "audit"
+      },
+      {
+        "at": 1796718953909,
+        "kind": "executor"
+      },
+      {
+        "at": 1796718954020,
+        "kind": "executor"
+      },
+      {
+        "at": 1796718954710,
+        "kind": "executor"
+      },
+      {
+        "at": 1796718954982,
+        "kind": "executor"
+      },
+      {
+        "at": 1796718956350,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796718956350,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796718956353,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796718958483,
+        "kind": "audit"
+      },
+      {
+        "at": 1796718958599,
+        "kind": "audit"
+      },
+      {
+        "at": 1796718958775,
+        "kind": "audit"
+      },
+      {
+        "at": 1796718959148,
+        "kind": "audit"
+      },
+      {
+        "at": 1796718959259,
+        "kind": "audit"
+      },
+      {
+        "at": 1796718959410,
+        "kind": "audit"
+      },
+      {
+        "at": 1796718959515,
+        "kind": "supervisory"
+      },
+      {
+        "at": 1796718961252,
+        "kind": "executor"
+      },
+      {
+        "at": 1796718961402,
+        "kind": "executor"
+      },
+      {
+        "at": 1796718961639,
+        "kind": "executor"
+      },
+      {
+        "at": 1796718961655,
+        "kind": "audit"
+      },
+      {
+        "at": 1796718961762,
+        "kind": "executor"
+      },
+      {
+        "at": 1796718961826,
+        "kind": "audit"
+      },
+      {
+        "at": 1796718961940,
+        "kind": "audit"
+      },
+      {
+        "at": 1796718962000,
+        "kind": "executor"
+      },
+      {
+        "at": 1796718962352,
+        "kind": "executor"
+      }
+    ]
+  },
+  "startedAt": "2026-12-08T08:35:01.723Z",
+  "pass": false,
+  "error": "AssertionError [ERR_ASSERTION]: V:\\_TEMP_\\zaicode-director-fleet-pPAp0z\\FleetDelta: first corrective handoff admitted\n    at V:\\___VAC\\__K\\__CODE\\_AI_STUFF_AGENTIC\\_ZAICODE\\zcode\\packages\\desktop\\scripts\\verify-director-fleet-e2e.cjs:302:14\n    at async Promise.all (index 3)\n    at async main (V:\\___VAC\\__K\\__CODE\\_AI_STUFF_AGENTIC\\_ZAICODE\\zcode\\packages\\desktop\\scripts\\verify-director-fleet-e2e.cjs:338:21)",
+  "finishedAt": "2026-12-08T08:50:31.130Z",
+  "durationMs": 929407
+}

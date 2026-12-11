@@ -3,6 +3,10 @@ import type {
   JsonObject,
   ModelOptionValues,
 } from "@zcode/model-option-map";
+import {
+  applyProviderRequestCompatibility,
+  type ProviderRequestFacts,
+} from "./provider-request-compatibility.js";
 
 type ProviderFetch = typeof globalThis.fetch;
 
@@ -10,19 +14,39 @@ export interface RawRequestBodyCapture {
   body?: JsonObject;
 }
 
+export interface ProviderRequestCompatibilityLogger {
+  warn(message: string, meta?: unknown): void;
+}
+
 export function createModelOptionMapFetch(input: {
   readonly capture?: RawRequestBodyCapture;
   readonly fetch: ProviderFetch;
   readonly maps: CompiledModelOptionMaps;
   readonly values: ModelOptionValues;
+  /** T-589: the provider/transport that will actually receive this body. */
+  readonly facts?: ProviderRequestFacts;
+  readonly logger?: ProviderRequestCompatibilityLogger;
 }): ProviderFetch {
   return async (request, init) => {
     const bodyText = await readRequestBody(request, init);
     if (bodyText === undefined) return input.fetch(request, init);
     const body = parseJsonObject(bodyText);
     const patched = input.maps.apply(body, input.values);
-    if (input.capture) input.capture.body = patched;
-    const patchedBody = JSON.stringify(patched);
+    // T-589: declarative maps can be overlaid by wildcard or future rules; the
+    // strict provider gets the last word immediately before serialization.
+    const compatible = input.facts
+      ? applyProviderRequestCompatibility(patched, input.facts)
+      : { body: patched, removed: [] as readonly string[] };
+    if (compatible.removed.length > 0 && input.facts) {
+      input.logger?.warn("Model request dropped parameters the provider does not document", {
+        providerId: input.facts.providerId,
+        providerKind: input.facts.providerKind,
+        modelId: input.facts.modelId,
+        parameters: compatible.removed,
+      });
+    }
+    if (input.capture) input.capture.body = compatible.body;
+    const patchedBody = JSON.stringify(compatible.body);
     if (request instanceof Request) {
       return input.fetch(new Request(request, { ...init, body: patchedBody }));
     }

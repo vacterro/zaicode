@@ -2,7 +2,6 @@ import { useMemo, useState } from "react";
 import { Archive, ArchiveX, CircleAlert, FolderOpen, LoaderCircle, ShieldCheck, ShieldOff, Trash2 } from "lucide-react";
 import { usePlatform } from "@/hooks/usePlatform.js";
 import { useOptionalBaseWorkspaceServices } from "@/hooks/useWorkspaceServices.js";
-import { useConfirmDialogStore } from "@/store/confirmDialogStore.js";
 import { toast } from "@/components/ui/toast.js";
 import {
   computeDriftProjectTotals,
@@ -125,11 +124,9 @@ export function ZaicodeDriftProjectTotals({
   workspaceIdentity?: string;
 }) {
   const receipts = useDriftCaptureStore((state) => state.receipts);
-  const settings = useDriftCaptureStore((state) => state.settings);
   const removeReceipt = useDriftCaptureStore((state) => state.removeReceipt);
   const platform = usePlatform();
   const baseServices = useOptionalBaseWorkspaceServices();
-  const requestConfirmation = useConfirmDialogStore((state) => state.requestConfirmation);
   const [deleting, setDeleting] = useState(false);
   const totals = useMemo(() => {
     const key = (workspaceIdentity ?? workspacePath).toLowerCase();
@@ -170,16 +167,6 @@ export function ZaicodeDriftProjectTotals({
     if (paths.length === 0) {
       toast("No archived evidence files to delete", { variant: "info" });
       return;
-    }
-    if (settings.confirmDeleteEvidence) {
-      const confirmed = await requestConfirmation({
-        title: "Delete archived drift evidence?",
-        description: `${paths.length} file(s) are deleted permanently. This cannot be undone.`,
-        confirmLabel: "Delete evidence",
-        cancelLabel: "Keep evidence",
-        confirmVariant: "destructive",
-      });
-      if (!confirmed) return;
     }
     setDeleting(true);
     try {

@@ -137,30 +137,57 @@ export function zaicodeReplaySafetyAllowsWholeTurnResend(
 }
 
 /**
- * T-500/R008: may a queue paused by this failure be drained by promoting its head?
+ * T-500/R008 + T-505 Section 3 & Section 9: may a queue paused by this failure be drained by promoting its head?
  *
- * The queue's pause facts do not say what the preceding turn committed, so this asks
- * the failure the brief carries — and asks it for the COMMIT fact only. `retryable`
- * and `streamPhase` are deliberately not passed: both make a MISSING commit fact fail
- * closed, which is right for a whole-turn resend and wrong here, where the turn's
- * failure may be an ordinary pre-commit provider error the `classifyQueuePause` leg
- * has already ruled a recoverable pause; failing closed on those would stop every
- * such queue for good. Only a fact the brief actually carries decides, so this ever
- * only removes promotions a proven commit makes unsafe and never adds new ones.
+ * Queue promotion is an independent question from whole-turn replay:
+ * - A whole-turn resend replays the entire turn from scratch, which is dangerous whenever
+ *   output or tool calls were committed (wholeTurnResendSafe = false).
+ * - Queue promotion advances the queue to execute the next independent item once the
+ *   prior turn is terminal and its consequences are reconciled.
+ *
+ * Rules:
+ * 1. UNKNOWN_SIDE_EFFECT is strictly prohibited (admit = false).
+ * 2. Uncompleted reconciliation (awaitingToolResultReconciliation = true, or
+ *    reconciliationState is "pending" | "failed" | "unknown") blocks promotion
+ *    until reconciliation is verified complete, even if an anchor is present.
+ * 3. Committed work without a durable recovery anchor blocks promotion (unanchored/unbounded).
+ * 4. Committed tool results (TOOL_RESULT_COMMITTED) require confirmed positive settlement
+ *    evidence (reconciliationState: "completed"); an absent/false flag is not positive settlement.
+ * 5. Completed reconciliation with a durable anchor admits queue promotion.
  */
 export function zaicodeReplaySafetyAllowsQueuePromotion(
   failure: ZaicodeSessionFailureBrief | undefined,
 ): boolean {
   if (!failure) return true;
-  if (failure.streamOutputCommitted === undefined && failure.commitProvenance === undefined) {
-    return true;
+  if (failure.commitProvenance === "UNKNOWN_SIDE_EFFECT") {
+    return false;
   }
-  return decideReplaySafety({
-    ...(failure.streamOutputCommitted !== undefined
-      ? { streamOutputCommitted: failure.streamOutputCommitted }
-      : {}),
-    commitProvenance: commitProvenanceFrom(failure.commitProvenance, failure.streamOutputCommitted),
-  }).wholeTurnResendSafe;
+  if (failure.awaitingToolResultReconciliation) {
+    return false;
+  }
+  const hasCommittedWork =
+    failure.streamOutputCommitted === true ||
+    (failure.commitProvenance !== undefined &&
+      failure.commitProvenance !== "NO_OUTPUT" &&
+      failure.commitProvenance !== "PARTIAL_REASONING" &&
+      failure.commitProvenance !== "PARTIAL_TEXT");
+
+  if (hasCommittedWork && !failure.durableRecoveryAnchorId) {
+    return false;
+  }
+
+  // Multi-state reconciliation settlement verification:
+  if (failure.reconciliationState !== undefined) {
+    if (failure.reconciliationState !== "completed" && failure.reconciliationState !== "none") {
+      return false;
+    }
+  } else if (failure.commitProvenance === "TOOL_RESULT_COMMITTED") {
+    // Committed tool result requires explicit verified settlement ("completed");
+    // an absent/false flag is not positive settlement.
+    return false;
+  }
+
+  return true;
 }
 
 export type { ReplaySafetyDecision, ReplaySafetyVerdict };

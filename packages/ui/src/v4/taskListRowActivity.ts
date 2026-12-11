@@ -2,6 +2,8 @@ import type { ZCodeTaskMeta } from "@zcode/shared";
 import { executionLivenessFresh, executionLivenessRunning } from "@zcode/shared";
 import type {
   PendingInteractionSummary,
+  SessionFailureSummary,
+  SessionQueuePauseSummary,
   SessionSummary,
   SessionTodoSummaryItem,
   SessionWorkflowActivity,
@@ -27,6 +29,18 @@ export interface TaskListRowActivity {
   workflowActivity?: SessionWorkflowActivity;
   /** ZAICODE 侧栏 Todo 镜像（来自 sessions-index，实时）。 */
   todos?: SessionTodoSummaryItem[];
+  /**
+   * T-493: the queue pause facts the sessions-index carries. A hidden session whose
+   * queue newly paused on an error has no incident episode yet, so this is the only
+   * authoritative discovery source for the headless recovery owner.
+   */
+  queuePause?: SessionQueuePauseSummary;
+  /**
+   * T-493 (handoff 2): the last failure's classifiable evidence. A session whose
+   * final request was rejected must be triaged by the background owner, which has
+   * no pane and therefore no `lastError` of its own.
+   */
+  lastFailure?: SessionFailureSummary;
   /**
    * SRC-081: the session has said something (its summary carries an assistant preview).
    * false = an empty chat: nothing to read, however the row got there. Absent = not reported.

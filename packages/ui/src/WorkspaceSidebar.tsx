@@ -1,4 +1,6 @@
 /* eslint-disable max-lines -- 归档视图开关沿用现有 sidebar 结构，先保持同文件收口。 */
+import { useZaicodeProjectResourceConsumer } from "@/zaicode/zaicodeProjectResourceStore.js";
+import { ZAICODE_RESOURCE_REFRESH_MS } from "@/zaicode/zaicodeSidebarPrefs.js";
 import {
   Fragment,
   memo,
@@ -84,6 +86,7 @@ import {
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { ZaicodeIcon } from "@/zaicode/zaicodeIconSlots.js";
 import { ZaicodeEngineBar } from "@/zaicode/ZaicodeEngineBar.js";
+import { SharedLimitsQuotaIndicator } from "@/zaicode/SharedLimitsQuotaIndicator.js";
 import {
   ZAICODE_LIVE_RUN_RECONCILE_MS,
   reconcileZaicodeLiveRuns,
@@ -722,6 +725,10 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
   // ZAICODE：运行中会话（全局计数 + 就绪度）、优先级分组（MAIN0..SIDE2）与“运行中置顶”排序。
   const zaicodeMode = isZaicodeProductMode();
   const zaicodePrefs = useZaicodeSidebarPrefs();
+  useZaicodeProjectResourceConsumer(
+    isZaicodeProductMode() && _isSidebarVisible && zaicodePrefs.resourceIndicators !== "off",
+    ZAICODE_RESOURCE_REFRESH_MS[zaicodePrefs.resourcePreset].sidebar,
+  );
   const zaicodeLiveRuns = useZaicodeLiveRuns((state) => state.runs);
   const zaicodeHasLiveRunHints = Object.keys(zaicodeLiveRuns).length > 0;
   useEffect(() => {
@@ -944,9 +951,18 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
   }, []);
   const workspaceScrollMaskStyle = useMemo<CSSProperties>(() => {
     const baseStyle: CSSProperties = { overflowAnchor: "none" };
-    // ZAICODE (SRC-043): no CSS mask on the scroller. A mask over the whole scrolling list
+    // SRC-043: no CSS mask on the scroller. A mask over the whole scrolling list
     // is recomposited on every scroll frame; the pixel UI has hard edges anyway.
-    if (isZaicodeProductMode() || (!showWorkspaceTopMask && !showWorkspaceBottomMask)) {
+    if (isZaicodeProductMode()) {
+      // T-546: live status refreshes rewrite row content (elapsed counter, badges,
+      // session rows) without touching `expandedWorkspacePaths`. Opting out of
+      // scroll anchoring let every one of those height changes drag the viewport,
+      // which reads as the tree revealing its folders again once per poll. Anchor
+      // normally, and keep the opt-out only while a drag is moving DOM nodes --
+      // there anchoring would fight dnd-kit's own transforms.
+      return { overflowAnchor: activeWorkspaceDragId ? "none" : "auto" };
+    }
+    if (!showWorkspaceTopMask && !showWorkspaceBottomMask) {
       return baseStyle;
     }
     const topStop = showWorkspaceTopMask ? "transparent 0px, black 32px" : "black 0px, black 32px";
@@ -965,7 +981,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
       WebkitMaskSize: "100% 100%",
       maskSize: "100% 100%",
     };
-  }, [showWorkspaceBottomMask, showWorkspaceTopMask]);
+  }, [activeWorkspaceDragId, showWorkspaceBottomMask, showWorkspaceTopMask]);
 
   const resetWorkspaceDrag = useCallback(() => {
     setActiveWorkspaceDragId(null);
@@ -2061,6 +2077,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
           )}
           {zaicodeMode ? <ZaicodeSessionActionStrip workspaceKey={workspacePath ? resolveWorkspaceKey({ workspacePath, workspaceIdentity }) : ""} /> : null}
           {zaicodeMode ? <ZaicodeEngineBar /> : null}
+          {zaicodeMode && zaicodePrefs.showSubscriptionQuotas ? <SharedLimitsQuotaIndicator /> : null}
           {zaicodeMode ? <ZaicodeSidebarWorkers /> : null}
 
           <div className="relative flex min-h-0 flex-1 flex-col">

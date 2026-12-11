@@ -62,14 +62,27 @@ export interface ZaicodeAuditAutopilotExecutorObservation {
   /** The owner's own words about the layer, or why it could not be read. */
   detail: string;
   at: string;
+  /**
+   * True only when objective evidence classifies the closure as a legitimate
+   * diagnostic, configuration, artifact or evidence-only resolution that
+   * intentionally required no tracked source mutation.
+   */
+  diagnosticNoChange?: boolean;
+  /** True when the source identity itself could not be computed cleanly. */
+  sourceIdentityUnavailable?: boolean;
 }
 
 export interface ZaicodeAuditAutopilotExecutorOutcome {
   /** False while the wait continues: the caller records and dispatches nothing. */
   closed: boolean;
-  code: "EXECUTOR_WORKING" | "EXECUTOR_UNREACHABLE" | "EXECUTOR_CLOSED" | "EXECUTOR_NO_SOURCE_CHANGE";
+  code:
+    | "EXECUTOR_WORKING"
+    | "EXECUTOR_UNREACHABLE"
+    | "EXECUTOR_CLOSED"
+    | "EXECUTOR_NO_SOURCE_CHANGE"
+    | "EXECUTOR_DIAGNOSTIC_NO_CHANGE";
   reason: string;
-  /** True only when the wait ended AND the bytes moved: a new audit is required. */
+  /** True only when the wait ended AND the bytes moved (or legitimate diagnostic closure settled). */
   dispatchNext: boolean;
 }
 
@@ -121,7 +134,23 @@ export function zaicodeAuditAutopilotExecutorOutcome(
       dispatchNext: false,
     };
   }
+  if (observation.sourceIdentityUnavailable || !observation.sourceIdentity || observation.sourceIdentity === "unknown") {
+    return {
+      closed: false,
+      code: "EXECUTOR_UNREACHABLE",
+      reason: `source identity is unavailable for ${await_.layerRel}; reconciliation required before judging closure`,
+      dispatchNext: false,
+    };
+  }
   if (observation.sourceIdentity === await_.auditedSourceIdentity) {
+    if (observation.diagnosticNoChange === true) {
+      return {
+        closed: true,
+        code: "EXECUTOR_DIAGNOSTIC_NO_CHANGE",
+        reason: `${await_.layerRel} closed with verified diagnostic/evidence-only resolution on ${await_.auditedSourceIdentity}`,
+        dispatchNext: true,
+      };
+    }
     return {
       closed: true,
       code: "EXECUTOR_NO_SOURCE_CHANGE",
@@ -142,11 +171,7 @@ export function zaicodeAuditAutopilotExecutorOutcome(
 /**
  * Fold an iteration's validated findings into the cross-iteration ledger.
  *
- * Identity is `waveId:ticketKey`, so a defect reworded between audits is the
- * same entry. It stays unresolved unless a verification proved it gone: seeing
- * it again refreshes the wording and the sighting, and an earlier entry is
- * never re-opened by a later sighting because an entry can only become
- * resolved through evidence.
+ * Findings stay open until verified and reopen on a new verified sighting.
  */
 export function zaicodeAuditAutopilotMergeFindings(
   project: ZaicodeAuditAutopilotProject,
@@ -155,7 +180,7 @@ export function zaicodeAuditAutopilotMergeFindings(
 ): void {
   const byId = new Map(project.findings.map((entry) => [entry.id, entry]));
   for (const finding of incoming) {
-    const id = zaicodeAuditAutopilotFindingId(finding.waveId, finding.ticket);
+    const id = finding.id ?? zaicodeAuditAutopilotFindingId(finding.waveId, finding.ticket);
     const existing = byId.get(id);
     if (!existing) {
       const entry: ZaicodeAuditAutopilotFinding = {
@@ -172,12 +197,13 @@ export function zaicodeAuditAutopilotMergeFindings(
       byId.set(id, entry);
       continue;
     }
-    // The same defect seen again is the newer sighting; it is still unresolved
-    // unless a verification explicitly closed it. The title is refreshed
-    // because the latest phrasing is the one a reader is looking at, while the
-    // identity stays keyed on the ticket number.
     existing.ticket = finding.ticket;
     existing.lastIteration = iteration;
+    if (existing.resolved) {
+      existing.resolved = false;
+      existing.resolution = null;
+      existing.directVerification = undefined;
+    }
   }
 }
 

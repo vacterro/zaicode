@@ -370,3 +370,31 @@ test("Control K: Remaining windows during teardown receive explicit close and fa
   assert.equal(destroyedCalled, true, "hung window is destroyed on timeout fallback");
   assert.equal(mockWindow.isDestroyed(), true);
 });
+
+test("Control L: When tray is unavailable (closeToTrayOnWindows=false), X quits instead of hiding invisibly", () => {
+  let hidden = false;
+  let quitRequested = false;
+
+  const prevented = handleDesktopWindowCloseRequest({
+    platform: "win32",
+    forceQuit: false,
+    explicitQuitRequested: false,
+    shiftCloseRequested: false,
+    closeToTrayOnWindows: false,
+    isLastWindow: true,
+    label: "test-window-no-tray",
+    logger: mockLogger,
+    shouldConfirmQuit: false,
+    confirmQuit: () => true,
+    requestQuit: () => {
+      quitRequested = true;
+    },
+    hideWindow: () => {
+      hidden = true;
+    },
+  });
+
+  assert.equal(hidden, false, "must NOT hide window when no tray exists");
+  assert.equal(quitRequested, true, "last window requests clean app quit instead of hiding to dead tray");
+  assert.equal(prevented, true, "close event is handed to graceful quit pipeline");
+});
