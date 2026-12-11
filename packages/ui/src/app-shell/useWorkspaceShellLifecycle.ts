@@ -3,11 +3,8 @@ import type { IServiceAccessor } from "@zcode/services";
 import type { TaskChatMessage as TestChatMessage } from "@/lib/taskChatMessageTypes.js";
 import type { BrowserNavigationRequest } from "@/hooks/useAppPanels.js";
 import { logger } from "@/logger.js";
-import {
-  getWorkspaceDisplayedTaskState,
-  getWorkspaceInitState,
-  useZCodeSessionStore,
-} from "@/store/zcodeSessionStore.js";
+import { getWorkspaceInitState, useZCodeSessionStore } from "@/store/zcodeSessionStore.js";
+import { workspaceRuntimeHasLiveWork } from "@/lib/workspaceRuntimeRelease.js";
 
 export function useWorkspaceShellLifecycle({
   workspaceAbsPath,
@@ -46,12 +43,12 @@ export function useWorkspaceShellLifecycle({
       const currentWorkspaceState = useZCodeSessionStore
         .getState()
         .getWorkspaceState(workspaceAbsPath);
-      const displayedTaskState = getWorkspaceDisplayedTaskState(currentWorkspaceState);
-      if (
-        currentWorkspaceState.activeTaskId ||
-        displayedTaskState.taskStatus === "creating" ||
-        displayedTaskState.taskStatus === "streaming"
-      ) {
+      // 只保留真正在产出的 workspace：有 turn 在 creating/restoring/streaming，
+      // 或有后台 bash/agent 任务仍在跑。仅仅"选中了一个已结束的 task"不算忙——
+      // 旧条件按 activeTaskId 保留 runtime，于是每个访问过的 workspace 都常驻一个
+      // app-server（连同其下 MCP 子进程），15 个 tab 就是约 5 GB。空闲 runtime 的
+      // 下一次消息会按需冷启动，因此这里必须回收。
+      if (workspaceRuntimeHasLiveWork(currentWorkspaceState)) {
         return;
       }
 
