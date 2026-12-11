@@ -91,6 +91,11 @@ acceptance-result.txt
 # 保留字节在本地，但不进 Git 枚举。
 .build-logs/
 
+# T-788: the T-509 cold-open/cold-restart/packaged-acceptance probes rewrite
+# their receipt per run (packages/desktop/scripts/t509-*.cjs) while the screenshots
+# beside it stay tracked; the receipt was showing up as untracked after every run.
+packages/desktop/.t509-acceptance/receipt.json
+
 # SAIPEN runtime namespace (machine-local; never release source) -- T-1435.
 # Durable protocol/evidence history (.saipen/evidence, archive, intake,
 # recovery/log-detail, recovery/board-compaction, recovery/conformance,
