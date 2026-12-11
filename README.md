@@ -1,29 +1,93 @@
-# ZAICODE
-
 <div align="center">
-  <img src="packages/ui/src/assets/zaicode-working.png" alt="ZAICODE" width="96" height="96" />
+  <img src="packages/ui/src/assets/zaicode-working.png" alt="ZAICODE logo" width="96" height="96" />
+  <h1>ZAICODE</h1>
+  <p><strong>One control room. Many projects. Autonomous AI development.</strong></p>
+  <p>Windows-first multi-agent coding workspace, orchestration console and SAIPEN operator interface.</p>
+  <p>
+    <img src="https://img.shields.io/badge/platform-Windows-3b3527" alt="Windows" />
+    <img src="https://img.shields.io/badge/status-active%20development-c9a227" alt="Active development" />
+    <img src="https://img.shields.io/badge/license-Apache--2.0-3b3527" alt="Apache-2.0" />
+  </p>
+  <p><a href="#install-in-one-click">Install</a> · <a href="#core-capabilities">Features</a> · <a href="#ai-director">AI Director</a> · <a href="#build">Build</a> · <a href="#project-network">Community</a></p>
 </div>
-<p align="center">
-  <img src="https://img.shields.io/badge/version-0.0.1-c9a227" alt="version 0.0.1" />
-  <img src="https://img.shields.io/badge/platform-Windows-3b3527" alt="Windows" />
-  <img src="https://img.shields.io/badge/license-Apache--2.0-3b3527" alt="Apache-2.0" />
-</p>
-<p align="center">
-  ZAICODE · <a href="README.zcode.md">ZCode (简体中文)</a> · <a href="README.en.md">ZCode (English)</a>
-</p>
 
+ZAICODE is an independent, Windows-first operator workbench derived from [ZCode](https://github.com/zai-org/ZCode). It brings multiple AI coding agents, projects, subscription CLI workers, model routing, schedules and verification workflows into one desktop interface.
 
-ZAICODE is an operator workbench for running many AI coding agents at once over
-many projects, without babysitting them. It is a modified build of
-[ZCode](https://github.com/zai-org/ZCode) (desktop app, browser UI and agent
-CLI) with a product layer on top: every project is driven by the
-[SAIPEN](https://github.com/vacterro/saipen) protocol, work is started, continued
-and scheduled from one window, and the subscription CLIs you already pay for
-(Claude Code, Codex, Antigravity) run as docked workers next to the in-app
-agents.
+Rather than treating each AI conversation as an isolated chat, ZAICODE is designed around persistent project work: define a goal, dispatch agents, inspect tool activity and evidence, recover interrupted work, and review results. [SAIPEN](https://github.com/vacterro/saipen) supplies the project execution protocol.
 
-**0.0.1** is the first tagged snapshot: a personal, Windows-first build that is
-used daily.
+The project is under active development and used in a real multi-project workflow. The first tagged snapshot was 0.0.1; development builds may include newer or experimental features.
+
+<!-- ZAICODE_SCREENSHOTS:BEGIN -->
+## Screenshots
+
+### Multi-project command center
+
+[![ZAICODE main workspace with live agent execution and SAIPEN project state](docs/screenshots/01-workspace.png)](docs/screenshots/01-workspace.png)
+
+*Live agent activity, project navigation, phase progress, ticket board and SAIPEN event log in one workspace.*
+
+### SAIHOME
+
+[![SAIHOME operational dashboard](docs/screenshots/02-saihome.png)](docs/screenshots/02-saihome.png)
+
+*Project and agent activity, provider limits, scheduler, routing, queues and operational metrics.*
+
+### Goal-driven development
+
+[![ZAICODE goal and handoff composer](docs/screenshots/03-goal-composer.png)](docs/screenshots/03-goal-composer.png)
+
+*Start a project goal or submit a handoff from the main workspace.*
+
+### Focused workspaces and AI Director
+
+<table>
+  <tr>
+    <th width="33%">Focused agent</th>
+    <th width="33%">Compact workspace</th>
+    <th width="33%">AI Director</th>
+  </tr>
+  <tr>
+    <td><a href="docs/screenshots/04-focused-agent.webp"><img src="docs/screenshots/04-focused-agent.webp" alt="Focused agent execution and tool output" width="100%" /></a></td>
+    <td><a href="docs/screenshots/05-compact-workspace.png"><img src="docs/screenshots/05-compact-workspace.png" alt="Compact project and agent workspace" width="100%" /></a></td>
+    <td><a href="docs/screenshots/06-ai-director.png"><img src="docs/screenshots/06-ai-director.png" alt="AI Director Live Console and campaign settings" width="100%" /></a></td>
+  </tr>
+</table>
+
+*Real development-build captures from December 2, 2026. Click any screenshot for its original resolution. Runtime states in these captures, including blocked campaigns, are illustrative snapshots, not claims of successful completion.*
+<!-- ZAICODE_SCREENSHOTS:END -->
+
+## Core capabilities
+
+| Capability | Purpose |
+| --- | --- |
+| Multi-project workspace | Organize projects into groups and track their main and helper sessions, active jobs and execution states. |
+| SAIPEN integration | Inspect ticket, phase, next action, blockers, board, event log and verification evidence alongside the agent conversation. |
+| AI Director | Configure independent audit and rework campaigns with selected projects, model, concurrency and review triggers. |
+| SAIHOME | Monitor projects, agents, queues, provider limits, activity, token usage, routing and recent events in one dashboard. |
+| Model routing | Select available model providers, configured accounts and reasoning settings; inspect provider-reported limits. |
+| Workers and scheduling | Run external coding CLIs and schedule eligible work according to the operator's execution settings. |
+| Recovery | Resume interrupted sessions and inspect recovery status rather than treating an interruption as completion. |
+| Operator interface | Compact, golden, retro-inspired UI with dense project controls, split views, detachable windows and a pixel-crisp visual style. |
+
+## AI Director
+
+The Director is intended to provide a separate quality-control loop above the execution agents. Configure a supervising model, watched projects, campaign policy, up to four concurrent audits in the current UI, optional request and cost limits, and review triggers. The Live Console exposes campaign status, handoffs, audits, conversations, tools, evidence and history.
+
+The intended workflow is **execute → verify → independently audit → rework findings → verify again**. A blocked or unconfirmed campaign is not a successful one. Director features remain under active development; the console can report blocked, restored or waiting states, and actual execution depends on the configured host, models and project state.
+
+## SAIHOME and operator workflow
+
+SAIHOME brings together the project list, agent and queue status, quota meters, activity history, routing health, scheduler and attention items. The main workspace exposes the agent conversation and SAIPEN state side by side; narrow windows support focused sessions and a dedicated Director view.
+
+Typical workflow:
+
+1. Open a project and select its MAIN session.
+2. Submit a goal or handoff, configure the model and execution settings.
+3. Inspect agent actions, phase progress, logs and evidence.
+4. Use the Director or a helper session to review the work and investigate findings.
+5. Continue or recover eligible sessions as needed.
+
+ZAICODE is intended for supervised automation: agents can execute commands and modify files with the permissions of their execution environment. Verify important changes, maintain backups, and configure execution and provider limits appropriately.
 
 ## Install in one click
 
@@ -48,7 +112,7 @@ and starts with the next start; your own edits in a clone are never overwritten.
 From a terminal: `install\Update-ZAICODE.ps1 [-Component saipen] [-Check]`.
 Autotroubleshoot: `install\Doctor.cmd`. Details: [docs/ZAICODE_INSTALL.md](https://gitlab.com/vacuum34/zaicode/-/blob/master/docs/ZAICODE_INSTALL.md).
 
-## What it adds to ZCode
+## Additional workflow details
 
 - **Projects with a MAIN session.** Each project has one MAIN session (START,
   `/goal cc all`) and helper sessions (subSaipens: WIKI, TEST, AUDIT, …). The
@@ -104,9 +168,7 @@ Four rules govern the optional federation:
 
 The integration is read-only: the plane is asked for account metadata and
 nothing else, and no token, session cookie or credential blob is ever read,
-copied, exported or written. Today the plane publishes no accounts for
-ZAICODE's own providers, so the honest answer is an empty list — and the code
-that adds them the day it does is already there and already tested.
+copied, exported or written. Available shared accounts depend on the installed control plane and supported providers.
 
 
 ## Build
@@ -131,16 +193,11 @@ Checks: `pnpm typecheck`, `pnpm lint`, and the ZAICODE tests, for example
 
 ## Repository layout
 
-| Branch      | Contents                                                                 |
-| ----------- | ------------------------------------------------------------------------ |
-| `master`    | the root workspace on the [GitLab mirror](https://gitlab.com/vacuum34/zaicode): launcher, installer (`install/`), product docs (`UI.md`, `docs/`), SAIPEN memory, CHANGELOG |
-| `zaicode`   | the app: upstream ZCode history plus the ZAICODE layer (what the installer and the updates follow) |
-| `main`      | the same app history as `zaicode`, kept in step |
+The GitHub repository's default and only branch is `zaicode`, containing the application source. The [GitLab workspace mirror](https://gitlab.com/vacuum34/zaicode) contains installer and launcher materials.
 
 ZAICODE-owned code lives mostly in `packages/ui/src/zaicode/`,
 `packages/shared/src/zaicode-*.ts`, `packages/services/src/zaicode/` and
-`packages/desktop/src/main/zaicode*.ts`; the list of upstream files it touches is
-kept in `docs/ZAICODE_UPSTREAM_DELTA.md` on the `master` branch.
+`packages/desktop/src/main/zaicode*.ts`. Original upstream documentation is retained for reference.
 
 ## Upstream and license
 
