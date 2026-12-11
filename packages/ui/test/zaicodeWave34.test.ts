@@ -9,12 +9,14 @@ import { ZAICODE_SAIPEN_MODES } from "../src/zaicode/zaicodeMainSession.js";
 
 test("empty SAIMAIL desk grows from 'someone one day' to 'another one?'", () => {
   const day = new Date(2026, 8, 24);
+  // The model returns i18n ids only; the English copy lives in the bundles
+  // (zaicode.saimail.empty.title / zaicode.saimail.emptystage.*).
   assert.deepEqual(getAtmosphericSaimailEmptyText(0, day), {
-    title: "Empty.",
-    subtitle: "Maybe, someone one day will mail you, who knows...",
+    titleId: "zaicode.saimail.empty.title",
+    subtitleId: "zaicode.saimail.emptystage.0.0",
   });
-  assert.equal(getAtmosphericSaimailEmptyText(1, day).subtitle, "Hmm, maybe another one?...");
-  const later = new Set([2, 5, 10, 30, 80, 200].map((count) => getAtmosphericSaimailEmptyText(count, day).subtitle));
+  assert.equal(getAtmosphericSaimailEmptyText(1, day).subtitleId, "zaicode.saimail.emptystage.1.0");
+  const later = new Set([2, 5, 10, 30, 80, 200].map((count) => getAtmosphericSaimailEmptyText(count, day).subtitleId));
   assert.equal(later.size, 6, "every stage says something of its own");
 });
 

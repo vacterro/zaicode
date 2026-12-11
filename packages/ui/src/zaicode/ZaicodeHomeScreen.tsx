@@ -15,6 +15,7 @@ import {
   useZaicodeUiPrefs,
 } from "./zaicodeUiPrefs.js";
 import { getAtmosphericSaimailEmptyText, readSaimailHistory } from "./zaicodeSaimailModel.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 /**
  * ZAICODE New task (empty draft) screen pieces: the greeting as configured,
@@ -167,10 +168,12 @@ export function ZaicodeGreetingSettingsPanel() {
 /** One line on the home screen: SAIMAIL unread count, or "Empty" when nothing waits. */
 export function ZaicodeHomeSaimailLine() {
   const prefs = useZaicodeUiPrefs();
+  const { intl } = useZCodeIntl();
   const { mailbox, desk } = useZaicodeSaimailDesk(null);
   if (!prefs.saimailOnHome || !mailbox || !desk) return null;
   const unread = desk.unread.length;
   if (unread === 0 && !prefs.saimailHomeShowEmpty) return null;
+  const emptySubtitleId = getAtmosphericSaimailEmptyText(readSaimailHistory().opened).subtitleId;
   return (
     <div
       className={cn(
@@ -180,15 +183,15 @@ export function ZaicodeHomeSaimailLine() {
           : "text-foreground-subtlest/70",
       )}
       data-zaicode-home-saimail={unread}
-      title="SAIMAIL — right-click the envelope in the title bar for its settings"
+      title={intl.formatMessage({ id: "zaicode.saimail.home.lineTitle" })}
     >
       <Mail className="size-3.5" />
       {unread > 0 ? (
-        `SAIMAIL · ${unread} unread`
+        intl.formatMessage({ id: "zaicode.saimail.home.lineUnread" }, { count: unread })
       ) : (
         <>
-          SAIMAIL · Empty.
-          <span className="italic">{getAtmosphericSaimailEmptyText(readSaimailHistory().opened).subtitle}</span>
+          {intl.formatMessage({ id: "zaicode.saimail.home.lineEmpty" })}
+          <span className="italic">{intl.formatMessage({ id: emptySubtitleId })}</span>
         </>
       )}
     </div>
@@ -198,38 +201,40 @@ export function ZaicodeHomeSaimailLine() {
 /** SAIMAIL envelope settings (right-click the envelope). */
 export function ZaicodeSaimailSettingsPanel({ onOpenSettings }: { onOpenSettings: () => void }) {
   const prefs = useZaicodeUiPrefs();
+  const { intl } = useZCodeIntl();
+  const t = (id: string) => intl.formatMessage({ id });
   return (
     <>
-      <ZaicodePrefHeading>HOME SCREEN</ZaicodePrefHeading>
+      <ZaicodePrefHeading>{t("zaicode.saimail.panel.headingHome")}</ZaicodePrefHeading>
       <ZaicodePrefCheck
         checked={prefs.saimailOnHome}
         onChange={(saimailOnHome) => prefs.update({ saimailOnHome })}
-        label="Show SAIMAIL on the home screen"
+        label={t("zaicode.saimail.panel.showOnHome")}
       />
       <ZaicodePrefCheck
         checked={prefs.saimailHomeShowEmpty}
         disabled={!prefs.saimailOnHome}
         onChange={(saimailHomeShowEmpty) => prefs.update({ saimailHomeShowEmpty })}
-        label={'…also when nothing is unread ("Empty")'}
+        label={t("zaicode.saimail.panel.showEmpty")}
       />
-      <ZaicodePrefHeading>ENVELOPE</ZaicodePrefHeading>
+      <ZaicodePrefHeading>{t("zaicode.saimail.panel.headingEnvelope")}</ZaicodePrefHeading>
       <ZaicodePrefCheck
         checked={prefs.saimailShowCount}
         onChange={(saimailShowCount) => prefs.update({ saimailShowCount })}
-        label="Unread count next to the envelope"
+        label={t("zaicode.saimail.panel.showCount")}
       />
       <ZaicodePrefCheck
         checked={prefs.saimailUnreadRing}
         onChange={(saimailUnreadRing) => prefs.update({ saimailUnreadRing })}
-        label="Gold ring while something is unread"
+        label={t("zaicode.saimail.panel.unreadRing")}
       />
       <ZaicodePrefCheck
         checked={prefs.saimailHoverPreview}
         onChange={(saimailHoverPreview) => prefs.update({ saimailHoverPreview })}
-        label="Show headers on hover"
+        label={t("zaicode.saimail.panel.hoverPreview")}
       />
       <ZaicodePrefStepper
-        label="Headers in the hover list"
+        label={t("zaicode.saimail.panel.previewRows")}
         value={prefs.saimailPreviewRows}
         min={1}
         max={30}
@@ -237,12 +242,12 @@ export function ZaicodeSaimailSettingsPanel({ onOpenSettings }: { onOpenSettings
         onChange={(saimailPreviewRows) => prefs.update({ saimailPreviewRows })}
       />
       <ZaicodePrefSegment
-        label="Left click on the envelope"
+        label={t("zaicode.saimail.panel.clickAction")}
         value={prefs.saimailClick}
         options={[
-          { value: "reader", label: "Open the letter reader", hint: "Read letters directly; a body opens only on your click" },
-          { value: "brief", label: "Ask the agent to read the desk", hint: "Drafts (does not send) the brief request" },
-          { value: "settings", label: "Open SAIMAIL settings" },
+          { value: "reader", label: t("zaicode.saimail.panel.clickReader"), hint: t("zaicode.saimail.panel.clickReaderHint") },
+          { value: "brief", label: t("zaicode.saimail.panel.clickBrief"), hint: t("zaicode.saimail.panel.clickBriefHint") },
+          { value: "settings", label: t("zaicode.saimail.panel.clickSettings") },
         ]}
         onChange={(saimailClick) => prefs.update({ saimailClick })}
       />
@@ -252,7 +257,7 @@ export function ZaicodeSaimailSettingsPanel({ onOpenSettings }: { onOpenSettings
           className="border border-border px-1.5 text-foreground-subtle hover:bg-hover hover:text-foreground"
           onClick={onOpenSettings}
         >
-          Mailbox folder… (Settings → ZAICODE)
+          {t("zaicode.saimail.panel.mailboxFolder")}
         </button>
       </div>
     </>

@@ -1,12 +1,14 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { notifyZaicode } from "./zaicodeNotifications.js";
 import { create } from "zustand";
 import { usePlatform } from "@/hooks/usePlatform.js";
 import { useBaseWorkspaceServices } from "@/hooks/useWorkspaceServices.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import type { IPlatformService } from "@zcode/shared";
 import {
   buildSaimailSnapshot,
   parseSaimailIndex,
+  type SaimailArrivalFormat,
   type ZaicodeSaimailSnapshot,
   type ZaicodeTelegramHeader,
   recordSaimailUnread,
@@ -28,7 +30,7 @@ interface ZaicodeSaimailConfigState {
   create: (
     platform: IPlatformService,
     workspace: string,
-  ) => Promise<{ ok: boolean; message: string }>;
+  ) => Promise<{ ok: boolean; message?: string; messageId?: string }>;
 }
 
 export const useZaicodeSaimailConfig = create<ZaicodeSaimailConfigState>((setState, get) => ({
@@ -49,7 +51,7 @@ export const useZaicodeSaimailConfig = create<ZaicodeSaimailConfigState>((setSta
   },
   create: async (platform, workspace) => {
     if (!platform.initZaicodeSaimailWorkspace) {
-      return { ok: false, message: "This ZAICODE build cannot create mailboxes." };
+      return { ok: false, messageId: "zaicode.saimail.settings.createBuildMissing" };
     }
     const result = await platform.initZaicodeSaimailWorkspace(workspace);
     if (result.ok) await get().set(platform, workspace);
@@ -82,6 +84,8 @@ class SaimailPoller {
   constructor(
     private readonly root: string,
     private readonly fileService: FileService,
+    /** Localized phrasing for the arrival notice; reads the CURRENT locale. */
+    private readonly format: (id: string, values?: Record<string, string | number>) => string,
   ) {}
 
   subscribe(listener: Listener): () => void {
@@ -116,10 +120,14 @@ class SaimailPoller {
     if (this.value && value && value.unreadNames.some((name) => !before.has(name))) {
       playZaicodeSound("saimail.new");
       const fresh = value.unreadNames.filter((name) => !before.has(name));
+      const arrivalFormat: SaimailArrivalFormat = (id, values) => this.format(id, values);
       notifyZaicode("saimail.new", {
         header: "SAIMAIL",
-        title: fresh.length === 1 ? "New letter" : `${fresh.length} new letters`,
-        body: saimailArrivalBody(fresh, value.headers),
+        title:
+          fresh.length === 1
+            ? this.format("zaicode.saimail.notify.newOne")
+            : this.format("zaicode.saimail.notify.newMany", { count: fresh.length }),
+        body: saimailArrivalBody(fresh, value.headers, 3, arrivalFormat),
         key: "saimail",
       });
     }
@@ -202,6 +210,12 @@ export function useZaicodeSaimail(
 ): ZaicodeSaimailSnapshot | null {
   // 邮箱是本机目录：始终经本机 host 读取，即使当前项目是远端 workspace。
   const { fileService } = useBaseWorkspaceServices();
+  const { intl } = useZCodeIntl();
+  // Pollers are cached per mailbox root and outlive locale switches; the
+  // formatter reads through a ref so a cached poller always phrases in the
+  // locale the operator sees NOW.
+  const intlRef = useRef(intl);
+  intlRef.current = intl;
   const [raw, setRaw] = useState<Parameters<Listener>[0]>(null);
 
   useEffect(() => {
@@ -213,7 +227,9 @@ export function useZaicodeSaimail(
     const key = root.toLowerCase();
     let poller = pollers.get(key);
     if (!poller) {
-      poller = new SaimailPoller(root, fileService);
+      poller = new SaimailPoller(root, fileService, (id, values) =>
+        intlRef.current.formatMessage({ id }, values),
+      );
       pollers.set(key, poller);
     }
     const unsubscribe = poller.subscribe(setRaw);

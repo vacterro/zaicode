@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import { Switch } from "@/components/ui/switch.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import {
   SAIASUI_LIMITS,
   type SaiasuiConfig,
@@ -13,19 +14,20 @@ import {
  * Settings -> ZAICODE panel all read and write the same store. Common controls
  * lead; deterministic/debug controls live in Advanced, collapsed by default.
  *
- * ponytail: labels are inline English (ceiling: not localized). Upgrade path
- * when SAIASUI needs full i18n: move these strings into i18n/locales/saiasui.ts
- * keyed by field name and read them through intl here.
+ * Labels are i18n ids (`zaicode.saimail` pattern applied to SAIASUI):
+ * fields carry `labelId` (`zaicode.saiasui.field.<key>`, select fields
+ * `...field.<key>.label` + `...field.<key>.<option>`), groups carry
+ * `titleId` (`zaicode.saiasui.group.<id>`); the panel formats them.
  */
 
 type Field =
-  | { key: SaiasuiNumericKey; label: string; unit?: string; kind: "num" }
-  | { key: keyof SaiasuiConfig; label: string; kind: "bool" }
-  | { key: keyof SaiasuiConfig; label: string; kind: "select"; options: { value: string; label: string }[] };
+  | { key: SaiasuiNumericKey; labelId: string; unit?: string; kind: "num" }
+  | { key: keyof SaiasuiConfig; labelId: string; kind: "bool" }
+  | { key: keyof SaiasuiConfig; labelId: string; kind: "select"; options: { value: string; labelId: string }[] };
 
 interface Group {
   id: string;
-  title: string;
+  titleId: string;
   advanced?: boolean;
   fields: Field[];
 }
@@ -33,126 +35,126 @@ interface Group {
 const GROUPS: Group[] = [
   {
     id: "gameplay",
-    title: "Gameplay",
+    titleId: "zaicode.saiasui.group.gameplay",
     fields: [
-      { key: "enabled", label: "Enable SAIASUI Easter egg", kind: "bool" },
+      { key: "enabled", labelId: "zaicode.saiasui.field.enabled", kind: "bool" },
       {
         key: "pacing",
-        label: "Pacing mode",
+        labelId: "zaicode.saiasui.field.pacing.label",
         kind: "select",
         options: [
-          { value: "linear", label: "Linear — gradual" },
-          { value: "step", label: "Step — every 2 min" },
+          { value: "linear", labelId: "zaicode.saiasui.field.pacing.linear" },
+          { value: "step", labelId: "zaicode.saiasui.field.pacing.step" },
         ],
       },
-      { key: "initialInterval", label: "Initial target interval", unit: "s", kind: "num" },
-      { key: "minInterval", label: "Minimum interval (max speed)", unit: "s", kind: "num" },
-      { key: "accelRate", label: "Acceleration rate", kind: "num" },
-      { key: "stepAmount", label: "Step pacing amount", kind: "num" },
-      { key: "targetLifetime", label: "Target lifetime factor", unit: "×", kind: "num" },
-      { key: "runDuration", label: "Run duration (0 = endless)", unit: "s", kind: "num" },
-      { key: "hpActivateHits", label: "HP activation hit count", kind: "num" },
-      { key: "startHp", label: "Starting HP", kind: "num" },
-      { key: "maxHp", label: "Maximum HP", kind: "num" },
-      { key: "hpDrain", label: "HP drain rate", unit: "/s", kind: "num" },
-      { key: "missDamage", label: "Miss damage", unit: "HP", kind: "num" },
-      { key: "targetMissDamage", label: "Target miss costs HP", kind: "bool" },
-      { key: "blankMiss", label: "Blank-background click counts as miss", kind: "bool" },
-      { key: "blankDamage", label: "Blank-click HP damage", unit: "HP", kind: "num" },
-      { key: "comboResetOnMiss", label: "Miss resets combo", kind: "bool" },
-      { key: "gameOverHp", label: "Game-over HP threshold", kind: "num" },
+      { key: "initialInterval", labelId: "zaicode.saiasui.field.initialInterval", unit: "s", kind: "num" },
+      { key: "minInterval", labelId: "zaicode.saiasui.field.minInterval", unit: "s", kind: "num" },
+      { key: "accelRate", labelId: "zaicode.saiasui.field.accelRate", kind: "num" },
+      { key: "stepAmount", labelId: "zaicode.saiasui.field.stepAmount", kind: "num" },
+      { key: "targetLifetime", labelId: "zaicode.saiasui.field.targetLifetime", unit: "×", kind: "num" },
+      { key: "runDuration", labelId: "zaicode.saiasui.field.runDuration", unit: "s", kind: "num" },
+      { key: "hpActivateHits", labelId: "zaicode.saiasui.field.hpActivateHits", kind: "num" },
+      { key: "startHp", labelId: "zaicode.saiasui.field.startHp", kind: "num" },
+      { key: "maxHp", labelId: "zaicode.saiasui.field.maxHp", kind: "num" },
+      { key: "hpDrain", labelId: "zaicode.saiasui.field.hpDrain", unit: "/s", kind: "num" },
+      { key: "missDamage", labelId: "zaicode.saiasui.field.missDamage", unit: "HP", kind: "num" },
+      { key: "targetMissDamage", labelId: "zaicode.saiasui.field.targetMissDamage", kind: "bool" },
+      { key: "blankMiss", labelId: "zaicode.saiasui.field.blankMiss", kind: "bool" },
+      { key: "blankDamage", labelId: "zaicode.saiasui.field.blankDamage", unit: "HP", kind: "num" },
+      { key: "comboResetOnMiss", labelId: "zaicode.saiasui.field.comboResetOnMiss", kind: "bool" },
+      { key: "gameOverHp", labelId: "zaicode.saiasui.field.gameOverHp", kind: "num" },
     ],
   },
   {
     id: "targets",
-    title: "Targets",
+    titleId: "zaicode.saiasui.group.targets",
     fields: [
-      { key: "targetSize", label: "Main target size", unit: "px", kind: "num" },
-      { key: "sizeVariation", label: "Target size variation", kind: "num" },
-      { key: "ringSize", label: "Approach-ring size", unit: "px", kind: "num" },
-      { key: "ringDuration", label: "Approach-ring reach", unit: "px", kind: "num" },
-      { key: "movementEnabled", label: "Target movement enabled", kind: "bool" },
-      { key: "movementSpeed", label: "Target movement speed", kind: "num" },
-      { key: "movementAmount", label: "Target movement range", kind: "num" },
-      { key: "tinyEnabled", label: "Tiny HP target enabled", kind: "bool" },
-      { key: "tinyFrequency", label: "Tiny HP target frequency", kind: "num" },
-      { key: "tinySize", label: "Tiny HP target size", unit: "px", kind: "num" },
-      { key: "tinyHeal", label: "Tiny HP heal amount", unit: "HP", kind: "num" },
+      { key: "targetSize", labelId: "zaicode.saiasui.field.targetSize", unit: "px", kind: "num" },
+      { key: "sizeVariation", labelId: "zaicode.saiasui.field.sizeVariation", kind: "num" },
+      { key: "ringSize", labelId: "zaicode.saiasui.field.ringSize", unit: "px", kind: "num" },
+      { key: "ringDuration", labelId: "zaicode.saiasui.field.ringDuration", unit: "px", kind: "num" },
+      { key: "movementEnabled", labelId: "zaicode.saiasui.field.movementEnabled", kind: "bool" },
+      { key: "movementSpeed", labelId: "zaicode.saiasui.field.movementSpeed", kind: "num" },
+      { key: "movementAmount", labelId: "zaicode.saiasui.field.movementAmount", kind: "num" },
+      { key: "tinyEnabled", labelId: "zaicode.saiasui.field.tinyEnabled", kind: "bool" },
+      { key: "tinyFrequency", labelId: "zaicode.saiasui.field.tinyFrequency", kind: "num" },
+      { key: "tinySize", labelId: "zaicode.saiasui.field.tinySize", unit: "px", kind: "num" },
+      { key: "tinyHeal", labelId: "zaicode.saiasui.field.tinyHeal", unit: "HP", kind: "num" },
     ],
   },
   {
     id: "visuals",
-    title: "Visuals",
+    titleId: "zaicode.saiasui.group.visuals",
     fields: [
       {
         key: "bodyStyle",
-        label: "Target body style",
+        labelId: "zaicode.saiasui.field.bodyStyle.label",
         kind: "select",
         options: [
-          { value: "filled", label: "Filled" },
-          { value: "hollow", label: "Hollow" },
+          { value: "filled", labelId: "zaicode.saiasui.field.bodyStyle.filled" },
+          { value: "hollow", labelId: "zaicode.saiasui.field.bodyStyle.hollow" },
         ],
       },
       {
         key: "colorMode",
-        label: "Target color mode",
+        labelId: "zaicode.saiasui.field.colorMode.label",
         kind: "select",
         options: [
-          { value: "highlight", label: "Highlight accent" },
-          { value: "mono", label: "Monochrome" },
+          { value: "highlight", labelId: "zaicode.saiasui.field.colorMode.highlight" },
+          { value: "mono", labelId: "zaicode.saiasui.field.colorMode.mono" },
         ],
       },
-      { key: "targetOutline", label: "Target outline", kind: "bool" },
-      { key: "ringVisible", label: "Approach ring visible", kind: "bool" },
-      { key: "ringThickness", label: "Approach ring thickness", unit: "px", kind: "num" },
-      { key: "targetOpacity", label: "Target opacity", kind: "num" },
-      { key: "animIntensity", label: "Animation intensity", kind: "num" },
-      { key: "hitFeedback", label: "Hit feedback", kind: "bool" },
-      { key: "missFeedback", label: "Miss feedback", kind: "bool" },
-      { key: "hudVisible", label: "HUD visible", kind: "bool" },
-      { key: "showHp", label: "HP display", kind: "bool" },
-      { key: "showScore", label: "Score display", kind: "bool" },
-      { key: "showCombo", label: "Combo display", kind: "bool" },
-      { key: "showGrade", label: "Grade display", kind: "bool" },
+      { key: "targetOutline", labelId: "zaicode.saiasui.field.targetOutline", kind: "bool" },
+      { key: "ringVisible", labelId: "zaicode.saiasui.field.ringVisible", kind: "bool" },
+      { key: "ringThickness", labelId: "zaicode.saiasui.field.ringThickness", unit: "px", kind: "num" },
+      { key: "targetOpacity", labelId: "zaicode.saiasui.field.targetOpacity", kind: "num" },
+      { key: "animIntensity", labelId: "zaicode.saiasui.field.animIntensity", kind: "num" },
+      { key: "hitFeedback", labelId: "zaicode.saiasui.field.hitFeedback", kind: "bool" },
+      { key: "missFeedback", labelId: "zaicode.saiasui.field.missFeedback", kind: "bool" },
+      { key: "hudVisible", labelId: "zaicode.saiasui.field.hudVisible", kind: "bool" },
+      { key: "showHp", labelId: "zaicode.saiasui.field.showHp", kind: "bool" },
+      { key: "showScore", labelId: "zaicode.saiasui.field.showScore", kind: "bool" },
+      { key: "showCombo", labelId: "zaicode.saiasui.field.showCombo", kind: "bool" },
+      { key: "showGrade", labelId: "zaicode.saiasui.field.showGrade", kind: "bool" },
     ],
   },
   {
     id: "events",
-    title: "Events",
+    titleId: "zaicode.saiasui.group.events",
     fields: [
-      { key: "slowEnabled", label: "Slow event enabled", kind: "bool" },
-      { key: "slowDuration", label: "Slow duration", unit: "s", kind: "num" },
-      { key: "slowStrength", label: "Slow strength", kind: "num" },
-      { key: "godEnabled", label: "God-mode event enabled", kind: "bool" },
-      { key: "godDuration", label: "God duration", unit: "s", kind: "num" },
-      { key: "fullEnabled", label: "Full-HP event enabled", kind: "bool" },
-      { key: "movingEventEnabled", label: "Moving-target event enabled", kind: "bool" },
-      { key: "eventIntervalMin", label: "Min hits between events", kind: "num" },
-      { key: "eventIntervalMax", label: "Max hits between events", kind: "num" },
+      { key: "slowEnabled", labelId: "zaicode.saiasui.field.slowEnabled", kind: "bool" },
+      { key: "slowDuration", labelId: "zaicode.saiasui.field.slowDuration", unit: "s", kind: "num" },
+      { key: "slowStrength", labelId: "zaicode.saiasui.field.slowStrength", kind: "num" },
+      { key: "godEnabled", labelId: "zaicode.saiasui.field.godEnabled", kind: "bool" },
+      { key: "godDuration", labelId: "zaicode.saiasui.field.godDuration", unit: "s", kind: "num" },
+      { key: "fullEnabled", labelId: "zaicode.saiasui.field.fullEnabled", kind: "bool" },
+      { key: "movingEventEnabled", labelId: "zaicode.saiasui.field.movingEventEnabled", kind: "bool" },
+      { key: "eventIntervalMin", labelId: "zaicode.saiasui.field.eventIntervalMin", kind: "num" },
+      { key: "eventIntervalMax", labelId: "zaicode.saiasui.field.eventIntervalMax", kind: "num" },
     ],
   },
   {
     id: "audio",
-    title: "Audio",
+    titleId: "zaicode.saiasui.group.audio",
     fields: [
-      { key: "audioEnabled", label: "Master audio enable", kind: "bool" },
-      { key: "volume", label: "Master volume", unit: "%", kind: "num" },
-      { key: "hitSound", label: "Hit sound", kind: "bool" },
-      { key: "missSound", label: "Miss sound", kind: "bool" },
-      { key: "eventSound", label: "Event sounds", kind: "bool" },
-      { key: "gameOverSound", label: "Game-over sound", kind: "bool" },
+      { key: "audioEnabled", labelId: "zaicode.saiasui.field.audioEnabled", kind: "bool" },
+      { key: "volume", labelId: "zaicode.saiasui.field.volume", unit: "%", kind: "num" },
+      { key: "hitSound", labelId: "zaicode.saiasui.field.hitSound", kind: "bool" },
+      { key: "missSound", labelId: "zaicode.saiasui.field.missSound", kind: "bool" },
+      { key: "eventSound", labelId: "zaicode.saiasui.field.eventSound", kind: "bool" },
+      { key: "gameOverSound", labelId: "zaicode.saiasui.field.gameOverSound", kind: "bool" },
     ],
   },
 ];
 
 export const SAIASUI_SETTING_GROUPS = GROUPS;
 
-const PRESETS: { value: SaiasuiPreset; label: string }[] = [
-  { value: "relaxed", label: "Relaxed" },
-  { value: "default", label: "Default" },
-  { value: "fast", label: "Fast" },
-  { value: "brutal", label: "Brutal" },
-  { value: "custom", label: "Custom" },
+const PRESETS: { value: SaiasuiPreset; labelId: string }[] = [
+  { value: "relaxed", labelId: "zaicode.saiasui.preset.relaxed" },
+  { value: "default", labelId: "zaicode.saiasui.preset.default" },
+  { value: "fast", labelId: "zaicode.saiasui.preset.fast" },
+  { value: "brutal", labelId: "zaicode.saiasui.preset.brutal" },
+  { value: "custom", labelId: "zaicode.saiasui.preset.custom" },
 ];
 
 export function SaiasuiSettingsPanel({
@@ -171,6 +173,7 @@ export function SaiasuiSettingsPanel({
   open?: Record<string, boolean>;
   onToggle?: (id: string, next: boolean) => void;
 }) {
+  const { intl } = useZCodeIntl();
   const isOpen = useMemo(
     () => (id: string, advanced?: boolean) => open?.[id] ?? !advanced,
     [open],
@@ -178,7 +181,7 @@ export function SaiasuiSettingsPanel({
   return (
     <div className="flex flex-col gap-2 text-ui-sm" data-saiasui-panel>
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-foreground-subtle">Preset</span>
+        <span className="text-foreground-subtle">{intl.formatMessage({ id: "zaicode.saiasui.presetLabel" })}</span>
         <select
           className="border border-border bg-input px-2 py-1 text-ui-base"
           value={config.preset}
@@ -186,7 +189,7 @@ export function SaiasuiSettingsPanel({
         >
           {PRESETS.map((preset) => (
             <option key={preset.value} value={preset.value}>
-              {preset.label}
+              {intl.formatMessage({ id: preset.labelId })}
             </option>
           ))}
         </select>
@@ -195,7 +198,7 @@ export function SaiasuiSettingsPanel({
           className="ml-auto border border-border px-2 py-1"
           onClick={onReset}
         >
-          Reset all to defaults
+          {intl.formatMessage({ id: "zaicode.saiasui.resetDefaults" })}
         </button>
       </div>
       {GROUPS.map((group) => (
@@ -206,7 +209,7 @@ export function SaiasuiSettingsPanel({
             className="flex w-full items-center justify-between px-3 py-2 text-ui-base"
             onClick={() => onToggle?.(group.id, !isOpen(group.id, group.advanced))}
           >
-            <span>{group.title}</span>
+            <span>{intl.formatMessage({ id: group.titleId })}</span>
             <span aria-hidden>{isOpen(group.id, group.advanced) ? "▾" : "▸"}</span>
           </button>
           {isOpen(group.id, group.advanced) ? (
@@ -232,10 +235,11 @@ function FieldRow({
   onChange: (patch: Partial<SaiasuiConfig>) => void;
   onReset: () => void;
 }) {
+  const { intl } = useZCodeIntl();
   if (field.kind === "bool") {
     return (
       <label className="flex items-center justify-between gap-3">
-        <span>{field.label}</span>
+        <span>{intl.formatMessage({ id: field.labelId })}</span>
         <Switch
           checked={config[field.key] as boolean}
           onCheckedChange={(value) => onChange({ [field.key]: value } as Partial<SaiasuiConfig>)}
@@ -246,7 +250,7 @@ function FieldRow({
   if (field.kind === "select") {
     return (
       <label className="flex items-center justify-between gap-3">
-        <span>{field.label}</span>
+        <span>{intl.formatMessage({ id: field.labelId })}</span>
         <select
           className="border border-border bg-input px-2 py-1 text-ui-base"
           value={config[field.key] as string}
@@ -254,7 +258,7 @@ function FieldRow({
         >
           {field.options.map((option) => (
             <option key={option.value} value={option.value}>
-              {option.label}
+              {intl.formatMessage({ id: option.labelId })}
             </option>
           ))}
         </select>
@@ -266,7 +270,7 @@ function FieldRow({
   return (
     <label className="flex flex-col gap-1">
       <span className="flex items-center justify-between">
-        <span>{field.label}</span>
+        <span>{intl.formatMessage({ id: field.labelId })}</span>
         <span className="tabular-nums text-foreground-subtle">
           {value}
           {field.unit ? ` ${field.unit}` : ""}
@@ -278,7 +282,7 @@ function FieldRow({
         max={max}
         step={step}
         value={value}
-        aria-label={field.label}
+        aria-label={intl.formatMessage({ id: field.labelId })}
         onChange={(event) => onChange({ [field.key]: Number(event.target.value) } as Partial<SaiasuiConfig>)}
       />
     </label>

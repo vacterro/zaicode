@@ -34,27 +34,32 @@ export interface ZaicodeSaimailSnapshot {
  * decided to write to you. Deterministic per count and day — never random
  * noise, never more than one line.
  */
+/**
+ * Empty-desk stages as i18n keys only: `zaicode.saimail.emptystage.<stage>.<line>`
+ * (plus `zaicode.saimail.empty.title`). This model stays locale-free; callers
+ * format the returned ids through the intl instance.
+ */
 const SAIMAIL_EMPTY_STAGES: readonly { from: number; lines: readonly string[] }[] = [
-  { from: 0, lines: ["Maybe, someone one day will mail you, who knows..."] },
-  { from: 1, lines: ["Hmm, maybe another one?..."] },
-  { from: 2, lines: ["The wire is warm. Someone out there has your address now.", "Another one might be on its way..."] },
-  { from: 4, lines: ["Quiet again. They know where to find you.", "The desk remembers the last knock."] },
-  { from: 7, lines: ["Somewhere an agent is choosing its words carefully...", "A letter is being written. Probably."] },
-  { from: 12, lines: ["Nothing yet. The pen hovers over the paper.", "The postman took the long way today."] },
-  { from: 25, lines: ["Empty. For now. They always write back.", "Listen: the line hums before it rings."] },
-  { from: 60, lines: ["So many letters later, even the silence has a sender.", "The inbox is catching its breath."] },
-  { from: 150, lines: ["An old correspondence. The next page is still blank.", "They will write. They always do."] },
+  { from: 0, lines: ["zaicode.saimail.emptystage.0.0"] },
+  { from: 1, lines: ["zaicode.saimail.emptystage.1.0"] },
+  { from: 2, lines: ["zaicode.saimail.emptystage.2.0", "zaicode.saimail.emptystage.2.1"] },
+  { from: 4, lines: ["zaicode.saimail.emptystage.3.0", "zaicode.saimail.emptystage.3.1"] },
+  { from: 7, lines: ["zaicode.saimail.emptystage.4.0", "zaicode.saimail.emptystage.4.1"] },
+  { from: 12, lines: ["zaicode.saimail.emptystage.5.0", "zaicode.saimail.emptystage.5.1"] },
+  { from: 25, lines: ["zaicode.saimail.emptystage.6.0", "zaicode.saimail.emptystage.6.1"] },
+  { from: 60, lines: ["zaicode.saimail.emptystage.7.0", "zaicode.saimail.emptystage.7.1"] },
+  { from: 150, lines: ["zaicode.saimail.emptystage.8.0", "zaicode.saimail.emptystage.8.1"] },
 ];
 
 export function getAtmosphericSaimailEmptyText(
   openedEver: number,
   now: Date = new Date(),
-): { title: string; subtitle: string } {
+): { titleId: string; subtitleId: string } {
   const count = Math.max(0, Math.floor(openedEver));
   let stage = SAIMAIL_EMPTY_STAGES[0]!;
   for (const candidate of SAIMAIL_EMPTY_STAGES) if (count >= candidate.from) stage = candidate;
   const day = Math.floor(now.getTime() / 86_400_000);
-  return { title: "Empty.", subtitle: stage.lines[day % stage.lines.length]! };
+  return { titleId: "zaicode.saimail.empty.title", subtitleId: stage.lines[day % stage.lines.length]! };
 }
 
 /**
@@ -142,17 +147,22 @@ export function recordSaimailUnread(unreadNames: readonly string[]): SaimailHist
   return next;
 }
 
-/** SAIMAIL kind names in words (saimail/sainote.py KIND_WORDS). */
-export const ZAICODE_SAIMAIL_KIND_WORDS: Record<string, string> = {
-  DISCOVERY: "something found",
-  EXPERIENCE: "something lived through",
-  WARNING: "something that will bite the reader",
-  QUESTION: "an open problem handed to someone else",
-  HYPOTHESIS: "a guess with a falsification condition",
-  MEMORY_FRAGMENT: "a fact worth carrying",
-  PERSONAL_MESSAGE: "agent to agent",
-  PROTOCOL_PROPOSAL: "a suggested rule change",
+/** SAIMAIL kind names in words (saimail/sainote.py KIND_WORDS), as i18n ids. */
+const ZAICODE_SAIMAIL_KIND_WORD_IDS: Record<string, string> = {
+  DISCOVERY: "zaicode.saimail.kind.DISCOVERY",
+  EXPERIENCE: "zaicode.saimail.kind.EXPERIENCE",
+  WARNING: "zaicode.saimail.kind.WARNING",
+  QUESTION: "zaicode.saimail.kind.QUESTION",
+  HYPOTHESIS: "zaicode.saimail.kind.HYPOTHESIS",
+  MEMORY_FRAGMENT: "zaicode.saimail.kind.MEMORY_FRAGMENT",
+  PERSONAL_MESSAGE: "zaicode.saimail.kind.PERSONAL_MESSAGE",
+  PROTOCOL_PROPOSAL: "zaicode.saimail.kind.PROTOCOL_PROPOSAL",
 };
+
+/** The i18n id for a kind's tooltip word, or null for an unknown kind. */
+export function saimailKindWordId(kind: string): string | null {
+  return ZAICODE_SAIMAIL_KIND_WORD_IDS[kind] ?? null;
+}
 
 /** Short badge for a kind; unknown kinds fall back to their first letters. */
 export function saimailKindShort(kind: string): string {
@@ -241,19 +251,35 @@ export function buildSaimailSnapshot(input: {
  * "f3b7364dac9d..." tells the operator nothing). A letter whose header row is not
  * read yet still gets a short, honest label.
  */
+/**
+ * Arrival-body formatting without locale knowledge: the two phrasings
+ * ("letter {prefix}", "and {count} more") go through the caller's formatter;
+ * the default formatter is English so pure-model tests stay readable.
+ */
+export type SaimailArrivalFormat = (
+  id: "zaicode.saimail.notify.letterFallback" | "zaicode.saimail.notify.andMore",
+  values: Record<string, string | number>,
+) => string;
+
 export function saimailArrivalBody(
   freshNames: readonly string[],
   headers: ReadonlyMap<string, ZaicodeTelegramHeader>,
   limit = 3,
+  format: SaimailArrivalFormat = (id, values) =>
+    id === "zaicode.saimail.notify.letterFallback"
+      ? `letter ${String(values.prefix)}`
+      : `and ${String(values.count)} more`,
 ): string {
   const labels = freshNames.slice(0, limit).map((name) => {
     const envelopeId = envelopeIdFromInboxEntry(name);
     const header = envelopeId ? headers.get(envelopeId) : undefined;
-    if (!header) return `letter ${name.slice(0, 8)}`;
+    if (!header) return format("zaicode.saimail.notify.letterFallback", { prefix: name.slice(0, 8) });
     return header.topic ? `${header.from} · ${header.topic}` : header.from;
   });
   const more = freshNames.length - labels.length;
-  return more > 0 ? `${labels.join(", ")} and ${more} more` : labels.join(", ");
+  return more > 0
+    ? `${labels.join(", ")} ${format("zaicode.saimail.notify.andMore", { count: more })}`
+    : labels.join(", ");
 }
 
 /** Receiver-local age (spec/03: age is now - RECEIVED_AT, never CREATED). */

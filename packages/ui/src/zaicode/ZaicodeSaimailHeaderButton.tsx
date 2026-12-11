@@ -14,20 +14,17 @@ import { ZaicodeSaimailSettingsPanel } from "@/zaicode/ZaicodeHomeScreen.js";
 import { ZaicodeRightClickSettings } from "@/zaicode/ZaicodePrefControls.js";
 import { useZaicodeUiPrefs } from "@/zaicode/zaicodeUiPrefs.js";
 import { playZaicodeSound } from "@/zaicode/zaicodeSoundBus.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import {
-  ZAICODE_SAIMAIL_KIND_WORDS,
   getAtmosphericSaimailEmptyText,
   readSaimailHistory,
   saimailAge,
   saimailBriefPrompt,
   saimailKindShort,
+  saimailKindWordId,
 } from "@/zaicode/zaicodeSaimailModel.js";
 
 const PANEL_WIDTH = 320;
-
-/** One-line answer to "what is SAIMAIL?" shown in the envelope tooltip and in Settings. */
-export const ZAICODE_SAIMAIL_WHAT =
-  "A quiet local post desk on this PC. Agents leave dispatches and telegrams for you and each other. The envelope lights up when a new letter arrives.";
 
 export function ZaicodeSaimailHeaderButton({
   workspacePath,
@@ -48,6 +45,7 @@ export function ZaicodeSaimailHeaderButton({
   const [previewEl, setPreviewEl] = useState<HTMLElement | null>(null);
   const [readerEl, setReaderEl] = useState<HTMLElement | null>(null);
   const prefs = useZaicodeUiPrefs();
+  const { intl } = useZCodeIntl();
   const unread = desk?.unread.length ?? 0;
   const ready = Boolean(mailbox && desk);
 
@@ -70,14 +68,14 @@ export function ZaicodeSaimailHeaderButton({
   const show = (element: HTMLElement) => setPreviewEl(element);
 
   const label = !mailbox
-    ? "SAIMAIL is off. Click to set up your mailbox."
+    ? intl.formatMessage({ id: "zaicode.saimail.button.offLabel" })
     : !desk
-      ? "SAIMAIL: this folder is not a mailbox yet. Click to create it in Settings."
-      : `SAIMAIL: ${unread} unread telegram(s)`;
+      ? intl.formatMessage({ id: "zaicode.saimail.button.notMailboxLabel" })
+      : intl.formatMessage({ id: "zaicode.saimail.button.unreadLabel" }, { count: unread });
 
   return (
     <>
-      <ZaicodeRightClickSettings title="SAIMAIL envelope" preferenceKey="saimail" hint="Choose what the envelope shows and does" panel={<ZaicodeSaimailSettingsPanel onOpenSettings={openSettings} />} align="end">
+      <ZaicodeRightClickSettings title={intl.formatMessage({ id: "zaicode.saimail.button.title" })} preferenceKey="saimail" hint={intl.formatMessage({ id: "zaicode.saimail.button.hint" })} panel={<ZaicodeSaimailSettingsPanel onOpenSettings={openSettings} />} align="end">
       <Button
         type="button"
         variant="ghost"
@@ -137,13 +135,17 @@ export function ZaicodeSaimailHeaderButton({
             anchorEl={previewEl}
             width={PANEL_WIDTH}
             side="bottom"
-            ariaLabel="SAIMAIL mailbox preview"
+            ariaLabel={intl.formatMessage({ id: "zaicode.saimail.preview.ariaLabel" })}
           >
               <div className="flex items-center gap-2 border-b border-[var(--zaicode-bevel-dark,var(--color-border))] px-2 py-1">
                 <Mail className="size-3" />
                 <strong className="font-normal">SAIMAIL{desk ? ` · ${desk.seat}` : ""}</strong>
                 <span className="ml-auto text-tooltip-tag-foreground">
-                  {!ready ? "not set up" : unread === 0 ? "Empty" : `${unread} unread`}
+                  {!ready
+                    ? intl.formatMessage({ id: "zaicode.saimail.preview.notSetUp" })
+                    : unread === 0
+                      ? intl.formatMessage({ id: "zaicode.saimail.preview.empty" })
+                      : intl.formatMessage({ id: "zaicode.saimail.reader.unreadCount" }, { count: unread })}
                 </span>
               </div>
               {ready && unread === 0 ? (
@@ -151,19 +153,20 @@ export function ZaicodeSaimailHeaderButton({
                   const empty = getAtmosphericSaimailEmptyText(readSaimailHistory().opened);
                   return (
                     <div className="flex flex-col gap-2 py-3 pr-3 text-left" data-zaicode-saimail-empty>
-                      <div className="pl-4 text-ui-base text-foreground opacity-90">{empty.title}</div>
-                      <div className="pl-8 text-ui-xs italic text-tooltip-tag-foreground">{empty.subtitle}</div>
+                      <div className="pl-4 text-ui-base text-foreground opacity-90">{intl.formatMessage({ id: empty.titleId })}</div>
+                      <div className="pl-8 text-ui-xs italic text-tooltip-tag-foreground">{intl.formatMessage({ id: empty.subtitleId })}</div>
                     </div>
                   );
                 })()
               ) : (
                 <div className="border-b border-[var(--zaicode-bevel-dark,var(--color-border))] px-2 py-1 text-tooltip-tag-foreground">
-                  {ZAICODE_SAIMAIL_WHAT}
+                  {intl.formatMessage({ id: "zaicode.saimail.what" })}
                 </div>
               )}
               {ready && desk
                 ? desk.unread.slice(0, prefs.saimailPreviewRows).map((header) => {
                     const onWork = Boolean(currentTask) && header.topic === currentTask;
+                    const kindWordId = saimailKindWordId(header.kind);
                     return (
                       <div
                         key={header.envelopeId}
@@ -171,7 +174,7 @@ export function ZaicodeSaimailHeaderButton({
                           "flex items-center gap-2 px-2 py-0.5",
                           onWork && "bg-selected",
                         )}
-                        title={ZAICODE_SAIMAIL_KIND_WORDS[header.kind]}
+                        title={kindWordId ? intl.formatMessage({ id: kindWordId }) : header.kind}
                       >
                         <span className="w-9 shrink-0 border border-[var(--zaicode-bevel-light,var(--color-border))] text-center text-[10px] leading-4">
                           {saimailKindShort(header.kind)}
@@ -183,7 +186,7 @@ export function ZaicodeSaimailHeaderButton({
                             onWork && "text-[var(--zaicode-highlight,var(--color-warning))]",
                           )}
                         >
-                          {header.topic ?? "no topic"}
+                          {header.topic ?? intl.formatMessage({ id: "zaicode.saimail.reader.noTopic" })}
                         </span>
                         <span className="shrink-0 tabular-nums text-tooltip-tag-foreground">
                           {saimailAge(header.receivedAt, Date.now())}
@@ -194,13 +197,13 @@ export function ZaicodeSaimailHeaderButton({
                 : null}
               {ready && unread > prefs.saimailPreviewRows ? (
                 <div className="px-2 py-0.5 text-tooltip-tag-foreground">
-                  +{unread - prefs.saimailPreviewRows} more
+                  {intl.formatMessage({ id: "zaicode.saimail.preview.more" }, { count: unread - prefs.saimailPreviewRows })}
                 </div>
               ) : null}
               <div className="border-t border-[var(--zaicode-bevel-dark,var(--color-border))] px-2 py-1 text-tooltip-tag-foreground">
                 {ready
-                  ? "Headers only. Open a letter to read it."
-                  : "Local agent post office. Click: Settings -> ZAICODE -> SAIMAIL."}
+                  ? intl.formatMessage({ id: "zaicode.saimail.preview.headersOnly" })
+                  : intl.formatMessage({ id: "zaicode.saimail.preview.notSetUpHint" })}
               </div>
           </ZaicodeAnchoredCard>
         )

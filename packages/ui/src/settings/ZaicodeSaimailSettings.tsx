@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button.js";
 import { Input } from "@/components/ui/input.js";
 import { usePlatform } from "@/hooks/usePlatform.js";
 import { useZaicodeSaimailConfig, useZaicodeSaimailDesk } from "@/zaicode/zaicodeSaimail.js";
-import { ZAICODE_SAIMAIL_WHAT } from "@/zaicode/ZaicodeSaimailHeaderButton.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 const CHECK_ICON = { ok: CheckCircle2, warn: AlertTriangle, fail: XCircle } as const;
 const CHECK_TONE = { ok: "text-foreground-subtle", warn: "text-[var(--color-warning)]", fail: "text-destructive" } as const;
@@ -27,6 +27,8 @@ const isPairFix = (check: ZaicodeSaimailCheck) => check.fix === "pair" || check.
  * test letter proves the whole chain.
  */
 export function ZaicodeSaimailSettings() {
+  const { intl } = useZCodeIntl();
+  const t = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const platform = usePlatform();
   const { mailbox, desk } = useZaicodeSaimailDesk(null);
   const save = useZaicodeSaimailConfig((state) => state.set);
@@ -64,17 +66,17 @@ export function ZaicodeSaimailSettings() {
   const apply = (value: string | null) =>
     run(async () => {
       await save(platform, value);
-      return value
-        ? "Saved. The mailbox shows in the title bar now; agents see SAIMAIL_WORKSPACE after the next ZAICODE start."
-        : "SAIMAIL is off.";
+      return value ? t("zaicode.saimail.settings.saved") : t("zaicode.saimail.settings.offNotice");
     });
 
   const createHere = (folder: string) =>
     run(async () => {
       const result = await create(platform, folder);
       refreshPost();
-      if (!result.ok) throw new Error(result.message);
-      return `${result.message} Restart ZAICODE once so agents get SAIMAIL_WORKSPACE.`;
+      if (!result.ok) {
+        throw new Error(result.messageId ? t(result.messageId) : (result.message ?? ""));
+      }
+      return `${result.message ?? ""} ${t("zaicode.saimail.settings.createRestart")}`;
     });
 
   const runPost = (action: ZaicodeSaimailPostAction) =>
@@ -100,10 +102,10 @@ export function ZaicodeSaimailSettings() {
   };
 
   const status = !mailbox
-    ? "Off. Type or pick a folder: Save uses a mailbox that is already there, Create mailbox here (shown once a folder is named) makes a new one."
+    ? t("zaicode.saimail.settings.statusOff")
     : desk
-      ? `Connected: seat ${desk.seat}, ${desk.unread.length} unread.`
-      : "This folder is not a SAIMAIL mailbox yet.";
+      ? t("zaicode.saimail.settings.statusConnected", { seat: desk.seat, count: desk.unread.length })
+      : t("zaicode.saimail.settings.statusNotMailbox");
 
   return (
     <section className="rounded-xl border border-border bg-card p-4">
@@ -111,10 +113,9 @@ export function ZaicodeSaimailSettings() {
         <Mail className="size-4" />
         SAIMAIL
       </h2>
-      <p className="mt-1 text-ui-base text-foreground">{ZAICODE_SAIMAIL_WHAT}</p>
+      <p className="mt-1 text-ui-base text-foreground">{t("zaicode.saimail.what")}</p>
       <p className="mt-1 text-ui-xs text-foreground-subtle">
-        ZAICODE shows only unread headers (kind, sender, topic) in the title bar and never opens or
-        decrypts a message; reading stays an explicit agent step.
+        {t("zaicode.saimail.settings.headersOnly")}
       </p>
       <div className="mt-3 flex items-center gap-2">
         <Input
@@ -135,10 +136,10 @@ export function ZaicodeSaimailSettings() {
           variant="ghost"
           disabled={!supported || busy}
           onClick={browse}
-          title="Choose a folder"
+          title={t("zaicode.saimail.settings.browseTitle")}
         >
           <FolderOpen className="size-3.5" />
-          Browse…
+          {t("zaicode.saimail.settings.browse")}
         </Button>
         <Button
           size="sm"
@@ -146,7 +147,7 @@ export function ZaicodeSaimailSettings() {
           disabled={!supported || busy || !dirty}
           onClick={() => apply(trimmed || null)}
         >
-          Save
+          {t("zaicode.action.save")}
         </Button>
         {mailbox ? (
           <Button
@@ -155,7 +156,7 @@ export function ZaicodeSaimailSettings() {
             disabled={!supported || busy}
             onClick={() => apply(null)}
           >
-            Off
+            {t("zaicode.saimail.settings.off")}
           </Button>
         ) : null}
       </div>
@@ -170,24 +171,23 @@ export function ZaicodeSaimailSettings() {
             title={`saimail-local init --workspace "${trimmed}" --seat operator`}
           >
             <Mail className="size-3.5" />
-            {busy ? "Working…" : "Create mailbox here"}
+            {busy ? t("zaicode.saimail.settings.working") : t("zaicode.saimail.settings.createHere")}
           </Button>
           <span className="min-w-0 truncate text-ui-xs text-foreground-subtle">
-            New operator seat in this folder; an existing mailbox is kept as is.
+            {t("zaicode.saimail.settings.createHereHint")}
           </span>
         </div>
       ) : null}
       {!supported ? (
         <p className="mt-1 text-ui-xs text-destructive">
-          This build cannot store the mailbox path. Rebuild ZAICODE (pnpm bundle:zaicode).
+          {t("zaicode.saimail.settings.unsupported")}
         </p>
       ) : null}
       {post && post.overall !== "off" ? (
         <div className="mt-3 border-t border-border pt-3" data-zaicode-saimail-delivery={post.overall}>
-          <h3 className="text-ui-base text-foreground">Delivery</h3>
+          <h3 className="text-ui-base text-foreground">{t("zaicode.saimail.settings.deliveryTitle")}</h3>
           <p className="mt-1 text-ui-xs text-foreground-subtle">
-            A letter can only arrive when the sender is registered on both sides. Agents write from their own desk;
-            one click pairs it with your mailbox.
+            {t("zaicode.saimail.settings.deliveryHint")}
           </p>
           <ul className="mt-2 flex flex-col gap-1" role="list">
             {post.checks.map((check) => {
@@ -209,28 +209,32 @@ export function ZaicodeSaimailSettings() {
               variant="secondary"
               disabled={!canPost || busy || !post.cli.found || !post.operatorSeat}
               onClick={() => runPost("pair")}
-              title="Creates the agent desk if needed and registers each side with the other"
+              title={t("zaicode.saimail.settings.pairTitle")}
             >
-              {busy ? "Working…" : post.deskReady ? "Repair delivery" : "Set up delivery"}
+              {busy
+                ? t("zaicode.saimail.settings.working")
+                : post.deskReady
+                  ? t("zaicode.saimail.settings.pairRepair")
+                  : t("zaicode.saimail.settings.pairSetup")}
             </Button>
             <Button
               size="sm"
               variant="outline"
               disabled={!canPost || busy || !post.deskReady}
               onClick={() => runPost("test-letter")}
-              title="Sends one letter from the agent desk to your mailbox"
+              title={t("zaicode.saimail.settings.testLetterTitle")}
             >
-              Send test letter
+              {t("zaicode.saimail.settings.testLetter")}
             </Button>
             <Button size="sm" variant="ghost" disabled={busy} onClick={refreshPost}>
-              Check again
+              {t("zaicode.saimail.settings.checkAgain")}
             </Button>
             {post.checks.some(isPairFix) && !post.deskReady ? (
-              <span className="text-ui-xs text-foreground-subtle">Nothing is sent until you press the button.</span>
+              <span className="text-ui-xs text-foreground-subtle">{t("zaicode.saimail.settings.nothingSent")}</span>
             ) : null}
           </div>
           <p className="mt-1 text-ui-xs text-foreground-subtle" title={post.deskPath}>
-            Agent desk: {post.deskPath}
+            {t("zaicode.saimail.settings.agentDesk", { path: post.deskPath })}
           </p>
         </div>
       ) : null}

@@ -17,7 +17,7 @@ test("complete collected catalogs match all 32 languages and the DED voice", () 
   assert.deepEqual([...CLI_LOCALES], EXPECTED);
   assert.deepEqual(Object.keys(MESSAGES).sort(), [...EXPECTED].sort());
   const source = MESSAGES["en-US"];
-  assert.equal(Object.keys(source).length, 5951, "includes the previous 5902 catalog keys, thirty T-493 controls, ten T-511 cleanup outcomes, the seven T-561 session-open states, the two T-758 queue-delete outcome keys, the T-760 auto-resume notice, less the dead T-694 follow-up mode key");
+  assert.equal(Object.keys(source).length, 6612, "includes the previous 6049 catalog keys plus 563 zaicode.* keys (audit panel, SAIASUI settings panel, sidebar settings, workers settings, session text editors)");
   for (const locale of SUPPORTED_LOCALES) {
     assert.deepEqual(Object.keys(MESSAGES[locale]).sort(), Object.keys(source).sort(), locale);
     for (const [key, value] of Object.entries(source)) {

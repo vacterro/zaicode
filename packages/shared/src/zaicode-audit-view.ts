@@ -61,20 +61,46 @@ export function isZaicodeAuditJobWaiting(campaign: ZaicodeAuditCampaign): boolea
   return status === "queued" || status === "ready";
 }
 
-export function zaicodeAuditStage(campaign: ZaicodeAuditCampaign): ZaicodeAuditStage {
+/**
+ * Locale-free stage facts for `zaicodeAuditStage`: callers format these ids
+ * through the intl instance (`zaicode.audit.stage.*`). The English `label`
+ * stays for pure-model tests and non-UI consumers.
+ */
+export interface ZaicodeAuditStageFacts {
+  done: number;
+  total: number;
+  /** Current wave ordinal (1-based), or null when there is no current wave. */
+  ordinal: number | null;
+  /** Profile wave title (e.g. "AUDIT CORE"), or null when unknown. */
+  title: string | null;
+  waiting: boolean;
+}
+
+export function zaicodeAuditStageFacts(campaign: ZaicodeAuditCampaign): ZaicodeAuditStageFacts {
   const total = campaign.waves.length;
   const done = campaign.waves.filter((wave) => wave.status === "complete").length;
   const current = ZAICODE_AUDIT_PROFILE.waves.find(
     (wave) => wave.id === campaign.waves[campaign.currentWaveIndex]?.waveId,
   );
-  const wave = current ? `wave ${current.ordinal} of ${total} · ${current.title}` : `wave ${campaign.currentWaveIndex + 1}`;
+  return {
+    done,
+    total,
+    ordinal: current?.ordinal ?? campaign.currentWaveIndex + 1,
+    title: current?.title ?? null,
+    waiting: isZaicodeAuditJobWaiting(campaign),
+  };
+}
+
+export function zaicodeAuditStage(campaign: ZaicodeAuditCampaign): ZaicodeAuditStage {
+  const { done, total, ordinal, title, waiting } = zaicodeAuditStageFacts(campaign);
+  const wave = title ? `wave ${ordinal} of ${total} · ${title}` : `wave ${ordinal}`;
   switch (campaign.status) {
     case "planned":
       return { label: "Planned, not started", done, total };
     case "running":
       // T-133: a wave whose job still waits in the queue is not running (on 30.09 two had waited three days: their
       // projects were switched off, and the Audits view said "Running").
-      return { label: `${isZaicodeAuditJobWaiting(campaign) ? "Queued" : "Running"} ${wave}`, done, total };
+      return { label: `${waiting ? "Queued" : "Running"} ${wave}`, done, total };
     case "blocked":
       return { label: `Stopped at ${wave}`, done, total };
     case "cancelled":

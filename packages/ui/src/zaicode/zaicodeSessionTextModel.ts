@@ -12,22 +12,22 @@
  */
 
 export const ZAICODE_TEXT_FONTS = [
-  { id: "inherit", label: "As the app", family: "" },
-  { id: "ui", label: "Interface font", family: "var(--zaicode-ui-font-family, Verdana, sans-serif)" },
-  { id: "verdana", label: "Verdana m1 (bitmap)", family: '"Verdana_m1", Verdana, Tahoma, sans-serif' },
-  { id: "tahoma", label: "Tahoma", family: "Tahoma, Verdana, sans-serif" },
-  { id: "segoe", label: "Segoe UI", family: '"Segoe UI", Tahoma, sans-serif' },
-  { id: "arial", label: "Arial", family: "Arial, Helvetica, sans-serif" },
-  { id: "calibri", label: "Calibri (Word)", family: "Calibri, Carlito, \"Segoe UI\", sans-serif" },
-  { id: "cambria", label: "Cambria (Word)", family: "Cambria, Caladea, Georgia, serif" },
-  { id: "georgia", label: "Georgia", family: "Georgia, \"Times New Roman\", serif" },
-  { id: "times", label: "Times New Roman", family: "\"Times New Roman\", Times, serif" },
-  { id: "garamond", label: "Garamond", family: "Garamond, \"EB Garamond\", Georgia, serif" },
-  { id: "courier", label: "Courier New (typewriter)", family: "\"Courier New\", Courier, monospace" },
-  { id: "consolas", label: "Consolas", family: "Consolas, monospace" },
-  { id: "terminus", label: "Terminus (bitmap)", family: '"Terminus (TTF) for Windows", "ZAICODE Terminus", monospace' },
-  { id: "mono", label: "Code font", family: "var(--font-mono, monospace)" },
-  { id: "custom", label: "Installed font (type its name)", family: "" },
+  { id: "inherit", labelId: "zaicode.sessionText.font.inherit", family: "" },
+  { id: "ui", labelId: "zaicode.sessionText.font.interface", family: "var(--zaicode-ui-font-family, Verdana, sans-serif)" },
+  { id: "verdana", labelId: "zaicode.sessionText.font.verdana", family: '"Verdana_m1", Verdana, Tahoma, sans-serif' },
+  { id: "tahoma", labelId: "zaicode.sessionText.font.tahoma", family: "Tahoma, Verdana, sans-serif" },
+  { id: "segoe", labelId: "zaicode.sessionText.font.segoe", family: '"Segoe UI", Tahoma, sans-serif' },
+  { id: "arial", labelId: "zaicode.sessionText.font.arial", family: "Arial, Helvetica, sans-serif" },
+  { id: "calibri", labelId: "zaicode.sessionText.font.calibri", family: "Calibri, Carlito, \"Segoe UI\", sans-serif" },
+  { id: "cambria", labelId: "zaicode.sessionText.font.cambria", family: "Cambria, Caladea, Georgia, serif" },
+  { id: "georgia", labelId: "zaicode.sessionText.font.georgia", family: "Georgia, \"Times New Roman\", serif" },
+  { id: "times", labelId: "zaicode.sessionText.font.times", family: "\"Times New Roman\", Times, serif" },
+  { id: "garamond", labelId: "zaicode.sessionText.font.garamond", family: "Garamond, \"EB Garamond\", Georgia, serif" },
+  { id: "courier", labelId: "zaicode.sessionText.font.courier", family: "\"Courier New\", Courier, monospace" },
+  { id: "consolas", labelId: "zaicode.sessionText.font.consolas", family: "Consolas, monospace" },
+  { id: "terminus", labelId: "zaicode.sessionText.font.terminus", family: '"Terminus (TTF) for Windows", "ZAICODE Terminus", monospace' },
+  { id: "mono", labelId: "zaicode.sessionText.font.mono", family: "var(--font-mono, monospace)" },
+  { id: "custom", labelId: "zaicode.sessionText.font.custom", family: "" },
 ] as const;
 export type ZaicodeTextFont = (typeof ZAICODE_TEXT_FONTS)[number]["id"];
 
@@ -172,23 +172,23 @@ export type ZaicodeSessionTextElement =
   | "table"
   | "rule";
 
-export const ZAICODE_SESSION_TEXT_ELEMENTS: readonly { id: ZaicodeSessionTextElement; label: string; hint: string }[] = [
-  { id: "body", label: "Text", hint: "Every paragraph of an answer: font, size, line spacing, width, alignment" },
-  { id: "h1", label: "Heading 1", hint: "# Title" },
-  { id: "h2", label: "Heading 2", hint: "## Section" },
-  { id: "h3", label: "Heading 3", hint: "### Subsection" },
-  { id: "h4", label: "Heading 4", hint: "#### " },
-  { id: "h5", label: "Heading 5", hint: "##### " },
-  { id: "h6", label: "Heading 6", hint: "###### " },
-  { id: "strong", label: "Bold", hint: "**what the agent stresses**" },
-  { id: "em", label: "Italic", hint: "*emphasis*" },
-  { id: "del", label: "Strikethrough", hint: "~~crossed out~~" },
-  { id: "link", label: "Links", hint: "Web and file links: colour, when they are underlined" },
-  { id: "inlineCode", label: "Inline code", hint: "`names` in the text" },
-  { id: "quote", label: "Quotes", hint: "> quoted text: the bar, its colour, indent" },
-  { id: "list", label: "Lists", hint: "Bullets, numbers, indent, gaps" },
-  { id: "table", label: "Tables", hint: "Borders, header shading, zebra rows" },
-  { id: "rule", label: "Divider", hint: "--- the horizontal line" },
+export const ZAICODE_SESSION_TEXT_ELEMENTS: readonly { id: ZaicodeSessionTextElement; labelId: string; hintId: string }[] = [
+  { id: "body", labelId: "zaicode.sessionText.element.body", hintId: "zaicode.sessionText.element.body.hint" },
+  { id: "h1", labelId: "zaicode.sessionText.element.h1", hintId: "zaicode.sessionText.element.h1.hint" },
+  { id: "h2", labelId: "zaicode.sessionText.element.h2", hintId: "zaicode.sessionText.element.h2.hint" },
+  { id: "h3", labelId: "zaicode.sessionText.element.h3", hintId: "zaicode.sessionText.element.h3.hint" },
+  { id: "h4", labelId: "zaicode.sessionText.element.h4", hintId: "zaicode.sessionText.element.h4.hint" },
+  { id: "h5", labelId: "zaicode.sessionText.element.h5", hintId: "zaicode.sessionText.element.h5.hint" },
+  { id: "h6", labelId: "zaicode.sessionText.element.h6", hintId: "zaicode.sessionText.element.h6.hint" },
+  { id: "strong", labelId: "zaicode.sessionText.element.strong", hintId: "zaicode.sessionText.element.strong.hint" },
+  { id: "em", labelId: "zaicode.sessionText.element.em", hintId: "zaicode.sessionText.element.em.hint" },
+  { id: "del", labelId: "zaicode.sessionText.element.del", hintId: "zaicode.sessionText.element.del.hint" },
+  { id: "link", labelId: "zaicode.sessionText.element.link", hintId: "zaicode.sessionText.element.link.hint" },
+  { id: "inlineCode", labelId: "zaicode.sessionText.element.inlineCode", hintId: "zaicode.sessionText.element.inlineCode.hint" },
+  { id: "quote", labelId: "zaicode.sessionText.element.quote", hintId: "zaicode.sessionText.element.quote.hint" },
+  { id: "list", labelId: "zaicode.sessionText.element.list", hintId: "zaicode.sessionText.element.list.hint" },
+  { id: "table", labelId: "zaicode.sessionText.element.table", hintId: "zaicode.sessionText.element.table.hint" },
+  { id: "rule", labelId: "zaicode.sessionText.element.rule", hintId: "zaicode.sessionText.element.rule.hint" },
 ];
 
 function headingDefaults(): Record<ZaicodeHeadingLevel, ZaicodeHeadingStyle> {

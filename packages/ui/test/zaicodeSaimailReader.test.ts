@@ -48,8 +48,8 @@ test("exactly one component can open a letter, and only from its Open/Reopen cli
   assert.equal(callSites, 3, "capability check, guard, and exactly one real call");
   // The call happens inside openLetter, which is reached only from LetterRow's
   // action button (Open for UNREAD rows, Reopen for READ rows).
-  assert.match(reader, /"Open", "UNREAD"/);
-  assert.match(reader, /"Reopen", "READ"/);
+  assert.match(reader, /"open", "UNREAD"/);
+  assert.match(reader, /"reopen", "READ"/);
   assert.match(reader, /onAction=\{\(\) => void openLetter\(envelopeId, state\)\}/);
 });
 
@@ -109,12 +109,13 @@ test("closing the reader forgets every body: close() wipes the plaintext state",
 });
 
 test("the degraded state is said out loud when the build cannot open letters", () => {
-  assert.match(reader, /This build cannot open letters directly/);
+  assert.match(reader, /zaicode\.saimail\.reader\.degraded/, "degraded copy goes through i18n, never a literal");
   assert.match(reader, /platform\?\.openZaicodeSaimailLetter && platform\?\.listZaicodeSaimailReadLetters/);
 });
 
 test("the passive hover preview keeps its header-only wording and no agent round-trip", () => {
-  assert.match(button, /Headers only\. Open a letter to read it\./);
+  assert.match(button, /zaicode\.saimail\.preview\.headersOnly/, "header-only wording goes through i18n");
+  assert.doesNotMatch(button, /Headers only\. Open a letter to read it\./, "no hardcoded English preview copy");
   assert.doesNotMatch(button, /ask the agent to read the desk/i);
 });
 
@@ -141,7 +142,7 @@ test("the widget needs no agent: click opens the reader by default, brief stays 
 
 test("agent-to-agent SAIMAIL is unchanged: the desk guidance and brief prompt survive", () => {
   const homeScreen = read("zaicode/ZaicodeHomeScreen.tsx");
-  assert.match(homeScreen, /value: "reader", label: "Open the letter reader"/);
-  assert.match(homeScreen, /value: "brief", label: "Ask the agent to read the desk"/, "the brief option is still selectable");
+  assert.match(homeScreen, /value: "reader", label: t\("zaicode\.saimail\.panel\.clickReader"\)/);
+  assert.match(homeScreen, /value: "brief", label: t\("zaicode\.saimail\.panel\.clickBrief"\)/, "the brief option is still selectable");
   assert.match(model, /export function saimailBriefPrompt/, "the agent brief prompt is untouched");
 });

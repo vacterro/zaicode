@@ -9,6 +9,7 @@ import {
   type ZaicodeTooltipViewport,
 } from "@zcode/shared";
 import { usePlatform } from "@/hooks/usePlatform.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { cn } from "@/components/lib/utils.js";
 import { zaicodeDevicePx } from "./zaicodePixelSnap.js";
 import { playZaicodeSound } from "./zaicodeSoundBus.js";
@@ -19,7 +20,7 @@ import {
   emptyZaicodeSaimailReaderState,
   saimailAge,
   saimailKindShort,
-  ZAICODE_SAIMAIL_KIND_WORDS,
+  saimailKindWordId,
 } from "./zaicodeSaimailModel.js";
 
 /**
@@ -37,6 +38,7 @@ function LetterRow({
   kind,
   topic,
   receivedAt,
+  actionId,
   actionLabel,
   busy,
   failure,
@@ -48,6 +50,8 @@ function LetterRow({
   kind: string;
   topic: string | null;
   receivedAt: string | null;
+  /** Stable machine id ("open"/"reopen") for the data attribute; never localized. */
+  actionId: string;
   actionLabel: string;
   busy: boolean;
   failure: string | null;
@@ -55,12 +59,14 @@ function LetterRow({
   onCurrentWork: boolean;
   children?: React.ReactNode;
 }) {
+  const { intl } = useZCodeIntl();
+  const kindWordId = saimailKindWordId(kind);
   return (
     <div className="border-b border-[var(--zaicode-bevel-dark,var(--color-border))] px-2 py-1" data-zaicode-saimail-letter>
       <div className="flex items-center gap-2">
         <span
           className="w-9 shrink-0 border border-[var(--zaicode-bevel-light,var(--color-border))] text-center text-[10px] leading-4"
-          title={ZAICODE_SAIMAIL_KIND_WORDS[kind] ?? kind}
+          title={kindWordId ? intl.formatMessage({ id: kindWordId }) : kind}
         >
           {saimailKindShort(kind)}
         </span>
@@ -71,7 +77,7 @@ function LetterRow({
             onCurrentWork && "text-[var(--zaicode-highlight,var(--color-warning))]",
           )}
         >
-          {topic ?? "no topic"}
+          {topic ?? intl.formatMessage({ id: "zaicode.saimail.reader.noTopic" })}
         </span>
         <span className="shrink-0 tabular-nums text-tooltip-tag-foreground">
           {saimailAge(receivedAt, Date.now())}
@@ -80,7 +86,7 @@ function LetterRow({
           type="button"
           className="shrink-0 border border-border px-1.5 text-ui-xs hover:bg-hover disabled:opacity-60"
           disabled={busy}
-          data-zaicode-saimail-letter-open={actionLabel.toLowerCase()}
+          data-zaicode-saimail-letter-open={actionId}
           onClick={onAction}
         >
           {busy ? "…" : actionLabel}
@@ -116,6 +122,7 @@ export function ZaicodeSaimailReaderPopover({
   onClose: () => void;
 }) {
   const platform: IPlatformService | undefined = usePlatform();
+  const { intl } = useZCodeIntl();
   // Re-read the trigger on every move/resize instead of trusting the rect that
   // was true at click time. This single source is also the anchor contract's
   // gate: no box on the trigger means no panel, never a panel in the corner.
@@ -208,7 +215,7 @@ export function ZaicodeSaimailReaderPopover({
     kind: string,
     topic: string | null,
     receivedAt: string | null,
-    actionLabel: string,
+    action: "open" | "reopen",
     state: "UNREAD" | "READ",
   ) => (
     <LetterRow
@@ -217,7 +224,10 @@ export function ZaicodeSaimailReaderPopover({
       kind={kind}
       topic={topic}
       receivedAt={receivedAt}
-      actionLabel={actionLabel}
+      actionId={action}
+      actionLabel={intl.formatMessage({
+        id: action === "open" ? "zaicode.saimail.reader.open" : "zaicode.saimail.reader.reopen",
+      })}
       busy={busyId === envelopeId}
       failure={readerState.failures[envelopeId] ?? null}
       onCurrentWork={Boolean(currentTask) && topic === currentTask}
@@ -248,7 +258,7 @@ export function ZaicodeSaimailReaderPopover({
     <div className="fixed inset-0 z-[190]" onClick={close}>
       <div
         role="dialog"
-        aria-label="SAIMAIL letters"
+        aria-label={intl.formatMessage({ id: "zaicode.saimail.reader.ariaLabel" })}
         className="absolute flex w-[var(--reader-w)] flex-col overflow-auto border border-[var(--zaicode-highlight,var(--color-border))] bg-tooltip text-ui-xs text-tooltip-foreground shadow-md"
         style={{
           ["--reader-w" as string]: `${PANEL_WIDTH}px`,
@@ -264,31 +274,31 @@ export function ZaicodeSaimailReaderPopover({
         <div className="flex items-center gap-2 border-b border-[var(--zaicode-bevel-dark,var(--color-border))] px-2 py-1">
           <Mail className="size-3" />
           <strong className="font-normal">SAIMAIL · {desk.seat}</strong>
-          <span className="ml-auto text-tooltip-tag-foreground">{desk.unread.length} unread</span>
+          <span className="ml-auto text-tooltip-tag-foreground">{intl.formatMessage({ id: "zaicode.saimail.reader.unreadCount" }, { count: desk.unread.length })}</span>
           <button
             type="button"
             className="border border-border px-1.5 hover:bg-hover"
             onClick={close}
             data-zaicode-saimail-reader-close=""
           >
-            Close
+            {intl.formatMessage({ id: "zaicode.action.close" })}
           </button>
         </div>
         {capability === false ? (
           <div className="px-2 py-2 text-tooltip-tag-foreground" data-zaicode-saimail-reader-degraded>
-            This build cannot open letters directly. Update ZAICODE, or read them from the SAIMAIL desk.
+            {intl.formatMessage({ id: "zaicode.saimail.reader.degraded" })}
           </div>
         ) : null}
         {desk.unread.length === 0 ? (
-          <div className="px-2 py-2 text-tooltip-tag-foreground">No unread letters.</div>
+          <div className="px-2 py-2 text-tooltip-tag-foreground">{intl.formatMessage({ id: "zaicode.saimail.reader.noUnread" })}</div>
         ) : (
           desk.unread.map((header) =>
-            row(header.envelopeId, header.from, header.kind, header.topic, header.receivedAt, "Open", "UNREAD"),
+            row(header.envelopeId, header.from, header.kind, header.topic, header.receivedAt, "open", "UNREAD"),
           )
         )}
         {openedGone.length > 0 ? (
           <div className="border-b border-[var(--zaicode-bevel-dark,var(--color-border))]">
-            <div className="bg-surface px-2 py-0.5 text-tooltip-tag-foreground">Opened this visit</div>
+            <div className="bg-surface px-2 py-0.5 text-tooltip-tag-foreground">{intl.formatMessage({ id: "zaicode.saimail.reader.openedThisVisit" })}</div>
             {openedGone.map(({ envelopeId, result }) => (
               <div key={envelopeId} className="px-2 py-1" data-zaicode-saimail-letter-opened-gone>
                 <div className="whitespace-pre-wrap border border-[var(--zaicode-bevel-light,var(--color-border))] bg-black/20 p-1.5">
@@ -304,21 +314,21 @@ export function ZaicodeSaimailReaderPopover({
           data-zaicode-saimail-reader-toggle-read=""
           onClick={() => setShowRead((value) => !value)}
         >
-          {showRead ? "▾" : "▸"} Already read {readLetters ? `(${readLetters.length})` : ""}
+          {showRead ? "▾" : "▸"} {intl.formatMessage({ id: "zaicode.saimail.reader.alreadyRead" })} {readLetters ? `(${readLetters.length})` : ""}
         </button>
         {showRead ? (
           readLetters === null ? (
-            <div className="px-2 py-1 text-tooltip-tag-foreground">Listing…</div>
+            <div className="px-2 py-1 text-tooltip-tag-foreground">{intl.formatMessage({ id: "zaicode.saimail.reader.listing" })}</div>
           ) : readLetters.length === 0 ? (
-            <div className="px-2 py-1 text-tooltip-tag-foreground">No read letters.</div>
+            <div className="px-2 py-1 text-tooltip-tag-foreground">{intl.formatMessage({ id: "zaicode.saimail.reader.noRead" })}</div>
           ) : (
             readLetters.map((header) =>
-              row(header.envelopeId, header.from, header.kind, header.topic, header.receivedAt, "Reopen", "READ"),
+              row(header.envelopeId, header.from, header.kind, header.topic, header.receivedAt, "reopen", "READ"),
             )
           )
         ) : null}
         <div className="border-t border-[var(--zaicode-bevel-dark,var(--color-border))] px-2 py-1 text-tooltip-tag-foreground">
-          Bodies open only by your click; closing the reader forgets them.
+          {intl.formatMessage({ id: "zaicode.saimail.reader.footer" })}
         </div>
       </div>
     </div>,

@@ -20,7 +20,7 @@ import {
   formatZaicodeAuditElapsed,
   zaicodeAuditCampaignIsActive,
   zaicodeAuditProjectState,
-  zaicodeAuditStage,
+  zaicodeAuditStageFacts,
   zaicodeAuditTotalMs,
   type ZaicodeAuditPostAuditPolicy,
   type ZaicodeAuditProjectState,
@@ -39,6 +39,7 @@ import { ZaicodeAuditAutopilotPanel } from "./ZaicodeAuditAutopilotPanel.js";
 import { ZaicodeAuditCampaignCard } from "./ZaicodeAuditCampaignCard.js";
 import { openZaicodeSession } from "./zaicodeSessionNav.js";
 import { useOptionalBaseWorkspaceServices } from "@/hooks/useWorkspaceServices.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { useOptionalPlatform } from "@/hooks/usePlatform.js";
 import {
   captureAllSessionDriftDetailed,
@@ -58,12 +59,12 @@ import { joinPath } from "./zaicodeDriftCaptureSupport.js";
  * Area D: Consolidated Results (Completed batches & campaigns, combined handoffs, fix with SAIPEN)
  */
 
-const STATE_LABEL: Record<ZaicodeAuditProjectState, string> = {
-  idle: "never audited",
-  planned: "planned",
-  running: "running",
-  stopped: "stopped",
-  done: "done",
+const STATE_LABEL_ID: Record<ZaicodeAuditProjectState, string> = {
+  idle: "zaicode.audit.state.idle",
+  planned: "zaicode.audit.state.planned",
+  running: "zaicode.audit.state.running",
+  stopped: "zaicode.audit.state.stopped",
+  done: "zaicode.audit.state.done",
 };
 
 const STATE_CLASS: Record<ZaicodeAuditProjectState, string> = {
@@ -75,6 +76,41 @@ const STATE_CLASS: Record<ZaicodeAuditProjectState, string> = {
 };
 
 const HISTORY_LIMIT = 12;
+export function zaicodeAuditStageLabel(
+  intl: { formatMessage: (d: { id: string }, v?: Record<string, string | number>) => string },
+  campaignStatus: string,
+  facts: { ordinal: number | null; total: number; done: number; title: string | null; waiting: boolean },
+): string {
+  switch (campaignStatus) {
+    case "planned":
+      return intl.formatMessage({ id: "zaicode.audit.stage.plannedNotStarted" });
+    case "running":
+      return facts.waiting
+        ? intl.formatMessage(
+            { id: "zaicode.audit.stage.queuedWave" },
+            { ordinal: facts.ordinal ?? 0, total: facts.total, title: facts.title ?? "" },
+          )
+        : intl.formatMessage(
+            { id: "zaicode.audit.stage.runningWave" },
+            { ordinal: facts.ordinal ?? 0, total: facts.total, title: facts.title ?? "" },
+          );
+    case "blocked":
+      return intl.formatMessage(
+        { id: "zaicode.audit.stage.stoppedAt" },
+        { ordinal: facts.ordinal ?? 0, total: facts.total, title: facts.title ?? "" },
+      );
+    case "cancelled":
+      return intl.formatMessage(
+        { id: "zaicode.audit.stage.cancelledAt" },
+        { ordinal: facts.ordinal ?? 0, total: facts.total, title: facts.title ?? "" },
+      );
+    default:
+      return intl.formatMessage(
+        { id: "zaicode.audit.stage.doneOf" },
+        { done: facts.done, total: facts.total },
+      );
+  }
+}
 
 export interface ZaicodeAuditPanelProps {
   services: ZaicodeServices;
@@ -101,6 +137,7 @@ function formatBytes(bytes: number): string {
 }
 
 export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProps) {
+  const { intl } = useZCodeIntl();
   const store = useZaicodeAuditStore();
   const audits = services.audits;
   const baseServices = useOptionalBaseWorkspaceServices();
@@ -175,7 +212,7 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
     return (
       <div className="flex h-full items-center justify-center p-6 text-center">
         <p className="text-ui-xs text-foreground-muted">
-          Audits need the local ZAICODE host (its queue runs the audit waves); this connection does not provide it.
+          {intl.formatMessage({ id: "zaicode.audit.hostMissing" })}
         </p>
       </div>
     );
@@ -208,12 +245,12 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
       if (result) {
         const repairNote =
           postAuditPolicy === "FIX_WITH_SAIPEN" && !planOnly
-            ? " Validated findings will be published to each project's SAIPEN inbox for its own executor."
+            ? intl.formatMessage({ id: "zaicode.audit.toast.repairNote" })
             : "";
         toast(
           (planOnly
-            ? `Planned Quick3 batch for ${result.admittedCount} projects (${result.skippedCount} skipped, ${result.duplicateCount} duplicates).`
-            : `Started Quick3 batch for ${result.admittedCount} projects with capacity ${store.globalConcurrency}.`) +
+            ? intl.formatMessage({ id: "zaicode.audit.toast.planned" }, { admitted: result.admittedCount, skipped: result.skippedCount, duplicates: result.duplicateCount })
+            : intl.formatMessage({ id: "zaicode.audit.toast.started" }, { admitted: result.admittedCount, capacity: store.globalConcurrency })) +
             repairNote,
         );
       }
@@ -233,21 +270,21 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
     try {
       const batch = await store.pauseBatch(audits, batchId);
       if (!batch) {
-        toast(`Batch ${batchId} pause rejected.`);
+        toast(intl.formatMessage({ id: "zaicode.audit.toast.batchPauseRejected" }, { batchId }));
         return;
       }
       if (batch.status === "paused") {
         const busy = store.activeWorkers.filter((w) => w.batchId === batchId).length;
         if (busy > 0) {
-          toast(`Batch ${batchId} paused. ${busy} worker${busy > 1 ? "s" : ""} still finishing.`);
+          toast(intl.formatMessage({ id: "zaicode.audit.toast.batchPausedBusy" }, { batchId, count: busy }));
         } else {
-          toast(`Batch ${batchId} paused.`);
+          toast(intl.formatMessage({ id: "zaicode.audit.toast.batchPaused" }, { batchId }));
         }
       } else {
-        toast(`Batch ${batchId} pause requested (status: ${batch.status}).`);
+        toast(intl.formatMessage({ id: "zaicode.audit.toast.batchPauseRequested" }, { batchId, status: batch.status }));
       }
     } catch (err) {
-      toast(`Failed to pause batch: ${String(err)}`);
+      toast(intl.formatMessage({ id: "zaicode.audit.toast.failedPause" }, { error: String(err) }));
     } finally {
       setPendingBatchAction(null);
     }
@@ -259,16 +296,16 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
     try {
       const batch = await store.resumeBatch(audits, batchId);
       if (!batch) {
-        toast(`Batch ${batchId} resume rejected.`);
+        toast(intl.formatMessage({ id: "zaicode.audit.toast.batchResumeRejected" }, { batchId }));
         return;
       }
       if (batch.status === "running") {
-        toast(`Batch ${batchId} resumed.`);
+        toast(intl.formatMessage({ id: "zaicode.audit.toast.batchResumed" }, { batchId }));
       } else {
-        toast(`Batch ${batchId} resume requested (status: ${batch.status}).`);
+        toast(intl.formatMessage({ id: "zaicode.audit.toast.batchResumeRequested" }, { batchId, status: batch.status }));
       }
     } catch (err) {
-      toast(`Failed to resume batch: ${String(err)}`);
+      toast(intl.formatMessage({ id: "zaicode.audit.toast.failedResume" }, { error: String(err) }));
     } finally {
       setPendingBatchAction(null);
     }
@@ -277,9 +314,9 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
   const handleBatchStop = async (batchId: string) => {
     if (pendingBatchAction) return;
     const confirmed = await useConfirmDialogStore.getState().requestConfirmation({
-      title: `Stop and cancel batch ${batchId}?`,
-      description: "Active workers will be halted.",
-      confirmLabel: "Stop batch",
+      title: intl.formatMessage({ id: "zaicode.audit.confirm.stopTitle" }, { batchId }),
+      description: intl.formatMessage({ id: "zaicode.audit.confirm.stopDesc" }),
+      confirmLabel: intl.formatMessage({ id: "zaicode.audit.confirm.stopLabel" }),
       confirmVariant: "destructive",
     });
     if (!confirmed) return;
@@ -287,24 +324,24 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
     try {
       const batch = await store.stopBatch(audits, batchId);
       if (!batch) {
-        toast(`Batch ${batchId} stop rejected.`);
+        toast(intl.formatMessage({ id: "zaicode.audit.toast.batchStopRejected" }, { batchId }));
         return;
       }
       if (batch.status === "cancelled") {
-        toast(`Batch ${batchId} stopped.`);
+        toast(intl.formatMessage({ id: "zaicode.audit.toast.batchStopped" }, { batchId }));
       } else if (batch.status === "stopping" || batch.status === "stop_requested") {
         const busy = store.activeWorkers.filter((w) => w.batchId === batchId).length;
-        toast(`Stop requested for ${batchId}. Waiting for ${busy} worker${busy === 1 ? "" : "s"}.`);
+        toast(intl.formatMessage({ id: "zaicode.audit.toast.stopRequested" }, { batchId, count: busy }));
       } else if (batch.status === "stop_partial") {
         const failedCount = batch.stopDetails?.failedCampaignIds.length ?? 1;
-        toast(`Stop partial for ${batchId}. ${failedCount} worker${failedCount === 1 ? "" : "s"} could not terminate.`);
+        toast(intl.formatMessage({ id: "zaicode.audit.toast.stopPartial" }, { batchId, count: failedCount }));
       } else if (batch.status === "stop_failed") {
-        toast(`Stop failed for ${batchId}. Workers refused termination.`);
+        toast(intl.formatMessage({ id: "zaicode.audit.toast.stopFailed" }, { batchId }));
       } else {
-        toast(`Batch ${batchId} stop requested (status: ${batch.status}).`);
+        toast(intl.formatMessage({ id: "zaicode.audit.toast.batchStopRequested" }, { batchId, status: batch.status }));
       }
     } catch (err) {
-      toast(`Failed to stop batch: ${String(err)}`);
+      toast(intl.formatMessage({ id: "zaicode.audit.toast.failedStop" }, { error: String(err) }));
     } finally {
       setPendingBatchAction(null);
     }
@@ -316,16 +353,16 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
     try {
       const batch = await store.retryBatch(audits, batchId, "blocked_only");
       if (!batch) {
-        toast(`Batch ${batchId} retry rejected.`);
+        toast(intl.formatMessage({ id: "zaicode.audit.toast.batchRetryRejected" }, { batchId }));
         return;
       }
       if (batch.status === "cancelled") {
-        toast(`Retry rejected: batch ${batchId} is cancelled.`);
+        toast(intl.formatMessage({ id: "zaicode.audit.toast.retryCancelled" }, { batchId }));
       } else {
-        toast(`Retrying blocked work in batch ${batchId}.`);
+        toast(intl.formatMessage({ id: "zaicode.audit.toast.retrying" }, { batchId }));
       }
     } catch (err) {
-      toast(`Failed to retry batch: ${String(err)}`);
+      toast(intl.formatMessage({ id: "zaicode.audit.toast.failedRetry" }, { error: String(err) }));
     } finally {
       setPendingBatchAction(null);
     }
@@ -342,7 +379,7 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
     try {
       await action();
     } catch (err) {
-      toast(`${label} failed: ${err instanceof Error ? err.message : String(err)}`);
+      toast(intl.formatMessage({ id: "zaicode.audit.toast.actionFailed" }, { label, error: err instanceof Error ? err.message : String(err) }));
     }
   };
 
@@ -374,7 +411,7 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
     const fileService = baseServices?.fileService;
     const sessionService = baseServices?.zcodeSessionService;
     if (!fileService || !sessionService) {
-      toast("Host services unavailable", { variant: "warning" });
+      toast(intl.formatMessage({ id: "zaicode.audit.toast.hostUnavailable" }), { variant: "warning" });
       return;
     }
     setCapturingDrift(true);
@@ -383,7 +420,7 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
       const settings = useDriftCaptureStore.getState().settings;
       const validation = validateDriftStorageRoot(settings.storageRoot);
       if (!validation.ok) {
-        toast(validation.reason ?? "Invalid storage directory", { variant: "warning" });
+        toast(validation.reason ?? intl.formatMessage({ id: "zaicode.audit.toast.invalidStorage" }), { variant: "warning" });
         return;
       }
       const vaultRoot = settings.storageRoot.trim() || `${workspace.path.replace(/[\\/]+$/, "")}/session-drift-vault`;
@@ -402,28 +439,32 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
         app: { version: "0.0.3", commit: "", buildTime: "" },
       });
       const failedProjects = summary.discovery.failedProjects;
-      const failedSessions = summary.failed ? `, ${summary.failed} session(s) failed` : "";
-      const suffix = failedProjects ? `, ${failedProjects} project(s) failed` : "";
+      const failedSessions = summary.failed
+        ? intl.formatMessage({ id: "zaicode.audit.toast.failedSessionsSuffix" }, { count: summary.failed })
+        : "";
+      const suffix = failedProjects
+        ? intl.formatMessage({ id: "zaicode.audit.toast.failedProjectsSuffix" }, { count: failedProjects })
+        : "";
       const skippedProjects = summary.discovery.skippedProjects.length;
-      const skippedSuffix = skippedProjects ? `, ${skippedProjects} project(s) skipped by policy` : "";
+      const skippedSuffix = skippedProjects
+        ? intl.formatMessage({ id: "zaicode.audit.toast.skippedProjectsSuffix" }, { count: skippedProjects })
+        : "";
       toast(
-        `${summary.status}: ${summary.committed}/${summary.total} sessions${failedSessions}${suffix}${skippedSuffix}`,
+        intl.formatMessage({ id: "zaicode.audit.toast.driftCaptureSummary" }, { status: summary.status, committed: summary.committed, total: summary.total, failedSessions, failedProjects: suffix, skippedSuffix }),
         { variant: summary.status === "COMPLETE" ? "info" : "warning" },
       );
       if (settings.notifyOnComplete) {
         platform?.showTaskNotification({
           taskId: `drift-capture-${summary.batchId}`,
           status: summary.status === "FAILED" ? "failed" : "completed",
-          title: `Drift capture ${summary.status.toLowerCase()}`,
-          body: `${summary.committed}/${summary.total} sessions captured${
-            failedProjects ? `, ${failedProjects} project(s) failed` : ""
-          }.`,
+          title: intl.formatMessage({ id: "zaicode.audit.notify.driftCaptureTitle" }, { status: summary.status.toLowerCase() }),
+          body: intl.formatMessage({ id: "zaicode.audit.notify.driftCaptureBody" }, { committed: summary.committed, total: summary.total, failedProjects: suffix }),
         });
       }
       const vaultBytes = driftEvidenceBytes();
       if (settings.maxStorageWarningBytes > 0 && vaultBytes > settings.maxStorageWarningBytes) {
         toast(
-          `Drift evidence holds ${formatBytes(vaultBytes)}, above the ${formatBytes(settings.maxStorageWarningBytes)} warning threshold`,
+          intl.formatMessage({ id: "zaicode.audit.toast.driftEvidenceAbove" }, { actual: formatBytes(vaultBytes), limit: formatBytes(settings.maxStorageWarningBytes) }),
           { variant: "warning" },
         );
       }
@@ -438,7 +479,7 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
     if (exportingDrift) return;
     const fileService = baseServices?.fileService;
     if (!fileService) {
-      toast("Host services unavailable", { variant: "warning" });
+      toast(intl.formatMessage({ id: "zaicode.audit.toast.hostUnavailable" }), { variant: "warning" });
       return;
     }
     setExportingDrift(true);
@@ -447,7 +488,7 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
       const settings = useDriftCaptureStore.getState().settings;
       const validation = validateDriftStorageRoot(settings.storageRoot);
       if (!validation.ok) {
-        toast(validation.reason ?? "Invalid storage directory", { variant: "warning" });
+        toast(validation.reason ?? intl.formatMessage({ id: "zaicode.audit.toast.invalidStorage" }), { variant: "warning" });
         return;
       }
       const vaultRoot = settings.storageRoot.trim() || `${workspace.path.replace(/[\\/]+$/, "")}/session-drift-vault`;
@@ -459,14 +500,14 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
         exportBinaryAttachments: settings.exportBinaryAttachments,
       });
       toast(
-        `Review pack: ${pack.exportDir} (${pack.sessions} verified, ${pack.problems} problem(s), ${pack.parts} part(s))`,
+        intl.formatMessage({ id: "zaicode.audit.toast.reviewPack" }, { dir: pack.exportDir, sessions: pack.sessions, problems: pack.problems, parts: pack.parts }),
       );
       if (settings.notifyOnComplete) {
         platform?.showTaskNotification({
           taskId: `drift-export-${pack.exportDir}`,
           status: "completed",
-          title: "Drift review pack exported",
-          body: `${pack.sessions} verified session(s), ${pack.problems} problem(s).`,
+          title: intl.formatMessage({ id: "zaicode.audit.notify.reviewPackTitle" }),
+          body: intl.formatMessage({ id: "zaicode.audit.notify.reviewPackBody" }, { sessions: pack.sessions, problems: pack.problems }),
         });
       }
     } catch (error) {
@@ -482,13 +523,13 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
     if (savingAllDrift) return;
     const fileService = baseServices?.fileService;
     if (!fileService) {
-      toast("Host services unavailable", { variant: "warning" });
+      toast(intl.formatMessage({ id: "zaicode.audit.toast.hostUnavailable" }), { variant: "warning" });
       return;
     }
     const settings = useDriftCaptureStore.getState().settings;
     const validation = validateDriftStorageRoot(settings.storageRoot);
     if (!validation.ok) {
-      toast(validation.reason ?? "Invalid storage directory", { variant: "warning" });
+      toast(validation.reason ?? intl.formatMessage({ id: "zaicode.audit.toast.invalidStorage" }), { variant: "warning" });
       return;
     }
     setSavingAllDrift(true);
@@ -506,20 +547,18 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
         receipts,
       });
       const dropped = result.clipboard.placed
-        ? `, ${result.clipboard.files} file(s) on the clipboard`
-        : ` (clipboard file drop unavailable: ${result.clipboard.reason})`;
+        ? intl.formatMessage({ id: "zaicode.audit.toast.clipboardFiles" }, { count: result.clipboard.files })
+        : intl.formatMessage({ id: "zaicode.audit.toast.clipboardUnavailable" }, { reason: result.clipboard.reason });
       toast(
-        `Saved ${result.files.length}/${receipts.length} session file(s) to the drift archive${dropped}${
-          result.problems.length ? `, ${result.problems.length} problem(s)` : ""
-        }`,
+        intl.formatMessage({ id: "zaicode.audit.toast.savedToArchive" }, { files: result.files.length, total: receipts.length, drop: dropped, problemsSuffix: result.problems.length ? intl.formatMessage({ id: "zaicode.audit.toast.saveProblemsSuffix" }, { count: result.problems.length }) : "" }),
         { variant: result.problems.length ? "warning" : "info" },
       );
       if (settings.notifyOnComplete) {
         platform?.showTaskNotification({
           taskId: `drift-save-all-${Date.now()}`,
           status: result.problems.length ? "failed" : "completed",
-          title: "Drift sessions saved as files",
-          body: `${result.files.length} saved, ${result.problems.length} problem(s).`,
+          title: intl.formatMessage({ id: "zaicode.audit.notify.savedTitle" }),
+          body: intl.formatMessage({ id: "zaicode.audit.notify.savedBody" }, { files: result.files.length, problems: result.problems.length }),
         });
       }
     } catch (error) {
@@ -548,7 +587,7 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
           <div className="flex items-center gap-2">
             <ListChecks className="size-4 text-[var(--zaicode-highlight,#82aaff)]" />
             <span className="text-ui-sm font-semibold text-foreground">
-              Quick3 Factory Orchestration
+              {intl.formatMessage({ id: "zaicode.audit.title" })}
             </span>
             <span className="rounded border border-border bg-surface px-1.5 py-0.5 text-[10px] uppercase text-foreground-subtle">
               {ZAICODE_AUDIT_PROFILE.label} v{ZAICODE_AUDIT_PROFILE.version}
@@ -556,23 +595,23 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
             {store.syncState === "STALE" ? (
               <span
                 className="rounded border border-warning/60 bg-warning/20 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-warning"
-                title="Preserving last trusted snapshot while Host reconnects"
+                title={intl.formatMessage({ id: "zaicode.audit.staleTitle" })}
               >
-                STALE (RECONNECTING)
+                {intl.formatMessage({ id: "zaicode.audit.staleBadge" })}
               </span>
             ) : store.syncState === "HOST_UNAVAILABLE" ? (
               <span
                 className="rounded border border-error/60 bg-error/20 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-error"
-                title={store.error ?? "Host unavailable"}
+                title={store.error ?? intl.formatMessage({ id: "zaicode.audit.hostUnavailableTitle" })}
               >
-                HOST UNAVAILABLE
+                {intl.formatMessage({ id: "zaicode.audit.hostUnavailable" })}
               </span>
             ) : store.syncState === "PARTIAL" ? (
               <span
                 className="rounded border border-warning/60 bg-warning/20 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-warning"
-                title={store.error ?? "Partial sync"}
+                title={store.error ?? intl.formatMessage({ id: "zaicode.audit.partialSyncTitle" })}
               >
-                PARTIAL SYNC
+                {intl.formatMessage({ id: "zaicode.audit.partialSync" })}
               </span>
             ) : null}
           </div>
@@ -582,37 +621,37 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
               type="button"
               className="shrink-0 border border-border bg-surface px-2 py-0.5 text-foreground-subtle hover:bg-hover disabled:opacity-50"
               disabled={archiving || archivable.length === 0}
-              title="Archive stopped, planned and finished audits. Running audits are kept; report files stay on disk."
+              title={intl.formatMessage({ id: "zaicode.audit.archiveIdleTitle" })}
               onClick={() => void archiveIdle()}
             >
-              {archiving ? "Archiving…" : `Archive idle (${archivable.length})`}
+              {archiving ? intl.formatMessage({ id: "zaicode.audit.archiving" }) : intl.formatMessage({ id: "zaicode.audit.archiveIdle" }, { count: archivable.length })}
             </button>
             <button
               type="button"
               className="shrink-0 border border-border bg-surface px-2 py-0.5 text-foreground-subtle hover:bg-hover disabled:opacity-50"
               disabled={capturingDrift}
-              title="Capture all known sessions' drift evidence into the persistent vault."
+              title={intl.formatMessage({ id: "zaicode.audit.captureDriftTitle" })}
               onClick={() => void captureDrift()}
             >
-              {capturingDrift ? "Capturing…" : "Capture all drift"}
+              {capturingDrift ? intl.formatMessage({ id: "zaicode.audit.capturing" }) : intl.formatMessage({ id: "zaicode.audit.captureAllDrift" })}
             </button>
             <button
               type="button"
               className="shrink-0 border border-border bg-surface px-2 py-0.5 text-foreground-subtle hover:bg-hover disabled:opacity-50"
               disabled={exportingDrift}
-              title="Export captured drift evidence as a review pack."
+              title={intl.formatMessage({ id: "zaicode.audit.exportDriftTitle" })}
               onClick={() => void exportDrift()}
             >
-              {exportingDrift ? "Exporting…" : "Export drift review pack"}
+              {exportingDrift ? intl.formatMessage({ id: "zaicode.audit.exporting" }) : intl.formatMessage({ id: "zaicode.audit.exportDriftPack" })}
             </button>
             <button
               type="button"
               className="shrink-0 border border-border bg-surface px-2 py-0.5 text-foreground-subtle hover:bg-hover disabled:opacity-50"
               disabled={savingAllDrift}
-              title="Save every captured session as a real .md file in the drift archive, then put the whole set on the clipboard as a native file drop."
+              title={intl.formatMessage({ id: "zaicode.audit.saveAllTitle" })}
               onClick={() => void saveAllDrift()}
             >
-              {savingAllDrift ? "Saving files…" : "Save all as files"}
+              {savingAllDrift ? intl.formatMessage({ id: "zaicode.audit.savingFiles" }) : intl.formatMessage({ id: "zaicode.audit.saveAllFiles" })}
             </button>
           </div>
         </div>
@@ -626,26 +665,26 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
             role="alert"
             className="flex items-center gap-1.5 border border-error/50 bg-error/10 px-2 py-1 text-ui-xs text-error"
           >
-            <span className="font-semibold">Sync notice:</span>
+            <span className="font-semibold">{intl.formatMessage({ id: "zaicode.audit.syncNotice" })}</span>
             <span>{store.error}</span>
           </div>
         ) : null}
 
         <div className="flex flex-wrap items-center gap-x-4 text-foreground-subtle" data-zaicode-auditor>
           <span>
-            Auditor Template:{" "}
+            {intl.formatMessage({ id: "zaicode.audit.auditorTemplate" })}{" "}
             {store.auditor ? (
               <>
                 <strong className="font-medium text-foreground">{store.auditor.name}</strong>
                 {" · "}
-                <span className="font-mono">{store.auditor.model ?? "default model"}</span>
+                <span className="font-mono">{store.auditor.model ?? intl.formatMessage({ id: "zaicode.audit.defaultModel" })}</span>
               </>
             ) : (
-              <span>none yet — first audit seeds from the Auditor template</span>
+              <span>{intl.formatMessage({ id: "zaicode.audit.noAuditorYet" })}</span>
             )}
           </span>
           <span className="text-foreground-subtlest">
-            Sequential waves: 1 Core → 2 Second → 3 Performance.
+            {intl.formatMessage({ id: "zaicode.audit.sequentialWaves" })}
           </span>
         </div>
       </div>
@@ -654,19 +693,19 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
         {/* ================= AREA A: BATCH SETUP ================= */}
         <section
           className="border-b border-border bg-background px-3 py-2.5"
-          aria-label="Area A: Batch Setup"
+          aria-label={intl.formatMessage({ id: "zaicode.audit.areaA" })}
         >
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1.5">
               <Layers className="size-3.5 text-foreground-subtle" />
               <span className="font-semibold uppercase tracking-wider text-foreground">
-                Area A: Batch Setup
+                {intl.formatMessage({ id: "zaicode.audit.areaA" })}
               </span>
             </div>
             <div className="flex items-center gap-1 text-[11px] text-foreground-subtle">
-              <span>Selected:</span>
+              <span>{intl.formatMessage({ id: "zaicode.audit.selected" })}</span>
               <strong className="font-medium text-foreground">{chosen.length}</strong>
-              <span>of {projects.length} projects</span>
+              <span>{intl.formatMessage({ id: "zaicode.audit.ofProjects" }, { total: projects.length })}</span>
             </div>
           </div>
 
@@ -674,28 +713,28 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
             {/* Project Picker Column */}
             <div className="flex flex-col rounded border border-border bg-surface/30 p-2">
               <div className="mb-1.5 flex items-center justify-between">
-                <span className="font-medium text-foreground">1. Select Target Projects</span>
+                <span className="font-medium text-foreground">{intl.formatMessage({ id: "zaicode.audit.selectProjects" })}</span>
                 <div className="flex items-center gap-1">
                   <button
                     type="button"
                     className="border border-border bg-surface px-1 text-[10px] hover:bg-hover"
                     onClick={() => setSelected(new Set(projects.map((p) => p.workspacePath)))}
                   >
-                    all
+                    {intl.formatMessage({ id: "zaicode.audit.all" })}
                   </button>
                   <button
                     type="button"
                     className="border border-border bg-surface px-1 text-[10px] hover:bg-hover"
                     onClick={() => setSelected(new Set())}
                   >
-                    none
+                    {intl.formatMessage({ id: "zaicode.audit.none" })}
                   </button>
                   <button
                     type="button"
                     className="border border-border bg-surface px-1 text-[10px] hover:bg-hover"
                     onClick={() => setSelected(new Set([workspace.workspacePath]))}
                   >
-                    current
+                    {intl.formatMessage({ id: "zaicode.audit.current" })}
                   </button>
                 </div>
               </div>
@@ -718,7 +757,7 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
                       <Checkbox
                         checked={selected.has(project.workspacePath)}
                         onCheckedChange={() => toggle(project.workspacePath)}
-                        aria-label={`Select ${project.projectName} for batch`}
+                        aria-label={intl.formatMessage({ id: "zaicode.audit.selectForBatch" }, { name: project.projectName })}
                       />
                       <span
                         className="min-w-0 flex-1 truncate font-medium text-foreground"
@@ -728,7 +767,7 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
                       </span>
                       {campaign && state !== "idle" ? (
                         <span className="text-[10px] text-foreground-subtle">
-                          {zaicodeAuditStage(campaign).label}
+                          {zaicodeAuditStageLabel(intl, campaign.status, zaicodeAuditStageFacts(campaign))}
                         </span>
                       ) : null}
                       <span
@@ -737,7 +776,7 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
                           STATE_CLASS[state],
                         )}
                       >
-                        {STATE_LABEL[state]}
+{intl.formatMessage({ id: STATE_LABEL_ID[state] })}
                       </span>
                     </label>
                   );
@@ -748,20 +787,20 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
             {/* Capacity & Wave Policy Column */}
             <div className="flex flex-col justify-between rounded border border-border bg-surface/30 p-2">
               <div>
-                <span className="font-medium text-foreground">2. Orchestration & Capacity</span>
+                <span className="font-medium text-foreground">{intl.formatMessage({ id: "zaicode.audit.capacityTitle" })}</span>
 
                 {/* Worker Capacity Stepper */}
                 <div className="mt-2 flex items-center justify-between border-b border-border/50 pb-2">
                   <div>
                     <div className="flex items-center gap-1.5 font-medium text-foreground">
                       <Users className="size-3 text-foreground-subtle" />
-                      <span>Global Worker Capacity:</span>
+                      <span>{intl.formatMessage({ id: "zaicode.audit.globalCapacity" })}</span>
                       <span className="font-mono text-ui-sm text-[var(--zaicode-highlight,#82aaff)]">
                         {store.globalConcurrency}
                       </span>
                     </div>
                     <p className="text-[10px] text-foreground-subtlest">
-                      Max parallel workers active across all projects (1..16).
+                      {intl.formatMessage({ id: "zaicode.audit.capacityHint" })}
                     </p>
                   </div>
                   <div className="flex items-center gap-1">
@@ -787,14 +826,14 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
                 {/* Auto-waves switch */}
                 <div className="mt-2 flex items-center justify-between border-b border-border/50 pb-2">
                   <div>
-                    <span className="font-medium text-foreground">Sequential Wave Auto-Advance</span>
+                    <span className="font-medium text-foreground">{intl.formatMessage({ id: "zaicode.audit.autoAdvance" })}</span>
                     <p className="text-[10px] text-foreground-subtlest">
-                      Automatically advance Wave 1 → 2 → 3 upon validated findings.
+                      {intl.formatMessage({ id: "zaicode.audit.autoAdvanceHint" })}
                     </p>
                   </div>
                   <Switch
                     checked={store.autoWaves}
-                    aria-label="Sequential wave auto-advance"
+                    aria-label={intl.formatMessage({ id: "zaicode.audit.autoAdvance" })}
                     onCheckedChange={(enabled) => void store.setAutoWaves(audits, enabled)}
                   />
                 </div>
@@ -802,15 +841,15 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
                 {/* After the audit: report, or hand the findings to SAIPEN */}
                 <div className="mt-2 flex items-center justify-between border-b border-border/50 pb-2">
                   <div className="min-w-0">
-                    <span className="font-medium text-foreground">After the audit</span>
+                    <span className="font-medium text-foreground">{intl.formatMessage({ id: "zaicode.audit.afterAudit" })}</span>
                     <p className="text-[10px] text-foreground-subtlest">
                       {postAuditPolicy === "REPORTS_ONLY"
-                        ? "Reports only: the combined handoff is the result and nothing edits the project."
-                        : "Audit + fix: validated findings are published to each project's SAIPEN inbox, whose admitted executor repairs them."}
+                        ? intl.formatMessage({ id: "zaicode.audit.reportsOnlyHint" })
+                        : intl.formatMessage({ id: "zaicode.audit.fixHint" })}
                     </p>
                   </div>
                   <select
-                    aria-label="After the audit"
+                    aria-label={intl.formatMessage({ id: "zaicode.audit.afterAudit" })}
                     className="border border-border bg-surface px-1 py-0.5"
                     value={postAuditPolicy}
                     disabled={startingBatch}
@@ -818,22 +857,21 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
                       setPostAuditPolicy(event.target.value as ZaicodeAuditPostAuditPolicy)
                     }
                   >
-                    <option value="REPORTS_ONLY">Reports only (default)</option>
-                    <option value="FIX_WITH_SAIPEN">Audit + fix (SAIPEN executor)</option>
+                    <option value="REPORTS_ONLY">{intl.formatMessage({ id: "zaicode.audit.reportsOnlyOption" })}</option>
+                    <option value="FIX_WITH_SAIPEN">{intl.formatMessage({ id: "zaicode.audit.fixOption" })}</option>
                   </select>
                 </div>
 
                 {/* Expected Workload */}
                 <div className="mt-2 rounded bg-surface/70 p-2 text-[11px] text-foreground-subtle">
                   <div className="flex items-center justify-between">
-                    <span>Expected workload:</span>
+                    <span>{intl.formatMessage({ id: "zaicode.audit.expectedWorkload" })}</span>
                     <strong className="text-foreground">
-                      {chosen.length} project{chosen.length === 1 ? "" : "s"} × 3 waves ={" "}
-                      {chosen.length * 3} tasks
+                      {intl.formatMessage({ id: "zaicode.audit.workloadValue" }, { projects: chosen.length, tasks: chosen.length * 3 })}
                     </strong>
                   </div>
                   <div className="mt-0.5 text-[10px] text-foreground-subtlest">
-                    Parallelized across projects up to {store.globalConcurrency} workers. Waves inside each project run strictly sequentially.
+                    {intl.formatMessage({ id: "zaicode.audit.workloadHint" }, { capacity: store.globalConcurrency })}
                   </div>
                 </div>
               </div>
@@ -847,7 +885,7 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
                   onClick={() => void startBatch(false)}
                 >
                   <Play className="size-3.5 fill-current" />
-                  <span>START Batch Audit ({chosen.length})</span>
+                  <span>{intl.formatMessage({ id: "zaicode.audit.startBatch" }, { count: chosen.length })}</span>
                 </button>
                 <button
                   type="button"
@@ -856,7 +894,7 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
                   onClick={() => void startBatch(true)}
                 >
                   <Plus className="size-3" />
-                  <span>Plan Only</span>
+                  <span>{intl.formatMessage({ id: "zaicode.audit.planOnly" })}</span>
                 </button>
               </div>
             </div>
@@ -866,17 +904,17 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
         {/* ================= AREA B: LIVE PRODUCTION ================= */}
         <section
           className="border-b border-border bg-surface/10 px-3 py-2.5"
-          aria-label="Area B: Live Production"
+          aria-label={intl.formatMessage({ id: "zaicode.audit.areaB" })}
         >
           <div className="mb-2 flex items-center justify-between">
             <div className="flex items-center gap-1.5">
               <Server className="size-3.5 text-foreground-subtle" />
               <span className="font-semibold uppercase tracking-wider text-foreground">
-                Area B: Live Production & Worker Capacity
+                {intl.formatMessage({ id: "zaicode.audit.areaBTitle" })}
               </span>
             </div>
             <div className="flex items-center gap-1 text-[11px] text-foreground-subtle">
-              <span>Capacity utilization:</span>
+              <span>{intl.formatMessage({ id: "zaicode.audit.capacityUtil" })}</span>
               <strong className="font-mono text-foreground">
                 {Math.round((busySlots / Math.max(1, store.globalConcurrency)) * 100)}%
               </strong>
@@ -886,13 +924,13 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
           {/* Metric Chips */}
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
             <div className="flex flex-col rounded border border-border bg-surface/40 p-2">
-              <span className="text-[10px] uppercase text-foreground-subtle">Total Projects</span>
+              <span className="text-[10px] uppercase text-foreground-subtle">{intl.formatMessage({ id: "zaicode.audit.metricTotalProjects" })}</span>
               <span className="font-mono text-ui-base font-semibold text-foreground">
                 {totalProjects}
               </span>
             </div>
             <div className="flex flex-col rounded border border-border bg-surface/40 p-2">
-              <span className="text-[10px] uppercase text-foreground-subtle">Worker Slots</span>
+              <span className="text-[10px] uppercase text-foreground-subtle">{intl.formatMessage({ id: "zaicode.audit.metricWorkerSlots" })}</span>
               <div className="flex items-baseline gap-1 font-mono text-ui-base font-semibold">
                 <span className={busySlots > 0 ? "text-blue-400" : "text-foreground"}>
                   {busySlots}
@@ -901,25 +939,25 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
               </div>
             </div>
             <div className="flex flex-col rounded border border-border bg-surface/40 p-2">
-              <span className="text-[10px] uppercase text-foreground-subtle">Running Audits</span>
+              <span className="text-[10px] uppercase text-foreground-subtle">{intl.formatMessage({ id: "zaicode.audit.metricRunning" })}</span>
               <span className="font-mono text-ui-base font-semibold text-blue-400">
                 {runningCampaigns}
               </span>
             </div>
             <div className="flex flex-col rounded border border-border bg-surface/40 p-2">
-              <span className="text-[10px] uppercase text-foreground-subtle">Queued / Planned</span>
+              <span className="text-[10px] uppercase text-foreground-subtle">{intl.formatMessage({ id: "zaicode.audit.metricQueued" })}</span>
               <span className="font-mono text-ui-base font-semibold text-yellow-400">
                 {queuedCampaigns}
               </span>
             </div>
             <div className="flex flex-col rounded border border-border bg-surface/40 p-2">
-              <span className="text-[10px] uppercase text-foreground-subtle">Blocked / Need Action</span>
+              <span className="text-[10px] uppercase text-foreground-subtle">{intl.formatMessage({ id: "zaicode.audit.metricBlocked" })}</span>
               <span className="font-mono text-ui-base font-semibold text-red-400">
                 {blockedCampaigns}
               </span>
             </div>
             <div className="flex flex-col rounded border border-border bg-surface/40 p-2">
-              <span className="text-[10px] uppercase text-foreground-subtle">Completed</span>
+              <span className="text-[10px] uppercase text-foreground-subtle">{intl.formatMessage({ id: "zaicode.audit.metricCompleted" })}</span>
               <span className="font-mono text-ui-base font-semibold text-green-400">
                 {completedCampaigns}
               </span>
@@ -929,11 +967,11 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
           {/* Active Workers Detail List */}
           <div className="mt-2.5">
             <div className="mb-1 text-[11px] font-medium text-foreground-subtle">
-              Active Agent Workers ({store.activeWorkers.length})
+              {intl.formatMessage({ id: "zaicode.audit.activeWorkers" }, { count: store.activeWorkers.length })}
             </div>
             {store.activeWorkers.length === 0 ? (
               <div className="rounded border border-dashed border-border p-2 text-center text-foreground-subtlest">
-                No active workers right now. Dispatch a batch above or let AUTO run.
+                {intl.formatMessage({ id: "zaicode.audit.noActiveWorkers" })}
               </div>
             ) : (
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
@@ -949,20 +987,20 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
                         </span>
                         <span className="flex items-center gap-1 rounded bg-blue-900/60 px-1 text-[9px] uppercase font-mono text-blue-200">
                           <span className="size-1.5 rounded-full bg-blue-400 animate-pulse" />
-                          Wave {worker.waveOrdinal}
+                          {intl.formatMessage({ id: "zaicode.audit.waveN" }, { ordinal: worker.waveOrdinal })}
                         </span>
                       </div>
                       <div className="mt-1 flex items-center justify-between text-[10px] text-foreground-subtle">
-                        <span>Wave ID:</span>
+                        <span>{intl.formatMessage({ id: "zaicode.audit.waveId" })}</span>
                         <span className="font-mono">{worker.waveId}</span>
                       </div>
                       <div className="flex items-center justify-between text-[10px] text-foreground-subtle">
-                        <span>Model:</span>
+                        <span>{intl.formatMessage({ id: "zaicode.audit.model" })}</span>
                         <span className="font-mono truncate max-w-[120px]">{worker.model}</span>
                       </div>
                     </div>
                     <div className="mt-2 flex items-center justify-between border-t border-border/40 pt-1 text-[10px] text-foreground-subtlest">
-                      <span>Elapsed: {formatZaicodeAuditElapsed(Math.max(0, now - worker.startedAt))}</span>
+                      <span>{intl.formatMessage({ id: "zaicode.audit.elapsed" }, { elapsed: formatZaicodeAuditElapsed(Math.max(0, now - worker.startedAt)) })}</span>
                       <button
                         type="button"
                         onClick={() =>
@@ -972,9 +1010,9 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
                           })
                         }
                         className="flex items-center gap-0.5 text-blue-400 hover:underline"
-                        title="Open session terminal"
+                        title={intl.formatMessage({ id: "zaicode.audit.openSessionTitle" })}
                       >
-                        <span>session</span>
+                        <span>{intl.formatMessage({ id: "zaicode.audit.session" })}</span>
                         <ExternalLink className="size-2.5" />
                       </button>
                     </div>
@@ -988,27 +1026,27 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
         {/* ================= BATCH MANAGEMENT & CONTROLS ================= */}
         <section
           className="border-b border-border bg-background px-3 py-2.5"
-          aria-label="Batch Management & Controls"
+          aria-label={intl.formatMessage({ id: "zaicode.audit.areaBatch" })}
           data-zaicode-batches
         >
           <div className="mb-2 flex items-center justify-between">
             <div className="flex items-center gap-1.5">
               <Layers className="size-3.5 text-foreground-subtle" />
               <span className="font-semibold uppercase tracking-wider text-foreground">
-                Batch Lifecycle & Orchestration Controls
+                {intl.formatMessage({ id: "zaicode.audit.batchLifecycle" })}
               </span>
               <span className="rounded border border-border bg-surface px-1.5 py-0.2 text-[10px] font-mono text-foreground-subtle">
-                {store.batches.length} {store.batches.length === 1 ? "batch" : "batches"}
+                {intl.formatMessage({ id: "zaicode.audit.batchCount" }, { count: store.batches.length })}
               </span>
             </div>
             <span className="text-[10px] text-foreground-subtlest">
-              Authoritative pause, resume, stop, retry and report dispatch
+              {intl.formatMessage({ id: "zaicode.audit.batchControlsHint" })}
             </span>
           </div>
 
           {store.batches.length === 0 ? (
             <div className="rounded border border-dashed border-border p-2.5 text-center text-foreground-subtlest">
-              No audit batches created yet. Select projects above and launch a batch.
+              {intl.formatMessage({ id: "zaicode.audit.noBatches" })}
             </div>
           ) : (
             <div className="flex flex-col gap-2.5">
@@ -1071,7 +1109,7 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
                         </span>
                         {batch.lifecycleRevision ? (
                           <span className="rounded bg-surface px-1 text-[9px] font-mono text-foreground-subtle border border-border">
-                            rev {batch.lifecycleRevision}
+                            {intl.formatMessage({ id: "zaicode.audit.rev" }, { revision: batch.lifecycleRevision })}
                           </span>
                         ) : null}
                       </div>
@@ -1102,37 +1140,37 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
                     {/* Metadata & Metric Breakdown */}
                     <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7 text-[10px]">
                       <div className="flex flex-col">
-                        <span className="text-foreground-subtlest uppercase">Projects</span>
+                        <span className="text-foreground-subtlest uppercase">{intl.formatMessage({ id: "zaicode.audit.metricProjects" })}</span>
                         <span className="font-mono font-medium text-foreground">
                           {batch.projects.length}
                         </span>
                       </div>
                       <div className="flex flex-col">
-                        <span className="text-foreground-subtlest uppercase">Admitted</span>
+                        <span className="text-foreground-subtlest uppercase">{intl.formatMessage({ id: "zaicode.audit.metricAdmitted" })}</span>
                         <span className="font-mono font-medium text-foreground">
                           {admittedCount}
                         </span>
                       </div>
                       <div className="flex flex-col">
-                        <span className="text-foreground-subtlest uppercase">Workers</span>
+                        <span className="text-foreground-subtlest uppercase">{intl.formatMessage({ id: "zaicode.audit.metricWorkers" })}</span>
                         <span className="font-mono font-medium text-blue-300">
                           {occupiedWorkers} / {batch.workerCapacity}
                         </span>
                       </div>
                       <div className="flex flex-col">
-                        <span className="text-foreground-subtlest uppercase">Running / Queued</span>
+                        <span className="text-foreground-subtlest uppercase">{intl.formatMessage({ id: "zaicode.audit.metricRunningQueued" })}</span>
                         <span className="font-mono font-medium text-foreground">
                           {runningCount} / {queuedCount}
                         </span>
                       </div>
                       <div className="flex flex-col">
-                        <span className="text-foreground-subtlest uppercase">Completed</span>
+                        <span className="text-foreground-subtlest uppercase">{intl.formatMessage({ id: "zaicode.audit.metricCompleted" })}</span>
                         <span className="font-mono font-medium text-green-400">
                           {completedCount}
                         </span>
                       </div>
                       <div className="flex flex-col">
-                        <span className="text-foreground-subtlest uppercase">Blocked / Rejected</span>
+                        <span className="text-foreground-subtlest uppercase">{intl.formatMessage({ id: "zaicode.audit.metricBlockedRejected" })}</span>
                         <span
                           className={cn(
                             "font-mono font-medium",
@@ -1145,9 +1183,9 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
                         </span>
                       </div>
                       <div className="flex flex-col">
-                        <span className="text-foreground-subtlest uppercase">Model Policy</span>
-                        <span className="truncate font-mono text-foreground" title={batch.modelPolicy?.defaultModel ?? "default"}>
-                          {batch.modelPolicy?.defaultModel || "default"}
+                        <span className="text-foreground-subtlest uppercase">{intl.formatMessage({ id: "zaicode.audit.metricModelPolicy" })}</span>
+                        <span className="truncate font-mono text-foreground" title={batch.modelPolicy?.defaultModel ?? intl.formatMessage({ id: "zaicode.audit.modelPolicyDefault" })}>
+                          {batch.modelPolicy?.defaultModel || intl.formatMessage({ id: "zaicode.audit.modelPolicyDefault" })}
                         </span>
                       </div>
                     </div>
@@ -1160,10 +1198,10 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
                           disabled={!canPause}
                           onClick={() => void handleBatchPause(batch.batchId)}
                           className="flex items-center gap-1 rounded border border-yellow-700/60 bg-yellow-950/20 px-2 py-0.5 text-[10px] text-yellow-300 hover:bg-yellow-900/30 disabled:opacity-40"
-                          title="Stop new dispatch without interrupting currently running workers"
+                          title={intl.formatMessage({ id: "zaicode.audit.pauseTitle" })}
                         >
                           <Pause className="size-2.5" />
-                          <span>{pendingOp === "pause" ? "Pausing…" : "PAUSE"}</span>
+                          <span>{pendingOp === "pause" ? intl.formatMessage({ id: "zaicode.audit.pausing" }) : intl.formatMessage({ id: "zaicode.audit.pause" })}</span>
                         </button>
 
                         <button
@@ -1171,10 +1209,10 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
                           disabled={!canResume}
                           onClick={() => void handleBatchResume(batch.batchId)}
                           className="flex items-center gap-1 rounded border border-blue-600/60 bg-blue-950/20 px-2 py-0.5 text-[10px] text-blue-300 hover:bg-blue-900/30 disabled:opacity-40"
-                          title="Resume eligible work under current state"
+                          title={intl.formatMessage({ id: "zaicode.audit.resumeTitle" })}
                         >
                           <Play className="size-2.5 fill-current" />
-                          <span>{pendingOp === "resume" ? "Resuming…" : "RESUME"}</span>
+                          <span>{pendingOp === "resume" ? intl.formatMessage({ id: "zaicode.audit.resuming" }) : intl.formatMessage({ id: "zaicode.audit.resume" })}</span>
                         </button>
 
                         <button
@@ -1182,10 +1220,10 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
                           disabled={!canStop}
                           onClick={() => void handleBatchStop(batch.batchId)}
                           className="flex items-center gap-1 rounded border border-red-700/60 bg-red-950/20 px-2 py-0.5 text-[10px] text-red-300 hover:bg-red-900/30 disabled:opacity-40"
-                          title="Cancel batch with confirmed termination policy"
+                          title={intl.formatMessage({ id: "zaicode.audit.stopTitle" })}
                         >
                           <Square className="size-2.5 fill-current" />
-                          <span>{pendingOp === "stop" ? "Stopping…" : "STOP"}</span>
+                          <span>{pendingOp === "stop" ? intl.formatMessage({ id: "zaicode.audit.stopping" }) : intl.formatMessage({ id: "zaicode.audit.stop" })}</span>
                         </button>
 
                         <button
@@ -1193,24 +1231,24 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
                           disabled={!canRetry}
                           onClick={() => void handleBatchRetry(batch.batchId)}
                           className="flex items-center gap-1 rounded border border-border bg-surface px-2 py-0.5 text-[10px] text-foreground-subtle hover:bg-hover disabled:opacity-40"
-                          title="Target blocked work without restarting successful campaigns"
+                          title={intl.formatMessage({ id: "zaicode.audit.retryTitle" })}
                         >
                           <RotateCcw className="size-2.5" />
-                          <span>{pendingOp === "retry" ? "Retrying…" : "RETRY"}</span>
+                          <span>{pendingOp === "retry" ? intl.formatMessage({ id: "zaicode.audit.retryingLabel" }) : intl.formatMessage({ id: "zaicode.audit.retry" })}</span>
                         </button>
                       </div>
 
                       <button
                         type="button"
                         onClick={() => {
-                          const el = document.querySelector('[aria-label*="Area D"]');
+                          const el = document.querySelector('[data-zaicode-audit-area-d]');
                           el?.scrollIntoView({ behavior: "smooth" });
                         }}
                         className="flex items-center gap-1 text-[10px] text-blue-400 hover:underline"
-                        title="View completed reports in Area D"
+                        title={intl.formatMessage({ id: "zaicode.audit.openReportsTitle" })}
                       >
                         <FileText className="size-2.5" />
-                        <span>OPEN REPORTS</span>
+                        <span>{intl.formatMessage({ id: "zaicode.audit.openReports" })}</span>
                       </button>
                     </div>
                   </div>
@@ -1221,16 +1259,16 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
         </section>
 
         {/* ================= AREA C: PROJECT PIPELINE ================= */}
-        <section className="px-3 py-2.5" aria-label="Area C: Project Pipeline">
+        <section className="px-3 py-2.5" aria-label={intl.formatMessage({ id: "zaicode.audit.areaC" })}>
           <div className="mb-2 flex items-center justify-between">
             <div className="flex items-center gap-1.5">
               <ListChecks className="size-3.5 text-foreground-subtle" />
               <span className="font-semibold uppercase tracking-wider text-foreground">
-                Area C: Project Pipeline Table
+                {intl.formatMessage({ id: "zaicode.audit.areaCTitle" })}
               </span>
             </div>
             <span className="text-[10px] text-foreground-subtlest">
-              Sequential waves per project: Core → Second → Performance
+              {intl.formatMessage({ id: "zaicode.audit.areaCHint" })}
             </span>
           </div>
 
@@ -1238,14 +1276,14 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
             <table className="w-full text-left border-collapse text-[11px]">
               <thead>
                 <tr className="border-b border-border bg-surface/70 text-foreground-subtle">
-                  <th className="p-2 font-medium">Project</th>
-                  <th className="p-2 font-medium">Wave 1: Core</th>
-                  <th className="p-2 font-medium">Wave 2: Second</th>
-                  <th className="p-2 font-medium">Wave 3: Perf</th>
-                  <th className="p-2 font-medium">Worker / Model</th>
-                  <th className="p-2 font-medium">Truthful Status</th>
-                  <th className="p-2 font-medium">Elapsed</th>
-                  <th className="p-2 font-medium text-right">Actions</th>
+                  <th className="p-2 font-medium">{intl.formatMessage({ id: "zaicode.audit.colProject" })}</th>
+                  <th className="p-2 font-medium">{intl.formatMessage({ id: "zaicode.audit.colWave1" })}</th>
+                  <th className="p-2 font-medium">{intl.formatMessage({ id: "zaicode.audit.colWave2" })}</th>
+                  <th className="p-2 font-medium">{intl.formatMessage({ id: "zaicode.audit.colWave3" })}</th>
+                  <th className="p-2 font-medium">{intl.formatMessage({ id: "zaicode.audit.colWorkerModel" })}</th>
+                  <th className="p-2 font-medium">{intl.formatMessage({ id: "zaicode.audit.colStatus" })}</th>
+                  <th className="p-2 font-medium">{intl.formatMessage({ id: "zaicode.audit.colElapsed" })}</th>
+                  <th className="p-2 font-medium text-right">{intl.formatMessage({ id: "zaicode.audit.colActions" })}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/60">
@@ -1298,7 +1336,7 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
                                 wave1.status === "pending" && "border-border text-foreground-subtle",
                               )}
                             >
-                              <span>{isQueued ? "queued" : wave1.status}</span>
+                              <span>{isQueued ? intl.formatMessage({ id: "zaicode.audit.queued" }) : wave1.status}</span>
                               {wave1.findings !== undefined ? <span>({wave1.findings}f)</span> : null}
                             </span>
                           );
@@ -1325,7 +1363,7 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
                                 wave2.status === "pending" && "border-border text-foreground-subtle",
                               )}
                             >
-                              <span>{isQueued ? "queued" : wave2.status}</span>
+                              <span>{isQueued ? intl.formatMessage({ id: "zaicode.audit.queued" }) : wave2.status}</span>
                               {wave2.findings !== undefined ? <span>({wave2.findings}f)</span> : null}
                             </span>
                           );
@@ -1352,7 +1390,7 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
                                 wave3.status === "pending" && "border-border text-foreground-subtle",
                               )}
                             >
-                              <span>{isQueued ? "queued" : wave3.status}</span>
+                              <span>{isQueued ? intl.formatMessage({ id: "zaicode.audit.queued" }) : wave3.status}</span>
                               {wave3.findings !== undefined ? <span>({wave3.findings}f)</span> : null}
                             </span>
                           );
@@ -1373,9 +1411,9 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
                             </span>
                           </div>
                         ) : campaign?.live?.status === "queued" || campaign?.live?.status === "ready" ? (
-                          <span className="text-yellow-300/80 font-mono text-[10px]">queued (slot waiting)</span>
+                          <span className="text-yellow-300/80 font-mono text-[10px]">{intl.formatMessage({ id: "zaicode.audit.queuedSlot" })}</span>
                         ) : state === "planned" ? (
-                          <span className="text-yellow-300/80 font-mono text-[10px]">waiting in queue</span>
+                          <span className="text-yellow-300/80 font-mono text-[10px]">{intl.formatMessage({ id: "zaicode.audit.waitingQueue" })}</span>
                         ) : (
                           <span className="text-foreground-subtlest">—</span>
                         )}
@@ -1385,7 +1423,7 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
                       <td className="p-2">
                         {campaign?.status === "running" && (campaign?.live?.status === "queued" || campaign?.live?.status === "ready") ? (
                           <span className="inline-block rounded border border-yellow-600/70 bg-yellow-950/30 px-1.5 py-0.5 text-[10px] font-medium uppercase text-yellow-300">
-                            Queued
+                            {intl.formatMessage({ id: "zaicode.audit.queuedBadge" })}
                           </span>
                         ) : (
                           <span
@@ -1394,7 +1432,7 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
                               STATE_CLASS[state],
                             )}
                           >
-                            {STATE_LABEL[state]}
+    {intl.formatMessage({ id: STATE_LABEL_ID[state] })}
                           </span>
                         )}
                       </td>
@@ -1412,9 +1450,9 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
                               type="button"
                               onClick={() => void store.start(audits, project)}
                               className="border border-border bg-surface px-1.5 py-0.5 text-foreground hover:bg-hover"
-                              title="Start audit for this project"
+                              title={intl.formatMessage({ id: "zaicode.audit.startTitle" })}
                             >
-                              Start
+                              {intl.formatMessage({ id: "zaicode.audit.start" })}
                             </button>
                           ) : null}
                           {state === "planned" && campaign ? (
@@ -1422,9 +1460,9 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
                               type="button"
                               onClick={() => void store.work(audits, campaign.campaignId)}
                               className="border border-border bg-surface px-1.5 py-0.5 text-foreground hover:bg-hover font-medium"
-                              title="Work planned audit"
+                              title={intl.formatMessage({ id: "zaicode.audit.workTitle" })}
                             >
-                              Dispatch
+                              {intl.formatMessage({ id: "zaicode.audit.dispatch" })}
                             </button>
                           ) : null}
                           {state === "stopped" && campaign ? (
@@ -1432,9 +1470,9 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
                               type="button"
                               onClick={() => void store.retry(audits, campaign.campaignId)}
                               className="border border-yellow-700/60 bg-yellow-950/30 px-1.5 py-0.5 text-yellow-300 hover:bg-hover"
-                              title="Retry blocked wave"
+                              title={intl.formatMessage({ id: "zaicode.audit.retryWaveTitle" })}
                             >
-                              Retry
+                              {intl.formatMessage({ id: "zaicode.audit.retryBtn" })}
                             </button>
                           ) : null}
                           {state === "running" && campaign ? (
@@ -1442,9 +1480,9 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
                               type="button"
                               onClick={() => void store.cancel(audits, campaign.campaignId)}
                               className="border border-red-700/60 bg-red-950/30 px-1.5 py-0.5 text-red-300 hover:bg-hover"
-                              title="Cancel campaign"
+                              title={intl.formatMessage({ id: "zaicode.audit.cancelTitle" })}
                             >
-                              Cancel
+                              {intl.formatMessage({ id: "zaicode.audit.cancel" })}
                             </button>
                           ) : null}
                         </div>
@@ -1460,17 +1498,17 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
         {/* ================= AREA D: CONSOLIDATED RESULTS ================= */}
         <section
           className="border-t border-border bg-surface/20 px-3 py-2.5"
-          aria-label="Area D: Consolidated Results & Reports"
+          data-zaicode-audit-area-d aria-label={intl.formatMessage({ id: "zaicode.audit.areaD" })}
         >
           <div className="mb-2 flex items-center justify-between">
             <div className="flex items-center gap-1.5">
               <CheckCircle2 className="size-3.5 text-foreground-subtle" />
               <span className="font-semibold uppercase tracking-wider text-foreground">
-                Area D: Consolidated Results & Handoffs
+                {intl.formatMessage({ id: "zaicode.audit.areaDTitle" })}
               </span>
             </div>
             <span className="text-[10px] text-foreground-subtle">
-              Finished campaigns & combined artifacts (`__00_AUDIT_ALL_3.md`)
+              {intl.formatMessage({ id: "zaicode.audit.areaDHint" })}
             </span>
           </div>
 
@@ -1478,7 +1516,7 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
           {active.length > 0 ? (
             <div className="mb-4">
               <div className="mb-1 text-[11px] font-medium text-foreground">
-                Active Campaigns Detail Cards ({active.length})
+                {intl.formatMessage({ id: "zaicode.audit.activeDetail" }, { count: active.length })}
               </div>
               <div className="flex flex-col gap-2">
                 {active.map((campaign) => (
@@ -1489,7 +1527,7 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
                     now={now}
                     onWork={(campaignId) => void store.work(audits, campaignId)}
                     onRetry={(campaignId) => void store.retry(audits, campaignId)}
-                    onFix={(campaignId) => void runCampaignAction("Fix with SAIPEN", () => store.fixWithSaipen(audits, campaignId))}
+                    onFix={(campaignId) => void runCampaignAction(intl.formatMessage({ id: "zaicode.audit.action.fixWithSaipen" }), () => store.fixWithSaipen(audits, campaignId))}
                     onCancel={(campaignId) => void store.cancel(audits, campaignId)}
                     onArchive={(campaignId) => void store.archive(audits, campaignId)}
                   />
@@ -1502,7 +1540,7 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
           {history.length > 0 ? (
             <div>
               <div className="mb-1 text-[11px] font-medium text-foreground">
-                Completed & Stopped Campaigns History ({history.length})
+                {intl.formatMessage({ id: "zaicode.audit.historyCards" }, { count: history.length })}
               </div>
               <div className="flex flex-col gap-2">
                 {history.map((campaign) => (
@@ -1513,7 +1551,7 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
                     now={now}
                     onWork={(campaignId) => void store.work(audits, campaignId)}
                     onRetry={(campaignId) => void store.retry(audits, campaignId)}
-                    onFix={(campaignId) => void runCampaignAction("Fix with SAIPEN", () => store.fixWithSaipen(audits, campaignId))}
+                    onFix={(campaignId) => void runCampaignAction(intl.formatMessage({ id: "zaicode.audit.action.fixWithSaipen" }), () => store.fixWithSaipen(audits, campaignId))}
                     onCancel={(campaignId) => void store.cancel(audits, campaignId)}
                     onArchive={(campaignId) => void store.archive(audits, campaignId)}
                   />
@@ -1522,7 +1560,7 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
             </div>
           ) : active.length === 0 ? (
             <p className="p-3 text-center text-foreground-subtlest border border-dashed border-border rounded">
-              No audit campaigns yet. Select projects above and launch a batch audit.
+              {intl.formatMessage({ id: "zaicode.audit.noCampaigns" })}
             </p>
           ) : null}
 
@@ -1530,7 +1568,7 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
           <div className="mt-4 border-t border-border pt-3">
             <div className="flex items-center gap-1.5 font-medium text-foreground">
               <Zap className="size-3 text-foreground-subtle" />
-              <span>Smart Self-Audit Automation (AUTO)</span>
+              <span>{intl.formatMessage({ id: "zaicode.audit.autoTitle" })}</span>
             </div>
             <div className="mt-2">
               <ZaicodeAutoSettingsPanel

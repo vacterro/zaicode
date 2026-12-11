@@ -6,6 +6,7 @@ import { useConfirmDialogStore } from "@/store/confirmDialogStore.js";
 import { ZaicodeNameField } from "@/zaicode/ZaicodeNameField.js";
 import { ZaicodePrefCheck } from "@/zaicode/ZaicodePrefControls.js";
 import { useZaicodeSessionText } from "@/zaicode/zaicodeSessionText.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { describeZaicodeSessionTextDocument, parseZaicodeSessionTextDocument } from "@/zaicode/zaicodeSessionTextDocument.js";
 import {
   ZAICODE_SESSION_TEXT_ELEMENTS,
@@ -98,6 +99,7 @@ function PresetButton({ preset, active, onApply, onDelete }: { preset: ZaicodeSe
 }
 
 export function ZaicodeSessionTextSettings() {
+  const { intl } = useZCodeIntl();
   const store = useZaicodeSessionText();
   const prefs = store.editing;
   const [element, setElement] = useState<ZaicodeSessionTextElement>("body");
@@ -289,25 +291,25 @@ export function ZaicodeSessionTextSettings() {
         </div>
       ) : (
         <div className={`grid grid-cols-1 gap-3 lg:grid-cols-[140px_minmax(240px,300px)_minmax(0,1fr)] ${prefs.enabled ? "" : "opacity-60"}`}>
-          <div className="flex flex-col gap-px" role="listbox" aria-label="Part of the text">
+          <div className="flex flex-col gap-px" role="listbox" aria-label={intl.formatMessage({ id: "zaicode.sessionText.element.body" })}>
             {ZAICODE_SESSION_TEXT_ELEMENTS.map((entry) => (
               <button
                 key={entry.id}
                 type="button"
                 role="option"
                 aria-selected={entry.id === element}
-                title={entry.hint}
+                title={intl.formatMessage({ id: entry.hintId })}
                 className={`border px-1.5 py-0.5 text-left ${entry.id === element ? "border-[var(--zaicode-highlight,var(--color-warning))] bg-selected text-foreground" : "border-transparent text-foreground-subtle hover:bg-hover"}`}
                 onClick={() => setElement(entry.id)}
               >
-                {entry.label}
+                {intl.formatMessage({ id: entry.labelId })}
               </button>
             ))}
           </div>
           <div className="flex flex-col gap-2 border border-border/60 p-2">
             <div>
-              <div className="text-ui-sm text-foreground">{current.label}</div>
-              <div className="text-foreground-subtlest">{current.hint}</div>
+              <div className="text-ui-sm text-foreground">{intl.formatMessage({ id: current.labelId })}</div>
+              <div className="text-foreground-subtlest">{intl.formatMessage({ id: current.hintId })}</div>
             </div>
             {style ? (
               <ZaicodeTextStyleEditor style={style} firstSize={FIRST_SIZE[element] ?? 14} onChange={(next) => patch(withStyle(prefs, element, next))}>

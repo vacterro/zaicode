@@ -1,4 +1,5 @@
 import { cn } from "@/components/lib/utils.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { ZaicodeFooterEditor } from "@/zaicode/ZaicodeFooterTools.js";
 import { ZaicodeHeaderToolsEditor, ZaicodeNavItemsEditor } from "@/zaicode/ZaicodeLayoutListEditor.js";
 import { ZaicodePrefCheck } from "@/zaicode/ZaicodePrefControls.js";
@@ -92,6 +93,7 @@ function SegmentRow<T extends string | number>({
 }
 
 export function ZaicodeSidebarSettings() {
+  const { intl } = useZCodeIntl();
   const prefs = useZaicodeSidebarPrefs();
   const setColor = (key: ZaicodeSlotGroup | "LIVE", hex: string | null) => {
     const next = { ...prefs.slotColors };
@@ -106,50 +108,55 @@ export function ZaicodeSidebarSettings() {
   return (
     <div className="flex flex-col gap-4" data-zaicode-sidebar-settings-root>
       <Block
-        title="Layout, text and icons"
-        hint="Swap the sidebars, adjust text and icons, or drag the project sidebar fully closed for the compact project rail. Changes apply immediately."
+        title={intl.formatMessage({ id: "zaicode.sidebar.block.text.title" })}
+        hint={intl.formatMessage({ id: "zaicode.sidebar.block.text.hint" })}
         testId="text"
       >
-        <ZaicodePrefCheck checked={prefs.sidebarsSwapped} onChange={(sidebarsSwapped) => prefs.update({ sidebarsSwapped })} label="Swap left and right sidebars" />
+        <ZaicodePrefCheck checked={prefs.sidebarsSwapped} onChange={(sidebarsSwapped) => prefs.update({ sidebarsSwapped })} label={intl.formatMessage({ id: "zaicode.sidebar.swapSidebars" })} />
         <SegmentRow<ZaicodeSidebarTextSize>
-          label="Text size"
+          label={intl.formatMessage({ id: "zaicode.sidebar.textSize" })}
           value={prefs.textSize}
           options={ZAICODE_SIDEBAR_TEXT_SIZES.map((size) => ({ value: size, label: `${size}px` }))}
           onChange={(textSize) => prefs.update({ textSize })}
         />
         <SegmentRow<ZaicodeSidebarIconSize>
-          label="Icons"
+          label={intl.formatMessage({ id: "zaicode.sidebar.icons" })}
           value={prefs.iconSize}
           options={ZAICODE_SIDEBAR_ICON_SIZES.map((size) => ({
             value: size,
-            label: size === "small" ? "Small" : size === "normal" ? "Normal" : "Large",
+            label:
+              size === "small"
+                ? intl.formatMessage({ id: "zaicode.sidebar.icon.small" })
+                : size === "normal"
+                  ? intl.formatMessage({ id: "zaicode.sidebar.icon.normal" })
+                  : intl.formatMessage({ id: "zaicode.sidebar.icon.large" }),
           }))}
           onChange={(iconSize) => prefs.update({ iconSize })}
         />
         <ZaicodePrefCheck
           checked={prefs.showSubscriptionQuotas}
           onChange={(showSubscriptionQuotas) => prefs.update({ showSubscriptionQuotas })}
-          label="Show Subscription quotas"
-          hint="The LIMISAW quota panel under the engine bar; hiding it here leaves the quota reading itself untouched"
+          label={intl.formatMessage({ id: "zaicode.sidebar.showQuotas" })}
+          hint={intl.formatMessage({ id: "zaicode.sidebar.showQuotasHint" })}
         />
       </Block>
 
       <Block
-        title="Project ON / OFF style"
-        hint="A switched-off project must be obvious without colour alone. Choose the project-name face, weight, underline, size, colour and opacity; the OFF badge remains as the textual state marker."
+        title={intl.formatMessage({ id: "zaicode.sidebar.block.projectState.title" })}
+        hint={intl.formatMessage({ id: "zaicode.sidebar.block.projectState.hint" })}
         testId="project-state-style"
       >
         <SegmentRow<ZaicodeProjectTitleFont>
-          label="Project font"
+          label={intl.formatMessage({ id: "zaicode.sidebar.projectFont" })}
           value={prefs.projectTitleFont}
           options={ZAICODE_PROJECT_TITLE_FONTS.map((font) => ({
             value: font,
-            label: font === "ui" ? "Interface" : font[0]!.toUpperCase() + font.slice(1),
+            label: font === "ui" ? intl.formatMessage({ id: "zaicode.sidebar.font.interface" }) : font[0]!.toUpperCase() + font.slice(1),
           }))}
           onChange={(projectTitleFont) => prefs.update({ projectTitleFont })}
         />
         <SegmentRow
-          label="Project size"
+          label={intl.formatMessage({ id: "zaicode.sidebar.projectSize" })}
           value={prefs.projectTitleSize}
           options={[10, 11, 12, 13, 14, 16, 18].map((size) => ({
             value: size,
@@ -161,30 +168,30 @@ export function ZaicodeSidebarSettings() {
           <ZaicodePrefCheck
             checked={prefs.projectTitleBold}
             onChange={(projectTitleBold) => prefs.update({ projectTitleBold })}
-            label="Bold project names"
+            label={intl.formatMessage({ id: "zaicode.sidebar.boldProjects" })}
           />
           <ZaicodePrefCheck
             checked={prefs.projectTitleUnderline}
             onChange={(projectTitleUnderline) => prefs.update({ projectTitleUnderline })}
-            label="Underline project names"
+            label={intl.formatMessage({ id: "zaicode.sidebar.underlineProjects" })}
           />
         </div>
         <div className="grid max-w-[560px] gap-2 sm:grid-cols-2">
           {(
             [
-              ["ON", "projectOnColor", "projectOnOpacity"],
-              ["OFF", "projectOffColor", "projectOffOpacity"],
+              ["zaicode.sidebar.onLabel", "projectOnColor", "projectOnOpacity"],
+              ["zaicode.sidebar.offLabel", "projectOffColor", "projectOffOpacity"],
             ] as const
-          ).map(([label, colorKey, opacityKey]) => (
-            <div key={label} className="flex flex-col gap-1 border border-border p-2">
-              <span className="text-foreground">{label}</span>
+          ).map(([labelId, colorKey, opacityKey]) => (
+            <div key={labelId} className="flex flex-col gap-1 border border-border p-2">
+              <span className="text-foreground">{intl.formatMessage({ id: labelId })}</span>
               <ColorField
                 value={prefs[colorKey]}
-                title={`${label} project colour`}
+                title={intl.formatMessage({ id: "zaicode.sidebar.projectColour" }, { state: intl.formatMessage({ id: labelId }) })}
                 onChange={(hex) => setProjectColor(colorKey, hex)}
               />
               <SegmentRow
-                label="Opacity"
+                label={intl.formatMessage({ id: "zaicode.sidebar.opacity" })}
                 value={prefs[opacityKey]}
                 options={[35, 55, 75, 100].map((value) => ({ value, label: `${value}%` }))}
                 onChange={(value) => prefs.update({ [opacityKey]: value })}
@@ -195,24 +202,24 @@ export function ZaicodeSidebarSettings() {
       </Block>
 
       <Block
-        title="Header buttons"
-        hint="The row at the top of the sidebar. Tick what shows, drag to order. Right-click the row itself for the same list."
+        title={intl.formatMessage({ id: "zaicode.sidebar.block.header.title" })}
+        hint={intl.formatMessage({ id: "zaicode.sidebar.block.header.hint" })}
         testId="header"
       >
         <ZaicodeHeaderToolsEditor />
       </Block>
 
       <Block
-        title="Footer"
-        hint="The row at the bottom of the sidebar: the profile (avatar and name, or the avatar alone) and the buttons next to it. Right-click the row for the same list."
+        title={intl.formatMessage({ id: "zaicode.sidebar.block.footer.title" })}
+        hint={intl.formatMessage({ id: "zaicode.sidebar.block.footer.hint" })}
         testId="footer"
       >
         <ZaicodeFooterEditor />
       </Block>
 
       <Block
-        title="Menu"
-        hint="The lines under the header (New task, ZAICODE, …). Right-click the menu for the same list; the header's menu button hides the whole block."
+        title={intl.formatMessage({ id: "zaicode.sidebar.block.menu.title" })}
+        hint={intl.formatMessage({ id: "zaicode.sidebar.block.menu.hint" })}
         testId="menu"
       >
         <div className="flex flex-wrap gap-4">
@@ -220,47 +227,47 @@ export function ZaicodeSidebarSettings() {
           <ZaicodePrefCheck
             checked={prefs.navOpen}
             onChange={(navOpen) => prefs.update({ navOpen })}
-            label="Show the menu block on start"
+            label={intl.formatMessage({ id: "zaicode.sidebar.navOpen" })}
           />
         </div>
       </Block>
 
       <Block
-        title="Project list"
-        hint="How projects sit in the sidebar: tight or airy rows, priority slots, working projects first, and the row stands for its MAIN session (SRC-044)."
+        title={intl.formatMessage({ id: "zaicode.sidebar.block.list.title" })}
+        hint={intl.formatMessage({ id: "zaicode.sidebar.block.list.hint" })}
         testId="list"
       >
         <div className="flex max-w-[560px] flex-col gap-1.5">
           <ZaicodePrefCheck
             checked={prefs.compact}
             onChange={(compact) => prefs.update({ compact })}
-            label="Compact rows (tight, no empty vertical space)"
+            label={intl.formatMessage({ id: "zaicode.sidebar.compact" })}
           />
           <ZaicodePrefCheck
             checked={prefs.slots}
             onChange={(slots) => prefs.update({ slots })}
-            label="Priority slots: group projects as MAIN0 / MAIN1 / SIDE0 … SIDE3"
+            label={intl.formatMessage({ id: "zaicode.sidebar.slots" })}
           />
           <ZaicodePrefCheck
             checked={prefs.projectIsMain}
             onChange={(projectIsMain) => prefs.update({ projectIsMain })}
-            label="A project row IS its MAIN session (click opens MAIN, helpers list below)"
+            label={intl.formatMessage({ id: "zaicode.sidebar.projectIsMain" })}
           />
           <ZaicodePrefCheck
             checked={prefs.liveFirst}
             onChange={(liveFirst) => prefs.update({ liveFirst })}
-            label="Working projects first"
+            label={intl.formatMessage({ id: "zaicode.sidebar.liveFirst" })}
           />
         </div>
         <div className="mt-1 border-t border-border pt-2">
-          <span className="mb-1 block text-foreground-subtle">Title position</span>
+          <span className="mb-1 block text-foreground-subtle">{intl.formatMessage({ id: "zaicode.sidebar.titlePosition" })}</span>
           <ZaicodeTitleAlignPicker />
         </div>
       </Block>
 
       <Block
-        title="Slot headers"
-        hint="Every block header with its own accent colour (empty = the theme's highlight), the tint for MAIN slots, counts and folding."
+        title={intl.formatMessage({ id: "zaicode.sidebar.block.slots.title" })}
+        hint={intl.formatMessage({ id: "zaicode.sidebar.block.slots.hint" })}
         testId="slots"
       >
         <div className="grid gap-1 sm:grid-cols-2">
@@ -269,7 +276,7 @@ export function ZaicodeSidebarSettings() {
               <span className="w-16 shrink-0 text-foreground-subtle">{group}</span>
               <ColorField
                 value={prefs.slotColors[group] ?? ""}
-                title={`${group} accent`}
+                title={intl.formatMessage({ id: "zaicode.sidebar.accent" }, { group })}
                 onChange={(hex) => setColor(group, hex)}
               />
               <button
@@ -278,7 +285,7 @@ export function ZaicodeSidebarSettings() {
                 disabled={!prefs.slotColors[group]}
                 onClick={() => setColor(group, null)}
               >
-                theme
+                {intl.formatMessage({ id: "zaicode.sidebar.theme" })}
               </button>
             </div>
           ))}
@@ -287,135 +294,135 @@ export function ZaicodeSidebarSettings() {
           <ZaicodePrefCheck
             checked={prefs.tintMainSlots}
             onChange={(tintMainSlots) => prefs.update({ tintMainSlots })}
-            label="Tint MAIN slot headers"
+              label={intl.formatMessage({ id: "zaicode.sidebar.tintMain" })}
           />
           <ZaicodePrefCheck
             checked={prefs.showSlotCounts}
             onChange={(showSlotCounts) => prefs.update({ showSlotCounts })}
-            label="Show project counts"
+              label={intl.formatMessage({ id: "zaicode.sidebar.showSlotCounts" })}
           />
           <ZaicodePrefCheck
             checked={prefs.hideEmptySlots}
             onChange={(hideEmptySlots) => prefs.update({ hideEmptySlots })}
-            label="Hide empty slots"
+              label={intl.formatMessage({ id: "zaicode.sidebar.hideEmptySlots" })}
           />
         </div>
         <SegmentRow
-          label="Header name position"
+          label={intl.formatMessage({ id: "zaicode.sidebar.headerNamePosition" })}
           value={prefs.slotLabelAlign}
           options={[
-            { value: "left", label: "Left" },
-            { value: "center", label: "Center" },
-            { value: "right", label: "Right" },
+            { value: "left", label: intl.formatMessage({ id: "zaicode.sidebar.align.left" }) },
+            { value: "center", label: intl.formatMessage({ id: "zaicode.sidebar.align.center" }) },
+            { value: "right", label: intl.formatMessage({ id: "zaicode.sidebar.align.right" }) },
           ]}
           onChange={(slotLabelAlign) => prefs.update({ slotLabelAlign })}
         />
       </Block>
 
       <Block
-        title="LIVE"
-        hint="Projects with a running session: where they float, what counts as live, and how idle projects look next to them."
+        title={intl.formatMessage({ id: "zaicode.sidebar.block.live.title" })}
+        hint={intl.formatMessage({ id: "zaicode.sidebar.block.live.hint" })}
         testId="live"
       >
         <div className="flex max-w-[560px] flex-col gap-1.5">
           <ZaicodePrefCheck
             checked={prefs.liveProjectIndicator}
             onChange={(liveProjectIndicator) => prefs.update({ liveProjectIndicator })}
-            label="Working icon + running count on the project row"
+            label={intl.formatMessage({ id: "zaicode.sidebar.liveIndicator" })}
           />
           <ZaicodePrefCheck
             checked={prefs.liveIncludeWaiting}
             onChange={(liveIncludeWaiting) => prefs.update({ liveIncludeWaiting })}
-            label="A session waiting for you (question / permission) counts as LIVE"
+            label={intl.formatMessage({ id: "zaicode.sidebar.liveWaiting" })}
           />
           <ZaicodePrefCheck
             checked={prefs.liveDimIdle}
             onChange={(liveDimIdle) => prefs.update({ liveDimIdle })}
-            label="Dim projects with nothing running"
+            label={intl.formatMessage({ id: "zaicode.sidebar.liveDimIdle" })}
           />
         </div>
         <SegmentRow
-          label="LIVE order"
+          label={intl.formatMessage({ id: "zaicode.sidebar.liveOrder" })}
           value={prefs.liveOrder}
           options={[
             {
               value: "recent",
-              label: "Most recently active",
-              hint: "What just moved stays on top (SRC-051 default)",
+              label: intl.formatMessage({ id: "zaicode.sidebar.liveOrder.recent" }),
+              hint: intl.formatMessage({ id: "zaicode.sidebar.liveOrder.recentHint" }),
             },
-            { value: "closest", label: "Closest to done", hint: "Fewest open tickets first" },
-            { value: "furthest", label: "Furthest from done" },
+            { value: "closest", label: intl.formatMessage({ id: "zaicode.sidebar.liveOrder.closest" }), hint: intl.formatMessage({ id: "zaicode.sidebar.liveOrder.closestHint" }) },
+            { value: "furthest", label: intl.formatMessage({ id: "zaicode.sidebar.liveOrder.furthest" }) },
           ]}
           onChange={(liveOrder) => prefs.update({ liveOrder })}
         />
         <SegmentRow
-          label="Stay LIVE for"
+          label={intl.formatMessage({ id: "zaicode.sidebar.stayLiveFor" })}
           value={prefs.liveHoldMs}
           options={ZAICODE_LIVE_HOLD_MS.map((ms) => ({
             value: ms,
             label:
               ms === 0
-                ? "No hold"
+                ? intl.formatMessage({ id: "zaicode.sidebar.noHold" })
                 : ms < 60_000
                   ? `${ms / 1000}s`
                   : ms < 3_600_000
                     ? `${ms / 60_000}m`
                     : `${ms / 3_600_000}h`,
-            hint: "How long a project keeps its LIVE rank after its last live moment, so a just-finished row does not teleport away mid-glance",
+            hint: intl.formatMessage({ id: "zaicode.sidebar.liveHoldHint" }),
           }))}
           onChange={(liveHoldMs) => prefs.update({ liveHoldMs })}
         />
         <ZaicodePrefCheck
           checked={prefs.liveRemainInPosition}
           onChange={(liveRemainInPosition) => prefs.update({ liveRemainInPosition })}
-          label="Remain in position"
-          hint="SRC-060: a project that has been live keeps its LIVE rank when the work finishes, instead of jumping back down to its old place. Turn the hold above off for a finite grace period."
+          label={intl.formatMessage({ id: "zaicode.sidebar.liveRemain" })}
+          hint={intl.formatMessage({ id: "zaicode.sidebar.liveRemainHint" })}
           disabled={!prefs.liveFirst}
         />
         <SegmentRow
-          label="LIVE placement"
+          label={intl.formatMessage({ id: "zaicode.sidebar.livePlacement" })}
           value={prefs.liveScope}
           options={[
-            { value: "slot", label: "Top of its own slot" },
-            { value: "global", label: "One LIVE group above every slot" },
+            { value: "slot", label: intl.formatMessage({ id: "zaicode.sidebar.livePlacement.slot" }) },
+            { value: "global", label: intl.formatMessage({ id: "zaicode.sidebar.livePlacement.global" }) },
           ]}
           onChange={(liveScope) => prefs.update({ liveScope })}
         />
       </Block>
 
       <Block
-        title="Project freshness"
-        hint="What a project row says about its own state: how long since anything last happened (nothing, a dot before the name, or the name itself tinted - green fresh, yellow this week, grey stale) and whether the A3 audit marks show."
+        title={intl.formatMessage({ id: "zaicode.sidebar.block.freshness.title" })}
+        hint={intl.formatMessage({ id: "zaicode.sidebar.block.freshness.hint" })}
         testId="freshness"
       >
         <SegmentRow
-          label="Show freshness"
+          label={intl.formatMessage({ id: "zaicode.sidebar.showFreshness" })}
           value={prefs.projectFreshness}
           options={[
-            { value: "off", label: "Off" },
-            { value: "dot", label: "Dot", hint: "A coloured dot before the project name" },
-            { value: "tint", label: "Tint", hint: "The project name itself carries the colour" },
+            { value: "off", label: intl.formatMessage({ id: "zaicode.sidebar.freshness.off" }) },
+            { value: "dot", label: intl.formatMessage({ id: "zaicode.sidebar.freshness.dot" }), hint: intl.formatMessage({ id: "zaicode.sidebar.freshness.dotHint" }) },
+            { value: "tint", label: intl.formatMessage({ id: "zaicode.sidebar.freshness.tint" }), hint: intl.formatMessage({ id: "zaicode.sidebar.freshness.tintHint" }) },
           ]}
           onChange={(projectFreshness) => prefs.update({ projectFreshness })}
         />
-        <ZaicodePrefCheck checked={prefs.showAuditMarks} onChange={(showAuditMarks) => prefs.update({ showAuditMarks })} label="Show A3 audit marks on project rows" hint="Off hides only the row marks." />
+        <ZaicodePrefCheck checked={prefs.showAuditMarks} onChange={(showAuditMarks) => prefs.update({ showAuditMarks })} label={intl.formatMessage({ id: "zaicode.sidebar.showAuditMarks" })} hint={intl.formatMessage({ id: "zaicode.sidebar.showAuditMarksHint" })} />
       </Block>
 
       <Block
-        title="Sessions under a project"
-        hint="When helper sessions are listed below a project row at all - a condition, not just on/off."
+        title={intl.formatMessage({ id: "zaicode.sidebar.block.sessions.title" })}
+        hint={intl.formatMessage({ id: "zaicode.sidebar.block.sessions.hint" })}
         testId="sessions"
       >
         <SegmentRow<ZaicodeSessionsCondition>
-          label="List sessions"
+          label={intl.formatMessage({ id: "zaicode.sidebar.listSessions" })}
           value={prefs.sessionsCondition}
           options={[
-            { value: "always", label: "Always", hint: "Every helper session" },
-            { value: "working", label: "Only working", hint: "Sessions with a running turn" },
+            { value: "always", label: intl.formatMessage({ id: "zaicode.sidebar.sessions.always" }), hint: intl.formatMessage({ id: "zaicode.sidebar.sessions.alwaysHint" }) },
+            { value: "working", label: intl.formatMessage({ id: "zaicode.sidebar.sessions.working" }), hint: intl.formatMessage({ id: "zaicode.sidebar.sessions.workingHint" }) },
             {
               value: "working-or-waiting",
-              label: "Working + waiting",
-              hint: "…or waiting for you (question / permission)",
+              label: intl.formatMessage({ id: "zaicode.sidebar.sessions.workingOrWaiting" }),
+              hint: intl.formatMessage({ id: "zaicode.sidebar.sessions.workingOrWaitingHint" }),
             },
           ]}
           onChange={(sessionsCondition) => prefs.update({ sessionsCondition })}

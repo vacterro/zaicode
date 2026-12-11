@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { cn } from "@/components/lib/utils.js";
 import { Button } from "@/components/ui/button.js";
 import { useServices } from "@/hooks/useServices.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { ZaicodePrefCheck, ZaicodePrefSegment, ZaicodePrefStepper } from "@/zaicode/ZaicodePrefControls.js";
 import {
   ZAICODE_TERMINUS_SIZES,
@@ -22,15 +23,16 @@ import { ZaicodeRetrySettings } from "./ZaicodeRetrySettings.js";
  * terminal font (it used to sit alone in General).
  */
 
-const ANCHORS: readonly { value: ZaicodeWorkersTrayAnchor; label: string }[] = [
-  { value: "left", label: "Left, middle" },
-  { value: "bottom-left", label: "Bottom left" },
-  { value: "bottom-center", label: "Bottom centre" },
-  { value: "bottom-right", label: "Bottom right" },
-  { value: "right", label: "Right, middle" },
+const ANCHORS: readonly { value: ZaicodeWorkersTrayAnchor; labelId: string }[] = [
+  { value: "left", labelId: "zaicode.workers.anchor.left" },
+  { value: "bottom-left", labelId: "zaicode.workers.anchor.bottomLeft" },
+  { value: "bottom-center", labelId: "zaicode.workers.anchor.bottomCenter" },
+  { value: "bottom-right", labelId: "zaicode.workers.anchor.bottomRight" },
+  { value: "right", labelId: "zaicode.workers.anchor.right" },
 ];
 
 function AnchorPicker({ value, onChange }: { value: ZaicodeWorkersTrayAnchor; onChange: (value: ZaicodeWorkersTrayAnchor) => void }) {
+  const { intl } = useZCodeIntl();
   // A small screen sketch: click where the chips should stack.
   const spot: Record<ZaicodeWorkersTrayAnchor, string> = {
     left: "left-0.5 top-1/2 -translate-y-1/2 h-6 w-1.5",
@@ -41,14 +43,14 @@ function AnchorPicker({ value, onChange }: { value: ZaicodeWorkersTrayAnchor; on
   };
   return (
     <div className="flex items-center gap-2">
-      <div className="relative h-16 w-28 border border-border bg-background" role="radiogroup" aria-label="Where minimized workers stack">
+      <div className="relative h-16 w-28 border border-border bg-background" role="radiogroup" aria-label={intl.formatMessage({ id: "zaicode.workers.anchorWhere" })}>
         {ANCHORS.map((anchor) => (
           <button
             key={anchor.value}
             type="button"
             role="radio"
             aria-checked={value === anchor.value}
-            title={anchor.label}
+            title={intl.formatMessage({ id: anchor.labelId })}
             className={cn(
               "absolute border",
               spot[anchor.value],
@@ -60,12 +62,13 @@ function AnchorPicker({ value, onChange }: { value: ZaicodeWorkersTrayAnchor; on
           />
         ))}
       </div>
-      <span className="text-foreground">{ANCHORS.find((anchor) => anchor.value === value)?.label}</span>
+      <span className="text-foreground">{intl.formatMessage({ id: ANCHORS.find((anchor) => anchor.value === value)?.labelId ?? value })}</span>
     </div>
   );
 }
 
 function TerminalFontSetting() {
+  const { intl } = useZCodeIntl();
   const services = useServices();
   const [saved, setSaved] = useState("");
   const [draft, setDraft] = useState("");
@@ -85,27 +88,26 @@ function TerminalFontSetting() {
       .update({ terminalFontFamily: draft.trim() })
       .then(() => {
         setSaved(draft.trim());
-        setMessage("Saved. New terminals use it.");
+        setMessage(intl.formatMessage({ id: "zaicode.workers.savedNewTerminals" }));
       })
       .catch((error: unknown) => setMessage(error instanceof Error ? error.message : String(error)));
   return (
     <div className="flex flex-col gap-1">
       <span className="text-foreground-subtle">
-        Integrated terminal font (the Terminal panel; workers use the face above unless it says “profile font”). Blank = the
-        system terminal&apos;s font.
+        {intl.formatMessage({ id: "zaicode.workers.termFontHint" })}
       </span>
       <div className="flex items-center gap-2">
         <input
           className="min-w-0 flex-1 border border-border bg-background px-1 py-0.5 font-mono text-foreground"
           value={draft}
-          placeholder="e.g. Terminus (TTF) for Windows, Consolas, monospace"
+          placeholder={intl.formatMessage({ id: "zaicode.workers.termFontPlaceholder" })}
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === "Enter" && dirty) save();
           }}
         />
         <Button size="sm" variant="outline" disabled={!dirty} onClick={save}>
-          Save
+          {intl.formatMessage({ id: "zaicode.action.save" })}
         </Button>
       </div>
       {message ? <span className="text-foreground-subtlest">{message}</span> : null}
@@ -115,32 +117,28 @@ function TerminalFontSetting() {
 
 /** SRC-044: what happens after ZAICODE died (crash, kill, power) and starts again. */
 function CrashSettings() {
+  const { intl } = useZCodeIntl();
   const resumeAfterCrash = useZaicodeUiPrefs((state) => state.resumeAfterCrash);
   const resumeAfterCrashHours = useZaicodeUiPrefs((state) => state.resumeAfterCrashHours);
   const relaunchWorkersAfterCrash = useZaicodeUiPrefs((state) => state.relaunchWorkersAfterCrash);
   const update = useZaicodeUiPrefs((state) => state.update);
   return (
     <section className="flex flex-col gap-2 border border-border bg-card p-4" data-zaicode-crash-settings>
-      <h2 className="text-ui-lg text-foreground">After a crash</h2>
+      <h2 className="text-ui-lg text-foreground">{intl.formatMessage({ id: "zaicode.workers.crashTitle" })}</h2>
       <p className="max-w-[580px] text-foreground-subtle">
-        The work itself survives: sessions, their goals and SAIPEN&apos;s board are on disk. A session the dead process cut
-        off mid-turn shows INTERRUPTED (never DONE) and ▶ continues it. With the switches below ZAICODE continues them by
-        itself about half a minute after it is back, one at a time. A session you stopped yourself is never restarted.
+        {intl.formatMessage({ id: "zaicode.workers.crashHint" })}
       </p>
       <ZaicodePrefCheck
         checked={resumeAfterCrash}
         onChange={(value) => update({ resumeAfterCrash: value })}
-        label="Auto-continue sessions a crash cut off"
-        hint="Needs the sidebar Auto ON. Its goal again, else SAIPEN's cc (continue outside SAIPEN)"
+        label={intl.formatMessage({ id: "zaicode.workers.crashResume" })}
+        hint={intl.formatMessage({ id: "zaicode.workers.crashResumeHint" })}
       />
       <p className="max-w-[580px] text-foreground-subtlest">
-        Per session: right-click a session in the sidebar →{" "}
-        <b>Auto-continue this session</b> → Default (this switch decides), On (it continues itself even with this switch
-        off) or Off (it never continues itself). An On or Off belongs to that session alone and is kept across restarts;
-        changing this switch never overwrites it.
+        {intl.formatMessage({ id: "zaicode.workers.crashPerSession" })}
       </p>
       <ZaicodePrefStepper
-        label="Only sessions cut off within"
+        label={intl.formatMessage({ id: "zaicode.workers.onlyWithin" })}
         value={resumeAfterCrashHours}
         min={1}
         max={168}
@@ -151,8 +149,8 @@ function CrashSettings() {
       <ZaicodePrefCheck
         checked={relaunchWorkersAfterCrash}
         onChange={(value) => update({ relaunchWorkersAfterCrash: value })}
-        label="Start the workers that were running again"
-        hint="Same engine, project and prompt; a clean close forgets them"
+        label={intl.formatMessage({ id: "zaicode.workers.crashRelaunch" })}
+        hint={intl.formatMessage({ id: "zaicode.workers.crashRelaunchHint" })}
       />
     </section>
   );
@@ -160,18 +158,19 @@ function CrashSettings() {
 
 /** SRC-046: what the watcher does with the CLI's own questions and limit messages. */
 function WatchSettings() {
+  const { intl } = useZCodeIntl();
   const prefs = useZaicodeWorkerPrefs();
   return (
     <section className="flex flex-col gap-2 border border-border bg-card p-4" data-zaicode-worker-watch-settings>
-      <h2 className="text-ui-lg text-foreground">Watching the CLI</h2>
-      <p className="text-ui-base text-foreground-subtle">Known folder and hook trust dialogs are approved automatically while the CLI worker is live.</p>
+      <h2 className="text-ui-lg text-foreground">{intl.formatMessage({ id: "zaicode.workers.watchTitle" })}</h2>
+      <p className="text-ui-base text-foreground-subtle">{intl.formatMessage({ id: "zaicode.workers.watchHint" })}</p>
       <ZaicodePrefSegment
-        label="When a worker hits its limit"
+        label={intl.formatMessage({ id: "zaicode.workers.onLimit" })}
         value={prefs.onLimit}
         options={[
-          { value: "keep", label: "Keep it", hint: "You are told; the CLI waits for its reset itself" },
-          { value: "close", label: "Close it", hint: "Frees the place for another engine" },
-          { value: "closeAndResume", label: "Close, start again after the reset", hint: "A one-shot SCHEDULER entry on the same engine and project" },
+          { value: "keep", label: intl.formatMessage({ id: "zaicode.workers.onLimit.keep" }), hint: intl.formatMessage({ id: "zaicode.workers.onLimit.keepHint" }) },
+          { value: "close", label: intl.formatMessage({ id: "zaicode.workers.onLimit.close" }), hint: intl.formatMessage({ id: "zaicode.workers.onLimit.closeHint" }) },
+          { value: "closeAndResume", label: intl.formatMessage({ id: "zaicode.workers.onLimit.closeAndResume" }), hint: intl.formatMessage({ id: "zaicode.workers.onLimit.closeAndResumeHint" }) },
         ]}
         onChange={(onLimit) => prefs.update({ onLimit })}
       />
@@ -180,6 +179,7 @@ function WatchSettings() {
 }
 
 export function ZaicodeWorkersSettings() {
+  const { intl } = useZCodeIntl();
   const prefs = useZaicodeWorkerPrefs();
   const workers = useZaicodeWorkers();
   const family = zaicodeWorkerFontFamily(prefs);
@@ -196,79 +196,77 @@ export function ZaicodeWorkersSettings() {
       <section className="flex flex-col gap-2 border border-border bg-card p-4">
         <div className="flex items-start justify-between gap-2">
           <div>
-            <h2 className="text-ui-lg text-foreground">Workers</h2>
+            <h2 className="text-ui-lg text-foreground">{intl.formatMessage({ id: "zaicode.workers.title" })}</h2>
             <p className="mt-1 max-w-[580px] text-foreground-subtle">
-              A worker is one of your subscription CLIs (Claude Code, Codex, Antigravity, ZCode) or a shell, running in a
-              terminal inside ZAICODE. By default workers dock in the WORKERS panel under the chat, like a normal
-              terminal; any of them can move to its own window and back. Hiding, minimizing or moving never stops one.
+              {intl.formatMessage({ id: "zaicode.workers.intro" })}
             </p>
           </div>
           <Button size="sm" variant="outline" onClick={() => openZaicodeWorkersPanel()}>
-            Show panel ({workers.workers.length})
+            {intl.formatMessage({ id: "zaicode.workers.showPanel" }, { count: workers.workers.length })}
           </Button>
         </div>
         <ZaicodePrefSegment
-          label="A new worker opens"
+          label={intl.formatMessage({ id: "zaicode.workers.newWorkerOpens" })}
           value={prefs.defaultPlacement}
           options={[
-            { value: "panel", label: "Docked in the WORKERS panel", hint: "Under the chat, like the terminal" },
-            { value: "window", label: "In its own window", hint: "Movable, snappable, above everything" },
+            { value: "panel", label: intl.formatMessage({ id: "zaicode.workers.placement.panel" }), hint: intl.formatMessage({ id: "zaicode.workers.placement.panelHint" }) },
+            { value: "window", label: intl.formatMessage({ id: "zaicode.workers.placement.window" }), hint: intl.formatMessage({ id: "zaicode.workers.placement.windowHint" }) },
           ]}
           onChange={(defaultPlacement) => prefs.update({ defaultPlacement })}
         />
         <ZaicodePrefCheck
           checked={prefs.openPanelOnLaunch}
           onChange={(openPanelOnLaunch) => prefs.update({ openPanelOnLaunch })}
-          label="Starting a worker shows the panel"
+          label={intl.formatMessage({ id: "zaicode.workers.openPanelOnLaunch" })}
         />
         <ZaicodePrefCheck
           checked={prefs.sidebarList}
           onChange={(sidebarList) => prefs.update({ sidebarList })}
-          label="List workers in the sidebar under the engine tiles"
-          hint="One click shows a worker; hover shows its buttons; right-click has everything."
+          label={intl.formatMessage({ id: "zaicode.workers.sidebarList" })}
+          hint={intl.formatMessage({ id: "zaicode.workers.sidebarListHint" })}
         />
         <ZaicodePrefCheck
           checked={prefs.confirmClose}
           onChange={(confirmClose) => prefs.update({ confirmClose })}
-          label="Ask before stopping a running worker"
+          label={intl.formatMessage({ id: "zaicode.workers.confirmClose" })}
         />
       </section>
 
       <section className="flex flex-col gap-2 border border-border bg-card p-4">
-        <h2 className="text-ui-lg text-foreground">Panel</h2>
+        <h2 className="text-ui-lg text-foreground">{intl.formatMessage({ id: "zaicode.workers.panelTitle" })}</h2>
         <ZaicodePrefSegment
-          label="Layout"
+          label={intl.formatMessage({ id: "zaicode.workers.layout" })}
           value={prefs.panelLayout}
           options={[
-            { value: "split", label: "Split — all side by side", hint: "Dividers drag; double-click a divider = even" },
-            { value: "tabs", label: "Tabs — one at a time" },
+            { value: "split", label: intl.formatMessage({ id: "zaicode.workers.layout.split" }), hint: intl.formatMessage({ id: "zaicode.workers.layout.splitHint" }) },
+            { value: "tabs", label: intl.formatMessage({ id: "zaicode.workers.layout.tabs" }) },
           ]}
           onChange={(panelLayout) => prefs.update({ panelLayout })}
         />
         <ZaicodePrefSegment
-          label="Split"
+          label={intl.formatMessage({ id: "zaicode.workers.splitLabel" })}
           value={prefs.splitDirection}
           disabled={prefs.panelLayout !== "split"}
           options={[
-            { value: "row", label: "Side by side" },
-            { value: "column", label: "Stacked" },
-            { value: "grid", label: "Grid" },
+            { value: "row", label: intl.formatMessage({ id: "zaicode.workers.split.row" }) },
+            { value: "column", label: intl.formatMessage({ id: "zaicode.workers.split.column" }) },
+            { value: "grid", label: intl.formatMessage({ id: "zaicode.workers.split.grid" }) },
           ]}
           onChange={(splitDirection) => prefs.update({ splitDirection })}
         />
         <ZaicodePrefSegment
-          label="Docked at"
+          label={intl.formatMessage({ id: "zaicode.workers.dockedAt" })}
           value={prefs.panelDock}
           options={[
-            { value: "bottom", label: "Bottom" },
-            { value: "right", label: "Right (vertical)" },
-            { value: "left", label: "Left (vertical)" },
-            { value: "top", label: "Top" },
+            { value: "bottom", label: intl.formatMessage({ id: "zaicode.workers.dock.bottom" }) },
+            { value: "right", label: intl.formatMessage({ id: "zaicode.workers.dock.right" }) },
+            { value: "left", label: intl.formatMessage({ id: "zaicode.workers.dock.left" }) },
+            { value: "top", label: intl.formatMessage({ id: "zaicode.workers.dock.top" }) },
           ]}
           onChange={(panelDock) => prefs.update({ panelDock })}
         />
         <ZaicodePrefStepper
-          label="Panel width (left / right)"
+          label={intl.formatMessage({ id: "zaicode.workers.panelWidth" })}
           value={prefs.panelWidth}
           min={ZAICODE_WORKERS_PANEL_MIN_WIDTH}
           max={2000}
@@ -278,7 +276,7 @@ export function ZaicodeWorkersSettings() {
           onChange={(panelWidth) => prefs.update({ panelWidth })}
         />
         <ZaicodePrefStepper
-          label="Panel height (bottom / top)"
+          label={intl.formatMessage({ id: "zaicode.workers.panelHeight" })}
           value={prefs.panelHeight}
           min={ZAICODE_WORKERS_PANEL_MIN}
           max={1200}
@@ -287,21 +285,20 @@ export function ZaicodeWorkersSettings() {
           onChange={(panelHeight) => prefs.update({ panelHeight })}
         />
         <span className="text-foreground-subtlest">
-          Drag the panel&apos;s inner edge to resize, double-click it to maximize. Drag the WORKERS title to an edge to
-          dock it there (or right-click it). Double-click a pane title to let it fill the panel.
+          {intl.formatMessage({ id: "zaicode.workers.panelResizeHint" })}
         </span>
       </section>
 
       <section className="flex flex-col gap-2 border border-border bg-card p-4">
-        <h2 className="text-ui-lg text-foreground">Windows and chips</h2>
+        <h2 className="text-ui-lg text-foreground">{intl.formatMessage({ id: "zaicode.workers.windowsTitle" })}</h2>
         <ZaicodePrefCheck
           checked={prefs.snapWindows}
           onChange={(snapWindows) => prefs.update({ snapWindows })}
-          label="Snap worker windows"
-          hint="Drag to a side edge = half, to a corner = quarter, to the top = maximize, to the bottom = dock into the panel. Edges stick to other worker windows."
+          label={intl.formatMessage({ id: "zaicode.workers.snapWindows" })}
+          hint={intl.formatMessage({ id: "zaicode.workers.snapWindowsHint" })}
         />
         <ZaicodePrefStepper
-          label="Snap distance"
+          label={intl.formatMessage({ id: "zaicode.workers.snapDistance" })}
           value={prefs.snapDistance}
           min={4}
           max={48}
@@ -311,25 +308,25 @@ export function ZaicodeWorkersSettings() {
           onChange={(snapDistance) => prefs.update({ snapDistance })}
         />
         <div className="flex flex-col gap-1">
-          <span className="text-foreground-subtle">Minimized workers stack as chips named “engine · project” here:</span>
+          <span className="text-foreground-subtle">{intl.formatMessage({ id: "zaicode.workers.minimizedHint" })}</span>
           <AnchorPicker value={prefs.trayAnchor} onChange={(trayAnchor) => prefs.update({ trayAnchor })} />
         </div>
         <ZaicodePrefCheck
           checked={prefs.trayShowsHiddenPanel}
           onChange={(trayShowsHiddenPanel) => prefs.update({ trayShowsHiddenPanel })}
-          label="While the panel is hidden, show its workers as chips too"
+          label={intl.formatMessage({ id: "zaicode.workers.hiddenPanelChips" })}
         />
       </section>
 
       <section className="flex flex-col gap-2 border border-border bg-card p-4">
-        <h2 className="text-ui-lg text-foreground">Terminal face</h2>
+        <h2 className="text-ui-lg text-foreground">{intl.formatMessage({ id: "zaicode.workers.faceTitle" })}</h2>
         <ZaicodePrefSegment
-          label="Workers use"
+          label={intl.formatMessage({ id: "zaicode.workers.useFont" })}
           value={prefs.font}
           options={[
-            { value: "terminus", label: "Terminus (crisp bitmap)", hint: "Bundled with ZAICODE" },
-            { value: "profile", label: "The terminal profile font" },
-            { value: "custom", label: "My own font" },
+            { value: "terminus", label: intl.formatMessage({ id: "zaicode.workers.font.terminus" }), hint: intl.formatMessage({ id: "zaicode.workers.font.terminusHint" }) },
+            { value: "profile", label: intl.formatMessage({ id: "zaicode.workers.font.profile" }) },
+            { value: "custom", label: intl.formatMessage({ id: "zaicode.workers.font.custom" }) },
           ]}
           onChange={(font) =>
             prefs.update({
@@ -342,12 +339,12 @@ export function ZaicodeWorkersSettings() {
           <input
             className="border border-border bg-background px-1 py-0.5 font-mono text-foreground"
             value={prefs.customFont}
-            placeholder="Font name installed on this computer"
+            placeholder={intl.formatMessage({ id: "zaicode.workers.customFontPlaceholder" })}
             onChange={(event) => prefs.update({ customFont: event.target.value })}
           />
         ) : null}
         <ZaicodePrefStepper
-          label={prefs.font === "terminus" ? "Size (Terminus is sharp at 12–32 px steps)" : "Size"}
+          label={prefs.font === "terminus" ? intl.formatMessage({ id: "zaicode.workers.fontSizeTerminus" }) : intl.formatMessage({ id: "zaicode.workers.fontSize" })}
           value={prefs.fontSize}
           min={8}
           max={40}

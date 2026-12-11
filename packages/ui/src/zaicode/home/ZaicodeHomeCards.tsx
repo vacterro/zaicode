@@ -18,6 +18,7 @@ import { useZaicodeRouter } from "../zaicodeRouter.js";
 import { runZaicodeRouterSetup } from "../useZaicodeRouterAutoSetup.js";
 import { useZaicodeRouterSetup } from "../zaicodeRouterSetup.js";
 import { useZaicodeSaimailDesk } from "../zaicodeSaimail.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { openZaicodeSession, useZaicodeSessionNav } from "../zaicodeSessionNav.js";
 import type { ZaicodeHomeActionItem, ZaicodeHomeLimitRow, ZaicodeHomeRouting, ZaicodeHomeTruth } from "./zaicodeHomeModel.js";
 
@@ -393,12 +394,17 @@ export function ZaicodeHomeRouting({ routing }: { routing: ZaicodeHomeRouting })
 /** SAIMAIL: only what its desk reports; healthy emptiness takes no space. */
 export function ZaicodeHomeSaimail() {
   const { mailbox, desk } = useZaicodeSaimailDesk(null);
+  const { intl } = useZCodeIntl();
   if (!mailbox || !desk || desk.unread.length === 0) return null;
   return (
-    <ZaicodeHomeCard title="SAIMAIL" widget="saimail" right={`${desk.unread.length} unread`}>
+    <ZaicodeHomeCard
+      title="SAIMAIL"
+      widget="saimail"
+      right={intl.formatMessage({ id: "zaicode.saimail.card.unreadRight" }, { count: desk.unread.length })}
+    >
       <div className="flex items-center gap-1.5 text-[var(--zaicode-highlight,var(--color-warning))]">
         <Mail className="size-3.5" />
-        <span className="truncate">{desk.unread.length} message(s) wait on the desk — the envelope in the title bar opens them</span>
+        <span className="truncate">{intl.formatMessage({ id: "zaicode.saimail.card.body" }, { count: desk.unread.length })}</span>
       </div>
     </ZaicodeHomeCard>
   );
