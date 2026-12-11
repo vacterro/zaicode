@@ -1,4 +1,8 @@
 <div align="center">
+  <img src="packages/ui/src/assets/zaicode-working.png" alt="ZAICODE emblem" width="128" height="128" />
+</div>
+
+<div align="center">
   <img src="docs/screenshots/01-workspace.png" alt="ZAICODE workspace" width="900" />
 </div>
 
