@@ -69,6 +69,8 @@ function isNativeSearchReady() {
   }
 }
 
+if (target.os === "win32") await import("./build-owned-read.mjs");
+
 const REQUIRED_LOCAL_RUNTIME_ASSETS = [
   ...(nativeSearchReleasePlan.enabled
     ? [

@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { applyExecutionTextEnv, applyWindowsPythonNoWindowEnv } from "@zcode/adapters";
+import { applyExecutionTextEnv, applyWindowsPythonNoWindowEnv, prepareWindowsJobAttachment } from "@zcode/adapters";
 
 export interface OperatorIngressHookOutcome {
   stdout: string;
@@ -32,14 +32,16 @@ export function resolveOperatorIngressPython(env: NodeJS.ProcessEnv = process.en
   return "python";
 }
 
-export function runOperatorIngressHookProcess(
+export async function runOperatorIngressHookProcess(
   python: string,
   args: string[],
   payload: string,
   cwd: string,
   env: NodeJS.ProcessEnv,
   timeoutMs: number,
+  lifetime: "hook" | "independent-service" = "hook",
 ): Promise<OperatorIngressHookOutcome> {
+  const attach = lifetime === "hook" ? await prepareWindowsJobAttachment() : undefined;
   return new Promise<OperatorIngressHookOutcome>((resolve) => {
     let stdout = "";
     let settled = false;
@@ -61,36 +63,70 @@ export function runOperatorIngressHookProcess(
       windowsHide: true,
       stdio: ["pipe", "pipe", "pipe"],
     });
-    const finish = (outcome: OperatorIngressHookOutcome): void => {
+    // Attach before sending the ingress event. A broker startup is deliberately
+    // excluded because it can launch a service shared by multiple clients.
+    const job = child.pid ? attach?.(child.pid) : undefined;
+    let expired = false;
+    let closed = false;
+    let overflow = false;
+    let check: NodeJS.Timeout | undefined;
+    let grace: NodeJS.Timeout | undefined;
+    const finish = (error: string | null, exitCode: number | null): void => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      resolve(outcome);
+      clearTimeout(check);
+      clearTimeout(grace);
+      job?.close();
+      resolve({ stdout: overflow ? "" : stdout, exitCode, error });
+    };
+    const stop = (): void => {
+      // Only a private Job handle or the original ChildProcess can authorize
+      // termination. Never reopen a process by PID at timeout.
+      try {
+        if (job) job.terminate();
+        else if (!closed) child.kill();
+      } catch {
+        if (!closed) child.kill();
+      }
+      const deadline = performance.now() + 1500;
+      const inspect = (): void => {
+        if (settled) return;
+        const empty = job?.isEmpty?.() === true;
+        if (closed && (!job || empty)) {
+          finish("the SAIPEN ingress hook did not answer in time; " +
+            (empty ? "job empty" : "root closed, descendants unverified"), null);
+        } else if (performance.now() >= deadline) {
+          child.stdout.destroy();
+          child.stderr.destroy();
+          child.stdin.destroy();
+          child.unref();
+          finish("the SAIPEN ingress hook did not answer in time; cleanup unverified", null);
+        } else {
+          check = setTimeout(inspect, 25);
+        }
+      };
+      inspect();
     };
     const timer = setTimeout(() => {
-      if (process.platform === "win32" && child.pid) {
-        const killer = spawn("taskkill", ["/pid", String(child.pid), "/t", "/f"], {
-          windowsHide: true,
-          stdio: "ignore",
-        });
-        killer.once("error", () => child.kill());
-      } else {
-        child.kill();
-      }
-      finish({ stdout, exitCode: null, error: "the SAIPEN ingress hook did not answer in time" });
+      expired = true;
+      // Let an admitted write return its signed verdict before forcing a stop.
+      grace = setTimeout(stop, 750);
     }, timeoutMs);
+    child.stderr.resume();
     child.stdout.setEncoding("utf8");
     child.stdout.on("data", (chunk: string) => {
-      stdout += chunk;
+      if (stdout.length + chunk.length > 1024 * 1024) overflow = true;
+      if (!overflow) stdout += chunk;
     });
-    child.on("error", (error) =>
-      finish({
-        stdout,
-        exitCode: null,
-        error: `the SAIPEN ingress hook could not be started: ${error.message}`,
-      }),
-    );
-    child.on("close", (code) => finish({ stdout, exitCode: code, error: null }));
+    child.once("error", (error) => {
+      if (!child.pid) finish(`the SAIPEN ingress hook could not be started: ${error.message}`, null);
+    });
+    child.once("close", (code) => {
+      closed = true;
+      if (expired && check) return;
+      finish(overflow ? "the SAIPEN ingress hook answer exceeded the output limit" : null, code);
+    });
     child.stdin.on("error", () => {
       /* the hook may exit before reading stdin; the exit code is the verdict */
     });

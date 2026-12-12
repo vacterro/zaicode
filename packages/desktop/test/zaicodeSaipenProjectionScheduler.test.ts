@@ -169,3 +169,90 @@ test("a throwing key read is no projection, not a rejection", async () => {
   });
   assert.equal(await scheduler.get(PROJECT), null);
 });
+
+test("the final stamp read keeps the pending ticket until the runner takes it", async () => {
+  const w = world();
+  let reads = 0;
+  let resume!: () => void;
+  const gate = new Promise<void>((resolve) => { resume = resolve; });
+  const scheduler = new ZaicodeSaipenProjectionScheduler({
+    ...w.runner,
+    async key() {
+      if (++reads === 2) await gate;
+      return "state:1";
+    },
+  });
+  const first = scheduler.get(PROJECT);
+  await settle();
+  const next = scheduler.get(PROJECT);
+  await settle();
+  resume();
+  await settle();
+  assert.equal(w.runs.length, 1);
+  w.runs[0]!.finish(projection("BUILD"));
+  assert.deepEqual(await first, await next);
+});
+
+test("shutdown closes admission and cancels delayed work without waiting for the clock", async () => {
+  const w = world();
+  const scheduler = new ZaicodeSaipenProjectionScheduler({
+    ...w.runner,
+    sleep: (_ms, signal) => new Promise((resolve) => {
+      signal.addEventListener("abort", () => resolve(), { once: true });
+    }),
+  });
+  const first = scheduler.get(PROJECT);
+  await settle();
+  w.runs[0]!.finish(projection("BUILD"));
+  await first;
+  w.checkpoint();
+  const pending = scheduler.get(PROJECT);
+  await settle();
+  const drain = scheduler.shutdown();
+  assert.equal(scheduler.shutdown(), drain);
+  assert.equal(await scheduler.get(PROJECT), null);
+  await drain;
+  assert.equal(await pending, null);
+  assert.equal(w.runs.length, 1);
+});
+
+test("the last window releases its read and full quit waits for process close even after eviction", async () => {
+  const w = world();
+  let aborts = 0;
+  const scheduler = new ZaicodeSaipenProjectionScheduler({
+    ...w.runner,
+    run: (_project, signal) => {
+      signal.addEventListener("abort", () => { aborts++; }, { once: true });
+      return w.runner.run();
+    },
+  });
+  const first = scheduler.get(PROJECT, 1);
+  const second = scheduler.get(PROJECT, 2);
+  await settle();
+  scheduler.syncWindow(1, []);
+  scheduler.syncWindow(2, [PROJECT]);
+  assert.equal(aborts, 0);
+  scheduler.syncWindow(2, []);
+  assert.equal(aborts, 1);
+  let drained = false;
+  const done = scheduler.shutdown().then(() => { drained = true; });
+  await settle();
+  assert.equal(drained, false);
+  w.runs[0]!.finish(projection("BUILD"));
+  await done;
+  assert.deepEqual(await Promise.all([first, second]), [null, null]);
+});
+
+test("eviction during initial stamp lookup prevents launch and permits later reopening", async () => {
+  const w = world();
+  const scheduler = new ZaicodeSaipenProjectionScheduler(w.runner);
+  const dropped = scheduler.get(PROJECT, 1);
+  scheduler.syncWindow(1, []);
+  await settle();
+  assert.equal(w.runs.length, 0);
+  assert.equal(await dropped, null);
+  const reopened = scheduler.get(PROJECT, 1);
+  await settle();
+  w.runs[0]!.finish(projection("VERIFY"));
+  assert.equal((await reopened)?.phase, "VERIFY");
+});

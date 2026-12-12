@@ -9,6 +9,7 @@ type WindowsJobHandle = object;
 
 export interface WindowsJobObjectController {
   terminate(): void;
+  isEmpty?(): boolean;
   close(): void;
   /** Clear KILL_ON_JOB_CLOSE before closing handle so intentionally detached children survive normal exit. */
   detachAndClose(): void;
@@ -18,6 +19,7 @@ interface WindowsJobObjectApi {
   create(): WindowsJobHandle | undefined;
   assign(job: WindowsJobHandle, pid: number): boolean;
   terminate(job: WindowsJobHandle): void;
+  isEmpty?(job: WindowsJobHandle): boolean;
   detach?(job: WindowsJobHandle): void;
   close(job: WindowsJobHandle): void;
 }
@@ -36,7 +38,18 @@ export async function attachProcessToWindowsJobObject(
 
   const api = options.api ?? (await loadWindowsJobObjectApi());
   if (!api) return undefined;
+  return attachJob(api, pid);
+}
 
+/** Load native bindings before spawn so the child handle is still pinned at assignment. */
+export async function prepareWindowsJobAttachment() {
+  if (process.platform !== "win32") return undefined;
+  const api = await loadWindowsJobObjectApi();
+  if (!api) return undefined;
+  return (pid: number) => Number.isInteger(pid) && pid > 0 ? attachJob(api, pid) : undefined;
+}
+
+function attachJob(api: WindowsJobObjectApi, pid: number): WindowsJobObjectController | undefined {
   let job: WindowsJobHandle | undefined;
   try {
     job = api.create();
@@ -56,7 +69,11 @@ export async function attachProcessToWindowsJobObject(
   }
 
   let closed = false;
+  let retries = 0;
   return {
+    isEmpty() {
+      return !closed && api.isEmpty?.(job) === true;
+    },
     terminate() {
       if (!closed) api.terminate(job);
     },
@@ -67,13 +84,20 @@ export async function attachProcessToWindowsJobObject(
     },
     detachAndClose() {
       if (closed) return;
-      closed = true;
       try {
-        api.detach?.(job);
+        if (!api.detach) throw Error("Detach unavailable");
+        api.detach(job);
       } catch {
-        // Fallback to plain handle close if limit reset fails.
+        // Closing now would kill intentionally persistent services. Keep the
+        // job open, retry transient failures and surface permanent ones.
+        if (retries++ < 3) {
+          setTimeout(() => this.detachAndClose(), 250 * retries).unref();
+        } else {
+          process.emitWarning("Cannot detach Windows job. Its children remain tied to host lifetime.");
+        }
+        return;
       }
-      api.close(job);
+      this.close();
     },
   };
 }
@@ -145,6 +169,9 @@ async function createWindowsJobObjectApi(): Promise<WindowsJobObjectApi | undefi
       "uint32",
     ]);
     const closeHandle = kernel32.func("__stdcall", "CloseHandle", "bool", [handleType]);
+    const queryJob = kernel32.func("__stdcall", "QueryInformationJobObject", "bool", [
+      handleType, "uint32", "void *", "uint32", "void *",
+    ]);
 
     const buildLimits = (limitFlags: number) => ({
       BasicLimitInformation: {
@@ -204,15 +231,21 @@ async function createWindowsJobObjectApi(): Promise<WindowsJobObjectApi | undefi
         }
       },
       terminate(job) {
-        terminateJobObject(job, 1);
+        if (!terminateJobObject(job, 1)) throw Error("TerminateJobObject failed");
+      },
+      isEmpty(job) {
+        // JOBOBJECT_BASIC_ACCOUNTING_INFORMATION.ActiveProcesses follows
+        // four LARGE_INTEGERs and two DWORD counters.
+        const info = Buffer.alloc(48);
+        return Boolean(queryJob(job, 1, info, info.length, null)) && info.readUInt32LE(40) === 0;
       },
       detach(job) {
-        setInformationJobObject(
+        if (!setInformationJobObject(
           job,
           JOB_OBJECT_EXTENDED_LIMIT_INFORMATION,
           buildLimits(0),
           koffi.sizeof(extendedLimitInformation),
-        );
+        )) throw Error("Could not clear JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE");
       },
       close(job) {
         closeHandle(job);

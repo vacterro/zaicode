@@ -4,6 +4,7 @@ import {
   resolveSaipenHome,
   resolveSaipenLauncher,
   runLauncherDefault,
+  SaipenWriteUnconfirmed,
 } from "./zaicodeSaipenOwnership.js";
 
 /**
@@ -144,7 +145,7 @@ export async function collectSaipenProducer(
   } catch (error) {
     return {
       ok: false,
-      outcome: "RETRYABLE_FAILURE",
+      outcome: error instanceof SaipenWriteUnconfirmed ? "UNKNOWN_OUTCOME" : "RETRYABLE_FAILURE",
       code: "LAUNCHER_FAILED",
       detail: error instanceof Error ? error.message : String(error),
     };

@@ -347,6 +347,7 @@ async function attemptHostRecovery(input: {
         saipenRoot,
         env,
         10_000,
+        "independent-service",
       );
       if (!outcome.error && outcome.exitCode === 0) {
         recovered = true;

@@ -62,3 +62,5 @@ if (!shouldSkipRemoteAssets) {
 for (const scriptName of localRuntimeScripts) {
   runTimedPnpmScript(scriptName);
 }
+
+if (target.os === "win32") await import("./build-owned-read.mjs");

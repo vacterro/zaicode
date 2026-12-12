@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -130,6 +131,30 @@ export function resolveSaipenLauncher(home: string): string | null {
   return null;
 }
 
+const invocations = new Set<{ cancel?: () => void; closed: Promise<void> }>();
+const activeWrites = new Set<string>();
+let quiescing = false;
+let cleanupFailed = false;
+export class SaipenWriteUnconfirmed extends Error {}
+
+export async function shutdownSaipenLaunchers(): Promise<void> {
+  quiescing = true;
+  const pending = [...invocations];
+  for (const item of pending) item.cancel?.();
+  let deadline: NodeJS.Timeout | undefined;
+  try {
+    await Promise.race([
+      Promise.all(pending.map((item) => item.closed)),
+      new Promise<never>((_, reject) => {
+        deadline = setTimeout(() => reject(new Error("SAIPEN shutdown still pending")), 2200);
+      }),
+    ]);
+  } finally {
+    clearTimeout(deadline);
+  }
+  if (cleanupFailed) throw new Error("SAIPEN cleanup unverified");
+}
+
 /**
  * Default production launcher runner invoking `saipen status --json`.
  *
@@ -148,55 +173,98 @@ export function runLauncherDefault(
   projectPath: string,
   timeoutMs = SAIPEN_STATUS_TIMEOUT_MS,
   env?: NodeJS.ProcessEnv,
+  signal?: AbortSignal,
 ): Promise<string> {
   return new Promise((resolve, reject) => {
-    if (/["%\r\n]/.test(launcher) || /["%\r\n]/.test(projectPath)) {
-      reject(new Error("path contains characters that cannot be passed to the SAIPEN launcher safely"));
-      return;
+    signal?.throwIfAborted();
+    if (quiescing) throw new Error("SAIPEN launcher is shutting down");
+    if ([launcher, projectPath, ...args].some((arg) => /["%\r\n]/.test(arg))) {
+      throw new Error("path contains characters that cannot be passed to the SAIPEN launcher safely");
     }
-
-    const isWindows = process.platform === "win32";
-    const quotedArgs = args.map((arg) => (arg.includes(" ") ? `"${arg}"` : arg));
-    const command = `""${launcher}" ${quotedArgs.join(" ")}"`;
-
-    const child = isWindows
-      ? spawn(process.env.ComSpec || "cmd.exe", ["/d", "/s", "/c", command], {
-          cwd: projectPath,
-          ...(env ? { env } : {}),
-          windowsHide: true,
-          windowsVerbatimArguments: true,
-          stdio: ["ignore", "pipe", "pipe"],
-        })
-      : spawn(launcher, args, {
-          cwd: projectPath,
-          ...(env ? { env } : {}),
-          stdio: ["ignore", "pipe", "pipe"],
-        });
-
-    let output = "";
-    const timer = setTimeout(() => {
-      child.kill();
-      reject(new Error(`saipen status did not answer in ${timeoutMs / 1000}s`));
-    }, timeoutMs);
-
-    child.stdout.on("data", (chunk: Buffer) => {
-      if (output.length < SAIPEN_STATUS_MAX_OUTPUT_BYTES) {
-        output += chunk.toString("utf8");
+    const windows = process.platform === "win32";
+    // 只把只读查询放入私有作业。写操作和持久服务不能随查询一起销毁。
+    const read = args[0] === "status" || (args[0] === "audit" && args[1] === "status");
+    const managed = windows && read;
+    const writeKey = JSON.stringify([launcher, projectPath, args]);
+    if (!read && activeWrites.has(writeKey)) throw new SaipenWriteUnconfirmed("SAIPEN write still pending");
+    const command = '"' + [launcher, ...args].map((arg) => '"' + arg + '"').join(" ") + '"';
+    const resources = (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath;
+    const helper = managed && resources && existsSync(join(resources, "tools", "owned-read.exe"))
+      ? join(resources, "tools", "owned-read.exe")
+      : managed ? fileURLToPath(new URL("../../../desktop/bundled-tools/owned-read.exe", import.meta.url)) : "";
+    const child = spawn(
+      managed ? helper : windows ? process.env.ComSpec || "cmd.exe" : launcher,
+      managed ? [command] : windows ? ["/d", "/v:off", "/s", "/c", command] : args,
+      {
+        cwd: projectPath, env, windowsHide: true,
+        windowsVerbatimArguments: windows && !managed,
+        stdio: ["pipe", "pipe", "pipe"],
+      },
+    );
+    child.stdin!.on("error", () => {});
+    const done = Promise.withResolvers<void>();
+    const item = { cancel: read ? () => abort() : undefined, closed: done.promise };
+    invocations.add(item);
+    if (!read) activeWrites.add(writeKey);
+    child.once("close", () => {
+      invocations.delete(item);
+      if (!read) activeWrites.delete(writeKey);
+      done.resolve();
+    });
+    if (!managed) child.stdin!.end();
+    child.stderr!.resume();
+    const chunks: Buffer[] = [];
+    let bytes = 0;
+    let failure: Error | undefined;
+    let fallback: NodeJS.Timeout | undefined;
+    let settled = false;
+    function finish(error?: Error) {
+      if (settled) return;
+      settled = true;
+      if (error?.message.includes("cleanup unverified") || error?.message.includes("containment failed")) {
+        cleanupFailed = true;
+        console.warn("[SAIPEN] launcher cleanup unverified");
       }
-    });
-
-    child.on("error", (error) => {
       clearTimeout(timer);
-      reject(error);
-    });
-
-    child.on("close", (code) => {
-      clearTimeout(timer);
-      if (code !== 0 && !output.includes("{")) {
-        reject(new Error(`saipen launcher exited with code ${code}`));
+      clearTimeout(fallback);
+      signal?.removeEventListener("abort", abort);
+      if (error) reject(error);
+      else resolve(Buffer.concat(chunks).toString("utf8"));
+    }
+    function cancel(reason: Error) {
+      if (failure || settled) return;
+      failure = reason;
+      if (managed) child.stdin!.end();
+      else if (read) child.kill();
+      else {
+        // 已提交的写操作必须允许完成，继续排空管道。
+        finish(new SaipenWriteUnconfirmed(reason.message));
         return;
       }
-      resolve(output);
+      fallback = setTimeout(() => {
+        if (managed) child.kill();
+        child.stdout!.destroy();
+        child.stderr!.destroy();
+        finish(new Error(reason.message + " (cleanup unverified)"));
+      }, 2000);
+    }
+    const abort = () => cancel(new Error("SAIPEN read aborted"));
+    const timer = setTimeout(() => cancel(new Error("saipen status did not answer in " + timeoutMs / 1000 + "s")), timeoutMs);
+    if (read) signal?.addEventListener("abort", abort, { once: true });
+    child.stdout!.on("data", (chunk: Buffer) => {
+      bytes += chunk.length;
+      if (bytes <= SAIPEN_STATUS_MAX_OUTPUT_BYTES) chunks.push(chunk);
+      else cancel(new Error("SAIPEN output limit exceeded"));
+    });
+    child.once("error", finish);
+    child.once("close", (code) => {
+      if (failure) {
+        finish(new Error(failure.message + (managed && code === 124 ? " (job empty)" : " (cleanup unverified)")));
+      } else if (managed && code === 125) {
+        finish(new Error("SAIPEN process containment failed"));
+      } else if (code !== 0 && !Buffer.concat(chunks).includes(123)) {
+        finish(new Error("saipen launcher exited with code " + code));
+      } else finish();
     });
   });
 }

@@ -34,7 +34,7 @@ import {
   runZaicodeRouterExtraUpdate,
   startZaicodeRouter,
 } from "./zaicodeRouter.js";
-import { getZaicodeSaipenProjection } from "./zaicodeSaipenProjection.js";
+import { getZaicodeSaipenProjection, zaicodeSaipenProjections } from "./zaicodeSaipenProjection.js";
 import { showZaicodeNotification } from "./zaicodeNotify.js";
 import { getZaicodeRouterHostStatus, setZaicodeRouterMode, setZaicodeRouterExtraUpdateScript } from "./zaicodeRouterHost.js";
 import {
@@ -402,6 +402,7 @@ export function registerPlatformIpcHandlers(options: {
     }
     const win = BrowserWindow.fromWebContents(event.sender);
     if (win) {
+      zaicodeSaipenProjections.syncWindow(win.id, result.data);
       options.windowWorkspaceMap.set(win.id, new Set(result.data));
       options.syncTaskRealtimeWorkspaceKeys(win.id, result.data);
     }
@@ -750,9 +751,10 @@ export function registerPlatformIpcHandlers(options: {
     if (path !== null && typeof path !== "string") throw new TypeError("Expected a path or null");
     return setZaicodeRouterExtraUpdateScript(path);
   });
-  ipcMain.handle(PlatformChannels.GetZaicodeSaipenProjection, (_event, projectPath: unknown) =>
-    typeof projectPath === "string" && projectPath ? getZaicodeSaipenProjection(projectPath) : null,
-  );
+  ipcMain.handle(PlatformChannels.GetZaicodeSaipenProjection, (event, projectPath: unknown) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    return win && typeof projectPath === "string" && projectPath ? getZaicodeSaipenProjection(projectPath, win.id) : null;
+  });
   ipcMain.handle(PlatformChannels.ShowZaicodeNotification, (event, input: unknown) => showZaicodeNotification(event, input));
   ipcMain.handle(PlatformChannels.GetZaicodeRouterHost, () => getZaicodeRouterHostStatus());
   ipcMain.handle(PlatformChannels.SetZaicodeRouterMode, (_event, mode: unknown) => {

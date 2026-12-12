@@ -1,8 +1,9 @@
-import { spawn } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { setTimeout as delay } from "node:timers/promises";
+import { runLauncherDefault } from "@zcode/services/zaicode/ownedRead";
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { readdir, readFile, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { normalizeZaicodeSaipenStatus, type ZaicodeSaipenProjection } from "@zcode/shared";
 
 const WINDOWS_PYHIDE_DIR = join(tmpdir(), "zcode-win-pyhide-v1");
@@ -91,7 +92,6 @@ const RUN_TIMEOUT_MS = ZAICODE_SAIPEN_RUN_TIMEOUT_MS;
  * lost. A failed answer keeps its short retry (FAILURE_RETRY_MS).
  */
 export const ZAICODE_SAIPEN_MIN_REPROJECT_MS = 30_000;
-const MAX_OUTPUT_BYTES = 2 * 1024 * 1024;
 /**
  * A failed read (launcher missing or busy, timeout, no JSON) is asked again
  * after this even when the files did not change: caching the failure until
@@ -156,48 +156,6 @@ export async function resolveZaicodeSaipenHome(projectPath: string, env: NodeJS.
   }
 }
 
-function runStatus(launcher: string, projectPath: string): Promise<string> {
-  return new Promise((resolve, reject) => {
-    // cmd.exe runs the .cmd launcher; paths are quoted whole. A path that could escape the quotes is refused.
-    if (/["%\r\n]/.test(launcher) || /["%\r\n]/.test(projectPath)) {
-      reject(new Error("path contains characters that cannot be passed to the SAIPEN launcher safely"));
-      return;
-    }
-    const command = `""${launcher}" status --json --project-root "${projectPath}""`;
-    const child = spawn(process.env.ComSpec || "cmd.exe", ["/d", "/s", "/c", command], {
-      cwd: projectPath,
-      env: buildHiddenWindowsEnv(process.env),
-      windowsHide: true,
-      windowsVerbatimArguments: true,
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    let output = "";
-    const timer = setTimeout(() => {
-      if (process.platform === "win32" && child.pid) {
-        const killer = spawn("taskkill", ["/PID", String(child.pid), "/T", "/F"], {
-          windowsHide: true,
-          stdio: "ignore",
-        });
-        killer.once("error", () => child.kill());
-      } else {
-        child.kill();
-      }
-      reject(new Error(`saipen status did not answer in ${RUN_TIMEOUT_MS / 1000}s`));
-    }, RUN_TIMEOUT_MS);
-    child.stdout.on("data", (chunk: Buffer) => {
-      if (output.length < MAX_OUTPUT_BYTES) output += chunk.toString("utf8");
-    });
-    child.on("error", (error) => {
-      clearTimeout(timer);
-      reject(error);
-    });
-    child.on("close", () => {
-      clearTimeout(timer);
-      resolve(output);
-    });
-  });
-}
-
 /** The first JSON object in the launcher output (it may print a banner before it). */
 export function extractZaicodeSaipenJson(output: string): unknown {
   const start = output.indexOf("{");
@@ -214,12 +172,26 @@ export function extractZaicodeSaipenJson(output: string): unknown {
 export interface ZaicodeSaipenProjectionRunner {
   /** The cache key of the project's SAIPEN files; starts with `missing` when there is no STATE. */
   key(projectPath: string): Promise<string>;
-  run(projectPath: string): Promise<ZaicodeSaipenProjection | null>;
+  run(projectPath: string, signal: AbortSignal): Promise<ZaicodeSaipenProjection | null>;
   now(): number;
-  sleep(ms: number): Promise<void>;
+  sleep(ms: number, signal: AbortSignal): Promise<void>;
+}
+
+function slotKey(path: string): string {
+  // Windows can have case-sensitive directories. Do not merge distinct projects by lowercasing.
+  if (process.platform === "win32" && /^[a-z]:[\\/]/i.test(path)) {
+    try {
+      return realpathSync.native(path);
+    } catch {
+      // The project may be unavailable during tab closure.
+    }
+  }
+  return resolve(path);
 }
 
 interface ProjectSlot {
+  controller: AbortController;
+  windows: Set<number>;
   cache?: CacheEntry;
   /** When the last run that produced a projection started; the window is counted from it. */
   lastGoodStartAt: number;
@@ -234,15 +206,56 @@ interface ProjectSlot {
 export class ZaicodeSaipenProjectionScheduler {
   private readonly slots = new Map<string, ProjectSlot>();
 
+  private readonly closing = new Map<string, Promise<void>>();
+  private shutdownPromise?: Promise<void>;
+
   constructor(
     private readonly runner: ZaicodeSaipenProjectionRunner,
     private readonly minIntervalMs: number = ZAICODE_SAIPEN_MIN_REPROJECT_MS,
   ) {}
 
-  async get(projectPath: string): Promise<ZaicodeSaipenProjection | null> {
-    const key = await this.runner.key(projectPath);
-    if (key.startsWith("missing")) return null;
-    const slot = this.slot(projectPath);
+  /** Release only the closing window's claims. Other windows may still need the same read. */
+  syncWindow(windowId: number, paths: string[]): void {
+    const retained = new Set(paths.map(slotKey));
+    for (const [id, slot] of this.slots) {
+      if (!retained.has(id) && slot.windows.delete(windowId) && !slot.windows.size) this.evict(id, slot);
+    }
+  }
+
+  private evict(id: string, slot: ProjectSlot): void {
+    this.slots.delete(id);
+    const running = slot.running?.promise;
+    if (running) {
+      // A reopened workspace must wait for the old invocation's close event.
+      const drain = running.then(() => {
+        this.closing.delete(id);
+      });
+      this.closing.set(id, drain);
+    }
+    slot.controller.abort();
+  }
+
+  shutdown(): Promise<void> {
+    if (!this.shutdownPromise) {
+      // Defer collecting the drains so that admission closes before abort callbacks run.
+      this.shutdownPromise = Promise.resolve().then(async () => {
+        await Promise.all(this.closing.values());
+      });
+      for (const [id, slot] of this.slots) this.evict(id, slot);
+    }
+    return this.shutdownPromise;
+  }
+
+  async get(projectPath: string, windowId?: number): Promise<ZaicodeSaipenProjection | null> {
+    if (this.shutdownPromise) return null;
+    const id = slotKey(projectPath);
+    const slot = this.slot(id);
+    if (windowId !== undefined) slot.windows.add(windowId);
+    const closing = this.closing.get(id);
+    if (closing) await closing;
+    if (slot.controller.signal.aborted) return null;
+    const key = await this.runner.key(projectPath).catch(() => "missing");
+    if (slot.controller.signal.aborted || key.startsWith("missing")) return null;
     if (slot.cache && zaicodeSaipenCacheFresh(slot.cache, key, this.runner.now())) return slot.cache.projection;
     if (slot.pending) return slot.pending;
     if (slot.running && slot.running.key === key) return slot.running.promise;
@@ -252,7 +265,7 @@ export class ZaicodeSaipenProjectionScheduler {
   private slot(projectPath: string): ProjectSlot {
     let slot = this.slots.get(projectPath);
     if (!slot) {
-      slot = { lastGoodStartAt: Number.NEGATIVE_INFINITY };
+      slot = { controller: new AbortController(), windows: new Set(), lastGoodStartAt: Number.NEGATIVE_INFINITY };
       this.slots.set(projectPath, slot);
     }
     return slot;
@@ -282,19 +295,29 @@ export class ZaicodeSaipenProjectionScheduler {
     await Promise.resolve();
     try {
       // A run for older files is still going: the next one starts after it.
+      const { signal } = slot.controller;
       if (slot.running) await slot.running.promise;
+      if (signal.aborted) return null;
       const wait = slot.lastGoodStartAt + this.minIntervalMs - this.runner.now();
-      if (wait > 0) await this.runner.sleep(wait);
-      this.release(slot, ticket);
+      if (wait > 0) await this.runner.sleep(wait, signal);
+      if (signal.aborted) return null;
       // The files as they are NOW: everything that changed during the wait is in this run.
       const key = await this.runner.key(projectPath);
-      if (key.startsWith("missing")) return null;
+      this.release(slot, ticket);
+      if (signal.aborted || key.startsWith("missing")) return null;
       if (slot.cache && zaicodeSaipenCacheFresh(slot.cache, key, this.runner.now())) return slot.cache.projection;
       const startedAt = this.runner.now();
-      const running = { key, promise: this.runner.run(projectPath).catch(() => null) };
+      const running = {
+        key,
+        promise: this.runner.run(projectPath, signal).then(
+          (value) => (signal.aborted ? null : value),
+          () => null,
+        ),
+      };
       slot.running = running;
       const projection = await running.promise;
       if (slot.running === running) slot.running = undefined;
+      if (signal.aborted) return null;
       slot.cache = { key, projection, at: this.runner.now() };
       if (projection !== null) slot.lastGoodStartAt = startedAt;
       return projection;
@@ -315,20 +338,27 @@ async function projectionKey(projectPath: string): Promise<string> {
   return parts.join("|");
 }
 
-async function runProjection(projectPath: string): Promise<ZaicodeSaipenProjection | null> {
+async function runProjection(projectPath: string, signal: AbortSignal): Promise<ZaicodeSaipenProjection | null> {
   const home = await resolveZaicodeSaipenHome(projectPath);
-  if (!home) return null;
-  const output = await runStatus(join(home, "bin", "saipen.cmd"), projectPath);
+  if (!home || signal.aborted) return null;
+  const output = await runLauncherDefault(
+    join(home, "bin", process.platform === "win32" ? "saipen.cmd" : "saipen"),
+    ["status", "--json", "--project-root", projectPath],
+    projectPath,
+    RUN_TIMEOUT_MS,
+    buildHiddenWindowsEnv(),
+    signal,
+  );
   return normalizeZaicodeSaipenStatus(extractZaicodeSaipenJson(output), Date.now());
 }
 
-const scheduler = new ZaicodeSaipenProjectionScheduler({
+export const zaicodeSaipenProjections = new ZaicodeSaipenProjectionScheduler({
   key: projectionKey,
   run: runProjection,
   now: () => Date.now(),
-  sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  sleep: (ms, signal) => delay(ms, undefined, { signal }),
 });
 
-export function getZaicodeSaipenProjection(projectPath: string): Promise<ZaicodeSaipenProjection | null> {
-  return scheduler.get(projectPath);
+export function getZaicodeSaipenProjection(projectPath: string, windowId?: number): Promise<ZaicodeSaipenProjection | null> {
+  return zaicodeSaipenProjections.get(projectPath, windowId);
 }

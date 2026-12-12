@@ -13,6 +13,8 @@ import {
   shouldRecoverHungRenderer,
   ZAICODE_UNRESPONSIVE_RECOVERY_MS,
 } from "./zaicodeCrashRecovery.js";
+import { zaicodeSaipenProjections } from "./zaicodeSaipenProjection.js";
+import { shutdownSaipenLaunchers } from "@zcode/services/zaicode/ownedRead";
 import { armsInitPromise } from "./appARMSBootstrap.js";
 import {
   onLocalDatabaseStartupReady,
@@ -1262,6 +1264,7 @@ async function setAutoDownloadAndInstallUpdates(enabled: boolean) {
   }
 }
 
+let stopZaicodeBackground: (() => void) | undefined;
 async function prepareAppQuit(reason: string, kind: AppShutdownKind = "normal"): Promise<void> {
   const selection = selectAppShutdownPolicy(activeAppShutdownKind, kind, process.platform);
   activeAppShutdownKind = selection.kind;
@@ -1282,6 +1285,11 @@ async function prepareAppQuit(reason: string, kind: AppShutdownKind = "normal"):
   }
 
   markForceQuit(reason);
+  const projectionShutdown = zaicodeSaipenProjections.shutdown();
+  const launcherShutdown = shutdownSaipenLaunchers().catch((error) => {
+    logger.warn("[app-quit] SAIPEN cleanup unverified", error);
+  });
+  stopZaicodeBackground?.();
   windowsCuaOperationIndicator.dispose();
   browserScreenshotSurfaceCoordinator.dispose();
   // Bug 根因：资源样本改为 5 分钟窗口后，退出仍直接 stop 会清空未满窗口的数据。
@@ -1309,6 +1317,8 @@ async function prepareAppQuit(reason: string, kind: AppShutdownKind = "normal"):
   );
 
   appQuitPreparationInFlight = Promise.all([
+    projectionShutdown,
+    launcherShutdown,
     // 退出屏障结束后再启动窗口尺寸写入，可能在 app.exit 前留下 setting.json.lock。
     // 尺寸已在 resize 防抖或最大化状态变化时保存，退出屏障不再创建新的尺寸写入。
     // 修复原因：Main 过去不会等待仍在发送的 /event/report，正常退出也会直接丢事件。
@@ -2181,14 +2191,18 @@ app.whenReady().then(async () => {
     startZaicodeEngines();
     // Zero-setup router (T-46): the operator's 9router, or ZAICODE's own isolated one, up before the first task.
     void startZaicodeRouterHost();
-    // will-quit: quitting is final here (a cancelled quit dialog never reaches it); the shared 9router is never touched.
-    app.on("will-quit", () => stopZaicodeRouterHost());
     // T-133: agent shells whose owner died (an earlier run, a crashed agent) are stopped; live ones are never touched.
     const stopOrphanShellSweeps = startZaicodeOrphanShellSweeps({
       appStartedAtMs: Date.now() - Math.round(process.uptime() * 1000),
       log: (message) => logger.info(message),
     });
-    app.on("will-quit", stopOrphanShellSweeps);
+    // app.exit 会跳过 will-quit，先在确认退出后的屏障内收口。
+    stopZaicodeBackground = () => {
+      stopZaicodeBackground = undefined;
+      stopOrphanShellSweeps();
+      stopZaicodeRouterHost();
+    };
+    app.once("will-quit", () => stopZaicodeBackground?.());
   }
   installLocalMediaPreviewProtocol(session.defaultSession.protocol, {
     isPathAuthorized: localMediaPreviewPathRegistry.isAuthorized,
@@ -2641,6 +2655,7 @@ app.on("browser-window-created", (_, win) => {
     unresponsiveRendererWindowIds.delete(win.id);
     lastHungRendererRecoveryAt.delete(win.id);
     presentationProbeGenerations.delete(win.id);
+    zaicodeSaipenProjections.syncWindow(win.id, []);
     windowWorkspaceMap.delete(win.id);
     windowTaskRealtimeHostIdMap.delete(win.id);
     if (windowUnreadCountMap.delete(win.id)) {
@@ -2692,7 +2707,9 @@ app.on("browser-window-created", (_, win) => {
       if (!win.isDestroyed() && !win.webContents.isDestroyed()) win.reload();
     }, plan.action === "safe-boot" ? 1500 : 750);
   };
+  win.webContents.on("did-navigate", () => zaicodeSaipenProjections.syncWindow(win.id, []));
   win.webContents.on("render-process-gone", (_event, details) => {
+    zaicodeSaipenProjections.syncWindow(win.id, []);
     resetShortcutRecordingForWebContents(windowWebContentsId);
     // T-735: this death was requested by a presentation recovery; the delayed
     // reload after it is already scheduled, so it is not a crash to classify.

@@ -642,6 +642,9 @@ export default {
     }
   },
   extraResources: [
+    ...(targetPlatform.os === "win32"
+      ? [{ from: "bundled-tools/owned-read.exe", to: "tools/owned-read.exe" }]
+      : []),
     { from: "out/metadata/build-meta.json", to: "build-meta.json" },
     { from: resolve(workspaceRoot, noticesFileName), to: noticesFileName },
     ...(targetPlatform.os === "darwin"
