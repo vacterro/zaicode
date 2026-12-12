@@ -17,6 +17,13 @@ import type { ZaicodeModelButton } from "./zaicodeModelButtonsModel.js";
 /** Longer than the gaps between two catalogue updates on a cold start (2.1 s measured). */
 export const ZAICODE_MODEL_BUTTONS_SETTLE_MS = 2_500;
 
+/**
+ * How many settled sets are remembered. A provider that keeps renaming its models
+ * makes a new set every time, and the window can stay open for weeks. Forgetting
+ * one only costs a repeated settle time for that set.
+ */
+export const ZAICODE_SETTLED_SETS_KEPT = 32;
+
 export function zaicodeModelButtonsSignature(
   buttons: readonly ZaicodeModelButton[] | null,
 ): string | null {
@@ -46,10 +53,20 @@ export class ZaicodeModelButtonsSettler {
     return this.#settled.has(signature);
   }
 
+  /** Remembers a settled set as the newest one and forgets the oldest above the limit. */
+  #remember(signature: string): void {
+    this.#settled.delete(signature);
+    this.#settled.add(signature);
+    for (const oldest of this.#settled) {
+      if (this.#settled.size <= ZAICODE_SETTLED_SETS_KEPT) break;
+      this.#settled.delete(oldest);
+    }
+  }
+
   /** Reports `signature` once it has stayed live for the settle time. Returns the cancel. */
   watch(signature: string, onSettled: () => void): () => void {
     const timer = setTimeout(() => {
-      this.#settled.add(signature);
+      this.#remember(signature);
       onSettled();
     }, ZAICODE_MODEL_BUTTONS_SETTLE_MS);
     return () => clearTimeout(timer);

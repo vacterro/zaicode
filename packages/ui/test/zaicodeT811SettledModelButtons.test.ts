@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
   ZAICODE_MODEL_BUTTONS_SETTLE_MS,
+  ZAICODE_SETTLED_SETS_KEPT,
   ZaicodeModelButtonsSettler,
   zaicodeModelButtonsSignature,
   zaicodeShownModelButtons,
@@ -95,6 +96,20 @@ test("M5: labels are always the live ones", () => {
   const live = [{ value: "a", label: "A (renamed)", title: "A" }];
   assert.equal(zaicodeShownModelButtons(live, sig(set("a")))![0]!.label, "A (renamed)");
   assert.equal(zaicodeModelButtonsSignature([]), null);
+});
+
+test("M7: the memory of settled sets is bounded and drops the oldest", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const settler = new ZaicodeModelButtonsSettler();
+  const settle = (signature: string) => {
+    settler.watch(signature, () => undefined);
+    t.mock.timers.tick(ZAICODE_MODEL_BUTTONS_SETTLE_MS);
+  };
+  const all = Array.from({ length: ZAICODE_SETTLED_SETS_KEPT + 10 }, (_, i) => sig(set(`model-${i}`)));
+  all.forEach(settle);
+  assert.equal(all.filter((signature) => settler.isSettled(signature)).length, ZAICODE_SETTLED_SETS_KEPT);
+  assert.equal(settler.isSettled(all[0]!), false);
+  assert.equal(settler.isSettled(all.at(-1)!), true);
 });
 
 test("M6: the toolbar decides from the settled set, and the probe watches the cold start", () => {
