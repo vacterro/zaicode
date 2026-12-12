@@ -11,6 +11,8 @@
 // parent PID now belongs to a younger process) has no owner left to read its output or stop it; it is killed with
 // its whole tree. A shell whose owner lives -- this app's agents, another app's, a terminal -- is never touched,
 // and nothing is ever selected by image name.
+//
+// T-818: what carries no such signature (Python, Node, MCP servers) is picked by zaicodeOrphanOwned.ts.
 import { execFile } from "node:child_process";
 import { join } from "node:path";
 import {
@@ -21,6 +23,11 @@ import {
   type ProcessTreeTerminatorWaitOptions,
   verifyWindowsProcessIdentityAsync,
 } from "@zcode/services/node";
+import {
+  takeZaicodeOrphanOwnedTrees,
+  zaicodeOwnedLedgerStore,
+  type ZaicodeOwnedLedgerStore,
+} from "./zaicodeOrphanOwned.js";
 
 export interface ZaicodeProcessRow {
   pid: number;
@@ -28,7 +35,10 @@ export interface ZaicodeProcessRow {
   name: string;
   /** Only filled for shells; empty for everything else. */
   commandLine: string;
+  /** Windows counts in microseconds; the fraction stays, because the identity check compares all of it. */
   createdAtMs: number;
+  /** SAIPEN's own background service: it serves every project and stays up by design, whoever started it. */
+  independent?: boolean;
 }
 
 export interface ZaicodeOrphanShell {
@@ -98,7 +108,8 @@ export function parseZaicodeProcessTable(json: string): ZaicodeProcessRow[] {
       parentPid,
       name: typeof record.n === "string" ? record.n : "",
       commandLine: typeof record.c === "string" ? record.c : "",
-      createdAtMs: Number(record.t) || 0,
+      createdAtMs: (Number(record.us) || 0) / 1000,
+      ...(record.s === true ? { independent: true } : {}),
     });
   }
   return rows;
@@ -109,13 +120,13 @@ const SYSTEM32 = join(process.env.SystemRoot || process.env.WINDIR || "C:\\Windo
 // Command lines are only read for shells, so the table stays small; UTF-8 so a non-ASCII path survives the pipe.
 const SCAN_SCRIPT = [
   "[Console]::OutputEncoding = [Text.Encoding]::UTF8",
-  "$epoch = [datetime]::new(1970, 1, 1, 0, 0, 0, [DateTimeKind]::Utc)",
   "Get-CimInstance Win32_Process | ForEach-Object {",
   "  $shell = $_.Name -match '^(ba)?sh\\.exe$'",
   "  [pscustomobject]@{",
   "    p = $_.ProcessId; pp = $_.ParentProcessId; n = $_.Name",
   "    c = if ($shell) { $_.CommandLine } else { '' }",
-  "    t = if ($_.CreationDate) { [long]($_.CreationDate.ToUniversalTime() - $epoch).TotalMilliseconds } else { 0 }",
+  "    s = $_.CommandLine -match '[\\\\/]authority_service\\.py\\b'",
+  "    us = if ($_.CreationDate) { [long](($_.CreationDate.ToUniversalTime().Ticks - 621355968000000000) / 10) } else { 0 }",
   "  }",
   "} | ConvertTo-Json -Compress",
 ].join("\n");
@@ -232,7 +243,7 @@ export const isZaicodeOwnedTree = (
   // A descendant owned by another operation is not ours to terminate.
   for (const descendant of target.descendants) {
     const current = byPid.get(descendant.pid);
-    if (!current || !sameRowIdentity(current, descendant)) return false;
+    if (!current || current.independent || !sameRowIdentity(current, descendant)) return false;
     const parent = byPid.get(current.parentPid);
     if (parent && parent.createdAtMs > current.createdAtMs) return false;
   }
@@ -301,6 +312,8 @@ export interface ZaicodeOrphanSweepDeps {
   verifyDescendants?: ZaicodeOrphanDescendantCheck;
   /** Typed production termination route. Missing terminator fails closed. */
   terminate?: ZaicodeOrphanTerminator;
+  /** T-818: the files the owners left. Without them only signed agent shells are swept. */
+  ledgers?: ZaicodeOwnedLedgerStore;
 }
 
 export interface ZaicodeOrphanSweepResult {
@@ -314,6 +327,9 @@ export interface ZaicodeOrphanSweepResult {
   released: number[];
   outcomes: Record<string, ZaicodeOrphanTerminationOutcome>;
 }
+
+const nameOf = (rows: readonly ZaicodeProcessRow[], pid: number): string =>
+  rows.find((row) => row.pid === pid)?.name ?? "?";
 
 /** One sweep: scan, pick the orphan roots born before the cutoff, kill each tree. Never throws. */
 export async function sweepZaicodeOrphanAgentShells(
@@ -337,7 +353,9 @@ export async function sweepZaicodeOrphanAgentShells(
   }
   // Shells from before this app started are fair game at once; later ones only after the owner had time to clean up.
   const cutoffMs = Math.max(appStartedAtMs, deps.now() - ZAICODE_ORPHAN_SHELL_MIN_AGE_MS);
-  result.found = selectZaicodeOrphanAgentShells(rows, cutoffMs);
+  const owned = deps.ledgers ? takeZaicodeOrphanOwnedTrees(rows, cutoffMs, deps.ledgers) : [];
+  const shells = selectZaicodeOrphanAgentShells(rows, cutoffMs);
+  result.found = [...shells, ...owned.filter((root) => !shells.some((shell) => shell.pid === root.pid))];
   if (result.found.length === 0) return result;
   let verifiedPids: ReadonlySet<number>;
   try {
@@ -418,7 +436,7 @@ export async function sweepZaicodeOrphanAgentShells(
     }
     const age = Math.round((deps.now() - orphan.createdAtMs) / 60_000);
     const command = orphan.commandLine.replace(/\s+/g, " ").slice(-160);
-    deps.log(`[zaicode-orphans] termination requested for an agent shell left without its owner: pid ${orphan.pid} (parent ${orphan.parentPid} gone), ${age} min old, ...${command}`);
+    deps.log(`[zaicode-orphans] termination requested for a process left without its owner: pid ${orphan.pid} (parent ${orphan.parentPid} gone), ${age} min old, ...${command || nameOf(rows, orphan.pid)}`);
   }
   return result;
 }
@@ -429,7 +447,7 @@ function toProcessIdentity(row: ZaicodeProcessRow): ProcessIdentity {
   return {
     pid: row.pid,
     parentPid: row.parentPid,
-    startTime: `${WINDOWS_START_TIME_PREFIX}${row.createdAtMs * 1000}`,
+    startTime: `${WINDOWS_START_TIME_PREFIX}${Math.round(row.createdAtMs * 1000)}`,
   };
 }
 
@@ -491,14 +509,16 @@ export function createZaicodeOrphanProcessAdapter(): ZaicodeOrphanProcessAdapter
 
 /** Builds production deps from one typed adapter; mandatory operations cannot be omitted. */
 export function buildZaicodeOrphanSweepDeps(
-  options: { appStartedAtMs: number; log: (message: string) => void },
+  options: { appStartedAtMs: number; log: (message: string) => void; ownedProcessDir?: string },
   adapter: ZaicodeOrphanProcessAdapter = createZaicodeOrphanProcessAdapter(),
 ): ZaicodeOrphanSweepDeps {
   const freshRowsFromScan = async (candidates: readonly ZaicodeOrphanShell[]) => {
     const fresh = await adapter.readFreshRows();
     return { fresh, verified: verifyZaicodeOrphansAgainstRows(candidates, fresh) };
   };
+  const { ownedProcessDir } = options;
   return {
+    ledgers: ownedProcessDir ? zaicodeOwnedLedgerStore(ownedProcessDir) : undefined,
     scan: scanZaicodeProcessTable,
     kill: killZaicodeProcessTree,
     log: options.log,
@@ -509,11 +529,12 @@ export function buildZaicodeOrphanSweepDeps(
       const identity = fresh.find((row) => sameRowIdentity(row, candidate));
       if (!identity || !(await adapter.verifyIdentity(toProcessIdentity(identity)))) return undefined;
       const descendants = await adapter.captureDescendants(toProcessIdentity(identity), {});
-      const descendantRows = descendants
-        .map((descendant) => fresh.find((row) => row.pid === descendant.pid && sameIdentity(descendant, row)))
-        .filter((row): row is ZaicodeProcessRow => row !== undefined);
-      // An owned descendant must match the verified sample; unknown ownership fails closed.
-      if (descendants.length !== descendantRows.length) return undefined;
+      // The second reading may fail or come back empty, so the table itself says what the tree holds. Whatever the
+      // second one adds must match the verified sample; unknown ownership fails closed.
+      const descendantRows = collectZaicodeOwnedDescendants(identity, fresh);
+      const known = (descendant: ProcessIdentity) =>
+        descendantRows.some((row) => row.pid === descendant.pid && sameIdentity(descendant, row));
+      if (!descendants.every(known)) return undefined;
       return { candidate, identity, descendants: descendantRows };
     },
     verifyOwnership: async (target) => {
@@ -545,6 +566,8 @@ export function buildZaicodeOrphanSweepDeps(
 export function startZaicodeOrphanShellSweeps(options: {
   appStartedAtMs: number;
   log: (message: string) => void;
+  /** Where Main, the Hosts and the agents keep their files. */
+  ownedProcessDir?: string;
   adapter?: ZaicodeOrphanProcessAdapter;
 }): () => void {
   if (process.platform !== "win32") return () => {};

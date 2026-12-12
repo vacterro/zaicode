@@ -15,6 +15,7 @@
  */
 import { join } from "node:path";
 import { readFile } from "node:fs/promises";
+import { recordZaicodeOwnedProcesses } from "@zcode/shared/zaicode-owned-processes";
 import { createHostDatabaseStartup } from "./hostDatabaseStartup.js";
 import { randomUUID } from "node:crypto";
 import {
@@ -193,6 +194,7 @@ type RemoteAssetDirs = Pick<
 >;
 
 const { parentPort } = process;
+recordZaicodeOwnedProcesses("host");
 
 // 进程检索体验优化：host 由 utilityProcess 拉起时外壳仍是 Electron Helper，
 // 这里根据 main 传入的窗口 label 补一层稳定的 zcode-* title，方便系统进程列表过滤。

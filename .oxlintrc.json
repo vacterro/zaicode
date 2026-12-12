@@ -337,9 +337,10 @@
     {
       // T-623: one file owns the sweep contract, the production OS adapter and
       // the wired startup; splitting them would break the mandatory wiring.
+      // T-818: re-measured at the current tree.
       "files": ["packages/desktop/src/main/zaicodeOrphanShells.ts"],
       "rules": {
-        "max-lines": ["error", { "max": 479, "skipBlankLines": true, "skipComments": true }]
+        "max-lines": ["error", { "max": 495, "skipBlankLines": true, "skipComments": true }]
       }
     },
     {

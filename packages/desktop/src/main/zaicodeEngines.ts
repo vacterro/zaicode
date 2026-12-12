@@ -35,6 +35,7 @@ import {
   type ZaicodeResetConsumeResult,
   type ZaicodeResetCredits,
 } from "@zcode/shared";
+import { keepZaicodeProcessAfterQuit } from "@zcode/shared/zaicode-owned-processes";
 import { listSharedAccounts, nodeSaiAccountsHost, probeSharedAccount, resolveSaiAccountsEngine } from "@zcode/provider-node";
 import { codexRpcCall, consumeCodexResetCredit, type CodexRpcOptions } from "./zaicodeCodexRpc.js";
 import { setWindowsDesktopTrayLimits } from "./desktopTray.js";
@@ -1367,13 +1368,15 @@ export function launchZaicodeExternalWorker(params: { cwd: string; command: stri
   const title = params.title.replace(/'/g, "''").slice(0, 120);
   const script = `$Host.UI.RawUI.WindowTitle = '${title}'; ${params.command}`;
   try {
-    const child = spawn(shell, ["-NoLogo", "-NoExit", "-Command", script], {
-      cwd: params.cwd,
-      detached: true,
-      stdio: "ignore",
-      windowsHide: false,
-      env: probeEnv({}),
-    });
+    const child = keepZaicodeProcessAfterQuit(
+      spawn(shell, ["-NoLogo", "-NoExit", "-Command", script], {
+        cwd: params.cwd,
+        detached: true,
+        stdio: "ignore",
+        windowsHide: false,
+        env: probeEnv({}),
+      }),
+    );
     child.unref();
     return { ok: true, message: `Started ${params.title}` };
   } catch (error) {

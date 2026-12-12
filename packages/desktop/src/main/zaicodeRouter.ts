@@ -1,4 +1,5 @@
 import { shell } from "electron";
+import { keepZaicodeProcessAfterQuit } from "@zcode/shared/zaicode-owned-processes";
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { zaicodeRouterBaseUrl, zaicodeRouterCliToken, zaicodeRouterDataDir } from "./zaicodeRouterTransport.js";
@@ -59,11 +60,13 @@ export function getZaicodeRouterInfo(): ZaicodeRouterInfo {
 /** Starts 9router in tray mode (`9router -t --skip-update`), the way 9router_extra's update does. */
 export function startZaicodeRouter(): { ok: boolean; message: string } {
   try {
-    const child = spawn("powershell.exe", ["-NoProfile", "-WindowStyle", "Hidden", "-Command", "9router -t --skip-update"], {
-      detached: true,
-      stdio: "ignore",
-      windowsHide: true,
-    });
+    const child = keepZaicodeProcessAfterQuit(
+      spawn("powershell.exe", ["-NoProfile", "-WindowStyle", "Hidden", "-Command", "9router -t --skip-update"], {
+        detached: true,
+        stdio: "ignore",
+        windowsHide: true,
+      }),
+    );
     child.unref();
     return { ok: true, message: "Starting 9router (tray)…" };
   } catch (error) {
@@ -88,10 +91,12 @@ export function runZaicodeRouterExtraUpdate(): { ok: boolean; message: string } 
     return { ok: false, message: describeMissingZaicodeRouterExtraUpdateScript(extraUpdateSources()) };
   }
   try {
-    const child = spawn(
-      "powershell.exe",
-      ["-NoLogo", "-NoExit", "-ExecutionPolicy", "Bypass", "-File", script],
-      { detached: true, stdio: "ignore", windowsHide: false },
+    const child = keepZaicodeProcessAfterQuit(
+      spawn("powershell.exe", ["-NoLogo", "-NoExit", "-ExecutionPolicy", "Bypass", "-File", script], {
+        detached: true,
+        stdio: "ignore",
+        windowsHide: false,
+      }),
     );
     child.unref();
     return { ok: true, message: "9router_extra update started in its own window" };

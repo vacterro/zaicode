@@ -281,6 +281,10 @@ import { startZaicodeEngines } from "./zaicodeEngines.js";
 import { isZaicodeSplashWindow, isZaicodeWindowHeld, showZaicodeSplash } from "./zaicodeSplash.js";
 import { isZaicodeProtrailWindow } from "./zaicodeProtrailGlobal.js";
 import { startZaicodeRouterHost, stopZaicodeRouterHost } from "./zaicodeRouterHost.js";
+import {
+  recordZaicodeOwnedProcesses,
+  ZAICODE_OWNED_PROCESS_DIR_ENV,
+} from "@zcode/shared/zaicode-owned-processes";
 import { startZaicodeOrphanShellSweeps } from "./zaicodeOrphanShells.js";
 import { applyZaicodeLocalTimeZone, shouldRelaunchForLocalTimeZone } from "./zaicodeTimeZone.js";
 import { zaicodePrivateSettingsPath } from "./zaicodePrivateSettings.js";
@@ -329,6 +333,9 @@ if (ZCODE_PRODUCT_FLAVOR === "zaicode" || process.env.ZCODE_ZAICODE_MODE === "1"
     app.relaunch();
     app.exit(0);
   }
+  // T-818: from here on Main, the Hosts and the agents each name the processes they start.
+  process.env[ZAICODE_OWNED_PROCESS_DIR_ENV] = join(app.getPath("userData"), "owned-processes");
+  recordZaicodeOwnedProcesses("main");
 }
 process.title = runtimeApplicationName;
 
@@ -2197,6 +2204,7 @@ app.whenReady().then(async () => {
     const stopOrphanShellSweeps = startZaicodeOrphanShellSweeps({
       appStartedAtMs: Date.now() - Math.round(process.uptime() * 1000),
       log: (message) => logger.info(message),
+      ownedProcessDir: process.env[ZAICODE_OWNED_PROCESS_DIR_ENV],
     });
     // app.exit 会跳过 will-quit，先在确认退出后的屏障内收口。
     stopZaicodeBackground = () => {

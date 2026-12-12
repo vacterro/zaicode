@@ -10,6 +10,7 @@ import { installCliProcessErrorBoundary } from "./process-errors.js";
 import { installProtocolStderrBoundary } from "./protocol-stderr.js";
 import { createProtocolProcessLifecycle } from "./protocol-lifecycle.js";
 import { isProtocolServerInvocation } from "./arguments.js";
+import { recordZaicodeOwnedProcesses } from "@zcode/shared/zaicode-owned-processes";
 
 void main();
 
@@ -23,6 +24,7 @@ async function main(): Promise<void> {
   const isProtocol = isProtocolServerInvocation(argv);
   const isTui = isTuiInvocation(argv);
   if (isProtocol) installProtocolStderrBoundary(process.stderr);
+  if (isProtocol && !argv.includes("--prepare-storage")) recordZaicodeOwnedProcesses("agent");
   const lifecycle =
     isProtocol && !argv.includes("--prepare-storage")
       ? createProtocolProcessLifecycle()

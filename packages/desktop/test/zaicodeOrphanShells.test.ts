@@ -128,21 +128,21 @@ test("O5 a shell born after the cutoff waits: its owner may be killing its own t
 test("O6 the scan's JSON: an array, a single object, missing command lines and junk rows", () => {
   const many = parseZaicodeProcessTable(
     JSON.stringify([
-      { p: 1, pp: 0, n: "System", c: "", t: 0 },
-      { p: 38228, pp: 26508, n: "bash.exe", c: agentCommand("ls"), t: 1790525963530 },
+      { p: 1, pp: 0, n: "System", c: "", us: 0 },
+      { p: 38228, pp: 26508, n: "bash.exe", c: agentCommand("ls"), us: 1790525963530123 },
       { p: "x", pp: 1, n: "bad" },
-      { p: 7, pp: 1, n: "node.exe", c: null, t: 5 },
+      { p: 7, pp: 1, n: "node.exe", c: null, us: 5000 },
     ]),
   );
   assert.deepEqual(
     many.map((entry) => [entry.pid, entry.parentPid, entry.name, entry.commandLine.length > 0, entry.createdAtMs]),
     [
       [1, 0, "System", false, 0],
-      [38228, 26508, "bash.exe", true, 1790525963530],
+      [38228, 26508, "bash.exe", true, 1790525963530.123],
       [7, 1, "node.exe", false, 5],
     ],
   );
-  assert.deepEqual(parseZaicodeProcessTable(JSON.stringify({ p: 9, pp: 1, n: "bash.exe", c: "x", t: 1 })).map((entry) => entry.pid), [9]);
+  assert.deepEqual(parseZaicodeProcessTable(JSON.stringify({ p: 9, pp: 1, n: "bash.exe", c: "x", us: 1000 })).map((entry) => entry.pid), [9]);
   assert.deepEqual(parseZaicodeProcessTable("  "), []);
 });
 

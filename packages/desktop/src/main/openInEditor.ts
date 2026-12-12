@@ -5,6 +5,7 @@ import type { OpenInEditorOptions, OpenInEditorRemoteTarget } from "@zcode/share
 import { listWSLDistros } from "@zcode/server/remote/wsl-detect.js";
 import { getEditorDefsForCurrentPlatform, resolveEditorDefAppPath } from "./editors.js";
 import { logger } from "./logger.js";
+import { startEditor } from "./startEditor.js";
 import { isDelegatedWindowsExplorerExit } from "./windowsExplorerDelegation.js";
 
 type PathKind = "file" | "directory" | "unknown";
@@ -145,7 +146,7 @@ async function openVSCodeRemoteSshFolder(
 
   if (command) {
     try {
-      await execFileAsync(command, args);
+      await startEditor(command, args);
       return { success: true };
     } catch (error) {
       if (process.platform === "win32") {
@@ -170,7 +171,7 @@ async function openVSCodeRemoteSshFolder(
 
   try {
     if (process.platform === "win32") {
-      await execFileAsync(appPath, args);
+      await startEditor(appPath, args);
     } else {
       await execFileAsync("open", ["-a", appPath, "--args", ...args]);
     }
@@ -203,7 +204,7 @@ async function openVSCodeRemoteWslFolder(
 
   if (command) {
     try {
-      await execFileAsync(command, args);
+      await startEditor(command, args);
       return { success: true };
     } catch (error) {
       if (process.platform === "win32") {
@@ -228,7 +229,7 @@ async function openVSCodeRemoteWslFolder(
 
   try {
     if (process.platform === "win32") {
-      await execFileAsync(appPath, args);
+      await startEditor(appPath, args);
     } else {
       await execFileAsync("open", ["-a", appPath, "--args", ...args]);
     }
@@ -288,7 +289,7 @@ async function openWindowsEditor(
   cliError?: unknown,
 ): Promise<OpenInEditorResult> {
   try {
-    await execFileAsync(appPath, args);
+    await startEditor(appPath, args);
     return { success: true };
   } catch (error) {
     logger.warn("[editors] 打开 Windows 编辑器失败", {
@@ -371,7 +372,7 @@ export async function openInEditor(
 
   if (def.command) {
     try {
-      await execFileAsync(def.command, [path]);
+      await startEditor(def.command, [path]);
       return { success: true };
     } catch (error) {
       if (process.platform === "win32") {
@@ -395,7 +396,7 @@ export async function openInEditor(
 
   try {
     if (process.platform === "win32") {
-      await execFileAsync(appPath, [path]);
+      await startEditor(appPath, [path]);
     } else {
       await execFileAsync("open", ["-a", appPath, path]);
     }
