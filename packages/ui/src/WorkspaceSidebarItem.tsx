@@ -347,10 +347,11 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
   isDragging?: boolean;
 }) {
   const { intl } = useZCodeIntl();
-  const workspaceZCodeState = useZCodeSessionStore((state) =>
-    selectWorkspaceZCodeState(state, tab.workspacePath, tab.workspaceIdentity),
+  // SRC-610:R005: the row reads only the active task. Subscribing to the whole
+  // workspace state object re-rendered every row on every workspace write.
+  const activeTaskId = useZCodeSessionStore(
+    (state) => selectWorkspaceZCodeState(state, tab.workspacePath, tab.workspaceIdentity).activeTaskId,
   );
-  const activeTaskId = workspaceZCodeState.activeTaskId;
   const removeTaskState = useZCodeSessionStore((state) => state.removeTaskState);
   const upsertOptimisticTaskListItem = useZCodeSessionStore(
     (state) => state.upsertOptimisticTaskListItem,
@@ -369,8 +370,6 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
   const zcodeTaskService = services.zcodeTaskService;
   const taskItemsRef = useRef(taskItems);
   taskItemsRef.current = taskItems;
-  const workspaceZCodeStateRef = useRef(workspaceZCodeState);
-  workspaceZCodeStateRef.current = workspaceZCodeState;
   const findCurrentTaskItem = useCallback((taskId: string) => {
     // 流式刷新会重建 taskItems 数组，任务操作回调如果直接依赖数组，
     // 即使任务语义没变也会换引用，继续击穿 TaskListItem 的 memo。
@@ -1110,44 +1109,67 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
   const zaicodeLiveRunIds = useZaicodeLiveRunIds(tab.workspacePath);
   // SRC-081: one minute tick, so a session that went quiet turns from "working" into STALLED by itself.
   const zaicodeStallNow = useZaicodeGatedNow(() => 60_000);
-  const zaicodeTestActivities = taskItems.map((task) => getTaskListRowActivity(task)?.testActivity).filter((activity) => activity !== undefined);
-  const zaicodeTestsCount = zaicodeTestActivities.reduce((count, activity) => count + activity.count, 0);
-  const zaicodeRunningCount = isZaicodeProductMode()
-    ? new Set([
-        ...taskItems.filter((task) => zaicodeSessionForegroundActive(task, zaicodeStallNow)).map((task) => task.taskId),
-        ...zaicodeLiveRunIds,
-      ]).size
-    : 0;
-  // T-628: background work is its own fact. A finished turn must not keep the
-  // agent's WORKING mark alive, so the row shows a separate compact BG count.
-  const zaicodeBackgroundTasks = isZaicodeProductMode()
-    ? taskItems.filter((task) => zaicodeSessionBackgroundActive(task))
-    : [];
-  const zaicodeBackgroundCount = zaicodeBackgroundTasks.length;
-  // T-633: a live background claim that has gone quiet is reported as stale,
-  // never as the agent working.
-  const zaicodeBackgroundStaleCount = zaicodeBackgroundTasks.filter((task) =>
-    zaicodeSessionBackgroundStale(task, zaicodeStallNow),
-  ).length;
-  // Active in the feed but silent for hours: it does not count as working and the row says so.
-  const zaicodeStalledTasks: ZCodeTaskMeta[] = isZaicodeProductMode()
-    ? taskItems.filter(
-        (task) =>
-          zaicodeSessionStalled(task, zaicodeStallNow) &&
-          // A background-only record is reported by the BG badge, not as a stalled turn.
-          !zaicodeSessionBackgroundActive(task) &&
-          !zaicodeLiveRunIds.includes(task.taskId),
-      )
-    : [];
-  const zaicodeStalledSince = zaicodeStalledTasks.reduce((oldest, task) => {
-    const last = zaicodeSessionLastHeard(task);
-    return oldest === 0 ? last : Math.min(oldest, last);
-  }, 0);
-  const zaicodeWaitingCount = isZaicodeProductMode()
-    ? taskItems.filter(
-        (task) => getTaskListAttention(task) !== null || Boolean(task.pendingInteraction),
-      ).length
-    : 0;
+  // SRC-610:R005: one memoized pass set per input change instead of six array
+  // passes over every task on every render of every project row.
+  const {
+    zaicodeTestActivities,
+    zaicodeTestsCount,
+    zaicodeRunningCount,
+    zaicodeBackgroundCount,
+    zaicodeBackgroundStaleCount,
+    zaicodeStalledTasks,
+    zaicodeStalledSince,
+    zaicodeWaitingCount,
+  } = useMemo(() => {
+    const zaicodeTestActivities = taskItems.map((task) => getTaskListRowActivity(task)?.testActivity).filter((activity) => activity !== undefined);
+    const zaicodeTestsCount = zaicodeTestActivities.reduce((count, activity) => count + activity.count, 0);
+    const zaicodeRunningCount = isZaicodeProductMode()
+      ? new Set([
+          ...taskItems.filter((task) => zaicodeSessionForegroundActive(task, zaicodeStallNow)).map((task) => task.taskId),
+          ...zaicodeLiveRunIds,
+        ]).size
+      : 0;
+    // T-628: background work is its own fact. A finished turn must not keep the
+    // agent's WORKING mark alive, so the row shows a separate compact BG count.
+    const zaicodeBackgroundTasks = isZaicodeProductMode()
+      ? taskItems.filter((task) => zaicodeSessionBackgroundActive(task))
+      : [];
+    const zaicodeBackgroundCount = zaicodeBackgroundTasks.length;
+    // T-633: a live background claim that has gone quiet is reported as stale,
+    // never as the agent working.
+    const zaicodeBackgroundStaleCount = zaicodeBackgroundTasks.filter((task) =>
+      zaicodeSessionBackgroundStale(task, zaicodeStallNow),
+    ).length;
+    // Active in the feed but silent for hours: it does not count as working and the row says so.
+    const zaicodeStalledTasks: ZCodeTaskMeta[] = isZaicodeProductMode()
+      ? taskItems.filter(
+          (task) =>
+            zaicodeSessionStalled(task, zaicodeStallNow) &&
+            // A background-only record is reported by the BG badge, not as a stalled turn.
+            !zaicodeSessionBackgroundActive(task) &&
+            !zaicodeLiveRunIds.includes(task.taskId),
+        )
+      : [];
+    const zaicodeStalledSince = zaicodeStalledTasks.reduce((oldest, task) => {
+      const last = zaicodeSessionLastHeard(task);
+      return oldest === 0 ? last : Math.min(oldest, last);
+    }, 0);
+    const zaicodeWaitingCount = isZaicodeProductMode()
+      ? taskItems.filter(
+          (task) => getTaskListAttention(task) !== null || Boolean(task.pendingInteraction),
+        ).length
+      : 0;
+    return {
+      zaicodeTestActivities,
+      zaicodeTestsCount,
+      zaicodeRunningCount,
+      zaicodeBackgroundCount,
+      zaicodeBackgroundStaleCount,
+      zaicodeStalledTasks,
+      zaicodeStalledSince,
+      zaicodeWaitingCount,
+    };
+  }, [taskItems, zaicodeLiveRunIds, zaicodeStallNow]);
   // SRC-051: in the "project = MAIN" view the leading glyph already spins while
   // MAIN works; the trailing badge must not repeat the same glyph in one row.
   const zaicodeMainGlyphWorking =

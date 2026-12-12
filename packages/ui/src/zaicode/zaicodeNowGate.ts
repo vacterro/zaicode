@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { subscribeZaicodeSecondClock } from "./zaicodeSecondClock.js";
 
 /**
  * Change-gated 1-second tick (T-67, SRC-049): the timer still fires every
@@ -70,15 +71,17 @@ export function useZaicodeGatedNow(
   originRef.current = originMs;
   useEffect(() => {
     setNow(readClock(reader));
-    const timer = window.setInterval(() => {
+    // SRC-610:R001: every caller used to own a 1 s interval (one per sidebar
+    // project row). They share the window's single clock now, which also stops
+    // while the window is hidden and ticks once when it is shown again.
+    return subscribeZaicodeSecondClock(() => {
       setNow((previous) => {
         const next = readClock(readerRef.current);
         if (previous === null || next === null) return next;
         const step = stepRef.current(next);
         return zaicodeNowBucketChanged(previous, next, step, originRef.current) ? next : previous;
       });
-    }, ZAICODE_NOW_STEP_SECOND_MS);
-    return () => window.clearInterval(timer);
+    });
   }, [reader]);
   return sourceChanged ? readClock(reader) : now;
 }

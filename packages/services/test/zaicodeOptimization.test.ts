@@ -196,9 +196,15 @@ test("service: getSummary and getFindings filter by project and session graceful
     makeRow({ id: "e3", project: "/projB", sessionId: "s3" }),
   ];
 
+  // SRC-610:R012: the service asks the repo for a filtered read; SQL does the filtering.
   const dummyRepo = {
     ensureReady: async () => {},
-    all: () => rows,
+    modelRequests: (filter: { project?: string | null; sessionId?: string | null }) =>
+      rows.filter(
+        (row) =>
+          (!filter.project || row.project === filter.project) &&
+          (!filter.sessionId || row.sessionId === filter.sessionId),
+      ),
   };
 
   const service = new ZaicodeOptimizationService({

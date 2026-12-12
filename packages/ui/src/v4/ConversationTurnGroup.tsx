@@ -29,6 +29,7 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible.js";
 import { ToolCallBlock } from "@/ToolCallBlocks.js";
+import { useZaicodeSecondNow } from "@/zaicode/zaicodeSecondClock.js";
 import {
   CronCreateAutomationCard,
   isCronAutomationCardToolCall,
@@ -570,7 +571,6 @@ function OffPeakTurnCards({
 // 头尾读取同一份投影工时；时钟只更新标签，不能带着整段历史重新渲染。
 function AssistantWorkDurationLabel({ segment }: { segment: ConversationTurnWorkSegment }) {
   const { intl, locale } = useZCodeIntl();
-  const [now, setNow] = useState(Date.now);
   const projectedStart =
     segment.workStatus?.state === "running" ? segment.workStatus.clockStartedAt : undefined;
   // 只有已证实的开始时间能驱动展示时钟；异常恢复数据仍保持未知。
@@ -581,12 +581,8 @@ function AssistantWorkDurationLabel({ segment }: { segment: ConversationTurnWork
     projectedStart <= Date.now()
       ? projectedStart
       : undefined;
-  useEffect(() => {
-    if (clockStartedAt === undefined) return;
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [clockStartedAt]);
+  // SRC-610:R001: the window's one shared clock, not an interval per segment.
+  const now = useZaicodeSecondNow(clockStartedAt !== undefined);
   const durationLabel = formatConversationWorkDuration(
     clockStartedAt === undefined
       ? segment.workStatus?.durationMs

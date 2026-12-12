@@ -18,6 +18,12 @@ import {
  */
 
 const POLL_MS = 5000;
+/**
+ * SRC-610:R009: a project without `.saipen/extensions/subs/` answered ENOENT
+ * on every 5 s tick (1,628 failed readdirs in one morning). Absence is
+ * re-checked this rarely; a subSaipen created meanwhile appears within it.
+ */
+export const ZAICODE_SUB_OUTBOX_MISSING_POLL_MS = 60_000;
 const OUTBOX_BYTES = 131072;
 
 export interface ZaicodeOutboxFileError {
@@ -123,6 +129,7 @@ class OutboxPoller {
       return;
     }
     this.running = true;
+    let delay = POLL_MS;
     try {
       const root = `${this.workspacePath.replace(/[\\/]+$/, "")}/.saipen/extensions/subs`;
       const roles = (await this.fileService.readdir({ path: root, includeHidden: true })).filter(
@@ -139,11 +146,13 @@ class OutboxPoller {
       this.emit(summarize(packages));
     } catch (error) {
       // An absent `.saipen/` is "no subSaipens here"; an unreadable one is not.
-      if (isMissing(error)) this.emit(null);
-      else this.emit({ ...ZAICODE_OUTBOX_EMPTY, readError: readError(error) });
+      if (isMissing(error)) {
+        this.emit(null);
+        delay = ZAICODE_SUB_OUTBOX_MISSING_POLL_MS;
+      } else this.emit({ ...ZAICODE_OUTBOX_EMPTY, readError: readError(error) });
     } finally {
       this.running = false;
-      this.schedule(POLL_MS);
+      this.schedule(delay);
     }
   }
 }

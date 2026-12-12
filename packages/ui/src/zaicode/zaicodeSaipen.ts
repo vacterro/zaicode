@@ -23,8 +23,14 @@ import {
 export { ZAICODE_SAIPEN_SHORTCUTS, type ZaicodeSaipenSnapshot } from "./zaicodeSaipenModel.js";
 
 const POLL_MS = 3000;
-/** Projects without `.saipen/` are re-checked rarely (someone may run `saipen set`). */
-const MISSING_POLL_MS = 15000;
+/**
+ * Projects without `.saipen/` are re-checked rarely (someone may run `saipen
+ * set`). SRC-610:R009: every sidebar row subscribes, so a workspace list full
+ * of non-SAIPEN projects paid one failed read per project every 15 s.
+ */
+export const ZAICODE_SAIPEN_MISSING_POLL_MS = 60_000;
+/** An unreadable (not absent) `.saipen/` is retried sooner: it may be transient. */
+const READ_ERROR_POLL_MS = 15000;
 /** Enough LOG tail for the SAIPEN side pane (~100 recent events). */
 const LOG_TAIL_BYTES = 24576;
 const BOARD_BYTES = 65536;
@@ -185,7 +191,9 @@ class SaipenPoller {
       // Only a genuinely missing directory keeps that answer.
       if (isZaicodeSaipenMissingFileError(error)) {
         if (this.snapshot !== null) this.emit(null);
+        delay = ZAICODE_SAIPEN_MISSING_POLL_MS;
       } else {
+        delay = READ_ERROR_POLL_MS;
         this.emit({
           ...parseSaipenState(""),
           ...parseSaipenBoard(""),
@@ -194,7 +202,6 @@ class SaipenPoller {
           readError: describeZaicodeSaipenReadError(error),
         });
       }
-      delay = MISSING_POLL_MS;
     } finally {
       this.running = false;
       this.schedule(delay);

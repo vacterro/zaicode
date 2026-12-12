@@ -37,7 +37,15 @@ interface OutboxFileService {
 interface Clock {
   setTimeout(callback: () => void, delay: number): number;
   clearTimeout(handle: number): void;
+  /** Wall clock for the absence backoff; `Date.now` when the clock has none. */
+  now?(): number;
 }
+
+/**
+ * SRC-610:R009: a project with no `.saipen/extensions/subs/` is re-listed this
+ * rarely. Every sweep used to readdir it and fail with ENOENT again.
+ */
+export const ZAICODE_HOST_OUTBOX_MISSING_RECHECK_MS = 60_000;
 
 function classifyReadError(error: unknown): ZaicodeOutboxReadErrorKind {
   const code = (error as { code?: unknown } | null)?.code;
@@ -63,6 +71,8 @@ function messageOf(error: unknown): string {
 export class HostOutboxReadModel {
   private snapshot: ZaicodeSubOutboxSnapshot | null = null;
   private lastError: string | null = null;
+  /** Until when a known-absent subs root is answered from the cached snapshot. */
+  private missingUntil = 0;
 
   constructor(
     private readonly workspacePath: string,
@@ -77,6 +87,8 @@ export class HostOutboxReadModel {
   /** Call from a Host-owned sweep. Does not consult document.visibilityState. */
   async readOnce(): Promise<ZaicodeSubOutboxSnapshot> {
     const root = `${this.workspacePath.replace(/[\\/]+$/, "")}/.saipen/extensions/subs`;
+    const now = this.clock.now?.() ?? Date.now();
+    if (this.snapshot && now < this.missingUntil) return this.snapshot;
     try {
       const roles = (await this.fileService.readdir({ path: root, includeHidden: true })).filter(
         isZaicodeSubOutboxRole,
@@ -110,6 +122,7 @@ export class HostOutboxReadModel {
       return this.snapshot;
     } catch (error) {
       const missing = classifyReadError(error) === "missing";
+      this.missingUntil = missing ? now + ZAICODE_HOST_OUTBOX_MISSING_RECHECK_MS : 0;
       this.lastError = messageOf(error);
       this.snapshot = {
         packages: [],

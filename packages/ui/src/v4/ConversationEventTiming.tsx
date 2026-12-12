@@ -1,61 +1,20 @@
-import { memo, useState, useSyncExternalStore } from "react";
+import { memo, useState } from "react";
 import type { ToolCallRow } from "@zcode/shared/zcode-protocol-v4";
 import { isZaicodeProductMode } from "@zcode/shared";
 import { useZaicodeSidebarPrefs } from "@/zaicode/zaicodeSidebarPrefs.js";
+import { useZaicodeSharedClock } from "@/zaicode/zaicodeSecondClock.js";
 
 // SRC-556 / T-741: ONE shared visibility-aware clock for every active event.
 // Completed events never subscribe; one tick repaints the active rows only.
-const listeners = new Set<() => void>();
-let timer: ReturnType<typeof setInterval> | undefined;
-let now = 0;
-const readClock = () => now;
-const noClock = () => 0;
-const idleSubscribe = () => () => {};
-
-export function readZaicodeEventClock(): number {
-  return now;
-}
-
-export function getZaicodeEventClockListenerCount(): number {
-  return listeners.size;
-}
-
-export function tickZaicodeEventClock(at: number = Date.now()): void {
-  now = at;
-  for (const listener of listeners) listener();
-}
-
-function syncClock() {
-  if (timer !== undefined) clearInterval(timer);
-  timer = undefined;
-  if (listeners.size === 0 || (typeof document !== "undefined" && document.hidden)) return;
-  tickZaicodeEventClock();
-  timer = setInterval(tickZaicodeEventClock, 1_000);
-}
-
-export function subscribeZaicodeEventClock(listener: () => void): () => void {
-  listeners.add(listener);
-  if (listeners.size === 1) {
-    document.addEventListener("visibilitychange", syncClock);
-    syncClock();
-  }
-  return () => {
-    listeners.delete(listener);
-    if (listeners.size === 0) {
-      document.removeEventListener("visibilitychange", syncClock);
-      syncClock();
-    }
-  };
-}
-
-/** Subscribe to the shared clock only while the event is genuinely active. */
-export function useZaicodeEventNow(live: boolean): number {
-  return useSyncExternalStore(
-    live ? subscribeZaicodeEventClock : idleSubscribe,
-    live ? readClock : noClock,
-    noClock,
-  );
-}
+// SRC-610:R001 moved the clock to `zaicodeSecondClock.ts` so every other live
+// duration in the window shares the same single interval.
+export {
+  readZaicodeSecondClock as readZaicodeEventClock,
+  getZaicodeSecondClockListenerCount as getZaicodeEventClockListenerCount,
+  tickZaicodeSecondClock as tickZaicodeEventClock,
+  subscribeZaicodeSecondClock as subscribeZaicodeEventClock,
+  useZaicodeSharedClock as useZaicodeEventNow,
+} from "@/zaicode/zaicodeSecondClock.js";
 
 const time = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
 const date = new Intl.DateTimeFormat(undefined, { month: "2-digit", day: "2-digit" });
@@ -100,7 +59,7 @@ export const ConversationEventTiming = memo(function ConversationEventTiming({
   // Measurement never changes; only visibility does.
   const displayMode = useZaicodeSidebarPrefs((state) => state.timingDisplay);
   const live = enabled && active && endedAt === undefined;
-  const current = useZaicodeEventNow(live);
+  const current = useZaicodeSharedClock(live);
   const initial = new Date(initializedAt);
   if (!enabled || displayMode === "off" || !Number.isFinite(initial.getTime())) return null;
   const started = startedAt !== undefined && Number.isFinite(new Date(startedAt).getTime()) ? startedAt : undefined;

@@ -75,7 +75,22 @@ function buildHiddenWindowsEnv(base: NodeJS.ProcessEnv = process.env): NodeJS.Pr
  * a time.
  */
 
-const RUN_TIMEOUT_MS = 30_000;
+/**
+ * SRC-610:R006: a cold `saipen status --json` took 33.25 s on a project with a
+ * 1.66 MB LOG. The old 30 s limit killed exactly the run it had paid ~6
+ * CPU-seconds for, cached the failure and spawned it again five seconds later.
+ */
+export const ZAICODE_SAIPEN_RUN_TIMEOUT_MS = 90_000;
+const RUN_TIMEOUT_MS = ZAICODE_SAIPEN_RUN_TIMEOUT_MS;
+/**
+ * SRC-610:R006: every checkpoint by any agent changes STATE / BOARD / LOG, and
+ * each change used to spawn a fresh ~6 CPU-second run (measured: two runs per
+ * 90 s for one active project). After a good answer a project is re-projected
+ * at most this often: requests inside the window share ONE trailing run that
+ * reads the files as they are when it starts, so the last change is never
+ * lost. A failed answer keeps its short retry (FAILURE_RETRY_MS).
+ */
+export const ZAICODE_SAIPEN_MIN_REPROJECT_MS = 30_000;
 const MAX_OUTPUT_BYTES = 2 * 1024 * 1024;
 /**
  * A failed read (launcher missing or busy, timeout, no JSON) is asked again
@@ -98,9 +113,6 @@ interface CacheEntry {
   projection: ZaicodeSaipenProjection | null;
   at: number;
 }
-
-const cache = new Map<string, CacheEntry>();
-const inFlight = new Map<string, Promise<ZaicodeSaipenProjection | null>>();
 
 async function fileKey(path: string): Promise<string> {
   try {
@@ -198,34 +210,125 @@ export function extractZaicodeSaipenJson(output: string): unknown {
   }
 }
 
-export async function getZaicodeSaipenProjection(projectPath: string): Promise<ZaicodeSaipenProjection | null> {
+/** What the scheduler needs from the world: file stamps, one SAIPEN run, a clock. */
+export interface ZaicodeSaipenProjectionRunner {
+  /** The cache key of the project's SAIPEN files; starts with `missing` when there is no STATE. */
+  key(projectPath: string): Promise<string>;
+  run(projectPath: string): Promise<ZaicodeSaipenProjection | null>;
+  now(): number;
+  sleep(ms: number): Promise<void>;
+}
+
+interface ProjectSlot {
+  cache?: CacheEntry;
+  /** When the last run that produced a projection started; the window is counted from it. */
+  lastGoodStartAt: number;
+  running?: { key: string; promise: Promise<ZaicodeSaipenProjection | null> };
+  /** A run that is scheduled but has not started: every request until it starts joins it. */
+  pending?: Promise<ZaicodeSaipenProjection | null>;
+  /** Identity of the scheduled run `pending` belongs to. */
+  pendingTicket?: object;
+}
+
+/** One cache, one in-flight run and one trailing run per project (SRC-610:R006). */
+export class ZaicodeSaipenProjectionScheduler {
+  private readonly slots = new Map<string, ProjectSlot>();
+
+  constructor(
+    private readonly runner: ZaicodeSaipenProjectionRunner,
+    private readonly minIntervalMs: number = ZAICODE_SAIPEN_MIN_REPROJECT_MS,
+  ) {}
+
+  async get(projectPath: string): Promise<ZaicodeSaipenProjection | null> {
+    const key = await this.runner.key(projectPath);
+    if (key.startsWith("missing")) return null;
+    const slot = this.slot(projectPath);
+    if (slot.cache && zaicodeSaipenCacheFresh(slot.cache, key, this.runner.now())) return slot.cache.projection;
+    if (slot.pending) return slot.pending;
+    if (slot.running && slot.running.key === key) return slot.running.promise;
+    return this.schedule(projectPath, slot);
+  }
+
+  private slot(projectPath: string): ProjectSlot {
+    let slot = this.slots.get(projectPath);
+    if (!slot) {
+      slot = { lastGoodStartAt: Number.NEGATIVE_INFINITY };
+      this.slots.set(projectPath, slot);
+    }
+    return slot;
+  }
+
+  private schedule(projectPath: string, slot: ProjectSlot): Promise<ZaicodeSaipenProjection | null> {
+    const ticket: object = {};
+    slot.pendingTicket = ticket;
+    slot.pending = this.runTrailing(projectPath, slot, ticket);
+    return slot.pending;
+  }
+
+  /** Clears the pending slot when THIS scheduled run starts (or fails), never a newer one. */
+  private release(slot: ProjectSlot, ticket: object): void {
+    if (slot.pendingTicket !== ticket) return;
+    slot.pendingTicket = undefined;
+    slot.pending = undefined;
+  }
+
+  private async runTrailing(
+    projectPath: string,
+    slot: ProjectSlot,
+    ticket: object,
+  ): Promise<ZaicodeSaipenProjection | null> {
+    // Yield once: `schedule` stores this promise as `slot.pending` before the
+    // body can release it, even when there is nothing to wait for.
+    await Promise.resolve();
+    try {
+      // A run for older files is still going: the next one starts after it.
+      if (slot.running) await slot.running.promise;
+      const wait = slot.lastGoodStartAt + this.minIntervalMs - this.runner.now();
+      if (wait > 0) await this.runner.sleep(wait);
+      this.release(slot, ticket);
+      // The files as they are NOW: everything that changed during the wait is in this run.
+      const key = await this.runner.key(projectPath);
+      if (key.startsWith("missing")) return null;
+      if (slot.cache && zaicodeSaipenCacheFresh(slot.cache, key, this.runner.now())) return slot.cache.projection;
+      const startedAt = this.runner.now();
+      const running = { key, promise: this.runner.run(projectPath).catch(() => null) };
+      slot.running = running;
+      const projection = await running.promise;
+      if (slot.running === running) slot.running = undefined;
+      slot.cache = { key, projection, at: this.runner.now() };
+      if (projection !== null) slot.lastGoodStartAt = startedAt;
+      return projection;
+    } catch {
+      // A stat that threw is no projection, never an unhandled rejection.
+      this.release(slot, ticket);
+      return null;
+    }
+  }
+}
+
+async function projectionKey(projectPath: string): Promise<string> {
   const memory = join(projectPath, ".saipen");
   const parts = await Promise.all([
     ...["STATE.md", "BOARD.md", "LOG.md"].map((name) => fileKey(join(memory, name))),
     journalKey(memory),
   ]);
-  const key = parts.join("|");
-  if (key.startsWith("missing")) return null;
-  const cached = cache.get(projectPath);
-  if (cached && zaicodeSaipenCacheFresh(cached, key, Date.now())) return cached.projection;
-  const running = inFlight.get(projectPath);
-  if (running) return running;
-  const task = (async () => {
-    const home = await resolveZaicodeSaipenHome(projectPath);
-    let projection: ZaicodeSaipenProjection | null;
-    if (!home) {
-      projection = null;
-    } else {
-      try {
-        const output = await runStatus(join(home, "bin", "saipen.cmd"), projectPath);
-        projection = normalizeZaicodeSaipenStatus(extractZaicodeSaipenJson(output), Date.now());
-      } catch {
-        projection = null;
-      }
-    }
-    cache.set(projectPath, { key, projection, at: Date.now() });
-    return projection;
-  })().finally(() => inFlight.delete(projectPath));
-  inFlight.set(projectPath, task);
-  return task;
+  return parts.join("|");
+}
+
+async function runProjection(projectPath: string): Promise<ZaicodeSaipenProjection | null> {
+  const home = await resolveZaicodeSaipenHome(projectPath);
+  if (!home) return null;
+  const output = await runStatus(join(home, "bin", "saipen.cmd"), projectPath);
+  return normalizeZaicodeSaipenStatus(extractZaicodeSaipenJson(output), Date.now());
+}
+
+const scheduler = new ZaicodeSaipenProjectionScheduler({
+  key: projectionKey,
+  run: runProjection,
+  now: () => Date.now(),
+  sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+});
+
+export function getZaicodeSaipenProjection(projectPath: string): Promise<ZaicodeSaipenProjection | null> {
+  return scheduler.get(projectPath);
 }

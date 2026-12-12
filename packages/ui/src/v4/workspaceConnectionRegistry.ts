@@ -152,6 +152,29 @@ function releaseEntry(entry: RegistryEntry): void {
   });
 }
 
+/** Windows folders compare without case, slash style or a trailing separator. */
+function comparableWorkspaceKey(workspaceKey: string): string {
+  return workspaceKey.replace(/\//g, "\\").replace(/\\+$/, "").toLowerCase();
+}
+
+/**
+ * SRC-610:R011: does a pane still hold (or keep warm) the local conversation
+ * connection of this workspace? The idle runtime reaper never releases one.
+ */
+export function isLocalWorkspaceConnectionOpen(
+  workspacePath: string,
+  workspaceIdentity?: string,
+): boolean {
+  const wanted = comparableWorkspaceKey(workspaceIdentity?.trim() || workspacePath);
+  const prefix = `${LOCAL_WORKSPACE_CONNECTION_ENDPOINT} `;
+  for (const key of registry.keys()) {
+    if (key.startsWith(prefix) && comparableWorkspaceKey(key.slice(prefix.length)) === wanted) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * 取/建某 endpoint+workspace 的共享 conversation 连接，refCount++。
  * agentService 由调用方（V4PaneConversationProvider 经 useWorkspaceServicesResolution）解析；

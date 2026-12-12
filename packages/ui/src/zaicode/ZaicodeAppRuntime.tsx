@@ -83,6 +83,7 @@ import { useZaicodeUnseenDoneWatch } from "./zaicodeUnseenDone.js";
 import { startZaicodeWorkerRecording } from "./zaicodeWorkerRecovery.js";
 import { useZaicodeWorkerWatch } from "./zaicodeWorkerWatch.js";
 import { useZaicodeBackgroundSupervisor } from "./zaicodeBackgroundSupervisor.js";
+import { useZaicodeIdleRuntimeReaper } from "./zaicodeIdleRuntimeReaper.js";
 import { ZaicodeSaipeggleHost } from "./saipeggle/ZaicodeSaipeggleView.js";
 import { ZaicodeProtrailOverlay } from "./protrail/ZaicodeProtrailOverlay.js";
 
@@ -402,6 +403,17 @@ function useZaicodeCrashSafety(): void {
   useZaicodeSidebarPaste(); // T-480 (SRC-343): hover Ctrl+V pastes to the hovered sidebar row.
 }
 
+/** SRC-610:R011: an idle workspace's agent app-server is released after a keep-warm window. */
+function useZaicodeIdleRuntimeExpiry(): void {
+  const accessor = useOptionalBaseWorkspaceServices();
+  const activeWorkspacePath = useTabStore((state) => state.activeWorkspacePath);
+  useZaicodeIdleRuntimeReaper(
+    accessor?.zcodeAgentService ?? null,
+    accessor?.zcodeTaskService ?? null,
+    activeWorkspacePath,
+  );
+}
+
 /**
  * A3 audit smart mode (T-66, SRC-049): the renderer owns the clock. Every tick
  * pushes the open projects to the audit service and runs one smart sweep — an
@@ -448,6 +460,7 @@ export function ZaicodeAppRuntime() {
   useZaicodePixelSnap();
   useZaicodeSchedulerPublishers();
   useZaicodeAuditSmartPoller();
+  useZaicodeIdleRuntimeExpiry();
   useZaicodeTimerEngine();
   useZaicodeRouterAutoSetup();
   // T-134: ZAICODE, SAIPEN and SAIMAIL updates (Settings -> ZAICODE); their sounds play wherever you are.

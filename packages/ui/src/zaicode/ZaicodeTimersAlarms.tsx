@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { cn } from "@/components/lib/utils.js";
 import {
   describeZaicodeTimer,
@@ -15,6 +15,7 @@ import {
 } from "./zaicodeTimers.js";
 import { resolveZaicodeTarget, zaicodeQuickMoment, ZAICODE_DURATION_PRESETS } from "./zaicodeDuration.js";
 import { useZaicodeTimers } from "./zaicodeTimerStore.js";
+import { useZaicodeSecondNow } from "./zaicodeSecondClock.js";
 import {
   formatTimerMoment,
   REPEAT_LABELS,
@@ -78,12 +79,9 @@ function draftOf(timer: ZaicodeTimer): Draft {
 }
 
 export function useNowTick(): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, []);
-  return now;
+  // SRC-610:R001: the window's one shared, visibility-aware clock. The timer
+  // ENGINE keeps its own clock: an alarm must fire while the window is hidden.
+  return useZaicodeSecondNow(true);
 }
 
 /** Form shared by Alarms and Calendar: name, when, repeat, then notification & sound. */

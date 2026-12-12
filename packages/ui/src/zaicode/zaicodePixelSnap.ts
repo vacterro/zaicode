@@ -113,6 +113,11 @@ function snapAll(elements: Iterable<HTMLElement>): void {
 
 let installed = false;
 
+/** Attributes that make an element a snap target; watched across the whole document. */
+const TARGET_ATTRIBUTES = ["data-zaicode-pixel-snap", "data-v4-timeline-content-column", "data-v4-composer-dock-content"];
+/** Attributes that move a target; watched on the targets and their ancestors only. */
+const LAYOUT_ATTRIBUTES = ["class", "style"];
+
 /**
  * Keeps centred columns on whole pixels: after every window or panel resize,
  * after relevant layout changes and when a target mounts. Unrelated DOM
@@ -144,6 +149,11 @@ export function installZaicodePixelSnap(): () => void {
   const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver((entries) => {
     for (const entry of entries) markRelated(entry.target);
   });
+  // SRC-610:R003: class / style changes matter only on a target and its
+  // ancestors (what positions a centred column). Watching them on the whole
+  // document ran this callback for every hover class and inline style written
+  // anywhere in the window, while streaming once per React commit.
+  const layoutAttributes = new MutationObserver((records) => handleRecords(records));
   const syncObserved = () => {
     const next = new Set<Element>();
     for (const target of targets) {
@@ -157,18 +167,24 @@ export function installZaicodePixelSnap(): () => void {
     for (const element of next) if (!observed.has(element)) observer?.observe(element);
     observed.clear();
     for (const element of next) observed.add(element);
+    layoutAttributes.disconnect();
+    for (const element of observed) layoutAttributes.observe(element, { attributes: true, attributeFilter: LAYOUT_ATTRIBUTES });
   };
-  const register = (element: HTMLElement) => {
-    if (targets.has(element)) return;
+  const register = (element: HTMLElement): boolean => {
+    if (targets.has(element)) return false;
     targets.add(element);
     dirty.add(element);
+    return true;
   };
-  const discover = (root: Element) => {
-    if (root instanceof HTMLElement && root.matches(ZAICODE_PIXEL_SNAP_SELECTOR)) register(root);
+  /** Registers targets in a new subtree; true when the target set grew. */
+  const discover = (root: Element): boolean => {
+    let grew = false;
+    if (root instanceof HTMLElement && root.matches(ZAICODE_PIXEL_SNAP_SELECTOR)) grew = register(root) || grew;
     // 初次仅扫描一次；随后只检查新增子树，绝不因别处刷新重扫整个 document。
     if (root.childElementCount > 0) {
-      for (const element of root.querySelectorAll<HTMLElement>(ZAICODE_PIXEL_SNAP_SELECTOR)) register(element);
+      for (const element of root.querySelectorAll<HTMLElement>(ZAICODE_PIXEL_SNAP_SELECTOR)) grew = register(element) || grew;
     }
+    return grew;
   };
   const prune = () => {
     for (const element of targets) {
@@ -188,31 +204,61 @@ export function installZaicodePixelSnap(): () => void {
     if (event.target instanceof Element) markRelated(event.target);
     else scheduleAll();
   };
-  discover(document.body);
-  syncObserved();
-  window.addEventListener("resize", scheduleAll);
-  document.addEventListener("transitionend", geometryChanged, true);
-  document.addEventListener("scroll", geometryChanged, true);
-  const mutations = new MutationObserver((records) => {
+  // SRC-610:R003: a scrolling transcript contains the snapped column, and the
+  // capture-phase listener re-measured it on every scroll frame. Vertical
+  // scrolling cannot move a left edge, so x-only targets are re-measured only
+  // when the scroller's scrollLeft moved; `xy` targets still follow every step.
+  const scrollLeftOf = new WeakMap<Element, number>();
+  const scrolled = (event: Event) => {
+    const scroller = event.target;
+    if (!(scroller instanceof Element)) {
+      scheduleAll();
+      return;
+    }
+    const horizontal = scrollLeftOf.get(scroller) !== scroller.scrollLeft;
+    scrollLeftOf.set(scroller, scroller.scrollLeft);
+    for (const target of targets) {
+      if (!scroller.contains(target)) continue;
+      if (horizontal || target.dataset.zaicodePixelSnap === "xy") dirty.add(target);
+    }
+    schedule();
+  };
+  const handleRecords = (records: MutationRecord[]) => {
     const previousCount = targets.size;
+    let structureChanged = false;
     for (const record of records) {
       if (record.type === "childList") {
-        for (const added of record.addedNodes) if (added instanceof Element) discover(added);
+        for (const added of record.addedNodes) {
+          if (!(added instanceof Element)) continue;
+          if (discover(added)) structureChanged = true;
+          // A known target moved under a new parent: its ancestor chain changed.
+          else if (!structureChanged) for (const target of targets) if (added.contains(target)) structureChanged = true;
+        }
         for (const target of targets) if (target.parentElement === record.target) dirty.add(target);
       } else if (record.target instanceof HTMLElement) {
         // 自己的校正写入不触发下一轮；外部锚点/布局的 style 更新仍须重新测量。
         if (record.attributeName === "style" && APPLIED.get(record.target)?.writtenStyle === record.target.style.cssText) continue;
-        if (record.target.matches(ZAICODE_PIXEL_SNAP_SELECTOR)) register(record.target);
+        if (record.target.matches(ZAICODE_PIXEL_SNAP_SELECTOR) && register(record.target)) structureChanged = true;
         markRelated(record.target);
       }
     }
     prune();
-    if (previousCount !== targets.size || records.some(record => record.type === "childList")) syncObserved();
+    // SRC-610:R003: the ancestor walk ran on every childList batch (one per
+    // streaming commit); it runs only when the targets or their chains changed.
+    if (structureChanged || previousCount !== targets.size) syncObserved();
     schedule();
-  });
+  };
+  discover(document.body);
+  syncObserved();
+  window.addEventListener("resize", scheduleAll);
+  document.addEventListener("transitionend", geometryChanged, true);
+  document.addEventListener("scroll", scrolled, true);
+  // Whole document: insertions (new targets) and the attributes that MAKE a
+  // target. Class / style are watched on the target chains only (above).
+  const mutations = new MutationObserver(handleRecords);
   mutations.observe(document.body, {
     childList: true, subtree: true, attributes: true,
-    attributeFilter: ["class", "style", "data-zaicode-pixel-snap", "data-v4-timeline-content-column", "data-v4-composer-dock-content"],
+    attributeFilter: TARGET_ATTRIBUTES,
   });
   void document.fonts?.ready.then(scheduleAll);
   schedule();
@@ -221,9 +267,10 @@ export function installZaicodePixelSnap(): () => void {
     installed = false;
     window.removeEventListener("resize", scheduleAll);
     document.removeEventListener("transitionend", geometryChanged, true);
-    document.removeEventListener("scroll", geometryChanged, true);
+    document.removeEventListener("scroll", scrolled, true);
     observer?.disconnect();
     mutations.disconnect();
+    layoutAttributes.disconnect();
     if (frame !== null) window.cancelAnimationFrame(frame);
     for (const [element, entry] of APPLIED) restore(element, entry);
     APPLIED.clear();

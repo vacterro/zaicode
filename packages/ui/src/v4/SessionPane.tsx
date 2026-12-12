@@ -567,6 +567,9 @@ const QUEUE_EDIT_VERIFY_TIMEOUT_MS = 4_000;
  *   使回调在流式增量期间保持稳定引用，避免把新函数灌进 memo 子组件触发无谓重渲染；
  * - 模型表单的本地输入 state 下沉到对应子组件，输入时不牵动整个 pane。
  */
+/** SRC-610:R004: the share units of a pane that is not sharing; one identity, so nothing downstream re-renders. */
+const NO_SHARE_RENDER_UNITS: ReturnType<typeof buildConversationTurnRenderUnits> = [];
+
 export function SessionPane({
   paneId,
   sessionId: rawSessionId,
@@ -816,9 +819,12 @@ export function SessionPane({
     enabled: shareSelectionPanelVisible,
     onDismiss: dismissShareSelectionPanel,
   });
+  // SRC-610:R004: the share selection is the only reader of these units. They
+  // were rebuilt over the whole row window on every streaming delta while
+  // sharing was closed; now they are built only while a partial share is open.
   const shareRenderUnits = useMemo(
-    () => buildConversationTurnRenderUnits(snapshot?.rows.window ?? []),
-    [snapshot?.rows.window],
+    () => (shareActive ? buildConversationTurnRenderUnits(snapshot?.rows.window ?? []) : NO_SHARE_RENDER_UNITS),
+    [shareActive, snapshot?.rows.window],
   );
   const shareItems = useMemo(
     () =>

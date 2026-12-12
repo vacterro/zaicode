@@ -5,6 +5,7 @@ import { useZaicodeRetryLedger } from "./zaicodeRetryPolicy.js";
 import { useZaicodeUiPrefs } from "./zaicodeUiPrefs.js";
 import { useZaicodeSessionBriefs } from "./zaicodeContinue.js";
 import { getZaicodeRecoveryStatus } from "./zaicodeBackgroundSupervisor.js";
+import { useZaicodeSecondNow } from "./zaicodeSecondClock.js";
 
 /**
  * SRC-082 & T-505: an automatic retry or recovery that nobody can see is a hole.
@@ -17,7 +18,9 @@ export function ZaicodeRetryLedgerChip() {
   const pending = useZaicodeRetryLedger((state) => state.pending);
   const halted = useZaicodeRetryLedger((state) => state.halted);
   const briefs = useZaicodeSessionBriefs((state) => state.sessions);
-  const [now, setNow] = useState(() => Date.now());
+  // SRC-610:R001: the shared clock, subscribed only while something counts down.
+  const [live, setLive] = useState(false);
+  const now = useZaicodeSecondNow(live);
 
   const entries = Object.values(pending).sort((left, right) => left.nextAt - right.nextAt);
   const recovering = briefs
@@ -32,9 +35,7 @@ export function ZaicodeRetryLedgerChip() {
 
   const active = entries.length > 0 || recovering.length > 0;
   useEffect(() => {
-    if (!active) return undefined;
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
+    setLive(active);
   }, [active]);
   if (!active && !halted) return null;
 

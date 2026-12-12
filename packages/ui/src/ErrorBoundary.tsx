@@ -11,7 +11,7 @@ import {
   ZCODE_BUILD_TIME,
 } from "@zcode/shared";
 import { DesktopWindowFrame } from "@/DesktopWindowFrame.js";
-import { MESSAGES } from "@/i18n/messages.js";
+import { FALLBACK_LOCALE_MESSAGES, getLocaleMessages } from "@/i18n/localeMessages.js";
 import { logger } from "@/logger.js";
 import { reportReactErrorToArms } from "@/lib/reactErrorArmsTelemetry.js";
 import { cn } from "@/components/lib/utils.js";
@@ -213,7 +213,9 @@ function resolveBoundaryLocale(): Locale {
 
 function formatBoundaryMessage(id: string): string {
   const locale = resolveBoundaryLocale();
-  const messages = MESSAGES[locale];
+  // SRC-610:R010: locales load on demand; the boundary never starts a load
+  // while the tree is crashing, it uses what is already there.
+  const messages = getLocaleMessages(locale) ?? FALLBACK_LOCALE_MESSAGES;
   return messages[id] ?? id;
 }
 

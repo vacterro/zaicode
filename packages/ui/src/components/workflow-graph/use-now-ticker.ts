@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useZaicodeSecondNow } from "@/zaicode/zaicodeSecondClock.js";
 
 /** 倒计时的自然粒度：秒级文案再快一格文字也不会变。 */
 export const NOW_TICKER_INTERVAL_MS = 1_000;
@@ -12,12 +13,16 @@ export const NOW_TICKER_INTERVAL_MS = 1_000;
  * 只是粒度从 30 秒收到 1 秒——这里显示的是秒。
  */
 export function useNowTicker(active: boolean, intervalMs: number = NOW_TICKER_INTERVAL_MS): number {
+  // SRC-610:R001: a 1 s ticker is the window's one shared, visibility-aware
+  // clock; only another cadence keeps its own interval.
+  const shared = intervalMs === NOW_TICKER_INTERVAL_MS;
+  const sharedNow = useZaicodeSecondNow(active && shared);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    if (!active) return undefined;
+    if (!active || shared) return undefined;
     setNow(Date.now());
     const timer = setInterval(() => setNow(Date.now()), intervalMs);
     return () => clearInterval(timer);
-  }, [active, intervalMs]);
-  return now;
+  }, [active, intervalMs, shared]);
+  return shared ? sharedNow : now;
 }

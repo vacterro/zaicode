@@ -50,6 +50,7 @@ import { exportAllSessionDriftMarkdown } from "./zaicodeDriftNativeExport.js";
 import { ZaicodeDriftSettings } from "./ZaicodeDriftSettings.js";
 import { useDriftCaptureStore } from "./zaicodeDriftCaptureStore.js";
 import { joinPath } from "./zaicodeDriftCaptureSupport.js";
+import { useZaicodeSecondNow } from "./zaicodeSecondClock.js";
 /**
  * Quick3 Production-Grade Orchestration UX.
  * 4 clear areas:
@@ -142,7 +143,8 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
   const audits = services.audits;
   const baseServices = useOptionalBaseWorkspaceServices();
   const platform = useOptionalPlatform();
-  const [now, setNow] = useState(() => Date.now());
+  // SRC-610:R001: the window's one shared, visibility-aware clock.
+  const now = useZaicodeSecondNow(Boolean(audits));
   const [archiving, setArchiving] = useState(false);
   const [startingBatch, setStartingBatch] = useState(false);
   const [capturingDrift, setCapturingDrift] = useState(false);
@@ -185,7 +187,6 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
 
   useEffect(() => {
     if (!audits) return;
-    const clock = window.setInterval(() => setNow(Date.now()), 1000);
     const handlePoll = () => {
       if (typeof document !== "undefined" && document.hidden) return;
       void useZaicodeAuditStore.getState().refresh(audits, services.jobs);
@@ -200,7 +201,6 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
       document.addEventListener("visibilitychange", onVisibilityChange);
     }
     return () => {
-      window.clearInterval(clock);
       window.clearInterval(poll);
       if (typeof document !== "undefined") {
         document.removeEventListener("visibilitychange", onVisibilityChange);

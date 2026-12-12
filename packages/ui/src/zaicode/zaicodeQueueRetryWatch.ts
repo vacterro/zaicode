@@ -16,6 +16,7 @@ import {
 } from "./zaicodeRetryPolicy.js";
 import { useZaicodeUiPrefs } from "./zaicodeUiPrefs.js";
 import { useZaicodeLiveRuns } from "./zaicodeLiveRuns.js";
+import { createZaicodeFrameCoalescer } from "./zaicodeFrameCoalescer.js";
 import {
   currentZaicodeRetrySafety,
   zaicodeRecoveryClaimed,
@@ -289,11 +290,14 @@ export function useZaicodeQueueRetryWatch(): void {
       }
     };
 
-    const unsubscribeBriefs = useZaicodeSessionBriefs.subscribe(sweep);
-    const unsubscribePrefs = useZaicodeUiPrefs.subscribe(sweep);
-    const unsubscribeLive = useZaicodeLiveRuns.subscribe(sweep);
+    // SRC-610:R015: store writes ask for a sweep; one sweep per frame answers them all.
+    const coalesced = createZaicodeFrameCoalescer(sweep);
+    const requestSweep = () => coalesced.request();
+    const unsubscribeBriefs = useZaicodeSessionBriefs.subscribe(requestSweep);
+    const unsubscribePrefs = useZaicodeUiPrefs.subscribe(requestSweep);
+    const unsubscribeLive = useZaicodeLiveRuns.subscribe(requestSweep);
     const unsubscribeHalt = useZaicodeRetryLedger.subscribe((state, previous) => {
-      if (state.halted !== previous.halted) sweep();
+      if (state.halted !== previous.halted) requestSweep();
     });
     const interval = window.setInterval(sweep, SWEEP_MS);
     sweep();
@@ -303,6 +307,7 @@ export function useZaicodeQueueRetryWatch(): void {
       unsubscribePrefs();
       unsubscribeLive();
       unsubscribeHalt();
+      coalesced.dispose();
       window.clearInterval(interval);
       for (const sessionId of [...watches.keys()]) clearWatch(sessionId);
     };

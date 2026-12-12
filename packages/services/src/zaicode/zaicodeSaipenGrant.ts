@@ -7,6 +7,7 @@ import {
   runLauncherDefault,
   type ZaicodeSaipenOwnershipDeps,
 } from "./zaicodeSaipenOwnership.js";
+import { runSaipenStatus } from "./zaicodeSaipenStatusShare.js";
 
 /**
  * Read the persistent continuation grant SAIPEN itself verifies.
@@ -65,7 +66,7 @@ export async function readSaipenPersistentGrant(
   const runner = deps.runLauncher ?? runLauncherDefault;
   let output: string;
   try {
-    output = await runner(launcher, ["status", "--json", "--project-root", workspacePath], workspacePath);
+    output = await runSaipenStatus(runner, runLauncherDefault, launcher, workspacePath);
   } catch (error) {
     const detail = describeError(error);
     deps.logger?.warn?.(`ZAICODE autopilot: SAIPEN status query failed: ${detail}`);

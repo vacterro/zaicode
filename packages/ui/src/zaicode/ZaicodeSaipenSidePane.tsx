@@ -5,6 +5,7 @@ import { ZAICODE_WAITING_COLOR, isZaicodeHumanBlocker } from "@zcode/shared";
 import { cn } from "@/components/lib/utils.js";
 import { Checkbox } from "@/components/ui/checkbox.js";
 import { useZaicodeSaipen, useZaicodeSaipenRefresh } from "./zaicodeSaipen.js";
+import { useZaicodeSecondNow } from "./zaicodeSecondClock.js";
 import { useZaicodeProjectRuntime, zaicodeSaipenHeadline } from "./zaicodeProjectRuntime.js";
 import {
   saipenBoardShares,
@@ -231,17 +232,13 @@ export function ZaicodeSaipenSidePane({
   const [logOrder, setLogOrder] = useState<ZaicodeLogOrder>(readLogOrder);
   const [ticketOrder, setTicketOrder] = useState<ZaicodeTicketOrder>(readTicketOrder);
   const [findQuery, setFindQuery] = useState("");
-  const [now, setNow] = useState(() => Date.now());
+  // SRC-610:R001: the window's one shared, visibility-aware clock.
+  const now = useZaicodeSecondNow(true);
   const [changedAt, setChangedAt] = useState<number | null>(null);
   const seenEventsRef = useRef<Set<string> | null>(null);
   const seenTicketsRef = useRef<Map<string, ZaicodeSaipenSection> | null>(null);
   const logRef = useRef<HTMLOListElement | null>(null);
   const projectName = workspacePath.split(/[\\/]/).filter(Boolean).at(-1) ?? workspacePath;
-
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, []);
 
   const toggle = (section: PaneSection) =>
     setOpen((current) => {

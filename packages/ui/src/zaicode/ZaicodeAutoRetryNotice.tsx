@@ -3,11 +3,14 @@ import { RotateCw, X } from "lucide-react";
 import type { ZaicodeAutoRetryState } from "./zaicodeAutoRetry.js";
 import { ZaicodeAutoRetryButton } from "./ZaicodeAutoRetryButton.js";
 import { getZaicodeRecoveryStatus } from "./zaicodeBackgroundSupervisor.js";
+import { useZaicodeSecondNow } from "./zaicodeSecondClock.js";
 import { useZaicodeSessionBriefs } from "./zaicodeContinue.js";
 
 /** One line under the error banner: when the next automatic retry happens, and how to stop it. */
 export function ZaicodeAutoRetryNotice({ state }: { state: ZaicodeAutoRetryState }) {
-  const [now, setNow] = useState(() => Date.now());
+  // SRC-610:R001: the shared clock, subscribed only while a retry counts down.
+  const [live, setLive] = useState(false);
+  const now = useZaicodeSecondNow(live);
   const briefs = useZaicodeSessionBriefs((s) => s.sessions);
   const brief = state.sessionId ? briefs.find((b) => b.sessionId === state.sessionId) : null;
   const recovery = brief ? getZaicodeRecoveryStatus(brief, { now }) : null;
@@ -22,11 +25,10 @@ export function ZaicodeAutoRetryNotice({ state }: { state: ZaicodeAutoRetryState
   useEffect(() => {
     setClosed(false);
   }, [state.attempts, state.exhausted, state.armed]);
+  const counting = Boolean(state.nextAt || recoveryNextAt);
   useEffect(() => {
-    if (!state.nextAt && !recoveryNextAt) return;
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, [state.nextAt, recoveryNextAt]);
+    setLive(counting);
+  }, [counting]);
   if (closed) return null;
   if (!state.available && !state.exhausted && (!recovery || recovery.status === "DONE")) return null;
   const seconds = state.nextAt ? Math.max(0, Math.ceil((state.nextAt - now) / 1000)) : null;

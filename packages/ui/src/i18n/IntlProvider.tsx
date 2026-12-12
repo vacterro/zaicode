@@ -16,7 +16,7 @@ import {
   readSafeLocalStorage,
   writeSafeLocalStorage,
 } from "@/lib/browserEnvironment.js";
-import { MESSAGES } from "./messages.js";
+import { FALLBACK_LOCALE_MESSAGES, getLocaleMessages, loadLocaleMessages } from "./localeMessages.js";
 
 /** 简易 intl 工具：根据 id 查找翻译，支持 {key} 占位符替换 */
 export interface IntlInstance {
@@ -99,9 +99,7 @@ function shouldApplyLocaleBroadcastMessage(
   return true;
 }
 
-function createIntl(locale: Locale): IntlInstance {
-  // noUncheckedIndexedAccess：用 ?? 回退到默认语言的翻译
-  const messages = MESSAGES[locale] ?? MESSAGES[DEFAULT_LOCALE]!;
+function createIntl(messages: Record<string, string>): IntlInstance {
   return {
     formatMessage({ id, defaultMessage }, values) {
       let msg = messages[id] ?? defaultMessage ?? id;
@@ -349,7 +347,28 @@ export function ZCodeIntlProvider({
     document.documentElement.dir = localeDirection(locale);
   }, [locale]);
 
-  const intl = useMemo(() => createIntl(locale), [locale]);
+  // SRC-610:R010: a locale is its own chunk. Until the active one has loaded,
+  // the last loaded messages stay on screen (en-US on a cold start), so a
+  // locale switch never flashes raw keys.
+  const [messages, setMessages] = useState<Record<string, string>>(
+    () => getLocaleMessages(locale) ?? FALLBACK_LOCALE_MESSAGES,
+  );
+  useEffect(() => {
+    const ready = getLocaleMessages(locale);
+    if (ready) {
+      setMessages(ready);
+      return undefined;
+    }
+    let disposed = false;
+    void loadLocaleMessages(locale).then((next) => {
+      if (!disposed) setMessages(next);
+    });
+    return () => {
+      disposed = true;
+    };
+  }, [locale]);
+  const activeMessages = getLocaleMessages(locale) ?? messages;
+  const intl = useMemo(() => createIntl(activeMessages), [activeMessages]);
 
   const value = useMemo<IntlContextValue>(
     () => ({ intl, locale, localePreference, setLocale, setLocalePreference }),

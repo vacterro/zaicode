@@ -1,6 +1,7 @@
 import { execFile as nodeExecFile } from "node:child_process";
 import { readdir, readFile } from "node:fs/promises";
 import os from "node:os";
+import { shareProcessTableReader, type SharedProcessTableOptions } from "./sharedProcessTable.js";
 
 
 /**
@@ -179,11 +180,20 @@ interface CreateProcessResourceTableReaderOptions {
   execFile?: ExecFileFn;
   readdir?: (path: string) => Promise<string[]>;
   readFile?: (path: string) => Promise<string>;
+  /** SRC-610:R014: one machine table shared by every Host through this file. */
+  share?: SharedProcessTableOptions;
 }
 
 /** 按平台读取整机进程表；任何失败都返回 undefined（本轮跳过），不抛错 */
 export function createProcessResourceTableReader(
   options: CreateProcessResourceTableReaderOptions = {},
+): ProcessResourceTableReader {
+  const read = createPlatformProcessResourceTableReader(options);
+  return options.share ? shareProcessTableReader(read, options.share) : read;
+}
+
+function createPlatformProcessResourceTableReader(
+  options: CreateProcessResourceTableReaderOptions,
 ): ProcessResourceTableReader {
   const platform = options.platform ?? process.platform;
   const execFile = options.execFile ?? defaultExecFile;
@@ -292,7 +302,9 @@ export function createProcessResourceSampler(
       // 关窗后的迟到 IO 不能改变下一次打开窗口的采样基线。
       signal?.throwIfAborted();
       if (!rows) return undefined;
-      const at = now();
+      // A shared table carries when it was read; the CPU delta divides by that moment.
+      const sampledAt = (rows as { sampledAt?: unknown }).sampledAt;
+      const at = typeof sampledAt === "number" && Number.isFinite(sampledAt) ? sampledAt : now();
       const samples = new Map<number, ProcessResourceSample>();
       for (const row of rows) {
         const baseline = baselines.get(row.pid);

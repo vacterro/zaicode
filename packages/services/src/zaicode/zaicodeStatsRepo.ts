@@ -497,6 +497,32 @@ export class ZaicodeStatsRepo {
     return this.database.prepare("SELECT * FROM zaicode_stats_events ORDER BY at").all().map(toRow);
   }
 
+  /**
+   * SRC-610:R012 (audit H6): the optimAIzr read. Kind, project, session and the
+   * time window are filtered by SQLite (idx_zaicode_stats_events_kind_at), never
+   * by mapping the whole table into JavaScript first.
+   */
+  modelRequests(filter: { project?: string | null; sessionId?: string | null; since?: number | null }): ZaicodeStatsEventRow[] {
+    const clauses = ["kind = 'model.request'"];
+    const args: Array<string | number> = [];
+    if (filter.since !== undefined && filter.since !== null && Number.isFinite(filter.since)) {
+      clauses.push("at >= ?");
+      args.push(Math.max(0, Math.trunc(filter.since)));
+    }
+    if (filter.project) {
+      clauses.push("project = ?");
+      args.push(filter.project);
+    }
+    if (filter.sessionId) {
+      clauses.push("session_id = ?");
+      args.push(filter.sessionId);
+    }
+    return this.database
+      .prepare(`SELECT * FROM zaicode_stats_events WHERE ${clauses.join(" AND ")} ORDER BY at`)
+      .all(...args)
+      .map(toRow);
+  }
+
   /** One keyset page from a fixed completion horizon; terminal jobs remain unchanged. */
   finishedJobsPage(scan: ZaicodeStatsScan): { rows: Record<string, unknown>[]; until: number } {
     const terminal = "status IN ('completed', 'failed', 'cancelled') AND finished_at IS NOT NULL";

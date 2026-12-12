@@ -18,11 +18,14 @@ import {
 export interface ZaicodeOptimizationServiceDeps {
   repo: ZaicodeStatsRepo;
   subscriptionProviders?: ReadonlySet<string>;
+  now?(): number;
   logger?: {
     warn(message: string, error?: unknown): void;
     info(message: string): void;
   };
 }
+
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 export class ZaicodeOptimizationService implements IZaicodeOptimizationService {
   private policy: ZaicodeOptimizationPolicy = { ...DEFAULT_ZAICODE_OPTIMIZATION_POLICY };
@@ -48,14 +51,20 @@ export class ZaicodeOptimizationService implements IZaicodeOptimizationService {
   private async fetchRows(filter?: {
     project?: string | null;
     sessionId?: string | null;
+    days?: number;
   }): Promise<ZaicodeStatsEventRow[]> {
     await this.deps.repo.ensureReady();
-    // Use repo.all() as authoritative source, filtering in-memory
-    const all = this.deps.repo.all();
-    return all.filter((row) => {
-      if (filter?.project && row.project !== filter.project) return false;
-      if (filter?.sessionId && row.sessionId !== filter.sessionId) return false;
-      return true;
+    // SRC-610:R012: SQLite filters kind, project, session and the asked window;
+    // the whole statistics table is never read for one Usage view.
+    const days = filter?.days;
+    const since =
+      typeof days === "number" && Number.isFinite(days) && days > 0
+        ? (this.deps.now?.() ?? Date.now()) - days * DAY_MS
+        : null;
+    return this.deps.repo.modelRequests({
+      project: filter?.project ?? null,
+      sessionId: filter?.sessionId ?? null,
+      since,
     });
   }
 

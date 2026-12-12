@@ -352,16 +352,21 @@ function ZaicodeTodoColumn({
       );
     };
     measure();
+    // SRC-610:R002: a sidebar or side-pane toggle moves the column by resizing
+    // one of the anchor's ancestors, so every ancestor is observed. The 700 ms
+    // poll this replaces forced two synchronous layouts per tick per gauge,
+    // also while a stream was writing to the DOM. A slide that only animates
+    // (transform, no resize) settles with a transitionend.
     const observer = new ResizeObserver(measure);
-    observer.observe(anchor);
-    if (anchor.parentElement) observer.observe(anchor.parentElement);
+    for (let node: HTMLElement | null = anchor; node && node !== document.body; node = node.parentElement) {
+      observer.observe(node);
+    }
     window.addEventListener("resize", measure);
-    // Sidebar / side-pane toggles move the column without resizing it; a cheap poll catches that.
-    const timer = window.setInterval(measure, 700);
+    window.addEventListener("transitionend", measure, { passive: true });
     return () => {
       observer.disconnect();
       window.removeEventListener("resize", measure);
-      window.clearInterval(timer);
+      window.removeEventListener("transitionend", measure);
     };
   }, [anchorRef]);
 

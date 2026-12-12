@@ -3,27 +3,40 @@
 // 持久化在 tasks-index.sqlite，派生列表无法从 sessions 变化感知正向行或归属变化。
 // mutation 提交后 bump 这里的版本号，让所有 task-row 左表 + session detail join 重新读取再过滤。
 import { useSyncExternalStore } from "react";
+import { createZaicodeFrameCoalescer } from "@/zaicode/zaicodeFrameCoalescer.js";
 
 let version = 0;
+/** The version list readers see; it moves only when they are told. */
+let publishedVersion = 0;
 const listeners = new Set<() => void>();
+
+// SRC-610:R013 (performance audit H7): every bump re-read four task-list RPCs
+// per scope, and change events arrive in bursts (up to 132 refreshes a minute).
+// Bumps inside one frame now publish ONE new version, so one refresh answers
+// the whole burst; a bump after it publishes again.
+const publish = createZaicodeFrameCoalescer(() => {
+  if (publishedVersion === version) return;
+  publishedVersion = version;
+  for (const listener of [...listeners]) {
+    listener();
+  }
+});
 
 /** task row 或 membership mutation 后调用：通知所有 sessions-index 派生列表重新拉取左表。 */
 export function bumpTaskListMembershipVersion(): void {
   version += 1;
-  for (const listener of [...listeners]) {
-    listener();
-  }
+  publish.request();
 }
 
-function subscribeTaskListMembershipVersion(listener: () => void): () => void {
+export function subscribeTaskListMembershipVersion(listener: () => void): () => void {
   listeners.add(listener);
   return () => {
     listeners.delete(listener);
   };
 }
 
-function getTaskListMembershipVersion(): number {
-  return version;
+export function getTaskListMembershipVersion(): number {
+  return publishedVersion;
 }
 
 // 同一条 workspace_task_list_changed 会经由多条订阅链路（useGlobalTaskList 的

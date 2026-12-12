@@ -1,3 +1,5 @@
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { IZCodeAgentService } from "@zcode/services";
 import {
   attributeHostProcessTree,
@@ -38,7 +40,12 @@ export function createHostResourceUsageResponder(
   const now = options.now ?? Date.now;
   const sampler =
     options.sampler ??
-    createProcessResourceSampler({ readTable: createProcessResourceTableReader() });
+    createProcessResourceSampler({
+      // SRC-610:R014: every Host is asked at once; one machine table serves them all.
+      readTable: createProcessResourceTableReader({
+        share: { path: join(tmpdir(), "zaicode-process-table-v1.json") },
+      }),
+    });
   let active: { requestId: string; controller: AbortController } | undefined;
 
   async function respond(

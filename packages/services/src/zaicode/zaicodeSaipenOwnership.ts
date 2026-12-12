@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { ZaicodeAuditLoopOwnershipAnswer } from "./zaicodeAuditLoopService.js";
+import { runSaipenStatus } from "./zaicodeSaipenStatusShare.js";
 
 /**
  * Canonical SAIPEN Ownership & Admission Adapter (T-291, Workstream 1).
@@ -272,7 +273,7 @@ export async function querySaipenOwnership(
   const runner = deps.runLauncher ?? runLauncherDefault;
   let output: string;
   try {
-    output = await runner(launcher, ["status", "--json", "--project-root", workspacePath], workspacePath);
+    output = await runSaipenStatus(runner, runLauncherDefault, launcher, workspacePath);
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
     deps.logger?.warn?.(`ZAICODE audit loop: SAIPEN status query failed: ${detail}`);
