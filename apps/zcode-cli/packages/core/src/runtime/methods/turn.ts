@@ -506,7 +506,7 @@ export async function executeTurnCommand(
           });
         } else if (options?.skipInputRecord !== true) {
           const operatorTaskTransport = resolveOperatorTaskTransportMetadata(
-            this.workingDirectory,
+            this.config.saipenEnabled === false ? undefined : this.workingDirectory,
             options?.intent?.queueItemId ?? userMessageId,
           );
           const { operatorTaskFile, operatorTaskDelivery } = operatorTaskTransport;

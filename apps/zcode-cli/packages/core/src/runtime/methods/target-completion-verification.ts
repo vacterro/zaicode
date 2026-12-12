@@ -118,12 +118,16 @@ async function verifyTargetCompletion(
     modelTraceContext,
   );
   // ZAICODE: in a SAIPEN workspace the board decides (fast, deterministic) — see saipen-goal-verdict.ts.
-  const saipenVerification = await saipenGoalVerdict({
-    workspaceRoot: this.workspaceRoot,
-    objective: input.target.objective,
-    // The receipt names the goal it was decided for, so one verdict stays bound to one target.
-    goalId: input.target.targetID,
-  });
+  // T-815: with SAIPEN switched off the board is not consulted, even when `.saipen/` is still there.
+  const saipenVerification =
+    this.config.saipenEnabled === false
+      ? null
+      : await saipenGoalVerdict({
+          workspaceRoot: this.workspaceRoot,
+          objective: input.target.objective,
+          // The receipt names the goal it was decided for, so one verdict stays bound to one target.
+          goalId: input.target.targetID,
+        });
   // T-650/T-659: the policy is resolved against the goal's actual objective so
   // task classification sees the engineering request. With an active policy the
   // board verdict alone cannot satisfy the obligations, so the independent model

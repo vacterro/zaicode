@@ -8,6 +8,7 @@ import {
   type ZaicodeSaipenOwnershipDeps,
 } from "./zaicodeSaipenOwnership.js";
 import { runSaipenStatus } from "./zaicodeSaipenStatusShare.js";
+import { projectHasSaipen } from "./zaicodeSaipenSwitch.js";
 
 /**
  * Read the persistent continuation grant SAIPEN itself verifies.
@@ -38,7 +39,7 @@ export async function readSaipenPersistentGrant(
   deps: ZaicodeSaipenOwnershipDeps = {},
 ): Promise<ZaicodeSaipenGrantAnswer> {
   const statePath = join(workspacePath, ".saipen", "STATE.md");
-  if (!existsSync(statePath)) {
+  if (!projectHasSaipen(workspacePath) || !existsSync(statePath)) {
     return { granted: false, detail: "workspace is not governed by SAIPEN (no .saipen/STATE.md)" };
   }
 

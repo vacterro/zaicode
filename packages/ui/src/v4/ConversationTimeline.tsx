@@ -1809,6 +1809,7 @@ function ConversationTimelineImpl({
           workspacePath={rowContext.workspacePath}
           workspaceIdentity={rowContext.workspaceIdentity}
           inSubagentDrilldown={rowContext.inSubagentDrilldown}
+          sessionId={sessionKey}
         />
       ) : null}
       {failedToolNames.length > 0 ? (

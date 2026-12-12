@@ -4,6 +4,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { ZaicodeAuditLoopOwnershipAnswer } from "./zaicodeAuditLoopService.js";
 import { runSaipenStatus } from "./zaicodeSaipenStatusShare.js";
+import { projectHasSaipen } from "./zaicodeSaipenSwitch.js";
 
 /**
  * Canonical SAIPEN Ownership & Admission Adapter (T-291, Workstream 1).
@@ -276,8 +277,7 @@ export async function querySaipenOwnership(
   workspacePath: string,
   deps: ZaicodeSaipenOwnershipDeps = {},
 ): Promise<ZaicodeAuditLoopOwnershipAnswer> {
-  const saipenDir = join(workspacePath, ".saipen");
-  if (!existsSync(saipenDir)) {
+  if (!projectHasSaipen(workspacePath)) {
     // Non-SAIPEN workspace preserves its existing policy
     return {
       authoritative: true,
@@ -286,8 +286,8 @@ export async function querySaipenOwnership(
     };
   }
 
-  const statePath = join(saipenDir, "STATE.md");
-  const boardPath = join(saipenDir, "BOARD.md");
+  const statePath = join(workspacePath, ".saipen", "STATE.md");
+  const boardPath = join(workspacePath, ".saipen", "BOARD.md");
   if (!existsSync(statePath)) {
     return {
       authoritative: false,

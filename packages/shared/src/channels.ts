@@ -538,6 +538,13 @@ export const PlatformChannels = {
   SetZaicodeRouterExtraUpdate: "zaicode:set-router-extra-update",
   /** ZAICODE read model: SAIPEN's own projection (`saipen status --json`) for one project. */
   GetZaicodeSaipenProjection: "zaicode:get-saipen-projection",
+  /** T-815: the SAIPEN switch per project and session; main owns the file and tells every window. */
+  GetZaicodeSaipenSwitch: "zaicode:get-saipen-switch",
+  ChangeZaicodeSaipenSwitch: "zaicode:change-saipen-switch",
+  ZaicodeSaipenSwitchChanged: "zaicode:saipen-switch-changed",
+  /** T-815: what is inside a project's `.saipen/`, and moving it to the Recycle Bin. */
+  InspectZaicodeSaipenFolder: "zaicode:inspect-saipen-folder",
+  TrashZaicodeSaipenFolder: "zaicode:trash-saipen-folder",
   /** ZAICODE: a native Windows notification (title + body); a click focuses the window. */
   ShowZaicodeNotification: "zaicode:show-notification",
   /** ZAICODE zero-setup router (T-46): host status/mode, bootstrap, Autotroubleshoot, free-model scan, free keys. */

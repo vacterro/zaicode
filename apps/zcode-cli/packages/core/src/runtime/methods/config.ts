@@ -49,7 +49,7 @@ export function updateConfig(
   this: AgentRuntimeInternal,
   patch: Pick<
     AgentRuntimeConfig,
-    "mode" | "planEnabled" | "language" | "outputStyle" | "qualityPolicy"
+    "mode" | "planEnabled" | "language" | "outputStyle" | "qualityPolicy" | "saipenEnabled"
   >,
 ): void {
   if (patch.mode !== undefined || patch.planEnabled !== undefined) {
@@ -74,6 +74,16 @@ export function updateConfig(
   if ("qualityPolicy" in patch) {
     this.config.qualityPolicy = patch.qualityPolicy;
   }
+  // T-815: a running turn ends under the rules it began with: its prompt, hooks and stop
+  // gate stay one set, so a ticket it claimed is still checkpointed. The next turn obeys.
+  if (patch.saipenEnabled !== undefined) {
+    if (this.activeTurn) {
+      this.pendingSaipenEnabled = patch.saipenEnabled;
+    } else {
+      this.config.saipenEnabled = patch.saipenEnabled;
+      this.pendingSaipenEnabled = undefined;
+    }
+  }
 }
 
 export function initializeSessionShellEnvironmentIfNeeded(
@@ -95,6 +105,11 @@ export function getMode(this: AgentRuntimeInternal): CollaborationMode {
 
 export function getPlanEnabled(this: AgentRuntimeInternal): boolean {
   return resolveExecutionState(this.config).planEnabled;
+}
+
+/** T-815: whether SAIPEN drives this session (the operator can switch it off). */
+export function getSaipenEnabled(this: AgentRuntimeInternal): boolean {
+  return this.config.saipenEnabled !== false;
 }
 
 export function getSessionModelSelection(this: AgentRuntimeInternal): ModelSelection | undefined {

@@ -59,6 +59,8 @@ export interface HookRegistration {
   descriptor?: HookExecutionDescriptor | ((input: HookInput) => HookExecutionDescriptor);
   event: HookEventName;
   matcher?: string;
+  /** T-815: this hook runs SAIPEN and stays silent while SAIPEN is switched off. */
+  saipen?: boolean;
   source?: string;
   sourceKind?: HookSourceKind;
   timeoutMs?: number;
@@ -90,6 +92,8 @@ export interface HookRunner {
 
 export interface HookRunnerOptions {
   defaultTimeoutMs?: number;
+  /** T-815: read before every run; true skips the hooks that belong to SAIPEN. */
+  isSaipenOff?: () => boolean;
   emitEvent?: (event: SessionEvent) => Promise<void>;
   hooks?: HookRegistration[];
   logger?: Logger;
@@ -100,6 +104,7 @@ export interface ConfiguredHookRunnerOptions {
   emitEvent?: (event: SessionEvent) => Promise<void>;
   executionPort: ExecutionPort;
   getWorkingDirectory: () => string;
+  isSaipenOff?: () => boolean;
   logger?: Logger;
   workspaceHookAdmission?: WorkspaceHookRuntimeAdmissionPort;
   workspaceHookSnapshot?: WorkspaceHookBundleSnapshot;

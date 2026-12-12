@@ -284,6 +284,7 @@ import { startZaicodeRouterHost, stopZaicodeRouterHost } from "./zaicodeRouterHo
 import { startZaicodeOrphanShellSweeps } from "./zaicodeOrphanShells.js";
 import { applyZaicodeLocalTimeZone, shouldRelaunchForLocalTimeZone } from "./zaicodeTimeZone.js";
 import { zaicodePrivateSettingsPath } from "./zaicodePrivateSettings.js";
+import { zaicodeSaipenSwitchPath } from "./zaicodeSaipenSwitchIpc.js";
 
 registerLocalMediaPreviewScheme(protocol);
 const localMediaPreviewPathRegistry = createLocalMediaPreviewPathRegistry();
@@ -2012,6 +2013,7 @@ function createWindowInstance(startupBootstrap: StartupWindowBootstrap = {}) {
           // T-653: the Host mirrors the durable Auto Retry projection from this
           // document; Main owns the Electron userData layout.
           zaicodePrivateSettingsFilePath: zaicodePrivateSettingsPath(),
+          zaicodeSaipenSwitchFilePath: zaicodeSaipenSwitchPath(),
         },
         {
           hostProcessLocalEnv,

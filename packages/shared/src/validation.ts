@@ -193,6 +193,7 @@ export const hostInitLocalMessageSchema = z.object({
    * operator's Auto Retry projection; Main owns the Electron layout.
    */
   zaicodePrivateSettingsFilePath: nonEmptyStringSchema.optional(),
+  zaicodeSaipenSwitchFilePath: nonEmptyStringSchema.optional(),
   runtimeProcessEnvPatch: z
     .record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/), z.string())
     .optional(),

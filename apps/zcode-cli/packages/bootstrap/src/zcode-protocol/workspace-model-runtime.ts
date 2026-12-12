@@ -16,7 +16,7 @@ import {
 import { runSessionModelConfigMutation } from "../zcode-protocol-v4/model-config-mutation.js";
 import { createProviderRuntimeHeadersPort } from "./provider-runtime-headers.js";
 import { createHostQualityEvidenceResolver } from "./quality-evidence-bridge.js";
-import { resolveQualityPolicyForSession } from "./quality-policy.js";
+import { resolveQualityPolicyForSession, resolveSaipenForSession } from "./quality-policy.js";
 
 export async function readWorkspacePresentation(
   context: ZCodeProtocolAgentServerContext,
@@ -110,6 +110,11 @@ export async function createWorkspaceZCodeApp(
     runtimeConfig: {
       ...options.runtimeConfig,
       qualityPolicy,
+      saipenEnabled: resolveSaipenForSession(context, {
+        sessionID: options.sessionId ?? null,
+        projectID: storedSession?.projectID ?? null,
+        workspacePath: workspace.workspacePath,
+      }),
       resolveQualityPolicyForObjective,
       qualityEvidenceResolver,
       // createZCodeApp 会把 workingDirectory 规范化为执行 cwd。把协议入口的

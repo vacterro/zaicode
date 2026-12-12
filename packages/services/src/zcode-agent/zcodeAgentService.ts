@@ -9,6 +9,7 @@ import {
 import { randomUUID } from "node:crypto";
 import { ensureIndependentPlanSupport } from "./independentPlanSupport.js";
 import { createZaicodeQualityMirror } from "./zaicodeQualityMirror.js";
+import { zaicodeSaipenSwitchNow } from "#src/zaicode/zaicodeSaipenSwitch.js";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { Emitter } from "@zcode/rpc";
@@ -24,6 +25,7 @@ import {
   ZCODE_SESSION_RUNTIME_PREFERENCES_REQUEST_TIMEOUT_MS,
   formatLogPrefix,
   resolveWorkspaceKey,
+  zaicodeSaipenSwitchMirror,
   type TraceId,
   ZCODE_AGENT_PROVIDER,
   ZCODE_AGENT_PROVIDER_NOT_READY_CODE,
@@ -1232,10 +1234,12 @@ export function createZCodeAgentService(
   >();
   const activeClientsByWorkspaceKey = new Map<string, ActiveWorkspaceClient>();
   const interactionPreferenceSyncByWorkspaceKey = new Map<string, Promise<void>>();
-  // T-650 / T-813: the quality policy and the workspace's REV switch, mirrored into its CLI.
+  // T-650 / T-813 / T-815: the quality policy and the REV and SAIPEN switches, mirrored into the CLI.
   const qualityMirror = createZaicodeQualityMirror({
     resolvePolicy: options?.resolveQualityPolicySnapshot,
     resolveIndependentReview: options?.resolveIndependentReview,
+    resolveSaipen: (workspaceKey) =>
+      zaicodeSaipenSwitchMirror(zaicodeSaipenSwitchNow(), workspaceKey),
     onReadError: (workspaceKey, error) =>
       logger.warn(undefined, "Quality policy 读取失败，CLI 维持内建缺省", {
         workspaceKey,

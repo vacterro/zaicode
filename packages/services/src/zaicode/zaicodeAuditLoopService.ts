@@ -57,6 +57,7 @@ import type {
   ZaicodeAuditLoopAdmitResult,
   ZaicodeAuditLoopSettings,
 } from "./zaicodeAuditLoops.js";
+import { projectHasSaipen } from "./zaicodeSaipenSwitch.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -702,12 +703,13 @@ export class ZaicodeAuditLoopService implements IZaicodeAuditLoopService {
 
   private boardOf(workspacePath: string): string | null {
     if (this.deps.readBoard) return this.deps.readBoard(workspacePath);
+    if (!this.hasSaipen(workspacePath)) return null;
     const path = join(workspacePath, ".saipen", "BOARD.md");
     return existsSync(path) ? readFileSync(path, "utf8") : null;
   }
 
   private hasSaipen(workspacePath: string): boolean {
-    return existsSync(join(workspacePath, ".saipen"));
+    return projectHasSaipen(workspacePath);
   }
 
   /**

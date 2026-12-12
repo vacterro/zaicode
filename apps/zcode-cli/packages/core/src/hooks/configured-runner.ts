@@ -8,6 +8,7 @@ import {
 import { resolveWorkspaceHookMaxOutputBytes } from "@zcode/shared/workspace-hook-discovery";
 import { expandPluginVariables, resolveHookTimeoutMs } from "./configured-runner-input.js";
 import { createHookExecutionDescriptor } from "./display-metadata.js";
+import { isSaipenHook } from "../context/saipen-off.js";
 import { InMemoryHookRunner } from "./runner.js";
 import { createConfiguredHookCallback } from "./configured-runner-callback.js";
 import type { ConfiguredHookRunnerOptions, HookRegistration, HookRunner } from "./types.js";
@@ -23,6 +24,7 @@ export function createConfiguredHookRunner(
     defaultTimeoutMs: options.config.timeoutMs,
     emitEvent: options.emitEvent,
     hooks,
+    ...(options.isSaipenOff ? { isSaipenOff: options.isSaipenOff } : {}),
     logger: options.logger,
   });
 }
@@ -165,6 +167,7 @@ function createHookRegistration(input: {
       }),
     event: input.event,
     matcher: input.matcher,
+    ...(isSaipenHook(input.hook) ? { saipen: true } : {}),
     source: input.source,
     sourceKind: input.sourceKind,
     timeoutMs: input.timeoutMs,

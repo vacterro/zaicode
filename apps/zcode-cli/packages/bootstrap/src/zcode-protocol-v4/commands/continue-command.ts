@@ -140,7 +140,9 @@ export async function admitRecognizedContinue(
   // authority of its own.
   const owner = resolveContinueOwner({
     sessionGoalContinuable: isSessionGoalContinuable(target),
-    saipenProject: hasSaipenProjectMemory(record.workspace?.workspacePath ?? ""),
+    saipenProject:
+      record.app.runtime?.getSaipenEnabled?.() !== false &&
+      hasSaipenProjectMemory(record.workspace?.workspacePath ?? ""),
   });
   if (owner === "saipen-project" && isOperator) {
     // Only this branch declares the operator carrier: it is the one place that

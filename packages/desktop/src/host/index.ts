@@ -3100,6 +3100,9 @@ parentPort.on("message", async (e: Electron.MessageEvent) => {
               serviceAuthorityMode: "desktop-local",
               zcodeAgentSpawnFallbackCwd: msg.agentSpawnFallbackCwd,
               zcodeBuiltinProviderConfigFilePath: msg.zcodeBuiltinProviderConfigFilePath,
+              ...(msg.zaicodeSaipenSwitchFilePath
+                ? { zaicodeSaipenSwitchFilePath: msg.zaicodeSaipenSwitchFilePath }
+                : {}),
               // T-653: the durable Auto Retry projection, read from Main's own
               // settings document (never a renderer store). It is mirrored when
               // the workspace client starts; a later operator change reaches the

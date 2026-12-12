@@ -1,11 +1,12 @@
 import { existsSync } from "node:fs";
-import { isAbsolute, join } from "node:path";
+import { isAbsolute } from "node:path";
 import {
   resolveSaipenHome,
   resolveSaipenLauncher,
   runLauncherDefault,
   SaipenWriteUnconfirmed,
 } from "./zaicodeSaipenOwnership.js";
+import { projectHasSaipen } from "./zaicodeSaipenSwitch.js";
 
 /**
  * T-635 / SRC-474 §14: the machine-readable collect outcome.
@@ -110,7 +111,7 @@ export async function collectSaipenProducer(
   if (!workspacePath || !isAbsolute(workspacePath) || !exists(workspacePath)) {
     return { ok: false, outcome: "UNKNOWN_OUTCOME", code: "WORKSPACE_UNAVAILABLE" };
   }
-  if (!exists(join(workspacePath, ".saipen"))) {
+  if (!projectHasSaipen(workspacePath, exists)) {
     return { ok: false, outcome: "UNKNOWN_OUTCOME", code: "NOT_SAIPEN_PROJECT" };
   }
   const argv = saipenCollectArgv(request.producer.trim());

@@ -529,6 +529,10 @@ import { ZaicodeStatsRepo } from "./zaicode/zaicodeStatsRepo.js";
 import { ZaicodeStatsService } from "./zaicode/zaicodeStatsService.js";
 import { IZaicodeOptimizationService } from "./zaicode/zaicodeOptimization.js";
 import { ZaicodeOptimizationService } from "./zaicode/zaicodeOptimizationService.js";
+import {
+  createZaicodeSaipenSwitchFileReader,
+  setZaicodeSaipenSwitchReader,
+} from "./zaicode/zaicodeSaipenSwitch.js";
 import { IZaicodeAuditService } from "./zaicode/zaicodeAudits.js";
 import { ZaicodeAuditService } from "./zaicode/zaicodeAuditService.js";
 import { IZaicodeAuditLoopService } from "./zaicode/zaicodeAuditLoops.js";
@@ -1468,6 +1472,8 @@ export function createLocalServices(options: {
   resolveQualityPolicySnapshot?: () => Promise<
     import("@zcode/shared").ZaicodeQualityPolicySnapshot | null | undefined
   >;
+  /** T-815: the operator's SAIPEN switch file; absent = SAIPEN is on everywhere. */
+  zaicodeSaipenSwitchFilePath?: string;
   cuaProductMcpServerResolver?: CuaProductMcpServerResolver;
   agentRuntimeContext?: {
     getDeviceMid?: () => string | undefined;
@@ -2214,6 +2220,11 @@ export function createLocalServices(options: {
           resolveOffPeakClientConfig: () => codingPlanSubscriptionService.getOffPeakClientConfig(),
           resolveOffPeakTaskService: () => offPeakTaskServiceForAgent,
         };
+  setZaicodeSaipenSwitchReader(
+    options?.zaicodeSaipenSwitchFilePath
+      ? createZaicodeSaipenSwitchFileReader(options.zaicodeSaipenSwitchFilePath)
+      : null,
+  );
   // T-813: the agent's quality gate asks the audit layer's REV switch; that
   // service is built further down, so the lookup binds once it exists.
   let resolveIndependentReviewForWorkspace:

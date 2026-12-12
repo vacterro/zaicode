@@ -36,12 +36,14 @@ export class InMemoryHookRunner implements HookRunner {
   private readonly defaultTimeoutMs: number;
   private readonly emitEvent?: (event: SessionEvent) => Promise<void>;
   private readonly hooks: HookRegistration[];
+  private readonly isSaipenOff?: () => boolean;
   private readonly logger?: Logger;
 
   constructor(options: HookRunnerOptions = {}) {
     this.defaultTimeoutMs = options.defaultTimeoutMs ?? 60000;
     this.emitEvent = options.emitEvent;
     this.hooks = [...(options.hooks ?? [])];
+    this.isSaipenOff = options.isSaipenOff;
     this.logger = options.logger;
   }
 
@@ -50,8 +52,12 @@ export class InMemoryHookRunner implements HookRunner {
   }
 
   async run(input: HookInput, options: HookRunOptions = {}): Promise<HookRunResult> {
+    const saipenOff = this.isSaipenOff?.() === true;
     const matchingHooks = this.hooks.filter(
-      (hook) => hook.event === input.hookEventName && matchesAnyHookMatcher(options, hook.matcher),
+      (hook) =>
+        hook.event === input.hookEventName &&
+        !(saipenOff && hook.saipen) &&
+        matchesAnyHookMatcher(options, hook.matcher),
     );
     const result: HookRunResult = {
       additionalContexts: [],

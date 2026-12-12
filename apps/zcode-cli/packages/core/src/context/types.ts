@@ -125,6 +125,8 @@ export interface ContextBuilderConfig {
   outputStyle?: OutputStylePromptConfig;
   compact?: AutoCompactPolicyConfig;
   guidanceToolNames?: readonly string[];
+  /** T-815: false = the operator switched SAIPEN off for this session. */
+  saipenEnabled?: boolean;
 }
 
 /**

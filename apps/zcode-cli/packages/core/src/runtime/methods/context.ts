@@ -21,6 +21,7 @@ import {
   createReadFileStateKey,
   normalizeReadFileStateMtimeMs,
 } from "../../tool/read-file-state.js";
+import { withoutSaipenBlock, withoutSaipenSkills } from "../../context/saipen-off.js";
 import { resolveEnabledProjectMemoryRoot } from "../helpers/project-memory.js";
 import { buildContextHistoryEntries } from "./context-history-entries.js";
 import { resolveRuntimeEmbeddedSearchEnabled } from "./embedded-search-branch.js";
@@ -99,6 +100,9 @@ export function createContextBuilderFromSnapshot(
   options: { memoryIndexContent?: string; model?: Model; persistEnvInfo?: boolean } = {},
 ): ContextBuilder {
   const envInfo = snapshot.envInfo;
+  // T-815: with SAIPEN off its AGENTS.md block and its skill leave the prompt with it.
+  const saipenOff = this.config.saipenEnabled === false;
+  const skills = saipenOff ? withoutSaipenSkills(this.skillLoadOutcome) : this.skillLoadOutcome;
   // 同步 preview / config-only fallback 会构造 unknown envInfo。
   // 这类临时值不能写回 config，否则首轮真实 context source 会把它当作显式 envInfo，
   // 从而跳过 Node env/git 探测。
@@ -113,8 +117,10 @@ export function createContextBuilderFromSnapshot(
       envInfo,
       model: options.model,
       skillMetadataBudget: this.config.skillMetadataBudget,
-      skills: this.skillLoadOutcome,
-      userInstructions: this.config.subagentContext.userInstructions,
+      skills,
+      userInstructions: saipenOff
+        ? withoutSaipenBlock(this.config.subagentContext.userInstructions)
+        : this.config.subagentContext.userInstructions,
     });
   }
 
@@ -124,11 +130,14 @@ export function createContextBuilderFromSnapshot(
     model: options.model,
     presentationSurface: this.config.presentationSurface,
     currentDate: snapshot.currentDate,
-    userInstructions: snapshot.userInstructions,
+    userInstructions: saipenOff
+      ? withoutSaipenBlock(snapshot.userInstructions)
+      : snapshot.userInstructions,
     projectContext: snapshot.projectContext,
     memoryIndexContent: options.memoryIndexContent,
     memoryRoot,
-    skills: this.skillLoadOutcome,
+    skills,
+    saipenEnabled: !saipenOff,
     agentProfiles: this.config.subagents?.profiles,
     embeddedSearchEnabled: resolveRuntimeEmbeddedSearchEnabled(this),
     skillMetadataBudget: this.config.skillMetadataBudget,

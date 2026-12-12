@@ -82,6 +82,8 @@ export interface HostInitMessage {
   zcodeBuiltinProviderConfigFilePath: string;
   /** T-653: durable settings document path, owned by Main's Electron layout. */
   zaicodePrivateSettingsFilePath?: string;
+  /** T-815: the operator's SAIPEN switch file; Main writes it, the Host reads it. */
+  zaicodeSaipenSwitchFilePath?: string;
   /** Main 提前异步采集并过滤的本机 runtime 环境；只允许传给 InitLocal。 */
   runtimeProcessEnvPatch?: Record<string, string>;
 }

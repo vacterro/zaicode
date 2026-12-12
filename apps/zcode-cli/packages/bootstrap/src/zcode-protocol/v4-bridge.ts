@@ -997,6 +997,7 @@ export function createConversationV4Gateway(
       if (
         record &&
         kind === "sendText" &&
+        record.app.runtime?.getSaipenEnabled?.() !== false &&
         canonicalProvenance.origin === "real_user" &&
         canonicalProvenance.humanAuthored === true
       ) {

@@ -18,6 +18,7 @@ import {
 // 注：外部零消费 schema 多为存活 schema 联合的内部依赖，随宿主文件一起处理，勿单删。
 import { bashOutputDisplaySchema } from "../bash-output-display.js";
 import { zaicodeQualityPolicySnapshotSchema } from "../zaicode-quality-policy.js";
+import { zaicodeSaipenSwitchMirrorSchema } from "../zaicode-saipen-switch.js";
 // 后台详情共享精简的只读响应 schema，不携带命令或计时元数据。
 export * from "../background-bash-output.js";
 import { executionOutputPreviewSchema } from "../execution-output-preview.js";
@@ -2341,6 +2342,8 @@ export const zcodeWorkspaceUpdateQualityPolicyParamsSchema = z
     policy: zaicodeQualityPolicySnapshotSchema.nullable(),
     /** T-813: this workspace's independent Reviewer (REV); false = OFF. Omitted = unchanged. */
     independentReview: z.boolean().optional(),
+    /** T-815: the SAIPEN switch for this workspace and its sessions. Omitted = unchanged. */
+    saipen: zaicodeSaipenSwitchMirrorSchema.optional(),
   })
   .strict();
 export type ZCodeWorkspaceUpdateQualityPolicyParams = z.infer<

@@ -14,6 +14,8 @@ import {
   useZaicodeOpenSession,
   useZaicodeSaipen,
 } from "@/zaicode/zaicodeSaipen.js";
+import { ZaicodeSaipenSwitchMenuItems, useZaicodeSaipenTurnOn } from "@/zaicode/ZaicodeSaipenSwitchMenu.js";
+import { useZaicodeSaipenOn } from "@/zaicode/zaicodeSaipenSwitch.js";
 import {
   useZaicodeProjectRuntime,
   zaicodeSaipenHeadline,
@@ -80,7 +82,9 @@ export function ZaicodeSaipenControls({
 }) {
   const { intl } = useZCodeIntl();
   const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
-  const saipen = useZaicodeSaipen(workspacePath, workspaceIdentity);
+  const saipen = useZaicodeSaipen(workspacePath, workspaceIdentity, sessionId);
+  const saipenOn = useZaicodeSaipenOn(workspacePath, workspaceIdentity, sessionId);
+  const turnSaipenOn = useZaicodeSaipenTurnOn({ workspacePath, workspaceIdentity, sessionId });
   const composer = useZaicodeComposerPrefs();
   // T-41: the chip shows the read model's one verdict (SAIPEN projection + what runs here).
   const runtime = useZaicodeProjectRuntime(workspacePath, workspaceIdentity, saipen);
@@ -311,6 +315,12 @@ export function ZaicodeSaipenControls({
           }}
           onOpenState={() => openZaicodeSaipenView(workspacePath, workspaceIdentity)}
         />
+        <ZaicodeSaipenSwitchMenuItems
+          workspacePath={workspacePath}
+          workspaceIdentity={workspaceIdentity}
+          sessionId={sessionId}
+          withWipe={false}
+        />
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -328,14 +338,20 @@ export function ZaicodeSaipenControls({
             size="sm"
             variant="secondary"
             disabled={disabled}
-            onClick={() => sendWork("saipen set")}
-            title={fmt("zaicode.saipenControls.initTitle")}
+            onClick={() =>
+              saipenOn
+                ? void sendWork("saipen set")
+                : void turnSaipenOn()
+            }
+            title={fmt(
+              saipenOn ? "zaicode.saipenControls.initTitle" : "zaicode.saipenSwitch.turnOnHint",
+            )}
             className={buttonClass}
           >
-            INIT SAIPEN
+            {saipenOn ? "INIT SAIPEN" : fmt("zaicode.saipenSwitch.turnOn")}
           </Button>
           {moreMenu}
-          <span className="min-w-0 flex-1 truncate text-foreground-subtlest">{fmt("zaicode.saipenControls.noSaipenNote")}</span>
+          <span className="min-w-0 flex-1 truncate text-foreground-subtlest">{fmt(saipenOn ? "zaicode.saipenControls.noSaipenNote" : "zaicode.saipenSwitch.offNote")}</span>
         </div>
       </div>
     );

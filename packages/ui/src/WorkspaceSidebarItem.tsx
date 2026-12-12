@@ -189,6 +189,7 @@ import {
   ZaicodeProjectEngineMenuItems,
   ZaicodeProjectWorkerChips,
 } from "@/zaicode/ZaicodeProjectEngines.js";
+import { ZaicodeSaipenSwitchMenuItems } from "@/zaicode/ZaicodeSaipenSwitchMenu.js";
 import {
   toggleZaicodeProjectDisabled,
   useZaicodeProjectDisabled,
@@ -2260,6 +2261,12 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
                           />
                           {isZaicodeProductMode() && !tab.workspaceIdentity?.trim() ? (
                             <ZaicodeProjectEngineMenuItems projectPath={tab.workspacePath} />
+                          ) : null}
+                          {isZaicodeProductMode() && !readOnlyReason ? (
+                            <ZaicodeSaipenSwitchMenuItems
+                              workspacePath={tab.workspacePath}
+                              workspaceIdentity={tab.workspaceIdentity}
+                            />
                           ) : null}
                           {isZaicodeProductMode() ? (
                             <>

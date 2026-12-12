@@ -5,6 +5,8 @@ import { ZAICODE_WAITING_COLOR, isZaicodeHumanBlocker } from "@zcode/shared";
 import { cn } from "@/components/lib/utils.js";
 import { Checkbox } from "@/components/ui/checkbox.js";
 import { useZaicodeSaipen, useZaicodeSaipenRefresh } from "./zaicodeSaipen.js";
+import { useZaicodeSaipenTurnOn } from "./ZaicodeSaipenSwitchMenu.js";
+import { useZaicodeSaipenOn } from "./zaicodeSaipenSwitch.js";
 import { useZaicodeSecondNow } from "./zaicodeSecondClock.js";
 import { useZaicodeProjectRuntime, zaicodeSaipenHeadline } from "./zaicodeProjectRuntime.js";
 import {
@@ -236,6 +238,8 @@ export function ZaicodeSaipenSidePane({
   const { intl } = useZCodeIntl();
   const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const saipen = useZaicodeSaipen(workspacePath, workspaceIdentity);
+  const saipenOn = useZaicodeSaipenOn(workspacePath, workspaceIdentity);
+  const turnSaipenOn = useZaicodeSaipenTurnOn({ workspacePath, workspaceIdentity });
   const recheck = useZaicodeSaipenRefresh(workspacePath, workspaceIdentity);
   const runtime = useZaicodeProjectRuntime(workspacePath, workspaceIdentity, saipen);
   // T-41: the header lines print SAIPEN's projection when it answered.
@@ -321,7 +325,19 @@ if (!saipen || saipen.readError) {
       return (
         <div className={cn("flex h-full min-h-0 flex-col items-center justify-center gap-2 p-4 text-ui-xs", className)}>
           <span className="text-foreground-subtle">SAIPEN · {projectName}</span>
-          {saipen?.readError ? (
+          {!saipenOn ? (
+            <>
+              <span className="text-foreground-subtlest">{fmt("zaicode.saipenSwitch.offNote")}</span>
+              <button
+                type="button"
+                className="border border-border px-2 py-0.5 text-foreground hover:bg-hover"
+                title={fmt("zaicode.saipenSwitch.turnOnHint")}
+                onClick={() => void turnSaipenOn()}
+              >
+                {fmt("zaicode.saipenSwitch.turnOn")}
+              </button>
+            </>
+          ) : saipen?.readError ? (
             // SRC-114: this used to say "no .saipen/ memory yet" for a directory
             // that was there and could not be read. A pane that says nothing
             // useful is indistinguishable from a pane that is not working.

@@ -147,6 +147,7 @@ export * from "./zaicode-host-retry.js";
 export * from "./zaicode-host-budget.js";
 export * from "./zaicode-auto-retry-policy.js";
 export * from "./zaicode-quality-policy.js";
+export * from "./zaicode-saipen-switch.js";
 export * from "./zaicode-host-execution-lifecycle.js";
 export * from "./zaicode-router.js";
 export * from "./zaicode-free-catalog.js";

@@ -208,6 +208,8 @@ export class AgentRuntime {
   /** sendQueuedNow 的 Core 调度权；只活在当前进程，匹配 runtime command 出队即消费。 */
   private foregroundPromotionLease?: ForegroundPromotionLeaseState;
   private activeTurn?: ActiveTurnSteeringState;
+  /** T-815: the SAIPEN switch moved while a turn ran; taken over when that turn ends. */
+  private pendingSaipenEnabled?: boolean;
   private activeTurnStartReservation?: ActiveTurnStartReservation;
   private pendingInputSequence = 0;
   /** sendQueuedNow reservation；只活在当前 CLI 进程，防 drain/多端重复提升。 */
@@ -340,13 +342,14 @@ export interface AgentRuntime {
   getExecutionLiveness(workIds: readonly string[]): Promise<import("@zcode/shared").ExecutionLivenessSnapshot>;
   lastPermissionGrantId?: string;
   closeBrowserSession(): Promise<void>;
-  updateConfig(patch: Pick<AgentRuntimeConfig, "mode" | "planEnabled" | "language" | "outputStyle" | "qualityPolicy">): void;
+  updateConfig(patch: Pick<AgentRuntimeConfig, "mode" | "planEnabled" | "language" | "outputStyle" | "qualityPolicy" | "saipenEnabled">): void;
   initializeSessionShellEnvironmentIfNeeded(
     selection: ExecutionShellSelection | (() => ExecutionShellSelection),
   ): boolean;
   getSessionShellSelection(): ExecutionShellSelection | undefined;
   getMode(): CollaborationMode;
   getPlanEnabled(): boolean;
+  getSaipenEnabled(): boolean;
   grantPermissionFullAccess(interactionId: string, signal?: AbortSignal): Promise<string>;
   setExecutionState(
     input: { mode?: string; planEnabled?: boolean },

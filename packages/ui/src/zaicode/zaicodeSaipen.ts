@@ -6,6 +6,7 @@ import { useWorkspaceServices } from "@/hooks/useWorkspaceServices.js";
 import { toast, type ToastOptions } from "@/components/ui/toast.js";
 import { zaicodeMainKeyForm, type ZaicodeModeAction } from "./zaicodeMainSession.js";
 import { formatIntentFeedback, useZaicodeActionIntents } from "./zaicodeActionIntent.js";
+import { useZaicodeSaipenOn } from "./zaicodeSaipenSwitch.js";
 import {
   describeZaicodeSaipenReadError,
   isZaicodeSaipenMissingFileError,
@@ -240,15 +241,22 @@ function acquirePoller(
   return poller;
 }
 
+/**
+ * The project's SAIPEN memory, or null when it has none. T-815: switched off
+ * for the project (or for `sessionId`) reads as "none" too, so every consumer
+ * falls back to its plain behaviour and nothing polls the folder.
+ */
 export function useZaicodeSaipen(
   workspacePath: string,
   workspaceIdentity?: string,
+  sessionId?: string | null,
 ): ZaicodeSaipenSnapshot | null {
+  const on = useZaicodeSaipenOn(workspacePath, workspaceIdentity, sessionId);
   const { fileService } = useWorkspaceServices(workspacePath, undefined, workspaceIdentity);
   const [snapshot, setSnapshot] = useState<ZaicodeSaipenSnapshot | null>(null);
 
   useEffect(() => {
-    if (!workspacePath) {
+    if (!workspacePath || !on) {
       setSnapshot(null);
       return;
     }
@@ -260,9 +268,9 @@ export function useZaicodeSaipen(
         for (const [key, value] of pollers) if (value === poller) pollers.delete(key);
       }
     };
-  }, [fileService, workspacePath, workspaceIdentity]);
+  }, [fileService, on, workspacePath, workspaceIdentity]);
 
-  return snapshot;
+  return on ? snapshot : null;
 }
 
 /**

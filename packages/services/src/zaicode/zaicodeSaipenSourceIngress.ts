@@ -1,10 +1,11 @@
 import { existsSync, statSync } from "node:fs";
-import { isAbsolute, join } from "node:path";
+import { isAbsolute } from "node:path";
 import {
   resolveSaipenHome,
   resolveSaipenLauncher,
   runLauncherDefault,
 } from "./zaicodeSaipenOwnership.js";
+import { projectHasSaipen } from "./zaicodeSaipenSwitch.js";
 
 /**
  * T-640 / SRC-474 §5: the operator's explicit "register this file with SAIPEN"
@@ -96,7 +97,7 @@ export async function captureSaipenSource(
   if (!workspacePath || !isAbsolute(workspacePath) || !exists(workspacePath)) {
     return { ok: false, code: "WORKSPACE_UNAVAILABLE", detail: "the project root does not exist" };
   }
-  if (!exists(join(workspacePath, ".saipen"))) {
+  if (!projectHasSaipen(workspacePath, exists)) {
     return {
       ok: false,
       code: "NOT_SAIPEN_PROJECT",

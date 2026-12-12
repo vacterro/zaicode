@@ -143,6 +143,8 @@ export interface AgentRuntimeConfig {
    * the level's obligations or the target is not completed.
    */
   qualityPolicy?: ResolvedZaicodeQualityPolicy;
+  /** T-815: false = the operator switched SAIPEN off for this project or session. Absent = on. */
+  saipenEnabled?: boolean;
   /**
    * T-659: resolve the policy against the ACTUAL goal objective, reading the
    * live durable snapshot. A session-scoped resolution cannot classify the task

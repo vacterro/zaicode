@@ -1,0 +1,110 @@
+import { create } from "zustand";
+import {
+  isRemoteWorkspaceIdentity,
+  isZaicodeSaipenOn,
+  resolveWorkspaceKey,
+  zaicodeSaipenChoice,
+  ZAICODE_SAIPEN_SWITCH_DEFAULT,
+  type ZaicodeSaipenFolderInfo,
+  type ZaicodeSaipenSwitch,
+  type ZaicodeSaipenSwitchChange,
+} from "@zcode/shared";
+import type { ZaicodeContinueCommand } from "./zaicodeContinue.js";
+
+/** T-815: the window's copy of the SAIPEN switch. Electron main owns the file and answers. */
+export interface ZaicodeSaipenSwitchBridge {
+  getZaicodeSaipenSwitch?(): Promise<ZaicodeSaipenSwitch>;
+  changeZaicodeSaipenSwitch?(change: ZaicodeSaipenSwitchChange): Promise<ZaicodeSaipenSwitch>;
+  onZaicodeSaipenSwitchChanged?(callback: (state: ZaicodeSaipenSwitch) => void): () => void;
+  inspectZaicodeSaipenFolder?(projectPath: string): Promise<ZaicodeSaipenFolderInfo | null>;
+  trashZaicodeSaipenFolder?(projectPath: string): Promise<void>;
+}
+
+export function zaicodeSaipenSwitchBridge(): ZaicodeSaipenSwitchBridge | undefined {
+  return typeof window === "undefined"
+    ? undefined
+    : (window as unknown as { zcode?: ZaicodeSaipenSwitchBridge }).zcode;
+}
+
+export const useZaicodeSaipenSwitch = create<{ state: ZaicodeSaipenSwitch }>(() => ({
+  state: ZAICODE_SAIPEN_SWITCH_DEFAULT,
+}));
+
+const take = (state: ZaicodeSaipenSwitch) => useZaicodeSaipenSwitch.setState({ state });
+
+/** Once per window, at import: the first paint should already know what is off. */
+export function connectZaicodeSaipenSwitch(bridge = zaicodeSaipenSwitchBridge()): void {
+  if (!bridge?.getZaicodeSaipenSwitch) return;
+  bridge.onZaicodeSaipenSwitchChanged?.(take);
+  // Unreadable = everything stays on, exactly as before the switch existed.
+  void bridge.getZaicodeSaipenSwitch().then(take, () => undefined);
+}
+connectZaicodeSaipenSwitch();
+
+/** The switch works for projects on this computer: a remote Host has no access to main's file. */
+export function canSwitchZaicodeSaipen(workspaceIdentity?: string): boolean {
+  return (
+    Boolean(zaicodeSaipenSwitchBridge()?.changeZaicodeSaipenSwitch) &&
+    !isRemoteWorkspaceIdentity(workspaceIdentity ?? "")
+  );
+}
+
+export function useZaicodeSaipenOn(
+  workspacePath: string,
+  workspaceIdentity?: string,
+  sessionId?: string | null,
+): boolean {
+  return useZaicodeSaipenSwitch(({ state }) =>
+    isZaicodeSaipenOn(state, {
+      workspaceKey: resolveWorkspaceKey({ workspacePath, workspaceIdentity }),
+      sessionId,
+    }),
+  );
+}
+
+/** What was chosen at each level, for the menu that shows all of them. */
+export function useZaicodeSaipenLevels(workspaceKey: string, sessionId?: string | null) {
+  const state = useZaicodeSaipenSwitch((store) => store.state);
+  return {
+    byDefault: state.byDefault,
+    project: zaicodeSaipenChoice(state, { workspaceKey }),
+    session: sessionId ? zaicodeSaipenChoice(state, { sessionId }) : ("inherit" as const),
+  };
+}
+
+/**
+ * The smallest change that turns SAIPEN on here: a chat that was switched off
+ * on its own follows its project again, otherwise the project is switched on.
+ */
+export function zaicodeSaipenTurnOnChange(scope: {
+  workspaceKey: string;
+  sessionId?: string | null;
+}): ZaicodeSaipenSwitchChange {
+  const { state } = useZaicodeSaipenSwitch.getState();
+  const { workspaceKey, sessionId } = scope;
+  if (sessionId && zaicodeSaipenChoice(state, { sessionId }) === "off") {
+    const projectOn = isZaicodeSaipenOn(state, { workspaceKey });
+    return { scope: "session", sessionId, choice: projectOn ? "inherit" : "on" };
+  }
+  return { scope: "project", workspaceKey, choice: state.byDefault ? "inherit" : "on" };
+}
+
+export async function changeZaicodeSaipen(change: ZaicodeSaipenSwitchChange): Promise<void> {
+  const next = await zaicodeSaipenSwitchBridge()?.changeZaicodeSaipenSwitch?.(change);
+  if (next) take(next);
+}
+
+/**
+ * The planners pick SAIPEN's `cc` by project; one session can be switched off
+ * on its own. There `cc` is nobody's command, so it goes out as "continue".
+ */
+export function zaicodeCommandForSaipenSwitch(
+  command: ZaicodeContinueCommand,
+  scope: { workspaceKey: string; sessionId: string },
+): ZaicodeContinueCommand {
+  if (isZaicodeSaipenOn(useZaicodeSaipenSwitch.getState().state, scope)) return command;
+  const saipenOnly =
+    (command.kind === "text" && command.text === "cc") ||
+    (command.kind === "goal" && command.objective === "cc all");
+  return saipenOnly ? { kind: "text", text: "continue" } : command;
+}

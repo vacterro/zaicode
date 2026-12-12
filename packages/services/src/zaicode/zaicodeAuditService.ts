@@ -74,6 +74,7 @@ import {
   resolveSaipenLauncher,
   runLauncherDefault,
 } from "./zaicodeSaipenOwnership.js";
+import { projectHasSaipen } from "./zaicodeSaipenSwitch.js";
 
 /**
  * ZAICODE A3 audit service (T-66, SRC-049; Wave 5 = the Quick3 contract).
@@ -620,7 +621,7 @@ export class ZaicodeAuditService implements IZaicodeAuditService {
       ? this.deps.readBoard(workspacePath)
       : (() => {
           const path = join(workspacePath, ".saipen", "BOARD.md");
-          return existsSync(path) ? readFileSync(path, "utf8") : null;
+          return projectHasSaipen(workspacePath) && existsSync(path) ? readFileSync(path, "utf8") : null;
         })();
     return board === null ? null : countZaicodeOpenBoardTickets(board);
   }
@@ -1038,7 +1039,7 @@ export class ZaicodeAuditService implements IZaicodeAuditService {
     // combined artifact is the handoff, and there is no second authority to
     // notify. Recording a permanent `NOT_SAIPEN_PROJECT` failure there would be
     // noise dressed up as a defect.
-    if (!existsSync(join(campaign.workspacePath, ".saipen"))) return { ok: true };
+    if (!projectHasSaipen(campaign.workspacePath)) return { ok: true };
     const existing = campaign.delivery;
     if (existing?.state === "delivered") return { ok: true };
 
@@ -1286,7 +1287,7 @@ export class ZaicodeAuditService implements IZaicodeAuditService {
   private async deliverAudit(request: ZaicodeAuditDeliveryRequest): Promise<ZaicodeAuditEnqueueAnswer> {
     if (this.deps.deliverAudit) return this.deps.deliverAudit(request);
 
-    if (!existsSync(join(request.workspacePath, ".saipen"))) {
+    if (!projectHasSaipen(request.workspacePath)) {
       return zaicodeAuditEnqueueFailure(
         "NOT_SAIPEN_PROJECT",
         `${request.workspacePath} has no .saipen/ memory, so it has no canonical audit inbox`,
@@ -1563,7 +1564,7 @@ export class ZaicodeAuditService implements IZaicodeAuditService {
       !campaign.archivedAt &&
       Boolean(campaign.combined) &&
       campaign.delivery?.state !== "delivered" &&
-      existsSync(join(campaign.workspacePath, ".saipen"));
+      projectHasSaipen(campaign.workspacePath);
     for (const { campaignId } of this.loadCampaigns(true).filter(
       (campaign) => zaicodeAuditCampaignIsActive(campaign) || pendingDelivery(campaign),
     )) {

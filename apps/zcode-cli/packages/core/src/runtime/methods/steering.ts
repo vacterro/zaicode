@@ -363,6 +363,10 @@ export function finishActiveTurn(
 ): void {
   if (activeTurn !== undefined && this.activeTurn === activeTurn) {
     this.activeTurn = undefined;
+    if (this.pendingSaipenEnabled !== undefined) {
+      this.config.saipenEnabled = this.pendingSaipenEnabled;
+      this.pendingSaipenEnabled = undefined;
+    }
   }
 }
 
@@ -1275,7 +1279,7 @@ async function drainPendingInputUnlocked(
     // deterministic from the canonical queue item id, so the Host (which wrote
     // the bytes) and this projection agree without a new protocol field.
     const operatorTaskTransport = resolveOperatorTaskTransportMetadata(
-      this.workingDirectory,
+      this.config.saipenEnabled === false ? undefined : this.workingDirectory,
       pendingInput.intent?.queueItemId ?? pendingInput.id,
     );
     const runtimeEntry = createRuntimeUserEntry(

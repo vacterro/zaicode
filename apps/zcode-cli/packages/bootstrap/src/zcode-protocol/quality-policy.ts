@@ -23,6 +23,13 @@ export async function updateQualityPolicy(
     byWorkspace[params.workspace.workspacePath] = params.independentReview;
     context.appRuntimePreferences.independentReviewByWorkspace = byWorkspace;
   }
+  if (params.saipen !== undefined) {
+    context.appRuntimePreferences.saipenByWorkspace = {
+      ...context.appRuntimePreferences.saipenByWorkspace,
+      [params.workspace.workspaceKey]: params.saipen,
+      [params.workspace.workspacePath]: params.saipen,
+    };
+  }
   // Q25: propagate live policy changes onto already-resident sessions so active
   // sessions obey the updated policy immediately without waiting for restart.
   for (const record of context.sessions?.values() ?? []) {
@@ -33,6 +40,11 @@ export async function updateQualityPolicy(
         workspacePath: record.workspace.workspacePath,
         taskKey: record.app.sessionId,
       }),
+      saipenEnabled: resolveSaipenForSession(context, {
+        sessionID: record.app.sessionId,
+        projectID: record.workspace.workspaceKey,
+        workspacePath: record.workspace.workspacePath,
+      }),
     });
   }
   context.logger?.info("quality policy mirrored from the host", {
@@ -41,8 +53,25 @@ export async function updateQualityPolicy(
     level: params.policy?.global.level ?? null,
     budgetHours: params.policy?.global.budgetHours ?? null,
     independentReview: params.independentReview ?? null,
+    saipen: params.saipen?.project ?? null,
   });
   return { workspace: params.workspace, version: 1 as const };
+}
+
+/** T-815: the operator's SAIPEN switch; a session's own setting beats its project's. */
+export function resolveSaipenForSession(
+  context: Pick<ZCodeProtocolAgentServerContext, "appRuntimePreferences">,
+  input: { projectID?: string | null; workspacePath?: string | null; sessionID?: string | null },
+): boolean {
+  const switches = context.appRuntimePreferences.saipenByWorkspace ?? {};
+  const key = [input.workspacePath, input.projectID].find(
+    (name): name is string => typeof name === "string" && Object.hasOwn(switches, name),
+  );
+  const mirror = key === undefined ? undefined : switches[key];
+  if (!mirror) return true;
+  return input.sessionID && Object.hasOwn(mirror.sessions, input.sessionID)
+    ? mirror.sessions[input.sessionID] === true
+    : mirror.project;
 }
 
 /** The effective policy for one task, with its source and policy identity. */

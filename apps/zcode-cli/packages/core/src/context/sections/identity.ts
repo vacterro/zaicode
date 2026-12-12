@@ -7,6 +7,7 @@ import type { OutputStylePromptConfig } from "../types.js";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { estimateTokens } from "../utils.js";
+import { SAIPEN_OFF_PROMPT_LINES } from "../saipen-off.js";
 import { buildSaimailGuidanceLines } from "./saimail-guidance.js";
 
 const SECURITY_NOTICE =
@@ -52,6 +53,18 @@ function resolveSaipenLauncher(): string | null {
   return null;
 }
 
+const NEVER_STOP_ZAICODE =
+  "- Never stop ZAICODE processes (by name, image, path or a process-list pipeline): ZAICODE runs you and every other session, and its launcher has the same image name. Stop only processes you started yourself, by PID. A running app never blocks a rebuild: the bundler stages into dist-next.";
+
+/** T-815: SAIPEN is switched off here. Letters to the operator do not need SAIPEN, so they stay. */
+function buildSaipenOffPrompt(): string {
+  return [
+    ...SAIPEN_OFF_PROMPT_LINES,
+    NEVER_STOP_ZAICODE,
+    ...buildSaimailGuidanceLines({ ...process.env, SAIMAIL_WORKSPACE: "" }),
+  ].join("\n");
+}
+
 function buildSaipenPrompt(): string {
   const launcher = resolveSaipenLauncher();
   const run = launcher ? `"${launcher}"` : "saipen";
@@ -68,13 +81,16 @@ function buildSaipenPrompt(): string {
     "- Keep deliberation short: decide, act, verify. Do not re-plan the protocol in thinking or re-derive facts the launcher already returned. Prefer doing the scout yourself over spawning sub-agents for small scopes.",
     "- Missing protocol reads are work to perform, never a reason to stop with 'state pending' or to ask what cc means.",
     "- After each ticket, keep `.saipen/STATE.md` `next_action` current: the ZAICODE UI shows it live as NEXT EXACT ACTION.",
-    "- Never stop ZAICODE processes (by name, image, path or a process-list pipeline): ZAICODE runs you and every other session, and its launcher has the same image name. Stop only processes you started yourself, by PID. A running app never blocks a rebuild: the bundler stages into dist-next.",
+    NEVER_STOP_ZAICODE,
     "- Other shortcuts (gg, hh, ff, xx, vv, zz, ccc, st, dd, aa, qq, ee, pp, tt, sc) resolve through the launcher's command table, never as greetings.",
     ...buildSaimailGuidanceLines(),
   ].join("\n");
 }
 
-function buildIdentityPrompt(outputStyle?: OutputStylePromptConfig): string {
+function buildIdentityPrompt(
+  outputStyle: OutputStylePromptConfig | undefined,
+  saipenEnabled: boolean,
+): string {
   const zaicode = isZaicodeMode();
   const intro = outputStyle
     ? `You respond to the user according to the active Output Style below while using ${zaicode ? "ZAICODE" : "ZCode"}'s tools and instructions.`
@@ -83,7 +99,7 @@ function buildIdentityPrompt(outputStyle?: OutputStylePromptConfig): string {
   const identityLines = [
     "",
     intro,
-    ...(zaicode ? ["", buildSaipenPrompt()] : []),
+    ...(zaicode ? ["", saipenEnabled ? buildSaipenPrompt() : buildSaipenOffPrompt()] : []),
     "",
     SECURITY_NOTICE,
   ].join("\n");
@@ -91,8 +107,11 @@ function buildIdentityPrompt(outputStyle?: OutputStylePromptConfig): string {
   return [identityLines, "", buildHarnessBlock()].join("\n");
 }
 
-export function buildIdentitySection(outputStyle?: OutputStylePromptConfig): ContextSection {
-  const content = buildIdentityPrompt(outputStyle);
+export function buildIdentitySection(
+  outputStyle?: OutputStylePromptConfig,
+  saipenEnabled = true,
+): ContextSection {
+  const content = buildIdentityPrompt(outputStyle, saipenEnabled);
 
   return {
     name: "Agent Identity",

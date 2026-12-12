@@ -654,7 +654,11 @@ export function SessionPane({
   const platform = useOptionalPlatform();
   const { conversationShareService, modelSelectionService, zcodeSessionService, zcodeTaskService } =
     useServices();
-  const saipen = useZaicodeSaipen(isZaicodeProductMode() ? workspacePath : "", workspaceIdentity);
+  const saipen = useZaicodeSaipen(
+    isZaicodeProductMode() ? workspacePath : "",
+    workspaceIdentity,
+    sessionId,
+  );
   const autoSessionTitle = useZaicodeAutoSessionTitle();
   const activeAutoTitleSessionRef = useRef<string | null>(null);
   const autoTitleQueueRef = useRef<Promise<void>>(Promise.resolve());

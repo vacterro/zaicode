@@ -30,6 +30,7 @@ import type {
 import { AgentRuntime } from "../agent-runtime.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import { cloneModelSelection } from "../model-selection.js";
+import { withoutSaipenBlock } from "../../context/saipen-off.js";
 import { resolveSubagentSelection } from "../helpers/subagent-selection.js";
 import type { AgentRuntimeDeps } from "../types.js";
 import { toMcpToolName } from "../../mcp/index.js";
@@ -106,7 +107,9 @@ export function createDefaultSubagentPort(
       const builtInExplore = isBuiltInExploreAgentProfile(request.profile);
       const agentsMdInstructions =
         request.profile.injectAgentsMd !== false
-          ? this.contextSourceSnapshot?.userInstructions
+          ? this.config.saipenEnabled === false
+            ? withoutSaipenBlock(this.contextSourceSnapshot?.userInstructions)
+            : this.contextSourceSnapshot?.userInstructions
           : undefined;
       const { selection: profileChildSelection, hasConcreteModel } = resolveSubagentSelection({
         profileSelection: request.profile.modelSelection,

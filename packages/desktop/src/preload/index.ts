@@ -4,6 +4,11 @@ import {
   databaseStartupPortPayloadSchema,
 } from "@zcode/shared";
 /* eslint-disable max-lines -- preload bridge 集中暴露桌面平台 IPC，拆散会让 contextBridge 权限边界更难审计。 */
+import type {
+  ZaicodeSaipenFolderInfo,
+  ZaicodeSaipenSwitch,
+  ZaicodeSaipenSwitchChange,
+} from "@zcode/shared";
 import { contextBridge, ipcRenderer, webFrame, webUtils } from "electron";
 import {
   installArmsRumBridgeIpcForward,
@@ -927,6 +932,21 @@ contextBridge.exposeInMainWorld("zcode", {
     ipcRenderer.invoke(PlatformChannels.SetZaicodeRouterExtraUpdate, path),
   getZaicodeSaipenProjection: (projectPath: string) =>
     ipcRenderer.invoke(PlatformChannels.GetZaicodeSaipenProjection, projectPath),
+  getZaicodeSaipenSwitch: (): Promise<ZaicodeSaipenSwitch> =>
+    ipcRenderer.invoke(PlatformChannels.GetZaicodeSaipenSwitch),
+  changeZaicodeSaipenSwitch: (change: ZaicodeSaipenSwitchChange): Promise<ZaicodeSaipenSwitch> =>
+    ipcRenderer.invoke(PlatformChannels.ChangeZaicodeSaipenSwitch, change),
+  onZaicodeSaipenSwitchChanged: (callback: (state: ZaicodeSaipenSwitch) => void) => {
+    const listener = (_event: unknown, state: ZaicodeSaipenSwitch) => callback(state);
+    ipcRenderer.on(PlatformChannels.ZaicodeSaipenSwitchChanged, listener);
+    return () => {
+      ipcRenderer.removeListener(PlatformChannels.ZaicodeSaipenSwitchChanged, listener);
+    };
+  },
+  inspectZaicodeSaipenFolder: (projectPath: string): Promise<ZaicodeSaipenFolderInfo | null> =>
+    ipcRenderer.invoke(PlatformChannels.InspectZaicodeSaipenFolder, projectPath),
+  trashZaicodeSaipenFolder: (projectPath: string): Promise<void> =>
+    ipcRenderer.invoke(PlatformChannels.TrashZaicodeSaipenFolder, projectPath),
   showZaicodeNotification: (input: { title: string; body?: string }): Promise<{ ok: boolean; message: string }> =>
     ipcRenderer.invoke(PlatformChannels.ShowZaicodeNotification, input),
   getZaicodeRouterHost: () => ipcRenderer.invoke(PlatformChannels.GetZaicodeRouterHost),

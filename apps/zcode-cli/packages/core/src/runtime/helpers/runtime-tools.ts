@@ -100,6 +100,7 @@ function createRuntimeHookRunner(
           },
           executionPort: deps.executionPort,
           getWorkingDirectory: () => runtime.workingDirectory,
+          isSaipenOff: () => runtime.config.saipenEnabled === false,
           logger: runtime.logger,
           workspaceHookAdmission: deps.workspaceHookAdmission,
           workspaceHookSnapshot: deps.workspaceHookSnapshot,

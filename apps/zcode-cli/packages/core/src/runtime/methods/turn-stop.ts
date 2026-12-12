@@ -211,7 +211,11 @@ export async function finishModelStepWithoutToolCalls(
   // carry the canonical disposition; if it does not, the host reads the
   // SAIPEN `inflight` lane itself (read-only, fail-open). Either way the turn
   // yields and the existing background-job completion event resumes it.
-  if (stopHookResult.stopShouldContinue && !stopHookResult.saipenAwait) {
+  if (
+    stopHookResult.stopShouldContinue &&
+    !stopHookResult.saipenAwait &&
+    this.config.saipenEnabled !== false
+  ) {
     const awaitDisposition = await readSaipenBackgroundAwait(
       this.executionPort,
       this.workingDirectory,

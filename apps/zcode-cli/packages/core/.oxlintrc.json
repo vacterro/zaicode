@@ -41,7 +41,7 @@
         "max-lines": [
           "error",
           {
-            "max": 426,
+            "max": 432,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -86,7 +86,7 @@
         "max-lines": [
           "error",
           {
-            "max": 604,
+            "max": 606,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -296,7 +296,7 @@
         "max-lines": [
           "error",
           {
-            "max": 412,
+            "max": 415,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -472,14 +472,14 @@
       // T-771: measured at the current tree; cap equals the counted lines.
       "files": ["src/runtime/internal-methods.ts"],
       "rules": {
-        "max-lines": ["error", { "max": 410, "skipBlankLines": true, "skipComments": true }]
+        "max-lines": ["error", { "max": 411, "skipBlankLines": true, "skipComments": true }]
       }
     },
     {
       // T-771: measured at the current tree; cap equals the counted lines.
       "files": ["src/runtime/methods/index.ts"],
       "rules": {
-        "max-lines": ["error", { "max": 405, "skipBlankLines": true, "skipComments": true }]
+        "max-lines": ["error", { "max": 406, "skipBlankLines": true, "skipComments": true }]
       }
     }
   ]

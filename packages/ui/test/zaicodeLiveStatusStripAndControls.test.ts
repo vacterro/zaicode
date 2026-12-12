@@ -298,7 +298,7 @@ test("Scenario 16: Uninitialized projects without .saipen render explicit state"
 
 test("Scenario 17: Project switching updates live status to new workspace", () => {
   const stripSource = source("../src/zaicode/ZaicodeSaipenLiveStatusStrip.tsx");
-  assert.ok(stripSource.includes('useZaicodeSaipen(workspacePath ?? "", workspaceIdentity)'));
+  assert.ok(stripSource.includes('useZaicodeSaipen(workspacePath ?? "", workspaceIdentity, sessionId)'));
   assert.ok(
     stripSource.includes(
       'useZaicodeProjectRuntime(workspacePath ?? "", workspaceIdentity, snapshot)',

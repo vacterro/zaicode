@@ -15,6 +15,8 @@ import { ZAICODE_SAIPEN_SHORTCUTS, useZaicodeSaipen } from "@/zaicode/zaicodeSai
 import { useZaicodeSaimailDesk } from "@/zaicode/zaicodeSaimail.js";
 import { saimailBriefPrompt } from "@/zaicode/zaicodeSaimailModel.js";
 import { openZaicodeSaipenView } from "./zaicodeActions.js";
+import { ZaicodeSaipenSwitchMenuItems } from "./ZaicodeSaipenSwitchMenu.js";
+import { useZaicodeSaipenOn } from "./zaicodeSaipenSwitch.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 /**
@@ -34,11 +36,12 @@ export function ZaicodeSaipenMenu({
   const { intl } = useZCodeIntl();
   const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const saipen = useZaicodeSaipen(workspacePath, workspaceIdentity);
+  const saipenOn = useZaicodeSaipenOn(workspacePath, workspaceIdentity);
   const { mailbox, desk } = useZaicodeSaimailDesk(saipen?.task ?? null);
   const openSettingsTab = useTabStore((state) => state.openSettingsTab);
   const position = saipen
     ? [saipen.task, saipen.phase].filter(Boolean).join(" · ") || "IDLE"
-    : fmt("zaicode.saipenMenu.notInitialized");
+    : fmt(saipenOn ? "zaicode.saipenMenu.notInitialized" : "zaicode.saipenSwitch.offChip");
 
   return (
     <div className="flex shrink-0 items-center gap-px">
@@ -122,7 +125,7 @@ export function ZaicodeSaipenMenu({
                 </>
               )}
             </>
-          ) : (
+          ) : saipenOn ? (
             <DropdownMenuItem
               title={fmt("zaicode.saipenMenu.initTitle")}
               onSelect={() => onInsertCommand("saipen set")}
@@ -130,7 +133,15 @@ export function ZaicodeSaipenMenu({
               <span className="min-w-0 flex-1 truncate">{fmt("zaicode.saipenMenu.initWord")}</span>
               <DropdownMenuShortcut className="font-mono">{fmt("zaicode.saipenMenu.initCommand")}</DropdownMenuShortcut>
             </DropdownMenuItem>
+          ) : (
+            <DropdownMenuLabel className="text-ui-xs font-normal text-foreground-subtle">
+              {fmt("zaicode.saipenSwitch.offNote")}
+            </DropdownMenuLabel>
           )}
+          <ZaicodeSaipenSwitchMenuItems
+            workspacePath={workspacePath}
+            workspaceIdentity={workspaceIdentity}
+          />
         </DropdownMenuContent>
       </DropdownMenu>
     </div>

@@ -1,23 +1,26 @@
-import type { ZaicodeQualityPolicySnapshot } from "@zcode/shared";
+import type { ZaicodeQualityPolicySnapshot, ZaicodeSaipenSwitchMirror } from "@zcode/shared";
 
 /** What the CLI's `workspace/updateQualityPolicy` receives. */
 export interface ZaicodeQualityMirrorPayload {
   policy: ZaicodeQualityPolicySnapshot | null;
   /** T-813: the workspace's REV switch; false = OFF. Absent = unknown. */
   independentReview?: boolean;
+  /** T-815: the SAIPEN switch of this workspace and its sessions. Absent = all on. */
+  saipen?: ZaicodeSaipenSwitchMirror;
 }
 
 export interface ZaicodeQualityMirrorOptions {
   resolvePolicy?: () => Promise<ZaicodeQualityPolicySnapshot | null | undefined>;
   resolveIndependentReview?: (workspaceKey: string) => Promise<boolean | undefined>;
+  resolveSaipen?: (workspaceKey: string) => ZaicodeSaipenSwitchMirror;
   onReadError: (workspaceKey: string, error: unknown) => void;
   onPushError: (workspaceKey: string, error: unknown) => void;
 }
 
 /**
- * T-650 / T-813: mirrors the durable quality policy and each workspace's REV
- * switch into that workspace's CLI. `sync` runs before session work and again
- * before each send, so switching REV OFF reaches the next turn without a
+ * T-650 / T-813 / T-815: mirrors the durable quality policy and each workspace's
+ * REV and SAIPEN switches into that workspace's CLI. `sync` runs before session work and again
+ * before each send, so a switch reaches the next turn without a
  * runtime restart; it pushes only a change. Best-effort: a failed read or push
  * leaves the CLI with what it had.
  */
@@ -33,26 +36,46 @@ export function createZaicodeQualityMirror(options: ZaicodeQualityMirrorOptions)
       workspaceKey: string,
       push: (payload: ZaicodeQualityMirrorPayload) => Promise<unknown>,
     ): Promise<void> {
-      const { resolvePolicy, resolveIndependentReview } = options;
-      if (!resolvePolicy && !resolveIndependentReview) return;
+      const { resolvePolicy, resolveIndependentReview, resolveSaipen } = options;
+      if (!resolvePolicy && !resolveIndependentReview && !resolveSaipen) return;
       let policy: ZaicodeQualityPolicySnapshot | null;
       let independentReview: boolean | undefined;
+      let saipen: ZaicodeSaipenSwitchMirror | undefined;
       try {
         const resolved = resolvePolicy ? await resolvePolicy() : null;
         policy = resolved && resolved.version === 1 ? resolved : null;
         independentReview = resolveIndependentReview
           ? await resolveIndependentReview(workspaceKey)
           : undefined;
+        saipen = resolveSaipen?.(workspaceKey);
       } catch (error) {
         options.onReadError(workspaceKey, error);
         return;
       }
       // Nothing durable and no REV opinion: the CLI's built-in default stands (pre-T-813 behaviour).
-      if (!policy && independentReview === undefined && !accepted.has(workspaceKey)) return;
-      const mirror = JSON.stringify({ policy, independentReview: independentReview ?? null });
+      const saipenUntouched =
+        !saipen || (saipen.project && Object.keys(saipen.sessions).length === 0);
+      if (
+        !policy &&
+        independentReview === undefined &&
+        saipenUntouched &&
+        !accepted.has(workspaceKey)
+      ) {
+        return;
+      }
+      const mirror = JSON.stringify({
+        policy,
+        independentReview: independentReview ?? null,
+        saipen: saipenUntouched ? null : saipen,
+      });
       if (accepted.get(workspaceKey) === mirror) return;
       try {
-        await push({ policy, ...(independentReview !== undefined ? { independentReview } : {}) });
+        await push({
+          policy,
+          ...(independentReview !== undefined ? { independentReview } : {}),
+          // A CLI that was never told about the switch starts with everything on.
+          ...(saipen && (!saipenUntouched || accepted.has(workspaceKey)) ? { saipen } : {}),
+        });
         accepted.set(workspaceKey, mirror);
       } catch (error) {
         options.onPushError(workspaceKey, error);

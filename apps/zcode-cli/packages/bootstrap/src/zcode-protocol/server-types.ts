@@ -17,6 +17,7 @@ import {
   zcodeProtocolErrorCodes,
   type ZCodeAutoRetryPolicySnapshot,
   type ZaicodeQualityPolicySnapshot,
+  type ZaicodeSaipenSwitchMirror,
   type ZCodeDeliveryKind,
   type ModelSelection,
   type ZCodeModelContextBudgetStrategy,
@@ -138,6 +139,8 @@ export interface ZCodeProtocolAppRuntimePreferences {
    * workspaceKey and workspacePath; false = OFF. A missing key means on.
    */
   independentReviewByWorkspace?: Record<string, boolean>;
+  /** T-815: the Host's SAIPEN switch per workspace, keyed the same way. A missing key means on. */
+  saipenByWorkspace?: Record<string, ZaicodeSaipenSwitchMirror>;
 }
 
 /** The fail-closed initial projection; the Host may replace it through its methods. */

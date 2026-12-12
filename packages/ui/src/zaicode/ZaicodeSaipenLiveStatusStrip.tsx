@@ -1,6 +1,7 @@
 import { useCallback, type ReactNode } from "react";
 import { ChevronDown, ChevronRight, EyeOff, Info, UserCheck } from "lucide-react";
 import { useZaicodeSaipen } from "./zaicodeSaipen.js";
+import { useZaicodeSaipenOn } from "./zaicodeSaipenSwitch.js";
 import { useZaicodeProjectRuntime } from "./zaicodeProjectRuntime.js";
 import { useZaicodeUiPrefs } from "./zaicodeUiPrefs.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
@@ -30,17 +31,20 @@ export interface ZaicodeSaipenLiveStatusStripProps {
   workspacePath?: string;
   workspaceIdentity?: string;
   inSubagentDrilldown?: boolean;
+  sessionId?: string | null;
 }
 
 export function ZaicodeSaipenLiveStatusStrip({
   workspacePath,
   workspaceIdentity,
   inSubagentDrilldown,
+  sessionId,
 }: ZaicodeSaipenLiveStatusStripProps): ReactNode {
   const { intl } = useZCodeIntl();
   const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const prefs = useZaicodeUiPrefs();
-  const snapshot = useZaicodeSaipen(workspacePath ?? "", workspaceIdentity);
+  const snapshot = useZaicodeSaipen(workspacePath ?? "", workspaceIdentity, sessionId);
+  const saipenOn = useZaicodeSaipenOn(workspacePath ?? "", workspaceIdentity, sessionId);
   const runtime = useZaicodeProjectRuntime(workspacePath ?? "", workspaceIdentity, snapshot);
 
   const toggleView = useCallback(() => {
@@ -72,8 +76,8 @@ export function ZaicodeSaipenLiveStatusStrip({
     return null;
   }
 
-  // Off: nothing renders. Turn it back on in Settings -> Layout & home.
-  if (viewMode === "off") {
+  // Off: nothing renders. Turn it back on in Settings -> Layout & home. T-815: SAIPEN itself off is the same.
+  if (viewMode === "off" || !saipenOn) {
     return null;
   }
 

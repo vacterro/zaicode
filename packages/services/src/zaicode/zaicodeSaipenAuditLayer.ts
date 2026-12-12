@@ -1,5 +1,3 @@
-import { existsSync } from "node:fs";
-import { join } from "node:path";
 import type { ZaicodeAuditAutopilotExecutorObservation } from "@zcode/shared";
 import {
   resolveSaipenHome,
@@ -7,6 +5,7 @@ import {
   runLauncherDefault,
   type ZaicodeSaipenOwnershipDeps,
 } from "./zaicodeSaipenOwnership.js";
+import { projectHasSaipen } from "./zaicodeSaipenSwitch.js";
 
 /**
  * Read the state of ONE published audit layer from the project's own SAIPEN inbox.
@@ -108,7 +107,7 @@ export async function readSaipenAuditLayer(
     detail,
     at,
   });
-  if (!existsSync(join(projectPath, ".saipen"))) {
+  if (!projectHasSaipen(projectPath)) {
     return unknown("the project is not governed by SAIPEN, so no executor can own this audit");
   }
   const home = deps.resolveHome ? await deps.resolveHome(projectPath) : await resolveSaipenHome(projectPath);
