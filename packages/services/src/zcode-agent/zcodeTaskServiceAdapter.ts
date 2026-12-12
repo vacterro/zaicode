@@ -2883,8 +2883,9 @@ export function createZCodeTaskServiceAdapter(
     },
 
     async deleteTask(params): Promise<void> {
+      // T-726: durable first. An overlay set before a failed write hid a task that still exists.
+      const meta = await taskIndexRepo.deleteTask(params);
       setOverlay(params, { deleted: true });
-      const meta = await updateIndexedTaskState(params, { deleted: true });
       // T-658: propagate durable deletion into the CLI session store (cancelling
       // if busy) so HostQueueRecoverySweep never resurrects deleted tasks.
       await propagateCliSessionDeletion(params);
@@ -2910,8 +2911,8 @@ export function createZCodeTaskServiceAdapter(
           taskId,
         };
         try {
+          await taskIndexRepo.deleteTask(target);
           setOverlay(target, { deleted: true });
-          await updateIndexedTaskState(target, { deleted: true });
           await propagateCliSessionDeletion(target);
           clearLiveToolProjection(target);
           clearStreamingToolInputCache(target);

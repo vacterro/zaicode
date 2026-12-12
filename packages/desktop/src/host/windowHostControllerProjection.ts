@@ -491,7 +491,8 @@ export function createWindowHostControllerProjection(options: { createId: () => 
       });
       if (
         !source ||
-        (mutation.kind !== "delete-archived" &&
+        (mutation.kind !== "delete" &&
+          mutation.kind !== "delete-archived" &&
           mutation.kind !== "delete-archived-batch" &&
           !source.rows.has(taskKey(address)))
       ) {

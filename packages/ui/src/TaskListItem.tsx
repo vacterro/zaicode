@@ -49,6 +49,7 @@ import { useTaskListItemContextActions } from "@/useTaskListItemContextActions.j
 import { useFeedbackStore } from "@/feedback/feedbackStore.js";
 import { useModelTrajectoryStore } from "@/store/modelTrajectoryStore.js";
 import { buildTaskFeedbackDescription } from "@/lib/taskFeedbackDraft.js";
+import { logger } from "@/logger.js";
 import { toast } from "@/components/ui/toast.js";
 import { resolveZaicodeTaskRowMiddleClick, zaicodeTaskRowDeleteTarget } from "@/zaicode/zaicodeTaskRowMiddleClick.js";
 import { useBaseWorkspaceServices } from "@/hooks/useWorkspaceServices.js";
@@ -469,12 +470,16 @@ export const MemoTaskItem = memo(function TaskListItem({
           }),
         );
         invalidateSessionAcrossWorkspaceConnections(task.taskId);
-        toast(`Deleted ${label}`);
+        toast(intl.formatMessage({ id: "taskList.deleteDone" }, { task: label }));
       } catch (error) {
-        toast(`Could not delete ${label}: ${error instanceof Error ? error.message : String(error)}`);
+        // T-726: the Host's text names ids and internals; the log keeps it, the user gets a next step.
+        logger.warn("[TaskListItem] delete failed", { taskId: task.taskId, workspacePath, error });
+        toast(intl.formatMessage({ id: "taskList.deleteFailed" }, { task: label }), {
+          variant: "warning",
+        });
       }
     },
-    [baseServices, handleArchive, task.taskId, task.title, task.workspaceIdentity, workspaceActionsDisabled, workspacePath],
+    [baseServices, handleArchive, intl, task.taskId, task.title, task.workspaceIdentity, workspaceActionsDisabled, workspacePath],
   );
   const handleTogglePin = useCallback(
     (event: React.MouseEvent) => {

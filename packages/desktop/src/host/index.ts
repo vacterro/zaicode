@@ -2118,6 +2118,9 @@ function createControllerRoutedTaskService(
         workspacePath: params.workspacePath,
         ...(params.workspaceIdentity ? { workspaceIdentity: params.workspaceIdentity } : {}),
         attachmentScope,
+        // T-726: a task can be listed from the live session index with no row in the
+        // task index. Delete only needs it gone, so a missing row is not an error.
+        ...(mutation.kind === "delete" ? { allowMissingTask: true } : {}),
       }),
       mutation,
     });

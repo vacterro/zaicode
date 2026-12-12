@@ -8,6 +8,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 import { dirname } from "node:path";
 import {
+  createSessionTraceId,
   isRemoteWorkspaceIdentity,
   DIRECTOR_AUDIT_SESSION_PREFIX,
   ZCODE_AGENT_PROVIDER,
@@ -1559,6 +1560,57 @@ export class TaskIndexRepo {
         this.deleteTaskGroupingReferencesReady(row.workspace_key, row.task_id);
         database.exec("COMMIT");
         return meta;
+      } catch (error) {
+        database.exec("ROLLBACK");
+        throw error;
+      }
+    });
+  }
+
+  /**
+   * T-726: durable, idempotent delete. The wanted end state is a tombstone, so a row
+   * that is missing (the task is only known to the live session index) or already
+   * deleted is a success, and no agent has to be resumed to have something to mark.
+   */
+  async deleteTask(params: {
+    workspacePath: string;
+    workspaceIdentity?: string;
+    taskId: string;
+  }): Promise<ZCodeTaskMeta> {
+    await this.ensureReady();
+    return this.enqueueWrite(params, () => {
+      const database = this.getDatabase();
+      database.exec("BEGIN IMMEDIATE");
+      try {
+        const row = this.getTaskRow(params);
+        const now = Date.now();
+        const meta: ZCodeTaskMeta = row
+          ? rowToMeta(row)
+          : {
+              taskId: params.taskId,
+              traceId: createSessionTraceId(),
+              workspacePath: params.workspacePath,
+              ...(params.workspaceIdentity ? { workspaceIdentity: params.workspaceIdentity } : {}),
+              title: params.taskId,
+              mode: "build",
+              // listDeletedTaskIds filters by provider; a tombstone without one is invisible.
+              provider: ZCODE_AGENT_PROVIDER,
+              createdAt: now,
+              updatedAt: now,
+            };
+        const persisted =
+          row?.deleted === 1
+            ? meta
+            : this.writeRecord({
+                meta,
+                pinned: row?.pinned === 1,
+                archived: row?.archived === 1,
+                deleted: true,
+                titleOverridden: row?.title_overridden === 1,
+              });
+        this.deleteTaskGroupingReferencesReady(workspaceKey(params), params.taskId);
+        database.exec("COMMIT");
+        return persisted;
       } catch (error) {
         database.exec("ROLLBACK");
         throw error;
