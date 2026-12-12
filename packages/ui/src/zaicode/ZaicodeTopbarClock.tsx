@@ -13,6 +13,7 @@ import {
   nextDueZaicodeTimer,
   zaicodeTimerColor,
 } from "./zaicodeTimers.js";
+import { zaicodeClockDate, zaicodeClockZoneId } from "./zaicodeClockFormats.js";
 import { zaicodeIntervalRemaining } from "./zaicodeIntervalRules.js";
 import {
   describeZaicodeProductivity,
@@ -254,14 +255,14 @@ export function ZaicodeTopbarClock({
     ? formatZaicodeTimeOfDay(date, { seconds: clock.showSeconds, hour12: clock.hour12 })
     : "";
   const dateText = clock.showDate
-    ? date.toLocaleDateString("en-GB", {
+    ? zaicodeClockDate(date, {
         ...(clock.showWeekday ? { weekday: "short" as const } : {}),
         day: "numeric",
         month: "short",
         ...(clock.showYear ? { year: "numeric" as const } : {}),
       })
     : clock.showWeekday
-      ? date.toLocaleDateString("en-GB", { weekday: "short" })
+      ? zaicodeClockDate(date, { weekday: "short" })
       : "";
   const zone = zaicodeTimeZoneName(date);
   const datePart = [dateText, clock.showWeekNumber ? `W${zaicodeIsoWeek(date)}` : ""].filter(Boolean).join(" · ");
@@ -271,8 +272,8 @@ export function ZaicodeTopbarClock({
   const narrowHidden = yieldToTitle ? NARROW_HEADER_HIDDEN : undefined;
 
   const tip = [
-    `${date.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" })} · ${formatZaicodeTimeOfDay(date, { seconds: true, hour12: clock.hour12 })} · ${fmt("zaicode.timers.clockTip.weekLine", { week: zaicodeIsoWeek(date) })}`,
-    fmt("zaicode.timers.clockTip.zoneLine", { zone: `${Intl.DateTimeFormat().resolvedOptions().timeZone}${zone ? ` (${zone})` : ""}` }),
+    `${zaicodeClockDate(date, { weekday: "long", day: "numeric", month: "long", year: "numeric" })} · ${formatZaicodeTimeOfDay(date, { seconds: true, hour12: clock.hour12 })} · ${fmt("zaicode.timers.clockTip.weekLine", { week: zaicodeIsoWeek(date) })}`,
+    fmt("zaicode.timers.clockTip.zoneLine", { zone: `${zaicodeClockZoneId(date)}${zone ? ` (${zone})` : ""}` }),
     next ? fmt("zaicode.timers.clockTip.nextTimerLine", { describe: describeZaicodeTimer(next, now, fmt) }) : fmt("zaicode.timers.clockTip.noTimer"),
     temp ? fmt("zaicode.timers.clockTip.tempLine", { rest: temp.fired ? fmt("zaicode.timers.clockTip.tempDone") : format((temp.target - now) / 1000) }) : "",
     productivity.state !== "idle"

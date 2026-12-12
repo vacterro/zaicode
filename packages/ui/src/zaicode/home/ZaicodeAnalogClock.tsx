@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { formatZaicodeTimeOfDay, zaicodeTimeZoneName } from "@zcode/shared";
+import { zaicodeClockDate } from "../zaicodeClockFormats.js";
 import { useZaicodeUiPrefs } from "../zaicodeUiPrefs.js";
 import type { ZaicodeHomeClockPrefs } from "./zaicodeHomePrefs.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
@@ -67,7 +68,7 @@ function hand(angle: number, length: number, tail: number) {
 
 function zoneTime(date: Date, timeZone: string, hour12: boolean): string | null {
   try {
-    return new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit", hour12 }).format(date);
+    return zaicodeClockDate(date, { timeZone, hour: "2-digit", minute: "2-digit", hour12 });
   } catch {
     return null;
   }
@@ -85,7 +86,7 @@ export function ZaicodeAnalogClock({ prefs }: { prefs: ZaicodeHomeClockPrefs }) 
   const zone = zaicodeTimeZoneName(now);
   const hour12 = prefs.digital === "12";
   const digital = prefs.digital === "off" ? null : formatZaicodeTimeOfDay(now, { seconds: prefs.secondHand, hour12 });
-  const dateText = now.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  const dateText = zaicodeClockDate(now, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
   const second = prefs.secondZone ? zoneTime(now, prefs.secondZone, hour12) : null;
   const spoken = `${formatZaicodeTimeOfDay(now, { hour12 })}, ${dateText}${zone ? `, ${zone}` : ""}`;
   return (
