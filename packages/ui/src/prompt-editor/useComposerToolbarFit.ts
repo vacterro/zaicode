@@ -275,14 +275,20 @@ const CLUSTER_SELECTOR =
  * T-810: everything the probe ladder reads from the live row, read once. Equal
  * to the signature taken right after the last plan was applied means the probe
  * would decide the same plan: its expanded widths come from the same content
- * (control text included, it decides a compacted control's full width) at the
- * same row width and density, so the ladder (a clone plus a layout per rung)
- * is skipped.
+ * (row text and control markup included, they decide a compacted control's
+ * full width) at the same row width, density and compact depth, so the ladder
+ * (a clone plus a layout per rung) is skipped. A volatile attribute in the
+ * markup only costs an extra, identical decision.
  */
 function toolbarGeometry(root: HTMLElement): string {
   const parts: Array<string | number> = [
     root.getBoundingClientRect().width,
     root.closest<HTMLElement>("[data-composer-density]")?.dataset.composerDensity ?? "",
+    // The live compact depth is the ladder's hysteresis input.
+    root.querySelectorAll("[data-composer-collapse-priority][data-composer-compact]").length,
+    // All text of the row, the provider prefix included: a shorter text inside
+    // a clipped box changes no box, yet it can free a rung.
+    root.textContent ?? "",
   ];
   for (const cluster of root.querySelectorAll<HTMLElement>(CLUSTER_SELECTOR)) {
     parts.push(cluster.offsetWidth, cluster.offsetHeight, cluster.scrollWidth, cluster.childElementCount);
@@ -295,7 +301,9 @@ function toolbarGeometry(root: HTMLElement): string {
   for (const control of root.querySelectorAll<HTMLElement>(
     "[data-composer-collapse-priority], .composer-model-trigger",
   )) {
-    parts.push(control.offsetWidth, control.textContent ?? "");
+    // The markup, not only the text: a compacted control's hidden icon or badge
+    // decides its expanded width in the probe.
+    parts.push(control.offsetWidth, control.innerHTML);
   }
   return parts.join("\u0000");
 }

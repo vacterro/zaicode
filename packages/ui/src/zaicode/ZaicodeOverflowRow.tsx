@@ -72,6 +72,9 @@ export function ZaicodeOverflowRow({
         if (entry.target === outer) setWidth(outer.clientWidth);
         else if (record(entry.target, entry.borderBoxSize)) changed = true;
       }
+      // Not flushed synchronously: a re-shown item observed inside this
+      // callback would raise a ResizeObserver loop error. A grown item can
+      // therefore stay clipped for one frame before it moves to the panel.
       if (changed) setMeasuredVersion((version) => version + 1);
     });
     sizes.observe(outer);
@@ -99,6 +102,10 @@ export function ZaicodeOverflowRow({
   const signature = items.map((item) => `${item.key}\u0001${item.keep ?? ""}`).join("\u0000");
   const itemsRef = useRef(items);
   itemsRef.current = items;
+  // Without a ResizeObserver nothing reports size changes: decide after every
+  // render and measure every item, as before T-810.
+  const observed = typeof ResizeObserver !== "undefined";
+  const everyRender = observed ? 0 : {};
   useLayoutEffect(() => {
     // A key seen for the first time is measured now, so its first decision is
     // made before the paint; later size changes come from the observer.
@@ -106,7 +113,9 @@ export function ZaicodeOverflowRow({
     if (row) {
       for (const child of Array.from(row.children)) {
         const key = (child as HTMLElement).dataset.overflowKey;
-        if (key && !widths.current.has(key)) widths.current.set(key, (child as HTMLElement).offsetWidth);
+        if (key && (!observed || !widths.current.has(key))) {
+          widths.current.set(key, (child as HTMLElement).offsetWidth);
+        }
       }
     }
     if (width <= 0) return;
@@ -116,7 +125,7 @@ export function ZaicodeOverflowRow({
     const flags = zaicodeOverflowHidden(measured, keep, width, gap, MORE_BUTTON_WIDTH);
     const next = current.filter((_, index) => flags[index]).map((item) => item.key).join("\n");
     setHiddenKeys((previous) => (previous === next ? previous : next));
-  }, [signature, width, gap, measuredVersion]);
+  }, [signature, width, gap, measuredVersion, observed, everyRender]);
 
   const hiddenSet = new Set(hiddenKeys ? hiddenKeys.split("\n") : []);
   const shown = items.filter((item) => !hiddenSet.has(item.key));

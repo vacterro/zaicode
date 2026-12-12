@@ -148,12 +148,31 @@ export function useComposerDensity() {
     };
     const resize = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(schedule);
     resize?.observe(shell);
+    // The bands are observed too: a change elsewhere in the shell (filtered
+    // out below) that resizes a band still reaches the decision.
+    const observedBands = new Set<Element>();
+    const observeBands = () => {
+      if (!resize) return;
+      for (const band of shell.querySelectorAll(BAND_SELECTOR)) {
+        if (observedBands.has(band)) continue;
+        observedBands.add(band);
+        resize.observe(band);
+      }
+      for (const band of observedBands) {
+        if (shell.contains(band)) continue;
+        observedBands.delete(band);
+        resize.unobserve(band);
+      }
+    };
     // Only content mutations are observed, never attributes: applying a level
     // writes attributes and must not re-trigger the decision.
     const mutations = new MutationObserver((records) => {
-      if (bandsMutated(records)) schedule();
+      if (!bandsMutated(records)) return;
+      observeBands();
+      schedule();
     });
     mutations.observe(shell, { childList: true, subtree: true, characterData: true });
+    observeBands();
     schedule();
     // A late font swap changes every label's width without mutating the DOM.
     void document.fonts?.ready.then(schedule).catch(() => undefined);

@@ -1486,8 +1486,9 @@ export function formatZaicodeWindowReset(window: ZaicodeLimitWindow, now: number
 }
 
 // T-810: toLocaleDateString with options builds a new ICU formatter on every
-// call; the limit views format every window each second. One formatter, same text.
-let weekdayFormat: Intl.DateTimeFormat | undefined;
+// call; the limit views format every window each second. One formatter, same
+// text, rebuilt when the UTC offset moves (DST, or the system zone changed).
+let weekdayFormat: { offset: number; format: Intl.DateTimeFormat } | undefined;
 
 /** "resets in 2h 13m" within two days, otherwise "resets Wed 09:41". */
 export function formatZaicodeReset(resetsAt: number | null, now: number = Date.now()): string {
@@ -1496,8 +1497,11 @@ export function formatZaicodeReset(resetsAt: number | null, now: number = Date.n
   if (delta <= 0) return "reset due";
   if (delta < 48 * 3_600_000) return `resets in ${formatZaicodeDuration(delta)}`;
   const date = new Date(resetsAt);
-  weekdayFormat ??= new Intl.DateTimeFormat("en-US", { weekday: "short" });
-  const day = weekdayFormat.format(date);
+  const offset = date.getTimezoneOffset();
+  if (weekdayFormat?.offset !== offset) {
+    weekdayFormat = { offset, format: new Intl.DateTimeFormat("en-US", { weekday: "short" }) };
+  }
+  const day = weekdayFormat.format.format(date);
   return `resets ${day} ${formatZaicodeTimeOfDay(date)}`;
 }
 
