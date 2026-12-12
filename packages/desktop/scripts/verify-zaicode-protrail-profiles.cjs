@@ -144,6 +144,13 @@ async function checkProtrailProfiles({
       // exactly the preference this profile declares.
       await page.reload({ waitUntil: "domcontentloaded" }).catch(() => undefined);
       await mainWindow(app);
+      // T-820: Chromium commits localStorage seconds after a write, and closeApp ends a process
+      // that is still closing after 15 s. On a loaded machine the seed was lost that way, and
+      // the next start read null. This run only prepares the profile, so write it out now.
+      await app.evaluate(async ({ session }) => {
+        session.defaultSession.flushStorageData();
+        await new Promise((resolve) => setTimeout(resolve, 500));
+      });
       await closeApp(app);
       app = null;
       // Both accepted starts read an already-saved preference. No toggle or

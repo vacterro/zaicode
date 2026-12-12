@@ -1293,6 +1293,9 @@ async function prepareAppQuit(reason: string, kind: AppShutdownKind = "normal"):
   }
 
   markForceQuit(reason);
+  // T-820: Chromium writes localStorage to disk seconds after a change. A shutdown that
+  // Windows cuts short would lose the last settings, so write them before the cleanup starts.
+  session.defaultSession.flushStorageData();
   const projectionShutdown = zaicodeSaipenProjections.shutdown();
   const launcherShutdown = shutdownSaipenLaunchers().catch((error) => {
     logger.warn("[app-quit] SAIPEN cleanup unverified", error);
