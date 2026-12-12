@@ -148,31 +148,16 @@ export function useComposerDensity() {
     };
     const resize = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(schedule);
     resize?.observe(shell);
-    // The bands are observed too: a change elsewhere in the shell (filtered
-    // out below) that resizes a band still reaches the decision.
-    const observedBands = new Set<Element>();
-    const observeBands = () => {
-      if (!resize) return;
-      for (const band of shell.querySelectorAll(BAND_SELECTOR)) {
-        if (observedBands.has(band)) continue;
-        observedBands.add(band);
-        resize.observe(band);
-      }
-      for (const band of observedBands) {
-        if (shell.contains(band)) continue;
-        observedBands.delete(band);
-        resize.unobserve(band);
-      }
-    };
+    // The bands are not observed for size: each band spans the shell, so its
+    // width only moves with the shell's (observed above). Observing them would
+    // re-run this ladder on every toolbar-fit compaction inside a band, a
+    // coupling of the two ladders that the original hook never had.
     // Only content mutations are observed, never attributes: applying a level
     // writes attributes and must not re-trigger the decision.
     const mutations = new MutationObserver((records) => {
-      if (!bandsMutated(records)) return;
-      observeBands();
-      schedule();
+      if (bandsMutated(records)) schedule();
     });
     mutations.observe(shell, { childList: true, subtree: true, characterData: true });
-    observeBands();
     schedule();
     // A late font swap changes every label's width without mutating the DOM.
     void document.fonts?.ready.then(schedule).catch(() => undefined);
