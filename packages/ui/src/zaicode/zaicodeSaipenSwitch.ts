@@ -17,7 +17,7 @@ export interface ZaicodeSaipenSwitchBridge {
   changeZaicodeSaipenSwitch?(change: ZaicodeSaipenSwitchChange): Promise<ZaicodeSaipenSwitch>;
   onZaicodeSaipenSwitchChanged?(callback: (state: ZaicodeSaipenSwitch) => void): () => void;
   inspectZaicodeSaipenFolder?(projectPath: string): Promise<ZaicodeSaipenFolderInfo | null>;
-  trashZaicodeSaipenFolder?(projectPath: string): Promise<void>;
+  trashZaicodeSaipenFolder?(projectPath: string, identity: string): Promise<void>;
 }
 
 export function zaicodeSaipenSwitchBridge(): ZaicodeSaipenSwitchBridge | undefined {

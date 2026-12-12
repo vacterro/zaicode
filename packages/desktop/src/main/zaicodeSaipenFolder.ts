@@ -30,6 +30,7 @@ const REAL_WORLD: ZaicodeSaipenFolderWorld = {
 };
 
 interface SaipenFolder {
+  identity: string;
   path: string;
   refusal: ZaicodeSaipenWipeRefusal | null;
 }
@@ -43,11 +44,12 @@ async function saipenFolderOf(
   const project = await realpath(projectPath).catch(() => null);
   if (!project) return null;
   const path = join(project, ".saipen");
-  const info = await lstat(path).catch(() => null);
-  if (info?.isSymbolicLink()) return { path, refusal: "link" };
+  const info = await lstat(path, { bigint: true }).catch(() => null);
+  if (info?.isSymbolicLink()) return { path, identity: "", refusal: "link" };
   if (!info?.isDirectory()) return null;
-  if (await isShared(project, path, world)) return { path, refusal: "shared" };
-  return { path, refusal: (await isBeingWritten(path, world.now())) ? "busy" : null };
+  const identity = JSON.stringify([path, String(info.dev), String(info.ino), String(info.birthtimeNs)]);
+  if (await isShared(project, path, world)) return { path, identity, refusal: "shared" };
+  return { path, identity, refusal: (await isBeingWritten(path, world.now())) ? "busy" : null };
 }
 
 /**
@@ -68,9 +70,15 @@ async function isShared(
 
 async function isBeingWritten(folder: string, now: number): Promise<boolean> {
   const ops = join(folder, "recovery", "ops");
-  for (const name of await readdir(ops).catch(() => [])) {
+  let names: string[];
+  try {
+    names = await readdir(ops);
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code !== "ENOENT";
+  }
+  for (const name of names) {
     const info = await stat(join(ops, name)).catch(() => null);
-    if (info && now - info.mtimeMs < LIVE_JOURNAL_MS) return true;
+    if (!info || now - info.mtimeMs < LIVE_JOURNAL_MS) return true;
   }
   return false;
 }
@@ -91,8 +99,8 @@ export async function inspectZaicodeSaipenFolder(
 ): Promise<ZaicodeSaipenFolderInfo | null> {
   const folder = await saipenFolderOf(projectPath, world);
   if (!folder) return null;
-  const { path, refusal } = folder;
-  if (refusal) return { path, refusal, files: 0, bytes: 0, partial: false, openTickets: null };
+  const { path, identity, refusal } = folder;
+  if (refusal) return { path, identity, refusal, files: 0, bytes: 0, partial: false, openTickets: null };
   let files = 0;
   let bytes = 0;
   const pending = [path];
@@ -111,6 +119,7 @@ export async function inspectZaicodeSaipenFolder(
   const board = await readFile(join(path, "BOARD.md"), "utf8").catch(() => null);
   return {
     path,
+    identity,
     refusal,
     files,
     bytes,
@@ -125,11 +134,15 @@ export async function inspectZaicodeSaipenFolder(
  */
 export async function trashZaicodeSaipenFolder(
   projectPath: string,
+  confirmedIdentity: string,
   trash: (path: string) => Promise<void>,
   world = REAL_WORLD,
 ): Promise<void> {
   const folder = await saipenFolderOf(projectPath, world);
   if (!folder) throw new Error(`No .saipen folder in ${projectPath}`);
   if (folder.refusal) throw new Error(`.saipen was not deleted: ${folder.refusal}`);
+  if (!confirmedIdentity || confirmedIdentity !== folder.identity) {
+    throw new Error(".saipen was not deleted: inspect the folder again");
+  }
   await trash(folder.path);
 }

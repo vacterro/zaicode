@@ -66,6 +66,7 @@ export type ZaicodeSaipenWipeRefusal =
 
 /** What a wipe would remove, measured before the operator confirms it. */
 export interface ZaicodeSaipenFolderInfo {
+  identity: string;
   /** The exact folder, links in the project path resolved. */
   path: string;
   files: number;

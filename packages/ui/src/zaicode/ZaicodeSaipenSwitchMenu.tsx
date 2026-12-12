@@ -221,7 +221,7 @@ function useZaicodeSaipenWipe({ workspacePath, workspaceIdentity }: SwitchScope)
         confirmVariant: "destructive",
       });
       if (!confirmed || refuseWhileWorking()) return;
-      await bridge.trashZaicodeSaipenFolder(workspacePath);
+      await bridge.trashZaicodeSaipenFolder(workspacePath, info.identity);
       recheck();
       toast(fmt("zaicode.saipenSwitch.wipeDone"));
     } catch (error) {

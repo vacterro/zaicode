@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { afterEach } from "node:test";
@@ -53,19 +53,21 @@ test("T815-D2: only the project's own .saipen goes to the bin", async () => {
   const root = folder();
   const trashed: string[] = [];
   const trash = async (path: string) => void trashed.push(path);
-  await assert.rejects(trashZaicodeSaipenFolder(root, trash, world()), /No \.saipen folder/);
-  await assert.rejects(trashZaicodeSaipenFolder("relative/path", trash, world()), /absolute/);
+  await assert.rejects(trashZaicodeSaipenFolder(root, "", trash, world()), /No \.saipen folder/);
+  await assert.rejects(trashZaicodeSaipenFolder("relative/path", "", trash, world()), /absolute/);
 
   const elsewhere = folder();
   symlinkSync(elsewhere, join(root, ".saipen"), "junction");
   assert.equal((await inspectZaicodeSaipenFolder(root, world()))?.refusal, "link");
-  await assert.rejects(trashZaicodeSaipenFolder(root, trash, world()), /not deleted: link/);
+  await assert.rejects(trashZaicodeSaipenFolder(root, "", trash, world()), /not deleted: link/);
   assert.equal(existsSync(elsewhere), true);
 
   const own = withSaipen();
   const alias = join(folder(), "alias");
   symlinkSync(own, alias, "junction");
-  await trashZaicodeSaipenFolder(alias, trash, world());
+  const info = await inspectZaicodeSaipenFolder(alias, world());
+  assert.ok(info);
+  await trashZaicodeSaipenFolder(alias, info.identity, trash, world());
   assert.deepEqual(trashed, [join(own, ".saipen")], "a linked project path names the real folder");
 });
 
@@ -74,7 +76,7 @@ test("T815-D3: what other projects depend on is never deleted", async () => {
   const root = withSaipen();
   const shared = async (over: Partial<ZaicodeSaipenFolderWorld>) => {
     assert.equal((await inspectZaicodeSaipenFolder(root, world(over)))?.refusal, "shared");
-    await assert.rejects(trashZaicodeSaipenFolder(root, trash, world(over)), /not deleted: shared/);
+    await assert.rejects(trashZaicodeSaipenFolder(root, "", trash, world(over)), /not deleted: shared/);
   };
   await shared({ homeDir: root });
   await shared({ homeDir: join(root, "users", "me") });
@@ -94,7 +96,7 @@ test("T815-D4: a command that is writing now blocks the wipe, a dead one does no
   const journal = join(root, ".saipen", "recovery", "ops", "op-1.json");
   writeFileSync(journal, "{}");
   assert.equal((await inspectZaicodeSaipenFolder(root, world()))?.refusal, "busy");
-  await assert.rejects(trashZaicodeSaipenFolder(root, async () => assert.fail("busy"), world()), /not deleted: busy/);
+  await assert.rejects(trashZaicodeSaipenFolder(root, "", async () => assert.fail("busy"), world()), /not deleted: busy/);
   const old = new Date(Date.now() - 10 * 60_000);
   utimesSync(journal, old, old);
   assert.equal((await inspectZaicodeSaipenFolder(root, world()))?.refusal, null);
@@ -110,4 +112,38 @@ test("T815-D5: each change is read, applied and written whole", () => {
   assert.deepEqual(readZaicodeSaipenSwitch(path), saved);
   assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), saved);
   assert.deepEqual(readdirSync(join(path, "..")), ["switch.json"], "no temporary file stays behind");
+});
+
+test("T815-D6: confirmation cannot be reused for a replacement at the same path", async () => {
+  const root = withSaipen();
+  const path = join(root, ".saipen");
+  const info = await inspectZaicodeSaipenFolder(root, world());
+  assert.ok(info);
+  const trash = async () => assert.fail("stale confirmation");
+  await assert.rejects(trashZaicodeSaipenFolder(root, "", trash, world()), /inspect/);
+  renameSync(path, join(root, "previous"));
+  mkdirSync(path);
+  await assert.rejects(trashZaicodeSaipenFolder(root, info.identity, trash, world()), /inspect/);
+});
+
+test("T815-D7: confirmation cannot follow a redirected project junction", async () => {
+  const alias = join(folder(), "project");
+  symlinkSync(withSaipen(), alias, "junction");
+  const info = await inspectZaicodeSaipenFolder(alias, world());
+  assert.ok(info);
+  renameSync(alias, join(alias, "..", "previous"));
+  symlinkSync(withSaipen(), alias, "junction");
+  const trash = async () => assert.fail("different project");
+  await assert.rejects(trashZaicodeSaipenFolder(alias, info.identity, trash, world()), /inspect/);
+});
+
+test("T815-D8: a journal directory that cannot be read blocks reset", async () => {
+  const root = withSaipen();
+  const info = await inspectZaicodeSaipenFolder(root, world());
+  assert.ok(info);
+  const ops = join(root, ".saipen", "recovery", "ops");
+  renameSync(ops, join(root, "previous"));
+  writeFileSync(ops, "not a directory");
+  const trash = async () => assert.fail("unknown transaction state");
+  await assert.rejects(trashZaicodeSaipenFolder(root, info.identity, trash, world()), /busy/);
 });

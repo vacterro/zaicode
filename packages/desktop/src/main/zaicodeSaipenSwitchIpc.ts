@@ -28,8 +28,9 @@ export function registerZaicodeSaipenSwitchIpc(): void {
     if (typeof projectPath !== "string") throw new TypeError("Expected a project path");
     return inspectZaicodeSaipenFolder(projectPath);
   });
-  ipcMain.handle(PlatformChannels.TrashZaicodeSaipenFolder, (_event, projectPath: unknown) => {
+  ipcMain.handle(PlatformChannels.TrashZaicodeSaipenFolder, (_event, projectPath: unknown, identity: unknown) => {
     if (typeof projectPath !== "string") throw new TypeError("Expected a project path");
-    return trashZaicodeSaipenFolder(projectPath, (path) => shell.trashItem(path));
+    if (typeof identity !== "string") throw new TypeError("Expected a confirmed folder");
+    return trashZaicodeSaipenFolder(projectPath, identity, (path) => shell.trashItem(path));
   });
 }

@@ -945,8 +945,8 @@ contextBridge.exposeInMainWorld("zcode", {
   },
   inspectZaicodeSaipenFolder: (projectPath: string): Promise<ZaicodeSaipenFolderInfo | null> =>
     ipcRenderer.invoke(PlatformChannels.InspectZaicodeSaipenFolder, projectPath),
-  trashZaicodeSaipenFolder: (projectPath: string): Promise<void> =>
-    ipcRenderer.invoke(PlatformChannels.TrashZaicodeSaipenFolder, projectPath),
+  trashZaicodeSaipenFolder: (projectPath: string, identity: string): Promise<void> =>
+    ipcRenderer.invoke(PlatformChannels.TrashZaicodeSaipenFolder, projectPath, identity),
   showZaicodeNotification: (input: { title: string; body?: string }): Promise<{ ok: boolean; message: string }> =>
     ipcRenderer.invoke(PlatformChannels.ShowZaicodeNotification, input),
   getZaicodeRouterHost: () => ipcRenderer.invoke(PlatformChannels.GetZaicodeRouterHost),
