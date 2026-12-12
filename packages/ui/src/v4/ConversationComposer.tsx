@@ -137,6 +137,11 @@ import {
   isWorkspaceFileAddToChatEvent,
 } from "@/lib/workspaceFileDrag.js";
 import { appendWorkspaceFileMentionToComposer } from "@/lib/workspaceFileComposer.js";
+import {
+  isZaicodeComposerSeedLoopEvent,
+  zaicodeComposerSeedLoopEventName,
+  zaicodeComposerSeedLoopMatches,
+} from "@/v4/loopCommandSeed.js";
 import { resolveProviderBaseURL } from "@/lib/registryProviderView.js";
 import type { ModelSelectionView } from "@zcode/services";
 import type { ModelSelectionState } from "@/hooks/useModelSelectionView.js";
@@ -1630,6 +1635,25 @@ function ConversationComposerImpl({
       window.removeEventListener(WORKSPACE_FILE_ADD_TO_CHAT_EVENT, handleWorkspaceFileAddToChat);
     };
   }, [listenAddToChatEvents, updateText, workspaceIdentity, workspacePath]);
+
+  // `/loop` 面板命令播种：SessionPane 的 App 命令 run() 派发事件，本 composer
+  // 在 workspace 匹配且编辑器为空时写入模板 `/loop 2 "`；操作者补全后经普通
+  // 提交发送，展开在 SessionPane 准入层完成。非空时绝不覆盖已有草稿。
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const handleSeedLoop = (event: Event) => {
+      if (!isZaicodeComposerSeedLoopEvent(event)) return;
+      if (!zaicodeComposerSeedLoopMatches(event.detail, workspacePath, workspaceIdentity)) return;
+      const current = inputApiRef.current?.getMarkdown() ?? textRef.current;
+      if (current.trim()) return;
+      inputApiRef.current?.setText('/loop 2 "');
+      inputApiRef.current?.focus();
+    };
+    window.addEventListener(zaicodeComposerSeedLoopEventName, handleSeedLoop);
+    return () => {
+      window.removeEventListener(zaicodeComposerSeedLoopEventName, handleSeedLoop);
+    };
+  }, [workspaceIdentity, workspacePath]);
 
   // 动态 placeholder（旧 chatViewPlaceholder 语义）：无历史 → newTask；
   // 有历史空闲 → followUpAsk；有历史处理中 → followUpQueue。

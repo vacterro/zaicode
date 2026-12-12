@@ -308,8 +308,11 @@ import { resolveSendAckSettlement } from "@/v4/telemetry/conversationTelemetrySu
 import { useSessionSubscriptionErrorTelemetry } from "@/v4/telemetry/useSessionSubscriptionErrorTelemetry.js";
 import { useSessionOpenArmsTelemetry } from "@/v4/telemetry/useSessionOpenArmsTelemetry.js";
 import {
+  expandLoopTexts,
+  LOOP_MAX_COUNT,
   parseV4VisibleSlashCommand,
   parseSelectionSideSlashCommand,
+  type LoopParseErrorReason,
   type V4VisibleSlashCommand,
 } from "@/v4/slashCommands.js";
 import { useSlashCommands } from "@/hooks/useSlashCommands.js";
@@ -2362,6 +2365,24 @@ export function SessionPane({
       });
       commands.push(a3);
     }
+    if (!readOnly && !selectionSideChat) {
+      // `/loop` 是唯一例外通道：它不是"选中即执行"，而是把 `/loop <n> "<text>"`
+      // 模板播种进编辑器，操作者补上次数与文本后按普通提交发送；展开在
+      // dispatchSendTextAfterConfig 的普通 sendText 准入处完成（见 loopTexts）。
+      // selectionSideChat（辅助对话）自身不提供，与 /side 同门禁。
+      commands.push({
+        value: "loop",
+        description: intl.formatMessage({ id: "chat.slash.app.loop.description" }),
+        keywords: ["loop", "repeat", "повтор", "цикл"],
+        run: () => {
+          window.dispatchEvent(
+            new CustomEvent("zaicode:composer-seed-loop", {
+              detail: { workspacePath, workspaceIdentity: workspaceIdentity ?? null },
+            }),
+          );
+        },
+      });
+    }
     const offered = commands.filter((command) => !cliSlashCommandNames.has(command.value));
     return offered.length > 0 ? offered : undefined;
   }, [
@@ -2833,12 +2854,47 @@ export function SessionPane({
         contextAttachmentCount,
       });
 
+      // `/loop <n> "<text>"`：同一次提交展开为 n 条普通 prompt 走既有准入。
+      // 拦截点在 parseV4VisibleSlashCommand 之后、草稿 promotion 与任何
+      // command admission 之前——此处是整条提交的唯一收口（草稿/已有会话、
+      // 预热/现建会话都汇流于此），展开与否可在此决定，准入语义保持不变。
+      // `loopTexts === null` 表示普通提交（非 /loop），下方路径完全不变；
+      // 非 null 时 `loopTexts[0]` 是首发（按普通 prompt 的 delivery 启动），
+      // 从第二份起强制 queued：准入层对已有 turn 的 sendText 本就排队，
+      // 这份显式 requestedDelivery 保证首回合启动后不会被当作 startNow 抢占。
+      const loopTexts =
+        slashCommand?.kind === "loop"
+          ? expandLoopTexts(slashCommand.count, slashCommand.text)
+          : null;
+      if (loopTexts !== null && loopTexts.length === 0) return "blocked" as const;
+      if (loopTexts !== null) slashCommand = null;
+
       const isMechanicalContinue = isRecognizedContinueCommand(text, readyAttachments);
 
       // `/plan` 首版只消费纯文本。必须在 provider readiness 和任何 command admission 之前
       // 拒绝附件/context，否则原始 `/plan ...` 会退化成普通 prompt，既绕过产品边界又清空草稿。
       if (slashCommand?.kind === "unsupportedPlanShortcut") {
         toast(intl.formatMessage({ id: "chat.plan.attachmentsBlocked" }));
+        return "blocked" as const;
+      }
+
+      // `/loop` 畸形输入：什么都不发，草稿原样保留在 Composer（blocked 路径
+      // 不清草稿也不回滚 history），操作者改好后重新提交即可。
+      if (slashCommand?.kind === "invalidLoop") {
+        const reasonIds: Record<LoopParseErrorReason, string> = {
+          missingCount: "chat.loop.missingCount",
+          nonNumericCount: "chat.loop.nonNumericCount",
+          countOutOfRange: "chat.loop.countOutOfRange",
+          missingText: "chat.loop.missingText",
+          unterminatedQuote: "chat.loop.unterminatedQuote",
+          trailingAfterQuote: "chat.loop.trailingAfterQuote",
+        };
+        toast(
+          intl.formatMessage(
+            { id: reasonIds[slashCommand.reason] },
+            { max: LOOP_MAX_COUNT },
+          ),
+        );
         return "blocked" as const;
       }
 
@@ -2854,6 +2910,11 @@ export function SessionPane({
       }
 
       let effectiveText = text;
+      if (loopTexts !== null) {
+        // 首发按普通 prompt 发送展开后的第一份；其余份数在首发 accepted
+        // 后由 admitLoopRemainder 以 queued delivery 逐份准入（见下方）。
+        effectiveText = loopTexts[0]!;
+      }
       if (slashCommand?.kind === "planShortcut") {
         // 命令显式指定本次 Submission 的模式，不能靠另一条 CAS 的先后顺序保证。
         effectiveText = slashCommand.task;
@@ -2962,6 +3023,49 @@ export function SessionPane({
           );
         }
       }
+      // `/loop` 余量准入：首发 accepted 且目标会话确定后，把第 2..n 份同文本
+      // 以 queued delivery 逐份送入同一 sendText 准入（与操作者手敲 n 次
+      // 完全相同的 provenance / 队列语义）。失败即停：已准入的份数保留在
+      // 队列里按序执行，未准入的不静默重试——操作者可在队列面板看到现状，
+      // 首发之外的丢失以 toast 明确告知，不会无声吞掉。
+      const admitLoopRemainder = async (targetSessionId: string) => {
+        if (loopTexts === null || loopTexts.length <= 1) return;
+        let admitted = 0;
+        for (const loopText of loopTexts.slice(1)) {
+          try {
+            const loopAck = await dispatchSubmissionCommand(
+              "sendText",
+              {
+                text: loopText,
+                ...submission,
+                requestedDelivery: "queue",
+                // Held-queue choice is NOT repeated: the first send settled it, and a
+                // second clearQueueAndSend could wipe the copies already queued.
+              },
+              targetSessionId,
+              undefined,
+              undefined,
+              options?.telemetrySeed,
+            );
+            if (loopAck.status !== "accepted") throw new CommandRejectionError(loopAck, "sendText 被拒绝");
+            admitted += 1;
+          } catch (error) {
+            logger.warn("[v4-pane] /loop 余量准入失败，停止展开", {
+              admitted: admitted + 1,
+              total: loopTexts.length,
+              error: error instanceof Error ? error.message : String(error),
+            });
+            toast(
+              intl.formatMessage(
+                { id: "chat.loop.partialFailure" },
+                { admitted: admitted + 1, total: loopTexts.length },
+              ),
+              { variant: "warning" },
+            );
+            return;
+          }
+        }
+      };
       const prewarmTargetBeforeSend =
         sessionId === null ? prewarmBindingRef.current?.sessionId : null;
       if (prewarmTargetBeforeSend) {
@@ -3105,6 +3209,7 @@ export function SessionPane({
                 createSourceAtSend,
                 ack.commandId,
               );
+              await admitLoopRemainder(prewarm.sessionId);
               return;
             }
             // failed ACK 也可能发生在 runtime 已启动、但 TurnStarted projection commit
@@ -3166,6 +3271,7 @@ export function SessionPane({
             createSourceAtSend,
             ack.commandId,
           );
+          await admitLoopRemainder(result.sessionId);
           return;
         }
         // 本地 desktop localPath 是零拷贝 ready，不依赖 attachment transaction；极短窗口内
@@ -3212,6 +3318,7 @@ export function SessionPane({
           createSourceAtSend,
           sendAck.commandId,
         );
+        await admitLoopRemainder(newSessionId);
         return;
       }
       // 附件 ref 已在 composer 预传状态机中收口。
@@ -3247,6 +3354,7 @@ export function SessionPane({
       if (heldQueueDisposition === "clearQueueAndSend") {
         settleCurrentQueueInputs(sessionId);
       }
+      if (sessionId) await admitLoopRemainder(sessionId);
     },
     [
       dispatchCommand,
