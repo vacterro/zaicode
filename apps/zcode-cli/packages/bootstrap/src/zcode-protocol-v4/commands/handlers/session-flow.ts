@@ -23,6 +23,12 @@ import { V4CommandNoopError } from "../../v4-gateway.js";
 /** 等 idle 轮询参数：25ms 间隔、5s 超时。 */
 const IDLE_POLL_INTERVAL_MS = 25;
 const IDLE_POLL_TIMEOUT_MS = 5_000;
+/**
+ * T-806: how long a preemption waits for the Core turn record to settle after
+ * its foreground execution is gone. Bounded so a turn that never settles cannot
+ * hang the command; admission then reports it exactly as before.
+ */
+export const ACTIVE_TURN_SETTLE_TIMEOUT_MS = 5_000;
 
 export class V4InputAdmissionRejectedError extends Error {
   constructor(
@@ -525,6 +531,17 @@ async function waitForSessionIdle(record: V4SessionRecordView): Promise<void> {
     if (Date.now() >= deadline) {
       throw new V4SessionIdleTimeoutError(record.app.sessionId);
     }
+    await new Promise((resolve) => setTimeout(resolve, IDLE_POLL_INTERVAL_MS));
+  }
+  // T-806 (SRC-613): the Core turn can outlive its foreground execution -- a
+  // stream that honours the abort late, or the T-780 grace release. Admitting
+  // the promoted input (Suuna / sendQueuedNow, edit, retry) while that turn
+  // record still exists is refused as `turn_not_steerable`, so wait for it too.
+  const settleDeadline = Date.now() + ACTIVE_TURN_SETTLE_TIMEOUT_MS;
+  while (
+    record.app.runtime?.getActiveTurnInfo?.() !== undefined &&
+    Date.now() < settleDeadline
+  ) {
     await new Promise((resolve) => setTimeout(resolve, IDLE_POLL_INTERVAL_MS));
   }
 }
