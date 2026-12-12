@@ -114,18 +114,20 @@ const ContextIcon = () => {
 export type ContextTriggerProps = ComponentProps<typeof Button> & {
   /** 触发器转圈：额度自动重置进行中时替换 ContextIcon（对应「正在重置」状态）。 */
   loading?: boolean;
+  /** T-812: the readable size beside the ring ("43K/128K"); the ring alone was unreadable. */
+  label?: string;
 };
 
-export const ContextTrigger = ({ children, loading = false, ...props }: ContextTriggerProps) => {
+export const ContextTrigger = ({ children, loading = false, label, ...props }: ContextTriggerProps) => {
   return (
     <HoverCardTrigger asChild>
       {children ?? (
         <Button
           type="button"
           variant="ghost"
-          size="icon-md"
+          size={label ? "sm" : "icon-md"}
           {...props}
-          className={cn(props.className)}
+          className={cn(label && "h-7 shrink-0 gap-1 px-1.5 font-mono text-ui-xs tabular-nums", props.className)}
         >
           {loading ? (
             <Loader2
@@ -135,6 +137,7 @@ export const ContextTrigger = ({ children, loading = false, ...props }: ContextT
           ) : (
             <ContextIcon />
           )}
+          {label ? <span data-context-usage-label>{label}</span> : null}
         </Button>
       )}
     </HoverCardTrigger>

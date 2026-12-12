@@ -9,6 +9,7 @@ import {
   type CSSProperties,
 } from "react";
 import {
+  isZaicodeProductMode,
   TID_CHAT_CONTEXT_USAGE_TRIGGER,
   type CodingPlanResetType,
   type ZCodeContextUsageBreakdownItem,
@@ -54,6 +55,7 @@ import {
 import { runContextPanelActionWithClose } from "@/chat-input-toolbar/contextPanelAction.js";
 import { coordinateCodingPlanQuotaResetAutoPlay } from "@/chat-input-toolbar/codingPlanQuotaResetAutoPlay.js";
 import { formatCompactTokenNumber } from "@/lib/tokenNumberFormat.js";
+import { formatContextUsageReadout } from "@/chat-input-toolbar/contextUsageReadout.js";
 import {
   CONTEXT_QUOTA_RESET_URGENT_SECONDS,
   ContextQuotaResetOpportunityReminderContent,
@@ -239,6 +241,7 @@ export function ChatContextUsage({
   selectedProvider: _selectedProvider,
   intl,
   locale,
+  showReadout = true,
 }: {
   codingPlanUsageRemaining?: ChatCodingPlanUsageRemainingConfig;
   startPlanBalance?: ChatStartPlanBalanceConfig;
@@ -253,6 +256,8 @@ export function ChatContextUsage({
   locale: string;
   onSendCompressionCommand?: (command: string) => void;
   compressionDisabled?: boolean;
+  /** T-812: the "43K/128K" text beside the ring (ZAICODE); off leaves the ring alone. */
+  showReadout?: boolean;
 }) {
   const isWorkspaceVisible = useOptionalTabStore(
     (state) => !state.tabs.some((tab) => tab.id === state.activeTabId && isSettingsTab(tab)),
@@ -780,9 +785,22 @@ export function ChatContextUsage({
   }, []);
 
   const numberFormatter = useMemo(() => new Intl.NumberFormat(locale), [locale]);
+  // T-812: ZAICODE always shows the context size; unknown sides are dashes.
+  const alwaysShowContext = isZaicodeProductMode();
+  const contextReadout = useMemo(
+    () => (alwaysShowContext ? formatContextUsageReadout(taskUsage, locale) : null),
+    [alwaysShowContext, locale, taskUsage],
+  );
   const contextUsageLabel = useMemo(() => {
     if (!renderableTaskUsage) {
-      return null;
+      if (!contextReadout) return null;
+      return intl.formatMessage(
+        { id: "chat.contextUsage" },
+        {
+          used: contextReadout.used === null ? "—" : numberFormatter.format(contextReadout.used),
+          total: contextReadout.size === null ? "—" : numberFormatter.format(contextReadout.size),
+        },
+      );
     }
 
     return intl.formatMessage(
@@ -792,7 +810,7 @@ export function ChatContextUsage({
         total: numberFormatter.format(renderableTaskUsage.size),
       },
     );
-  }, [intl, numberFormatter, renderableTaskUsage]);
+  }, [contextReadout, intl, numberFormatter, renderableTaskUsage]);
   const cacheHitRateLabel = useMemo(() => {
     return formatContextCacheHitRateLabel(renderableTaskUsage?.cache?.hitRate, locale, {
       showBelowThreshold: import.meta.env.DEV,
@@ -889,6 +907,7 @@ export function ChatContextUsage({
             )}
             data-chat-toolbar-popover-trigger="true"
             data-testid={TID_CHAT_CONTEXT_USAGE_TRIGGER}
+            label={showReadout ? contextReadout?.text : undefined}
             onPointerDown={(event) => {
               // Radix HoverCard 会在 touchstart 中阻止后续 click，手机端无法打开面板；
               // 在触摸 pointerdown 阶段先打开，桌面端继续保持原有 hover/focus 语义。
@@ -931,6 +950,16 @@ export function ChatContextUsage({
                 segments={progressSegments}
                 value={usagePercent * PERCENT_MAX}
               />
+            </div>
+          ) : !renderableTaskUsage && contextReadout && contextUsageLabel ? (
+            // T-812: what is known, with the unknown side as a dash.
+            <div className="flex min-w-0 items-center gap-3" data-context-usage-partial>
+              <span className="shrink-0 text-ui-base font-medium text-foreground">
+                {intl.formatMessage({ id: "chat.contextUsage.title" })}
+              </span>
+              <span className="ml-auto min-w-0 truncate text-right font-mono text-ui-sm text-foreground-subtle">
+                {contextUsageLabel}
+              </span>
             </div>
           ) : null}
           {renderableTaskUsage && (breakdownSegments.length > 0 || cacheHitRateLabel) ? (
