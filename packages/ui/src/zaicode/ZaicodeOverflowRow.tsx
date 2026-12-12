@@ -39,32 +39,82 @@ export function ZaicodeOverflowRow({
   const widths = useRef(new Map<string, number>());
   const [hiddenKeys, setHiddenKeys] = useState("");
   const [width, setWidth] = useState(0);
+  // Bumped when an item's measured width changes.
+  const [measuredVersion, setMeasuredVersion] = useState(0);
   const [open, setOpen] = useState(false);
 
+  // T-810: sizes arrive from a ResizeObserver (delivered after layout) for the
+  // row and for every item, never from a read after each render. The rows sit
+  // in headers that re-render every second; reading every item's offsetWidth
+  // after each of those renders forced a synchronous layout each time and was
+  // the largest own cost of the renderer while an agent turn ran.
   useLayoutEffect(() => {
     const outer = outerRef.current;
-    if (!outer || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(() => setWidth(outer.clientWidth));
-    observer.observe(outer);
+    const row = rowRef.current;
+    if (!outer || !row) return;
+    const record = (element: Element): boolean => {
+      const key = (element as HTMLElement).dataset.overflowKey;
+      if (!key) return false;
+      const size = (element as HTMLElement).offsetWidth;
+      if (widths.current.get(key) === size) return false;
+      widths.current.set(key, size);
+      return true;
+    };
+    // The first decision happens before the first paint, as before.
+    for (const child of Array.from(row.children)) record(child);
     setWidth(outer.clientWidth);
-    return () => observer.disconnect();
+    if (typeof ResizeObserver === "undefined") return;
+    const sizes = new ResizeObserver((entries) => {
+      let changed = false;
+      for (const entry of entries) {
+        if (entry.target === outer) setWidth(outer.clientWidth);
+        else if (record(entry.target)) changed = true;
+      }
+      if (changed) setMeasuredVersion((version) => version + 1);
+    });
+    sizes.observe(outer);
+    for (const child of Array.from(row.children)) sizes.observe(child);
+    // Items enter and leave the row (they move to and from the ⋯ panel).
+    const children = new MutationObserver((records) => {
+      for (const change of records) {
+        for (const node of Array.from(change.addedNodes)) {
+          if (node.nodeType === Node.ELEMENT_NODE) sizes.observe(node as Element);
+        }
+        for (const node of Array.from(change.removedNodes)) {
+          if (node.nodeType === Node.ELEMENT_NODE) sizes.unobserve(node as Element);
+        }
+      }
+    });
+    children.observe(row, { childList: true });
+    return () => {
+      sizes.disconnect();
+      children.disconnect();
+    };
   }, []);
 
+  // The decision depends only on the item keys and order, their keep ranks,
+  // the measured widths and the row width.
+  const signature = items.map((item) => `${item.key}\u0001${item.keep ?? ""}`).join("\u0000");
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
   useLayoutEffect(() => {
+    // A key seen for the first time is measured now, so its first decision is
+    // made before the paint; later size changes come from the observer.
     const row = rowRef.current;
     if (row) {
       for (const child of Array.from(row.children)) {
         const key = (child as HTMLElement).dataset.overflowKey;
-        if (key) widths.current.set(key, (child as HTMLElement).offsetWidth);
+        if (key && !widths.current.has(key)) widths.current.set(key, (child as HTMLElement).offsetWidth);
       }
     }
     if (width <= 0) return;
-    const measured = items.map((item) => widths.current.get(item.key) ?? ZAICODE_OVERFLOW_UNKNOWN_WIDTH);
-    const keep = items.map((item, index) => item.keep ?? -index);
+    const current = itemsRef.current;
+    const measured = current.map((item) => widths.current.get(item.key) ?? ZAICODE_OVERFLOW_UNKNOWN_WIDTH);
+    const keep = current.map((item, index) => item.keep ?? -index);
     const flags = zaicodeOverflowHidden(measured, keep, width, gap, MORE_BUTTON_WIDTH);
-    const next = items.filter((_, index) => flags[index]).map((item) => item.key).join("\n");
-    if (next !== hiddenKeys) setHiddenKeys(next);
-  });
+    const next = current.filter((_, index) => flags[index]).map((item) => item.key).join("\n");
+    setHiddenKeys((previous) => (previous === next ? previous : next));
+  }, [signature, width, gap, measuredVersion]);
 
   const hiddenSet = new Set(hiddenKeys ? hiddenKeys.split("\n") : []);
   const shown = items.filter((item) => !hiddenSet.has(item.key));

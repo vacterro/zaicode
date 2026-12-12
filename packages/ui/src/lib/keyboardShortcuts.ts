@@ -23,9 +23,20 @@ function readNavigatorPlatformInfo(): KeyboardShortcutPlatformInfo {
   };
 }
 
-export function isAppleKeyboardPlatform(
-  platformInfo: KeyboardShortcutPlatformInfo = readNavigatorPlatformInfo(),
-): boolean {
+// T-810: every shortcut label and key match asks this on each render; the
+// navigator answer is fixed, so it is computed once per navigator object.
+let navigatorAnswer: { source: Navigator; apple: boolean } | undefined;
+
+export function isAppleKeyboardPlatform(platformInfo?: KeyboardShortcutPlatformInfo): boolean {
+  if (platformInfo) return isApplePlatformInfo(platformInfo);
+  if (typeof navigator === "undefined") return isApplePlatformInfo({});
+  if (navigatorAnswer?.source !== navigator) {
+    navigatorAnswer = { source: navigator, apple: isApplePlatformInfo(readNavigatorPlatformInfo()) };
+  }
+  return navigatorAnswer.apple;
+}
+
+function isApplePlatformInfo(platformInfo: KeyboardShortcutPlatformInfo): boolean {
   const platform = platformInfo.platform?.toLowerCase() ?? "";
   const userAgent = platformInfo.userAgent ?? "";
 

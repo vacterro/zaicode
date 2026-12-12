@@ -1485,6 +1485,10 @@ export function formatZaicodeWindowReset(window: ZaicodeLimitWindow, now: number
   return formatZaicodeReset(window.resetsAt, now);
 }
 
+// T-810: toLocaleDateString with options builds a new ICU formatter on every
+// call; the limit views format every window each second. One formatter, same text.
+let weekdayFormat: Intl.DateTimeFormat | undefined;
+
 /** "resets in 2h 13m" within two days, otherwise "resets Wed 09:41". */
 export function formatZaicodeReset(resetsAt: number | null, now: number = Date.now()): string {
   if (resetsAt === null) return "reset unknown";
@@ -1492,7 +1496,8 @@ export function formatZaicodeReset(resetsAt: number | null, now: number = Date.n
   if (delta <= 0) return "reset due";
   if (delta < 48 * 3_600_000) return `resets in ${formatZaicodeDuration(delta)}`;
   const date = new Date(resetsAt);
-  const day = date.toLocaleDateString("en-US", { weekday: "short" });
+  weekdayFormat ??= new Intl.DateTimeFormat("en-US", { weekday: "short" });
+  const day = weekdayFormat.format(date);
   return `resets ${day} ${formatZaicodeTimeOfDay(date)}`;
 }
 
@@ -1529,10 +1534,22 @@ export function zaicodeIsoWeek(date: Date): number {
   return Math.ceil(((day.getTime() - yearStart) / 86_400_000 + 1) / 7);
 }
 
+let zoneNameFormat: { offset: number; format: Intl.DateTimeFormat } | undefined;
+
 /** Short name of the local time zone ("GMT+3", "EEST", "UTC"), as Intl reports it. */
 export function zaicodeTimeZoneName(date: Date): string {
+  // T-810: the header clock asks on every tick. A formatter is built only when
+  // the UTC offset moves (DST, or the system zone changed), not on every call.
+  const offset = date.getTimezoneOffset();
+  if (zoneNameFormat?.offset !== offset) {
+    try {
+      zoneNameFormat = { offset, format: new Intl.DateTimeFormat("en-GB", { timeZoneName: "short" }) };
+    } catch {
+      return "";
+    }
+  }
   try {
-    return new Intl.DateTimeFormat("en-GB", { timeZoneName: "short" }).formatToParts(date).find((part) => part.type === "timeZoneName")?.value ?? "";
+    return zoneNameFormat.format.formatToParts(date).find((part) => part.type === "timeZoneName")?.value ?? "";
   } catch {
     return "";
   }

@@ -210,8 +210,13 @@ export function deserialize(reader: IReader): any {
       }
       return result;
     }
-    case DataType.Object:
-      return JSON.parse(reader.read(readIntVQL(reader)).toString(), decodeRpcJsonValue);
+    case DataType.Object: {
+      // T-810: a reviver makes JSON.parse several times slower on every
+      // object frame. JSON.stringify writes the marker key literally, so a
+      // frame without it carries no nested Uint8Array to restore.
+      const text = reader.read(readIntVQL(reader)).toString();
+      return text.includes(RPC_NESTED_UINT8_ARRAY_MARKER) ? JSON.parse(text, decodeRpcJsonValue) : JSON.parse(text);
+    }
     case DataType.Int:
       return readIntVQL(reader);
   }

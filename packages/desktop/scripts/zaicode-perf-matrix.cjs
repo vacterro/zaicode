@@ -37,6 +37,14 @@ const soakMs = (() => {
   const at = process.argv.indexOf("--soak-ms");
   return at >= 0 ? Number(process.argv[at + 1]) : 120_000;
 })();
+// --renderer-profile DIR: a CDP CPU profile of the main renderer for every
+// sampled window, written as DIR/<n>.cpuprofile (symbolicate with the hidden
+// out/renderer/assets/*.map of the same build).
+const rendererProfileDir = (() => {
+  const at = process.argv.indexOf("--renderer-profile");
+  return at >= 0 ? path.resolve(process.argv[at + 1]) : null;
+})();
+let rendererProfileCount = 0;
 
 const MODEL_ID = "SAIFREN";
 const PROVIDER_ID = "perf-stub";
@@ -285,6 +293,7 @@ class Sampler {
     this.timer = undefined;
     this.samples = [];
     this.previous = machineCpuTotals();
+    this.profiler = null;
   }
 
   async sample() {
@@ -315,11 +324,43 @@ class Sampler {
   start() {
     this.timer = setInterval(() => void this.sample(), this.intervalMs);
     void this.sample();
+    const page = rendererProfileDir && [...activeHandles].find((handle) => handle.app === this.app)?.page;
+    if (page) {
+      this.profiler = page.context().newCDPSession(page).then(async (cdp) => {
+        await cdp.send("Profiler.enable");
+        await cdp.send("Profiler.setSamplingInterval", { interval: 500 });
+        await cdp.send("Profiler.start");
+        return cdp;
+      }).catch(() => null);
+    }
     return this;
+  }
+
+  async stopProfile() {
+    const cdp = await this.profiler;
+    if (!cdp) return null;
+    try {
+      const { profile } = await cdp.send("Profiler.stop");
+      fs.mkdirSync(rendererProfileDir, { recursive: true });
+      const file = path.join(rendererProfileDir, `${++rendererProfileCount}.cpuprofile`);
+      fs.writeFileSync(file, JSON.stringify(profile));
+      const ids = new Map(profile.nodes.map((node) => [node.id, node.callFrame.functionName]));
+      let busyUs = 0;
+      let totalUs = 0;
+      profile.samples.forEach((id, index) => {
+        const delta = profile.timeDeltas[index] ?? 0;
+        totalUs += delta;
+        if (ids.get(id) !== "(idle)") busyUs += delta;
+      });
+      return { file, busyMs: Math.round(busyUs / 1000), sampledMs: Math.round(totalUs / 1000) };
+    } catch {
+      return null;
+    }
   }
 
   async stop() {
     clearInterval(this.timer);
+    const rendererProfile = await this.stopProfile();
     await this.sample();
     const machine = this.samples.map((sample) => sample.machineCpu).filter((value) => value !== null);
     const electron = this.samples.map((sample) => sample.electron).filter(Boolean);
@@ -330,6 +371,7 @@ class Sampler {
       appRssBytes: roundStat(stat(electron.map((sample) => sample.rss))),
       processCount: roundStat(stat(electron.map((sample) => sample.procs))),
       samples: this.samples.length,
+      ...(rendererProfile ? { rendererProfile } : {}),
     };
   }
 }

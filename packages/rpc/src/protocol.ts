@@ -50,10 +50,13 @@ export type MessagePortPayload = Uint8Array | MessagePortFlowControl;
 function isMessagePortFlowControl(value: unknown): value is MessagePortFlowControl {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
   const record = value as Record<string, unknown>;
+  // T-810: every RPC frame is a Uint8Array and reaches this check first.
+  // Object.keys on a typed array lists every index (one string per byte), so
+  // the cheap marker test runs first and the key count only for real controls.
   return (
-    Object.keys(record).length === 2 &&
     record.__zcodeRpcControl === "connection-flow-v1" &&
-    (record.state === "saturated" || record.state === "drained")
+    (record.state === "saturated" || record.state === "drained") &&
+    Object.keys(record).length === 2
   );
 }
 

@@ -142,6 +142,8 @@ export function useComposerToolbarFit() {
     const root = ref.current;
     if (!root) return;
     let frame = 0;
+    // The live row right after the last decision (see toolbarGeometry).
+    let decidedGeometry = "";
     const applyPlan = (plan: ComposerFitPlan) => {
       // A converged row stops touching the layout: writing the same datasets
       // back would resize nothing, but it would keep the observer busy and the
@@ -191,6 +193,7 @@ export function useComposerToolbarFit() {
     };
     const update = () => {
       if (!root.parentElement || root.getBoundingClientRect().width <= 0) return;
+      if (toolbarGeometry(root) === decidedGeometry) return;
       // The live collapsed depth is the hysteresis memory: releasing a rung
       // needs real slack, so the boundary cannot alternate compact/full.
       const liveCount = root.querySelectorAll<HTMLElement>(
@@ -198,6 +201,8 @@ export function useComposerToolbarFit() {
       ).length;
       // 在不可见副本上尝试展开，避免真实按钮测量时来回移动、丢失 hover 或关闭 Tooltip。
       const probe = root.cloneNode(true) as HTMLElement;
+      // The density hook ignores mutations that only add or remove this probe.
+      probe.setAttribute("data-composer-fit-probe", "");
       probe.setAttribute("aria-hidden", "true");
       probe.inert = true;
       Object.assign(probe.style, {
@@ -209,12 +214,17 @@ export function useComposerToolbarFit() {
         top: "0",
       });
       root.parentElement.append(probe);
+      let decided = false;
       try {
         const plan = fitComposerToolbar(probe, liveCount);
-        if (plan) applyPlan(plan);
+        if (plan) {
+          applyPlan(plan);
+          decided = true;
+        }
       } finally {
         probe.remove();
       }
+      decidedGeometry = decided ? toolbarGeometry(root) : "";
     };
     // ResizeObserver can fire several fractional frames per settle; coalesce
     // them into one decision per frame instead of deciding mid-wobble.
@@ -226,13 +236,23 @@ export function useComposerToolbarFit() {
       });
     };
     const resize = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(schedule);
+    // T-810: observe each cluster once. Re-observing all of them on every
+    // mutation made the ResizeObserver deliver a fresh initial notification
+    // after the decision frame, so every mutation ran the ladder twice.
+    const observed = new Set<Element>([root]);
+    resize?.observe(root);
     const observe = () => {
-      resize?.disconnect();
-      resize?.observe(root);
-      for (const element of root.querySelectorAll<HTMLElement>(
-        "[data-composer-leading-actions], [data-composer-leading-content], [data-composer-trailing-actions]",
-      ))
+      for (const element of root.querySelectorAll<HTMLElement>(CLUSTER_SELECTOR)) {
+        if (observed.has(element)) continue;
+        observed.add(element);
         resize?.observe(element);
+      }
+      for (const element of observed) {
+        if (element !== root && !root.contains(element)) {
+          observed.delete(element);
+          resize?.unobserve(element);
+        }
+      }
       schedule();
     };
     // 不观察布局属性自身，防止写 data-composer-compact 引起递归测量。
@@ -247,3 +267,36 @@ export function useComposerToolbarFit() {
   }, []);
   return ref;
 }
+
+const CLUSTER_SELECTOR =
+  "[data-composer-leading-actions], [data-composer-leading-content], [data-composer-trailing-actions]";
+
+/**
+ * T-810: everything the probe ladder reads from the live row, read once. Equal
+ * to the signature taken right after the last plan was applied means the probe
+ * would decide the same plan: its expanded widths come from the same content
+ * (control text included, it decides a compacted control's full width) at the
+ * same row width and density, so the ladder (a clone plus a layout per rung)
+ * is skipped.
+ */
+function toolbarGeometry(root: HTMLElement): string {
+  const parts: Array<string | number> = [
+    root.getBoundingClientRect().width,
+    root.closest<HTMLElement>("[data-composer-density]")?.dataset.composerDensity ?? "",
+  ];
+  for (const cluster of root.querySelectorAll<HTMLElement>(CLUSTER_SELECTOR)) {
+    parts.push(cluster.offsetWidth, cluster.offsetHeight, cluster.scrollWidth, cluster.childElementCount);
+    for (const child of Array.from(cluster.children)) {
+      parts.push((child as HTMLElement).offsetWidth, (child as HTMLElement).offsetHeight);
+    }
+  }
+  const prefixLine = root.querySelector<HTMLElement>(".composer-provider-prefix")?.parentElement;
+  if (prefixLine) parts.push(prefixLine.scrollWidth, prefixLine.clientWidth);
+  for (const control of root.querySelectorAll<HTMLElement>(
+    "[data-composer-collapse-priority], .composer-model-trigger",
+  )) {
+    parts.push(control.offsetWidth, control.textContent ?? "");
+  }
+  return parts.join("\u0000");
+}
+

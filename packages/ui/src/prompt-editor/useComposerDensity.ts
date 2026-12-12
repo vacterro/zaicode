@@ -31,6 +31,34 @@ import {
 
 /** Every visible control of the composer control surface. */
 const CONTROL_SELECTOR = "button,[role=button],input,select,textarea,a[href]";
+/** The control bands whose rows decide the level. */
+const BAND_SELECTOR = "[data-zaicode-saipen-strip],[data-zaicode-composer-toolbar]";
+/** The toolbar-fit probe: a hidden clone appended for one synchronous measurement. */
+const FIT_PROBE_ATTRIBUTE = "data-composer-fit-probe";
+
+/**
+ * T-810: only a change inside a control band (or a band coming or going) can
+ * change the decision. The shell also holds the editor, whose every keystroke
+ * mutates it, and the toolbar-fit probe, appended and removed on each fit:
+ * re-running the four-level ladder for those cost a forced layout per level.
+ * Width and height changes still arrive through the ResizeObserver.
+ */
+function bandsMutated(records: readonly MutationRecord[]): boolean {
+  for (const record of records) {
+    const target =
+      record.target.nodeType === Node.ELEMENT_NODE ? (record.target as Element) : record.target.parentElement;
+    if (!target || target.closest(`[${FIT_PROBE_ATTRIBUTE}]`)) continue;
+    if (target.closest(BAND_SELECTOR)) return true;
+    if (record.type !== "childList") continue;
+    for (const node of [...Array.from(record.addedNodes), ...Array.from(record.removedNodes)]) {
+      if (node.nodeType !== Node.ELEMENT_NODE) continue;
+      const element = node as Element;
+      if (element.hasAttribute(FIT_PROBE_ATTRIBUTE)) continue;
+      if (element.matches(BAND_SELECTOR) || element.querySelector(BAND_SELECTOR)) return true;
+    }
+  }
+  return false;
+}
 
 interface ControlBox {
   left: number;
@@ -40,9 +68,7 @@ interface ControlBox {
 }
 
 function controlBoxes(shell: HTMLElement): ControlBox[] | null {
-  const bands = shell.querySelectorAll<HTMLElement>(
-    "[data-zaicode-saipen-strip],[data-zaicode-composer-toolbar]",
-  );
+  const bands = shell.querySelectorAll<HTMLElement>(BAND_SELECTOR);
   if (bands.length === 0) return null;
   const boxes: ControlBox[] = [];
   for (const band of bands) {
@@ -124,7 +150,9 @@ export function useComposerDensity() {
     resize?.observe(shell);
     // Only content mutations are observed, never attributes: applying a level
     // writes attributes and must not re-trigger the decision.
-    const mutations = new MutationObserver(schedule);
+    const mutations = new MutationObserver((records) => {
+      if (bandsMutated(records)) schedule();
+    });
     mutations.observe(shell, { childList: true, subtree: true, characterData: true });
     schedule();
     // A late font swap changes every label's width without mutating the DOM.
