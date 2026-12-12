@@ -5,6 +5,7 @@ import {
 import {
   GoalCompletionDisposition,
   goalCompletionDispositionOf,
+  isGoalCompletionBlockedDisposition,
   isGoalCompletionComplete,
   type GoalCompletionVerificationOutput,
 } from "../deps.js";
@@ -57,13 +58,32 @@ export function mergeSaipenAndModelVerification(
 
   if (!isGoalCompletionComplete(model)) {
     const reviewerReason = model.reason.trim() || "independent quality review did not pass";
+    const nextAction = model.nextAction?.trim();
+    // T-825: the verifier prompt asks for an EMPTY nextAction when everything that is left
+    // needs a human or an unavailable resource. That answer is a blocker, not a finding to
+    // resolve: inventing a next action for it repeated one turn 293 times. A verifier that
+    // failed (it carries its own disposition) is no such answer and keeps the retry below.
+    const blocked = isGoalCompletionBlockedDisposition(modelDisposition)
+      ? modelDisposition
+      : !model.disposition && !nextAction
+        ? GoalCompletionDisposition.BlockedHuman
+        : null;
+    if (blocked) {
+      return {
+        ...board,
+        passed: false,
+        disposition: blocked,
+        reason: `${board.reason} [independent quality review: the remaining work cannot be done here: ${reviewerReason}]`,
+        ...(mergedQuality ? { quality: { ...mergedQuality, reviewDisposition: blocked } } : {}),
+      };
+    }
     return {
       ...board,
       passed: false,
       disposition: GoalCompletionDisposition.Continue,
       reason: `${board.reason} [independent quality review rejected: ${reviewerReason}]`,
       nextAction:
-        model.nextAction?.trim() ||
+        nextAction ||
         `Resolve independent quality review finding before claiming completion: ${reviewerReason}`,
       ...(mergedQuality ? { quality: mergedQuality } : {}),
     };

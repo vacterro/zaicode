@@ -86,7 +86,7 @@ export type ReviewSettlementFence =
   | { ok: true }
   | { ok: false; code: string; reason: string; nextAction: string };
 
-async function resolveRuntimeSourceFingerprint(
+export async function resolveRuntimeSourceFingerprint(
   runtime: import("../internal.js").AgentRuntimeInternal,
   workspaceRoot?: string,
 ): Promise<string | undefined> {

@@ -64,10 +64,20 @@ test("T650-M3: Q08/Q09 board COMPLETE cannot override negative reviewer and posi
   const merged = mergeSaipenAndModelVerification(boardVerdict, {
     passed: false,
     reason: "runtime failed",
+    nextAction: "fix the runtime",
   });
   assert.equal(merged.passed, false);
   assert.equal(merged.disposition, "continue");
   assert.match(merged.reason, /runtime failed/);
+
+  // T-825: the verifier prompt defines an empty next action as "only a human can go on".
+  const humanBound = mergeSaipenAndModelVerification(boardVerdict, {
+    passed: false,
+    reason: "the operator has not looked at the game",
+  });
+  assert.equal(humanBound.passed, false);
+  assert.equal(humanBound.disposition, "blocked_human");
+  assert.equal(humanBound.nextAction, undefined);
 
   const blocked = mergeSaipenAndModelVerification(
     { disposition: "blocked_human", passed: false, reason: "operator decision needed" },

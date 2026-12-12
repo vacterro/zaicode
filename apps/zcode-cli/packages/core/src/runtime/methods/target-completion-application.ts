@@ -14,6 +14,7 @@ import {
 import type { GoalCompletionVerificationOutput, SessionGoal, TraceContext } from "../deps.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import { resolveAndValidateQualityEvidence } from "./completion-quality-evidence.js";
+import { stopStalledGoal } from "./goal-stall.js";
 import {
   fenceReviewSettlement,
   resolveIndependentChallenger,
@@ -51,10 +52,17 @@ export async function applyGoalCompletionVerdict(
   if (!store) return unchanged;
 
   if (!isGoalCompletionComplete(verification)) {
-    if (isGoalCompletionBlockedDisposition(goalCompletionDispositionOf(verification))) {
-      await parkBlockedActiveGoal.call(this, { reason: verification.reason, target, traceContext });
+    // T-825: a verdict that would start another turn is checked for progress first.
+    const decided = verification.nextAction?.trim()
+      ? await stopStalledGoal(this, target, verification)
+      : verification;
+    if (decided !== verification) {
+      await persistQualityDemotionEvent.call(this, { target, traceContext, verification: decided });
     }
-    return unchanged;
+    if (isGoalCompletionBlockedDisposition(goalCompletionDispositionOf(decided))) {
+      await parkBlockedActiveGoal.call(this, { reason: decided.reason, target, traceContext });
+    }
+    return { target, verification: decided };
   }
 
   // T-650 / SAIHANDOFF MODE 2 §7-§8, §11, §14: resolve claimed obligations
