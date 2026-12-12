@@ -21,6 +21,8 @@ test("T-812 context indicator: ZAICODE always renders it, with the readout besid
   assert.ok(usage.includes("const alwaysShowContext = isZaicodeProductMode();"));
   assert.ok(usage.includes("label={showReadout ? contextReadout?.text : undefined}"));
   assert.ok(usage.includes("data-context-usage-partial"));
+  // The early return must not drop the indicator when only the readout is known.
+  assert.ok(usage.includes("(alwaysShowContext ? !contextUsageLabel : !renderableTaskUsage || !contextUsageLabel)"));
   const trigger = readFileSync(new URL("../src/components/ai-elements/context.tsx", import.meta.url), "utf8");
   assert.ok(trigger.includes("data-context-usage-label"));
 });

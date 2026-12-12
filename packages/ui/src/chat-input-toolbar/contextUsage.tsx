@@ -833,8 +833,9 @@ export function ChatContextUsage({
     [locale],
   );
 
+  // T-812: in ZAICODE contextUsageLabel exists without renderable usage (the readout's dashes), so it alone decides.
   if (
-    (!renderableTaskUsage || !contextUsageLabel) &&
+    (alwaysShowContext ? !contextUsageLabel : !renderableTaskUsage || !contextUsageLabel) &&
     !hasCodingPlanUsageRemaining &&
     !hasStartPlanBalance
   ) {
