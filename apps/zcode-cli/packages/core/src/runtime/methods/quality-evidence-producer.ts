@@ -5,7 +5,7 @@ import type { ZaicodeQualityEvidenceReceipt } from "@zcode/shared";
 import type { ToolExecutionResult, TraceContext } from "../deps.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import { resolveWorkspaceSourceFingerprint } from "./independent-challenger.js";
-import { analyzeVerificationCommand } from "./quality-verification-oracle.js";
+import { analyzeVerificationCommand, mayProduceVerificationReceipt } from "./quality-verification-oracle.js";
 
 /**
  * Host-owned quality evidence producer (T-659 / SAIHANDOFF MODE 2 §6, T-661 §4).
@@ -134,8 +134,8 @@ async function resolveCurrentSourceIdentity(
 /**
  * Capture the pre-execution generation for one tool batch.
  *
- * Only a batch that can execute a command pays for the identity walk; an
- * edit-only batch has nothing to bind a verification result to.
+ * Only verification candidates can consume a source identity. Ordinary shell
+ * commands must not block admission on a full workspace walk.
  */
 export async function captureBatchSourceGenerationBeforeExecution(
   runtime: AgentRuntimeInternal,
@@ -143,14 +143,15 @@ export async function captureBatchSourceGenerationBeforeExecution(
   toolCalls: ReadonlyMap<string, { input?: unknown }> | undefined,
 ): Promise<void> {
   if (toolCallIds.length === 0) return;
-  const canExecute = toolCallIds.some((toolCallId) => {
+  const candidates = toolCallIds.filter((toolCallId) => {
     const input = toolCalls?.get(toolCallId)?.input;
-    return readStringField(input, ["command", "cmd", "script"]) !== undefined;
+    const command = readStringField(input, ["command", "cmd", "script"]);
+    return command !== undefined && mayProduceVerificationReceipt(command);
   });
-  if (!canExecute) return;
+  if (candidates.length === 0) return;
   const fingerprint = await resolveCurrentSourceIdentity(runtime);
   const map = preExecutionSourceIdentities.get(runtime) ?? new Map<string, string | undefined>();
-  for (const toolCallId of toolCallIds) map.set(toolCallId, fingerprint);
+  for (const toolCallId of candidates) map.set(toolCallId, fingerprint);
   preExecutionSourceIdentities.set(runtime, map);
 }
 
@@ -188,6 +189,7 @@ export async function recordQualityEvidenceFromToolResult(
   toolInput: unknown,
 ): Promise<void> {
   try {
+    const before = takePreExecutionSourceIdentity(runtime, result.toolCallId);
     const target = await runtime.readSessionTargetForContext(traceContext);
     if (!target || target.status !== "active") return;
     const policy =
@@ -225,7 +227,6 @@ export async function recordQualityEvidenceFromToolResult(
             // MODE 2 §4: missing exit status is UNKNOWN, never a synthetic PASS.
             skip("exit-status-unknown", { detail: analysis.detail });
           } else {
-            const before = takePreExecutionSourceIdentity(runtime, result.toolCallId);
             const after = await resolveCurrentSourceIdentity(runtime);
             if (!before.known || !before.fingerprint || !after) {
               skip("source-generation-unproven");

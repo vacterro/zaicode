@@ -252,6 +252,21 @@ function pathTokens(segment: string): string[] {
     .filter((token) => token.length > 0 && !token.startsWith("-"));
 }
 
+function findVerificationRunner(segments: readonly ShellSegment[]) {
+  for (let index = segments.length - 1; index >= 0; index -= 1) {
+    const text = segments[index]!.text;
+    if (VERSION_PROBE_RE.test(text)) continue;
+    const rule = RUNNER_RULES.find((candidate) => candidate.re.test(text));
+    if (rule) return { oracleIndex: index, rule };
+  }
+  return { oracleIndex: -1, rule: undefined };
+}
+
+/** Admission checks syntax only. Artifact and exit checks still run after execution. */
+export function mayProduceVerificationReceipt(command: string): boolean {
+  return findVerificationRunner(splitShellSegments(command)).rule !== undefined;
+}
+
 /**
  * Analyze one shell command: which segment is the oracle, which workspace
  * artifacts it actually judges, and whether its status was observable.
@@ -276,19 +291,7 @@ export function analyzeVerificationCommand(
     };
   }
 
-  let oracleIndex = -1;
-  let rule: RunnerRule | undefined;
-  for (let index = segments.length - 1; index >= 0; index -= 1) {
-    const text = segments[index]!.text;
-    if (VERSION_PROBE_RE.test(text)) continue;
-    const matched = RUNNER_RULES.find((candidate) => candidate.re.test(text));
-    if (matched) {
-      oracleIndex = index;
-      rule = matched;
-      break;
-    }
-  }
-
+  const { oracleIndex, rule } = findVerificationRunner(segments);
   if (!rule || oracleIndex < 0) {
     return {
       isVerification: false,

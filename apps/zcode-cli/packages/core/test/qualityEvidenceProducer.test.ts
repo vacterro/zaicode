@@ -379,3 +379,48 @@ test("non-verification commands and sessions without a policy write nothing", as
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("T823: ordinary commands never wait for the source walk, verification shares one per batch", async () => {
+  let walks = 0;
+  const runtime = runtimeFor("", [], {
+    qualityPolicy: QUALITY_MAX,
+    fingerprint: () => {
+      walks++;
+      return SOURCE_FINGERPRINT;
+    },
+  });
+  for (let i = 0; i < 100; i++) await captureSource(runtime, [[String(i), "echo ok"]]);
+  await captureSource(runtime, [["probe", "npm --version"], ["list", "git status"]]);
+  assert.equal(walks, 0);
+  await captureBatchSourceGenerationBeforeExecution(
+    runtime,
+    ["a", "b", "c"],
+    new Map<string, { input: unknown }>([
+      ["a", { input: { cmd: "cd app && node --test test/app.test.ts" } }],
+      ["b", { input: { script: "pytest" } }],
+      ["c", { input: { command: "echo ok" } }],
+    ]),
+  );
+  assert.equal(walks, 1);
+});
+
+test("T823: an ordinary command cannot borrow a sibling's generation", async () => {
+  const root = workspaceWithTest();
+  try {
+    const saved: Array<{ type: string; data: unknown }> = [];
+    const runtime = runtimeFor(root, saved, { qualityPolicy: QUALITY_MAX });
+    const command = "node --test test/app.test.ts";
+    await captureSource(runtime, [["ordinary", "echo ok"], ["test", command]]);
+    for (const toolCallId of ["ordinary", "test"]) {
+      await recordQualityEvidenceFromToolResult(
+        runtime,
+        toolResult({ toolName: "Bash", toolCallId, performance: commandPerformance(0) }),
+        {} as never,
+        { command },
+      );
+    }
+    assert.deepEqual(saved.map(({ data }) => (data as { executionId: string }).executionId), ["test"]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
