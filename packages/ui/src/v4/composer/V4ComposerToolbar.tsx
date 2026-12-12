@@ -40,8 +40,13 @@ import type {
 } from "@zcode/shared/zcode-protocol-v4";
 import { ModelConfigSelect, type ModelSelectGroup } from "@/ModelConfigSelect.js";
 import { ZaicodeModelButtons } from "@/zaicode/ZaicodeModelButtons.js";
-import { zaicodeToolbarModelButtons } from "@/zaicode/zaicodeModelButtonsModel.js";
+import {
+  zaicodeFilterVisibleModelButtons,
+  zaicodeToolbarModelButtons,
+} from "@/zaicode/zaicodeModelButtonsModel.js";
+import { useZaicodeSettledModelButtons } from "@/zaicode/zaicodeSettledModelButtons.js";
 import { useZaicodeComposerModelButtonsPrefs } from "@/zaicode/zaicodeComposerModelButtonsPrefs.js";
+import { useZaicodeComposerPrefs } from "@/zaicode/zaicodeComposerPrefs.js";
 import { Button } from "@/components/ui/button.js";
 import { cn } from "@/components/lib/utils.js";
 import { ChatContextUsage } from "@/chat-input-toolbar/display.js";
@@ -984,21 +989,22 @@ function V4ComposerModelControlsImpl({
   const providerSubmenuClassName = undefined;
   // T-136: a few models -> one button each; the dropdown shrinks to a menu button (Manage models, Ctrl+M).
   const composerModelButtonPrefs = useZaicodeComposerModelButtonsPrefs();
-  const eligibleModelButtons = useMemo(
+  const showContextSize = useZaicodeComposerPrefs((state) => state.showContextSize);
+  const liveModelButtons = useMemo(
     () => zaicodeToolbarModelButtons(modelSelectGroups),
     [modelSelectGroups],
   );
-  const zaicodeModelButtons = useMemo(
-    () =>
-      eligibleModelButtons
-        ? zaicodeToolbarModelButtons(
-            modelSelectGroups,
-            composerModelButtonPrefs,
-            normalizedModelValue,
-          )
-        : null,
-    [eligibleModelButtons, modelSelectGroups, composerModelButtonPrefs, normalizedModelValue],
-  );
+  // T-811: a list still being filled must not flip between buttons and the dropdown.
+  const eligibleModelButtons = useZaicodeSettledModelButtons(liveModelButtons);
+  const zaicodeModelButtons = useMemo(() => {
+    if (!eligibleModelButtons) return null;
+    const visible = zaicodeFilterVisibleModelButtons(
+      eligibleModelButtons,
+      composerModelButtonPrefs,
+      normalizedModelValue,
+    );
+    return visible.length > 0 ? visible : null;
+  }, [eligibleModelButtons, composerModelButtonPrefs, normalizedModelValue]);
   useToolbarShortcutBindings({
     hasAnyOption: Boolean(modelOption) || Boolean(thoughtOption),
     toolbarDisabled: disabled || recoveryPending,
@@ -1048,6 +1054,7 @@ function V4ComposerModelControlsImpl({
         locale={locale}
         onSendCompressionCommand={onSendCompressionCommand}
         compressionDisabled={disabled || recoveryPending}
+        showReadout={showContextSize}
       />
       {modelSelectionState.status === "error" && modelSelectionReload ? (
         <Button

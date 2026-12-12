@@ -40,6 +40,8 @@ const MODES = (process.env.T414_MODES || "full,compact")
   .split(",")
   .map((value) => value.trim())
   .filter((value) => value === "full" || value === "compact");
+/** How long one width is watched for a late change of rows (T-811). */
+const STABILITY_MS = Number(process.env.T414_STABILITY_MS || 6000);
 fs.mkdirSync(outDir, { recursive: true });
 const tempBase = os.tmpdir();
 fs.mkdirSync(tempBase, { recursive: true });
@@ -332,14 +334,19 @@ async function main() {
         await page.evaluate(RESTORE_TEXT, saved).catch(() => {});
         await sleep(400);
       }
-      // T-414 stability: three samples at the SAME width a second apart. A layout
-      // that alternated between two levels at a stable width would show different
-      // row counts or levels here, which is the "controls oscillate between rows"
-      // failure the brief names. The samples are cheap and they are the only
-      // honest way to prove convergence on the real app rather than in algebra.
+      // T-414 stability: samples at the SAME width. A layout that alternated between
+      // two levels at a stable width would show different row counts or levels here,
+      // which is the "controls oscillate between rows" failure the brief names. The
+      // samples are cheap and they are the only honest way to prove convergence on the
+      // real app rather than in algebra.
+      // T-811: the change came seconds after the resize, while the model list was still
+      // being filled, so three samples a second apart caught it only sometimes. Sample
+      // densely over the whole window in which a cold start settles, and do not wait for
+      // the controls to calm down first: that wait is exactly what the user watches.
       const samples = [{ rows: results[mode][width].rows.length, level: results[mode][width].density?.level }];
-      for (let pass = 0; pass < 2; pass += 1) {
-        await sleep(1000);
+      const samplingEnds = Date.now() + STABILITY_MS;
+      while (Date.now() < samplingEnds) {
+        await sleep(200);
         const sample = await page.evaluate(PROBE);
         samples.push({ rows: sample.rows.length, level: sample.density?.level });
       }
