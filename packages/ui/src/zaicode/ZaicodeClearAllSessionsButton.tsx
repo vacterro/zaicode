@@ -17,6 +17,7 @@ import {
   clearWarmPoolAcrossWorkspaceConnections,
 } from "@/v4/workspaceConnectionRegistry.js";
 import { useZCodeSessionStore } from "@/store/zcodeSessionStore.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 /**
  * CLEAR ALL SESSIONS Button (PART 2, 3, 6).
@@ -30,6 +31,8 @@ import { useZCodeSessionStore } from "@/store/zcodeSessionStore.js";
  *   Right-click: Clear all sessions, including running
  */
 export function ZaicodeClearAllSessionsButton() {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const sessions = useZaicodeSessionBriefs((state) => state.sessions);
   const inFlight = useRef(false);
   const [busy, setBusy] = useState(false);
@@ -134,8 +137,8 @@ export function ZaicodeClearAllSessionsButton() {
       disabled={busy || count === 0}
       title={
         `CLEAR ALL SESSIONS\n` +
-        `Left-click: Clear idle sessions (${plan.idleCount})\n` +
-        `Right-click: Clear all sessions, including running (${plan.totalCount})\n\n` +
+        fmt("zaicode.clearAllSessionsButton.leftClickClearIdleSessions", { count: plan.idleCount }) +
+        fmt("zaicode.clearAllSessionsButton.rightClickClearAllSessions", { count: plan.totalCount }) +
         describeZaicodeClearAllSessions(plan)
       }
       onClick={handleClick}

@@ -1,4 +1,5 @@
 import { TargetIcon } from "lucide-react";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { ControlHintTooltip } from "@/ControlHintTooltip.js";
 import { Button } from "@/components/ui/button.js";
 import { cn } from "@/components/lib/utils.js";
@@ -23,16 +24,19 @@ import {
  * into another.
  */
 export function ZaicodeAutoGoalButton({ workspaceKey, sessionId }: { workspaceKey: string; sessionId?: string | null }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
+
   const enabled = useZaicodeAutoGoal((state) => zaicodeAutoGoalEnabled(state, workspaceKey));
   const toggle = useZaicodeAutoGoal((state) => state.toggle);
   useZaicodeGoalVersion();
   const live = enabled ? zaicodeGoalLiveIntent(workspaceKey, sessionId ?? null) : null;
-  const state = describeZaicodeGoalState(enabled, live);
+  const state = describeZaicodeGoalState(enabled, live, fmt);
   const title = live
-    ? state + " — " + ZAICODE_AUTO_GOAL_SUFFIX + " rides every prompt"
+    ? state + " — " + ZAICODE_AUTO_GOAL_SUFFIX + fmt("zaicode.autoGoalButton.ridesEveryPromptSuffix")
     : enabled
-      ? "Auto-Goal on — " + ZAICODE_AUTO_GOAL_SUFFIX + " is appended to every prompt"
-      : "Auto-Goal off — write /goal cc all yourself";
+      ? fmt("zaicode.autoGoalButton.onPrefix") + ZAICODE_AUTO_GOAL_SUFFIX + fmt("zaicode.autoGoalButton.appendedSuffix")
+      : fmt("zaicode.autoGoalButton.offLine");
   return (
     <ControlHintTooltip title={title}>
       <Button

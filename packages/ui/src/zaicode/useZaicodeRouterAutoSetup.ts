@@ -26,6 +26,7 @@ import {
   setZaicodeSubscriptionService,
   syncZaicodeSubscriptionModels,
 } from "./zaicodeSubscriptionSync.js";
+import { zaicodeActiveText } from "../i18n/activeText.js";
 
 /**
  * Zero setup, app side (SRC-035, T-46): once per start the main process makes
@@ -95,7 +96,7 @@ async function raiseLegacyPoolLimits(service: ProviderSettingsService, providerI
 async function ensureRouterProvider(service: ProviderSettingsService, result: ZaicodeRouterBootstrapResult): Promise<ZaicodeRouterSetupStep> {
   const url = result.host.url;
   const proxy = await getZaicodeRouterSetupBridge()?.getZaicodeSubscriptionProxy?.();
-  if (!proxy) return { id: "app", label: "Model list", status: "failed", detail: "Continuity inference proxy unavailable" };
+  if (!proxy) return { id: "app", label: zaicodeActiveText("zaicode.routerAutoSetup.modelList"), status: "failed", detail: zaicodeActiveText("zaicode.routerAutoSetup.continuityInferenceProxyUnavailable") };
   const inferenceUrl = `${proxy.url}/router`;
   const accessKey = proxy.token;
   const providers = projectProviderSettingsViewToFormProviders(await service.getView());
@@ -118,7 +119,7 @@ async function ensureRouterProvider(service: ProviderSettingsService, result: Za
       api: { ...(fields.api as object | undefined), ...apiConfig },
     } as never);
   }
-  if (!provider) return { id: "app", label: "Model list", status: "failed", detail: "SAIRoute could not be created" };
+  if (!provider) return { id: "app", label: zaicodeActiveText("zaicode.routerAutoSetup.modelList"), status: "failed", detail: zaicodeActiveText("zaicode.routerAutoSetup.sairouteCouldNotBeCreated") };
   const listed = new Set(provider.models.map((model) => model.modelId));
   for (const pool of [ZAICODE_FREE_POOL, ZAICODE_OWN_POOL]) {
     if (!listed.has(pool)) {
@@ -134,17 +135,17 @@ async function ensureRouterProvider(service: ProviderSettingsService, result: Za
   if (created) {
     playZaicodeSound("free.ready");
     notifyZaicode("router.ready", {
-      title: "SAIFREN is ready",
-      body: "Free models, nothing to set up: write a task in New task and press Enter.",
-      status: "Ready",
+      title: zaicodeActiveText("zaicode.routerAutoSetup.saifrenIsReady"),
+      body: zaicodeActiveText("zaicode.routerAutoSetup.freeModelsNothingToSet"),
+      status: zaicodeActiveText("zaicode.routerAutoSetup.ready"),
       key: "router.ready",
     });
   }
   return {
     id: "app",
-    label: "Model list",
+    label: zaicodeActiveText("zaicode.routerAutoSetup.modelList"),
     status: created ? "fixed" : "ok",
-    detail: created ? `${ROUTER_PROVIDER_NAME} added with ${ZAICODE_FREE_POOL} and ${ZAICODE_OWN_POOL}` : `${provider.providerName || ROUTER_PROVIDER_NAME} points at ${url}`,
+    detail: created ? zaicodeActiveText("zaicode.routerAutoSetup.addedWithAnd", { provider: ROUTER_PROVIDER_NAME, pool: ZAICODE_FREE_POOL, pool2: ZAICODE_OWN_POOL }) : zaicodeActiveText("zaicode.routerAutoSetup.pointsAt", { provider: provider.providerName || ROUTER_PROVIDER_NAME, url }),
   };
 }
 
@@ -163,9 +164,9 @@ export async function runZaicodeRouterSetup(service: ProviderSettingsService, ki
       kind === "troubleshoot" ? await bridge.troubleshootZaicodeRouter!() : await bridge.bootstrapZaicodeRouter!({ needKey });
     let appStep: ZaicodeRouterSetupStep;
     try {
-      appStep = result.host && (result.ok || result.apiKey || existing) ? await ensureRouterProvider(service, result) : { id: "app", label: "Model list", status: "skipped", detail: "router not ready" };
+      appStep = result.host && (result.ok || result.apiKey || existing) ? await ensureRouterProvider(service, result) : { id: "app", label: zaicodeActiveText("zaicode.routerAutoSetup.modelList"), status: "skipped", detail: zaicodeActiveText("zaicode.routerAutoSetup.routerNotReady") };
     } catch (error) {
-      appStep = { id: "app", label: "Model list", status: "failed", detail: error instanceof Error ? error.message : String(error) };
+      appStep = { id: "app", label: zaicodeActiveText("zaicode.routerAutoSetup.modelList"), status: "failed", detail: error instanceof Error ? error.message : String(error) };
     }
     useZaicodeRouterSetup.setState({ last: result, lastKind: kind, appStep, host: result.host });
     // T-134: SAIHOME's routing card read the router before SAIFREN existed and kept "no SAIFREN pool" (a red
@@ -187,7 +188,7 @@ async function scanIfDue(): Promise<void> {
   const card = scan ? describeZaicodeFreeModelsAdded(scan.added) : null;
   if (!card) return;
   playZaicodeSound("free.newModel");
-  notifyZaicode("router.free", { ...card, status: "New free model", key: "router.free" });
+  notifyZaicode("router.free", { ...card, status: zaicodeActiveText("zaicode.routerAutoSetup.newFreeModel"), key: "router.free" });
 }
 
 /** Mount once (ZAICODE runtime): setup at start, then the hourly health scan. */

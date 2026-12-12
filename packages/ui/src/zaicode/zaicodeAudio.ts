@@ -5,6 +5,7 @@ import { readZaicodeSetting } from "./zaicodeSettingsSnapshot.js";
 import { listZaicodeAllSoundEntries, zaicodeSoundDisplayName } from "./zaicodeSoundCatalog.js";
 import { playZaicodeSound } from "./zaicodeSoundBus.js";
 import { isZaicodeCustomSoundPending, requestZaicodeCustomSoundUrl, personalOverrideIdFor, resolveZaicodeCustomSoundUrl, subscribeZaicodeCustomSounds } from "./zaicodeCustomSounds.js";
+import { zaicodeActiveText } from "../i18n/activeText.js";
 
 /**
  * ZAICODE audio, ported from FastPrompter:
@@ -47,12 +48,12 @@ async function problipSoundUrl(file: string): Promise<string | null> {
 }
 
 export const PROBLIP_SOUNDS = [
-  { id: "sound_original", label: "Original Blip", file: "blip01.wav" },
-  { id: "sound_glass", label: "Glass", file: "blip_glass.wav" },
-  { id: "sound_wood", label: "Wood", file: "blip_wood.wav" },
-  { id: "sound_soft_bell", label: "Soft Bell", file: "blip_soft_bell.wav" },
-  { id: "sound_bonk", label: "Bonk", file: "blip_bonk.wav" },
-  { id: "sound_space", label: "Space", file: "blip_space.wav" },
+  { id: "sound_original", labelId: "zaicode.audio.problipSound.sound_original", file: "blip01.wav" },
+  { id: "sound_glass", labelId: "zaicode.audio.problipSound.sound_glass", file: "blip_glass.wav" },
+  { id: "sound_wood", labelId: "zaicode.audio.problipSound.sound_wood", file: "blip_wood.wav" },
+  { id: "sound_soft_bell", labelId: "zaicode.audio.problipSound.sound_soft_bell", file: "blip_soft_bell.wav" },
+  { id: "sound_bonk", labelId: "zaicode.audio.problipSound.sound_bonk", file: "blip_bonk.wav" },
+  { id: "sound_space", labelId: "zaicode.audio.problipSound.sound_space", file: "blip_space.wav" },
 ] as const;
 
 export type ProblipIntervalMode =
@@ -65,15 +66,15 @@ export type ProblipIntervalMode =
   | "PULSE"
   | "MANUAL";
 
-export const PROBLIP_INTERVALS: readonly { id: ProblipIntervalMode; label: string }[] = [
-  { id: "RANDOM_4_7", label: "Random 4-7 s" },
-  { id: "FIXED_5S", label: "Every 5 s" },
-  { id: "FIXED_10S", label: "Every 10 s" },
-  { id: "FIXED_15S", label: "Every 15 s" },
-  { id: "FIXED_20S", label: "Every 20 s" },
-  { id: "FIXED_30S", label: "Every 30 s" },
-  { id: "PULSE", label: "Pulse 5 s / 10-20 s" },
-  { id: "MANUAL", label: "Manual range" },
+export const PROBLIP_INTERVALS: readonly { id: ProblipIntervalMode; labelId: string }[] = [
+  { id: "RANDOM_4_7", labelId: "zaicode.audio.problipInterval.RANDOM_4_7" },
+  { id: "FIXED_5S", labelId: "zaicode.audio.problipInterval.FIXED_5S" },
+  { id: "FIXED_10S", labelId: "zaicode.audio.problipInterval.FIXED_10S" },
+  { id: "FIXED_15S", labelId: "zaicode.audio.problipInterval.FIXED_15S" },
+  { id: "FIXED_20S", labelId: "zaicode.audio.problipInterval.FIXED_20S" },
+  { id: "FIXED_30S", labelId: "zaicode.audio.problipInterval.FIXED_30S" },
+  { id: "PULSE", labelId: "zaicode.audio.problipInterval.PULSE" },
+  { id: "MANUAL", labelId: "zaicode.audio.problipInterval.MANUAL" },
 ];
 
 /**
@@ -318,7 +319,7 @@ function recordBlip(): void {
   const total = Object.values(current.problipDays).reduce((sum, count) => sum + count, 0) + 1;
   if (total >= 1000 && /^[1-9]0*$/.test(String(total))) {
     playZaicodeSound("problip.goal");
-    notifyZaicode("problip.goal", { header: "Problip", title: `${total} problips`, key: "problip-goal" });
+    notifyZaicode("problip.goal", { header: zaicodeActiveText("zaicode.audio.problip"), title: zaicodeActiveText("zaicode.audio.problips", { total }), key: "problip-goal" });
   }
   write({
     ...current,

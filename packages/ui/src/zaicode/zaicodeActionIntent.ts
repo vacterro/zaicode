@@ -40,12 +40,56 @@ export function generateActionIntentId(): string {
   return `action-intent-${Date.now()}-${intentSequence}`;
 }
 
-export function formatIntentFeedback(intent: ActionIntent): string {
+export function formatIntentFeedback(
+  intent: ActionIntent,
+  fmt?: (id: string, values?: Record<string, string | number>) => string,
+): string {
+  const reasonText = (raw: string | undefined): string => {
+    if (!raw) return "";
+    if (fmt && raw.startsWith("zaicode.")) return fmt(raw);
+    return raw;
+  };
   const label =
     intent.action?.role ??
     intent.action?.command?.toUpperCase() ??
     intent.command?.toUpperCase() ??
     "WORK";
+  if (fmt) {
+    switch (intent.state) {
+      case "CREATED":
+      case "ADMISSION_PENDING":
+      case "PENDING_AUTH":
+        return intent.destination === "helper"
+          ? fmt("zaicode.intent.helperStarting", { label })
+          : fmt("zaicode.intent.queuing", { label });
+      case "ACCEPTED":
+      case "QUEUED":
+        return intent.queuePosition !== undefined && intent.queuePosition !== null
+          ? fmt("zaicode.intent.queuedPosition", { label, position: intent.queuePosition })
+          : fmt("zaicode.intent.queued", { label });
+      case "DISPATCHED":
+      case "RUNNING":
+        return intent.destination === "helper"
+          ? fmt("zaicode.intent.helperRunning", { label })
+          : fmt("zaicode.intent.running", { label });
+      case "COMPLETED":
+        return fmt("zaicode.intent.completed", { label });
+      case "BLOCKED":
+        return intent.rejectionReason
+          ? fmt("zaicode.intent.blockedWithReason", { label, reason: reasonText(intent.rejectionReason) })
+          : fmt("zaicode.intent.blocked", { label });
+      case "REJECTED":
+        return intent.rejectionReason
+          ? fmt("zaicode.intent.rejectedWithReason", { label, reason: reasonText(intent.rejectionReason) })
+          : fmt("zaicode.intent.rejected", { label });
+      case "CANCELLED":
+        return fmt("zaicode.intent.cancelled", { label });
+      case "UNKNOWN_OUTCOME":
+        return fmt("zaicode.intent.outcomeUnconfirmed", { label });
+      default:
+        return label;
+    }
+  }
   switch (intent.state) {
     case "CREATED":
     case "ADMISSION_PENDING":
@@ -69,9 +113,9 @@ export function formatIntentFeedback(intent: ActionIntent): string {
     case "COMPLETED":
       return `${label} completed`;
     case "BLOCKED":
-      return `${label} blocked${intent.rejectionReason ? `: ${intent.rejectionReason}` : ""}`;
+      return `${label} blocked${intent.rejectionReason ? `: ${reasonText(intent.rejectionReason)}` : ""}`;
     case "REJECTED":
-      return `${label} rejected${intent.rejectionReason ? `: ${intent.rejectionReason}` : ""}`;
+      return `${label} rejected${intent.rejectionReason ? `: ${reasonText(intent.rejectionReason)}` : ""}`;
     case "CANCELLED":
       return `${label} cancelled`;
     case "UNKNOWN_OUTCOME":

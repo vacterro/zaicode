@@ -30,6 +30,13 @@ export interface SpgView {
   paused: boolean;
   time: number;
   best: number | null;
+  /** Locale formatter supplied by the React canvas host. */
+  fmt?: (id: string, values?: Record<string, string | number>) => string;
+  stageName?: string;
+  levelName?: string;
+  powerName?: string;
+  powerMaster?: string;
+  powerShort?: string;
 }
 
 export function toneColor(colors: SpgColors, tone: SpgTone, lit = false): string {
@@ -129,7 +136,7 @@ function drawBalls(ctx: CanvasRenderingContext2D, game: SpgGame, colors: SpgColo
   }
 }
 
-function drawEffects(ctx: CanvasRenderingContext2D, game: SpgGame, colors: SpgColors): void {
+function drawEffects(ctx: CanvasRenderingContext2D, game: SpgGame, colors: SpgColors, view?: SpgView): void {
   for (const p of game.particles) {
     ctx.fillStyle = toneColor(colors, p.tone, true);
     ctx.fillRect(Math.round(p.x), Math.round(p.y), p.age < p.life * 0.5 ? 2 : 1, p.age < p.life * 0.5 ? 2 : 1);
@@ -137,7 +144,8 @@ function drawEffects(ctx: CanvasRenderingContext2D, game: SpgGame, colors: SpgCo
   for (const item of game.popups) {
     // Pixel style has no alpha fade: the last quarter of a popup blinks instead.
     if (item.age > item.life * 0.75 && Math.floor(item.age * 20) % 2 === 0) continue;
-    saipeggleText(ctx, item.text, item.x, item.y, toneColor(colors, item.tone, true), { align: "center", scale: item.big ? 2 : 1, shadow: colors.bg });
+    const text = item.textId && view?.fmt ? view.fmt(item.textId) : item.text;
+    saipeggleText(ctx, text, item.x, item.y, toneColor(colors, item.tone, true), { align: "center", scale: item.big ? 2 : 1, shadow: colors.bg });
   }
 }
 
@@ -160,8 +168,8 @@ export function drawSaipeggle(ctx: CanvasRenderingContext2D, game: SpgGame, colo
   if (view.guide && !view.paused) drawGuide(ctx, view.guide, colors, view.time);
   drawCannon(ctx, game, colors);
   drawBalls(ctx, game, colors, view.time);
-  drawEffects(ctx, game, colors);
+  drawEffects(ctx, game, colors, view);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  drawSaipeggleHud(ctx, game, colors);
+  drawSaipeggleHud(ctx, game, colors, view);
   drawSaipeggleOverlay(ctx, game, colors, view);
 }

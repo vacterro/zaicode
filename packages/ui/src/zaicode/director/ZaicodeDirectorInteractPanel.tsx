@@ -10,6 +10,7 @@ import type {
   DirectorStatusAnswer,
 } from "./zaicodeDirectorInstruction.js";
 import type { DirectorLiveLane } from "./zaicodeDirectorLiveProjection.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 export function DirectorInteractPanel({
   lanes,
@@ -76,6 +77,8 @@ export function DirectorInteractPanel({
   onInstructionTextChange: (text: string) => void;
   onSubmitInstruction: () => void;
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const workspaceOptions = [
     ...new Map(lanes.map((lane) => [lane.workspacePath, lane.projectName])).entries(),
   ];
@@ -102,9 +105,9 @@ export function DirectorInteractPanel({
     <div className="grid gap-3" data-testid="director-live-instructions">
       <section className="border border-border bg-surface p-2" data-testid="director-status-qa">
         <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-ui-sm font-medium">A. READ-ONLY STATUS QUESTION</h2>
+          <h2 className="text-ui-sm font-medium">{fmt("zaicode.director.interact.statusQuestionTitle")}</h2>
           <span className="border border-border bg-background px-1.5 py-0.5 text-[11px] font-mono">
-            SYSTEM_READ_ONLY_EVIDENCE · 0 model calls
+            {fmt("zaicode.director.interact.statusBadge")}
           </span>
         </div>
         <div className="flex flex-wrap gap-1">
@@ -113,7 +116,7 @@ export function DirectorInteractPanel({
             className="min-w-[220px] flex-1 border border-border bg-background px-2 py-1 text-ui-xs"
             value={statusQuestion}
             onChange={(event) => onStatusQuestionChange(event.target.value)}
-            placeholder="e.g. What is running right now? Which project is blocked?"
+            placeholder={fmt("zaicode.director.interact.statusPlaceholder")}
             data-testid="director-status-question-input"
           />
           <button
@@ -123,12 +126,12 @@ export function DirectorInteractPanel({
             disabled={!statusQuestion.trim()}
             data-testid="director-status-question-submit"
           >
-            Inspect Snapshot
+            {fmt("zaicode.director.interact.inspectSnapshot")}
           </button>
         </div>
         {statusAnswer ? (
           <div className="mt-2 border border-border bg-background p-2 text-ui-xs" data-testid="director-status-answer">
-            <div className="font-mono text-[11px] text-[#f0c040]">{statusAnswer.source} · 0 model calls</div>
+            <div className="font-mono text-[11px] text-[#f0c040]">{fmt("zaicode.director.interact.zeroModelCalls", { source: statusAnswer.source })}</div>
             <p className="mt-1 whitespace-pre-wrap break-words">{statusAnswer.answer}</p>
             {statusAnswer.evidenceLines.length > 0 ? (
               <ul className="mt-1 grid gap-0.5 text-foreground-subtlest">
@@ -143,23 +146,23 @@ export function DirectorInteractPanel({
 
       <section className="border border-border bg-surface p-2" data-testid="director-model-chat">
         <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-ui-sm font-medium">B. TALK TO &amp; COMMAND AI DIRECTOR</h2>
+          <h2 className="text-ui-sm font-medium">{fmt("zaicode.director.interact.chatTitle")}</h2>
           <span className="border border-[#a06a20] bg-[#2b2111] px-1.5 py-0.5 text-[11px] font-mono text-[#f0c040]">
-            HOST DIRECTOR MODEL ROUTE · 1 budget call
+            {fmt("zaicode.director.interact.chatBadge")}
           </span>
         </div>
         <label className="block text-ui-xs">
-          Director campaign
+          {fmt("zaicode.director.interact.campaignLabel")}
           <select
             className="mt-1 w-full border border-border bg-background p-1"
             value={chatCampaignId}
             onChange={(event) => onChatCampaignChange(event.target.value)}
             data-testid="director-chat-campaign"
           >
-            <option value="">Select a Director campaign…</option>
+            <option value="">{fmt("zaicode.director.interact.selectCampaign")}</option>
             {directorCampaigns.map((c) => (
               <option key={c.autopilotId} value={c.autopilotId}>
-                {c.autopilotId} · {c.state} · {c.directorConfig?.modelId ?? "default"}
+                {c.autopilotId} · {c.state} · {c.directorConfig?.modelId ?? fmt("zaicode.director.interact.defaultModel")}
               </option>
             ))}
           </select>
@@ -171,19 +174,19 @@ export function DirectorInteractPanel({
                 type="button"
                 className="border border-border bg-background px-2 py-0.5"
                 disabled={!hasDirectorChat || !chatCampaignId || chatBusy}
-                onClick={() => onQuickPrompt("Give a concise status report across all watched projects: current state, active executors, open findings, blockers, and next supervisory steps.")}
+                onClick={() => onQuickPrompt(fmt("zaicode.director.interact.quickReportPrompt"))}
                 data-testid="director-chat-quick-report"
               >
-                Status Report
+                {fmt("zaicode.director.interact.statusReport")}
               </button>
               <button
                 type="button"
                 className="border border-border bg-background px-2 py-0.5"
                 disabled={!hasDirectorChat || !chatCampaignId || chatBusy}
-                onClick={() => onQuickPrompt("Which projects are blocked or stalled right now, why, and what corrective action should we take next?")}
+                onClick={() => onQuickPrompt(fmt("zaicode.director.interact.quickBlockersPrompt"))}
                 data-testid="director-chat-quick-blockers"
               >
-                Check Blockers
+                {fmt("zaicode.director.interact.checkBlockers")}
               </button>
             </>
           ) : null}
@@ -195,7 +198,7 @@ export function DirectorInteractPanel({
               onClick={onRunSupervisoryStep}
               data-testid="director-run-supervisory-step"
             >
-              {stepBusy ? "Supervising…" : "Run Director Tick"}
+              {stepBusy ? fmt("zaicode.director.interact.supervising") : fmt("zaicode.director.interact.runTick")}
             </button>
           ) : null}
           {onChatAllowActionsChange ? (
@@ -206,7 +209,7 @@ export function DirectorInteractPanel({
                 onChange={(event) => onChatAllowActionsChange(event.target.checked)}
                 data-testid="director-chat-allow-actions"
               />
-              <span>Allow Director to execute validated commands</span>
+              <span>{fmt("zaicode.director.interact.allowActions")}</span>
             </label>
           ) : null}
         </div>
@@ -215,14 +218,14 @@ export function DirectorInteractPanel({
             {chatThread.map((item) => (
               <div key={item.id} className="grid gap-1 border-b border-border pb-2 last:border-b-0 last:pb-0">
                 <div className="text-foreground-subtlest">
-                  <span className="font-mono text-[11px]">OPERATOR</span> · {item.at}
+                  <span className="font-mono text-[11px]">{fmt("zaicode.director.interact.operator")}</span> · {item.at}
                 </div>
                 <p className="whitespace-pre-wrap break-words">{item.prompt}</p>
                 <div className="font-mono text-[11px] text-[#f0c040]">
-                  DIRECTOR ({item.model ?? "model"})
+                  {fmt("zaicode.director.interact.directorLabel", { model: item.model ?? fmt("zaicode.director.interact.defaultModel") })}
                 </div>
                 <p className="whitespace-pre-wrap break-words">
-                  {item.err ? `Failed: ${item.err}` : (item.reply ?? "")}
+                  {item.err ? fmt("zaicode.director.interact.failedPrefix", { error: item.err }) : (item.reply ?? "")}
                 </p>
                 {item.actions.length > 0 ? (
                   <ul className="grid gap-0.5 border-l-2 border-[#a06a20] pl-2 font-mono text-[11px] text-foreground-subtlest">
@@ -246,7 +249,7 @@ export function DirectorInteractPanel({
               onSendChat();
             }
           }}
-          placeholder="Ask the Director how projects are doing, request a report, or tell it to instruct an executor / re-audit / update goals (Ctrl+Enter to send)…"
+          placeholder={fmt("zaicode.director.interact.chatPlaceholder")}
           data-testid="director-chat-input"
         />
         <button
@@ -256,24 +259,22 @@ export function DirectorInteractPanel({
           disabled={!hasDirectorChat || !chatCampaignId || !chatQuestion.trim() || chatBusy}
           data-testid="director-chat-send"
         >
-          {chatBusy ? "Waiting for Director model…" : "Send to Director"}
+          {chatBusy ? fmt("zaicode.director.interact.waitingModel") : fmt("zaicode.director.interact.sendToDirector")}
         </button>
         {chatError ? <p className="mt-2 text-ui-xs text-destructive" data-testid="director-chat-error">{chatError}</p> : null}
         {chatResult ? (
           <div className="mt-2 border border-border bg-background p-2 text-ui-xs" data-testid="director-chat-result">
             <div className="font-mono text-[11px] text-[#f0c040]">
-              model={chatResult.modelIdentity ?? "unknown"}
-              {chatResult.budgetRemaining !== null ? ` · remaining=${chatResult.budgetRemaining}` : ""}
-              {chatResult.persistedEventId ? ` · event=${chatResult.persistedEventId}` : ""}
+              {fmt("zaicode.director.interact.resultLine", { model: chatResult.modelIdentity ?? fmt("zaicode.director.interact.unknownError"), remaining: chatResult.budgetRemaining ?? "", event: chatResult.persistedEventId ?? "" })}
             </div>
             <p className="mt-1 whitespace-pre-wrap break-words">
-              {chatResult.ok ? (chatResult.text ?? "") : `Failed: ${chatResult.error ?? "unknown"}`}
+              {chatResult.ok ? (chatResult.text ?? "") : fmt("zaicode.director.interact.failedPrefix", { error: chatResult.error ?? fmt("zaicode.director.interact.unknownError") })}
             </p>
             {chatResult.executedActions && chatResult.executedActions.length > 0 ? (
               <ul className="mt-2 grid gap-1 border-t border-border pt-1 font-mono text-[11px]" data-testid="director-chat-actions">
                 {chatResult.executedActions.map((act, idx) => (
                   <li key={idx} className={act.accepted ? "text-[#f0c040]" : "text-destructive"}>
-                    {act.accepted ? "EXECUTED" : "REFUSED"} · {act.kind}
+                    {act.accepted ? fmt("zaicode.director.interact.executed") : fmt("zaicode.director.interact.refused")} · {act.kind}
                     {act.workspaceKey ? ` (${act.workspaceKey})` : ""} · {act.reason}
                     {act.commandId ? ` · cmd=${act.commandId}` : ""}
                   </li>
@@ -286,23 +287,23 @@ export function DirectorInteractPanel({
 
       <section className="border border-border bg-surface p-2" data-testid="director-executor-instruction">
         <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-ui-sm font-medium">C. SEND INSTRUCTION TO EXECUTOR SESSION</h2>
+          <h2 className="text-ui-sm font-medium">{fmt("zaicode.director.interact.instructionTitle")}</h2>
           <span className="border border-border bg-background px-1.5 py-0.5 text-[11px] font-mono">
             OPERATOR_INGRESS · sendText
           </span>
         </div>
         {workspaceOptions.length === 0 ? (
-          <p className="text-ui-xs text-foreground-subtlest">No workspace with a Director campaign to target.</p>
+          <p className="text-ui-xs text-foreground-subtlest">{fmt("zaicode.director.interact.noWorkspace")}</p>
         ) : (
           <label className="block text-ui-xs">
-            Target project
+            {fmt("zaicode.director.interact.targetProject")}
             <select
               className="mt-1 w-full border border-border bg-background p-1"
               value={instructionWorkspace}
               onChange={(event) => onInstructionWorkspaceChange(event.target.value)}
               data-testid="director-instruction-workspace"
             >
-              <option value="">Select a real workspace…</option>
+              <option value="">{fmt("zaicode.director.interact.selectWorkspace")}</option>
               {workspaceOptions.map(([path, name]) => (
                 <option key={path} value={path}>{name}</option>
               ))}
@@ -310,7 +311,7 @@ export function DirectorInteractPanel({
           </label>
         )}
         <label className="mt-2 block text-ui-xs">
-          Target executor session
+          {fmt("zaicode.director.interact.targetSession")}
           <select
             className="mt-1 w-full border border-border bg-background p-1"
             value={instructionSessionId}
@@ -318,7 +319,7 @@ export function DirectorInteractPanel({
             disabled={!instructionWorkspace}
             data-testid="director-instruction-session"
           >
-            <option value="">Select a session…</option>
+            <option value="">{fmt("zaicode.director.interact.selectSession")}</option>
             {sessionChoices.map((choice) => (
               <option key={choice.sessionId} value={choice.sessionId}>
                 {choice.title || choice.sessionId} · {choice.status}
@@ -331,7 +332,7 @@ export function DirectorInteractPanel({
           rows={3}
           value={instructionText}
           onChange={(event) => onInstructionTextChange(event.target.value)}
-          placeholder="Send an explicit operator instruction directly to the selected executor session…"
+          placeholder={fmt("zaicode.director.interact.instructionPlaceholder")}
           data-testid="director-instruction-text"
         />
         <button
@@ -341,18 +342,17 @@ export function DirectorInteractPanel({
           disabled={!hasAgentService || !instructionSessionId || !instructionText.trim()}
           data-testid="director-instruction-send"
         >
-          Send to Executor Session via Host
+          {fmt("zaicode.director.interact.sendToExecutor")}
         </button>
         {!hasAgentService ? (
-          <p className="mt-2 text-ui-xs text-foreground-subtlest">Host service unavailable; nothing was sent.</p>
+          <p className="mt-2 text-ui-xs text-foreground-subtlest">{fmt("zaicode.director.interact.hostUnavailable")}</p>
         ) : null}
         {instructionError ? (
           <p className="mt-2 text-ui-xs text-destructive" data-testid="director-instruction-error">{instructionError}</p>
         ) : null}
         {instructionReceipt ? (
           <p className="mt-2 text-ui-xs" data-testid="director-instruction-receipt">
-            Host ACK: {instructionReceipt.status} · command {instructionReceipt.commandId}
-            {" · "}delivery {instructionReceipt.deliveryStatus}
+            {fmt("zaicode.director.interact.receiptLine", { status: instructionReceipt.status, command: instructionReceipt.commandId, delivery: instructionReceipt.deliveryStatus })}
             {instructionReceipt.reasonCode ? ` · ${instructionReceipt.reasonCode}` : ""}
           </p>
         ) : null}

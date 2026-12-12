@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { ZCodeIntlProvider } from "../src/i18n/IntlProvider.js";
 import { test } from "node:test";
 import type { ZaicodeEngineAccount, ZaicodeLimitSnapshot } from "@zcode/shared";
 import { ZaicodeAccountLimits, ZaicodeLimitsPanel } from "../src/zaicode/ZaicodeLimitViews.js";
@@ -32,12 +33,12 @@ test("T-464: a filtered panel drops the zero-allowance rows it would otherwise p
   // The screenshot's shape: one usable window and two at 0%.
   const snapshot = snapshotOf(now, [100, 0, 0]);
   const unfiltered = renderToStaticMarkup(
-    createElement(ZaicodeLimitsPanel, { accounts: [account], limits: { [account.id]: snapshot }, probing: [], now }),
+    createElement(ZCodeIntlProvider, { initialLocale: "en-US" }, createElement(ZaicodeLimitsPanel, { accounts: [account], limits: { [account.id]: snapshot }, probing: [], now })),
   );
   const filtered = renderToStaticMarkup(
-    createElement(ZaicodeLimitsPanel, {
+    createElement(ZCodeIntlProvider, { initialLocale: "en-US" }, createElement(ZaicodeLimitsPanel, {
       accounts: [account], limits: { [account.id]: snapshot }, probing: [], now, hideEmptyRows: true,
-    }),
+    })),
   );
   assert.equal(rowCount(unfiltered), 3, "with no filter every row is the complete picture");
   assert.ok(rowCount(filtered) < 3, "a 0% row is redundant once the filter already chose the account");
@@ -48,9 +49,9 @@ test("T-464: dropping rows never blanks an account that is there only because it
   const now = Date.now();
   const snapshot = snapshotOf(now, [0, 0]);
   const html = renderToStaticMarkup(
-    createElement(ZaicodeLimitsPanel, {
+    createElement(ZCodeIntlProvider, { initialLocale: "en-US" }, createElement(ZaicodeLimitsPanel, {
       accounts: [account], limits: { [account.id]: snapshot }, probing: [], now, hideEmptyRows: true,
-    }),
+    })),
   );
   assert.equal(rowCount(html), 1, "the account keeps at least one row explaining why it is listed");
   assert.match(html, /0%/, "and that row still reads as spent");
@@ -60,7 +61,7 @@ test("T-464: an unknown reading is not a zero and is never hidden", () => {
   const now = Date.now();
   const snapshot = snapshotOf(now, [null as unknown as number, 0]);
   const html = renderToStaticMarkup(
-    createElement(ZaicodeAccountLimits, { account, snapshot, now, compact: true, hideEmptyRows: true }),
+    createElement(ZCodeIntlProvider, { initialLocale: "en-US" }, createElement(ZaicodeAccountLimits, { account, snapshot, now, compact: true, hideEmptyRows: true })),
   );
   assert.match(html, /--/, "a row with no reading stays: unknown is not spent");
 });

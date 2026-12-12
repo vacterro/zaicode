@@ -5,6 +5,7 @@ import { toast } from "@/components/ui/toast.js";
 import { useZaicodeSessionBriefs } from "./zaicodeContinue.js";
 import { zaicodeContinueHandleFor } from "./zaicodeContinueHost.js";
 import { armZaicodeAutoGoalTail } from "./zaicodeAutoGoalTail.js";
+import { zaicodeActiveText } from "../i18n/activeText.js";
 
 /**
  * T-480 (SRC-343): hover Ctrl+V on a sidebar project/session row pastes the real
@@ -56,7 +57,7 @@ export function zaicodeSidebarPasteShouldHandle(
 export function zaicodeSidebarPasteAdmits(
   brief: Pick<import("./zaicodeSessionBrief.js").ZaicodeSessionBrief, "running" | "waiting"> | null,
 ): { admit: true } | { admit: false; why: string } {
-  if (brief?.waiting) return { admit: false, why: "it waits for your answer" };
+  if (brief?.waiting) return { admit: false, why: zaicodeActiveText("zaicode.sidebarPaste.itWaitsForYourAnswer") };
   return { admit: true };
 }
 
@@ -74,26 +75,26 @@ export async function dispatchZaicodeSidebarPaste(input: {
   notify: (message: string, variant?: "default" | "warning") => void;
 }): Promise<ZaicodeSidebarPasteOutcome> {
   const { target } = input;
-  if (inFlight.has(target.sessionId)) return { pasted: false, why: "a paste to this session is already running" };
+  if (inFlight.has(target.sessionId)) return { pasted: false, why: zaicodeActiveText("zaicode.sidebarPaste.aPasteToThisSession") };
   const admission = zaicodeSidebarPasteAdmits(input.brief);
   if (!admission.admit) {
-    input.notify(`"${target.label}" ${admission.why} — open it before pasting.`, "warning");
+    input.notify(zaicodeActiveText("zaicode.sidebarPaste.openItBeforePasting", { label: target.label, why: admission.why }), "warning");
     return { pasted: false, why: admission.why };
   }
   const text = input.clipboardText?.trim() ?? "";
   if (!text) {
-    input.notify("Clipboard has no text to paste.");
-    return { pasted: false, why: "clipboard is empty" };
+    input.notify(zaicodeActiveText("zaicode.sidebarPaste.clipboardHasNoTextTo"));
+    return { pasted: false, why: zaicodeActiveText("zaicode.sidebarPaste.clipboardIsEmpty") };
   }
   inFlight.add(target.sessionId);
   try {
     await input.send(target, text);
     input.arm(target);
-    input.notify(`Pasted to "${target.label}" · /goal cc all admitted after it drains.`);
+    input.notify(zaicodeActiveText("zaicode.sidebarPaste.pastedToGoalCcAll", { label: target.label }));
     return { pasted: true, sessionId: target.sessionId, textLength: text.length, goalArmed: true };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    input.notify(`Paste to "${target.label}" failed: ${message}`, "warning");
+    input.notify(zaicodeActiveText("zaicode.sidebarPaste.pasteToFailed", { label: target.label, message }), "warning");
     return { pasted: false, why: message };
   } finally {
     inFlight.delete(target.sessionId);

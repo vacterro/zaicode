@@ -12,6 +12,7 @@ import { ZAICODE_FOOTER_TOOLS, isZaicodeLayoutEntryShown, useZaicodeLayout, type
 import { useZaicodeRunningSessions } from "./zaicodeSidebarPrefs.js";
 import { useZaicodeProtrail } from "./protrail/zaicodeProtrailStore.js";
 import { ZaicodeIcon } from "./zaicodeIconSlots.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 /**
  * The sidebar footer's button row (SRC-062): "make the ProTrail on/off
@@ -21,14 +22,19 @@ import { ZaicodeIcon } from "./zaicodeIconSlots.js";
  */
 
 export function ZaicodeProtrailFooterButton() {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const enabled = useZaicodeProtrail((state) => state.config.enabled);
   const set = useZaicodeProtrail((state) => state.set);
-  const title = `ProTrail — ${enabled ? "on" : "off"}. Click: turn ${enabled ? "off" : "on"}. Right-click: ProTrail settings.`;
+  const title = fmt("zaicode.footerTools.protrailTitle", {
+    state: fmt(enabled ? "zaicode.footerTools.onWord" : "zaicode.footerTools.offWord"),
+    other: fmt(enabled ? "zaicode.footerTools.offWord" : "zaicode.footerTools.onWord"),
+  });
   return (
     <ControlHintTooltip title={title} side="top">
       <button
         type="button"
-        aria-label={`ProTrail ${enabled ? "on" : "off"}`}
+        aria-label={fmt("zaicode.footerTools.protrailAria", { state: fmt(enabled ? "zaicode.footerTools.onWord" : "zaicode.footerTools.offWord") })}
         aria-pressed={enabled}
         onClick={() => set({ enabled: !enabled })}
         onContextMenu={(event) => {
@@ -50,15 +56,17 @@ export function ZaicodeProtrailFooterButton() {
 }
 
 export function ZaicodeFooterEditor() {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const layout = useZaicodeLayout();
   return (
     <div className="flex flex-col gap-2">
       <ZaicodePrefSegment
-        label="Profile"
+        label={fmt("zaicode.footerEditor.profileLabel")}
         value={layout.footerProfile}
         options={[
-          { value: "full", label: "Avatar and name" },
-          { value: "avatar", label: "Avatar only", hint: "The freed width goes to the buttons" },
+          { value: "full", label: fmt("zaicode.footerEditor.avatarAndName") },
+          { value: "avatar", label: fmt("zaicode.footerEditor.avatarOnly"), hint: fmt("zaicode.footerEditor.avatarOnlyHint") },
         ]}
         onChange={layout.setFooterProfile}
       />
@@ -79,6 +87,8 @@ export function ZaicodeFooterEditor() {
  * whole width and whatever does not fit moves into ⋯.
  */
 export function ZaicodeFooterTools({ settingsButton }: { settingsButton: ReactNode }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const tools = useZaicodeLayout((state) => state.footerTools);
   const fill = useZaicodeLayout((state) => state.footerProfile === "avatar");
   const common = useZaicodeCommonTools("top");
@@ -98,9 +108,9 @@ export function ZaicodeFooterTools({ settingsButton }: { settingsButton: ReactNo
     .filter((item) => item.node !== null);
   return (
     <ZaicodeRightClickSettings
-      title="Footer"
+      title={fmt("zaicode.footerTools.title")}
       preferenceKey="footer"
-      hint="The profile (avatar and name, or the avatar alone) and the buttons next to it, in your order. Settings -> Sidebar has the same list."
+      hint={fmt("zaicode.footerTools.hint")}
       panel={<ZaicodeFooterEditor />}
       side="top"
       align="end"

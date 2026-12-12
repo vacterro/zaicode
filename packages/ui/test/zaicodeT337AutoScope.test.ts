@@ -2,14 +2,15 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { ZCodeIntlProvider } from "../src/i18n/IntlProvider.js";
 import type { IZaicodeAuditService } from "@zcode/services";
 import { ZaicodeAutoSettingsPanel, ZaicodeSidebarAutoButton } from "../src/zaicode/ZaicodeAutoSettings.js";
 import { useZaicodeAuditStore } from "../src/zaicode/zaicodeAuditStore.js";
 
 test("T-337: AUTO settings name both editing targets, inheritance and the three scoped settings", () => {
-  const html = renderToStaticMarkup(createElement(ZaicodeAutoSettingsPanel, {
+  const html = renderToStaticMarkup(createElement(ZCodeIntlProvider, { initialLocale: "en-US" }, createElement(ZaicodeAutoSettingsPanel, {
     audits: null, workspaceKey: "remote/project", projectName: "Current project name",
-  }));
+  })));
   assert.match(html, /Apply AUTO settings to/);
   assert.match(html, /Current project<\/button>/);
   assert.match(html, /Global<\/button>/);
@@ -21,9 +22,9 @@ test("T-337: AUTO settings name both editing targets, inheritance and the three 
 });
 
 test("T-337: sidebar AUTO displays the effective source and stays honest without a service", () => {
-  const html = renderToStaticMarkup(createElement(ZaicodeSidebarAutoButton, {
+  const html = renderToStaticMarkup(createElement(ZCodeIntlProvider, { initialLocale: "en-US" }, createElement(ZaicodeSidebarAutoButton, {
     audits: null, className: "test-button", workspaceKey: "remote/project", projectName: "Project name",
-  }));
+  })));
   assert.match(html, /data-zaicode-auto-scope="global"/);
   assert.match(html, /aria-pressed="false"/);
   assert.match(html, /disabled/);

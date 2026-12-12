@@ -9,6 +9,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { ZCodeIntlProvider } from "../src/i18n/IntlProvider.js";
 import { ZaicodePresetImportPreview } from "../src/settings/ZaicodePresetImportPreview.js";
 import { ZaicodePresetsPanel } from "../src/settings/ZaicodePresetsPanel.js";
 import type { PresetEnv } from "../src/zaicode/zaicodePresetApply.js";
@@ -63,7 +64,7 @@ test("U1 the words: sizes, dates, what a file would do, which sounds could not b
 
 test("U2 an import shows what it would do BEFORE anything is stored: page, changes, sounds, what was left out, then three ways forward", () => {
   const html = renderToStaticMarkup(
-    createElement(ZaicodePresetImportPreview, {
+    createElement(ZCodeIntlProvider, { initialLocale: "en-US" }, createElement(ZaicodePresetImportPreview, {
       preview: {
         file: { kind: "zaicode-preset", version: 1, section: "zaicodeSounds", name: "Night shift", createdAt: "2026-09-29T12:00:00.000Z", app: "ZAICODE", settings: {}, assets: [] },
         notes: ["3 settings that Sounds does not own were left out (a, b, c)"],
@@ -77,7 +78,7 @@ test("U2 an import shows what it would do BEFORE anything is stored: page, chang
       onAdd: () => undefined,
       onAddAndApply: () => undefined,
       onCancel: () => undefined,
-    }),
+    })),
   );
   assert.match(html, /Import a Sounds preset/);
   assert.match(html, /29 Sep 2026 · by ZAICODE/);
@@ -89,7 +90,7 @@ test("U2 an import shows what it would do BEFORE anything is stored: page, chang
 });
 
 test("U3 an empty page offers save, import and reset; a Sounds page says its own files travel", () => {
-  const sounds = renderToStaticMarkup(createElement(ZaicodePresetsPanel, { section: "zaicodeSounds", env, prune }));
+  const sounds = renderToStaticMarkup(createElement(ZCodeIntlProvider, { initialLocale: "en-US" }, createElement(ZaicodePresetsPanel, { section: "zaicodeSounds", env, prune })));
   assert.match(sounds, /Presets · Sounds/);
   assert.match(sounds, /No presets yet\. Save the current settings above, or import a file\./);
   assert.match(sounds, /Name for the new preset/);
@@ -98,7 +99,7 @@ test("U3 an empty page offers save, import and reset; a Sounds page says its own
   assert.match(sounds, />Reset to defaults</);
   assert.match(sounds, /Your own sound files travel inside it/);
   assert.doesNotMatch(sounds, /Undo “/, "nothing to undo yet");
-  const colors = renderToStaticMarkup(createElement(ZaicodePresetsPanel, { section: "zaicodeColors", env, prune }));
+  const colors = renderToStaticMarkup(createElement(ZCodeIntlProvider, { initialLocale: "en-US" }, createElement(ZaicodePresetsPanel, { section: "zaicodeColors", env, prune })));
   assert.match(colors, /Presets · Colors/);
   assert.doesNotMatch(colors, /sound files travel/);
 });

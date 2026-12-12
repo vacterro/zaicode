@@ -1,3 +1,4 @@
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { ContextMenuItem, ContextMenuSeparator, ContextMenuSub, ContextMenuSubContent, ContextMenuSubTrigger } from "@/components/ui/context-menu.js";
 import {
   useZaicodeMainSessionId,
@@ -7,15 +8,15 @@ import {
 import { useZaicodeSchedulerMarked, useZaicodeSchedulerMarks } from "./zaicodeSchedulerMarks.js";
 import {
   ZAICODE_AUTO_CONTINUE_MODES,
-  ZAICODE_AUTO_CONTINUE_SHORT,
+  ZAICODE_AUTO_CONTINUE_SHORT_ID,
   useZaicodeAutoContinue,
   type ZaicodeAutoContinueMode,
 } from "./zaicodeAutoContinue.js";
 
-const AUTO_CONTINUE_HINT: Record<ZaicodeAutoContinueMode, string> = {
-  default: "Follow the global auto-continue switch in Settings",
-  on: "This session continues itself after a crash, even with the global switch off",
-  off: "This session never continues itself, whatever the global switch says",
+const AUTO_CONTINUE_HINT_ID: Record<ZaicodeAutoContinueMode, string> = {
+  default: "zaicode.autoContinue.hint.default",
+  on: "zaicode.autoContinue.hint.on",
+  off: "zaicode.autoContinue.hint.off",
 };
 
 /** Session context menu entry: make this the project's MAIN session, or unset it. */
@@ -35,6 +36,8 @@ export function ZaicodeMainSessionMenuItem({
   const isMain = mainId === sessionId;
   const marked = useZaicodeSchedulerMarked(sessionId);
   const toggleMark = useZaicodeSchedulerMarks((state) => state.toggle);
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const autoContinue = useZaicodeAutoContinue((state) => state.modeFor(sessionId));
   const setAutoContinue = useZaicodeAutoContinue((state) => state.setMode);
   return (
@@ -46,31 +49,31 @@ export function ZaicodeMainSessionMenuItem({
         <span className="w-4 text-center text-[var(--zaicode-highlight,var(--color-warning))]">
           {isMain ? "◇" : "◆"}
         </span>
-        {isMain ? "Unset MAIN session" : "Make this the MAIN session"}
+        {isMain ? fmt("zaicode.mainSession.unset") : fmt("zaicode.mainSession.make")}
       </ContextMenuItem>
       <ContextMenuItem
         onSelect={() => toggleMark({ sessionId, workspacePath, ...(workspaceIdentity ? { workspaceIdentity } : {}) })}
         data-zaicode-scheduler-mark-item={marked ? "unmark" : "mark"}
       >
         <span className="w-4 text-center text-[var(--zaicode-highlight,var(--color-warning))]">⚑</span>
-        {marked ? "Unmark for the SCHEDULER" : "Mark for the SCHEDULER (only-marked schedules continue it)"}
+        {marked ? fmt("zaicode.mainSession.unmark") : fmt("zaicode.mainSession.mark")}
       </ContextMenuItem>
       <ContextMenuSub>
-        <ContextMenuSubTrigger title="Auto-continue for THIS session only. The global switch in Settings still decides every session left on Default." data-zaicode-auto-continue-item={autoContinue}>
-          Auto-continue this session: {ZAICODE_AUTO_CONTINUE_SHORT[autoContinue]}
+        <ContextMenuSubTrigger title={fmt("zaicode.mainSession.autoContinueTitle")} data-zaicode-auto-continue-item={autoContinue}>
+          {fmt("zaicode.mainSession.autoContinueLine", { mode: fmt(ZAICODE_AUTO_CONTINUE_SHORT_ID[autoContinue]) })}
         </ContextMenuSubTrigger>
         <ContextMenuSubContent>
           {ZAICODE_AUTO_CONTINUE_MODES.map((mode) => (
             <ContextMenuItem
               key={mode}
               onSelect={() => setAutoContinue(sessionId, mode)}
-              title={AUTO_CONTINUE_HINT[mode]}
+              title={fmt(AUTO_CONTINUE_HINT_ID[mode])}
               data-zaicode-auto-continue={mode}
               aria-checked={autoContinue === mode}
               className={autoContinue === mode ? "bg-selected" : undefined}
             >
               <span className="w-4 text-center text-[var(--zaicode-highlight,var(--color-warning))]">{autoContinue === mode ? "◆" : "◇"}</span>
-              {ZAICODE_AUTO_CONTINUE_SHORT[mode]}
+              {fmt(ZAICODE_AUTO_CONTINUE_SHORT_ID[mode])}
             </ContextMenuItem>
           ))}
         </ContextMenuSubContent>

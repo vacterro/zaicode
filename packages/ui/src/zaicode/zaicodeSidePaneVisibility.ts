@@ -34,16 +34,16 @@ export const ZAICODE_SIDE_PANE_VISIBILITY_MODES: readonly ZaicodeSidePaneVisibil
 ];
 
 /** Wording lives with the model so the settings UI and the tests cannot drift. */
-export const ZAICODE_SIDE_PANE_VISIBILITY_LABELS: Readonly<
-  Record<ZaicodeSidePaneVisibilityMode, { label: string; hint: string }>
+export const ZAICODE_SIDE_PANE_VISIBILITY_LABEL_IDS: Readonly<
+  Record<ZaicodeSidePaneVisibilityMode, { labelId: string; hintId: string }>
 > = {
   everywhere: {
-    label: "One answer everywhere",
-    hint: "Leave the pane open and it stays open in every project and session; close it and it stays closed.",
+    labelId: "zaicode.settings.sidePane.everywhere.label",
+    hintId: "zaicode.settings.sidePane.everywhere.hint",
   },
   perOwner: {
-    label: "Remember per project and session",
-    hint: "Each project and session keeps its own open/closed answer and gets it back when you return.",
+    labelId: "zaicode.settings.sidePane.perOwner.label",
+    hintId: "zaicode.settings.sidePane.perOwner.hint",
   },
 };
 

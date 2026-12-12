@@ -5,6 +5,7 @@ import { useZaicodeGatedNow } from "./zaicodeNowGate.js";
 import { zaicodeRunClock } from "./zaicodeRunClock.js";
 import { ZaicodeWorkingIcon } from "./ZaicodeWorkingIcon.js";
 import { useZaicodePresenceSession, zaicodePresenceOverridesWorking } from "./zaicodeConnectionPresence.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 /**
  * SRC-051: "working for" mini on the chatbox — how long the open chat has been
@@ -26,6 +27,8 @@ export function ZaicodeComposerWorkingFor({
   running: boolean;
   className?: string;
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const anchor = useRef(0);
   if (running && anchor.current === 0) anchor.current = Date.now();
   if (!running) anchor.current = 0;
@@ -42,7 +45,7 @@ export function ZaicodeComposerWorkingFor({
         className={cn("group/working flex shrink-0 items-center gap-1 text-ui-xs tabular-nums text-foreground-subtle", className)}
         data-zaicode-presence={presence.kind}
         data-composer-collapse-priority="3"
-        title={presence.detail ?? presence.label ?? "Connection state"}
+        title={presence.detail ?? presence.label ?? fmt("zaicode.composerWorking.connectionStateLabel")}
       >
         <ZaicodeWorkingIcon sessionId={sessionId} className="size-3" />
         <span className="group-data-[composer-compact=true]/working:hidden">
@@ -60,7 +63,7 @@ export function ZaicodeComposerWorkingFor({
       className={cn("group/working flex shrink-0 items-center gap-1 text-ui-xs tabular-nums text-foreground-subtle", className)}
       data-zaicode-composer-working-for={Math.floor(duration / 60_000)}
       data-composer-collapse-priority="3"
-      title="How long this session has been working"
+      title={fmt("zaicode.composerWorking.howLongTitle")}
     >
       <ZaicodeWorkingIcon sessionId={sessionId} className="size-3" />
       <span className="group-data-[composer-compact=true]/working:hidden">

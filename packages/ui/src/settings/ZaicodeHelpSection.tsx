@@ -22,6 +22,7 @@ import {
 import { ZAICODE_HELP_WIKI } from "./zaicodeHelpWiki.js";
 import { ZaicodeHelpArticle, zaicodeHelpArticleText } from "./ZaicodeHelpArticle.js";
 import { isZaicodeHelpTopicId } from "@/zaicode/zaicodeHelpTopics.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 const BEGINNER_KEY = "zaicode-help-beginner";
 
@@ -40,6 +41,9 @@ function articleOf(id: string) {
 export { ZAICODE_HELP_TOPICS as TOPICS } from "./zaicodeHelpContent.js";
 
 export function ZaicodeHelpSection() {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
+
   const [query, setQuery] = useState("");
   const [focus, setFocus] = useState<string | null>(null);
   const refs = useRef(new Map<string, HTMLElement>());
@@ -94,14 +98,9 @@ export function ZaicodeHelpSection() {
   return (
     <div className="flex flex-col gap-3 text-ui-xs" data-zaicode-help>
       <div className="flex flex-wrap items-center gap-2">
-        <h2 className="text-ui-lg text-foreground">Help</h2>
-        <span className="text-foreground-subtle">
-          The ZAICODE encyclopedia, in the order you actually need it: what the program is, then how
-          to give it work, then how to watch it, then how to tune it, then how to let it run. Point at
-          anything in the app and press Shift+F1 to land on its explanation. Almost anything can also
-          be right-clicked for its own settings.
-        </span>
-        <label className="flex items-center gap-1.5 text-foreground-subtle cursor-pointer select-none" title="Show every card's full explanation, not only its one-line summary">
+        <h2 className="text-ui-lg text-foreground">{fmt("zaicode.settings.helpSection.title")}</h2>
+        <span className="text-foreground-subtle">{fmt("zaicode.settings.helpSection.intro")}</span>
+        <label className="flex items-center gap-1.5 text-foreground-subtle cursor-pointer select-none" title={fmt("zaicode.settings.helpSection.beginnerTitle")}>
           <Checkbox
             checked={beginner}
             onCheckedChange={(val) => {
@@ -114,12 +113,12 @@ export function ZaicodeHelpSection() {
               }
             }}
           />
-          Beginner: show every full explanation
+          {fmt("zaicode.settings.helpSection.beginner")}
         </label>
       </div>
       <input
         className="max-w-[420px] border border-border bg-background px-2 py-1 text-foreground"
-        placeholder="Find: worker, meter, sound, reset, hotkey…"
+        placeholder={fmt("zaicode.settings.helpSection.searchPlaceholder")}
         value={query}
         autoFocus
         onChange={(event) => setQuery(event.target.value)}
@@ -143,7 +142,7 @@ export function ZaicodeHelpSection() {
         ))}
       </div>
       {shown.length === 0 ? (
-        <p className="text-foreground-subtle">Nothing matches “{query}”.</p>
+        <p className="text-foreground-subtle">{fmt("zaicode.settings.helpSection.nothingMatches", { query })}</p>
       ) : null}
       {shownChapters.map((chapter) => (
         <div key={chapter.title} className="flex flex-col gap-3" data-zaicode-help-chapter={chapter.title}>
@@ -180,7 +179,7 @@ export function ZaicodeHelpSection() {
                       if (topic.open?.section) void openZaicodeSettings(topic.open.section);
                     }}
                   >
-                    Open {topic.open.label}
+                    {fmt("zaicode.settings.helpSection.openLabel", { label: topic.open.label })}
                   </button>
                 ) : null}
               </div>
@@ -197,13 +196,13 @@ export function ZaicodeHelpSection() {
                     <ZaicodeHelpArticle article={articleOf(topic.id)!} />
                     {!beginner ? (
                       <button type="button" className="self-start text-foreground-subtle underline decoration-dotted" onClick={() => toggleOpened(topic.id)}>
-                        Hide the full explanation
+                        {fmt("zaicode.settings.helpSection.hideFull")}
                       </button>
                     ) : null}
                   </>
                 ) : (
                   <button type="button" className="self-start text-foreground-subtle underline decoration-dotted hover:text-foreground" aria-expanded={false} onClick={() => toggleOpened(topic.id)}>
-                    Read the full explanation
+                    {fmt("zaicode.settings.helpSection.readFull")}
                   </button>
                 )
               ) : null}

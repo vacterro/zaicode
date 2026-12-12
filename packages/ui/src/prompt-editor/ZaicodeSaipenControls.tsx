@@ -2,7 +2,7 @@
 import { openZaicodeSaipenView } from "@/zaicode/zaicodeActions.js";
 import { Button } from "@/components/ui/button.js";
 import { toast } from "@/components/ui/toast.js";
-import { ChevronDown, Eraser, Play, StepForward } from "lucide-react";
+import { ChevronDown, Eraser, Play } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import {
   ZAICODE_SAIPEN_START_COMMAND,
@@ -34,23 +34,16 @@ import { useZaicodeComposerPrefs } from "@/zaicode/zaicodeComposerPrefs.js";
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu.js";
 import { resolveWorkspaceKey } from "@zcode/shared";
 import { ZaicodeAutoGoalButton } from "@/zaicode/ZaicodeAutoGoalButton.js";
 import { ZaicodeAutoRetryButton } from "@/zaicode/ZaicodeAutoRetryButton.js";
-import { ZaicodeComposerWorkingFor } from "@/zaicode/ZaicodeComposerWorkingFor.js";
-import {
-  ZaicodeComposerCompactToggle,
-  ZaicodeSaipenLine,
-  ZaicodeSaipenModesRow,
-  ZaicodeSaipenSlotBadge,
-} from "./ZaicodeSaipenCompact.js";
+import { ZaicodeComposerMoreMenuBody } from "./ZaicodeComposerMoreMenu.js";
+import { ZaicodeSaipenLine, ZaicodeSaipenSlotBadge } from "./ZaicodeSaipenCompact.js";
 import { useZaicodeModeCommands } from "./useZaicodeModeCommands.js";
 import { planZaicodeStart, zaicodeStartCopy } from "./zaicodeStartPlan.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 /**
  * ZAICODE SAIPEN strip above the composer toolbar.
@@ -85,6 +78,8 @@ export function ZaicodeSaipenControls({
   queueCount?: number;
   endActions?: ReactNode;
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const saipen = useZaicodeSaipen(workspacePath, workspaceIdentity);
   const composer = useZaicodeComposerPrefs();
   // T-41: the chip shows the read model's one verdict (SAIPEN projection + what runs here).
@@ -145,7 +140,7 @@ export function ZaicodeSaipenControls({
     const result = onCommand(command);
     if (result instanceof Promise) {
       void result.catch((error: unknown) => {
-        toast(error instanceof Error ? error.message : "The command was refused.", {
+        toast(error instanceof Error ? error.message : fmt("zaicode.saipenControls.commandRefused"), {
           variant: "warning",
         });
       });
@@ -206,12 +201,12 @@ export function ZaicodeSaipenControls({
     if (!clearOperation || clearOperation.phase !== "failed") return;
     if (announcedClearRef.current === clearOperation.operationId) return;
     announcedClearRef.current = clearOperation.operationId;
-    toast(`CLEAR failed: ${zaicodeClearFailureCopy(clearOperation)}`, { variant: "warning" });
+    toast(fmt("zaicode.saipenControls.clearFailedToast", { reason: zaicodeClearFailureCopy(clearOperation) }), { variant: "warning" });
   }, [clearOperation]);
   const clearTitle =
     clearMode === "new"
-      ? "CLEAR — start over in a fresh, empty session of this project (Settings → ZAICODE → Layout & home)"
-      : "CLEAR — empty THIS session: stops the running turn, drops the goal and the queue, keeps the session (Settings → ZAICODE → Layout & home)";
+      ? fmt("zaicode.saipenControls.clearNewTitle")
+      : fmt("zaicode.saipenControls.clearEmptyTitle");
   const clearButton = (
     <Button
       type="button"
@@ -225,15 +220,15 @@ export function ZaicodeSaipenControls({
       aria-busy={clearInFlight}
       aria-label={
         clearInFlight
-          ? "Clearing: waiting for the Host to confirm the empty conversation"
+          ? fmt("zaicode.saipenControls.clearingAria")
           : clearMode === "new"
-            ? "Clear: start over in a new empty session"
-            : "Clear: empty this session"
+            ? fmt("zaicode.saipenControls.clearNewAria")
+            : fmt("zaicode.saipenControls.clearEmptyAria")
       }
-      title={clearInFlight ? "CLEARING — the click is accepted; the history counts as cleared only once the Host confirms it" : clearTitle}
+      title={clearInFlight ? fmt("zaicode.saipenControls.clearingTitle") : clearTitle}
       className={buttonClass}
     >
-      <span data-zaicode-action-word>{clearInFlight ? "CLEARING" : "CLEAR"}</span>
+      <span data-zaicode-action-word>{clearInFlight ? fmt("zaicode.saipenControls.clearingWord") : fmt("zaicode.saipenControls.clearWord")}</span>
       <Eraser data-zaicode-action-short className="size-3.5" />
     </Button>
   );
@@ -287,8 +282,8 @@ export function ZaicodeSaipenControls({
           variant="ghost"
           size="sm"
           className="h-6 shrink-0 px-1.5 text-foreground-subtle hover:text-foreground"
-          title="More composer controls (STEP, CLEAR, modes, Director, OUTBOX, Auto-Goal, Auto retry)"
-          aria-label="More composer controls"
+          title={fmt("zaicode.saipenControls.moreTitle")}
+          aria-label={fmt("zaicode.saipenControls.moreAria")}
           aria-expanded={moreOpen}
           data-zaicode-composer-more=""
         >
@@ -297,55 +292,25 @@ export function ZaicodeSaipenControls({
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent side="top" align="end" className="w-72 max-w-[90vw]">
-        <DropdownMenuLabel>Session work</DropdownMenuLabel>
-        <div className="flex flex-col gap-1 px-2 pb-1">
-          <div className="flex flex-wrap items-center gap-1">
-            <Button
-              type="button"
-              size="sm"
-              variant="secondary"
-              disabled={disabled}
-              onClick={() => sendWork("cc")}
-              data-zaicode-sound="saipen.step"
-              data-composer-saipen-action
-              aria-label="Send cc — one SAIPEN continuation step"
-              title="cc — one saipen continue step in this session"
-              className="h-6 shrink-0 border border-border bg-selected px-2 text-ui-xs text-foreground hover:bg-hover"
-            >
-              <span data-zaicode-action-word>STEP</span>
-              <StepForward data-zaicode-action-short className="size-3.5" />
-            </Button>
-            {clearButton}
-            <ZaicodeAutoGoalButton workspaceKey={composerKey} sessionId={sessionId} />
-            <ZaicodeAutoRetryButton projectKey={composerKey} sessionId={sessionId} />
-          </div>
-          {selfWorking ? <ZaicodeComposerWorkingFor sessionId={sessionId} running /> : null}
-          {endActions}
-        </div>
-        <DropdownMenuSeparator />
-        <DropdownMenuLabel>Modes — click: Core · Shift+click: helper</DropdownMenuLabel>
-        <div className="px-2 pb-1">
-          <ZaicodeSaipenModesRow
-            modes={orderedModes}
-            parallelHint={parallelHint}
-            mainWorking={mainWorking}
-            onMode={(mode, shiftKey) => {
-              setMoreOpen(false);
-              runMode(mode, shiftKey);
-            }}
-            shiftPressed={shiftPressed}
-          />
-        </div>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem
-          onSelect={(event) => {
-            event.preventDefault();
-            openZaicodeSaipenView(workspacePath, workspaceIdentity);
+        <ZaicodeComposerMoreMenuBody
+          disabled={Boolean(disabled)}
+          onStep={() => sendWork("cc")}
+          clearButton={clearButton}
+          autoGoal={<ZaicodeAutoGoalButton workspaceKey={composerKey} sessionId={sessionId} />}
+          autoRetry={<ZaicodeAutoRetryButton projectKey={composerKey} sessionId={sessionId} />}
+          sessionId={sessionId}
+          selfWorking={Boolean(selfWorking)}
+          endActions={endActions}
+          modes={orderedModes}
+          parallelHint={parallelHint}
+          mainWorking={mainWorking}
+          shiftPressed={shiftPressed}
+          onMode={(mode, shiftKey) => {
+            setMoreOpen(false);
+            runMode(mode, shiftKey);
           }}
-        >
-          Open SAIPEN STATE, BOARD and LOG
-        </DropdownMenuItem>
-        <ZaicodeComposerCompactToggle />
+          onOpenState={() => openZaicodeSaipenView(workspacePath, workspaceIdentity)}
+        />
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -364,15 +329,13 @@ export function ZaicodeSaipenControls({
             variant="secondary"
             disabled={disabled}
             onClick={() => sendWork("saipen set")}
-            title="saipen set — create .saipen/ memory for this project"
+            title={fmt("zaicode.saipenControls.initTitle")}
             className={buttonClass}
           >
             INIT SAIPEN
           </Button>
           {moreMenu}
-          <span className="min-w-0 flex-1 truncate text-foreground-subtlest">
-            No .saipen/ in this project — SAIPEN memory not initialized.
-          </span>
+          <span className="min-w-0 flex-1 truncate text-foreground-subtlest">{fmt("zaicode.saipenControls.noSaipenNote")}</span>
         </div>
       </div>
     );
@@ -391,12 +354,12 @@ export function ZaicodeSaipenControls({
       }
     : undefined;
 
-  const nextLine = <ZaicodeSaipenLine label="NEXT" text={headline.nextAction ?? "—"} strong />;
+  const nextLine = <ZaicodeSaipenLine label={fmt("zaicode.saipenLine.next")} text={headline.nextAction ?? "—"} strong />;
   const chipTitle = [
     runtime ? `${runtime.verdict.label}: ${runtime.verdict.reason}` : null,
-    `NEXT: ${headline.nextAction ?? "—"}`,
-    headline.nextTicket ? `THEN: ${headline.nextTicket.id} ${headline.nextTicket.title}` : null,
-    saipen.lastAction ? `LAST: ${saipen.lastAction}` : null,
+    fmt("zaicode.saipenLine.clipboardNext", { action: headline.nextAction ?? "—" }),
+    headline.nextTicket ? fmt("zaicode.saipenLine.clipboardThen", { id: headline.nextTicket.id, title: headline.nextTicket.title }) : null,
+    saipen.lastAction ? fmt("zaicode.saipenLine.clipboardLast", { action: saipen.lastAction }) : null,
   ]
     .filter(Boolean)
     .join("\n");
@@ -424,8 +387,8 @@ export function ZaicodeSaipenControls({
             onClick={start}
             data-zaicode-sound="saipen.start"
             data-composer-saipen-action
-            aria-label={startCopy.aria}
-            title={startCopy.title}
+            aria-label={fmt(startCopy.ariaId, startCopy.ariaValues)}
+            title={fmt(startCopy.titleId, startCopy.titleValues)}
             className={buttonClass}
           >
             <span data-zaicode-action-word>
@@ -442,7 +405,7 @@ export function ZaicodeSaipenControls({
             <button
               type="button"
               onClick={() => openZaicodeSaipenView(workspacePath, workspaceIdentity)}
-              aria-label="Open SAIPEN STATE, BOARD and LOG"
+              aria-label={fmt("zaicode.saipenCompact.openStateAria")}
               className="min-w-0 truncate border border-border px-1.5 tabular-nums text-foreground"
               style={chipStyle}
               data-zaicode-readiness={runtime?.verdict.state}
@@ -459,7 +422,7 @@ export function ZaicodeSaipenControls({
           ) : null}
           {headline.blocker ? (
             <span className="min-w-0 truncate text-destructive" title={headline.blocker}>
-              BLOCKER: {headline.blocker}
+              {fmt("zaicode.saipenControls.blockerPrefix", { blocker: headline.blocker })}
             </span>
           ) : null}
           <span className="ml-auto flex shrink-0 items-center gap-1">
@@ -493,8 +456,8 @@ export function ZaicodeSaipenControls({
           onClick={start}
           data-zaicode-sound="saipen.start"
           data-composer-saipen-action
-          aria-label={startCopy.aria}
-          title={startCopy.title}
+          aria-label={fmt(startCopy.ariaId, startCopy.ariaValues)}
+          title={fmt(startCopy.titleId, startCopy.titleValues)}
           className={buttonClass}
         >
           <span data-zaicode-action-word>
@@ -511,16 +474,16 @@ export function ZaicodeSaipenControls({
           <button
             type="button"
             onClick={() => openZaicodeSaipenView(workspacePath, workspaceIdentity)}
-            aria-label="Open SAIPEN STATE, BOARD and LOG"
+            aria-label={fmt("zaicode.saipenCompact.openStateAria")}
             className="min-w-0 truncate border border-border px-1.5 tabular-nums text-foreground"
             style={chipStyle}
             data-zaicode-readiness={runtime?.verdict.state}
             title={[
               runtime ? `${runtime.verdict.label}: ${runtime.verdict.reason}` : null,
               runtime?.snapshot.protocol?.source === "files"
-                ? "SAIPEN projection unavailable: read from the files"
+                ? fmt("zaicode.saipenControls.projectionUnavailable")
                 : null,
-              saipen.updated ? `STATE updated ${saipen.updated}` : null,
+              saipen.updated ? fmt("zaicode.saipenControls.stateUpdated", { when: saipen.updated }) : null,
             ]
               .filter(Boolean)
               .join(" — ")}
@@ -534,7 +497,7 @@ export function ZaicodeSaipenControls({
         {composer.showBoard && ticketTotal > 0 ? (
           <span
             className="shrink-0 tabular-nums text-foreground-subtlest"
-            title={`Board: ${saipen.counts.done} done, ${saipen.counts.doing} doing, ${saipen.counts.todo} todo, ${saipen.counts.blocked} blocked`}
+            title={fmt("zaicode.saipenControls.boardTitle", { done: saipen.counts.done, doing: saipen.counts.doing, todo: saipen.counts.todo, blocked: saipen.counts.blocked })}
           >
             {saipen.counts.done}/{ticketTotal}
           </span>
@@ -549,13 +512,12 @@ export function ZaicodeSaipenControls({
           className="min-w-0 truncate text-[var(--zaicode-highlight,var(--color-warning))]"
           data-zaicode-engine-route
         >
-          New prompts and START go to {engineAccount.short} {engineAccount.label}
-          {" as a worker"} · pick a pool on the sidebar for the in-app agent
+          {fmt("zaicode.saipenControls.engineRouteLine", { short: engineAccount.short, label: engineAccount.label })}
         </span>
       ) : null}
       {composer.showBlocker && headline.blocker ? (
         <span className="min-w-0 truncate text-destructive" title={headline.blocker}>
-          BLOCKER: {headline.blocker}
+          {fmt("zaicode.saipenControls.blockerPrefix", { blocker: headline.blocker })}
         </span>
       ) : null}
 
@@ -567,14 +529,14 @@ export function ZaicodeSaipenControls({
           {composer.showNext ? nextLine : null}
           {composer.showThen && headline.nextTicket ? (
             <ZaicodeSaipenLine
-              label="THEN"
+              label={fmt("zaicode.saipenLine.then")}
               tag={headline.nextTicket.id}
               text={headline.nextTicket.title}
             />
           ) : null}
           {composer.showLast ? (
             <ZaicodeSaipenLine
-              label={`LAST${saipen.lastActionTime ? ` ${saipen.lastActionTime}` : ""}`}
+              label={saipen.lastActionTime ? fmt("zaicode.saipenLine.lastWithTime", { time: saipen.lastActionTime }) : fmt("zaicode.saipenLine.last")}
               text={saipen.lastAction ?? "—"}
             />
           ) : null}

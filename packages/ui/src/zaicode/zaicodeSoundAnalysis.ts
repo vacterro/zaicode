@@ -107,8 +107,8 @@ export function analyzeZaicodeSoundPcm(samples: Float32Array, sampleRate: number
  */
 export interface ZaicodeNormalizeProfile {
   id: ZaicodeNormalizeProfileId;
-  label: string;
-  hint: string;
+  labelId: string;
+  hintId: string;
   /** 0..1 of the distance to the reference that is corrected. */
   strength: number;
   /** Hard ceiling on upward correction, dB. */
@@ -119,9 +119,9 @@ export const ZAICODE_NORMALIZE_PROFILE_IDS = ["soft", "standard", "aggressive"] 
 export type ZaicodeNormalizeProfileId = (typeof ZAICODE_NORMALIZE_PROFILE_IDS)[number];
 
 export const ZAICODE_NORMALIZE_PROFILES: Record<ZaicodeNormalizeProfileId, ZaicodeNormalizeProfile> = {
-  soft: { id: "soft", label: "Soft", hint: "Correct half the distance. The quietest sounds stay audibly quieter.", strength: 0.5, boostCapDb: 3 },
-  standard: { id: "standard", label: "Standard", hint: "Correct most of the distance, with a moderate ceiling on boosts.", strength: 0.8, boostCapDb: 6 },
-  aggressive: { id: "aggressive", label: "Aggressive", hint: "Correct the whole distance. Loudest safe boost; the peak guard still decides.", strength: 1, boostCapDb: 9 },
+  soft: { id: "soft", labelId: "zaicode.settings.normalize.profile.soft.label", hintId: "zaicode.settings.normalize.profile.soft.hint", strength: 0.5, boostCapDb: 3 },
+  standard: { id: "standard", labelId: "zaicode.settings.normalize.profile.standard.label", hintId: "zaicode.settings.normalize.profile.standard.hint", strength: 0.8, boostCapDb: 6 },
+  aggressive: { id: "aggressive", labelId: "zaicode.settings.normalize.profile.aggressive.label", hintId: "zaicode.settings.normalize.profile.aggressive.hint", strength: 1, boostCapDb: 9 },
 };
 
 /**

@@ -45,7 +45,7 @@ test("D4 the stopped-key ring is bounded", () => {
 test("D5 the notice has a real close control in every state it can be in", () => {
   const source = readFileSync(join(import.meta.dirname, "../src/zaicode/ZaicodeAutoRetryNotice.tsx"), "utf8");
   assert.match(source, /data-zaicode-auto-retry-close/);
-  assert.match(source, /aria-label="Close this notice and stop auto-retry for this error"/);
+  assert.match(source, /aria-label=\{fmt\("zaicode\.autoRetryNotice\.closeStop"\)\}/);
   // The close must stop the retry and hide the notice, not mute the event.
   assert.match(source, /const close = \(\) => \{\s*state\.stop\(\);\s*setClosed\(true\);/);
   assert.match(source, /if \(closed\) return null;/);
@@ -79,7 +79,7 @@ test("D8 a dismissed card is not resurrected by the same source, and the ring is
 
 test("D9 the toast close control is a keyboard-reachable button with a real target", () => {
   const source = readFileSync(join(import.meta.dirname, "../src/zaicode/ZaicodeToastHost.tsx"), "utf8");
-  assert.match(source, /title="Dismiss"[\s\S]{0,200}?aria-label="Dismiss"/);
+  assert.match(source, /title=\{fmt\("zaicode\.toast\.dismiss"\)\}[\s\S]{0,200}?aria-label=\{fmt\("zaicode\.toast\.dismiss"\)\}/);
   assert.match(source, /data-zaicode-toast-close/);
   assert.match(source, /size-6 items-center justify-center/, "a 24px hit target, not 16px");
   assert.match(source, /<X className="size-3" aria-hidden="true" \/>/);

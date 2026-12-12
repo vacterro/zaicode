@@ -90,5 +90,5 @@ test("presets: every built-in is a complete, different look; own presets round-t
   assert.equal(back.length, 1, "built-ins are not exported");
   assert.equal(back[0]!.name, "Mine (2)", "an imported name never overwrites one of ours");
   assert.deepEqual(back[0]!.prefs, own[0]!.prefs);
-  assert.throws(() => parseZaicodeSessionTextPresets('{"kind":"other"}', []), /not a ZAICODE session-text preset file/);
+  assert.throws(() => parseZaicodeSessionTextPresets('{"kind":"other"}', []), /zaicode.sessionText.doc.notPresetFile/);
 });

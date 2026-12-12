@@ -105,7 +105,7 @@ export function saipeggleShoot(game: SpgGame): boolean {
   if (game.zenShots > 0) {
     aim = zenAim(game);
     game.zenShots -= 1;
-    if (Math.abs(aim - game.aim) > 1e-6) banner(game, "ZEN BALL");
+    if (Math.abs(aim - game.aim) > 1e-6) banner(game, "zaicode.saipeggle.banner.zenBall");
   }
   const muzzle = saipeggleMuzzle(aim);
   game.balls = [saipeggleNewBall(muzzle.x, muzzle.y, muzzle.vx, muzzle.vy)];
@@ -147,7 +147,7 @@ function handle(game: SpgGame, ball: SpgBall, event: SpgStepEvent): void {
     case "caught":
       game.ballsLeft += 1;
       game.stats.catches += 1;
-      popup(game, ball.x, ball.y - 10, "FREE BALL", "gold", true);
+      popup(game, ball.x, ball.y - 10, "zaicode.saipeggle.popup.freeBall", "gold", true);
       game.cues.push({ id: "saipeggle.bucket" });
       break;
     case "fever": {
@@ -184,13 +184,13 @@ function finishClearing(game: SpgGame): void {
   if (game.orangeTotal === 0 || game.orangeHit >= game.orangeTotal) {
     game.ballBonus = game.ballsLeft * SPG_BALL_BONUS;
     game.score += game.ballBonus;
-    banner(game, "LEVEL CLEAR");
+    banner(game, "zaicode.saipeggle.banner.levelClear");
     game.cues.push({ id: "saipeggle.win" });
     setPhase(game, "won");
     return;
   }
   if (game.ballsLeft <= 0) {
-    banner(game, "OUT OF BALLS");
+    banner(game, "zaicode.saipeggle.banner.outOfBalls");
     game.cues.push({ id: "saipeggle.fail" });
     setPhase(game, "lost");
     return;

@@ -4,6 +4,7 @@ import type {
 } from "@zcode/shared";
 import { cn } from "@/components/lib/utils.js";
 import { formatZaicodeUsageCount as number, formatZaicodeUsageCost as cost } from "./zaicodeUsageLabels.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 /**
  * SRC-206 Milestone 1 — read-only optimization visibility.
@@ -20,11 +21,13 @@ export interface ZaicodeUsageEfficiencyProps {
 }
 
 export function ZaicodeUsageEfficiency({ summary, findings, loading }: ZaicodeUsageEfficiencyProps) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   return (
     <div
       className="space-y-3 border border-border p-3 text-ui-base"
       role="tabpanel"
-      aria-label="Optimization & Efficiency"
+      aria-label={fmt("zaicode.usageEfficiency.regionLabel")}
       data-testid="zaicode-optimization-efficiency"
     >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2">
@@ -35,59 +38,57 @@ export function ZaicodeUsageEfficiency({ summary, findings, loading }: ZaicodeUs
               v0.10.2 · MIT
             </span>
           </strong>
-          <p className="text-foreground-subtle">
-            Built-in local token optimization, context waste detection, and cache efficiency analytics.
-          </p>
+          <p className="text-foreground-subtle">{fmt("zaicode.usageEfficiency.engineBlurb")}</p>
         </div>
         <div className="flex items-center gap-2">
           <span className="rounded border border-border bg-surface px-2 py-0.5 font-medium text-foreground">
-            OBSERVE &amp; RECOMMEND
+            {fmt("zaicode.usageEfficiency.observeRecommend")}
           </span>
-          <span className="text-[10px] text-foreground-subtle">Safe default · Mutations locked</span>
+          <span className="text-[10px] text-foreground-subtle">{fmt("zaicode.usageEfficiency.mutationsLocked")}</span>
         </div>
       </div>
 
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         <div className="border border-border p-2">
-          <span className="block text-foreground-subtle">Cache Hit Rate</span>
+          <span className="block text-foreground-subtle">{fmt("zaicode.usageEfficiency.cacheHitRate")}</span>
           <strong className="text-ui-sm tabular-nums">
             {summary ? `${(summary.cacheHitRate * 100).toFixed(1)}%` : "—"}
           </strong>
           <span className="block text-[10px] text-foreground-subtle">
             {summary
-              ? `${number(summary.cacheReadTokens)} read / ${number(summary.cacheWriteTokens)} written`
-              : "No cache events"}
+              ? fmt("zaicode.usageEfficiency.cacheReadWritten", { read: number(summary.cacheReadTokens), written: number(summary.cacheWriteTokens) })
+              : fmt("zaicode.usageEfficiency.noCacheEvents")}
           </span>
         </div>
         <div className="border border-border p-2">
-          <span className="block text-foreground-subtle">Billed API Spend</span>
+          <span className="block text-foreground-subtle">{fmt("zaicode.usageEfficiency.billedSpend")}</span>
           <strong className="text-ui-sm tabular-nums">{summary ? cost(summary.totalCostUsd) : "—"}</strong>
           <span className="block text-[10px] text-foreground-subtle">
             {summary && summary.unpricedCalls > 0
-              ? `${number(summary.unpricedCalls)} calls unpriced`
-              : "Direct provider invoices"}
+              ? fmt("zaicode.usageEfficiency.callsUnpriced", { count: number(summary.unpricedCalls) })
+              : fmt("zaicode.usageEfficiency.directInvoices")}
           </span>
         </div>
         <div className="border border-border p-2">
-          <span className="block text-foreground-subtle">Subscription Value</span>
+          <span className="block text-foreground-subtle">{fmt("zaicode.usageEfficiency.subscriptionValue")}</span>
           <strong className="text-ui-sm tabular-nums text-foreground-subtle">
             {summary ? cost(summary.apiEquivalentCostUsd) : "—"}
           </strong>
-          <span className="block text-[10px] text-foreground-subtle">API-equivalent · Not a bill</span>
+          <span className="block text-[10px] text-foreground-subtle">{fmt("zaicode.usageEfficiency.apiEquivalentNote")}</span>
         </div>
         <div className="border border-border p-2">
-          <span className="block text-foreground-subtle">Potential Monthly Savings</span>
+          <span className="block text-foreground-subtle">{fmt("zaicode.usageEfficiency.potentialSavings")}</span>
           <strong className="text-ui-sm tabular-nums text-[var(--color-brand)]">
             {summary ? cost(summary.potentialSavingsMonthlyUsd) : "—"}
           </strong>
-          <span className="block text-[10px] text-foreground-subtle">Identified waste rules</span>
+          <span className="block text-[10px] text-foreground-subtle">{fmt("zaicode.usageEfficiency.wasteRulesNote")}</span>
         </div>
       </div>
 
       <div className="space-y-2">
         <div className="flex items-center justify-between">
-          <strong>Findings &amp; Waste Recommendations ({findings.length})</strong>
-          {loading ? <span className="text-foreground-subtle">Analyzing…</span> : null}
+          <strong>{fmt("zaicode.usageEfficiency.findingsHeading", { count: findings.length })}</strong>
+          {loading ? <span className="text-foreground-subtle">{fmt("zaicode.usageEfficiency.analyzing")}</span> : null}
         </div>
 
         {findings.length > 0 ? (
@@ -118,11 +119,11 @@ export function ZaicodeUsageEfficiency({ summary, findings, loading }: ZaicodeUs
                     <strong className="text-ui-xs">{finding.title}</strong>
                   </div>
                   <div className="text-[11px] tabular-nums">
-                    <span className="text-foreground-subtle">Potential: </span>
+                    <span className="text-foreground-subtle">{fmt("zaicode.usageEfficiency.potentialLabel")}</span>
                     <strong className="text-[var(--color-brand)]">
-                      {cost(finding.savingsMonthlyUsd)}/mo
+                      {cost(finding.savingsMonthlyUsd)}{fmt("zaicode.usageEfficiency.perMonthSuffix")}
                     </strong>
-                    <span className="text-foreground-subtle ml-1">({finding.confidence} conf)</span>
+                    <span className="text-foreground-subtle ml-1">{fmt("zaicode.usageEfficiency.confidenceSuffix", { confidence: finding.confidence })}</span>
                   </div>
                 </div>
 
@@ -131,11 +132,13 @@ export function ZaicodeUsageEfficiency({ summary, findings, loading }: ZaicodeUs
 
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-border/50 text-[11px]">
                   <span className="text-foreground-subtle">
-                    Affected: {finding.affectedCalls} calls ·{" "}
-                    {finding.affectedModels.join(", ") || "all models"}
+                    {fmt("zaicode.usageEfficiency.affectedLine", {
+                      calls: finding.affectedCalls,
+                      models: finding.affectedModels.join(", ") || fmt("zaicode.usageEfficiency.allModels"),
+                    })}
                   </span>
                   <div className="flex items-center gap-1">
-                    <span className="text-foreground-subtle">Recommended action:</span>
+                    <span className="text-foreground-subtle">{fmt("zaicode.usageEfficiency.recommendedLabel")}</span>
                     <span className="font-medium text-foreground">{finding.fix}</span>
                   </div>
                 </div>
@@ -145,8 +148,8 @@ export function ZaicodeUsageEfficiency({ summary, findings, loading }: ZaicodeUs
         ) : (
           <div className="border border-dashed border-border p-6 text-center text-foreground-subtle">
             {loading
-              ? "Evaluating usage with optimAIzr analytics…"
-              : "No efficiency waste detected. Context growth, cache usage, and model allocations are within recommended thresholds."}
+              ? fmt("zaicode.usageEfficiency.evaluatingEmpty")
+              : fmt("zaicode.usageEfficiency.noWasteEmpty")}
           </div>
         )}
       </div>

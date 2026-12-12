@@ -46,7 +46,7 @@ function write(key: string, value: unknown): { ok: true } | { ok: false; error: 
     localStorage.setItem(key, JSON.stringify(value));
     return { ok: true };
   } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : "storage refused the write" };
+    return { ok: false, error: error instanceof Error ? error.message : "zaicode.sessionText.doc.storageRefused" };
   }
 }
 
@@ -78,7 +78,9 @@ export interface ZaicodeSaveResult {
 export interface ZaicodeImportResult {
   ok: boolean;
   error: string;
-  /** What the operator was told before confirming, verbatim. */
+  /** Presets imported (success only); formats zaicode.sessionText.doc.importedDesc. */
+  presetCount?: number;
+  /** English mirror kept for tests; the UI formats presetCount. */
   description: string;
 }
 
@@ -172,6 +174,7 @@ export const useZaicodeSessionText = create<ZaicodeSessionTextState>((set, get) 
       return {
         ok: true,
         error: "",
+        presetCount: document_.presets.length,
         description: `Imported session text settings (${document_.presets.length} preset(s)).`,
       };
     },

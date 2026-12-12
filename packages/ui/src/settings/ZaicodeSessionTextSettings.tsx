@@ -7,7 +7,7 @@ import { ZaicodeNameField } from "@/zaicode/ZaicodeNameField.js";
 import { ZaicodePrefCheck } from "@/zaicode/ZaicodePrefControls.js";
 import { useZaicodeSessionText } from "@/zaicode/zaicodeSessionText.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
-import { describeZaicodeSessionTextDocument, parseZaicodeSessionTextDocument } from "@/zaicode/zaicodeSessionTextDocument.js";
+import { describeZaicodeSessionTextDocument, parseZaicodeSessionTextDocument, zaicodeSessionTextErrorText } from "@/zaicode/zaicodeSessionTextDocument.js";
 import {
   ZAICODE_SESSION_TEXT_ELEMENTS,
   type ZaicodeSessionTextElement,
@@ -34,7 +34,7 @@ import {
  * setting, and Import says what it is about to replace before it does.
  */
 
-const SAMPLE = `# Heading 1 — the plan
+const EN_SAMPLE = `# Heading 1 — the plan
 Here is the **main point** the agent stresses, a word in *italics*, something ~~crossed out~~, a [link to the docs](https://example.com) and a \`functionName()\` in the text.
 
 ## Heading 2 — what changed
@@ -58,7 +58,12 @@ Here is the **main point** the agent stresses, a word in *italics*, something ~~
 ###### Heading 6
 The end of the answer.`;
 
-const USER_SAMPLE = "What you wrote: a paragraph, with **bold** — and a line\nbreak kept exactly as typed.";
+const EN_USER_SAMPLE = "What you wrote: a paragraph, with **bold** — and a line\nbreak kept exactly as typed.";
+
+function sessionTextSample(intl: { formatMessage: (d: { id: string }) => string }, id: string, fallback: string): string {
+  const text = intl.formatMessage({ id });
+  return text !== id ? text : fallback;
+}
 
 const FIRST_SIZE: Partial<Record<ZaicodeSessionTextElement, number>> = { h1: 24, h2: 20, h3: 17, h4: 15, h5: 14, h6: 13 };
 
@@ -78,19 +83,22 @@ function withStyle(prefs: ZaicodeSessionTextPrefs, element: ZaicodeSessionTextEl
 }
 
 function PresetButton({ preset, active, onApply, onDelete }: { preset: ZaicodeSessionTextPreset; active: boolean; onApply: () => void; onDelete?: () => void }) {
+  const { intl } = useZCodeIntl();
+  const presetName = preset.nameId ? intl.formatMessage({ id: preset.nameId }) : preset.name;
+  const presetHint = preset.hintId ? intl.formatMessage({ id: preset.hintId }) : preset.hint;
   return (
     <span className="flex items-stretch">
       <button
         type="button"
         className={`border px-1.5 py-px ${active ? "border-[var(--zaicode-highlight,var(--color-warning))] text-foreground" : "border-border text-foreground-subtle hover:bg-hover hover:text-foreground"}`}
-        title={preset.hint || preset.name}
+        title={presetHint || presetName}
         aria-pressed={active}
         onClick={onApply}
       >
-        {preset.name}
+        {presetName}
       </button>
       {onDelete ? (
-        <button type="button" className="border border-l-0 border-border px-0.5 text-foreground-subtlest hover:bg-hover" title={`Delete the preset "${preset.name}"`} onClick={onDelete}>
+        <button type="button" className="border border-l-0 border-border px-0.5 text-foreground-subtlest hover:bg-hover" title={intl.formatMessage({ id: "zaicode.sessionText.settings.deletePresetTitle" }, { name: presetName })} onClick={onDelete}>
           <Trash2 className="size-3" />
         </button>
       ) : null}
@@ -110,16 +118,18 @@ export function ZaicodeSessionTextSettings() {
   const style = styleOf(prefs, element);
   const current = ZAICODE_SESSION_TEXT_ELEMENTS.find((entry) => entry.id === element)!;
 
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
+  const errText = (raw: string) => (raw.startsWith("zaicode.sessionText.doc.") ? zaicodeSessionTextErrorText(new Error(raw), fmt) : raw);
   const save = () => {
     const result = store.save();
-    if (!result.ok) toast(`Session text was NOT saved: ${result.error}`, { variant: "warning" });
-    else if (result.unchanged) toast("Session text was already saved — nothing to write");
-    else toast("Session text saved");
+    if (!result.ok) toast(fmt("zaicode.sessionText.settings.notSavedToast", { error: errText(result.error) }), { variant: "warning" });
+    else if (result.unchanged) toast(fmt("zaicode.sessionText.settings.alreadySavedToast"));
+    else toast(fmt("zaicode.sessionText.settings.savedToast"));
   };
   // The name is asked for in place (T-128): window.prompt does not exist in the desktop app, so this button used to do nothing.
   const saveAs = (name: string) => {
     store.savePreset(name);
-    toast(`Saved the preset "${name}"`);
+    toast(fmt("zaicode.sessionText.settings.presetSavedToast", { name }));
     setNaming(false);
   };
   const exportFile = () => {
@@ -130,7 +140,7 @@ export function ZaicodeSessionTextSettings() {
     link.download = "zaicode-session-text.json";
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    toast("Exported every Session text setting to zaicode-session-text.json");
+    toast(fmt("zaicode.sessionText.settings.exportToast"));
   };
   const importFile = async (file: File) => {
     const text = await file.text();
@@ -138,43 +148,41 @@ export function ZaicodeSessionTextSettings() {
     try {
       // Read and describe first: the operator sees what is about to be
       // replaced, and a bad file stops here with nothing touched.
-      description = describeZaicodeSessionTextDocument(parseZaicodeSessionTextDocument(text));
+      description = describeZaicodeSessionTextDocument(parseZaicodeSessionTextDocument(text), fmt);
     } catch (error) {
-      toast(error instanceof Error ? error.message : String(error), { variant: "warning" });
+      toast(zaicodeSessionTextErrorText(error, fmt), { variant: "warning" });
       return;
     }
     const confirmed = await useConfirmDialogStore.getState().requestConfirmation({
-      title: "Import Session text settings?",
-      description: `${description}\n\nEvery Session text setting and preset is replaced by the ones in this file.`,
-      confirmLabel: "Import now",
+      title: fmt("zaicode.sessionText.settings.importConfirmTitle"),
+      description: `${description}\n\n${fmt("zaicode.sessionText.settings.importConfirmSuffix")}`,
+      confirmLabel: fmt("zaicode.sessionText.settings.importNow"),
     });
     if (!confirmed) {
-      toast("Import cancelled — your settings are unchanged");
+      toast(fmt("zaicode.sessionText.settings.importCancelledToast"));
       return;
     }
     const result = store.importDocument(text);
-    toast(result.ok ? result.description : `Import failed: ${result.error}`, result.ok ? { variant: "info" } : { variant: "warning" });
+    toast(result.ok ? fmt("zaicode.sessionText.doc.importedDesc", { count: result.presetCount ?? 0 }) : fmt("zaicode.sessionText.settings.importFailedToast", { error: errText(result.error) }), result.ok ? { variant: "info" } : { variant: "warning" });
   };
 
   return (
     <section className="flex flex-col gap-2 border border-border bg-card p-4 text-ui-xs" data-zaicode-session-text-settings data-zaicode-help="sessiontext">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h2 className="text-ui-lg text-foreground">Session text</h2>
+          <h2 className="text-ui-lg text-foreground">{fmt("zaicode.sessionText.settings.title")}</h2>
           <p className="mt-1 max-w-[720px] text-foreground-subtle">
-            How the text in sessions reads, like styles in Word: the font and size of the text, each heading, what bold,
-            italics, underlines, links, quotes, lists and tables look like — and separately, how your own messages look.
-            Changes appear at once; <b>Save</b> keeps them, and they are still there after a restart.
+            {fmt("zaicode.sessionText.settings.intro1")}<b>{fmt("zaicode.sessionText.settings.wordSave")}</b>{fmt("zaicode.sessionText.settings.intro2")}
           </p>
         </div>
         <button
           type="button"
           className="flex shrink-0 items-center gap-1 border border-border px-1.5 py-0.5 text-foreground-subtle hover:bg-hover hover:text-foreground"
-          title="Back to the ZAICODE look. This is an unsaved change until you press Save."
+          title={fmt("zaicode.sessionText.settings.defaultTitle")}
           onClick={() => store.reset()}
         >
           <RotateCcw className="size-3" />
-          Default
+          {fmt("zaicode.sessionText.settings.defaultLook")}
         </button>
       </div>
 
@@ -183,46 +191,46 @@ export function ZaicodeSessionTextSettings() {
         data-zaicode-session-text-savebar
       >
         <span className={store.dirty ? "font-semibold text-foreground" : "text-foreground-subtle"} data-zaicode-dirty={store.dirty ? "true" : "false"}>
-          {store.dirty ? "Unsaved changes" : "All changes saved"}
+          {store.dirty ? fmt("zaicode.sessionText.settings.unsaved") : fmt("zaicode.sessionText.settings.allSaved")}
         </span>
         <button
           type="button"
           className="flex items-center gap-1 border border-border px-1.5 py-px text-foreground hover:bg-hover disabled:opacity-40"
           data-zaicode-session-text-save
           disabled={!store.dirty}
-          title={store.dirty ? "Write these settings to the app so they survive a restart" : "Nothing to save"}
+          title={store.dirty ? fmt("zaicode.sessionText.settings.saveTitleDirty") : fmt("zaicode.sessionText.settings.saveTitleClean")}
           onClick={save}
         >
-          <Save className="size-3" /> Save
+          <Save className="size-3" /> {fmt("zaicode.sessionText.settings.wordSave")}
         </button>
         <button
           type="button"
           className="border border-border px-1.5 py-px text-foreground-subtle hover:bg-hover disabled:opacity-40"
           disabled={!store.dirty}
-          title="Throw the unsaved changes away and go back to the saved settings"
+          title={fmt("zaicode.sessionText.settings.discardTitle")}
           onClick={() => {
             store.discard();
-            toast("Unsaved changes discarded");
+            toast(fmt("zaicode.sessionText.settings.discardedToast"));
           }}
         >
-          Discard
+          {fmt("zaicode.sessionText.settings.discard")}
         </button>
         <span className="ml-auto flex items-center gap-1">
           <button
             type="button"
             className="flex items-center gap-1 border border-border px-1.5 py-px text-foreground-subtle hover:bg-hover"
-            title="Write every Session text setting and preset to a JSON file you can keep or move to another machine"
+            title={fmt("zaicode.sessionText.settings.exportTitle")}
             onClick={exportFile}
           >
-            <Download className="size-3" /> Export settings
+            <Download className="size-3" /> {fmt("zaicode.sessionText.settings.exportSettings")}
           </button>
           <button
             type="button"
             className="flex items-center gap-1 border border-border px-1.5 py-px text-foreground-subtle hover:bg-hover"
-            title="Replace these settings with the ones in a file. You are told what it replaces before anything changes."
+            title={fmt("zaicode.sessionText.settings.importTitle")}
             onClick={() => importRef.current?.click()}
           >
-            <Upload className="size-3" /> Import settings
+            <Upload className="size-3" /> {fmt("zaicode.sessionText.settings.importSettings")}
           </button>
           <input
             ref={importRef}
@@ -238,10 +246,10 @@ export function ZaicodeSessionTextSettings() {
         </span>
       </div>
 
-      <ZaicodePrefCheck checked={prefs.enabled} onChange={(enabled) => patch({ ...prefs, enabled })} label="Use these settings (off = the app's own look, nothing is lost)" />
+      <ZaicodePrefCheck checked={prefs.enabled} onChange={(enabled) => patch({ ...prefs, enabled })} label={fmt("zaicode.sessionText.settings.useThese")} />
 
       <div className="flex flex-wrap items-center gap-1" data-zaicode-session-text-presets>
-        <span className="mr-1 text-foreground-subtle">Presets (apply a whole look, then Save to keep it):</span>
+        <span className="mr-1 text-foreground-subtle">{fmt("zaicode.sessionText.settings.presetsLabel")}</span>
         {ZAICODE_SESSION_TEXT_BUILT_INS.map((preset) => (
           <PresetButton key={preset.id} preset={preset} active={store.activePresetId === preset.id} onApply={() => store.edit(preset.prefs, preset.id)} />
         ))}
@@ -250,27 +258,27 @@ export function ZaicodeSessionTextSettings() {
         ))}
         <span className="ml-1 flex gap-1">
           {naming ? (
-            <ZaicodeNameField initial="My text" label="Name of the new preset" confirmLabel="Save preset" className="w-64" onSubmit={saveAs} onCancel={() => setNaming(false)} />
+            <ZaicodeNameField initial={fmt("zaicode.sessionText.settings.myText")} label={fmt("zaicode.sessionText.settings.presetNameLabel")} confirmLabel={fmt("zaicode.sessionText.settings.savePreset")} className="w-64" onSubmit={saveAs} onCancel={() => setNaming(false)} />
           ) : (
-            <button type="button" className="flex items-center gap-1 border border-border px-1.5 py-px text-foreground-subtle hover:bg-hover" title="Keep the settings as they are now under a name of your own" onClick={() => setNaming(true)}>
-              <Save className="size-3" /> Save as preset
+            <button type="button" className="flex items-center gap-1 border border-border px-1.5 py-px text-foreground-subtle hover:bg-hover" title={fmt("zaicode.sessionText.settings.saveAsPresetTitle")} onClick={() => setNaming(true)}>
+              <Save className="size-3" /> {fmt("zaicode.sessionText.settings.saveAsPreset")}
             </button>
           )}
         </span>
       </div>
 
       <div className="flex items-center gap-1" data-zaicode-session-text-who>
-        <span className="text-foreground-subtle">Whose text:</span>
+        <span className="text-foreground-subtle">{fmt("zaicode.sessionText.settings.whoseText")}</span>
         {(["agent", "user"] as const).map((id) => (
           <button
             key={id}
             type="button"
             aria-pressed={who === id}
             className={`border px-1.5 py-px ${who === id ? "border-[var(--zaicode-highlight,var(--color-warning))] text-foreground" : "border-border text-foreground-subtle hover:bg-hover"}`}
-            title={id === "agent" ? "The answers the agent writes" : "The messages you write"}
+            title={id === "agent" ? fmt("zaicode.sessionText.settings.agentTitle") : fmt("zaicode.sessionText.settings.userTitle")}
             onClick={() => setWho(id)}
           >
-            {id === "agent" ? "Agent answers" : "Your messages"}
+            {id === "agent" ? fmt("zaicode.sessionText.settings.agentTab") : fmt("zaicode.sessionText.settings.userTab")}
           </button>
         ))}
       </div>
@@ -281,10 +289,10 @@ export function ZaicodeSessionTextSettings() {
             <ZaicodeUserTextEditor prefs={prefs} patch={patch} />
           </div>
           <div className="min-w-0 border border-border/60 bg-background p-3" data-zaicode-session-text-preview="user">
-            <div className="mb-2 text-foreground-subtlest">Sample of your own message (the real bubble, same class the session renders)</div>
+            <div className="mb-2 text-foreground-subtlest">{fmt("zaicode.sessionText.settings.userSampleCaption")}</div>
             <div className="flex justify-end">
               <div data-v4-user-input-bubble="true" className="flex max-w-full flex-col gap-2 rounded-xl rounded-tr-xs border border-border bg-surface px-4 py-3 text-ui-base text-foreground">
-                <div className="whitespace-pre-wrap break-words">{USER_SAMPLE}</div>
+                <div className="whitespace-pre-wrap break-words">{sessionTextSample(intl, "zaicode.sessionText.settings.userSample", EN_USER_SAMPLE)}</div>
               </div>
             </div>
           </div>
@@ -320,8 +328,8 @@ export function ZaicodeSessionTextSettings() {
             )}
           </div>
           <div className="min-w-0 border border-border/60 bg-background p-3" data-zaicode-session-text-preview>
-            <div className="mb-2 text-foreground-subtlest">Sample answer (the real renderer; changes show at once in every session)</div>
-            <MessageResponse>{SAMPLE}</MessageResponse>
+            <div className="mb-2 text-foreground-subtlest">{fmt("zaicode.sessionText.settings.sampleCaption")}</div>
+            <MessageResponse>{sessionTextSample(intl, "zaicode.sessionText.settings.sampleAnswer", EN_SAMPLE)}</MessageResponse>
           </div>
         </div>
       )}

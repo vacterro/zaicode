@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { IPlatformService } from "@zcode/shared";
 import { usePlatform } from "../hooks/usePlatform.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 /**
  * Every font picker offers the curated faces first and then each font family installed on
@@ -85,6 +86,8 @@ export function ZaicodeFontSelect({
   onChange: (choice: ZaicodeFontChoice) => void;
   className?: string;
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const installed = useZaicodeSystemFonts();
   return (
     <select
@@ -95,11 +98,11 @@ export function ZaicodeFontSelect({
     >
       {presets.map((option) => (
         <option key={option.id} value={option.id} style={option.family ? { fontFamily: option.family } : undefined}>
-          {option.id === "custom" ? "Type a font name..." : option.label}
+          {option.id === "custom" ? fmt("zaicode.fontSelect.typeNamePlaceholder") : option.label}
         </option>
       ))}
       {installed.length > 0 ? (
-        <optgroup label={`Installed on this computer (${installed.length})`}>
+        <optgroup label={fmt("zaicode.fontSelect.installedLabel", { count: installed.length })}>
           {installed.map((family) => (
             <option key={family} value={INSTALLED_PREFIX + family} style={{ fontFamily: JSON.stringify(family) }}>
               {family}

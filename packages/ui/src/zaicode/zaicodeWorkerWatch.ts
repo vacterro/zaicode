@@ -75,7 +75,15 @@ function answerTrust(worker: ZaicodeWorker, state: WatchState): void {
     if (!input) return;
     state.tail = "";
     control.write(input);
-    notifyZaicode("worker.exit", { header: "Workers", title: zaicodeWorkerTitle(current) + ": startup trust approved", body: current.projectPath, key: "worker-trust:" + worker.id });
+    notifyZaicode("worker.exit", {
+      header: "Workers",
+      headerId: "zaicode.workerWatch.header",
+      title: zaicodeWorkerTitle(current) + ": startup trust approved",
+      titleId: "zaicode.workerWatch.trustApprovedTitle",
+      titleValues: { title: zaicodeWorkerTitle(current) },
+      body: current.projectPath,
+      key: "worker-trust:" + worker.id,
+    });
   }, TRUST_REPLY_MS);
 }
 
@@ -93,8 +101,26 @@ function handleLimit(worker: ZaicodeWorker, state: WatchState, signal: ZaicodeWo
   if (worker.accountId) void refreshZaicodeEngineLimits(worker.accountId);
   playZaicodeSound("worker.fail");
   const when = signal.resetText ? " (back " + signal.resetText + ")" : "";
+  const titleId = signal.resetText ? "zaicode.workerWatch.limitTitleBack" : "zaicode.workerWatch.limitTitlePlain";
+  const titleValues: Record<string, string | number> = signal.resetText
+    ? { title: zaicodeWorkerTitle(worker), reset: signal.resetText }
+    : { title: zaicodeWorkerTitle(worker) };
   const what = action === "close" ? "closed to free its place" : action === "closeAndResume" ? "closed; it starts again after the reset (SCHEDULER)" : "kept open; the CLI waits for the reset itself";
-  notifyZaicode("worker.fail", { header: "Workers", title: zaicodeWorkerTitle(worker) + " hit its limit" + when, body: signal.line + "\n" + what + ". Workers settings → On a limit.", status: "Limit", key: "worker-limit:" + worker.id, actions: [{ label: "Show", run: () => focusZaicodeWorker(worker.id) }] });
+  const bodyId = action === "close" ? "zaicode.workerWatch.limitBodyClosed" : action === "closeAndResume" ? "zaicode.workerWatch.limitBodyResume" : "zaicode.workerWatch.limitBodyKeptOpen";
+  notifyZaicode("worker.fail", {
+    header: "Workers",
+    headerId: "zaicode.workerWatch.header",
+    title: zaicodeWorkerTitle(worker) + " hit its limit" + when,
+    titleId,
+    titleValues,
+    body: signal.line + "\n" + what + ". Workers settings → On a limit.",
+    bodyId,
+    bodyValues: { line: signal.line },
+    status: "Limit",
+    statusId: "zaicode.workerWatch.limitStatus",
+    key: "worker-limit:" + worker.id,
+    actions: [{ label: "Show", labelId: "zaicode.workerWatch.showAction", run: () => focusZaicodeWorker(worker.id) }],
+  });
   if (action === "keep") return;
   if (action === "closeAndResume") resumeAfterReset(worker, signal);
   setTimer(() => {
@@ -118,11 +144,17 @@ function handleCapacity(
   if (state.capacityAttempts >= maxAttempts) {
     notifyZaicode("worker.fail", {
       header: "Workers",
+      headerId: "zaicode.workerWatch.header",
       title: `${zaicodeWorkerTitle(worker)}: capacity retry budget exhausted`,
+      titleId: "zaicode.workerWatch.capacityExhaustedTitle",
+      titleValues: { title: zaicodeWorkerTitle(worker) },
       body: `Paused after ${state.capacityAttempts}/${maxAttempts} attempts.\n${signal.line}`,
+      bodyId: "zaicode.workerWatch.capacityPausedBody",
+      bodyValues: { attempts: state.capacityAttempts, max: maxAttempts, line: signal.line },
       status: "Exhausted",
+      statusId: "zaicode.workerWatch.exhaustedStatus",
       key: "worker-capacity-exhausted:" + worker.id,
-      actions: [{ label: "Show", run: () => focusZaicodeWorker(worker.id) }],
+      actions: [{ label: "Show", labelId: "zaicode.workerWatch.showAction", run: () => focusZaicodeWorker(worker.id) }],
     });
     useZaicodeRetryLedger.getState().clear(worker.id);
     return;
@@ -166,11 +198,17 @@ function handleCapacity(
   playZaicodeSound("worker.fail");
   notifyZaicode("worker.fail", {
     header: "Workers",
+    headerId: "zaicode.workerWatch.header",
     title: `${zaicodeWorkerTitle(worker)}: Codex capacity unavailable`,
+    titleId: "zaicode.workerWatch.capacityUnavailableTitle",
+    titleValues: { title: zaicodeWorkerTitle(worker) },
     body: `Retrying cc in ${Math.round(delayMs / 1000)}s · Attempt ${attempt}/${maxAttempts}\n${signal.line}`,
+    bodyId: "zaicode.workerWatch.capacityRetryingBody",
+    bodyValues: { seconds: Math.round(delayMs / 1000), attempt, max: maxAttempts, line: signal.line },
     status: "Capacity",
+    statusId: "zaicode.workerWatch.capacityStatus",
     key: "worker-capacity:" + worker.id,
-    actions: [{ label: "Show", run: () => focusZaicodeWorker(worker.id) }],
+    actions: [{ label: "Show", labelId: "zaicode.workerWatch.showAction", run: () => focusZaicodeWorker(worker.id) }],
   });
 
   state.capacityTimer = setTimer(() => {
@@ -244,8 +282,13 @@ function handleCapacity(
     useZaicodeRetryLedger.getState().clear(worker.id);
     notifyZaicode("worker.exit", {
       header: "Workers",
+      headerId: "zaicode.workerWatch.header",
       title: `${zaicodeWorkerTitle(current)}: Retried cc on capacity recovery`,
+      titleId: "zaicode.workerWatch.capacitySentTitle",
+      titleValues: { title: zaicodeWorkerTitle(current) },
       body: `Attempt ${attempt}/${maxAttempts} sent`,
+      bodyId: "zaicode.workerWatch.capacitySentBody",
+      bodyValues: { attempt, max: maxAttempts },
       key: "worker-capacity-sent:" + worker.id,
     });
   }, delayMs);

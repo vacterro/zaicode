@@ -14,24 +14,24 @@
 
 export const PROTRAIL_TRAIL_STYLES = ["classic", "softGlow", "comet", "neon", "dotted", "pulse", "ribbon", "spark"] as const;
 export type ProtrailTrailStyle = (typeof PROTRAIL_TRAIL_STYLES)[number];
-export const PROTRAIL_TRAIL_STYLE_LABELS: Record<ProtrailTrailStyle, string> = {
-  classic: "Classic",
-  softGlow: "Soft Glow",
-  comet: "Comet",
-  neon: "Neon",
-  dotted: "Dotted",
-  pulse: "Pulse",
-  ribbon: "Ribbon",
-  spark: "Spark",
+export const PROTRAIL_TRAIL_STYLE_LABEL_IDS: Record<ProtrailTrailStyle, string> = {
+  classic: "zaicode.settings.protrail.style.classic",
+  softGlow: "zaicode.settings.protrail.style.softGlow",
+  comet: "zaicode.settings.protrail.style.comet",
+  neon: "zaicode.settings.protrail.style.neon",
+  dotted: "zaicode.settings.protrail.style.dotted",
+  pulse: "zaicode.settings.protrail.style.pulse",
+  ribbon: "zaicode.settings.protrail.style.ribbon",
+  spark: "zaicode.settings.protrail.style.spark",
 };
 
 export const PROTRAIL_COLOR_MODES = ["full", "startAccent", "fadeAccent", "gradient"] as const;
 export type ProtrailColorMode = (typeof PROTRAIL_COLOR_MODES)[number];
-export const PROTRAIL_COLOR_MODE_LABELS: Record<ProtrailColorMode, string> = {
-  full: "Solid",
-  startAccent: "Head accent",
-  fadeAccent: "Tail accent",
-  gradient: "Gradient",
+export const PROTRAIL_COLOR_MODE_LABEL_IDS: Record<ProtrailColorMode, string> = {
+  full: "zaicode.settings.protrail.colorMode.full",
+  startAccent: "zaicode.settings.protrail.colorMode.startAccent",
+  fadeAccent: "zaicode.settings.protrail.colorMode.fadeAccent",
+  gradient: "zaicode.settings.protrail.colorMode.gradient",
 };
 
 export const PROTRAIL_FADE_CURVES = ["linear", "smooth", "easeOut"] as const;
@@ -54,18 +54,18 @@ export const PROTRAIL_CLICK_STYLES = [
   "earth",
 ] as const;
 export type ProtrailClickStyle = (typeof PROTRAIL_CLICK_STYLES)[number];
-export const PROTRAIL_CLICK_STYLE_LABELS: Record<ProtrailClickStyle, string> = {
-  ring: "Ring",
-  doubleRing: "Double Ring",
-  ripple: "Ripple",
-  burst: "Burst",
-  sparkBurst: "Spark Burst",
-  softFlash: "Soft Flash",
-  dotRing: "Dot + Ring",
-  air: "Air",
-  fire: "Fire",
-  water: "Water",
-  earth: "Earth",
+export const PROTRAIL_CLICK_STYLE_LABEL_IDS: Record<ProtrailClickStyle, string> = {
+  ring: "zaicode.settings.protrail.clickStyle.ring",
+  doubleRing: "zaicode.settings.protrail.clickStyle.doubleRing",
+  ripple: "zaicode.settings.protrail.clickStyle.ripple",
+  burst: "zaicode.settings.protrail.clickStyle.burst",
+  sparkBurst: "zaicode.settings.protrail.clickStyle.sparkBurst",
+  softFlash: "zaicode.settings.protrail.clickStyle.softFlash",
+  dotRing: "zaicode.settings.protrail.clickStyle.dotRing",
+  air: "zaicode.settings.protrail.clickStyle.air",
+  fire: "zaicode.settings.protrail.clickStyle.fire",
+  water: "zaicode.settings.protrail.clickStyle.water",
+  earth: "zaicode.settings.protrail.clickStyle.earth",
 };
 export function isProtrailElemental(style: ProtrailClickStyle): boolean {
   return style === "air" || style === "fire" || style === "water" || style === "earth";

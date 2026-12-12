@@ -35,6 +35,7 @@ import {
 } from "./zaicodeContinueIncidents.js";
 import { resolveZaicodeServices } from "./zaicodeServices.js";
 import { useZaicodeAuditStore } from "./zaicodeAuditStore.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { ZaicodeRetryLedgerChip } from "./ZaicodeRetryLedgerChip.js";
 import { ZaicodeAutomationStatusButton } from "./ZaicodeAutomationStatusButton.js";
 
@@ -50,14 +51,23 @@ import { ZaicodeAutomationStatusButton } from "./ZaicodeAutomationStatusButton.j
  *   opening it marks it seen, so the next press lands on the next one.
  */
 
-function planTooltip(plan: ZaicodeContinuePlan): string {
+type ZaicodeContinueFmt = (id: string, values?: Record<string, string | number>) => string;
+
+function planTooltip(
+  plan: ZaicodeContinuePlan,
+  fmt: ZaicodeContinueFmt,
+): string {
   const lines = plan.steps.length
-    ? plan.steps.map(describeZaicodeContinueStep)
-    : [
-        "Nothing to continue: no stopped goal, no failed turn, no SAIPEN project with open tickets.",
-      ];
+    ? plan.steps.map((step) => describeZaicodeContinueStep(step, fmt))
+    : [fmt("zaicode.continueAll.nothingToContinue")];
   if (plan.skipped.length > 0)
-    lines.push("", "Left alone:", ...plan.skipped.map((entry) => `${entry.name}: ${entry.why}`));
+    lines.push(
+      "",
+      fmt("zaicode.continueAll.leftAloneHeading"),
+      ...plan.skipped.map((entry) =>
+        entry.whyId ? `${entry.name}: ${fmt(entry.whyId, entry.whyValues)}` : `${entry.name}: ${entry.why}`,
+      ),
+    );
   return lines.join("\n");
 }
 
@@ -74,6 +84,8 @@ export function ZaicodeSessionActionStrip({ workspaceKey = "", projectName = "" 
   workspaceKey?: string;
   projectName?: string;
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt: ZaicodeContinueFmt = (id, values) => intl.formatMessage({ id }, values);
   const accessor = useOptionalBaseWorkspaceServices();
   const audits = accessor ? (resolveZaicodeServices(accessor)?.audits ?? null) : null;
   const auto = useZaicodeAuditStore();
@@ -228,11 +240,11 @@ export function ZaicodeSessionActionStrip({ workspaceKey = "", projectName = "" 
             autoIncidentSignature.current = signature;
             const lines = outcome.failedDetails.map(
               (detail) =>
-                `${describeZaicodeContinueStep(detail.step)}: ${detail.classification}${
-                  detail.retryable ? " (retrying in 60 s)" : ""
+                `${describeZaicodeContinueStep(detail.step, fmt)}: ${detail.classification}${
+                  detail.retryable ? fmt("zaicode.continueAll.retryingSuffix") : ""
                 } — ${detail.operatorAction}`,
             );
-            toast(`Auto could not continue:\n${lines.join("\n")}`, {
+            toast(fmt("zaicode.continueAll.autoCouldNot", { lines: lines.join("\n") }), {
               variant: "warning",
               durationMs: 15_000,
             });
@@ -248,7 +260,7 @@ export function ZaicodeSessionActionStrip({ workspaceKey = "", projectName = "" 
       } catch (error) {
         autoRetryOnly.current = null;
         autoRetryAt.current = Date.now() + 60_000;
-        toast(`Auto failed: ${error instanceof Error ? error.message : String(error)}`, {
+        toast(fmt("zaicode.continueAll.autoFailedToast", { error: error instanceof Error ? error.message : String(error) }), {
           variant: "warning",
           durationMs: 10_000,
         });
@@ -277,7 +289,7 @@ export function ZaicodeSessionActionStrip({ workspaceKey = "", projectName = "" 
             .setMain(zaicodeMainSessionKey(project.path, project.identity), started.sessionId);
         }
       }
-      const head = `CONTINUE ALL: ${outcome.sent.length} continued${outcome.failed.length ? `, ${outcome.failed.length} failed` : ""}`;
+      const head = `${fmt("zaicode.continueAll.headLine", { sent: outcome.sent.length })}${outcome.failed.length ? fmt("zaicode.continueAll.headFailedSuffix", { count: outcome.failed.length }) : ""}`;
       toast([head, ...outcome.sent, ...outcome.failed].join("\n"), {
         durationMs: 10_000,
         ...(outcome.failed.length ? { variant: "warning" as const } : {}),
@@ -329,9 +341,9 @@ export function ZaicodeSessionActionStrip({ workspaceKey = "", projectName = "" 
         data-zaicode-help="continue"
       >
         <ZaicodeRightClickSettings
-          title="CONTINUE ALL — what it will do"
+          title={fmt("zaicode.continueAll.settingsTitle")}
           preferenceKey="sessionActions"
-          panel={<pre className="whitespace-pre-wrap text-foreground">{planTooltip(plan)}</pre>}
+          panel={<pre className="whitespace-pre-wrap text-foreground">{planTooltip(plan, fmt)}</pre>}
           className="flex w-full min-w-0"
         >
           <button
@@ -344,12 +356,12 @@ export function ZaicodeSessionActionStrip({ workspaceKey = "", projectName = "" 
                 : "border-border text-foreground-subtle",
             )}
             disabled={running || plan.steps.length === 0}
-            title={`${planTooltip(plan)}\n\nRight-click: the same list · Alt+Click a session: continue just that one`}
+            title={`${planTooltip(plan, fmt)}${fmt("zaicode.continueAll.buttonTitleSuffix")}`}
             onClick={() => void continueAll()}
             data-zaicode-continue-all={plan.steps.length}
           >
             <FastForward className="size-4 shrink-0" />
-            <span className="truncate">{running ? "CONTINUING…" : "CONTINUE ALL"}</span>
+            <span className="truncate">{running ? fmt("zaicode.continueAll.continuingWord") : fmt("zaicode.continueAll.buttonWord")}</span>
             {plan.steps.length > 0 ? count(plan.steps.length) : null}
           </button>
         </ZaicodeRightClickSettings>

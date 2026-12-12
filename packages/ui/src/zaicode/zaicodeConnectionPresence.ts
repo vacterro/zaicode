@@ -1,5 +1,6 @@
 import { useZaicodeRouterSetup } from "./zaicodeRouterSetup.js";
 import { isZaicodeQuotaWall, useZaicodeRetryLedger } from "./zaicodeRetryPolicy.js";
+import { zaicodeActiveText } from "../i18n/activeText.js";
 
 /**
  * Fresh REQ-005 (SRC-153 R005): one truthful connection/recovery projection.
@@ -66,16 +67,16 @@ export function projectZaicodeConnectionState(input: ZaicodePresenceInput): Zaic
   if (input.quotaWall) {
     return {
       kind: "waiting-quota",
-      label: "Waiting for reset",
-      detail: "The route is quota-exhausted; retrying cannot lift it, only the vendor reset can.",
+      label: zaicodeActiveText("zaicode.connectionPresence.waitingForReset"),
+      detail: zaicodeActiveText("zaicode.connectionPresence.theRouteIsQuotaExhausted"),
     };
   }
   // Internal fallback carries the work: never claim the preferred route is live.
   if (input.supervisorRoute === "fallback" && input.supervisorStatus === "fallback-active") {
     return {
       kind: "fallback-active",
-      label: "Fallback active",
-      detail: "Preferred router unavailable · internal fallback carries the work.",
+      label: zaicodeActiveText("zaicode.connectionPresence.fallbackActive"),
+      detail: zaicodeActiveText("zaicode.connectionPresence.preferredRouterUnavailableInternalFallba"),
     };
   }
   // Bounded router recovery in flight: the first connection failure reads as
@@ -84,11 +85,11 @@ export function projectZaicodeConnectionState(input: ZaicodePresenceInput): Zaic
     input.supervisorStatus === "recovering" ||
     (input.supervisorFailure === "connection-failure" && input.supervisorRoute === "preferred")
   ) {
-    const attempts = Math.max(0, input.supervisorAttempts ?? 1);
+    const shownAttempt = Math.min(Math.max(0, input.supervisorAttempts ?? 1), RECOVERY_ATTEMPT_CAP);
     return {
       kind: "reconnecting",
-      label: `Reconnecting · attempt ${Math.min(attempts, RECOVERY_ATTEMPT_CAP)}/${RECOVERY_ATTEMPT_CAP}`,
-      detail: "API connection lost; ZAICODE is attempting recovery instead of doing work.",
+      label: zaicodeActiveText("zaicode.connectionPresence.reconnectingAttempt", { shownAttempt, total: RECOVERY_ATTEMPT_CAP }),
+      detail: zaicodeActiveText("zaicode.connectionPresence.apiConnectionLostZaicodeIs"),
     };
   }
   // Both routes down: interrupted, never working.
@@ -102,16 +103,16 @@ export function projectZaicodeConnectionState(input: ZaicodePresenceInput): Zaic
   ) {
     return {
       kind: "offline",
-      label: "Interrupted",
-      detail: "Recovery and fallback both failed; no work is going out.",
+      label: zaicodeActiveText("zaicode.connectionPresence.interrupted"),
+      detail: zaicodeActiveText("zaicode.connectionPresence.recoveryAndFallbackBothFailed"),
     };
   }
   // A scheduled automatic attempt exists: healthy work has not resumed yet.
   if (input.pendingRetry) {
     return {
       kind: "waiting-retry",
-      label: "Waiting for retry",
-      detail: "The next automatic attempt is scheduled; work resumes when it goes out.",
+      label: zaicodeActiveText("zaicode.connectionPresence.waitingForRetry"),
+      detail: zaicodeActiveText("zaicode.connectionPresence.theNextAutomaticAttemptIs"),
     };
   }
   if (input.halted) {
@@ -119,8 +120,8 @@ export function projectZaicodeConnectionState(input: ZaicodePresenceInput): Zaic
     // it must never read as the model or the transport being down.
     return {
       kind: "halted",
-      label: "Retries stopped",
-      detail: "Automatic retries were stopped; nothing will go out by itself.",
+      label: zaicodeActiveText("zaicode.connectionPresence.retriesStopped"),
+      detail: zaicodeActiveText("zaicode.connectionPresence.automaticRetriesWereStoppedNothing"),
     };
   }
   return { kind: "working", label: null, detail: null };

@@ -1,4 +1,5 @@
 import { Button } from "@/components/ui/button.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { ZaicodeClockSettingsPanel } from "@/zaicode/ZaicodeTopbarClock.js";
 import { ZaicodeTimersPanel } from "@/zaicode/ZaicodeTimersDialog.js";
 import { useZaicodeTimers } from "@/zaicode/zaicodeTimerStore.js";
@@ -9,30 +10,26 @@ import { useZaicodeTimers } from "@/zaicode/zaicodeTimerStore.js";
  * clock shows.
  */
 export function ZaicodeTimersSettings() {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string) => intl.formatMessage({ id });
   const openDialog = useZaicodeTimers((state) => state.openDialog);
   return (
     <div className="flex flex-col gap-4 text-ui-xs" data-zaicode-timers-settings>
       <section className="flex flex-col gap-2 border border-border bg-card p-4">
         <div className="flex items-start justify-between gap-2">
           <div>
-            <h2 className="text-ui-lg text-foreground">Timers</h2>
-            <p className="mt-1 max-w-[580px] text-foreground-subtle">
-              Alarms, repeating reminders, a quick Temp Timer, work / break phases and calendar events — FastPrompter&apos;s
-              timers. They ring with their own sound, show a card (Settings → Notifications) and count down in the title
-              bar clock. Everything saves as you type.
-            </p>
+            <h2 className="text-ui-lg text-foreground">{fmt("zaicode.settings.timers.title")}</h2>
+            <p className="mt-1 max-w-[580px] text-foreground-subtle">{fmt("zaicode.settings.timers.intro")}</p>
           </div>
           <Button size="sm" variant="outline" onClick={() => openDialog("alarms")}>
-            Open as a window
+            {fmt("zaicode.settings.timers.openWindow")}
           </Button>
         </div>
         <ZaicodeTimersPanel />
       </section>
       <section className="flex max-w-[480px] flex-col gap-1.5 border border-border bg-card p-4">
-        <h2 className="text-ui-lg text-foreground">Title-bar clock</h2>
-        <p className="text-foreground-subtle">
-          Click the clock: Timers · Shift+Click: Temp Timer +N min · Ctrl+Click: start / pause work · right-click: this list.
-        </p>
+        <h2 className="text-ui-lg text-foreground">{fmt("zaicode.settings.timers.clockTitle")}</h2>
+        <p className="text-foreground-subtle">{fmt("zaicode.settings.timers.clockHint")}</p>
         <ZaicodeClockSettingsPanel />
       </section>
     </div>

@@ -5,9 +5,13 @@ import { ZaicodeAutoRetryButton } from "./ZaicodeAutoRetryButton.js";
 import { getZaicodeRecoveryStatus } from "./zaicodeBackgroundSupervisor.js";
 import { useZaicodeSecondNow } from "./zaicodeSecondClock.js";
 import { useZaicodeSessionBriefs } from "./zaicodeContinue.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 /** One line under the error banner: when the next automatic retry happens, and how to stop it. */
 export function ZaicodeAutoRetryNotice({ state }: { state: ZaicodeAutoRetryState }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
+
   // SRC-610:R001: the shared clock, subscribed only while a retry counts down.
   const [live, setLive] = useState(false);
   const now = useZaicodeSecondNow(live);
@@ -48,71 +52,51 @@ export function ZaicodeAutoRetryNotice({ state }: { state: ZaicodeAutoRetryState
       <RotateCw className={state.nextAt || recoveryNextAt ? "size-3.5 animate-spin [animation-duration:3s]" : "size-3.5"} />
       {recovery?.status === "WAITING_PROVIDER" ? (
         <span data-zaicode-recovery-view="waiting-provider">
-          Waiting for provider recovery ({recovery.lastFailedRoute ?? "current"}) · next probe in{" "}
-          <strong className="font-normal text-foreground tabular-nums">{recoverySeconds ?? 120} s</strong>
-          {recovery.reason ? ` · ${recovery.reason}` : ""}
+          {fmt("zaicode.autoRetryNotice.waitingProvider", { route: recovery.lastFailedRoute ?? fmt("zaicode.autoRetryNotice.currentRoute") })}{" "}
+          <strong className="font-normal text-foreground tabular-nums">{fmt("zaicode.autoRetryNotice.secondsWord", { seconds: recoverySeconds ?? 120 })}</strong>
+          {recovery.reason ? fmt("zaicode.autoRetryNotice.reasonSuffix", { reason: recovery.reason }) : ""}
         </span>
       ) : recovery?.status === "WAITING_AUTHORIZATION" ? (
         <span data-zaicode-recovery-view="waiting-authorization">
-          Waiting for authorization · {recovery.reason ?? "Operator authorization required"}
+          {fmt("zaicode.autoRetryNotice.waitingAuth", { reason: recovery.reason ?? fmt("zaicode.autoRetryNotice.operatorRequiredWord") })}
         </span>
       ) : recovery?.status === "SWITCHING_ROUTE" ? (
         <span data-zaicode-recovery-view="switching-route">
-          Switching route to <strong className="font-normal text-foreground">{recovery.selectedRoute}</strong>
-          {recovery.reason ? ` · ${recovery.reason}` : ""}
+          {fmt("zaicode.autoRetryNotice.switchingRoute", { route: recovery.selectedRoute ?? "" })}
+          {recovery.reason ? fmt("zaicode.autoRetryNotice.reasonSuffix", { reason: recovery.reason }) : ""}
         </span>
       ) : recovery?.status === "WAITING_QUOTA_RESET" ? (
         <span data-zaicode-recovery-view="waiting-quota-reset">
-          Waiting for quota reset · next probe in{" "}
-          <strong className="font-normal text-foreground tabular-nums">{recoverySeconds ?? 120} s</strong>
-          {recovery.reason ? ` · ${recovery.reason}` : ""}
+          {fmt("zaicode.autoRetryNotice.waitingQuota")}{" "}
+          <strong className="font-normal text-foreground tabular-nums">{fmt("zaicode.autoRetryNotice.secondsWord", { seconds: recoverySeconds ?? 120 })}</strong>
+          {recovery.reason ? fmt("zaicode.autoRetryNotice.reasonSuffix", { reason: recovery.reason }) : ""}
         </span>
       ) : recovery?.status === "BLOCKED_UNSAFE_REPLAY" ? (
         <span data-zaicode-recovery-view="blocked-unsafe-replay">
-          Blocked by replay safety: {recovery.reason ?? "Committed output cannot be replayed without anchor."}
+          {fmt("zaicode.autoRetryNotice.blockedReplay", { reason: recovery.reason ?? fmt("zaicode.autoRetryNotice.committedAnchor") })}
         </span>
       ) : recovery?.status === "BLOCKED_UNKNOWN_OUTCOME" ? (
-        <span data-zaicode-recovery-view="blocked-unknown-outcome">
-          Blocked: unknown outcome of previous operation.
-        </span>
+        <span data-zaicode-recovery-view="blocked-unknown-outcome">{fmt("zaicode.autoRetryNotice.blockedUnknown")}</span>
       ) : recovery?.status === "RECOVERING" ? (
-        <span data-zaicode-recovery-view="recovering">
-          Autonomous recovery in progress...
-        </span>
+        <span data-zaicode-recovery-view="recovering">{fmt("zaicode.autoRetryNotice.recoveringNow")}</span>
       ) : state.nextAt && seconds !== null ? (
-        <span>
-          Auto-retry in <strong className="font-normal text-foreground tabular-nums">{seconds} s</strong> · attempt{" "}
-          <span className="tabular-nums">
-            {state.attempts + 1}/{state.maxAttempts}
-          </span>
-        </span>
+        <span>{fmt("zaicode.autoRetryNotice.autoRetryIn", { seconds, attempt: state.attempts + 1, max: state.maxAttempts })}</span>
       ) : state.blockedBy === "quota" ? (
-        <span data-zaicode-retry-blocked="quota">
-          Usage limit: nothing retries by itself, asking again does not lift it. Retry now tries once.
-        </span>
+        <span data-zaicode-retry-blocked="quota">{fmt("zaicode.autoRetryNotice.quotaBlocked")}</span>
       ) : state.blockedBy === "committed-output" ? (
-        <span data-zaicode-retry-blocked="committed-output">
-          <span className="text-foreground">This turn was cut off after it had already produced output.</span>{" "}
-          Resending it would repeat work it already did, so nothing retries by itself. Retry now sends it
-          on the record that the earlier output is kept.
-        </span>
+        <span data-zaicode-retry-blocked="committed-output">{fmt("zaicode.autoRetryNotice.committedBlocked")}</span>
       ) : state.blockedBy === "invalid-request" ? (
         <span data-zaicode-retry-blocked="invalid-request">
-          {state.blockedStatus ?? "This request cannot be resent unchanged. Preparing a compatible request."}
+          {state.blockedStatus ?? fmt("zaicode.autoRetryNotice.invalidFallback")}
         </span>
       ) : state.blockedBy === "auto-off" ? (
-        <span data-zaicode-retry-blocked="auto-off">
-          Auto retry is off here: nothing retries by itself. Retry now, or click the retry switch to
-          turn it on for this project.
-        </span>
+        <span data-zaicode-retry-blocked="auto-off">{fmt("zaicode.autoRetryNotice.autoOffBlocked")}</span>
       ) : state.exhausted ? (
-        <span className="text-destructive">
-          Auto-retry gave up after {state.maxAttempts} attempts.
-        </span>
+        <span className="text-destructive">{fmt("zaicode.autoRetryNotice.gaveUp", { count: state.maxAttempts })}</span>
       ) : !state.effectiveEnabled ? (
-        <span>Auto-retry is off.</span>
+        <span>{fmt("zaicode.autoRetryNotice.isOff")}</span>
       ) : (
-        <span>Auto-retry stopped for this error.</span>
+        <span>{fmt("zaicode.autoRetryNotice.stoppedForError")}</span>
       )}
       <span className="ml-auto flex items-center gap-1">
         {state.available ? (
@@ -121,7 +105,7 @@ export function ZaicodeAutoRetryNotice({ state }: { state: ZaicodeAutoRetryState
             className="border border-border px-1.5 text-foreground hover:bg-hover"
             onClick={state.retryNow}
           >
-            Retry now
+            {fmt("zaicode.autoRetryNotice.retryNow")}
           </button>
         ) : null}
         {/* Reachable whenever a retry is live, not only while the countdown runs:
@@ -131,9 +115,9 @@ export function ZaicodeAutoRetryNotice({ state }: { state: ZaicodeAutoRetryState
             type="button"
             className="border border-border px-1.5 hover:bg-hover hover:text-foreground"
             onClick={state.stop}
-            title="Stop retrying this error (the next new error arms it again)"
+            title={fmt("zaicode.autoRetryNotice.stopThisError")}
           >
-            Stop auto-retry
+            {fmt("zaicode.autoRetryNotice.stopAutoRetry")}
           </button>
         ) : null}
         <ZaicodeAutoRetryButton projectKey={state.projectKey ?? ""} sessionId={state.sessionId} />
@@ -141,8 +125,8 @@ export function ZaicodeAutoRetryNotice({ state }: { state: ZaicodeAutoRetryState
           type="button"
           className="flex size-6 items-center justify-center border border-border hover:bg-hover hover:text-foreground"
           onClick={close}
-          title="Close this notice and stop auto-retry for this error"
-          aria-label="Close this notice and stop auto-retry for this error"
+          title={fmt("zaicode.autoRetryNotice.closeStop")}
+          aria-label={fmt("zaicode.autoRetryNotice.closeStop")}
           data-zaicode-auto-retry-close
         >
           <X className="size-3.5" aria-hidden="true" />

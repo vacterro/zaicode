@@ -28,6 +28,7 @@ import {
 } from "./zaicodeHighlights.js";
 import { openZaicodeWorkspaceView } from "./zaicodeActions.js";
 import { ZaicodeIcon } from "./zaicodeIconSlots.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { useZaicodeStore } from "./zaicodeStore.js";
 
 /**
@@ -62,12 +63,12 @@ function useUpcoming(stepMs: number): { now: number; upcoming: ZaicodeScheduleNe
   };
 }
 
-function nextText(next: ZaicodeScheduleNext | undefined, now: number): string {
+function nextText(next: ZaicodeScheduleNext | undefined, now: number, fmt?: (id: string, values?: Record<string, string | number>) => string): string {
   if (!next) return "";
-  if (next.autopilotRequired) return "Autopilot OFF";
+  if (next.autopilotRequired) return fmt ? fmt("zaicode.scheduler.bits.autopilotOff") : "Autopilot OFF";
   const dueAt = next.decision.dueAt;
-  if (next.decision.state === "waiting-reset" && !dueAt) return "at reset";
-  return dueAt ? (dueAt > now ? formatZaicodeDuration(dueAt - now) : "now") : "";
+  if (next.decision.state === "waiting-reset" && !dueAt) return fmt ? fmt("zaicode.scheduler.bits.atReset") : "at reset";
+  return dueAt ? (dueAt > now ? formatZaicodeDuration(dueAt - now) : fmt ? fmt("zaicode.scheduler.bits.now") : "now") : "";
 }
 
 /** Opens the ZAICODE workspace on its Scheduler page. */
@@ -85,9 +86,11 @@ export function ZaicodeSchedulerNavButton({
   className: string;
   onOpenZaicode?: () => void;
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const { now, upcoming } = useUpcoming(30_000);
   const next = upcoming[0];
-  const navLabel = useZaicodeNavLabel("scheduler", "SCHEDULER");
+  const navLabel = useZaicodeNavLabel("scheduler", fmt("zaicode.layout.nav.scheduler.label"));
   return (
     <Button
       variant="ghost"
@@ -97,9 +100,14 @@ export function ZaicodeSchedulerNavButton({
       title={
         next
           ? next.autopilotRequired
-            ? "Autopilot is OFF. Enable it in Scheduler to run scheduled tasks automatically."
-            : `${upcoming.length} armed · next: ${next.job.name || "schedule"} ${nextText(next, now)}\n${next.job.prompt || ZAICODE_HIT_AND_GO_PROMPT}`
-          : "SCHEDULER — prompts that start by themselves (times, intervals, quota resets). Nothing armed yet."
+            ? fmt("zaicode.scheduler.bits.autopilotOffTitle")
+            : fmt("zaicode.scheduler.bits.armedTitle", {
+                count: upcoming.length,
+                name: next.job.name || fmt("zaicode.scheduler.bits.scheduleFallback"),
+                when: nextText(next, now, fmt),
+                prompt: next.job.prompt || ZAICODE_HIT_AND_GO_PROMPT,
+              })
+          : fmt("zaicode.scheduler.bits.emptyTitle")
       }
       onClick={() => openZaicodeScheduler(onOpenZaicode)}
       data-zaicode-scheduler-nav
@@ -108,11 +116,11 @@ export function ZaicodeSchedulerNavButton({
       <span className="min-w-0 flex-1 truncate text-left">{navLabel}</span>
       {next ? (
         <span className="ml-auto shrink-0 border border-[var(--zaicode-highlight,var(--color-border-hover))] px-1 text-ui-xs font-normal tabular-nums text-foreground">
-          {upcoming.length} · {nextText(next, now)}
+          {upcoming.length} · {nextText(next, now, fmt)}
         </span>
       ) : (
         <span className="ml-auto shrink-0 text-ui-xs font-normal text-foreground-subtlest">
-          off
+          {fmt("zaicode.scheduler.bits.offShort")}
         </span>
       )}
     </Button>
@@ -130,6 +138,8 @@ export interface ZaicodePreparedMeter {
  * attributes to spread and a tooltip line per engine id.
  */
 export function useZaicodePreparedMeters(): (engineId: string) => ZaicodePreparedMeter {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const jobs = useZaicodeAutostartJobs();
   const autopilot = useZaicodeStore((state) => state.autoRun);
   const now = useSlowClock(30_000);
@@ -144,9 +154,11 @@ export function useZaicodePreparedMeters(): (engineId: string) => ZaicodePrepare
     if (waiting.length === 0) return { lights: null, hint: null };
     return {
       lights: zaicodeHighlightAttrs("meterPrepared", rule),
-      hint: `Prompt ready after the reset: ${waiting
-        .map(({ job }) => `${job.name || "schedule"} (${job.prompt || ZAICODE_HIT_AND_GO_PROMPT})`)
-        .join(", ")}`,
+      hint: fmt("zaicode.scheduler.bits.promptReadyHint", {
+        list: waiting
+          .map(({ job }) => `${job.name || fmt("zaicode.scheduler.bits.scheduleFallback")} (${job.prompt || ZAICODE_HIT_AND_GO_PROMPT})`)
+          .join(", "),
+      }),
     };
   };
 }
@@ -162,16 +174,16 @@ export function ZaicodeAgentSchedules({
   agentId: string;
   agentName: string;
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const jobs = useZaicodeAutostartJobs();
   const runner = `${ZAICODE_AUTOSTART_AGENT_PREFIX}${agentId}`;
   const own = jobs.filter((job) => job.engineId === runner);
   return (
     <div className="flex flex-col gap-1" data-zaicode-agent-schedules>
-      <span className="text-ui-xs text-foreground-subtle">Schedules</span>
+      <span className="text-ui-xs text-foreground-subtle">{fmt("zaicode.scheduler.bits.schedulesLabel")}</span>
       {own.length === 0 ? (
-        <span className="text-ui-xs text-foreground-subtlest">
-          None: this agent works only when you queue a task.
-        </span>
+        <span className="text-ui-xs text-foreground-subtlest">{fmt("zaicode.scheduler.bits.agentNone")}</span>
       ) : (
         own.map((job) => (
           <span
@@ -182,7 +194,7 @@ export function ZaicodeAgentSchedules({
             )}
           >
             {job.enabled ? "● " : "○ "}
-            {describeZaicodeSchedule(job, agentName)}
+            {describeZaicodeSchedule(job, agentName, fmt)}
           </span>
         ))
       )}
@@ -190,7 +202,7 @@ export function ZaicodeAgentSchedules({
         size="sm"
         variant="outline"
         className="self-start"
-        title="Give this agent its own beat: which project or section, when, and when to stop"
+        title={fmt("zaicode.scheduler.bits.scheduleAgentTitle")}
         onClick={() => {
           addZaicodeAutostartJob({
             name: agentName,
@@ -202,7 +214,7 @@ export function ZaicodeAgentSchedules({
         }}
       >
         <ZaicodeIcon slot="nav.scheduler" className="size-3" />
-        Schedule this agent…
+        {fmt("zaicode.scheduler.bits.scheduleAgent")}
       </Button>
     </div>
   );

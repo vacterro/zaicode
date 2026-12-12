@@ -9,6 +9,7 @@ import {
   resolveZaicodeLiveStatus,
 } from "./zaicodeSaipenStatusModel.js";
 import type { ZaicodeProjectRuntimeVerdict } from "@zcode/shared";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 /** The status word's chrome per state; shared by every strip shape. */
 export function zaicodeStatusVariantClasses(
@@ -47,12 +48,14 @@ export function ZaicodeSaipenStatusExpanded({
   onCompact: () => void;
   onHide: () => void;
 }): ReactNode {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const needUser = isZaicodeNeedUser(snapshot);
-  const result = extractZaicodeSaipenResult(snapshot);
+  const result = extractZaicodeSaipenResult(snapshot, fmt);
   const refusal = extractZaicodeSaipenRefusal(snapshot);
-  const { status, variant } = resolveZaicodeLiveStatus(snapshot, verdict);
+  const { status, variant } = resolveZaicodeLiveStatus(snapshot, verdict, fmt);
 
-  const nextAction = snapshot.projection?.nextAction ?? snapshot.nextAction ?? "None";
+  const nextAction = snapshot.projection?.nextAction ?? snapshot.nextAction ?? fmt("zaicode.saipenStatus.noneWord");
   const activeTicket = snapshot.doing?.id ?? snapshot.projection?.claimedTicket;
   const activeTicketTitle = snapshot.doing?.title;
   const phase = snapshot.phase ?? snapshot.projection?.phase;
@@ -64,7 +67,7 @@ export function ZaicodeSaipenStatusExpanded({
       data-zaicode-status-strip="true"
       data-status-view="expanded"
       role="region"
-      aria-label="SAIPEN Live Status Details"
+      aria-label={fmt("zaicode.saipenStatusExpanded.regionLabel")}
       className="w-full shrink-0 border-b border-border bg-background px-3 py-2 text-[1em] shadow-xs"
       style={stripStyle}
     >
@@ -75,12 +78,12 @@ export function ZaicodeSaipenStatusExpanded({
             type="button"
             onClick={onToggle}
             aria-expanded={true}
-            title="Collapse SAIPEN live status"
+            title={fmt("zaicode.saipenStatusExpanded.collapseTitle")}
             className="flex items-center gap-1 text-foreground-subtle hover:text-foreground"
           >
             <ChevronDown className="size-3.5" />
             <span className="font-mono font-medium tracking-wide uppercase">
-              SAIPEN LIVE STATUS
+              {fmt("zaicode.saipenStatusExpanded.headerWord")}
             </span>
           </button>
           <span
@@ -91,7 +94,7 @@ export function ZaicodeSaipenStatusExpanded({
           {needUser ? (
             <span className="flex items-center gap-1 rounded-xs border border-orange-500/60 bg-orange-500/20 px-1.5 py-0.5 font-bold text-orange-400">
               <AlertTriangle className="size-3" />
-              <span>NEED USER</span>
+              <span>{fmt("zaicode.saipenStatus.needUser")}</span>
             </span>
           ) : null}
         </div>
@@ -100,25 +103,25 @@ export function ZaicodeSaipenStatusExpanded({
             type="button"
             onClick={() => openZaicodeSaipenView(workspacePath, workspaceIdentity)}
             className="flex items-center gap-1 rounded-xs border border-border px-1.5 py-0.5 text-foreground-subtle hover:bg-hover hover:text-foreground"
-            title="Open full SAIPEN Inspector pane"
+            title={fmt("zaicode.saipenStatusExpanded.fullDetailsTitle")}
           >
             <ExternalLink className="size-3" />
-            <span>Full Details</span>
+            <span>{fmt("zaicode.saipenStatusExpanded.fullDetails")}</span>
           </button>
           <button
             type="button"
             onClick={onCompact}
             className="text-foreground-subtlest hover:text-foreground"
-            title="Compact view"
+            title={fmt("zaicode.saipenStatusExpanded.compactTitle")}
           >
-            Compact
+            {fmt("zaicode.saipenStatusExpanded.compactWord")}
           </button>
           <button
             type="button"
             onClick={onHide}
             className="text-foreground-subtlest hover:text-foreground"
-            title="Hide the SAIPEN status strip (turn it back on in Settings → Layout & home)"
-            aria-label="Hide SAIPEN status strip"
+            title={fmt("zaicode.saipenStatus.hideTitle")}
+            aria-label={fmt("zaicode.saipenStatus.hideLabel")}
           >
             <EyeOff className="size-3" />
           </button>
@@ -129,18 +132,18 @@ export function ZaicodeSaipenStatusExpanded({
       <div className="grid grid-cols-1 md:grid-cols-2 gap-x-4 gap-y-1.5 text-foreground">
         <div>
           <span className="text-foreground-subtlest font-mono text-[0.9em] uppercase block">
-            NEXT EXACT ACTION:
+            {fmt("zaicode.saipenStatusExpanded.nextActionLabel")}
           </span>
           <span className="font-mono text-[1em] select-all text-primary">{nextAction}</span>
         </div>
 
         <div>
           <span className="text-foreground-subtlest font-mono text-[0.9em] uppercase block">
-            RESULT:
+            {fmt("zaicode.saipenStatusExpanded.resultLabel")}
           </span>
           <span
             className={
-              result === "Not reported" ? "text-foreground-subtlest italic" : "text-foreground"
+              result === fmt("zaicode.saipenStatus.notReported") ? "text-foreground-subtlest italic" : "text-foreground"
             }
           >
             {result}
@@ -149,7 +152,7 @@ export function ZaicodeSaipenStatusExpanded({
 
         <div>
           <span className="text-foreground-subtlest font-mono text-[0.9em] uppercase block">
-            PHASE & TICKET:
+            {fmt("zaicode.saipenStatusExpanded.phaseTicketLabel")}
           </span>
           <span>
             {phase ? `[${phase}] ` : ""}
@@ -159,7 +162,7 @@ export function ZaicodeSaipenStatusExpanded({
                 {activeTicketTitle ? `: ${activeTicketTitle}` : ""}
               </span>
             ) : (
-              <span className="text-foreground-subtlest italic">No active ticket</span>
+              <span className="text-foreground-subtlest italic">{fmt("zaicode.saipenStatusExpanded.noActiveTicket")}</span>
             )}
           </span>
         </div>
@@ -167,7 +170,7 @@ export function ZaicodeSaipenStatusExpanded({
         {blocker ? (
           <div>
             <span className="text-foreground-subtlest font-mono text-[0.9em] uppercase block">
-              BLOCKER:
+              {fmt("zaicode.saipenStatusExpanded.blockerLabel")}
             </span>
             <span className="text-destructive font-mono">{blocker}</span>
           </div>
@@ -176,7 +179,7 @@ export function ZaicodeSaipenStatusExpanded({
         {refusal ? (
           <div>
             <span className="text-foreground-subtlest font-mono text-[0.9em] uppercase block">
-              REFUSAL:
+              {fmt("zaicode.saipenStatusExpanded.refusalLabel")}
             </span>
             <span className="text-destructive font-mono font-bold">{refusal}</span>
           </div>
@@ -185,20 +188,22 @@ export function ZaicodeSaipenStatusExpanded({
         <div className="text-[0.9em] text-foreground-subtlest md:col-span-2 pt-1 border-t border-border/40 flex flex-wrap items-center gap-x-4 gap-y-1">
           {snapshot.owner ? (
             <span>
-              Owner: <span className="font-mono text-foreground-subtle">{snapshot.owner}</span>
+              {fmt("zaicode.saipenStatusExpanded.ownerLabel")} <span className="font-mono text-foreground-subtle">{snapshot.owner}</span>
             </span>
           ) : null}
           {snapshot.generation ? (
             <span>
-              Last event:{" "}
+              {fmt("zaicode.saipenStatusExpanded.lastEventLabel")}{" "}
               <span className="font-mono text-foreground-subtle">E-{snapshot.generation}</span>
             </span>
           ) : null}
-          {snapshot.updated ? <span>Updated: {snapshot.updated}</span> : null}
+          {snapshot.updated ? <span>{fmt("zaicode.saipenStatusExpanded.updatedLabel", { when: snapshot.updated })}</span> : null}
           {snapshot.projection?.readAt ? (
             <span>
-              Confirmed: {new Date(snapshot.projection.readAt).toLocaleTimeString()} (
-              {snapshot.projection.source})
+              {fmt("zaicode.saipenStatusExpanded.confirmedLabel", {
+                time: new Date(snapshot.projection.readAt).toLocaleTimeString(),
+                source: snapshot.projection.source,
+              })}
             </span>
           ) : null}
         </div>

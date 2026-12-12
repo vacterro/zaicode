@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 
 import { Clock } from "lucide-react";
 import { cn } from "@/components/lib/utils.js";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@/components/ui/popover.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import {
   ZAICODE_PICKER_HOUR_STOPS,
   ZAICODE_PICKER_MINUTE_STEP,
@@ -51,6 +52,8 @@ export function ZaicodeTimePicker({
   onCommit: (minute: number) => void;
   onDismiss: () => void;
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const [draft, setDraft] = useState(minute);
   const { hour, minute: minuteStop } = zaicodeClockParts(draft);
   const anchor = useRef<HTMLButtonElement>(null);
@@ -60,7 +63,7 @@ export function ZaicodeTimePicker({
   return (
     <div
       role="dialog"
-      aria-label="Time picker"
+      aria-label={fmt("zaicode.timepicker.dialogLabel")}
       data-zaicode-time-picker="open"
       className="flex min-w-0 flex-col gap-2"
     >
@@ -72,8 +75,8 @@ export function ZaicodeTimePicker({
           <button
             type="button"
             className={stopClass}
-            aria-label="One minute earlier"
-            title="One minute earlier"
+            aria-label={fmt("zaicode.timepicker.earlierLabel")}
+            title={fmt("zaicode.timepicker.earlierLabel")}
             onClick={() => setDraft((value) => stepZaicodeClockMinute(value, -1))}
           >
             −
@@ -81,8 +84,8 @@ export function ZaicodeTimePicker({
           <button
             type="button"
             className={stopClass}
-            aria-label="One minute later"
-            title="One minute later"
+            aria-label={fmt("zaicode.timepicker.laterLabel")}
+            title={fmt("zaicode.timepicker.laterLabel")}
             onClick={() => setDraft((value) => stepZaicodeClockMinute(value, 1))}
           >
             +
@@ -90,14 +93,14 @@ export function ZaicodeTimePicker({
         </div>
       </div>
       <div className="flex min-w-0 flex-col gap-2">
-        <div className="flex min-w-0 flex-col gap-1" role="group" aria-label="Hour">
-          <span className="text-ui-xs text-foreground-subtle">Hour · 00–23</span>
+        <div className="flex min-w-0 flex-col gap-1" role="group" aria-label={fmt("zaicode.timepicker.hourGroupLabel")}>
+          <span className="text-ui-xs text-foreground-subtle">{fmt("zaicode.timepicker.hourStopsLabel")}</span>
           <div className="grid grid-cols-6 gap-1">
             {ZAICODE_PICKER_HOUR_STOPS.map((value) => (
               <button
                 key={value}
                 type="button"
-                aria-label={`Hour ${String(value).padStart(2, "0")}`}
+                aria-label={fmt("zaicode.timepicker.hourValueLabel", { hour: String(value).padStart(2, "0") })}
                 aria-pressed={hour === value}
                 data-zaicode-time-picker-hour={value}
                 className={cn(stopClass, "text-center", hour === value && stopSelectedClass)}
@@ -108,14 +111,14 @@ export function ZaicodeTimePicker({
             ))}
           </div>
         </div>
-        <div className="flex min-w-0 flex-col gap-1" role="group" aria-label="Minute">
-          <span className="text-ui-xs text-foreground-subtle">Minute · 00–55</span>
+        <div className="flex min-w-0 flex-col gap-1" role="group" aria-label={fmt("zaicode.timepicker.minuteGroupLabel")}>
+          <span className="text-ui-xs text-foreground-subtle">{fmt("zaicode.timepicker.minuteStopsLabel")}</span>
           <div className="grid grid-cols-6 gap-1">
             {ZAICODE_PICKER_MINUTE_STOPS.map((value) => (
               <button
                 key={value}
                 type="button"
-                aria-label={`Minute ${String(value).padStart(2, "0")}`}
+                aria-label={fmt("zaicode.timepicker.minuteValueLabel", { minute: String(value).padStart(2, "0") })}
                 aria-pressed={minuteStop === value}
                 data-zaicode-time-picker-minute={value}
                 className={cn(stopClass, "text-center", minuteStop === value && stopSelectedClass)}
@@ -135,7 +138,7 @@ export function ZaicodeTimePicker({
           data-zaicode-time-picker-cancel
           onClick={onDismiss}
         >
-          Cancel
+          {fmt("zaicode.timepicker.cancel")}
         </button>
         <button
           type="button"
@@ -143,11 +146,11 @@ export function ZaicodeTimePicker({
           data-zaicode-time-picker-done
           onClick={() => onCommit(draft)}
         >
-          Done
+          {fmt("zaicode.timepicker.done")}
         </button>
       </div>
       <span className="sr-only">
-        {`Minute stops every ${ZAICODE_PICKER_MINUTE_STEP} minutes; the plus and minus buttons step one minute.`}
+        {fmt("zaicode.timepicker.stopsHelp", { step: ZAICODE_PICKER_MINUTE_STEP })}
       </span>
     </div>
   );
@@ -175,6 +178,8 @@ export function ZaicodeTimeField({
   /** Extra controls rendered inside the field's own box (the picker host). */
   children?: ReactNode;
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const shown = minute === null ? "" : formatZaicodeClockMinute(minute);
   const [text, setText] = useState(shown);
   const [editing, setEditing] = useState(false);
@@ -246,12 +251,9 @@ export function ZaicodeTimeField({
             spellCheck={false}
             maxLength={8}
             disabled={disabled}
-            aria-label={ariaLabel ?? "Time (HH:MM, 24-hour)"}
+            aria-label={ariaLabel ?? fmt("zaicode.timefield.ariaLabel")}
             aria-invalid={invalid || undefined}
-            title={
-              title ??
-              "HH:MM, 24-hour. Type 7, 0730 or 07:30 · Up/Down: 1 min · Shift: 10 min · PgUp/PgDn: 1 h"
-            }
+            title={title ?? fmt("zaicode.timefield.title")}
             className={cn(
               fieldClass,
               "w-[7ch] shrink-0 text-center",
@@ -272,9 +274,9 @@ export function ZaicodeTimeField({
             <button
               type="button"
               disabled={disabled}
-              aria-label="Open the time picker"
+              aria-label={fmt("zaicode.timefield.openPickerLabel")}
               aria-expanded={picking}
-              title="Open the time picker (HH:MM, 24-hour)"
+              title={fmt("zaicode.timefield.openPickerTitle")}
               className="ml-0.5 shrink-0 border border-border bg-card px-0.5 leading-4 text-foreground hover:bg-hover disabled:opacity-40"
               data-zaicode-time-picker-toggle
             >
@@ -317,6 +319,8 @@ export function ZaicodeMomentField({
   onChange: (epoch: number) => void;
   className?: string;
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const date = new Date(value ?? Date.now());
   const day = zaicodeDayOf(date);
   const minute = value === null ? 9 * 60 : zaicodeMinuteOf(date);
@@ -356,7 +360,7 @@ export function ZaicodeMomentField({
       data-zaicode-moment-field
       data-zaicode-moment-default={defaulted ? "today" : undefined}
     >
-      <button type="button" className={button} title="One day earlier" onClick={() => shiftDay(-1)}>
+      <button type="button" className={button} title={fmt("zaicode.momentField.earlierDayTitle")} onClick={() => shiftDay(-1)}>
         ‹
       </button>
       <input
@@ -364,9 +368,9 @@ export function ZaicodeMomentField({
         spellCheck={false}
         maxLength={10}
         placeholder="DD.MM.YYYY"
-        aria-label="Date (DD.MM.YYYY)"
+        aria-label={fmt("zaicode.momentField.dateLabel")}
         aria-invalid={invalid || undefined}
-        title="DD.MM.YYYY (25.09.2026, 25.09 or 2026-09-25)"
+        title={fmt("zaicode.momentField.dateTitle")}
         className={cn(
           fieldClass,
           "w-[86px] text-center",
@@ -392,7 +396,7 @@ export function ZaicodeMomentField({
           }
         }}
       />
-      <button type="button" className={button} title="One day later" onClick={() => shiftDay(1)}>
+      <button type="button" className={button} title={fmt("zaicode.momentField.laterDayTitle")} onClick={() => shiftDay(1)}>
         ›
       </button>
       <ZaicodeTimeField minute={minute} onChange={(next) => onChange(zaicodeMomentOf(day, next))} />

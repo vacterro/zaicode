@@ -12,6 +12,7 @@ export const ZAICODE_WAITING_STATUSES: ReadonlySet<ZaicodeJobStatus> = new Set([
 /** What ZAICODE is, in three steps; shown until the operator hides it. */
 export function ZaicodeHelpStrip({ onHide, onTour }: { onHide: () => void; onTour: () => void }) {
   const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   return (
     <div className="flex shrink-0 items-start gap-3 border-b border-border bg-card px-3 py-2">
       <ZaicodeIcon slot="workspace.help" className="mt-0.5 text-foreground-subtle" />
@@ -24,9 +25,9 @@ export function ZaicodeHelpStrip({ onHide, onTour }: { onHide: () => void; onTou
           {intl.formatMessage({ id: "zaicode.help.pools" })}
         </span>
       </div>
-      <Button size="sm" variant="outline" onClick={onTour} title="A short guided walk over the real screen">
+      <Button size="sm" variant="outline" onClick={onTour} title={fmt("zaicode.workspaceStrips.aShortGuidedWalkOver")}>
         <Play className="size-3" />
-        Show me how it works
+        {fmt("zaicode.workspaceStrips.showMeHowItWorks")}
       </Button>
       <Button size="sm" variant="ghost" onClick={onHide}>
         {intl.formatMessage({ id: "zaicode.help.hide" })}

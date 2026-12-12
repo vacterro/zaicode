@@ -37,6 +37,7 @@ import {
   ZaicodeRightClickSettings,
 } from "./ZaicodePrefControls.js";
 import { playZaicodeSound } from "./zaicodeSoundBus.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 /**
  * FastPrompter's header clock in the title bar: date · time · part of day,
@@ -47,15 +48,22 @@ import { playZaicodeSound } from "./zaicodeSoundBus.js";
  */
 
 const DAYPARTS: readonly [number, string][] = [
-  [5, "Night"],
-  [12, "Morning"],
-  [17, "Day"],
-  [22, "Evening"],
-  [24, "Night"],
+  [5, "zaicode.timers.daypartNight"],
+  [12, "zaicode.timers.daypartMorning"],
+  [17, "zaicode.timers.daypartDay"],
+  [22, "zaicode.timers.daypartEvening"],
+  [24, "zaicode.timers.daypartNight"],
 ];
 
 export function zaicodeDaypart(hour: number): string {
-  return DAYPARTS.find(([until]) => hour < until)?.[1] ?? "Night";
+  return DAYPARTS.find(([until]) => hour < until)?.[1] ?? "zaicode.timers.daypartNight";
+}
+
+export function zaicodeDaypartText(
+  hour: number,
+  fmt: (id: string, values?: Record<string, string | number>) => string,
+): string {
+  return fmt(zaicodeDaypart(hour));
 }
 
 /** FastPrompter's header colours for the interval reminder and the work / break timer. */
@@ -147,6 +155,8 @@ export function useZaicodeNextReset(now: number): ZaicodeNextReset | null {
 
 /** Clock options (right-click the clock, or Settings -> Timers). */
 export function ZaicodeClockSettingsPanel() {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const clock = useZaicodeTimers((state) => state.clock);
   const setClock = useZaicodeTimers((state) => state.setClock);
   const row = (key: keyof ZaicodeClockPrefs, label: string, hint?: string) => (
@@ -160,40 +170,24 @@ export function ZaicodeClockSettingsPanel() {
   );
   return (
     <>
-      {row("enabled", "Show the clock in the title bar")}
-      <ZaicodePrefHeading>CLOCK</ZaicodePrefHeading>
-      {row("showDate", "Date (25 Sep)")}
-      {row("showWeekday", "Day of the week (Fri)")}
-      {row("showYear", "Year (25 Sep 2026)")}
-      {row("showWeekNumber", "Week number (W39, ISO)")}
-      {row("showTime", "Time")}
-      {row(
-        "hour12",
-        "12-hour clock (5:05 pm)",
-        "Every time ZAICODE shows: clock, timers, limit resets",
-      )}
-      {row("showSeconds", "Seconds")}
-      {row(
-        "showTimeZone",
-        "Time zone (EEST / GMT+3)",
-        "Shows at a glance when the app runs in a zone other than yours",
-      )}
-      {row("showDaypart", "Part of day (Morning / Day / Evening / Night)")}
-      <ZaicodePrefHeading>COUNTDOWNS</ZaicodePrefHeading>
-      {row(
-        "showNextTimer",
-        "Nearest timer / alarm",
-        "In its heat colour: blue far away, red minutes away",
-      )}
-      {row("showTempTimer", "Temp Timer")}
-      {row("showProductivity", "Productivity (work / break)")}
-      {row("showInterval", "Interval reminder", "Rules with “Show in top bar”")}
-      {row(
-        "showNextReset",
-        "Nearest subscription reset (own timer)",
-        "Its own title-bar timer; hover lists every coming reset (FastPrompter's Nearest resets)",
-      )}
-      {row("longMinutes", "Keep minutes on long waits (4d 11h 05m)")}
+      {row("enabled", fmt("zaicode.timers.clockSettings.enabled"))}
+      <ZaicodePrefHeading>{fmt("zaicode.timers.clockSettings.clockHeading")}</ZaicodePrefHeading>
+      {row("showDate", fmt("zaicode.timers.clockSettings.showDate"))}
+      {row("showWeekday", fmt("zaicode.timers.clockSettings.showWeekday"))}
+      {row("showYear", fmt("zaicode.timers.clockSettings.showYear"))}
+      {row("showWeekNumber", fmt("zaicode.timers.clockSettings.showWeekNumber"))}
+      {row("showTime", fmt("zaicode.timers.clockSettings.showTime"))}
+      {row("hour12", fmt("zaicode.timers.clockSettings.hour12"), fmt("zaicode.timers.clockSettings.hour12Hint"))}
+      {row("showSeconds", fmt("zaicode.timers.clockSettings.showSeconds"))}
+      {row("showTimeZone", fmt("zaicode.timers.clockSettings.showTimeZone"), fmt("zaicode.timers.clockSettings.showTimeZoneHint"))}
+      {row("showDaypart", fmt("zaicode.timers.clockSettings.showDaypart"))}
+      <ZaicodePrefHeading>{fmt("zaicode.timers.clockSettings.countdownsHeading")}</ZaicodePrefHeading>
+      {row("showNextTimer", fmt("zaicode.timers.clockSettings.showNextTimer"), fmt("zaicode.timers.clockSettings.showNextTimerHint"))}
+      {row("showTempTimer", fmt("zaicode.timers.clockSettings.showTempTimer"))}
+      {row("showProductivity", fmt("zaicode.timers.clockSettings.showProductivity"))}
+      {row("showInterval", fmt("zaicode.timers.clockSettings.showInterval"), fmt("zaicode.timers.clockSettings.showIntervalHint"))}
+      {row("showNextReset", fmt("zaicode.timers.clockSettings.showNextReset"), fmt("zaicode.timers.clockSettings.showNextResetHint"))}
+      {row("longMinutes", fmt("zaicode.timers.clockSettings.longMinutes"))}
     </>
   );
 }
@@ -209,6 +203,8 @@ export function ZaicodeTopbarClock({
   /** A session's header also holds the project and session names: there the date gives way when it is narrow. */
   yieldToTitle?: boolean;
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const store = useZaicodeTimers();
   const clock = store.clock;
   // Gated tick (T-67): `now` only advances when something displayed changes —
@@ -270,32 +266,32 @@ export function ZaicodeTopbarClock({
   const zone = zaicodeTimeZoneName(date);
   const datePart = [dateText, clock.showWeekNumber ? `W${zaicodeIsoWeek(date)}` : ""].filter(Boolean).join(" · ");
   const timePart = [time, clock.showTimeZone ? zone : ""].filter(Boolean).join(" · ");
-  const daypart = clock.showDaypart ? zaicodeDaypart(date.getHours()) : "";
+  const daypart = clock.showDaypart ? zaicodeDaypartText(date.getHours(), fmt) : "";
   const hasHead = Boolean(datePart || timePart || daypart);
   const narrowHidden = yieldToTitle ? NARROW_HEADER_HIDDEN : undefined;
 
   const tip = [
-    `${date.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" })} · ${formatZaicodeTimeOfDay(date, { seconds: true, hour12: clock.hour12 })} · week ${zaicodeIsoWeek(date)}`,
-    `Time zone: ${Intl.DateTimeFormat().resolvedOptions().timeZone}${zone ? ` (${zone})` : ""}`,
-    next ? `Next: ${describeZaicodeTimer(next, now)}` : "No timer set",
-    temp ? `Temp Timer: ${temp.fired ? "done" : format((temp.target - now) / 1000)}` : "",
+    `${date.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" })} · ${formatZaicodeTimeOfDay(date, { seconds: true, hour12: clock.hour12 })} · ${fmt("zaicode.timers.clockTip.weekLine", { week: zaicodeIsoWeek(date) })}`,
+    fmt("zaicode.timers.clockTip.zoneLine", { zone: `${Intl.DateTimeFormat().resolvedOptions().timeZone}${zone ? ` (${zone})` : ""}` }),
+    next ? fmt("zaicode.timers.clockTip.nextTimerLine", { describe: describeZaicodeTimer(next, now, fmt) }) : fmt("zaicode.timers.clockTip.noTimer"),
+    temp ? fmt("zaicode.timers.clockTip.tempLine", { rest: temp.fired ? fmt("zaicode.timers.clockTip.tempDone") : format((temp.target - now) / 1000) }) : "",
     productivity.state !== "idle"
-      ? `Productivity: ${describeZaicodeProductivity(productivity)}`
+      ? fmt("zaicode.timers.clockTip.productivityLine", { describe: describeZaicodeProductivity(productivity, fmt) })
       : "",
     intervalRule ? `${intervalRule.rule.name}: ${format(intervalRule.remaining ?? 0)}` : "",
     nextReset
-      ? `Next reset: ${nextReset.accountLabel} ${nextReset.windowLabel} in ${format((nextReset.at - now) / 1000)}`
+      ? fmt("zaicode.timers.clockTip.nextResetLine", { account: nextReset.accountLabel, window: nextReset.windowLabel, rest: format((nextReset.at - now) / 1000) })
       : "",
-    missed ? `${store.missed.length} alarm(s) went off while you were away` : "",
+    missed ? fmt("zaicode.timers.clockTip.missedLine", { count: store.missed.length }) : "",
   ].filter(Boolean);
   tip.push(
     "",
-    `Click: Timers · Shift+Click: Temp Timer +${store.temp.incrementMinutes}m · Ctrl+Click: work / break start-pause · Right-click: what to show`,
+    fmt("zaicode.timers.clockTip.clickHelp", { minutes: store.temp.incrementMinutes }),
   );
 
   return (
     <ZaicodeRightClickSettings
-      title="Title-bar clock"
+      title={fmt("zaicode.timers.clockTitleSettings")}
       preferenceKey="clock"
       panel={<ZaicodeClockSettingsPanel /
 >}
@@ -356,12 +352,12 @@ export function ZaicodeTopbarClock({
             className="font-semibold"
             style={{ color: temp.fired ? "#ff7b6b" : zaicodeTimerColor(temp, now) }}
           >
-            ⟲ {temp.fired ? "done" : format((temp.target - now) / 1000)}
+            ⟲ {temp.fired ? fmt("zaicode.timers.clockDoneShort") : format((temp.target - now) / 1000)}
           </span>
         ) : null}
         {clock.showProductivity && productivity.showInTopBar && productivity.state !== "idle" ? (
           <span className="font-semibold" style={{ color: zaicodeProductivityColor(productivity) }}>
-            {formatZaicodeClock(productivity.remaining)} {productivity.phase}
+            {formatZaicodeClock(productivity.remaining)} {fmt(productivity.phase === "work" ? "zaicode.timers.phaseWork" : "zaicode.timers.phaseBreak")}
             {productivity.state === "paused" ? " ॥" : ""}
           </span>
         ) : null}

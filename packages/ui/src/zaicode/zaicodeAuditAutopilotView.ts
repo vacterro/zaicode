@@ -20,6 +20,21 @@ import {
  * be a second opinion the operator could mistake for the engine's.
  */
 
+export const ZAICODE_AUDIT_AUTOPILOT_STATE_LABEL_ID: Record<ZaicodeAuditAutopilotState, string> = {
+  RUNNING: "zaicode.auditAutopilot.state.RUNNING",
+  PUBLISHING: "zaicode.auditAutopilot.state.PUBLISHING",
+  WAITING_EXECUTOR: "zaicode.auditAutopilot.state.WAITING_EXECUTOR",
+  RE_AUDITING: "zaicode.auditAutopilot.state.RE_AUDITING",
+  QUIESCENT: "zaicode.auditAutopilot.state.QUIESCENT",
+  PAUSED: "zaicode.auditAutopilot.state.PAUSED",
+  STOPPED: "zaicode.auditAutopilot.state.STOPPED",
+  CLEAN_VERIFIED: "zaicode.auditAutopilot.state.CLEAN_VERIFIED",
+  NO_PROGRESS: "zaicode.auditAutopilot.state.NO_PROGRESS",
+  BLOCKED: "zaicode.auditAutopilot.state.BLOCKED",
+  WAITING_AUTHORIZATION: "zaicode.auditAutopilot.state.WAITING_AUTHORIZATION",
+};
+
+/** Back-compat English label (tests) — prefer the Id map in UI. */
 export const ZAICODE_AUDIT_AUTOPILOT_STATE_LABEL: Record<ZaicodeAuditAutopilotState, string> = {
   RUNNING: "running",
   PUBLISHING: "publishing audit",
@@ -49,10 +64,15 @@ export interface ZaicodeAuditAutopilotRow {
   workspaceKey: string;
   projectName: string;
   state: ZaicodeAuditAutopilotState;
+  stateLabelId: string;
   stateLabel: string;
-  /** `iteration 3` or `no iteration yet`. */
+  /** `iteration 3` or `no iteration yet` (formatted from iterationId/iterationValues). */
+  iterationId: string;
+  iterationValues?: Record<string, string | number>;
   iteration: string;
   /** `1 of 2 clean` — the streak that actually decides convergence. */
+  cleanStreakId: string;
+  cleanStreakValues?: Record<string, string | number>;
   cleanStreak: string;
   openFindings: number;
   /** Why it stopped, verbatim from the parent, or null while it still runs. */
@@ -62,6 +82,8 @@ export interface ZaicodeAuditAutopilotRow {
    * stopped: the published layer another executor owns. Null otherwise, so the
    * panel never shows a wait that is not happening.
    */
+  waitingOnId?: string;
+  waitingOnValues?: Record<string, string | number>;
   waitingOn: string | null;
   /** True when the operator's next action is the only way forward. */
   needsOperator: boolean;
@@ -142,11 +164,18 @@ export function zaicodeAuditAutopilotRow(
     workspaceKey: project.workspaceKey,
     projectName: project.projectName,
     state: project.state,
+    stateLabelId: ZAICODE_AUDIT_AUTOPILOT_STATE_LABEL_ID[project.state],
     stateLabel: ZAICODE_AUDIT_AUTOPILOT_STATE_LABEL[project.state],
+    iterationId: project.iteration === 0 ? "zaicode.auditAutopilot.noIterationYet" : "zaicode.auditAutopilot.iterationN",
+    iterationValues: project.iteration === 0 ? undefined : { n: project.iteration },
     iteration: project.iteration === 0 ? "no iteration yet" : `iteration ${project.iteration}`,
+    cleanStreakId: "zaicode.auditAutopilot.cleanStreak",
+    cleanStreakValues: { clean: project.consecutiveClean, required },
     cleanStreak: `${project.consecutiveClean} of ${required} clean`,
     openFindings: zaicodeAuditAutopilotOpenFindings(project).length,
     stopReason: project.stop?.reason ?? null,
+    waitingOnId: wait ? "zaicode.auditAutopilot.waitingOn" : undefined,
+    waitingOnValues: wait ? { layer: wait.layerRel, workRef: wait.workRef ? ` (${wait.workRef})` : "", checks: wait.checks } : undefined,
     waitingOn: wait
       ? `${wait.layerRel}${wait.workRef ? ` (${wait.workRef})` : ""}, checked ${wait.checks} time(s)`
       : null,
@@ -227,7 +256,7 @@ export type ZaicodeAuditAutopilotStartPlan =
       maxIterations: number | null;
       projects: { workspaceKey: string; workspacePath: string; projectName: string }[];
     }
-  | { ok: false; reason: string };
+  | { ok: false; reason: string; reasonId?: string };
 
 /**
  * Validate the operator's Start before anything is sent.
@@ -241,14 +270,14 @@ export function zaicodeAuditAutopilotStartPlan(
   form: ZaicodeAuditAutopilotStartForm,
 ): ZaicodeAuditAutopilotStartPlan {
   if (form.projects.length === 0) {
-    return { ok: false, reason: "choose at least one project to audit" };
+    return { ok: false, reason: "zaicode.auditAutopilot.planNoProjects", reasonId: "zaicode.auditAutopilot.planNoProjects" };
   }
   if (form.mode === "UNTIL_CLEAN") {
     return { ok: true, mode: form.mode, maxIterations: null, projects: [...form.projects] };
   }
   const bound = Number(form.maxIterations.trim());
   if (!Number.isInteger(bound) || bound < 1) {
-    return { ok: false, reason: "a bounded run needs a whole number of iterations, at least 1" };
+    return { ok: false, reason: "zaicode.auditAutopilot.planBoundedInvalid", reasonId: "zaicode.auditAutopilot.planBoundedInvalid" };
   }
   return { ok: true, mode: form.mode, maxIterations: bound, projects: [...form.projects] };
 }
@@ -269,6 +298,7 @@ export interface ZaicodeAuditAutopilotEvent {
   /** What happened, in the campaign's own vocabulary. */
   transition: string;
   /** Who decided. Policy is spelled out; this panel never says "approved". */
+  decidedById?: string;
   decidedBy: string;
   /** The wave this belongs to, when the record carries one. */
   wave: string;
@@ -306,6 +336,7 @@ export function zaicodeAuditAutopilotEventHistory(
     .filter((record) => campaignIds.has(record.campaignId))
     .map((record) => ({
       transition: record.nextTransition,
+      decidedById: "zaicode.auditAutopilot.decidedByPolicy",
       decidedBy: "workflow policy — no human answered",
       wave: record.waveId || "—",
       at: record.timestamp,
@@ -324,13 +355,24 @@ export interface ZaicodeA3ProjectSummary {
   projectName: string;
   intent: "ON" | "OFF";
   effectiveStatus: ZaicodeA3ProjectEffectiveStatus;
+  effectiveStatusLabelId?: string;
   effectiveStatusLabel: string;
+  authorityId?: string;
+  authorityValues?: Record<string, string | number>;
   authority: string;
   campaignId: string | null;
+  currentIterationId?: string;
+  currentIterationValues?: Record<string, string | number>;
   currentIteration: string;
+  currentStageId?: string;
+  currentStageValues?: Record<string, string | number>;
   currentStage: string;
+  nextActionId?: string;
+  nextActionValues?: Record<string, string | number>;
   nextAction: string;
   lastCheckpoint: string | null;
+  blockerId?: string;
+  blockerValues?: Record<string, string | number>;
   blocker: string | null;
 }
 
@@ -374,71 +416,102 @@ export function zaicodeA3ProjectSummary(
     }
   }
 
+  const authorityId = grant
+    ? grant.checkpointDue
+      ? "zaicode.auditAutopilot.authorityCheckpoint"
+      : "zaicode.auditAutopilot.authorityPlain"
+    : intent === "ON"
+      ? "zaicode.auditAutopilot.authorityNoneWaiting"
+      : "zaicode.auditAutopilot.authorityNone";
+  const authorityValues = grant ? { source: grant.authoritySource, scope: grant.scope } : undefined;
   const authority = grant
     ? `${grant.authoritySource} (${grant.scope})${grant.checkpointDue ? " [checkpoint due]" : ""}`
     : intent === "ON"
       ? "None (WAITING_AUTHORIZATION)"
       : "None";
 
+  const currentIterationId = project && project.iteration > 0 ? "zaicode.auditAutopilot.iterationN" : "zaicode.auditAutopilot.currentIterationNone";
+  const currentIterationValues = project && project.iteration > 0 ? { n: project.iteration } : undefined;
   const currentIteration = project && project.iteration > 0 ? `iteration ${project.iteration}` : "none";
 
   const detail = project?.campaignId ? (details.find((d) => d.campaignId === project.campaignId) ?? null) : null;
+  let currentStageId: string = "zaicode.auditAutopilot.stageIdle";
+  let currentStageValues: Record<string, string | number> | undefined;
   let currentStage = "Idle / Not started";
   if (effectiveStatus === "WAITING_AUTHORIZATION") {
-    currentStage = "Waiting for operator authorization";
+    currentStageId = "zaicode.auditAutopilot.stageWaitingAuth"; currentStage = "Waiting for operator authorization";
   } else if (effectiveStatus === "STOPPED") {
-    currentStage = "Stopped";
+    currentStageId = "zaicode.auditAutopilot.stageStopped"; currentStage = "Stopped";
   } else if (effectiveStatus === "DISABLED") {
-    currentStage = "Disabled (A3 toggle OFF)";
+    currentStageId = "zaicode.auditAutopilot.stageDisabled"; currentStage = "Disabled (A3 toggle OFF)";
   } else if (effectiveStatus === "PAUSED") {
-    currentStage = "Paused";
+    currentStageId = "zaicode.auditAutopilot.stagePaused"; currentStage = "Paused";
   } else if (effectiveStatus === "WAITING_EXECUTOR") {
-    currentStage = `Waiting for SAIPEN remediation (${project?.executorWait?.layerRel ?? "inbox"})`;
+    const layer = project?.executorWait?.layerRel ?? "inbox";
+    currentStageId = "zaicode.auditAutopilot.stageWaitingRemediation";
+    currentStageValues = { layer };
+    currentStage = `Waiting for SAIPEN remediation (${layer})`;
   } else if (effectiveStatus === "PUBLISHING") {
-    currentStage = "Publishing combined Quick3 audit to SAIPEN";
+    currentStageId = "zaicode.auditAutopilot.stagePublishing"; currentStage = "Publishing combined Quick3 audit to SAIPEN";
   } else if (effectiveStatus === "RE_AUDITING") {
-    currentStage = "Re-auditing new source revision";
+    currentStageId = "zaicode.auditAutopilot.stageReauditing"; currentStage = "Re-auditing new source revision";
   } else if (effectiveStatus === "QUIESCENT") {
-    currentStage = "Quiescent (converged clean)";
+    currentStageId = "zaicode.auditAutopilot.stageQuiescent"; currentStage = "Quiescent (converged clean)";
   } else if (effectiveStatus === "CLEAN_VERIFIED") {
-    currentStage = "Clean verified (2 consecutive clean iterations)";
+    currentStageId = "zaicode.auditAutopilot.stageCleanVerified"; currentStage = "Clean verified (2 consecutive clean iterations)";
   } else if (effectiveStatus === "NO_PROGRESS") {
-    currentStage = "No progress (identical findings recurred)";
+    currentStageId = "zaicode.auditAutopilot.stageNoProgress"; currentStage = "No progress (identical findings recurred)";
   } else if (effectiveStatus === "BLOCKED") {
-    currentStage = `Blocked: ${project?.stop?.reason ?? "unresolved failure"}`;
+    const reason = project?.stop?.reason ?? "unresolved failure";
+    currentStageId = "zaicode.auditAutopilot.stageBlocked";
+    currentStageValues = { reason };
+    currentStage = `Blocked: ${reason}`;
   } else if (effectiveStatus === "RUNNING") {
-    currentStage = detail?.live?.jobId ? `Running Quick3 (${detail.live.jobId})` : "Running Quick3 wave";
+    if (detail?.live?.jobId) {
+      currentStageId = "zaicode.auditAutopilot.stageRunningJob";
+      currentStageValues = { jobId: detail.live.jobId };
+      currentStage = `Running Quick3 (${detail.live.jobId})`;
+    } else {
+      currentStageId = "zaicode.auditAutopilot.stageRunningWave"; currentStage = "Running Quick3 wave";
+    }
   }
 
+  let nextActionId: string = "zaicode.auditAutopilot.nextNone";
   let nextAction = "None";
   if (effectiveStatus === "WAITING_AUTHORIZATION") {
-    nextAction = "Supply operator persistent grant in SAIPEN (goal / authorize-goal)";
+    nextActionId = "zaicode.auditAutopilot.nextSupplyGrant"; nextAction = "Supply operator persistent grant in SAIPEN (goal / authorize-goal)";
   } else if (effectiveStatus === "DISABLED") {
-    nextAction = "Toggle A3 Autopilot ON to start autonomous pipeline";
+    nextActionId = "zaicode.auditAutopilot.nextToggleOn"; nextAction = "Toggle A3 Autopilot ON to start autonomous pipeline";
   } else if (effectiveStatus === "PAUSED") {
-    nextAction = "Resume campaign";
+    nextActionId = "zaicode.auditAutopilot.nextResume"; nextAction = "Resume campaign";
   } else if (effectiveStatus === "STOPPED") {
-    nextAction = "None (campaign stopped)";
+    nextActionId = "zaicode.auditAutopilot.nextStopped"; nextAction = "None (campaign stopped)";
   } else if (effectiveStatus === "WAITING_EXECUTOR") {
-    nextAction = "Observe SAIPEN remediation worker progress";
+    nextActionId = "zaicode.auditAutopilot.nextObserve"; nextAction = "Observe SAIPEN remediation worker progress";
   } else if (effectiveStatus === "PUBLISHING") {
-    nextAction = "Deliver standalone Markdown into canonical audit/ inbox";
+    nextActionId = "zaicode.auditAutopilot.nextDeliver"; nextAction = "Deliver standalone Markdown into canonical audit/ inbox";
   } else if (effectiveStatus === "RE_AUDITING") {
-    nextAction = "Execute fresh 3-wave Quick3 against new source revision";
+    nextActionId = "zaicode.auditAutopilot.nextExecuteFresh"; nextAction = "Execute fresh 3-wave Quick3 against new source revision";
   } else if (effectiveStatus === "QUIESCENT") {
-    nextAction = "Resting quiet; awaits source revision change";
+    nextActionId = "zaicode.auditAutopilot.nextResting"; nextAction = "Resting quiet; awaits source revision change";
   } else if (effectiveStatus === "RUNNING") {
-    nextAction = "Execute Quick3 wave inspection";
+    nextActionId = "zaicode.auditAutopilot.nextExecuteWave"; nextAction = "Execute Quick3 wave inspection";
   }
 
   const lastCheckpoint = campaign?.updatedAt ?? null;
 
+  let blockerId: string | undefined;
+  let blockerValues: Record<string, string | number> | undefined;
   let blocker: string | null = null;
   if (effectiveStatus === "WAITING_AUTHORIZATION") {
+    blockerId = "zaicode.auditAutopilot.blockerAuthority";
     blocker = "T-424 authority dependency: missing persistent SAIPEN grant";
   } else if (project?.stop?.reason) {
-    blocker = `${project.stop.code}: ${project.stop.reason}`;
+    blockerId = "zaicode.auditAutopilot.blockerCodeReason";
+    blockerValues = { code: project.stop.code ?? "", reason: project.stop.reason };
+    blocker = project.stop.reason ? `${project.stop.code}: ${project.stop.reason}` : null;
   } else if (effectiveStatus === "BLOCKED") {
+    blockerId = "zaicode.auditAutopilot.blockerBlockedByError";
     blocker = "Blocked by error";
   }
 
@@ -448,13 +521,23 @@ export function zaicodeA3ProjectSummary(
     projectName,
     intent,
     effectiveStatus,
+    effectiveStatusLabelId: ZAICODE_AUDIT_AUTOPILOT_STATE_LABEL_ID[effectiveStatus as ZaicodeAuditAutopilotState] ?? undefined,
     effectiveStatusLabel: ZAICODE_AUDIT_AUTOPILOT_STATE_LABEL[effectiveStatus as ZaicodeAuditAutopilotState] ?? effectiveStatus,
+    authorityId,
+    authorityValues,
     authority,
     campaignId: campaign?.autopilotId ?? null,
+    currentIterationId,
+    currentIterationValues,
     currentIteration,
+    currentStageId,
+    currentStageValues,
     currentStage,
+    nextActionId,
     nextAction,
     lastCheckpoint,
+    blockerId,
+    blockerValues,
     blocker,
   };
 }

@@ -17,6 +17,7 @@ export interface ZaicodeCompactCeilingPreset {
   value: number;
   label: string;
   title: string;
+  titleId: string;
 }
 
 /**
@@ -27,11 +28,11 @@ export const ZAICODE_COMPACT_CEILING_PRESETS: readonly ZaicodeCompactCeilingPres
   {
     value: ZAICODE_COMPACT_CEILING_MODEL_WINDOW,
     label: "Model window",
-    title: "No cap: compact near the model's own context window.",
+    title: "No cap: compact near the model's own context window.", titleId: "zaicode.settings.contextCeiling.model.title",
   },
-  { value: 200_000, label: "200k", title: "Economy preset: plan for a 200k window." },
-  { value: 400_000, label: "400k", title: "Roomier window, fewer compactions." },
-  { value: 1_000_000, label: "1M", title: "Only compact when the model's own window is almost full." },
+  { value: 200_000, label: "200k", title: "Economy preset: plan for a 200k window.", titleId: "zaicode.settings.contextCeiling.200k.title" },
+  { value: 400_000, label: "400k", title: "Roomier window, fewer compactions.", titleId: "zaicode.settings.contextCeiling.400k.title" },
+  { value: 1_000_000, label: "1M", title: "Only compact when the model's own window is almost full.", titleId: "zaicode.settings.contextCeiling.1m.title" },
 ];
 
 export function isZaicodeCompactCeilingPreset(tokens: number): boolean {

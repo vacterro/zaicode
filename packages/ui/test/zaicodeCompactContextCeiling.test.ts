@@ -130,7 +130,7 @@ test("the Settings screen writes the setting and never invents a ceiling of its 
   assert.match(component, /update\(\{ compactContextCeilingTokens: tokens \}\)/);
   assert.match(component, /parseZaicodeCompactCeilingThousands\(customK\)/);
   assert.match(component, /ZAICODE_COMPACT_CEILING_PRESETS\.map/);
-  assert.match(component, /Context &amp; compaction/);
+  assert.match(component, /fmt\("zaicode\.settings\.context\.title"\)/);
   // The old hardcode must not survive behind the control.
   assert.doesNotMatch(component, /200_000\s*;/);
 });

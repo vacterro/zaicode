@@ -97,7 +97,7 @@ test("Wave 3 C: every declared cue has a row, and every row is a known cue", () 
   assert.equal(ZAICODE_ACTION_CUE_DEFS.length, ZAICODE_ACTION_CUE_IDS.length);
   for (const cue of ZAICODE_ACTION_CUE_DEFS) {
     assert.ok(ids.has(cue.id), `${cue.id} is declared`);
-    assert.ok(cue.label.length > 0 && cue.hint.length > 0, `${cue.id} is labelled for a human`);
+    assert.ok(cue.labelId.length > 0 && cue.hintId.length > 0, `${cue.id} is labelled for a human`);
   }
   for (const required of ["agent.reasoning.start", "agent.read", "agent.search", "agent.edit", "agent.create", "agent.shell", "agent.tool", "agent.plan", "agent.response.start", "agent.response.end", "agent.attention"]) {
     assert.ok(ids.has(required), `the wave asks for ${required}`);

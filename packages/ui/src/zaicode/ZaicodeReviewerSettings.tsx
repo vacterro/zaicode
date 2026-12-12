@@ -10,6 +10,7 @@ import { cn } from "@/components/lib/utils.js";
 import { ZaicodePrefSegment, ZaicodeRightClickSettings } from "./ZaicodePrefControls.js";
 import { useZaicodeAuditStore } from "./zaicodeAuditStore.js";
 import { ZaicodeSidebarAutoButton } from "./ZaicodeAutoSettings.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 /**
  * T-737: the independent Reviewer control. Three modes per stable project
@@ -48,11 +49,24 @@ const MODE_LABEL: Record<ZaicodeReviewerMode, string> = {
   auto: "AUTO",
 };
 
-function modeLabel(mode: ZaicodeReviewerMode): string {
-  return MODE_LABEL[mode];
+const MODE_LABEL_IDS: Record<ZaicodeReviewerMode, string> = {
+  off: "zaicode.reviewer.mode.off.label",
+  advisory: "zaicode.reviewer.mode.advisory.label",
+  auto: "zaicode.reviewer.mode.auto.label",
+};
+
+const MODE_BEHAVIOR_IDS: Record<ZaicodeReviewerMode, string> = {
+  off: "zaicode.reviewer.mode.off.behavior",
+  advisory: "zaicode.reviewer.mode.advisory.behavior",
+  auto: "zaicode.reviewer.mode.auto.behavior",
+};
+
+function modeLabel(mode: ZaicodeReviewerMode, fmt?: (id: string, values?: Record<string, string | number>) => string): string {
+  return fmt ? fmt(MODE_LABEL_IDS[mode]) : MODE_LABEL[mode];
 }
 
-function modeBehavior(mode: ZaicodeReviewerMode): string {
+function modeBehavior(mode: ZaicodeReviewerMode, fmt?: (id: string, values?: Record<string, string | number>) => string): string {
+  if (fmt) return fmt(MODE_BEHAVIOR_IDS[mode]);
   if (mode === "off") return "No automatic independent review, no automatic correction.";
   if (mode === "advisory") return "Read-only review and findings; no automatic repair.";
   return "Authorized review; validated findings may be handed to the executor.";
@@ -67,6 +81,8 @@ export function ZaicodeReviewerSettingsPanel({
   workspaceKey?: string;
   projectName?: string;
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const auto = useZaicodeAuditStore();
   const key = workspaceKey.trim();
   const effective = reviewerPolicyOf(auto, key);
@@ -83,49 +99,46 @@ export function ZaicodeReviewerSettingsPanel({
   return (
     <div className="flex flex-col gap-2" data-zaicode-reviewer-settings>
       <ZaicodePrefSegment
-        label="Apply REV settings to"
+        label={fmt("zaicode.reviewer.applyToLabel")}
         value={scope}
         options={[
-          { value: "global", label: "Global" },
-          { value: "project", label: "Current project" },
+          { value: "global", label: fmt("zaicode.reviewer.scopeGlobal") },
+          { value: "project", label: fmt("zaicode.reviewer.scopeProject") },
         ]}
         disabled={disabled || !key}
         onChange={(value) => setScope(value as "global" | "project")}
       />
       <p className="text-foreground-subtle">
         {editingProject
-          ? `Editing ${projectName || key}: writes a project override.`
+          ? fmt("zaicode.reviewer.editingProject", { name: projectName || key })
           : key
-            ? `Editing the global default. Project ${projectName || key} currently resolves to ${modeLabel(effective.mode)}.`
-            : "No project selected: this edits the global default."}
+            ? fmt("zaicode.reviewer.editingGlobalNamed", { name: projectName || key, mode: modeLabel(effective.mode, fmt) })
+            : fmt("zaicode.reviewer.editingGlobal")}
       </p>
       <p data-zaicode-reviewer-effective={effective.mode} className="text-foreground-subtle">
-        Effective: {modeLabel(effective.mode)} ·{" "}
-        {effective.source === "project"
-          ? "Project override"
-          : effective.source === "global"
-            ? "Global default"
-            : "Legacy autoAudits"}
+        {fmt("zaicode.reviewer.effectiveLine", {
+          mode: modeLabel(effective.mode, fmt),
+          source: fmt(effective.source === "project" ? "zaicode.reviewer.sourceProject" : effective.source === "global" ? "zaicode.reviewer.sourceGlobal" : "zaicode.reviewer.sourceLegacy"),
+        })}
       </p>
       <ZaicodePrefSegment
-        label="Independent Reviewer"
+        label={fmt("zaicode.reviewer.segmentLabel")}
         value={effective.mode}
         options={[
-          { value: "off", label: "OFF" },
-          { value: "advisory", label: "ADVISORY" },
-          { value: "auto", label: "AUTO" },
+          { value: "off", label: fmt(MODE_LABEL_IDS.off) },
+          { value: "advisory", label: fmt(MODE_LABEL_IDS.advisory) },
+          { value: "auto", label: fmt(MODE_LABEL_IDS.auto) },
         ]}
         disabled={disabled}
         onChange={(mode) => save(mode as ZaicodeReviewerMode, editingProject)}
       />
       <ul className="list-disc pl-4 text-[11px] leading-tight text-foreground-subtle">
-        <li><strong>OFF:</strong> {modeBehavior("off")}</li>
-        <li><strong>ADVISORY:</strong> {modeBehavior("advisory")}</li>
-        <li><strong>AUTO:</strong> {modeBehavior("auto")}</li>
+        <li><strong>{fmt(MODE_LABEL_IDS.off)}:</strong> {modeBehavior("off", fmt)}</li>
+        <li><strong>{fmt(MODE_LABEL_IDS.advisory)}:</strong> {modeBehavior("advisory", fmt)}</li>
+        <li><strong>{fmt(MODE_LABEL_IDS.auto)}:</strong> {modeBehavior("auto", fmt)}</li>
       </ul>
       <p className="text-ui-xs text-foreground-subtlest">
-        REV is separate from AUTO and DIR. Turning it OFF never stops continuation, the Director or
-        the executor; mandatory SAIPEN verification still applies.
+        {fmt("zaicode.reviewer.separateNote")}
       </p>
       {key ? (
         <button
@@ -134,7 +147,7 @@ export function ZaicodeReviewerSettingsPanel({
           disabled={disabled || !overrides?.reviewerMode}
           onClick={() => save(null, true)}
         >
-          Use the global default for this project
+          {fmt("zaicode.reviewer.useGlobalForProject")}
         </button>
       ) : null}
       {auto.error ? <p role="alert" className="text-error">{auto.error}</p> : null}
@@ -153,16 +166,19 @@ export function ZaicodeSidebarReviewerButton({
   workspaceKey?: string;
   projectName?: string;
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const auto = useZaicodeAuditStore();
   const key = workspaceKey.trim();
   const policy = reviewerPolicyOf(auto, key);
   const on = policy.mode !== "off";
   const next = zaicodeReviewerToggleMode(policy);
-  const source = policy.source === "project" ? "Project" : policy.source === "global" ? "Global" : "Legacy";
+  const sourceId = policy.source === "project" ? "zaicode.reviewer.sourceProjectShort" : policy.source === "global" ? "zaicode.reviewer.sourceGlobalShort" : "zaicode.reviewer.sourceLegacyShort";
+  const source = fmt(sourceId);
   return (
     <ZaicodeRightClickSettings
       key={key}
-      title="REV settings (independent Reviewer)"
+      title={fmt("zaicode.reviewer.settingsTitle")}
       preferenceKey="sessionActions"
       panel={<ZaicodeReviewerSettingsPanel audits={audits} workspaceKey={key} projectName={projectName} />}
       className="min-w-0"
@@ -177,9 +193,15 @@ export function ZaicodeSidebarReviewerButton({
             : "border-border text-foreground-subtle",
         )}
         aria-pressed={on}
-        aria-label={`Reviewer ${on ? modeLabel(policy.mode) : "OFF"} · ${source}`}
+        aria-label={fmt("zaicode.reviewer.buttonAria", { mode: on ? modeLabel(policy.mode, fmt) : fmt(MODE_LABEL_IDS.off), source })}
         disabled={!audits || auto.policySaving}
-        title={`Independent Reviewer ${modeLabel(policy.mode)}: ${source}${key ? ` · ${projectName || key}` : " default"}.\n${modeBehavior(policy.mode)}\nClick: turn ${on ? "OFF" : modeLabel(next)}. Right-click: choose OFF / ADVISORY / AUTO and its scope.`}
+        title={fmt("zaicode.reviewer.buttonTitle", {
+          mode: modeLabel(policy.mode, fmt),
+          source,
+          project: key ? fmt("zaicode.reviewer.buttonTitleProject", { project: projectName || key }) : fmt("zaicode.reviewer.buttonTitleDefault"),
+          behavior: modeBehavior(policy.mode, fmt),
+          next: on ? fmt(MODE_LABEL_IDS.off) : modeLabel(next, fmt),
+        })}
         onClick={() => {
           if (audits) void auto.setReviewerMode(audits, next, key || undefined);
         }}
@@ -188,7 +210,7 @@ export function ZaicodeSidebarReviewerButton({
         data-zaicode-reviewer-next={next}
       >
         <span className="truncate max-w-full text-center leading-tight">
-          Rev {on ? modeLabel(policy.mode) : "OFF"}
+          {fmt("zaicode.reviewer.buttonWord", { mode: on ? modeLabel(policy.mode, fmt) : fmt(MODE_LABEL_IDS.off) })}
         </span>
         <span className="truncate max-w-full text-center text-ui-xs font-normal leading-tight opacity-80">
           {source}

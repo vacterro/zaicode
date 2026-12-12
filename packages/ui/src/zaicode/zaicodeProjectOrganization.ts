@@ -170,3 +170,10 @@ export const ZAICODE_PROJECT_DESTRUCTIVE_LABELS = {
   unfile: "Move to No folder",
   deleteFolder: "Delete folder (projects are kept)",
 } as const;
+
+export const ZAICODE_PROJECT_DESTRUCTIVE_LABEL_IDS = {
+  removeFromFolder: "zaicode.projectOrg.removeFromFolder",
+  unpin: "zaicode.projectOrg.unpin",
+  unfile: "zaicode.projectOrg.unfile",
+  deleteFolder: "zaicode.projectOrg.deleteFolder",
+} as const;

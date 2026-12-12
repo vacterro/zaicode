@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { ZCodeIntlProvider } from "../src/i18n/IntlProvider.js";
 import { emptyZaicodeStatsTotals, type ZaicodeHomeStats, type ZaicodeStatsTotals } from "@zcode/shared";
 import { ZaicodeHomeTokenRibbon } from "../src/zaicode/home/ZaicodeHomeStatsCards.js";
 import { normalizeZaicodeHomePrefs } from "../src/zaicode/home/zaicodeHomePrefs.js";
@@ -26,7 +27,7 @@ function stats(state: "fresh" | "stale"): ZaicodeHomeStats {
 }
 
 test("the SAIHOME token ribbon lists today, yesterday, week, month and all time in that order", () => {
-  const html = renderToStaticMarkup(createElement(ZaicodeHomeTokenRibbon, { stats: stats("fresh"), error: null }));
+  const html = renderToStaticMarkup(createElement(ZCodeIntlProvider, { initialLocale: "en-US" }, createElement(ZaicodeHomeTokenRibbon, { stats: stats("fresh"), error: null })));
   const labels = [...html.matchAll(/>(TODAY|YDAY|WEEK|MONTH|ALL)</g)].map((match) => match[1]);
   assert.deepEqual(labels, ["TODAY", "YDAY", "WEEK", "MONTH", "ALL"]);
   assert.match(html, /data-zaicode-token-ribbon/);
@@ -35,9 +36,9 @@ test("the SAIHOME token ribbon lists today, yesterday, week, month and all time 
 });
 
 test("stale statistics are marked, missing statistics render nothing", () => {
-  const html = renderToStaticMarkup(createElement(ZaicodeHomeTokenRibbon, { stats: stats("fresh"), error: "timeout" }));
+  const html = renderToStaticMarkup(createElement(ZCodeIntlProvider, { initialLocale: "en-US" }, createElement(ZaicodeHomeTokenRibbon, { stats: stats("fresh"), error: "timeout" })));
   assert.match(html, /\(stale\)/);
-  assert.equal(renderToStaticMarkup(createElement(ZaicodeHomeTokenRibbon, { stats: null, error: null })), "");
+  assert.equal(renderToStaticMarkup(createElement(ZCodeIntlProvider, { initialLocale: "en-US" }, createElement(ZaicodeHomeTokenRibbon, { stats: null, error: null }))), "");
 });
 
 test("the ribbon is on by default and the operator's choice is kept", () => {

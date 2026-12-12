@@ -1,5 +1,6 @@
 import type { ImportPreview } from "@/zaicode/zaicodePresetApply.js";
 import { importPreviewLines, presetDateLabel } from "@/zaicode/zaicodePresetLabels.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 /**
  * What an imported preset file would do, shown before anything is stored (T-125): what page it is for, what it
@@ -28,12 +29,14 @@ export function ZaicodePresetImportPreview({
   onAddAndApply: () => void;
   onCancel: () => void;
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const notes = preview.notes;
-  const made = [presetDateLabel(preview.file.createdAt), preview.file.app ? `by ${preview.file.app}` : ""].filter(Boolean).join(" · ");
+  const made = [presetDateLabel(preview.file.createdAt), preview.file.app ? fmt("zaicode.settings.presetImport.byApp", { app: preview.file.app }) : ""].filter(Boolean).join(" · ");
   return (
     <div className="flex flex-col gap-2" data-zaicode-preset-import>
       <div>
-        <div className="text-ui-base text-foreground">Import a {sectionTitle} preset</div>
+        <div className="text-ui-base text-foreground">{fmt("zaicode.settings.presetImport.title", { section: sectionTitle })}</div>
         {made ? <div className="text-foreground-subtlest">{made}</div> : null}
       </div>
       <ul className="flex flex-col gap-1 text-foreground-subtle">
@@ -49,24 +52,24 @@ export function ZaicodePresetImportPreview({
         </ul>
       ) : null}
       <label className="flex items-center gap-2 text-foreground-subtle">
-        Name
+        {fmt("zaicode.settings.presetImport.nameWord")}
         <input
           value={name}
           maxLength={60}
-          aria-label="Name for the imported preset"
+          aria-label={fmt("zaicode.settings.presetImport.nameLabel")}
           className="min-w-0 flex-1 border border-border bg-background px-1 text-foreground"
           onChange={(event) => onName(event.target.value)}
         />
       </label>
       <div className="flex flex-wrap items-center gap-1">
         <button type="button" className={button} disabled={busy} onClick={onAddAndApply}>
-          Add and apply
+          {fmt("zaicode.settings.presetImport.addApply")}
         </button>
         <button type="button" className={button} disabled={busy} onClick={onAdd}>
-          Add to list
+          {fmt("zaicode.settings.presetImport.addList")}
         </button>
         <button type="button" className={button} disabled={busy} onClick={onCancel}>
-          Cancel
+          {fmt("zaicode.settings.presetImport.cancel")}
         </button>
       </div>
     </div>

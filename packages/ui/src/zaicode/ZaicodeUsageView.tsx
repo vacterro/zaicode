@@ -45,6 +45,7 @@ import {
   type ZaicodeUsageRefreshSeconds,
 } from "./zaicodeUsage.js";
 import { ZaicodeUsageEfficiency } from "./ZaicodeUsageEfficiency.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 function UsageChoice({
   selected,
@@ -67,6 +68,8 @@ function UsageChoice({
 }
 
 export function ZaicodeUsageView({ sidebar = false }: { sidebar?: boolean }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const period = useZaicodeUsage((state) => state.period);
   const scope = useZaicodeUsage((state) => state.scope);
   const recentTimeFormat = useZaicodeUsage((state) => state.recentTimeFormat);
@@ -211,8 +214,8 @@ export function ZaicodeUsageView({ sidebar = false }: { sidebar?: boolean }) {
       void readOptimization();
       try {
         if (scope !== "global") {
-          if (!projectPath || (scope === "session" && !sessionId)) throw new Error(scope === "session" ? "Open a session to see its router usage." : "Open a project to see its router usage.");
-          if (!services?.zaicodeStatsService) throw new Error("Recorded router usage is unavailable in this workspace.");
+          if (!projectPath || (scope === "session" && !sessionId)) throw new Error(scope === "session" ? fmt("zaicode.usage.openSessionUsage") : fmt("zaicode.usage.openProjectUsage"));
+          if (!services?.zaicodeStatsService) throw new Error(fmt("zaicode.usage.unavailableWorkspace"));
           const view = await services.providerSettingsService.getView();
           const result = await services.zaicodeStatsService.getRouterUsage({
             providerIds: zaicodeUsageRouterProviderIds(view, useZaicodeRouter.getState().info?.url),
@@ -230,7 +233,7 @@ export function ZaicodeUsageView({ sidebar = false }: { sidebar?: boolean }) {
         }
         const bridge = getZaicodeRouterBridge();
         if (!bridge?.callZaicodeRouter)
-          throw new Error("Usage requires the ZAICODE desktop connection to 9router.");
+          throw new Error(fmt("zaicode.usage.needsDesktop"));
         const [stats, trend] = await Promise.all([
           bridge.callZaicodeRouter({ method: "GET", path: `/api/usage/stats?period=${period}` }),
           bridge.callZaicodeRouter({
@@ -239,11 +242,11 @@ export function ZaicodeUsageView({ sidebar = false }: { sidebar?: boolean }) {
           }),
         ]);
         if (disposed) return;
-        if (!stats.ok) throw new Error(stats.message || "9router usage is unavailable.");
+        if (!stats.ok) throw new Error(stats.message || fmt("zaicode.usage.unavailable"));
         hasSnapshot.current = true;
         setData(normalizeZaicodeUsage(stats.data));
         setChart(trend.ok ? normalizeZaicodeUsageChart(trend.data) : []);
-        setError(trend.ok ? "" : `Trend unavailable: ${trend.message}`);
+        setError(trend.ok ? "" : fmt("zaicode.usage.trendUnavailable", { message: trend.message }));
         const stamp = Date.now();
         setUpdatedAt(stamp); setNow(stamp); setFailures(0);
       } catch (failure) {
@@ -292,12 +295,12 @@ export function ZaicodeUsageView({ sidebar = false }: { sidebar?: boolean }) {
   // the header jump or flash the word "reading" at the operator.
   const freshness = zaicodeUsageFreshness(updatedAt, now);
   const statusText = firstLoad
-    ? "Reading usage…"
+    ? fmt("zaicode.usage.reading")
     : updatedAt
-      ? `Updated ${formatZaicodeUsageUpdated(updatedAt)}`
+      ? fmt("zaicode.usage.updatedLine", { when: formatZaicodeUsageUpdated(updatedAt) })
       : error
-        ? "9router is not answering"
-        : "Waiting for 9router";
+        ? fmt("zaicode.usage.notAnswering")
+        : fmt("zaicode.usage.waiting");
   const statusDot =
     freshness === "fresh"
       ? "bg-emerald-500"
@@ -305,10 +308,10 @@ export function ZaicodeUsageView({ sidebar = false }: { sidebar?: boolean }) {
         ? "bg-amber-500"
         : "bg-foreground/30";
   const statusTitle = firstLoad
-    ? "Reading 9router for the first time."
+    ? fmt("zaicode.usage.firstReadingTitle")
     : updatedAt
-      ? `${freshness === "fresh" ? "Fresh" : "Getting old"} — last successful reading at ${formatZaicodeUsageUpdated(updatedAt)}.`
-      : "No successful reading yet.";
+      ? fmt(freshness === "fresh" ? "zaicode.usage.freshTitle" : "zaicode.usage.gettingOldTitle", { when: formatZaicodeUsageUpdated(updatedAt) })
+      : fmt("zaicode.usage.noReadingYet");
   const values = chart.map((row) => row[metric]);
   const peak = Math.max(1, ...values);
   const points = values
@@ -330,14 +333,14 @@ export function ZaicodeUsageView({ sidebar = false }: { sidebar?: boolean }) {
       data-zaicode-help="usage"
       className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-background text-foreground"
       data-zaicode-usage={sidebar ? "sidebar" : "page"}
-      aria-label="9router Usage"
+      aria-label={fmt("zaicode.usage.title")}
     >
       {/* The fixed global copy starts right under the window caption, where
           Electron treats the top strip as a window-drag area and swallows the
           click before the button sees it. Marking the whole row no-drag keeps
           Full page / Close live in that copy too. */}
       <header className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-border p-2 pointer-events-auto [app-region:no-drag]">
-        <strong className="mr-2">9router Usage</strong>
+        <strong className="mr-2">{fmt("zaicode.usage.title")}</strong>
         <span
           data-zaicode-usage-scope-badge={scope}
           className={cn(
@@ -357,37 +360,23 @@ export function ZaicodeUsageView({ sidebar = false }: { sidebar?: boolean }) {
           variant="ghost"
           onClick={() => (sidebar ? openZaicodeUsage("page") : toggleZaicodeUsageSidebar())}
         >
-          {sidebar ? "Full page" : "Sidebar"}
+          {sidebar ? fmt("zaicode.usage.fullPage") : fmt("zaicode.usage.sidebarWord")}
         </Button>
         <Button size="sm" variant="ghost" onClick={() => openZaicodeUsage("closed")}>
-          Close
+          {fmt("zaicode.usage.closeWord")}
         </Button>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto p-2">
         <p className="mb-2 text-ui-caption text-foreground-subtle">
-          {scoped ? (
-            <>
-              Recorded 9router traffic for this {scope}. Unmonitored direct provider routes bypass 9router. Unattributed traffic remains in{" "}
-              <button
-                type="button"
-                className="underline underline-offset-2 hover:text-foreground inline cursor-pointer"
-                onClick={() => useZaicodeUsage.setState({ scope: "global" })}
-              >
-                Global
-              </button>
-              .
-            </>
-          ) : (
-            "All traffic through this 9router, including ZAICODE and other clients."
-          )}
+          {scoped ? fmt("zaicode.usage.scopedIntro", { scope, global: fmt("zaicode.usage.globalWord") }) : fmt("zaicode.usage.allTrafficNote")}
         </p>
-        <div className="mb-2 flex flex-wrap items-center gap-1" aria-label="Usage scope">
+        <div className="mb-2 flex flex-wrap items-center gap-1" aria-label={fmt("zaicode.usage.scopeAria")}>
           {(["global", "project", "session"] as const).map((value) => <UsageChoice key={value} selected={scope === value}
             aria-pressed={scope === value} disabled={value === "project" ? !projectPath : value === "session" ? !sessionId : false}
-            title={value === "project" ? projectPath ?? "Open a project" : value === "session" ? sessionId ?? "Open a session" : "All 9router clients"}
-            onClick={() => useZaicodeUsage.setState({ scope: value })}>{value === "global" ? "Global" : value === "project" ? "Project" : "Session"}</UsageChoice>)}
+            title={value === "project" ? projectPath ?? fmt("zaicode.usage.openProject") : value === "session" ? sessionId ?? fmt("zaicode.usage.openSession") : fmt("zaicode.usage.allClients")}
+            onClick={() => useZaicodeUsage.setState({ scope: value })}>{value === "global" ? fmt("zaicode.usage.globalWord") : value === "project" ? fmt("zaicode.usage.scopeProject") : fmt("zaicode.usage.scopeSession")}</UsageChoice>)}
         </div>
-        <div className="mb-2 flex flex-wrap items-center gap-1" aria-label="Usage period">
+        <div className="mb-2 flex flex-wrap items-center gap-1" aria-label={fmt("zaicode.usage.periodAria")}>
           {ZAICODE_USAGE_PERIODS.map((value) => (
             <UsageChoice
               key={value}
@@ -395,7 +384,7 @@ export function ZaicodeUsageView({ sidebar = false }: { sidebar?: boolean }) {
               aria-pressed={period === value}
               onClick={() => useZaicodeUsage.setState({ period: value })}
             >
-              {value === "today" ? "Today" : value === "all" ? "All" : value.toUpperCase()}
+              {value === "today" ? fmt("zaicode.usage.periodToday") : value === "all" ? fmt("zaicode.usage.periodAll") : fmt(`zaicode.usage.period${value}Upper`)}
             </UsageChoice>
           ))}
           <Button
@@ -406,21 +395,21 @@ export function ZaicodeUsageView({ sidebar = false }: { sidebar?: boolean }) {
             data-zaicode-usage-refresh-pending={refreshing ? "yes" : "no"}
             title={
               refreshing
-                ? "Refreshing the reading now."
-                : "Read the router again now (live polling continues on its own interval)."
+                ? fmt("zaicode.usage.refreshingTitle")
+                : fmt("zaicode.usage.refreshTitle")
             }
             onClick={() => setRevision((value) => value + 1)}
           >
-            Refresh
+            {fmt("zaicode.usage.refresh")}
           </Button>
           <label className="flex items-center gap-1 text-ui-caption cursor-pointer select-none">
             <Checkbox
               checked={auto}
               onCheckedChange={(val) => setAuto(Boolean(val))}
             />
-            Live ·
+            {fmt("zaicode.usage.liveWord")}
             <select
-              aria-label="Live refresh interval"
+              aria-label={fmt("zaicode.usage.liveIntervalAria")}
               data-zaicode-usage-refresh
               className="border border-border bg-background text-ui-caption"
               disabled={!auto}
@@ -460,8 +449,8 @@ export function ZaicodeUsageView({ sidebar = false }: { sidebar?: boolean }) {
         {error ? (
           <p role="alert" className="mb-2 border border-destructive p-2 text-destructive">
             {error}
-            {failures >= 3 ? " · 9router has missed several readings in a row." : ""}
-            {updatedAt ? " · Showing the last successful reading." : ""}
+            {failures >= 3 ? fmt("zaicode.usage.missedSeveral") : ""}
+            {updatedAt ? fmt("zaicode.usage.showingLastGood") : ""}
           </p>
         ) : null}
         <div
@@ -471,8 +460,8 @@ export function ZaicodeUsageView({ sidebar = false }: { sidebar?: boolean }) {
           )}
         >
           <div className="min-w-0 border border-border p-2 bg-surface/30">
-            <span className="block text-ui-caption text-foreground-subtle" title="Total completed model requests">
-              Requests
+            <span className="block text-ui-caption text-foreground-subtle" title={fmt("zaicode.usage.requestsTitle")}>
+              {fmt("zaicode.usage.requestsLabel")}
             </span>
             <strong className="break-all tabular-nums text-ui-base font-semibold block" title={totals ? exactNumber(totals.requests) : undefined}>
               {totals?.requests === undefined ? "—" : number(totals.requests)}
@@ -481,10 +470,10 @@ export function ZaicodeUsageView({ sidebar = false }: { sidebar?: boolean }) {
           <div className="min-w-0 border border-border p-2 bg-surface/30">
             <span
               className="inline-flex items-center gap-1 text-ui-caption text-foreground-subtle"
-              title="Input tokens: prompt context sent to model (incoming direction)"
+              title={fmt("zaicode.usage.inputTitle")}
             >
-              <ArrowDown className="size-3 text-sky-500 shrink-0" aria-label="Input direction" />
-              <span>Input</span>
+              <ArrowDown className="size-3 text-sky-500 shrink-0" aria-label={fmt("zaicode.usage.inputDirection")} />
+              <span>{fmt("zaicode.usage.inputWord")}</span>
             </span>
             <strong className="break-all tabular-nums text-ui-base font-semibold block">
               {totals?.input === undefined ? "—" : number(totals.input)}
@@ -493,10 +482,10 @@ export function ZaicodeUsageView({ sidebar = false }: { sidebar?: boolean }) {
           <div className="min-w-0 border border-border p-2 bg-surface/30">
             <span
               className="inline-flex items-center gap-1 text-ui-caption text-foreground-subtle"
-              title="Cached tokens: reused prompt cache (cache read/write)"
+              title={fmt("zaicode.usage.cachedTitle")}
             >
-              <Database className="size-3 text-amber-500 shrink-0" aria-label="Cache indicator" />
-              <span>Cached</span>
+              <Database className="size-3 text-amber-500 shrink-0" aria-label={fmt("zaicode.usage.cacheIndicator")} />
+              <span>{fmt("zaicode.usage.cachedWord")}</span>
             </span>
             <strong className="break-all tabular-nums text-ui-base font-semibold block">
               {totals?.cached === undefined ? "—" : number(totals.cached)}
@@ -505,10 +494,10 @@ export function ZaicodeUsageView({ sidebar = false }: { sidebar?: boolean }) {
           <div className="min-w-0 border border-border p-2 bg-surface/30">
             <span
               className="inline-flex items-center gap-1 text-ui-caption text-foreground-subtle"
-              title="Output tokens: completion generated by model (outgoing direction)"
+              title={fmt("zaicode.usage.outputTitle")}
             >
-              <ArrowUp className="size-3 text-emerald-500 shrink-0" aria-label="Output direction" />
-              <span>Output</span>
+              <ArrowUp className="size-3 text-emerald-500 shrink-0" aria-label={fmt("zaicode.usage.outputDirection")} />
+              <span>{fmt("zaicode.usage.outputWord")}</span>
             </span>
             <strong className="break-all tabular-nums text-ui-base font-semibold block">
               {totals?.output === undefined ? "—" : number(totals.output)}
@@ -520,25 +509,23 @@ export function ZaicodeUsageView({ sidebar = false }: { sidebar?: boolean }) {
               sidebar && "col-span-2 sm:col-span-1",
             )}
           >
-            <span className="block text-ui-caption text-foreground-subtle" title="Estimated cost in USD">
-              Estimated cost
+            <span className="block text-ui-caption text-foreground-subtle" title={fmt("zaicode.usage.costTitle")}>
+              {fmt("zaicode.usage.costLabel")}
             </span>
             <strong className="break-all tabular-nums text-ui-base font-semibold block">
               {scoped || totals?.cost === undefined ? "—" : cost(totals.cost)}
             </strong>
           </div>
         </div>
-        <p className="mb-2 text-ui-caption text-foreground-subtle">{scoped ? "Cost is unmeasured for recorded project and session traffic." : "Cost is an estimate, not a bill."}</p>
+        <p className="mb-2 text-ui-caption text-foreground-subtle">{scoped ? fmt("zaicode.usage.costScopedNote") : fmt("zaicode.usage.costGlobalNote")}</p>
         {data?.active.length ? (
           <div className="mb-3 border border-border p-2">
             <strong className="text-ui-caption block mb-1">
-              {scoped
-                ? `Active requests (Global 9router · not filtered to current ${scope})`
-                : "Active requests"}
+              {scoped ? fmt("zaicode.usage.activeScopedTitle", { scope }) : fmt("zaicode.usage.activeTitle")}
             </strong>
             {data.active.map((row, index) => (
               <p key={index} className="truncate text-ui-caption">
-                {zaicodeUsageDisplayName(row.name, "models", labels)} · {row.requests} running
+                {zaicodeUsageDisplayName(row.name, "models", labels)} · {fmt("zaicode.usage.runningSuffix", { count: row.requests })}
               </p>
             ))}
           </div>
@@ -550,7 +537,7 @@ export function ZaicodeUsageView({ sidebar = false }: { sidebar?: boolean }) {
               aria-pressed={metric === "tokens"}
               onClick={() => setMetric("tokens")}
             >
-              Tokens
+              {fmt("zaicode.usage.metricTokens")}
             </UsageChoice>
             <UsageChoice
               selected={metric === "cost"}
@@ -558,35 +545,35 @@ export function ZaicodeUsageView({ sidebar = false }: { sidebar?: boolean }) {
               aria-pressed={metric === "cost"}
               onClick={() => setMetric("cost")}
             >
-              Cost
+              {fmt("zaicode.usage.metricCost")}
             </UsageChoice>
-            {period === "all" ? <span className="text-ui-caption">Trend · last 60 days</span> : null}
+            {period === "all" ? <span className="text-ui-caption">{fmt("zaicode.usage.trend60")}</span> : null}
           </div>
           <svg
             viewBox="0 0 600 120"
             className="mt-2 h-32 w-full"
             role="img"
-            aria-label={`${metric} usage trend`}
+            aria-label={fmt("zaicode.usage.trendAria", { metric })}
           >
             <polyline points={points} fill="none" stroke="var(--color-warning)" strokeWidth="2" />
           </svg>
           <div className="flex justify-between items-center gap-1 text-ui-caption text-foreground-subtle">
-            <span>{chart[0]?.label ?? "No trend data"}</span>
+            <span>{chart[0]?.label ?? fmt("zaicode.usage.noTrendData")}</span>
             <span className="font-medium">
               {(() => {
                 if (chart.length < 2) return null;
                 const half = Math.floor(chart.length / 2);
                 const firstHalf = chart.slice(0, half).reduce((sum, item) => sum + item.tokens, 0);
                 const secondHalf = chart.slice(half).reduce((sum, item) => sum + item.tokens, 0);
-                const trend = secondHalf > firstHalf * 1.1 ? "rising" : secondHalf < firstHalf * 0.9 ? "declining" : "steady";
-                return `Trend: ${trend} · `;
+                const trend = secondHalf > firstHalf * 1.1 ? fmt("zaicode.usage.trendRising") : secondHalf < firstHalf * 0.9 ? fmt("zaicode.usage.trendDeclining") : fmt("zaicode.usage.trendSteady");
+                return fmt("zaicode.usage.trendLine", { trend });
               })()}
-              {metric === "cost" ? cost(peak) : number(peak)} peak
+              {metric === "cost" ? cost(peak) : number(peak)}{fmt("zaicode.usage.peakSuffix")}
             </span>
             <span>{chart.at(-1)?.label}</span>
           </div>
         </div>
-        <div className="mb-1 flex flex-wrap items-center gap-1" role="tablist" aria-label="Usage breakdown">
+        <div className="mb-1 flex flex-wrap items-center gap-1" role="tablist" aria-label={fmt("zaicode.usage.breakdownAria")}>
           {(["recent", "models", "providers", "accounts", "efficiency"] as const).map((value) => (
             <UsageChoice
               key={value}
@@ -596,10 +583,14 @@ export function ZaicodeUsageView({ sidebar = false }: { sidebar?: boolean }) {
               onClick={() => setTab(value)}
             >
               {value === "recent"
-                ? "Recent requests"
+                ? fmt("zaicode.usage.tabRecent")
                 : value === "efficiency"
-                  ? "Efficiency"
-                  : value.charAt(0).toUpperCase() + value.slice(1)}
+                  ? fmt("zaicode.usage.tabEfficiency")
+                  : value === "models"
+                    ? fmt("zaicode.usage.tabModels")
+                    : value === "providers"
+                      ? fmt("zaicode.usage.tabProviders")
+                      : fmt("zaicode.usage.tabAccounts")}
             </UsageChoice>
           ))}
           {tab === "recent" ? (
@@ -608,7 +599,7 @@ export function ZaicodeUsageView({ sidebar = false }: { sidebar?: boolean }) {
                 checked={detailedDiagnostics}
                 onCheckedChange={(val) => setDetailedDiagnostics(Boolean(val))}
               />
-              Detailed diagnostics
+              {fmt("zaicode.usage.detailedDiagnostics")}
             </label>
           ) : null}
         </div>
@@ -627,13 +618,13 @@ export function ZaicodeUsageView({ sidebar = false }: { sidebar?: boolean }) {
                   className="relative px-2 py-1 font-normal"
                   style={{ width: `${nameColumnPercent}%` }}
                 >
-                  {tab === "recent" ? "Model" : "Name"}
+                  {tab === "recent" ? fmt("zaicode.usage.colModel") : fmt("zaicode.usage.colName")}
                   {/* The name column is the one a long model ID hides in, so it is the one
                       the user drags. Pointer capture keeps the drag on this handle. */}
                   <span
                     role="separator"
                     aria-orientation="vertical"
-                    aria-label="Resize name column"
+                    aria-label={fmt("zaicode.usage.resizeColumnAria")}
                     data-zaicode-usage-column-resize
                     className="absolute inset-y-0 right-0 w-1.5 cursor-col-resize touch-none select-none hover:bg-[var(--color-brand)]"
                     onPointerDown={(event) => {
@@ -660,11 +651,11 @@ export function ZaicodeUsageView({ sidebar = false }: { sidebar?: boolean }) {
                             ? "font-semibold text-foreground underline decoration-1 underline-offset-2"
                             : "text-foreground-subtle hover:text-foreground",
                         )}
-                        title="Show local clock time (HH:mm:ss)"
+                        title={fmt("zaicode.usage.timeTitle")}
                         aria-pressed={recentTimeFormat === "time"}
                         onClick={() => setRecentTimeFormat("time")}
                       >
-                        Time
+                        {fmt("zaicode.usage.timeWord")}
                       </button>
                       <span className="text-foreground-subtle/40 select-none">/</span>
                       <button
@@ -675,37 +666,37 @@ export function ZaicodeUsageView({ sidebar = false }: { sidebar?: boolean }) {
                             ? "font-semibold text-foreground underline decoration-1 underline-offset-2"
                             : "text-foreground-subtle hover:text-foreground",
                         )}
-                        title="Show relative elapsed duration (e.g. 12s ago, 3m ago)"
+                        title={fmt("zaicode.usage.agoTitle")}
                         aria-pressed={recentTimeFormat === "ago"}
                         onClick={() => setRecentTimeFormat("ago")}
                       >
-                        Ago
+                        {fmt("zaicode.usage.agoWord")}
                       </button>
                     </span>
                   ) : (
-                    <span title="Requests">Req.</span>
+                    <span title={fmt("zaicode.usage.reqColTitle")}>{fmt("zaicode.usage.reqWord")}</span>
                   )}
                 </th>
-                <th className="px-1 py-1 text-right font-normal" title="Input tokens sent to model">
+                <th className="px-1 py-1 text-right font-normal" title={fmt("zaicode.usage.inputColTitle")}>
                   <span className="inline-flex items-center justify-end gap-0.5">
-                    <ArrowDown className="size-2.5 text-sky-500 shrink-0" aria-label="Input" />
-                    <span>In</span>
+                    <ArrowDown className="size-2.5 text-sky-500 shrink-0" aria-label={fmt("zaicode.usage.inputWord")} />
+                    <span>{fmt("zaicode.usage.inputColShort")}</span>
                   </span>
                 </th>
-                <th className="px-1 py-1 text-right font-normal" title="Output tokens generated by model">
+                <th className="px-1 py-1 text-right font-normal" title={fmt("zaicode.usage.outputColTitle")}>
                   <span className="inline-flex items-center justify-end gap-0.5">
-                    <ArrowUp className="size-2.5 text-emerald-500 shrink-0" aria-label="Output" />
-                    <span>Out</span>
+                    <ArrowUp className="size-2.5 text-emerald-500 shrink-0" aria-label={fmt("zaicode.usage.outputWord")} />
+                    <span>{fmt("zaicode.usage.outputColShort")}</span>
                   </span>
                 </th>
-                <th className="px-1 py-1 text-right font-normal" title="Cached tokens reused">
+                <th className="px-1 py-1 text-right font-normal" title={fmt("zaicode.usage.cachedColTitle")}>
                   <span className="inline-flex items-center justify-end gap-0.5">
-                    <Database className="size-2.5 text-amber-500 shrink-0" aria-label="Cached" />
-                    <span>Cache</span>
+                    <Database className="size-2.5 text-amber-500 shrink-0" aria-label={fmt("zaicode.usage.cachedWord")} />
+                    <span>{fmt("zaicode.usage.cachedColShort")}</span>
                   </span>
                 </th>
                 {tab !== "recent" ? (
-                  <th className="px-1 py-1 text-right font-normal">Cost</th>
+                  <th className="px-1 py-1 text-right font-normal">{fmt("zaicode.usage.costCol")}</th>
                 ) : null}
               </tr>
             </thead>
@@ -731,11 +722,7 @@ export function ZaicodeUsageView({ sidebar = false }: { sidebar?: boolean }) {
                       <button
                         type="button"
                         className="block w-full cursor-pointer truncate text-left font-medium hover:underline"
-                        title={
-                          `Requested: ${recentItem.comboId ?? row.name}\n` +
-                          `Upstream: ${recentItem.upstreamProvider ? `${recentItem.upstreamProvider}/` : ""}${recentItem.upstreamModel ?? "unknown"}\n` +
-                          `Click for full diagnostic detail`
-                        }
+                        title={fmt("zaicode.usage.requestedTitle", { combo: recentItem.comboId ?? row.name, upstream: `${recentItem.upstreamProvider ? `${recentItem.upstreamProvider}/` : ""}${recentItem.upstreamModel ?? fmt("zaicode.usage.unknownModel")}` })}
                         aria-expanded={expanded}
                         onClick={() => setExpandedRow(expanded ? null : rowKey)}
                       >
@@ -759,7 +746,7 @@ export function ZaicodeUsageView({ sidebar = false }: { sidebar?: boolean }) {
                     )}
                     {needsWarning ? (
                       <span className="block truncate text-destructive text-ui-caption" title={recentItem?.failure ?? recentItem?.fallbackReason ?? status}>
-                        ⚠ {recentItem?.failure || status || "Failed"}
+                        ⚠ {recentItem?.failure || status || fmt("zaicode.usageView.failed")}
                       </span>
                     ) : status ? (
                       <span className="block text-foreground-subtle">{status}</span>
@@ -770,36 +757,36 @@ export function ZaicodeUsageView({ sidebar = false }: { sidebar?: boolean }) {
                           className="truncate"
                           title={
                             recentItem.upstreamModel
-                              ? `Upstream: ${recentItem.upstreamProvider ? `${recentItem.upstreamProvider}/` : ""}${recentItem.upstreamModel}`
-                              : "No x-router-upstream-model header returned by 9router."
+                              ? `${fmt("zaicode.usage.upstreamWord")} ${recentItem.upstreamProvider ? `${recentItem.upstreamProvider}/` : ""}${recentItem.upstreamModel}`
+                              : fmt("zaicode.usage.noUpstreamHeader")
                           }
                         >
                           {recentItem.upstreamModel ? (
                             <>
-                              <span className="opacity-70">Upstream: </span>
+                              <span className="opacity-70">{fmt("zaicode.usage.upstreamWord")} </span>
                               <span className="text-foreground">{recentItem.upstreamModel}</span>
                             </>
                           ) : (
-                            <span className="opacity-70">Upstream: unknown</span>
+                            <span className="opacity-70">{fmt("zaicode.usage.upstreamUnknown")}</span>
                           )}
                         </span>
-                        <span className="truncate opacity-70" title={`Requested combo: ${recentItem.comboId ?? row.name}`}>
-                          Combo: {recentItem.comboId ?? row.name}
+                        <span className="truncate opacity-70" title={fmt("zaicode.usage.requestedComboTitle", { combo: recentItem.comboId ?? row.name })}>
+                          {fmt("zaicode.usage.comboLine", { combo: recentItem.comboId ?? row.name })}
                         </span>
                         {recentItem.fallbackReason ? (
                           <span
                             className="text-amber-400 truncate"
-                            title={`Fallback receipt: ${recentItem.fallbackReason}`}
+                            title={fmt("zaicode.usage.fallbackReceiptTitle", { reason: recentItem.fallbackReason })}
                           >
-                            Fallback: {recentItem.fallbackReason}
+                            {fmt("zaicode.usage.fallbackLine", { reason: recentItem.fallbackReason })}
                           </span>
                         ) : null}
                         {recentItem.routerRequestId || recentItem.id ? (
                           <span
                             className="opacity-50 text-[10px] font-mono truncate"
-                            title={`Correlation ID: ${recentItem.routerRequestId || recentItem.id}`}
+                            title={fmt("zaicode.usage.correlationTitle", { id: recentItem.routerRequestId || recentItem.id || "—" })}
                           >
-                            req:{recentItem.routerRequestId || recentItem.id}
+                            {fmt("zaicode.usageView.req", { id: recentItem.routerRequestId || recentItem.id || "—" })}
                           </span>
                         ) : null}
                       </div>
@@ -819,7 +806,7 @@ export function ZaicodeUsageView({ sidebar = false }: { sidebar?: boolean }) {
                   <td className="whitespace-nowrap px-1 py-1 text-right text-ui-caption" title={exactNumber(row.output)}>{number(row.output)}</td>
                   <td className="whitespace-nowrap px-1 py-1 text-right text-ui-caption" title={exactNumber(row.cached)}>{number(row.cached)}</td>
                   {tab !== "recent" ? (
-                    <td className="whitespace-nowrap px-1 py-1 text-right text-ui-caption" title={!scoped && row.cost > 0 ? `$${row.cost} USD` : undefined}>{scoped ? "—" : cost(row.cost)}</td>
+                    <td className="whitespace-nowrap px-1 py-1 text-right text-ui-caption" title={!scoped && row.cost > 0 ? fmt("zaicode.usage.costExactTitle", { cost: row.cost }) : undefined}>{scoped ? "—" : cost(row.cost)}</td>
                   ) : null}
                 </tr>
                 );
@@ -828,18 +815,14 @@ export function ZaicodeUsageView({ sidebar = false }: { sidebar?: boolean }) {
                 <tr>
                   <td className="p-3 text-center" colSpan={6}>
                     {firstLoad ? (
-                      <span className="text-foreground-subtle">Reading usage…</span>
+                      <span className="text-foreground-subtle">{fmt("zaicode.usage.readingUsage")}</span>
                     ) : data ? (
                       <div className="flex flex-col items-center justify-center gap-1.5 py-3 text-ui-caption">
-                        <p className="font-semibold text-foreground">No requests in this period.</p>
+                        <p className="font-semibold text-foreground">{fmt("zaicode.usage.noRequestsPeriod")}</p>
                         {scoped ? (
                           <div className="max-w-md text-foreground-subtle space-y-1 text-center">
-                            <p>
-                              Direct provider routes bypass 9router. File edits, shell commands, and internal tool calls do not generate model API requests.
-                            </p>
-                            <p>
-                              Router traffic without session attribution is preserved in Global.
-                            </p>
+                            <p>{fmt("zaicode.usage.scopedBypassNote")}</p>
+                            <p>{fmt("zaicode.usage.scopedGlobalNote")}</p>
                             <div className="pt-1.5">
                               <Button
                                 variant="outline"
@@ -847,16 +830,16 @@ export function ZaicodeUsageView({ sidebar = false }: { sidebar?: boolean }) {
                                 className="text-ui-caption h-7 px-2.5"
                                 onClick={() => useZaicodeUsage.setState({ scope: "global" })}
                               >
-                                Inspect Global traffic
+                                {fmt("zaicode.usage.inspectGlobal")}
                               </Button>
                             </div>
                           </div>
                         ) : (
-                          <p className="text-foreground-subtle">No router traffic recorded for this period.</p>
+                          <p className="text-foreground-subtle">{fmt("zaicode.usage.noTrafficPeriod")}</p>
                         )}
                       </div>
                     ) : (
-                      <span className="text-foreground-subtle">Usage has not loaded.</span>
+                      <span className="text-foreground-subtle">{fmt("zaicode.usage.notLoaded")}</span>
                     )}
                   </td>
                 </tr>
@@ -871,7 +854,7 @@ export function ZaicodeUsageView({ sidebar = false }: { sidebar?: boolean }) {
           variant="ghost"
           onClick={() => void getZaicodeRouterBridge()?.openZaicodeRouterDashboard?.("usage")}
         >
-          Open 9router dashboard
+          {fmt("zaicode.usage.openDashboard")}
         </Button>
       </div>
     </section>

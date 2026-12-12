@@ -8,6 +8,8 @@
 
 export interface ZaicodeToastAction {
   label: string;
+  labelId?: string;
+  labelValues?: Record<string, string | number>;
   run: () => void;
   /** Keep the card open after the action (e.g. a counter). */
   keepOpen?: boolean;
@@ -18,10 +20,17 @@ export interface ZaicodeToast {
   scenario: string;
   /** Small caption in the card's title bar ("Limits · Claude 1"). */
   header: string;
+  headerId?: string;
   title: string;
+  titleId?: string;
+  titleValues?: Record<string, string | number>;
   body: string;
+  bodyId?: string;
+  bodyValues?: Record<string, string | number>;
   /** Short state line in the accent colour ("Refilled", "Time's up"). */
   status: string;
+  statusId?: string;
+  statusValues?: Record<string, string | number>;
   accent: string;
   createdAt: number;
   /** Epoch ms, or null = until dismissed. */

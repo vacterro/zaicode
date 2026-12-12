@@ -25,6 +25,7 @@ import { ZaicodeMeterSettingsPanel } from "./ZaicodeMeterSettings.js";
 import { ZaicodeRightClickSettings } from "./ZaicodePrefControls.js";
 import { playZaicodeSound } from "./zaicodeSoundBus.js";
 import { ZaicodeAnchoredCard } from "./ZaicodeAnchoredCard.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 // T-278: the refill/low watcher moved to its own module; the public import path
 // for App.tsx stays this module.
@@ -50,6 +51,8 @@ export function ZaicodeLimitMeter({
 }: {
   useWindowsCaptionSpacing?: boolean;
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const engines = useZaicodeEngines();
   const style = useZaicodeLimitMeterStyle();
   const prefs = useZaicodeMeterPrefs();
@@ -134,9 +137,9 @@ export function ZaicodeLimitMeter({
 
   return (
     <ZaicodeRightClickSettings
-      title="AI limit meter"
+      title={fmt("zaicode.limitMeter.title")}
       preferenceKey="meter"
-      hint="Which engines the meter shows and how. Per-engine hide here affects the meter only."
+      hint={fmt("zaicode.limitMeter.hint")}
       panel={<ZaicodeMeterSettingsPanel />}
       align="end"
     >
@@ -149,12 +152,12 @@ export function ZaicodeLimitMeter({
           "flex h-8 shrink-0 items-center gap-1 px-1.5 text-foreground-subtle hover:bg-hover",
           useWindowsCaptionSpacing && WINDOWS_CAPTION_CONTROL_CLASS,
         )}
-        aria-label={`AI limits: ${accounts
+        aria-label={fmt("zaicode.limitMeter.aiLimits", { list: accounts
           .map(
             (account) =>
               zaicodeReadingTitle(account, engines.limits[account.id], now).split("\n")[1],
           )
-          .join("; ")}`}
+          .join("; ") })}
         aria-haspopup="dialog"
         aria-expanded={hoverEl !== null}
         onMouseEnter={(event) => {
@@ -189,7 +192,7 @@ export function ZaicodeLimitMeter({
             return;
           }
           if (event.shiftKey) {
-            toast("Reading every quota…");
+            toast(fmt("zaicode.limitMeter.readingEveryQuota"));
             void refreshZaicodeEngineLimits().then(() => playZaicodeSound("limits.refresh"));
             return;
           }
@@ -200,7 +203,7 @@ export function ZaicodeLimitMeter({
         {shown.length === 0 ? (
           <span
             className="text-[9px] text-foreground-subtlest"
-            title="Every engine is hidden by the meter rules"
+            title={fmt("zaicode.limitMeter.allHidden")}
           >
             AI —
           </span>
@@ -236,7 +239,7 @@ export function ZaicodeLimitMeter({
           anchorEl={hoverEl}
           width={METER_CARD_WIDTH}
           side="bottom"
-          ariaLabel="AI limits"
+          ariaLabel={fmt("zaicode.limitMeter.titleShort")}
           interactive
           interaction={{
             onMouseEnter: () => {
@@ -280,9 +283,7 @@ export function ZaicodeLimitMeter({
             now={now}
             footer={
               <>
-                Click: Engines settings · Ctrl+Click: Bars / Dots / Stacked · Shift+Click: read all
-                now · Right-click: what the meter shows · Hold Shift: all accounts · Ctrl+Click an
-                account: may the Scheduler route work there
+                {fmt("zaicode.limitMeter.clickEnginesSettingsCtrlClick")}
                 {filtered > 0 && !hoverShowAll && !hoverShiftAll ? (
                   <button
                     type="button"
@@ -292,7 +293,7 @@ export function ZaicodeLimitMeter({
                       setHoverShowAll(true);
                     }}
                   >
-                    Show all {filtered} hidden
+                    {fmt("zaicode.limitMeter.showAllHidden", { count: filtered })}
                   </button>
                 ) : null}
                 {hoverShowAll ? (
@@ -304,23 +305,20 @@ export function ZaicodeLimitMeter({
                       setHoverShowAll(false);
                     }}
                   >
-                    Back to meter filter
+                    {fmt("zaicode.limitMeter.backToMeterFilter")}
                   </button>
                 ) : null}
                 {hiddenAvailable.length > 0 ? (
                   <span className="block text-foreground-subtle">
-                    {hiddenAvailable.map((account) => account.short).join(", ")} can work now;
-                    display filters hide {hiddenAvailable.length === 1 ? "it" : "them"}. Right-click
-                    the meter to change the filters.
+                    {fmt("zaicode.limitMeter.canWorkNowButDisplay")} {hiddenAvailable.map((account) => account.short).join(", ")}{fmt("zaicode.limitMeter.rightClickTheMeterTo")}
                   </span>
                 ) : null}
                 {hiddenInEngines.length > 0 ? (
                   <span className="block text-foreground-subtle">
-                    {hiddenInEngines.map((account) => account.short).join(", ")} hidden in Engines
-                    settings.
+                    {fmt("zaicode.limitMeter.hiddenInEnginesSettings")} {hiddenInEngines.map((account) => account.short).join(", ")}.
                   </span>
                 ) : null}
-                {overflow > 0 ? ` · +${overflow} more than fit in the header` : ""}
+                {overflow > 0 ? fmt("zaicode.limitMeter.overflowSuffix", { count: overflow }) : ""}
               </>
             }
           />

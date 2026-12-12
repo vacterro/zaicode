@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { ZCodeIntlProvider } from "../src/i18n/IntlProvider.js";
 import { ZaicodePresetsPanel } from "../src/settings/ZaicodePresetsPanel.js";
 import type { PresetEnv } from "../src/zaicode/zaicodePresetApply.js";
 import { memoryBlobStore } from "../src/zaicode/zaicodePresetAssets.js";
@@ -24,7 +25,7 @@ const env: PresetEnv = {
 const prune = async () => undefined;
 
 test("L1 saved presets are listed with their own page only, each with apply, replace, export and delete that say what they do", () => {
-  const html = renderToStaticMarkup(createElement(ZaicodePresetsPanel, { section: "zaicodeSounds", env, prune }));
+  const html = renderToStaticMarkup(createElement(ZCodeIntlProvider, { initialLocale: "en-US" }, createElement(ZaicodePresetsPanel, { section: "zaicodeSounds", env, prune })));
   assert.match(html, /data-zaicode-preset="a"/);
   assert.doesNotMatch(html, /data-zaicode-preset="b"/, "another page's presets are not shown here");
   assert.match(html, />Night shift</);
@@ -34,14 +35,14 @@ test("L1 saved presets are listed with their own page only, each with apply, rep
   assert.match(html, /aria-label="Delete Night shift"/);
   assert.match(html, />Apply</);
   assert.doesNotMatch(html, /No presets yet/);
-  const colors = renderToStaticMarkup(createElement(ZaicodePresetsPanel, { section: "zaicodeColors", env, prune }));
+  const colors = renderToStaticMarkup(createElement(ZCodeIntlProvider, { initialLocale: "en-US" }, createElement(ZaicodePresetsPanel, { section: "zaicodeColors", env, prune })));
   assert.match(colors, /data-zaicode-preset="b"/);
   assert.doesNotMatch(colors, /data-zaicode-preset="a"/);
 });
 
 test("L2 an Undo button appears when the page has something to put back, named after what it puts back, and only there", () => {
-  const html = renderToStaticMarkup(createElement(ZaicodePresetsPanel, { section: "zaicodeSounds", env, prune }));
+  const html = renderToStaticMarkup(createElement(ZCodeIntlProvider, { initialLocale: "en-US" }, createElement(ZaicodePresetsPanel, { section: "zaicodeSounds", env, prune })));
   assert.match(html, /Undo “Night shift”/);
-  const other = renderToStaticMarkup(createElement(ZaicodePresetsPanel, { section: "zaicodeColors", env, prune }));
+  const other = renderToStaticMarkup(createElement(ZCodeIntlProvider, { initialLocale: "en-US" }, createElement(ZaicodePresetsPanel, { section: "zaicodeColors", env, prune })));
   assert.doesNotMatch(other, /Undo “/, "an undo belongs to its page");
 });

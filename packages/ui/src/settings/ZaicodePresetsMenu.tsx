@@ -5,6 +5,7 @@ import { pruneZaicodePresetBlobs, zaicodePresetEnv } from "@/zaicode/zaicodePres
 import type { ZaicodePresetSectionId } from "@/zaicode/zaicodePresetSections.js";
 import { useZaicodePresets } from "@/zaicode/zaicodePresetStore.js";
 import { ZaicodePresetsPanel } from "./ZaicodePresetsPanel.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 /**
  * The Presets button in the Settings title row (T-125): opens the presets of the page that is showing.
@@ -17,13 +18,14 @@ const button = "flex items-center gap-1 border border-border px-1.5 py-px text-u
 const folder = zaicodePresetFolder();
 
 export function ZaicodePresetsMenu({ section }: { section: ZaicodePresetSectionId }) {
+  const { intl } = useZCodeIntl();
   const count = useZaicodePresets((state) => state.presets.filter((preset) => preset.section === section).length);
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <button type="button" className={button} data-zaicode-presets-menu={section} title="Save, apply, export and import presets for this page">
+        <button type="button" className={button} data-zaicode-presets-menu={section} title={intl.formatMessage({ id: "zaicode.settings.presetsMenu.title" })}>
           <Bookmark className="size-3" />
-          Presets
+          {intl.formatMessage({ id: "zaicode.settings.presetsMenu.titleWord" })}
           {count > 0 ? <span className="text-foreground-subtlest">{count}</span> : null}
         </button>
       </PopoverTrigger>

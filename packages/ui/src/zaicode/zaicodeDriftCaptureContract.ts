@@ -319,7 +319,7 @@ export function redactSecrets(text: string): string {
  * time; a relative path is refused instead of silently resolving somewhere
  * else after an I/O failure.
  */
-export function validateDriftStorageRoot(value: string): { ok: boolean; reason?: string } {
+export function validateDriftStorageRoot(value: string): { ok: boolean; reason?: string; reasonId?: string } {
   const trimmed = value.trim();
   if (!trimmed) return { ok: true };
   if (/^[A-Za-z]:[\\/]/.test(trimmed)) return { ok: true };
@@ -328,6 +328,7 @@ export function validateDriftStorageRoot(value: string): { ok: boolean; reason?:
   return {
     ok: false,
     reason: "Use an absolute path (C:\\vault, \\\\server\\share or /vault).",
+    reasonId: "zaicode.driftSettings.absolutePathReason",
   };
 }
 

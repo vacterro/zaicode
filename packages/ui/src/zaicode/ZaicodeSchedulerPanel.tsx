@@ -45,23 +45,33 @@ import { pickZaicodeSchedulerEligibleAccounts } from "./zaicodeSchedulerEligibil
 import { useZaicodeSubscriptions } from "./zaicodeSubscriptionSync.js";
 import { zaicodePoolSubscription, zaicodeSchedulerWatchNote } from "./zaicodeSubscriptionSelection.js";
 import { ZAICODE_SLOT_GROUPS } from "./zaicodeSidebarPrefs.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { ZaicodeMomentField, ZaicodeTimeField } from "./ZaicodeTimeFields.js";
 import { formatZaicodeClockMinute, parseZaicodeClockText } from "./zaicodeClockText.js";
 import { ZaicodeScheduleConditions, ZaicodeSchedulePrompt } from "./ZaicodeScheduleConditions.js";
 import { ZaicodeScheduleContinuation } from "./ZaicodeScheduleContinuation.js";
 
-const TRIGGERS: readonly { value: ZaicodeAutostartTrigger; label: string; title: string }[] = [
-  {
-    value: "everyReset",
-    label: "Every reset",
-    title: "After every refill of the watched subscription's window",
-  },
-  { value: "reset", label: "Next reset", title: "Once, when the watched window refills" },
-  { value: "daily", label: "Daily", title: "Every day at a time" },
-  { value: "interval", label: "Every N min", title: "Repeat every N minutes" },
-  { value: "at", label: "Once at", title: "One time, at a date and time" },
+const TRIGGERS: readonly { value: ZaicodeAutostartTrigger; labelId: string; titleId: string }[] = [
+  { value: "everyReset", labelId: "zaicode.scheduler.trigger.everyReset.label", titleId: "zaicode.scheduler.trigger.everyReset.title" },
+  { value: "reset", labelId: "zaicode.scheduler.trigger.reset.label", titleId: "zaicode.scheduler.trigger.reset.title" },
+  { value: "daily", labelId: "zaicode.scheduler.trigger.daily.label", titleId: "zaicode.scheduler.trigger.daily.title" },
+  { value: "interval", labelId: "zaicode.scheduler.trigger.interval.label", titleId: "zaicode.scheduler.trigger.interval.title" },
+  { value: "at", labelId: "zaicode.scheduler.trigger.at.label", titleId: "zaicode.scheduler.trigger.at.title" },
 ];
 
+export const ZAICODE_SCHEDULE_STATE_IDS: Record<string, string> = {
+  disabled: "zaicode.scheduler.state.off",
+  "waiting-time": "zaicode.scheduler.state.ready",
+  "waiting-reset": "zaicode.scheduler.state.readyWaitsReset",
+  "waiting-quota": "zaicode.scheduler.state.waitsQuota",
+  "waiting-project": "zaicode.scheduler.state.blocked",
+  due: "zaicode.scheduler.state.firing",
+  missed: "zaicode.scheduler.state.missed",
+  done: "zaicode.scheduler.state.done",
+  invalid: "zaicode.scheduler.state.checkSettings",
+};
+
+/** English mirrors of the state ids (kept for non-React readers and tests). */
 export const ZAICODE_SCHEDULE_STATE_TEXT: Record<string, string> = {
   disabled: "off",
   "waiting-time": "ready",
@@ -80,16 +90,17 @@ function Segmented<T extends string>({
   onChange,
 }: {
   value: T;
-  options: readonly { value: T; label: string; title?: string }[];
+  options: readonly { value: T; label?: string; labelId?: string; title?: string; titleId?: string }[];
   onChange: (value: T) => void;
 }) {
+  const { intl } = useZCodeIntl();
   return (
     <div className="flex flex-wrap gap-px">
       {options.map((option) => (
         <button
           key={option.value}
           type="button"
-          title={option.title}
+          title={option.titleId ? intl.formatMessage({ id: option.titleId }) : option.title}
           className={cn(
             "border px-1.5 py-0.5",
             option.value === value
@@ -98,7 +109,7 @@ function Segmented<T extends string>({
           )}
           onClick={() => onChange(option.value)}
         >
-          {option.label}
+          {option.labelId ? intl.formatMessage({ id: option.labelId }) : option.label}
         </button>
       ))}
     </div>
@@ -142,6 +153,8 @@ interface RunnerOption {
 }
 
 function useRunnerOptions(agents: readonly ZaicodeAgentDefinition[]) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const models = useModelSelectionServiceView(readZaicodeQueueServices()?.modelSelection);
   const engines = useZaicodeEngines();
   const subscriptions = useZaicodeSubscriptions();
@@ -154,17 +167,17 @@ function useRunnerOptions(agents: readonly ZaicodeAgentDefinition[]) {
   const runners: RunnerOption[] = [
     {
       id: ZAICODE_AUTOSTART_INAPP_ENGINE,
-      label: "START in ZAICODE (in-app, in each project's MAIN)",
+      label: fmt("zaicode.scheduler.runnerStart"),
     },
     ...agents
       .filter((agent) => agent.enabled)
       .map((agent) => ({
         id: `${ZAICODE_AUTOSTART_AGENT_PREFIX}${agent.id}`,
-        label: `Agent: ${agent.name} (queue)`,
+        label: fmt("zaicode.scheduler.runnerAgent", { name: agent.name }),
       })),
     ...accounts.map((account) => ({
       id: account.id,
-      label: `${account.short} ${account.label} (CLI worker)`,
+      label: fmt("zaicode.scheduler.runnerCli", { short: account.short, label: account.label }),
     })),
     ...(models.state.status === "ready"
       ? models.state.view.providers.flatMap((provider) =>
@@ -178,8 +191,8 @@ function useRunnerOptions(agents: readonly ZaicodeAgentDefinition[]) {
             return {
               id: `pool:${provider.providerId}/${model.modelId}`,
               label: subscription
-                ? `${provider.providerName || provider.providerId} · ${model.modelId} (in-app, ${subscription.label} subscription)`
-                : `${provider.providerName || provider.providerId} · ${model.modelId} (in-app)`,
+                ? fmt("zaicode.scheduler.runnerPoolSub", { provider: provider.providerName || provider.providerId, model: model.modelId, sub: subscription.label })
+                : fmt("zaicode.scheduler.runnerPool", { provider: provider.providerName || provider.providerId, model: model.modelId }),
               ...(subscription ? { subscription } : {}),
             };
           }),
@@ -194,9 +207,9 @@ function useRunnerOptions(agents: readonly ZaicodeAgentDefinition[]) {
 }
 
 /** Countdown text for a schedule's next moment. */
-function dueText(dueAt: number | null, now: number): string {
+function dueText(dueAt: number | null, now: number, fmt: (id: string, values?: Record<string, string | number>) => string): string {
   if (!dueAt) return "";
-  return dueAt > now ? `in ${formatZaicodeDuration(dueAt - now)}` : "now";
+  return dueAt > now ? fmt("zaicode.scheduler.dueIn", { duration: formatZaicodeDuration(dueAt - now) }) : fmt("zaicode.scheduler.dueNow");
 }
 
 /**
@@ -210,6 +223,8 @@ export function ZaicodeSchedulerPanel({
   agents: readonly ZaicodeAgentDefinition[];
   onEnableAutopilot?: () => void;
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const jobs = useZaicodeAutostartJobs();
   const autopilot = useZaicodeStore((state) => state.autoRun);
   const projects = useProjects();
@@ -251,17 +266,14 @@ export function ZaicodeSchedulerPanel({
             role="status"
             data-zaicode-scheduler-autopilot
           >
-            <span>
-              Autopilot is OFF. Scheduled tasks will not start automatically. Enable it for
-              unattended work.
-            </span>
+            <span>{fmt("zaicode.scheduler.autopilotOffNotice")}</span>
             <Button
               size="sm"
               variant="outline"
               disabled={!onEnableAutopilot}
               onClick={onEnableAutopilot}
             >
-              Enable Autopilot
+              {fmt("zaicode.scheduler.enableAutopilot")}
             </Button>
           </div>
         ) : null}
@@ -269,14 +281,10 @@ export function ZaicodeSchedulerPanel({
           <div className="max-w-[640px]">
             <h2 className="flex items-center gap-2 text-ui-lg text-foreground">
               <CalendarClock className="size-4" />
-              Scheduler
+              {fmt("zaicode.scheduler.title")}
             </h2>
             <p className="mt-1 text-foreground-subtle">
-              Prompts that start by themselves: at a time, every day, every N minutes, or the moment
-              a subscription's quota refills — in one project or in every project of a sidebar
-              section. Empty prompt = <code>{ZAICODE_HIT_AND_GO_PROMPT}</code>: finish the SAIPEN
-              board. SAIPEN guards the work and calls you when it needs you. A limit meter with a
-              prompt waiting for its reset glows.
+              {fmt("zaicode.scheduler.introBefore")}<code>{ZAICODE_HIT_AND_GO_PROMPT}</code>{fmt("zaicode.scheduler.introAfter")}
             </p>
           </div>
           <div className="flex flex-col items-end gap-2">
@@ -293,17 +301,17 @@ export function ZaicodeSchedulerPanel({
               }
             >
               <Plus className="size-3.5" />
-              New schedule
+              {fmt("zaicode.scheduler.newSchedule")}
             </Button>
             <label
               className="flex items-center gap-2 text-foreground-subtle"
-              title="Windows will not sleep while a chat or a scheduled run is working"
+              title={fmt("zaicode.scheduler.keepAwakeTitle")}
             >
               <Switch
                 checked={settings?.keepAwakeWhileRunning ?? false}
                 onCheckedChange={(value) => void update({ keepAwakeWhileRunning: value })}
               />
-              Keep the computer awake while work runs
+              {fmt("zaicode.scheduler.keepAwakeLabel")}
             </label>
           </div>
         </div>
@@ -311,11 +319,9 @@ export function ZaicodeSchedulerPanel({
           className="flex flex-col gap-1 border-t border-border pt-2"
           data-zaicode-scheduler-next
         >
-          <span className="text-foreground-subtlest">NEXT UP</span>
+          <span className="text-foreground-subtlest">{fmt("zaicode.scheduler.nextUp")}</span>
           {upcoming.length === 0 ? (
-            <span className="text-foreground-subtle">
-              Nothing armed. Pick a preset below — one click, then adjust.
-            </span>
+            <span className="text-foreground-subtle">{fmt("zaicode.scheduler.nothingArmed")}</span>
           ) : (
             upcoming.map(({ job, decision }) => {
               const moments = zaicodeScheduleMoments(job, decision, now);
@@ -323,13 +329,13 @@ export function ZaicodeSchedulerPanel({
                 <span key={job.id} className="flex min-w-0 items-center gap-2">
                   <span className="shrink-0 border border-[var(--zaicode-highlight,var(--color-border-hover))] px-1 tabular-nums text-foreground">
                     {zaicodeScheduleWaitsForAutopilot(decision, autopilot)
-                      ? "paused · Autopilot OFF"
-                      : dueText(moments.nextAt, now) ||
-                        (moments.lastMissed ? "missed" : ZAICODE_SCHEDULE_STATE_TEXT[decision.state])}
+                      ? fmt("zaicode.scheduler.pausedAutopilotOff")
+                      : dueText(moments.nextAt, now, fmt) ||
+                        (moments.lastMissed ? fmt("zaicode.scheduler.state.missed") : fmt(ZAICODE_SCHEDULE_STATE_IDS[decision.state] ?? decision.state))}
                   </span>
-                  <span className="min-w-0 truncate text-foreground">{job.name || "Schedule"}</span>
+                  <span className="min-w-0 truncate text-foreground">{job.name || fmt("zaicode.scheduler.scheduleFallback")}</span>
                   <span className="min-w-0 truncate text-foreground-subtlest">
-                    {describeZaicodeSchedule(job, labelOf(job.engineId))}
+                    {describeZaicodeSchedule(job, labelOf(job.engineId), fmt)}
                   </span>
                 </span>
               );
@@ -337,25 +343,25 @@ export function ZaicodeSchedulerPanel({
           )}
         </div>
         <div className="flex flex-col gap-1 border-t border-border pt-2">
-          <span className="text-foreground-subtlest">PRESETS</span>
+          <span className="text-foreground-subtlest">{fmt("zaicode.scheduler.presetsLabel")}</span>
           <div className="flex flex-wrap gap-1">
             {ZAICODE_SCHEDULE_PRESETS.map((preset) => (
               <button
                 key={preset.id}
                 type="button"
                 disabled={!current}
-                title={`${preset.hint}${preset.needsEngine && !firstReady ? "\nNo signed-in subscription yet: it will wait for one." : ""}`}
+                title={`${fmt(preset.hintId)}${preset.needsEngine && !firstReady ? fmt("zaicode.scheduler.presetNoEngineSuffix") : ""}`}
                 className="border border-border px-1.5 py-0.5 text-foreground-subtle hover:bg-hover hover:text-foreground disabled:opacity-40"
                 onClick={() => addPreset(preset)}
               >
-                + {preset.label}
+                + {fmt(preset.labelId)}
               </button>
             ))}
           </div>
         </div>
       </section>
       <div className="mt-3 flex flex-col gap-2">
-        {jobs.length === 0 ? <p className="text-foreground-subtlest">No schedules yet.</p> : null}
+        {jobs.length === 0 ? <p className="text-foreground-subtlest">{fmt("zaicode.scheduler.noSchedules")}</p> : null}
         {jobs.map((job) => (
           <ZaicodeScheduleRow
             key={job.id}
@@ -384,12 +390,14 @@ export function ZaicodeScheduleRow({
   runners: RunnerOption[];
   watch: RunnerOption[];
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   useZaicodeDisabledProjects();
   const decision = decideZaicodeAutostartJob(job, now);
   const moments = zaicodeScheduleMoments(job, decision, now);
   const autopilot = useZaicodeStore((state) => state.autoRun);
   const paused = zaicodeScheduleWaitsForAutopilot(decision, autopilot);
-  const activity = zaicodeScheduleActivity(job, (id) => runners.find((runner) => runner.id === id)?.label ?? id);
+  const activity = zaicodeScheduleActivity(job, (id) => runners.find((runner) => runner.id === id)?.label ?? id, fmt);
   const resultIsActive = job.continuationRuns.some((run) => !["complete", "stopped"].includes(run.state) && run.result === job.lastResult);
   const update = (patch: Partial<ZaicodeAutostartJob>) => updateZaicodeAutostartJob(job.id, patch);
   const projectKnown = projects.some((project) => project.path === job.projectPath);
@@ -411,7 +419,7 @@ export function ZaicodeScheduleRow({
     void setZaicodeProjectDisabled(enableKey, false)
       .then(() => {
         if (isZaicodeProjectDisabled(enableKey)) {
-          setEnableError("The queue service did not confirm the project is on.");
+          setEnableError(fmt("zaicode.scheduler.enableErrorConfirm"));
         }
       })
       .catch((error: unknown) => setEnableError(String(error)))
@@ -437,22 +445,24 @@ export function ZaicodeScheduleRow({
         <Switch checked={job.enabled} onCheckedChange={(enabled) => update({ enabled })} />
         <input
           className="w-44 border border-border bg-background px-1 py-0.5 text-foreground"
-          placeholder="Name"
+          placeholder={fmt("zaicode.scheduler.namePlaceholder")}
           defaultValue={job.name}
           onBlur={(event) => update({ name: event.target.value })}
         />
-        {activity ? <span className="border border-border px-1 text-foreground" title={activity.title} data-zaicode-schedule-activity>{activity.text}</span> : null}
+        {activity ? <span className="border border-border px-1 text-foreground" title={activity.titleLines.map((line) => fmt("zaicode.scheduler.activityLine", line)).join("\n")} data-zaicode-schedule-activity>{fmt(activity.textId, activity.textValues)}</span> : null}
         {moments.lastAt > 0 ? (
           // T-481 (SRC-344): LAST is its own field. A missed recurring occurrence
           // lives here (with its outcome) instead of occupying the Next slot and
           // stranding it on a past moment.
           <span
             className="border border-border px-1 text-foreground-subtle"
-            title={moments.lastMissed ? "The occurrence was missed: the catch-up window passed" : "Last occurrence"}
+            title={moments.lastMissed ? fmt("zaicode.scheduler.lastTitleMissed") : fmt("zaicode.scheduler.lastTitle")}
             data-zaicode-schedule-last
           >
-            Last: {moments.lastMissed ? "missed " : ""}
-            {formatZaicodeDuration(now - moments.lastAt)} ago
+            {fmt("zaicode.scheduler.lastLabel")}
+            {moments.lastMissed
+              ? fmt("zaicode.scheduler.lastMissedAgo", { duration: formatZaicodeDuration(now - moments.lastAt) })
+              : fmt("zaicode.scheduler.lastAgo", { duration: formatZaicodeDuration(now - moments.lastAt) })}
           </span>
         ) : null}
         <span
@@ -466,16 +476,18 @@ export function ZaicodeScheduleRow({
                   ? "border-[var(--zaicode-highlight,var(--color-border-hover))] text-foreground"
                   : "border-border text-foreground-subtle",
           )}
-          title={paused ? "Enable Autopilot to run this schedule automatically" : decision.reason}
+          title={paused ? fmt("zaicode.scheduler.enableAutopilotTitle") : decision.reason}
           data-zaicode-schedule-next
         >
-          Next: {""}
+          {fmt("zaicode.scheduler.nextLabel")}
           {paused
-            ? "paused · Autopilot OFF"
-            : decision.state === "waiting-project" ? `blocked · ${decision.reason}`
-            : (ZAICODE_SCHEDULE_STATE_TEXT[decision.state] ?? decision.state)}
+            ? fmt("zaicode.scheduler.pausedAutopilotOff")
+            : decision.state === "waiting-project" ? fmt("zaicode.scheduler.blockedWithReason", { reason: decision.reason })
+            : fmt(ZAICODE_SCHEDULE_STATE_IDS[decision.state] ?? decision.state)}
           {moments.nextAt !== null && moments.nextAt > now
-            ? ` · ${paused ? "planned " : ""}in ${formatZaicodeDuration(moments.nextAt - now)}`
+            ? (paused
+                ? fmt("zaicode.scheduler.nextPlannedIn", { duration: formatZaicodeDuration(moments.nextAt - now) })
+                : fmt("zaicode.scheduler.nextIn", { duration: formatZaicodeDuration(moments.nextAt - now) }))
             : ""}
         </span>
         {enableKey ? (
@@ -484,10 +496,10 @@ export function ZaicodeScheduleRow({
             variant="outline"
             disabled={enabling}
             data-zaicode-schedule-enable-project={enabling ? "pending" : "ready"}
-            title="Switch this project back on. The schedule still fires at its own next moment -- enabling it never runs it now."
+            title={fmt("zaicode.scheduler.enableProjectTitle")}
             onClick={enableProject}
           >
-            {enabling ? "Enabling…" : "Enable project"}
+            {enabling ? fmt("zaicode.scheduler.enabling") : fmt("zaicode.scheduler.enableProject")}
           </Button>
         ) : null}
         {enableError ? (
@@ -499,7 +511,7 @@ export function ZaicodeScheduleRow({
         <Button
           size="sm"
           variant="outline"
-          title="Run now (test it; does not use up the scheduled moment)"
+          title={fmt("zaicode.scheduler.runNowTitle")}
           onClick={() => { void runZaicodeAutostartNow(job.id); }}
         >
           <Play className="size-3.5" />
@@ -507,19 +519,19 @@ export function ZaicodeScheduleRow({
         <Button
           size="sm"
           variant="outline"
-          title="Delete"
+          title={fmt("zaicode.scheduler.deleteTitle")}
           onClick={() => removeZaicodeAutostartJob(job.id)}
         >
           <Trash2 className="size-3.5" />
         </Button>
       </div>
       <div className="flex flex-wrap items-center gap-2 text-foreground-subtle">
-        <span>Where</span>
+        <span>{fmt("zaicode.scheduler.where")}</span>
         <Segmented
           value={job.targetKind}
           options={[
-            { value: "project", label: "Project" },
-            { value: "section", label: "Section", title: "Every project in a sidebar section" },
+            { value: "project", labelId: "zaicode.scheduler.targetProject" },
+            { value: "section", labelId: "zaicode.scheduler.targetSection", titleId: "zaicode.scheduler.targetSectionTitle" },
           ]}
           onChange={(targetKind) => update({ targetKind })}
         />
@@ -551,7 +563,7 @@ export function ZaicodeScheduleRow({
             ))}
           </select>
         )}
-        <span>Who</span>
+        <span>{fmt("zaicode.scheduler.who")}</span>
         <select
           className={select}
           value={job.engineId}
@@ -567,21 +579,21 @@ export function ZaicodeScheduleRow({
           ))}
         </select>
         {backing ? (
-          <span title={`This run bills the ${backing.label} subscription (${backing.vendor}); Who above is only the execution target and model.`}>
-            Subscription: {backing.label}
+          <span title={fmt("zaicode.scheduler.subscriptionBillsTitle", { label: backing.label, vendor: backing.vendor })}>
+            {fmt("zaicode.scheduler.subscriptionLabel")}{backing.label}
           </span>
         ) : null}
         {!watchesOwnEngine ? (
           <>
-            <span title="The subscription whose quota the reset triggers watch (and that must have quota to start)">
-              Watch
+            <span title={fmt("zaicode.scheduler.watchTitle")}>
+              {fmt("zaicode.scheduler.watch")}
             </span>
             <select
               className={select}
               value={job.watchEngineId}
               onChange={(event) => update({ watchEngineId: event.target.value, firedEvents: [] })}
             >
-              <option value="">— no subscription —</option>
+              <option value="">{fmt("zaicode.scheduler.noSubscription")}</option>
               {watch.map((engine) => (
                 <option key={engine.id} value={engine.id}>
                   {engine.label}
@@ -592,7 +604,7 @@ export function ZaicodeScheduleRow({
         ) : null}
       </div>
       <div className="flex flex-wrap items-center gap-2 text-foreground-subtle">
-        <span>When</span>
+        <span>{fmt("zaicode.scheduler.when")}</span>
         <Segmented
           value={job.trigger}
           options={TRIGGERS}
@@ -604,13 +616,13 @@ export function ZaicodeScheduleRow({
         {job.trigger === "daily" ? (
           <ZaicodeTimeField
             minute={parseZaicodeClockText(job.dailyTime) ?? 9 * 60}
-            ariaLabel="Every day at"
+            ariaLabel={fmt("zaicode.scheduler.dailyAtAria")}
             onChange={(minute) => update({ dailyTime: formatZaicodeClockMinute(minute) })}
           />
         ) : null}
         {job.trigger === "interval" ? (
           <label className="flex items-center gap-1">
-            every
+            {fmt("zaicode.scheduler.everyLabel")}
             <input
               type="number"
               min={5}
@@ -619,23 +631,23 @@ export function ZaicodeScheduleRow({
               value={job.intervalMinutes}
               onChange={(event) => update({ intervalMinutes: Number(event.target.value) })}
             />
-            min
+            {fmt("zaicode.scheduler.minutesUnit")}
           </label>
         ) : null}
         {resetTrigger ? (
           <Segmented
             value={job.window}
             options={[
-              { value: "five_hour", label: "5h window" },
-              { value: "weekly", label: "weekly" },
-              { value: "monthly", label: "monthly" },
+              { value: "five_hour", labelId: "zaicode.scheduler.window5h" },
+              { value: "weekly", labelId: "zaicode.scheduler.windowWeekly" },
+              { value: "monthly", labelId: "zaicode.scheduler.windowMonthly" },
             ]}
             onChange={(window) => update({ window, firedEvents: [] })}
           />
         ) : null}
         {resetTrigger ? (
-          <label className="flex items-center gap-1" title="Optional initial start time before recurring refills">
-            <span>start at</span>
+          <label className="flex items-center gap-1" title={fmt("zaicode.scheduler.startAtTitle")}>
+            <span>{fmt("zaicode.scheduler.startAtLabel")}</span>
             <ZaicodeMomentField
               value={job.initialAt}
               onChange={(initialAt) => update({ initialAt })}
@@ -644,7 +656,7 @@ export function ZaicodeScheduleRow({
               <button
                 type="button"
                 className="px-1 hover:text-foreground"
-                title="Clear initial start time"
+                title={fmt("zaicode.scheduler.clearInitialStartTitle")}
                 onClick={() => update({ initialAt: null })}
               >
                 ×
@@ -653,19 +665,19 @@ export function ZaicodeScheduleRow({
           </label>
         ) : null}
         {resetTrigger && !watchesOwnEngine && watchNote ? (
-          <span className={watchNote.tone === "same" ? "text-foreground-subtlest" : "text-[#e07a55]"}>{watchNote.text}</span>
+          <span className={watchNote.tone === "same" ? "text-foreground-subtlest" : "text-[#e07a55]"}>{fmt(watchNote.textId, watchNote.textValues)}</span>
         ) : null}
         {resetTrigger && !watchesOwnEngine && !watchNote && !job.watchEngineId ? (
-          <span className="text-[#e07a55]">pick the subscription to watch</span>
+          <span className="text-[#e07a55]">{fmt("zaicode.scheduler.pickSubscriptionWatch")}</span>
         ) : null}
         <label
           className="flex items-center gap-1"
-          title="Runs this schedule started through the queue are stopped at this time (START and CLI workers finish on their own)"
+          title={fmt("zaicode.scheduler.stopAtTitle")}
         >
-          stop at
+          {fmt("zaicode.scheduler.stopAtLabel")}
           <ZaicodeTimeField
             minute={job.stopAt ? parseZaicodeClockText(job.stopAt) : null}
-            ariaLabel="Stop runs at"
+            ariaLabel={fmt("zaicode.scheduler.stopAtAria")}
             onChange={(minute) => update({ stopAt: formatZaicodeClockMinute(minute) })}
             onClear={() => update({ stopAt: "" })}
           />
@@ -673,7 +685,7 @@ export function ZaicodeScheduleRow({
             <button
               type="button"
               className="px-1 hover:text-foreground"
-              title="No stop time: run until done"
+              title={fmt("zaicode.scheduler.noStopTitle")}
               onClick={() => update({ stopAt: "" })}
             >
               ×
@@ -687,9 +699,9 @@ export function ZaicodeScheduleRow({
       <div className="flex flex-wrap items-center gap-2 text-foreground-subtle">
         <label
           className="flex items-center gap-1"
-          title="Wait after a refill before starting (the vendor's clock is not ours)"
+          title={fmt("zaicode.scheduler.delayTitle")}
         >
-          delay
+          {fmt("zaicode.scheduler.delayLabel")}
           <input
             type="number"
             min={0}
@@ -702,9 +714,9 @@ export function ZaicodeScheduleRow({
         </label>
         <label
           className="flex items-center gap-1"
-          title="A moment older than this is missed, never launched late"
+          title={fmt("zaicode.scheduler.catchUpTitle")}
         >
-          catch-up
+          {fmt("zaicode.scheduler.catchUpLabel")}
           <input
             type="number"
             min={1}
@@ -713,25 +725,26 @@ export function ZaicodeScheduleRow({
             value={Math.round(job.catchUpSeconds / 60)}
             onChange={(event) => update({ catchUpSeconds: Number(event.target.value) * 60 })}
           />
-          min
+          {fmt("zaicode.schedulerPanel.min")}
         </label>
         <label
           className="flex items-center gap-1"
-          title="Wait while the watched subscription has no quota"
+          title={fmt("zaicode.scheduler.waitForQuotaTitle")}
         >
           <Switch
             checked={job.requireQuota}
             onCheckedChange={(requireQuota) => update({ requireQuota })}
           />
-          wait for quota
+          {fmt("zaicode.scheduler.waitForQuota")}
         </label>
       </div>
       <div className="text-foreground-subtlest">
         {describeZaicodeSchedule(
           job,
           runners.find((runner) => runner.id === job.engineId)?.label ?? job.engineId,
+          fmt,
         )}
-        {job.lastResult && !resultIsActive ? <div data-zaicode-schedule-result>Last recorded result: {job.lastResult}</div> : null}
+        {job.lastResult && !resultIsActive ? <div data-zaicode-schedule-result>{fmt("zaicode.scheduler.lastResultLine", { result: job.lastResult })}</div> : null}
       </div>
     </div>
   );

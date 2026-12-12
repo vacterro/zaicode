@@ -23,14 +23,14 @@ test("T-758 XXV §8: live lanes are readable cards, not a dense UUID table", () 
   assert.match(lanes, /data-testid="director-lane-details"/, "raw identifiers live in expandable details");
   assert.match(lanes, /<CopyableId /, "details expose copyable diagnostics");
   assert.match(panels, /data-testid="director-lane-copy"/, "the copy control exists");
-  assert.match(lanes, /Current action/, "the current action is visible without opening details");
-  assert.match(lanes, /Reason for action/, "the reason is visible without opening details");
-  assert.match(lanes, /Next action/, "the next action is visible without opening details");
-  assert.match(lanes, /State held for/, "current elapsed time is shown");
-  assert.match(lanes, /Last meaningful progress/);
-  assert.match(lanes, /Verification/);
-  assert.match(lanes, /Effective model/);
-  assert.match(lanes, /RESTORED SNAPSHOT/, "live state is distinguished from a restored snapshot");
+  assert.match(lanes, /zaicode\.director\.console\.currentAction/, "the current action is visible without opening details");
+  assert.match(lanes, /zaicode\.director\.console\.reasonForAction/, "the reason is visible without opening details");
+  assert.match(lanes, /zaicode\.director\.console\.nextAction/, "the next action is visible without opening details");
+  assert.match(lanes, /zaicode\.director\.console\.stateHeldFor/, "current elapsed time is shown");
+  assert.match(lanes, /zaicode\.director\.console\.lastProgress/);
+  assert.match(lanes, /zaicode\.director\.console\.verification/);
+  assert.match(lanes, /zaicode\.director\.console\.effectiveModel/);
+  assert.match(lanes, /zaicode\.director\.console\.restoredSnapshot/, "live state is distinguished from a restored snapshot");
   assert.match(lanes, /director-live-occupancy/, "actual global occupancy is shown");
 });
 
@@ -50,7 +50,7 @@ test("T-758 XXV §8: the inspector and chrome no longer squeeze IDs into the pri
 test("T-758 XXV §8: the dashboard keeps IDs out of the primary report", () => {
   const dashboard = source("zaicode/director/ZaicodeAIDirectorDashboard.tsx");
   assert.match(dashboard, /text-ui-lg/);
-  assert.match(dashboard, /Technical details \(source identity, campaign\)/);
+  assert.match(dashboard, /zaicode\.director\.dashboard\.technicalDetailsSource/);
   assert.doesNotMatch(dashboard, /Campaign \{latestCampaign\.autopilotId\}/, "campaign id is not a headline");
 });
 

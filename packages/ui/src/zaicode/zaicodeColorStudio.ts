@@ -13,6 +13,7 @@ import {
   type ZaicodePalette,
   type ZaicodePaletteTokens,
 } from "./zaicodePalettes.js";
+import { zaicodeActiveText } from "../i18n/activeText.js";
 
 /**
  * ZAICODE Color Studio (SRC-035 "Great Color Customizing"). One predictable
@@ -49,46 +50,46 @@ const ADJUST_LIMITS: Record<keyof ZaicodeColorAdjust, number> = { hue: 180, satu
 export const ZAICODE_TOKEN_KEYS = Object.keys(ZAICODE_PALETTES[0]!.tokens) as (keyof ZaicodePaletteTokens)[];
 
 /** Palette colours, grouped and named for people (not for the code). */
-export const ZAICODE_TOKEN_GROUPS: readonly { title: string; tokens: readonly { key: keyof ZaicodePaletteTokens; label: string; hint: string }[] }[] = [
+export const ZAICODE_TOKEN_GROUPS: readonly { titleId: string; tokens: readonly { key: keyof ZaicodePaletteTokens; labelId: string; hintId: string }[] }[] = [
   {
-    title: "Surfaces",
+    titleId: "zaicode.settings.tokenGroup.surfaces",
     tokens: [
-      { key: "background", label: "Window", hint: "Main background, sidebar, terminal" },
-      { key: "backgroundSoft", label: "Panels", hint: "Headers, panels, tabs" },
-      { key: "surface", label: "Cards", hint: "Cards, menus, popovers, tooltips" },
-      { key: "surfaceRaised", label: "Raised / hover", hint: "Hovered rows, raised buttons" },
-      { key: "surfaceAlt", label: "Selected", hint: "Selected rows and cards" },
-      { key: "selection", label: "Selection", hint: "Selection backdrop" },
-      { key: "compareBack", label: "Wells", hint: "Inputs, code wells" },
+      { key: "background", labelId: "zaicode.settings.token.background.label", hintId: "zaicode.settings.token.background.hint" },
+      { key: "backgroundSoft", labelId: "zaicode.settings.token.backgroundSoft.label", hintId: "zaicode.settings.token.backgroundSoft.hint" },
+      { key: "surface", labelId: "zaicode.settings.token.surface.label", hintId: "zaicode.settings.token.surface.hint" },
+      { key: "surfaceRaised", labelId: "zaicode.settings.token.surfaceRaised.label", hintId: "zaicode.settings.token.surfaceRaised.hint" },
+      { key: "surfaceAlt", labelId: "zaicode.settings.token.surfaceAlt.label", hintId: "zaicode.settings.token.surfaceAlt.hint" },
+      { key: "selection", labelId: "zaicode.settings.token.selection.label", hintId: "zaicode.settings.token.selection.hint" },
+      { key: "compareBack", labelId: "zaicode.settings.token.compareBack.label", hintId: "zaicode.settings.token.compareBack.hint" },
     ],
   },
   {
-    title: "Borders",
+    titleId: "zaicode.settings.tokenGroup.borders",
     tokens: [
-      { key: "borderMuted", label: "Border", hint: "Everyday borders and dividers" },
-      { key: "bevelLight", label: "Bevel light", hint: "Hovered borders, 3D bevel light side" },
-      { key: "borderDark", label: "Bevel dark", hint: "3D bevel dark side" },
-      { key: "borderHighlight", label: "Highlight", hint: "Focus, active choice, ZAICODE accent" },
+      { key: "borderMuted", labelId: "zaicode.settings.token.borderMuted.label", hintId: "zaicode.settings.token.borderMuted.hint" },
+      { key: "bevelLight", labelId: "zaicode.settings.token.bevelLight.label", hintId: "zaicode.settings.token.bevelLight.hint" },
+      { key: "borderDark", labelId: "zaicode.settings.token.borderDark.label", hintId: "zaicode.settings.token.borderDark.hint" },
+      { key: "borderHighlight", labelId: "zaicode.settings.token.borderHighlight.label", hintId: "zaicode.settings.token.borderHighlight.hint" },
     ],
   },
   {
-    title: "Text",
+    titleId: "zaicode.settings.tokenGroup.text",
     tokens: [
-      { key: "textPrimary", label: "Text", hint: "Main text, primary buttons" },
-      { key: "textSecondary", label: "Secondary text", hint: "Labels, less important text" },
-      { key: "textMuted", label: "Muted text", hint: "Hints, timestamps" },
-      { key: "link", label: "Links", hint: "Links, tooltip tags" },
+      { key: "textPrimary", labelId: "zaicode.settings.token.textPrimary.label", hintId: "zaicode.settings.token.textPrimary.hint" },
+      { key: "textSecondary", labelId: "zaicode.settings.token.textSecondary.label", hintId: "zaicode.settings.token.textSecondary.hint" },
+      { key: "textMuted", labelId: "zaicode.settings.token.textMuted.label", hintId: "zaicode.settings.token.textMuted.hint" },
+      { key: "link", labelId: "zaicode.settings.token.link.label", hintId: "zaicode.settings.token.link.hint" },
     ],
   },
   {
-    title: "States & accents",
+    titleId: "zaicode.settings.tokenGroup.states",
     tokens: [
-      { key: "success", label: "Success", hint: "Done, healthy, quota full" },
-      { key: "warning", label: "Warning", hint: "Pending, low quota" },
-      { key: "danger", label: "Danger", hint: "Danger backgrounds" },
-      { key: "dangerText", label: "Error text", hint: "Errors, blockers, destructive actions" },
-      { key: "accentTeal", label: "Accent", hint: "Secondary accent" },
-      { key: "accentTealDeep", label: "Accent deep", hint: "Accent fills" },
+      { key: "success", labelId: "zaicode.settings.token.success.label", hintId: "zaicode.settings.token.success.hint" },
+      { key: "warning", labelId: "zaicode.settings.token.warning.label", hintId: "zaicode.settings.token.warning.hint" },
+      { key: "danger", labelId: "zaicode.settings.token.danger.label", hintId: "zaicode.settings.token.danger.hint" },
+      { key: "dangerText", labelId: "zaicode.settings.token.dangerText.label", hintId: "zaicode.settings.token.dangerText.hint" },
+      { key: "accentTeal", labelId: "zaicode.settings.token.accentTeal.label", hintId: "zaicode.settings.token.accentTeal.hint" },
+      { key: "accentTealDeep", labelId: "zaicode.settings.token.accentTealDeep.label", hintId: "zaicode.settings.token.accentTealDeep.hint" },
     ],
   },
 ];
@@ -282,15 +283,15 @@ export function importZaicodePalette(json: string): { slug: string } | { error: 
   try {
     parsed = JSON.parse(json);
   } catch {
-    return { error: "This is not JSON." };
+    return { error: zaicodeActiveText("zaicode.colorStudio.thisIsNotJson") };
   }
   const value = (parsed ?? {}) as { label?: unknown; tokens?: unknown };
   const tokens = (value.tokens ?? parsed) as Record<string, unknown>;
   const known = ZAICODE_TOKEN_KEYS.filter((key) => normalizeZaicodeHex(tokens?.[key]));
-  if (known.length === 0) return { error: "No palette colours found (expected keys like background, textPrimary)." };
+  if (known.length === 0) return { error: zaicodeActiveText("zaicode.colorStudio.noPaletteColoursFoundExpected") };
   const base = ZAICODE_PALETTES[0]!;
   const slug = createZaicodeCustomPalette(base.slug, cleanLabel(value.label, "Imported theme"), cleanTokens(tokens, base.tokens));
-  return slug ? { slug } : { error: `At most ${MAX_CUSTOMS} own themes.` };
+  return slug ? { slug } : { error: zaicodeActiveText("zaicode.colorStudio.atMostOwnThemes", { count: MAX_CUSTOMS }) };
 }
 
 /** Live preset apply (T-208): re-read the stored studio without reloading the window. */

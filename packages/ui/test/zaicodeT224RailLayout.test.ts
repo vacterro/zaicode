@@ -15,6 +15,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { test } from "node:test";
 
+import { ZCodeIntlProvider } from "../src/i18n/IntlProvider.js";
 import { TabStoreProvider } from "../src/store/TabStoreProvider.js";
 import { ZaicodeProjectRail } from "../src/zaicode/ZaicodeProjectRail.js";
 import { ZaicodeRailControl } from "../src/zaicode/ZaicodeRailControl.js";
@@ -123,7 +124,11 @@ test("R001: markers live inside the box — no corner offsets to overlap the gly
 
 test("R001: the rail renders every control through the contract", () => {
   const html = renderToStaticMarkup(
-    createElement(TabStoreProvider, null, createElement(ZaicodeProjectRail, { onHome: () => {}, onNew: () => {} })),
+    createElement(
+      ZCodeIntlProvider,
+      { initialLocale: "en-US" },
+      createElement(TabStoreProvider, null, createElement(ZaicodeProjectRail, { onHome: () => {}, onNew: () => {} })),
+    ),
   );
   assert.match(html, /data-zaicode-project-rail/);
   assert.match(html, /data-zaicode-rail-axis="vertical"/);
@@ -143,5 +148,5 @@ test("R001: the rail source keeps no private geometry", () => {
   assert.doesNotMatch(rail, /h-7|h-8|h-10/, "no hand-picked heights");
   assert.doesNotMatch(rail, /right-0 top-0/, "no corner-pinned marker");
   assert.match(rail, /\.slice\(0, 3\)/, "the tag abbreviates; the name stays whole in the label");
-  assert.match(rail, /aria-label="Compact projects"/, "the rail itself stays labelled");
+  assert.match(rail, /aria-label=\{fmt\("zaicode\.projectRail\.compactProjects"\)\}/, "the rail itself stays labelled");
 });

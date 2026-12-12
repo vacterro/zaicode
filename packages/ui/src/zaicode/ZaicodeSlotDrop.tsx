@@ -3,6 +3,7 @@ import { closestCenter, pointerWithin, useDroppable, type CollisionDetection } f
 import { cn } from "@/components/lib/utils.js";
 import { ZAICODE_SLOT_GROUPS, isZaicodeSlotGroup, type ZaicodeSlotGroup } from "./zaicodeSidebarPrefs.js";
 import { playZaicodeSound } from "./zaicodeSoundBus.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 /**
  * Shift + drag a project and keep holding for two seconds: a SLOTS panel
@@ -87,6 +88,8 @@ export function useZaicodeSlotDropArming(dragging: boolean, shiftAtStart: boolea
 }
 
 function SlotTarget({ group, current }: { group: ZaicodeSlotGroup; current: boolean }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const { setNodeRef, isOver } = useDroppable({ id: zaicodeSlotDropId(group) });
   return (
     <div
@@ -101,21 +104,23 @@ function SlotTarget({ group, current }: { group: ZaicodeSlotGroup; current: bool
       data-zaicode-slot-drop={group}
     >
       {group}
-      {current ? " ·now" : ""}
+      {current ? fmt("zaicode.slotDrop.nowWord") : ""}
     </div>
   );
 }
 
 /** The SLOTS panel shown while slot drop is armed (render inside the project DndContext). */
 export function ZaicodeSlotDropPanel({ currentGroup }: { currentGroup: ZaicodeSlotGroup | null }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   return (
     <div
       className="sticky top-0 z-20 mx-2 mb-1 border border-[var(--zaicode-highlight,var(--color-border-hover))] bg-surface p-1"
       role="group"
-      aria-label="Drop the project into a slot"
+      aria-label={fmt("zaicode.slotDrop.dropTitle")}
       data-zaicode-slot-drop-panel
     >
-      <div className="pb-1 text-center text-ui-xs text-foreground-subtle">Drop into slot</div>
+      <div className="pb-1 text-center text-ui-xs text-foreground-subtle">{fmt("zaicode.slotDrop.dropWord")}</div>
       <div className="grid grid-cols-3 gap-1">
         {ZAICODE_SLOT_GROUPS.map((group) => (
           <SlotTarget key={group} group={group} current={group === currentGroup} />

@@ -44,6 +44,7 @@ export function ZaicodeAgentRoster({
   onToggleEnabled,
 }: ZaicodeAgentRosterProps) {
   const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex h-9 shrink-0 items-center justify-between border-b border-border px-3">
@@ -51,7 +52,7 @@ export function ZaicodeAgentRoster({
           className="text-ui-xs font-medium uppercase tracking-wide text-foreground-subtle"
           title={intl.formatMessage({ id: "zaicode.flow.agentsHelp" })}
         >
-          Agent Definitions ({agents.length})
+          {fmt("zaicode.agentRoster.agentDefinitions", { count: agents.length })}
         </span>
         <Button
           size="icon-sm"
@@ -70,8 +71,8 @@ export function ZaicodeAgentRoster({
       ) : null}
       <div className="shrink-0 border-b border-border px-2 py-2">
         <div className="mb-1 flex items-center justify-between text-ui-xs text-foreground-subtle">
-          <span className="font-medium">Agent Templates (Roles)</span>
-          <span className="text-[10px] text-foreground-subtlest">Templates</span>
+          <span className="font-medium">{fmt("zaicode.agentRoster.templatesHeading")}</span>
+          <span className="text-[10px] text-foreground-subtlest">{fmt("zaicode.agentRoster.templatesWord")}</span>
         </div>
         <div className="flex flex-wrap gap-1">
           {templates.map((template) => {
@@ -90,7 +91,7 @@ export function ZaicodeAgentRoster({
                 disabled={busy}
                 title={
                   existing
-                    ? `${template.name} (Active in roster: click to select)`
+                    ? fmt("zaicode.agentRoster.templateTitle", { name: template.name })
                     : `${template.name}: ${template.description}`
                 }
                 onClick={() => {
@@ -165,14 +166,14 @@ export function ZaicodeAgentRoster({
                     <span className="shrink-0 flex items-center gap-1 font-mono text-[10px]">
                       {runningCount > 0 ? (
                         <span className="text-blue-400 font-medium">
-                          {runningCount} worker{runningCount === 1 ? "" : "s"} active
+                          {fmt("zaicode.agentRoster.activeWorkers", { runningCount })}
                         </span>
                       ) : null}
                       {queuedCount > 0 ? (
-                        <span className="text-yellow-400/90">{queuedCount} queued</span>
+                        <span className="text-yellow-400/90">{fmt("zaicode.agentRoster.queued", { count: queuedCount })}</span>
                       ) : null}
                       {runningCount === 0 && queuedCount === 0 ? (
-                        <span>0 active</span>
+                        <span>{fmt("zaicode.agentRoster.zeroActive")}</span>
                       ) : null}
                     </span>
                   </div>

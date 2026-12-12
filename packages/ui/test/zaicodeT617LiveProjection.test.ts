@@ -215,7 +215,7 @@ test("R4 (D4): advancing UI clock past heartbeat TTL turns active lane into EXEC
   assert.equal(expired.activeModelRequests, 0);
   assert.equal(expired.activeWorkerJobs, 0);
   assert.equal(expired.unconfirmed, 1);
-  assert.match(expired.lanes[0]!.reason, /unconfirmed/);
+  assert.equal(expired.lanes[0]!.reasonId, "zaicode.director.reason.heartbeatExpired");
 });
 
 test("R19: disconnected / snapshot-unavailable mode preserves last-known lanes while clearing active execution claims", () => {

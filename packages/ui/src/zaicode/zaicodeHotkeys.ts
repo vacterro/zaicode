@@ -28,61 +28,61 @@ export interface ZaicodeHotkeyAction {
   id: string;
   group: ZaicodeHotkeyGroup;
   scope: ZaicodeHotkeyScope;
-  label: string;
-  hint: string;
+  labelId: string;
+  hintId: string;
   defaults: readonly [string, string];
 }
 
 export const ZAICODE_HOTKEY_ACTIONS: readonly ZaicodeHotkeyAction[] = [
   // Global: work anywhere in Windows
-  { id: "global.toggleWindow", group: "Global", scope: "global", label: "Show / hide ZAICODE", hint: "Brings ZAICODE to the front, or minimizes it when it already is", defaults: ["Alt+Z", ""] },
-  { id: "global.nextSession", group: "Global", scope: "global", label: "Jump to the next working session", hint: "Brings ZAICODE up on the next session that is working or waiting for you", defaults: ["", ""] },
-  { id: "global.tempTimer", group: "Global", scope: "global", label: "Temp Timer: add time", hint: "Adds the Temp Timer increment (15 min by default) without leaving your app", defaults: ["", ""] },
-  { id: "global.productivity", group: "Global", scope: "global", label: "Productivity timer: start / pause", hint: "Work / break timer, from anywhere", defaults: ["", ""] },
-  { id: "global.stopSounds", group: "Global", scope: "global", label: "Stop all ZAICODE sounds", hint: "Silences whatever ZAICODE is playing", defaults: ["", ""] },
-  { id: "global.exit", group: "Global", scope: "global", label: "Exit ZAICODE (full quit)", hint: "Really quits the app from anywhere; the X button only hides it to the tray", defaults: ["", ""] },
+  { id: "global.toggleWindow", group: "Global", scope: "global", labelId: "zaicode.settings.hotkeyAction.global.toggleWindow.label", hintId: "zaicode.settings.hotkeyAction.global.toggleWindow.hint", defaults: ["Alt+Z", ""] },
+  { id: "global.nextSession", group: "Global", scope: "global", labelId: "zaicode.settings.hotkeyAction.global.nextSession.label", hintId: "zaicode.settings.hotkeyAction.global.nextSession.hint", defaults: ["", ""] },
+  { id: "global.tempTimer", group: "Global", scope: "global", labelId: "zaicode.settings.hotkeyAction.global.tempTimer.label", hintId: "zaicode.settings.hotkeyAction.global.tempTimer.hint", defaults: ["", ""] },
+  { id: "global.productivity", group: "Global", scope: "global", labelId: "zaicode.settings.hotkeyAction.global.productivity.label", hintId: "zaicode.settings.hotkeyAction.global.productivity.hint", defaults: ["", ""] },
+  { id: "global.stopSounds", group: "Global", scope: "global", labelId: "zaicode.settings.hotkeyAction.global.stopSounds.label", hintId: "zaicode.settings.hotkeyAction.global.stopSounds.hint", defaults: ["", ""] },
+  { id: "global.exit", group: "Global", scope: "global", labelId: "zaicode.settings.hotkeyAction.global.exit.label", hintId: "zaicode.settings.hotkeyAction.global.exit.hint", defaults: ["", ""] },
   // Sessions
-  { id: "session.next", group: "Sessions", scope: "app", label: "Next session (cycle)", hint: "Working / waiting sessions first, then this project's recent ones", defaults: ["Alt+Down", ""] },
-  { id: "session.prev", group: "Sessions", scope: "app", label: "Previous session (cycle)", hint: "The same ring, backwards", defaults: ["Alt+Up", ""] },
-  { id: "session.nextDone", group: "Sessions", scope: "app", label: "Next finished session (not seen yet)", hint: "The DONE button: the oldest finished session you have not opened", defaults: ["Alt+Right", ""] },
-  { id: "session.continueAll", group: "Sessions", scope: "app", label: "CONTINUE ALL", hint: "The CONTINUE ALL button: stopped goals, failed turns, SAIPEN projects with open tickets", defaults: ["", ""] },
-  { id: "session.archiveUndo", group: "Sessions", scope: "app", label: "Undo archive", hint: "Brings back the last archived session or project (text fields keep their own undo)", defaults: ["Ctrl+Z", ""] },
+  { id: "session.next", group: "Sessions", scope: "app", labelId: "zaicode.settings.hotkeyAction.session.next.label", hintId: "zaicode.settings.hotkeyAction.session.next.hint", defaults: ["Alt+Down", ""] },
+  { id: "session.prev", group: "Sessions", scope: "app", labelId: "zaicode.settings.hotkeyAction.session.prev.label", hintId: "zaicode.settings.hotkeyAction.session.prev.hint", defaults: ["Alt+Up", ""] },
+  { id: "session.nextDone", group: "Sessions", scope: "app", labelId: "zaicode.settings.hotkeyAction.session.nextDone.label", hintId: "zaicode.settings.hotkeyAction.session.nextDone.hint", defaults: ["Alt+Right", ""] },
+  { id: "session.continueAll", group: "Sessions", scope: "app", labelId: "zaicode.settings.hotkeyAction.session.continueAll.label", hintId: "zaicode.settings.hotkeyAction.session.continueAll.hint", defaults: ["", ""] },
+  { id: "session.archiveUndo", group: "Sessions", scope: "app", labelId: "zaicode.settings.hotkeyAction.session.archiveUndo.label", hintId: "zaicode.settings.hotkeyAction.session.archiveUndo.hint", defaults: ["Ctrl+Z", ""] },
   // Composer
-  { id: "saipen.start", group: "Composer", scope: "app", label: "START (/goal cc all)", hint: "Same as the START button under the composer", defaults: ["", ""] },
-  { id: "saipen.step", group: "Composer", scope: "app", label: "STEP (cc)", hint: "Same as the STEP button", defaults: ["", ""] },
-  { id: "saipen.clear", group: "Composer", scope: "app", label: "CLEAR", hint: "Same as the CLEAR button (empties this session, or opens a new one — Settings → Layout & home)", defaults: ["", ""] },
+  { id: "saipen.start", group: "Composer", scope: "app", labelId: "zaicode.settings.hotkeyAction.saipen.start.label", hintId: "zaicode.settings.hotkeyAction.saipen.start.hint", defaults: ["", ""] },
+  { id: "saipen.step", group: "Composer", scope: "app", labelId: "zaicode.settings.hotkeyAction.saipen.step.label", hintId: "zaicode.settings.hotkeyAction.saipen.step.hint", defaults: ["", ""] },
+  { id: "saipen.clear", group: "Composer", scope: "app", labelId: "zaicode.settings.hotkeyAction.saipen.clear.label", hintId: "zaicode.settings.hotkeyAction.saipen.clear.hint", defaults: ["", ""] },
   // Timers
-  { id: "timers.open", group: "Timers", scope: "app", label: "Open Timers", hint: "Alarms, interval reminders, Temp Timer, productivity, calendar", defaults: ["Ctrl+Shift+T", ""] },
-  { id: "timers.temp", group: "Timers", scope: "app", label: "Temp Timer: add time", hint: "Same as Shift+Click on the clock", defaults: ["Alt+T", ""] },
-  { id: "timers.productivity", group: "Timers", scope: "app", label: "Productivity timer: start / pause", hint: "Work / break timer", defaults: ["Alt+P", ""] },
+  { id: "timers.open", group: "Timers", scope: "app", labelId: "zaicode.settings.hotkeyAction.timers.open.label", hintId: "zaicode.settings.hotkeyAction.timers.open.hint", defaults: ["Ctrl+Shift+T", ""] },
+  { id: "timers.temp", group: "Timers", scope: "app", labelId: "zaicode.settings.hotkeyAction.timers.temp.label", hintId: "zaicode.settings.hotkeyAction.timers.temp.hint", defaults: ["Alt+T", ""] },
+  { id: "timers.productivity", group: "Timers", scope: "app", labelId: "zaicode.settings.hotkeyAction.timers.productivity.label", hintId: "zaicode.settings.hotkeyAction.timers.productivity.hint", defaults: ["Alt+P", ""] },
   // Workers (subscription CLIs in terminals)
-  { id: "ui.workers", group: "Workers", scope: "app", label: "Show / hide the WORKERS panel", hint: "The docked worker terminals under the chat; workers keep running while hidden", defaults: ["Alt+W", ""] },
-  { id: "workers.next", group: "Workers", scope: "app", label: "Next worker", hint: "Shows the next worker wherever it is (panel, window or chip)", defaults: ["Alt+]", ""] },
-  { id: "workers.prev", group: "Workers", scope: "app", label: "Previous worker", hint: "The same, backwards", defaults: ["Alt+[", ""] },
-  { id: "workers.float", group: "Workers", scope: "app", label: "Worker: own window ↔ panel", hint: "Moves the focused worker out of the panel into its own window, or back", defaults: ["", ""] },
-  { id: "workers.minimize", group: "Workers", scope: "app", label: "Worker: minimize", hint: "Turns the focused worker into a chip (it keeps running)", defaults: ["", ""] },
-  { id: "workers.layout", group: "Workers", scope: "app", label: "Panel: split ↔ tabs", hint: "All docked workers side by side, or one at a time", defaults: ["", ""] },
-  { id: "workers.even", group: "Workers", scope: "app", label: "Panel: share evenly", hint: "Every docked worker gets the same size", defaults: ["", ""] },
+  { id: "ui.workers", group: "Workers", scope: "app", labelId: "zaicode.settings.hotkeyAction.ui.workers.label", hintId: "zaicode.settings.hotkeyAction.ui.workers.hint", defaults: ["Alt+W", ""] },
+  { id: "workers.next", group: "Workers", scope: "app", labelId: "zaicode.settings.hotkeyAction.workers.next.label", hintId: "zaicode.settings.hotkeyAction.workers.next.hint", defaults: ["Alt+]", ""] },
+  { id: "workers.prev", group: "Workers", scope: "app", labelId: "zaicode.settings.hotkeyAction.workers.prev.label", hintId: "zaicode.settings.hotkeyAction.workers.prev.hint", defaults: ["Alt+[", ""] },
+  { id: "workers.float", group: "Workers", scope: "app", labelId: "zaicode.settings.hotkeyAction.workers.float.label", hintId: "zaicode.settings.hotkeyAction.workers.float.hint", defaults: ["", ""] },
+  { id: "workers.minimize", group: "Workers", scope: "app", labelId: "zaicode.settings.hotkeyAction.workers.minimize.label", hintId: "zaicode.settings.hotkeyAction.workers.minimize.hint", defaults: ["", ""] },
+  { id: "workers.layout", group: "Workers", scope: "app", labelId: "zaicode.settings.hotkeyAction.workers.layout.label", hintId: "zaicode.settings.hotkeyAction.workers.layout.hint", defaults: ["", ""] },
+  { id: "workers.even", group: "Workers", scope: "app", labelId: "zaicode.settings.hotkeyAction.workers.even.label", hintId: "zaicode.settings.hotkeyAction.workers.even.hint", defaults: ["", ""] },
   // Window
-  { id: "window.zones", group: "Window", scope: "app", label: "Window zones (Ctrl+Q picker)", hint: "Opens the zone picker, or cycles zones in fast mode", defaults: ["Ctrl+Q", ""] },
+  { id: "window.zones", group: "Window", scope: "app", labelId: "zaicode.settings.hotkeyAction.window.zones.label", hintId: "zaicode.settings.hotkeyAction.window.zones.hint", defaults: ["Ctrl+Q", ""] },
   // Sounds
-  { id: "sounds.mute", group: "Sounds", scope: "app", label: "Mute / unmute all sounds", hint: "Master mute of the Sounds table", defaults: ["Alt+M", ""] },
-  { id: "sounds.stop", group: "Sounds", scope: "app", label: "Stop playing sounds", hint: "Stops everything that is playing right now", defaults: ["Alt+.", ""] },
+  { id: "sounds.mute", group: "Sounds", scope: "app", labelId: "zaicode.settings.hotkeyAction.sounds.mute.label", hintId: "zaicode.settings.hotkeyAction.sounds.mute.hint", defaults: ["Alt+M", ""] },
+  { id: "sounds.stop", group: "Sounds", scope: "app", labelId: "zaicode.settings.hotkeyAction.sounds.stop.label", hintId: "zaicode.settings.hotkeyAction.sounds.stop.hint", defaults: ["Alt+.", ""] },
   // Interface
-  { id: "ui.usageSidebar", group: "Interface", scope: "app", label: "Usage sidebar", hint: "Show or hide 9router Usage beside the chat", defaults: ["", ""] },
-  { id: "ui.home", group: "Interface", scope: "app", label: "SAIHOME", hint: "Opens the operator home (clock, limits, projects, agents, statistics)", defaults: ["Alt+H", ""] },
-  { id: "ui.settings", group: "Interface", scope: "app", label: "Settings", hint: "Opens Settings", defaults: ["", ""] },
-  { id: "ui.help", group: "Interface", scope: "app", label: "Help", hint: "Opens ZAICODE Help", defaults: ["F1", ""] },
+  { id: "ui.usageSidebar", group: "Interface", scope: "app", labelId: "zaicode.settings.hotkeyAction.ui.usageSidebar.label", hintId: "zaicode.settings.hotkeyAction.ui.usageSidebar.hint", defaults: ["", ""] },
+  { id: "ui.home", group: "Interface", scope: "app", labelId: "zaicode.settings.hotkeyAction.ui.home.label", hintId: "zaicode.settings.hotkeyAction.ui.home.hint", defaults: ["Alt+H", ""] },
+  { id: "ui.settings", group: "Interface", scope: "app", labelId: "zaicode.settings.hotkeyAction.ui.settings.label", hintId: "zaicode.settings.hotkeyAction.ui.settings.hint", defaults: ["", ""] },
+  { id: "ui.help", group: "Interface", scope: "app", labelId: "zaicode.settings.hotkeyAction.ui.help.label", hintId: "zaicode.settings.hotkeyAction.ui.help.hint", defaults: ["F1", ""] },
   // SRC-060: the contextual half. Shift is required, which is also what keeps
   // it clear of the bare F-keys block: zaicodeFKeyIndex returns null whenever
   // any modifier is held, so the F1..F10 project/session jumps are untouched.
-  { id: "ui.helpContext", group: "Interface", scope: "app", label: "Help for this element", hint: "Shift+F1 opens Help at the section explaining whatever is under the pointer, or the focused control", defaults: ["Shift+F1", ""] },
-  { id: "ui.menu", group: "Interface", scope: "app", label: "Show / hide the sidebar menu", hint: "The New task / ZAICODE / … block", defaults: ["", ""] },
-  { id: "ui.calm", group: "Interface", scope: "app", label: "Calm interface on / off", hint: "No animations, no dimming or blur, no hover pop-ups — all three at once", defaults: ["", ""] },
-  { id: "ui.dispatch", group: "Interface", scope: "app", label: "Dispatch", hint: "Open a terminal or a vendor CLI in any project", defaults: ["Alt+D", ""] },
-  { id: "ui.dismissToasts", group: "Interface", scope: "app", label: "Dismiss all notification cards", hint: "Clears every ZAICODE card on screen", defaults: ["Alt+N", ""] },
+  { id: "ui.helpContext", group: "Interface", scope: "app", labelId: "zaicode.settings.hotkeyAction.ui.helpContext.label", hintId: "zaicode.settings.hotkeyAction.ui.helpContext.hint", defaults: ["Shift+F1", ""] },
+  { id: "ui.menu", group: "Interface", scope: "app", labelId: "zaicode.settings.hotkeyAction.ui.menu.label", hintId: "zaicode.settings.hotkeyAction.ui.menu.hint", defaults: ["", ""] },
+  { id: "ui.calm", group: "Interface", scope: "app", labelId: "zaicode.settings.hotkeyAction.ui.calm.label", hintId: "zaicode.settings.hotkeyAction.ui.calm.hint", defaults: ["", ""] },
+  { id: "ui.dispatch", group: "Interface", scope: "app", labelId: "zaicode.settings.hotkeyAction.ui.dispatch.label", hintId: "zaicode.settings.hotkeyAction.ui.dispatch.hint", defaults: ["Alt+D", ""] },
+  { id: "ui.dismissToasts", group: "Interface", scope: "app", labelId: "zaicode.settings.hotkeyAction.ui.dismissToasts.label", hintId: "zaicode.settings.hotkeyAction.ui.dismissToasts.hint", defaults: ["Alt+N", ""] },
   // App (SRC-049: a full Exit; closing the window only hides to the tray)
-  { id: "app.exit", group: "App", scope: "app", label: "Exit ZAICODE (full quit)", hint: "Really quits the app: agents stop, everything open is saved. Alt+F4 without this only hides to the tray", defaults: ["Alt+F4", ""] },
+  { id: "app.exit", group: "App", scope: "app", labelId: "zaicode.settings.hotkeyAction.app.exit.label", hintId: "zaicode.settings.hotkeyAction.app.exit.hint", defaults: ["Alt+F4", ""] },
 ];
 
 const ACTION_BY_ID = new Map(ZAICODE_HOTKEY_ACTIONS.map((action) => [action.id, action]));

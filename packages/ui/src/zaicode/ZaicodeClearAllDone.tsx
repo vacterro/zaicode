@@ -20,6 +20,7 @@ import {
 } from "./zaicodeContinue.js";
 import { useZaicodeMainSessions } from "./zaicodeMainSession.js";
 import { playZaicodeSound } from "./zaicodeSoundBus.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 /**
  * CLEAR ALL DONE (SRC-044, the "project = MAIN" view): the helper sessions
@@ -77,6 +78,7 @@ export interface ZaicodeClearDoneSplit {
   blocked: ZaicodeClearDonePlan;
   /** One explanation line per blocked session. */
   why: string[];
+  whyEntries: { title: string; textId: "zaicode.clearDone.rowNoConnection"; textValues: { title: string } }[];
 }
 
 export function splitZaicodeClearDonePlan(
@@ -87,12 +89,14 @@ export function splitZaicodeClearDonePlan(
   const runnable: ZaicodeClearDonePlan = { archive: [], resume: [] };
   const blocked: ZaicodeClearDonePlan = { archive: [], resume: [] };
   const why: string[] = [];
+  const whyEntries: ZaicodeClearDoneSplit["whyEntries"] = [];
   for (const entry of plan.archive) {
     if (canArchive(entry.projectKey)) {
       runnable.archive.push(entry);
     } else {
       blocked.archive.push(entry);
       why.push(`  ${entry.title}: its project row has no connection right now (unmounted, collapsed or read-only)`);
+      whyEntries.push({ title: entry.title, textId: "zaicode.clearDone.rowNoConnection", textValues: { title: entry.title } });
     }
   }
   for (const entry of plan.resume) {
@@ -101,9 +105,10 @@ export function splitZaicodeClearDonePlan(
     } else {
       blocked.resume.push(entry);
       why.push(`  ${entry.title}: its project row has no connection right now (unmounted, collapsed or read-only)`);
+      whyEntries.push({ title: entry.title, textId: "zaicode.clearDone.rowNoConnection", textValues: { title: entry.title } });
     }
   }
-  return { runnable, blocked, why };
+  return { runnable, blocked, why, whyEntries };
 }
 
 /** What one CLEAR ALL DONE run actually did (requested vs completed, never conflated). */
@@ -123,6 +128,7 @@ export interface ZaicodeClearDoneRun {
   remainingResume: number;
   /** Human lines naming what did not complete, so nothing is invented. */
   problems: string[];
+  problemEntries: { textId: string; textValues: Record<string, string | number> }[];
 }
 
 export interface ZaicodeClearDoneDeps {
@@ -146,6 +152,7 @@ function message(error: unknown): string {
 export async function runZaicodeClearAllDone(deps: ZaicodeClearDoneDeps): Promise<ZaicodeClearDoneRun> {
   const { plan } = deps;
   const problems: string[] = [];
+  const problemEntries: ZaicodeClearDoneRun["problemEntries"] = [];
   const byProject = new Map<string, string[]>();
   for (const entry of plan.archive) {
     byProject.set(entry.projectKey, [...(byProject.get(entry.projectKey) ?? []), entry.sessionId]);
@@ -154,12 +161,18 @@ export async function runZaicodeClearAllDone(deps: ZaicodeClearDoneDeps): Promis
   const archived = outcome.archived.length;
   for (const group of outcome.skipped) {
     problems.push(`Skipped ${group.sessionIds.length} in ${group.projectKey} (the handler declined them)`);
+    problemEntries.push({ textId: "zaicode.clearDone.skippedDeclined", textValues: { count: group.sessionIds.length, project: group.projectKey } });
   }
   for (const group of outcome.unregistered) {
     problems.push(`Skipped ${group.sessionIds.length} in ${group.projectKey}: no archive handler was connected`);
+    problemEntries.push({ textId: "zaicode.clearDone.skippedNoHandler", textValues: { count: group.sessionIds.length, project: group.projectKey } });
   }
   for (const group of outcome.failed) {
     problems.push(`Archive failed for ${group.sessionIds.join(", ")} in ${group.projectKey}: ${group.reason}`);
+    problemEntries.push({
+      textId: "zaicode.clearDone.archiveFailed",
+      textValues: { ids: group.sessionIds.join(", "), project: group.projectKey, reason: group.reason },
+    });
   }
   let accepted = 0;
   for (const entry of plan.resume) {
@@ -168,6 +181,7 @@ export async function runZaicodeClearAllDone(deps: ZaicodeClearDoneDeps): Promis
       accepted += 1;
     } catch (error) {
       problems.push(`Continuation failed for ${entry.title}: ${message(error)}`);
+      problemEntries.push({ textId: "zaicode.clearDone.continuationFailed", textValues: { title: entry.title, error: message(error) } });
     }
   }
   const after = deps.remaining();
@@ -187,51 +201,74 @@ export async function runZaicodeClearAllDone(deps: ZaicodeClearDoneDeps): Promis
     remainingArchive: after.archive.length,
     remainingResume: after.resume.length,
     problems,
+    problemEntries,
   };
 }
 
 /** The toast: requested work, completed work and what is left, as separate numbers. */
-export function formatZaicodeClearDoneRun(run: ZaicodeClearDoneRun): string {
+export function formatZaicodeClearDoneRun(run: ZaicodeClearDoneRun, fmt?: (id: string, values?: Record<string, string | number>) => string): string {
+  if (!fmt) {
+    const lines = [
+      "CLEAR ALL DONE",
+      `Archived: ${run.archived} (Ctrl+Z restores)`,
+      `Continuation accepted: ${run.accepted}`,
+      `Skipped: ${run.skipped}`,
+      `Failed: ${run.failed}`,
+    ];
+    const left = run.remainingArchive + run.remainingResume;
+    lines.push(
+      left > 0
+        ? `Still actionable: ${left} (finished ${run.remainingArchive}, cut-off ${run.remainingResume})`
+        : "Nothing left to clear.",
+    );
+    for (const problem of run.problems) lines.push(problem);
+    return lines.join("\n");
+  }
   const lines = [
-    "CLEAR ALL DONE",
-    `Archived: ${run.archived} (Ctrl+Z restores)`,
-    `Continuation accepted: ${run.accepted}`,
-    `Skipped: ${run.skipped}`,
-    `Failed: ${run.failed}`,
+    fmt("zaicode.clearDone.toastTitle"),
+    fmt("zaicode.clearDone.toastArchived", { count: run.archived }),
+    fmt("zaicode.clearDone.toastAccepted", { count: run.accepted }),
+    fmt("zaicode.clearDone.toastSkipped", { count: run.skipped }),
+    fmt("zaicode.clearDone.toastFailed", { count: run.failed }),
   ];
   const left = run.remainingArchive + run.remainingResume;
   lines.push(
     left > 0
-      ? `Still actionable: ${left} (finished ${run.remainingArchive}, cut-off ${run.remainingResume})`
-      : "Nothing left to clear.",
+      ? fmt("zaicode.clearDone.toastStillActionable", { left, archive: run.remainingArchive, resume: run.remainingResume })
+      : fmt("zaicode.clearDone.toastNothingLeft"),
   );
-  for (const problem of run.problems) lines.push(problem);
+  for (const problem of run.problemEntries) lines.push(fmt(problem.textId, problem.textValues));
   return lines.join("\n");
 }
 
-function describe(plan: ZaicodeClearDoneSplit): string {
+function describe(plan: ZaicodeClearDoneSplit, fmt?: (id: string, values?: Record<string, string | number>) => string): string {
   const { runnable, blocked } = plan;
   const runCount = runnable.archive.length + runnable.resume.length;
   const blockedCount = blocked.archive.length + blocked.resume.length;
-  if (runCount === 0 && blockedCount === 0) return "Nothing to clear: no finished or cut-off helper session.";
-  const lines = [`${runCount} actionable session(s):`];
+  if (runCount === 0 && blockedCount === 0) {
+    return fmt ? fmt("zaicode.clearDone.describeNothing") : "Nothing to clear: no finished or cut-off helper session.";
+  }
+  const lines = [fmt ? fmt("zaicode.clearDone.describeCount", { count: runCount }) : `${runCount} actionable session(s):`];
   if (runnable.archive.length > 0) {
-    lines.push(`Archive ${runnable.archive.length} finished helper session(s) (Ctrl+Z restores):`);
+    lines.push(fmt ? fmt("zaicode.clearDone.describeArchive", { count: runnable.archive.length }) : `Archive ${runnable.archive.length} finished helper session(s) (Ctrl+Z restores):`);
     for (const entry of runnable.archive) lines.push(`  ${entry.title}`);
   }
   if (runnable.resume.length > 0) {
-    lines.push(`Continue ${runnable.resume.length} cut-off one(s) with cc / their goal:`);
+    lines.push(fmt ? fmt("zaicode.clearDone.describeResume", { count: runnable.resume.length }) : `Continue ${runnable.resume.length} cut-off one(s) with cc / their goal:`);
     for (const entry of runnable.resume) lines.push(`  ${entry.title}`);
   }
   if (blockedCount > 0) {
-    lines.push(`NOT executable right now, NOT counted (${blockedCount}):`);
-    lines.push(...plan.why);
+    lines.push(fmt ? fmt("zaicode.clearDone.describeBlocked", { count: blockedCount }) : `NOT executable right now, NOT counted (${blockedCount}):`);
+    if (fmt) for (const entry of plan.whyEntries) lines.push(fmt(entry.textId, entry.textValues));
+    else lines.push(...plan.why);
   }
-  lines.push("MAIN sessions, running ones and ones waiting for you stay as they are.");
+  lines.push(fmt ? fmt("zaicode.clearDone.describeStays") : "MAIN sessions, running ones and ones waiting for you stay as they are.");
   return lines.join("\n");
 }
 
 export function ZaicodeClearAllDoneButton() {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const sessions = useZaicodeSessionBriefs((state) => state.sessions);
   const mains = useZaicodeMainSessions((state) => state.byWorkspace);
   const rows = useZaicodeHomeProjects((state) => state.rows);
@@ -264,7 +301,7 @@ export function ZaicodeClearAllDoneButton() {
         archive: (byProject) => archiveZaicodeSessions(byProject),
         send: async (entry) => {
           const handle = zaicodeProjectContinueHandle(entry.projectKey);
-          if (!handle) throw new Error("its project row disconnected before the send");
+          if (!handle) throw new Error("zaicode.clearDone.rowDisconnected");
           // send() resolving means the host accepted the command; it is not a
           // claim that the session finished (T-299).
           await handle.send(entry.sessionId, entry.command);
@@ -276,7 +313,7 @@ export function ZaicodeClearAllDoneButton() {
             (key) => useZaicodeHomeProjects.getState().rows[key]?.hasSaipen ?? true,
           ),
       });
-      toast(formatZaicodeClearDoneRun(result), { durationMs: 8000 });
+      toast(formatZaicodeClearDoneRun(result, fmt), { durationMs: 8000 });
     } finally {
       setBusy(false);
     }
@@ -290,7 +327,7 @@ export function ZaicodeClearAllDoneButton() {
         count > 0 ? "border-[var(--zaicode-highlight,var(--color-border-hover))] text-foreground hover:bg-hover" : "border-border text-foreground-subtlest",
       )}
       disabled={busy || count === 0}
-      title={`CLEAR ALL DONE — actionable sessions that CAN run now (not completed work)\n${describe(plan)}`}
+      title={fmt("zaicode.clearDone.buttonTitle", { describe: describe(plan, fmt) })}
       onClick={() => void run()}
       data-zaicode-clear-all-done={count}
       data-zaicode-clear-all-blocked={blockedCount}

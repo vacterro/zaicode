@@ -13,15 +13,15 @@
 // ---------------------------------------------------------------- easing
 
 export const ZAICODE_EASINGS = [
-  { id: "linear", label: "Even", hint: "The same speed all the way" },
-  { id: "smooth", label: "Smooth", hint: "Speeds up and slows down" },
-  { id: "in", label: "Ease in", hint: "Starts slow, ends fast" },
-  { id: "out", label: "Ease out", hint: "Starts fast, lands softly" },
-  { id: "back", label: "Overshoot", hint: "Goes a little past the end and settles" },
-  { id: "elastic", label: "Elastic", hint: "Springs past the end a few times" },
-  { id: "bounce", label: "Bounce", hint: "Lands like a dropped ball" },
-  { id: "steps", label: "Ticks", hint: "Jumps like a clock hand" },
-  { id: "custom", label: "Own curve", hint: "Drag the two handles of your own curve" },
+  { id: "linear", labelId: "zaicode.settings.easing.linear.label", hintId: "zaicode.settings.easing.linear.hint" },
+  { id: "smooth", labelId: "zaicode.settings.easing.smooth.label", hintId: "zaicode.settings.easing.smooth.hint" },
+  { id: "in", labelId: "zaicode.settings.easing.in.label", hintId: "zaicode.settings.easing.in.hint" },
+  { id: "out", labelId: "zaicode.settings.easing.out.label", hintId: "zaicode.settings.easing.out.hint" },
+  { id: "back", labelId: "zaicode.settings.easing.back.label", hintId: "zaicode.settings.easing.back.hint" },
+  { id: "elastic", labelId: "zaicode.settings.easing.elastic.label", hintId: "zaicode.settings.easing.elastic.hint" },
+  { id: "bounce", labelId: "zaicode.settings.easing.bounce.label", hintId: "zaicode.settings.easing.bounce.hint" },
+  { id: "steps", labelId: "zaicode.settings.easing.steps.label", hintId: "zaicode.settings.easing.steps.hint" },
+  { id: "custom", labelId: "zaicode.settings.easing.custom.label", hintId: "zaicode.settings.easing.custom.hint" },
 ] as const;
 export type ZaicodeMotionEasing = (typeof ZAICODE_EASINGS)[number]["id"];
 export const ZAICODE_EASING_IDS = ZAICODE_EASINGS.map((easing) => easing.id) as readonly ZaicodeMotionEasing[];
@@ -31,14 +31,14 @@ export type ZaicodeBezier = [number, number, number, number];
 export const ZAICODE_DEFAULT_CURVE: ZaicodeBezier = [0.3, 0, 0.2, 1];
 
 /** Ready-made curves for the curve editor. */
-export const ZAICODE_CURVE_PRESETS: readonly { label: string; curve: ZaicodeBezier }[] = [
-  { label: "Ease", curve: [0.25, 0.1, 0.25, 1] },
-  { label: "In-out sine", curve: [0.37, 0, 0.63, 1] },
-  { label: "In-out expo", curve: [0.87, 0, 0.13, 1] },
-  { label: "Out back", curve: [0.34, 1.56, 0.64, 1] },
-  { label: "In back", curve: [0.36, 0, 0.66, -0.56] },
-  { label: "Anticipate", curve: [0.68, -0.6, 0.32, 1.6] },
-  { label: "Snap", curve: [0.9, 0, 0.1, 1] },
+export const ZAICODE_CURVE_PRESETS: readonly { labelId: string; curve: ZaicodeBezier }[] = [
+  { labelId: "zaicode.settings.curvePreset.ease", curve: [0.25, 0.1, 0.25, 1] },
+  { labelId: "zaicode.settings.curvePreset.in-out-sine", curve: [0.37, 0, 0.63, 1] },
+  { labelId: "zaicode.settings.curvePreset.in-out-expo", curve: [0.87, 0, 0.13, 1] },
+  { labelId: "zaicode.settings.curvePreset.out-back", curve: [0.34, 1.56, 0.64, 1] },
+  { labelId: "zaicode.settings.curvePreset.in-back", curve: [0.36, 0, 0.66, -0.56] },
+  { labelId: "zaicode.settings.curvePreset.anticipate", curve: [0.68, -0.6, 0.32, 1.6] },
+  { labelId: "zaicode.settings.curvePreset.snap", curve: [0.9, 0, 0.1, 1] },
 ];
 
 function round3(value: number): number {
@@ -205,14 +205,14 @@ export function normalizeZaicodeMotionTunings<K extends string>(raw: unknown, ke
 // ---------------------------------------------------------------- working icon: layers
 
 export const ZAICODE_BLENDS = [
-  { id: "normal", label: "Normal" },
-  { id: "screen", label: "Screen" },
-  { id: "lighten", label: "Lighten" },
-  { id: "multiply", label: "Multiply" },
-  { id: "overlay", label: "Overlay" },
-  { id: "difference", label: "Difference" },
-  { id: "color-dodge", label: "Dodge" },
-  { id: "exclusion", label: "Exclusion" },
+  { id: "normal", labelId: "zaicode.settings.blend.normal.label" },
+  { id: "screen", labelId: "zaicode.settings.blend.screen.label" },
+  { id: "lighten", labelId: "zaicode.settings.blend.lighten.label" },
+  { id: "multiply", labelId: "zaicode.settings.blend.multiply.label" },
+  { id: "overlay", labelId: "zaicode.settings.blend.overlay.label" },
+  { id: "difference", labelId: "zaicode.settings.blend.difference.label" },
+  { id: "color-dodge", labelId: "zaicode.settings.blend.color-dodge.label" },
+  { id: "exclusion", labelId: "zaicode.settings.blend.exclusion.label" },
 ] as const;
 export type ZaicodeBlend = (typeof ZAICODE_BLENDS)[number]["id"];
 const BLEND_IDS = ZAICODE_BLENDS.map((blend) => blend.id) as readonly ZaicodeBlend[];

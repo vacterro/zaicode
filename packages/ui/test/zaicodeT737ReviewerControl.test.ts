@@ -133,6 +133,7 @@ test("T-737: the Host admits no automatic review when REV is OFF and no repair i
 test("T-737: the settings panel renders all three modes and the effective source", async () => {
   const { createElement } = await import("react");
   const { renderToStaticMarkup } = await import("react-dom/server");
+  const { ZCodeIntlProvider } = await import("../src/i18n/IntlProvider.js");
   const { ZaicodeReviewerSettingsPanel, ZaicodeSidebarReviewerButton } = await import(
     "../src/zaicode/ZaicodeReviewerSettings.js"
   );
@@ -141,11 +142,11 @@ test("T-737: the settings panel renders all three modes and the effective source
   try {
     useZaicodeAuditStore.setState({ reviewerMode: null, reviewerLastEnabledMode: null, autoAudits: true });
     const panel = renderToStaticMarkup(
-      createElement(ZaicodeReviewerSettingsPanel, {
+      createElement(ZCodeIntlProvider, { initialLocale: "en-US" }, createElement(ZaicodeReviewerSettingsPanel, {
         audits: null,
         workspaceKey: "remote/project",
         projectName: "Project",
-      }),
+      })),
     );
     assert.match(panel, /Apply REV settings to/);
     assert.match(panel, /Current project<\/button>/);
@@ -158,12 +159,12 @@ test("T-737: the settings panel renders all three modes and the effective source
     assert.match(panel, /Legacy autoAudits/);
 
     const button = renderToStaticMarkup(
-      createElement(ZaicodeSidebarReviewerButton, {
+      createElement(ZCodeIntlProvider, { initialLocale: "en-US" }, createElement(ZaicodeSidebarReviewerButton, {
         audits: null,
         className: "test-button",
         workspaceKey: "",
         projectName: "",
-      }),
+      })),
     );
     assert.match(button, /data-zaicode-reviewer-mode="auto"/);
     assert.match(button, /data-zaicode-reviewer-next="off"/);

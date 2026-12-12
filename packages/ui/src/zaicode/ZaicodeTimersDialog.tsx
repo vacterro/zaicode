@@ -5,18 +5,20 @@ import { cn } from "@/components/lib/utils.js";
 import { useZaicodeTimers, type ZaicodeTimerTab } from "./zaicodeTimerStore.js";
 import { ZaicodeAlarmsTab, ZaicodeCalendarTab } from "./ZaicodeTimersAlarms.js";
 import { ZaicodeIntervalTab, ZaicodeProductivityTab, ZaicodeTempTab } from "./ZaicodeTimersOther.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 /** FastPrompter's Timers window, tab for tab. */
 
-const TABS: readonly { id: ZaicodeTimerTab; label: string; hint: string }[] = [
-  { id: "alarms", label: "Alarms", hint: "One-off and repeating alarms, limit resets" },
-  { id: "interval", label: "Interval reminders", hint: "A sound every N minutes, on the clock or elapsed" },
-  { id: "temp", label: "Temp Timer", hint: "One quick countdown; Shift+Click the clock adds to it" },
-  { id: "productivity", label: "Productivity", hint: "Work / break phases" },
-  { id: "calendar", label: "Calendar", hint: "Events by date, with markers" },
+const TABS: readonly { id: ZaicodeTimerTab; labelId: string; hintId: string }[] = [
+  { id: "alarms", labelId: "zaicode.timers.tabAlarms", hintId: "zaicode.timers.tabAlarmsHint" },
+  { id: "interval", labelId: "zaicode.timers.tabInterval", hintId: "zaicode.timers.tabIntervalHint" },
+  { id: "temp", labelId: "zaicode.timers.tabTemp", hintId: "zaicode.timers.tabTempHint" },
+  { id: "productivity", labelId: "zaicode.timers.tabProductivity", hintId: "zaicode.timers.tabProductivityHint" },
+  { id: "calendar", labelId: "zaicode.timers.tabCalendar", hintId: "zaicode.timers.tabCalendarHint" },
 ];
 
 export function ZaicodeTimersPanel({ initialTab = "alarms" }: { initialTab?: ZaicodeTimerTab }) {
+  const { intl } = useZCodeIntl();
   const [tab, setTab] = useState<ZaicodeTimerTab>(initialTab);
   useEffect(() => setTab(initialTab), [initialTab]);
   return (
@@ -28,7 +30,7 @@ export function ZaicodeTimersPanel({ initialTab = "alarms" }: { initialTab?: Zai
             type="button"
             role="tab"
             aria-selected={tab === entry.id}
-            title={entry.hint}
+            title={intl.formatMessage({ id: entry.hintId })}
             className={cn(
               "-mb-px border border-b-0 px-2 py-0.5",
               tab === entry.id
@@ -37,7 +39,7 @@ export function ZaicodeTimersPanel({ initialTab = "alarms" }: { initialTab?: Zai
             )}
             onClick={() => setTab(entry.id)}
           >
-            {entry.label}
+            {intl.formatMessage({ id: entry.labelId })}
           </button>
         ))}
       </div>
@@ -54,6 +56,8 @@ export function ZaicodeTimersPanel({ initialTab = "alarms" }: { initialTab?: Zai
 
 /** The floating Timers window, opened from the clock, a hotkey or a notification. Mount once. */
 export function ZaicodeTimersWindow() {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const tab = useZaicodeTimers((state) => state.dialogTab);
   const close = useZaicodeTimers((state) => state.closeDialog);
   useEffect(() => {
@@ -70,13 +74,13 @@ export function ZaicodeTimersWindow() {
     <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/30" onMouseDown={(event) => event.target === event.currentTarget && close()}>
       <div
         role="dialog"
-        aria-label="Timers"
+        aria-label={fmt("zaicode.timers.dialogLabel")}
         className="flex max-h-[92vh] w-[min(780px,96vw)] flex-col border border-[var(--zaicode-highlight,var(--color-border-hover))] bg-background text-foreground"
       >
         <div className="flex items-center justify-between border-b border-border bg-card px-2 py-1">
-          <span className="text-ui-sm text-foreground">Timers</span>
-          <span className="text-ui-xs text-foreground-subtlest">Esc closes · everything saves as you type</span>
-          <button type="button" aria-label="Close" className="flex size-5 items-center justify-center text-foreground-subtle hover:bg-hover" onClick={close}>
+          <span className="text-ui-sm text-foreground">{fmt("zaicode.timers.dialogTitle")}</span>
+          <span className="text-ui-xs text-foreground-subtlest">{fmt("zaicode.timers.dialogHelp")}</span>
+          <button type="button" aria-label={fmt("zaicode.timers.closeAria")} className="flex size-5 items-center justify-center text-foreground-subtle hover:bg-hover" onClick={close}>
             <X className="size-3.5" />
           </button>
         </div>

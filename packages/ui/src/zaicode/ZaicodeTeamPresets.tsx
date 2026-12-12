@@ -4,6 +4,7 @@ import type { ZaicodeAgentCreateInput, ZaicodeAgentDefinition, ZaicodeAgentTempl
 import { Button } from "@/components/ui/button.js";
 import { useZaicodePoolGroups } from "./ZaicodePoolPicker.js";
 import { backendForPool, type ZaicodePoolGroup } from "./zaicodeRoutingModel.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 /**
  * Ready-made teams for the ZAICODE workspace: one click adds a small set of
@@ -24,6 +25,8 @@ export interface ZaicodeTeamPreset {
   id: string;
   name: string;
   hint: string;
+  nameId: string;
+  hintId: string;
   members: readonly ZaicodeTeamMember[];
 }
 
@@ -32,12 +35,16 @@ export const ZAICODE_TEAM_PRESETS: readonly ZaicodeTeamPreset[] = [
     id: "solo",
     name: "Solo",
     hint: "One agent does a task end to end. The cheapest way to start.",
+    nameId: "zaicode.teamPreset.solo.name",
+    hintId: "zaicode.teamPreset.solo.hint",
     members: [{ templateId: "zaicode-template:implementer", name: "Implementer", pool: "SAIFREN" }],
   },
   {
     id: "builder-reviewer",
     name: "Builder + Reviewer",
     hint: "How the operator works: a SAIPEN builder on the deep pool, a reviewer on the free pool checks every result.",
+    nameId: "zaicode.teamPreset.builder-reviewer.name",
+    hintId: "zaicode.teamPreset.builder-reviewer.hint",
     members: [
       { templateId: "zaicode-template:saipen-operator", name: "Builder", pool: "SAIOPP" },
       { templateId: "zaicode-template:auditor", name: "Reviewer", pool: "SAIFREN" },
@@ -47,6 +54,8 @@ export const ZAICODE_TEAM_PRESETS: readonly ZaicodeTeamPreset[] = [
     id: "crew",
     name: "SAIPEN crew",
     hint: "Coordinator splits the work, Builder implements, Tester proves it, Auditor reviews. For long goals.",
+    nameId: "zaicode.teamPreset.crew.name",
+    hintId: "zaicode.teamPreset.crew.hint",
     members: [
       { templateId: "zaicode-template:coordinator", name: "Coordinator", pool: "SAIOPP" },
       { templateId: "zaicode-template:saipen-operator", name: "Builder", pool: "SAIOPP" },
@@ -58,6 +67,8 @@ export const ZAICODE_TEAM_PRESETS: readonly ZaicodeTeamPreset[] = [
     id: "research-build",
     name: "Research → Build",
     hint: "A researcher reads docs and code first, an implementer builds from its notes.",
+    nameId: "zaicode.teamPreset.research-build.name",
+    hintId: "zaicode.teamPreset.research-build.hint",
     members: [
       { templateId: "zaicode-template:researcher", name: "Researcher", pool: "SAIFREN" },
       { templateId: "zaicode-template:implementer", name: "Implementer", pool: "SAIOPP" },
@@ -103,6 +114,8 @@ export function ZaicodeTeamPresetsStrip({
   onCreate: (inputs: ZaicodeAgentCreateInput[]) => Promise<void>;
   onClose: () => void;
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const { groups } = useZaicodePoolGroups();
   const [result, setResult] = useState<string | null>(null);
   const names = new Set(agents.map((agent) => agent.name.trim().toLowerCase()));
@@ -124,9 +137,12 @@ export function ZaicodeTeamPresetsStrip({
       (pool) => !pools.has(pool.toLowerCase()),
     );
     setResult(
-      `${preset.name}: added ${inputs.length} agent${inputs.length === 1 ? "" : "s"}` +
-        (present > 0 ? `, ${present} already there` : "") +
-        (missingPools.length > 0 ? `. No ${missingPools.join(" / ")} pool configured — pick a pool in each agent.` : "."),
+      fmt("zaicode.teamPreset.addedResult", {
+        name: fmt(preset.nameId),
+        count: inputs.length,
+        present: present > 0 ? fmt("zaicode.teamPreset.alreadyThereSuffix", { count: present }) : "",
+        pools: missingPools.length > 0 ? fmt("zaicode.teamPreset.noPoolSuffix", { pools: missingPools.join(" / ") }) : "",
+      }),
     );
   };
 
@@ -134,11 +150,11 @@ export function ZaicodeTeamPresetsStrip({
     <div className="flex shrink-0 flex-col gap-1.5 border-b border-border bg-card px-3 py-2 text-ui-xs" data-zaicode-team-presets>
       <div className="flex items-center gap-2">
         <Users className="size-3.5 text-foreground-subtle" />
-        <span className="font-medium text-foreground">Ready-made teams</span>
-        <span className="text-foreground-subtle">One click adds the agents; edit or remove any of them later.</span>
+        <span className="font-medium text-foreground">{fmt("zaicode.teamPreset.readyTitle")}</span>
+        <span className="text-foreground-subtle">{fmt("zaicode.teamPreset.readyHint")}</span>
         <span className="flex-1" />
         <Button size="sm" variant="ghost" onClick={onClose}>
-          Hide
+          {fmt("zaicode.teamPreset.hideWord")}
         </Button>
       </div>
       <div className="grid grid-cols-[repeat(auto-fill,minmax(210px,1fr))] gap-1.5">
@@ -147,12 +163,12 @@ export function ZaicodeTeamPresetsStrip({
           return (
             <div key={preset.id} className="flex flex-col gap-1 border border-border bg-background p-2" data-zaicode-team-preset={preset.id}>
               <div className="flex items-center justify-between gap-2">
-                <span className="font-semibold text-foreground">{preset.name}</span>
+                <span className="font-semibold text-foreground">{fmt(preset.nameId)}</span>
                 <Button size="sm" variant="outline" disabled={busy || allThere} onClick={() => void apply(preset)}>
-                  {allThere ? "Added" : "Add team"}
+                  {allThere ? fmt("zaicode.teamPreset.addedWord") : fmt("zaicode.teamPreset.addTeamWord")}
                 </Button>
               </div>
-              <span className="text-foreground-subtle">{preset.hint}</span>
+              <span className="text-foreground-subtle">{fmt(preset.hintId)}</span>
               <span className="text-foreground-subtlest">
                 {preset.members.map((member) => `${member.name} (${member.pool})`).join(" · ")}
               </span>

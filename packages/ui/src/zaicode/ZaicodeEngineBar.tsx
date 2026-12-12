@@ -39,6 +39,7 @@ import { useZaicodeRouter } from "./zaicodeRouter.js";
 import { useZaicodePreparedMeters } from "./ZaicodeSchedulerBits.js";
 import { useZaicodeEngineBarPrefs } from "./zaicodeEngineBarPrefs.js";
 import { ZaicodeEngineModelRow } from "./ZaicodeEngineModelRow.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 /**
  * Sidebar top: every engine ZAICODE can work with, picked directly — no
@@ -51,6 +52,8 @@ import { ZaicodeEngineModelRow } from "./ZaicodeEngineModelRow.js";
  * Right-click exposes explicit worker commands and connection settings.
  */
 export function ZaicodeEngineBar() {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const { providerSettingsService } = useServices();
   const selectionGeneration = useRef(0);
   const { groups } = useZaicodePoolGroups();
@@ -75,7 +78,7 @@ export function ZaicodeEngineBar() {
     const level = reasoningLevel ?? (option.reasoningLevels.includes(selectedModel?.reasoningLevel ?? "") ? selectedModel?.reasoningLevel : option.reasoningLevels.includes("medium") ? "medium" : option.reasoningLevels[0]);
     const applied = requestZaicodeComposerModel({ providerId: option.providerId, modelId: option.modelId, ...(level ? { reasoningLevel: level } : {}) });
     playZaicodeSound("engine.select");
-    if (!applied) toast(`${option.providerLabel} / ${option.modelId}${level ? ` · ${level}` : ""} selected for the next chat.`);
+    if (!applied) toast(fmt("zaicode.engineBar.selectedForTheNextChat", { providerLabel: option.providerLabel, modelId: option.modelId, level: level ? ` · ${level}` : "" }));
   };
   const subscriptionGroup = (account: ZaicodeEngineAccount) => resolveZaicodeSubscriptionGroup(account, subscriptions.accounts, subscriptions.providerAccount, groups);
   const selectSubscription = async (account: ZaicodeEngineAccount) => {
@@ -88,7 +91,7 @@ export function ZaicodeEngineBar() {
     const available = resolveZaicodeSubscriptionGroup(account, state.accounts, state.providerAccount, freshGroups);
     const option = available?.options.find((candidate) => candidate.modelId === selectedModel?.modelId) ?? available?.options[0];
     if (option) { selectModel(option); return; }
-    toast(`Connect ${account.label} and enable a model in Router → Subscriptions.`);
+    toast(fmt("zaicode.engineBar.connectAndEnableAModel", { label: account.label }));
     useZaicodeRouter.getState().requestTab("subscriptions");
     setPendingSettingsSection("zaicodeRouter");
     openSettingsTab();
@@ -111,7 +114,7 @@ export function ZaicodeEngineBar() {
   const launch = (account: ZaicodeEngineAccount, where: "dock" | "window" | "external" = "dock", prompt?: string) => {
     const project = readZaicodeCurrentWorkspace()?.path;
     if (!project) {
-      toast("Open a project first: the worker starts in its folder.");
+      toast(fmt("zaicode.engineBar.openAProjectFirstThe"));
       return;
     }
     void launchZaicodeWorker({ account, projectPath: project, where, ...(prompt !== undefined ? { prompt } : {}) }).then(
@@ -125,7 +128,7 @@ export function ZaicodeEngineBar() {
       return;
     }
     runZaicodeFixCommand({
-      title: `Fix ${account.label}`,
+      title: fmt("zaicode.engineBar.fix", { label: account.label }),
       command: account.fixCommand,
       cwd: readZaicodeCurrentWorkspace()?.path ?? account.home ?? "C:\\",
       accountId: account.id,
@@ -140,14 +143,14 @@ export function ZaicodeEngineBar() {
           <button
             type="button"
             className="flex size-5 shrink-0 items-center justify-center border border-border text-foreground-subtle hover:bg-hover hover:text-foreground"
-            title="Subscriptions (your Claude, Codex, Antigravity, ZCode logins) — opens Settings → Engines & limits"
-            aria-label="Subscriptions settings"
+            title={fmt("zaicode.engineBar.subscriptionsYourClaudeCodexAntigravity")}
+            aria-label={fmt("zaicode.engineBar.subscriptionsSettings")}
             data-zaicode-sound="ui.settings"
             onClick={openEngineSettings}
           >
             <KeyRound className="size-3" />
           </button>
-          <div className="flex min-w-0 flex-1 flex-wrap gap-px" role="radiogroup" aria-label="Subscription engines">
+          <div className="flex min-w-0 flex-1 flex-wrap gap-px" role="radiogroup" aria-label={fmt("zaicode.engineBar.subscriptionEngines")}>
             {accounts.map((account) => {
               const snapshot = engines.limits[account.id];
               const reading = readZaicodeEngine(account, snapshot, now);
@@ -193,7 +196,7 @@ export function ZaicodeEngineBar() {
                       data-zh-keep={fresh ? undefined : prepared.lights?.["data-zh-keep"]}
                       data-zaicode-fresh={fresh ? "true" : undefined}
                       data-zaicode-prepared={prepared.hint ? "true" : undefined}
-                      title={`${zaicodeReadingTitle(account, snapshot, now)}${fresh ? `\n${fresh.label}` : ""}${prepared.hint ? `\n${prepared.hint}` : ""}\n\nClick: select subscription model in this chat · Right-click: workers and settings`}
+                      title={`${zaicodeReadingTitle(account, snapshot, now, fmt)}${fresh ? `\n${fresh.label}` : ""}${prepared.hint ? `\n${prepared.hint}` : ""}${fmt("zaicode.limitViews.clickHelpSuffix")}`}
                       onClick={() => void selectSubscription(account)}
                       // A click here picks the START engine, so it never doubles as "seen": hover (if on) or the meter does.
                       onMouseEnter={zaicodeGlowHandlers([`engine:${account.id}`], Boolean(fresh)).onMouseEnter}
@@ -203,7 +206,7 @@ export function ZaicodeEngineBar() {
                         {account.short}
                       </span>
                       {running > 0 ? (
-                        <span className="absolute right-0.5 top-0.5 z-10 size-1.5 bg-[#4f9a2f]" title={`${running} running`} />
+                        <span className="absolute right-0.5 top-0.5 z-10 size-1.5 bg-[#4f9a2f]" title={fmt("zaicode.engineBar.running", { count: running })} />
                       ) : null}
                       {offline ? (
                         <span className="absolute left-0.5 top-0 z-10 text-[9px] leading-none text-[#c9a227]">!</span>
@@ -223,7 +226,7 @@ export function ZaicodeEngineBar() {
                   <ContextMenuContent className="w-64" data-zaicode-engine-menu>
                     <ContextMenuItem disabled={account.status === "cli-missing"} onSelect={() => launch(account)}>
                       <Play className="size-4" />
-                      Start {account.short} worker in this project
+                      {fmt("zaicode.engineBar.startWorkerInThisProject", { engine: account.short })}
                     </ContextMenuItem>
                     {running > 0 ? (
                       <ContextMenuItem
@@ -233,20 +236,20 @@ export function ZaicodeEngineBar() {
                         }}
                       >
                         <Terminal className="size-4" />
-                        Show the running {account.short} worker
+                        {fmt("zaicode.engineBar.showTheRunningWorker", { engine: account.short })}
                       </ContextMenuItem>
                     ) : null}
                     <ContextMenuItem disabled={account.status === "cli-missing"} onSelect={() => launch(account, "dock", "")}>
                       <Terminal className="size-4" />
-                      Open {account.short} idle (no first prompt)
+                      {fmt("zaicode.engineBar.openIdleNoFirstPrompt", { engine: account.short })}
                     </ContextMenuItem>
                     <ContextMenuItem disabled={account.status === "cli-missing"} onSelect={() => launch(account, "window")}>
                       <AppWindow className="size-4" />
-                      Start in a worker window (inside ZAICODE)
+                      {fmt("zaicode.engineBar.startInAWorkerWindow")}
                     </ContextMenuItem>
                     <ContextMenuItem disabled={account.status === "cli-missing"} onSelect={() => launch(account, "external")}>
                       <ExternalLink className="size-4" />
-                      Start in a separate PowerShell window
+                      {fmt("zaicode.engineBar.startInASeparatePowershell")}
                     </ContextMenuItem>
                     <ContextMenuItem
                       onSelect={() => {
@@ -256,16 +259,16 @@ export function ZaicodeEngineBar() {
                       }}
                     >
                       <Boxes className="size-4" />
-                      Use {account.short} inside ZAICODE as a model…
+                      {fmt("zaicode.engineBar.useInsideZaicodeAsA", { engine: account.short })}
                     </ContextMenuItem>
                     <ContextMenuItem onSelect={() => void refreshZaicodeEngineLimits(account.id).then(() => playZaicodeSound("limits.refresh"))}>
                       <RefreshCw className="size-4" />
-                      Read {account.short} quota now
+                      {fmt("zaicode.engineBar.readQuotaNow", { engine: account.short })}
                     </ContextMenuItem>
                     {account.status !== "ready" ? (
                       <ContextMenuItem onSelect={() => fix(account)}>
                         <Wrench className="size-4" />
-                        Fix: {account.statusDetail || "troubleshoot"}
+                        {fmt("zaicode.engineBar.fix2", { detail: account.statusDetail || fmt("zaicode.engineBar.troubleshoot") })}
                       </ContextMenuItem>
                     ) : null}
                     <ContextMenuSeparator />
@@ -277,11 +280,11 @@ export function ZaicodeEngineBar() {
                       }
                     >
                       <EyeOff className="size-4" />
-                      Hide {account.short} from the bar
+                      {fmt("zaicode.engineBar.hideFromTheBar", { engine: account.short })}
                     </ContextMenuItem>
                     <ContextMenuItem onSelect={openEngineSettings}>
                       <Settings2 className="size-4" />
-                      Engines settings…
+                      {fmt("zaicode.engineBar.enginesSettings")}
                     </ContextMenuItem>
                   </ContextMenuContent>
                 </ContextMenu>

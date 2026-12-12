@@ -209,14 +209,10 @@ test("R003: forgetting wipes the answers but keeps the mode", () => {
 test("R003: the settings surface names both modes in plain words", () => {
   const layout = readFileSync(join(import.meta.dirname, "../src/settings/ZaicodeLayoutSettings.tsx"), "utf8");
   assert.match(layout, /testId="side-pane-memory"/, "the policy has its own block");
-  assert.match(layout, /Ctrl\+Alt\+B/, "the toggle that owns the pane is named");
+  assert.match(layout, /zaicode\.settings\.layout\.sidePaneHint/, "the toggle wording comes from the bundle");
   assert.match(layout, /ZAICODE_SIDE_PANE_VISIBILITY_MODES/, "both modes are offered from the model");
-  assert.match(layout, /ZAICODE_SIDE_PANE_VISIBILITY_LABELS/, "the wording comes from the model, not copy-paste");
-  assert.match(
-    layout,
-    /each project and session remembers its own/,
-    "per-owner behavior is spelled out, not implied",
-  );
+  assert.match(layout, /ZAICODE_SIDE_PANE_VISIBILITY_LABEL_IDS/, "the wording comes from the model, not copy-paste");
+  assert.match(layout, /zaicode\.settings\.layout\.sidePaneVisibilityLabel/, "both mode labels come from the bundle");
 });
 
 test("R003: visibility writes use one existing settings owner", () => {

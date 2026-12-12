@@ -9,10 +9,10 @@ import type { ZaicodeStatsTotals } from "@zcode/shared";
 export const ZAICODE_USAGE_SCOPES = ["global", "project", "session"] as const;
 export type ZaicodeUsageScopeId = (typeof ZAICODE_USAGE_SCOPES)[number];
 
-export const ZAICODE_USAGE_SCOPE_LABEL: Record<ZaicodeUsageScopeId, string> = {
-  global: "Global",
-  project: "Project",
-  session: "Session",
+export const ZAICODE_USAGE_SCOPE_LABEL_ID: Record<ZaicodeUsageScopeId, string> = {
+  global: "zaicode.home.scope.global",
+  project: "zaicode.home.scope.project",
+  session: "zaicode.home.scope.session",
 };
 
 export interface ZaicodeUsageScopeSelection {
@@ -40,9 +40,9 @@ export function zaicodeScopeIsEmpty(totals: ZaicodeStatsTotals): boolean {
 
 const whole = (value: number): string => value.toLocaleString(undefined, { maximumFractionDigits: 0 });
 
-/** One-line scope summary; session keys stay short so long IDs do not break the row. */
-export function zaicodeScopeSummary(totals: ZaicodeStatsTotals): string {
-  return `${whole(totals.tokens)} tokens · ${whole(totals.requests)} requests · ${whole(totals.turns)} turns · ${totals.jobsDone} done`;
+/** One-line scope summary values; the caller formats `zaicode.home.scope.summary`. */
+export function zaicodeScopeSummaryValues(totals: ZaicodeStatsTotals): { tokens: string; requests: string; turns: string; done: number } {
+  return { tokens: whole(totals.tokens), requests: whole(totals.requests), turns: whole(totals.turns), done: totals.jobsDone };
 }
 
 /** Session picker labels: short id plus the owning project when one is recorded. */

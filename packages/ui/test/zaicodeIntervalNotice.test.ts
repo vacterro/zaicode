@@ -14,13 +14,13 @@ import {
 
 test("a clock reminder's notice names the hour, not the interval", () => {
   const rule = { ...ZAICODE_INTERVAL_DEFAULT_RULE, name: "Hourly Reminder", alignMode: "clock" as const, minutes: 60 };
-  assert.deepEqual(zaicodeIntervalNotice(rule, new Date(2026, 8, 27, 14, 0)), { title: "It's 14:00", status: "Hourly Reminder" });
+  { const n = zaicodeIntervalNotice(rule, new Date(2026, 8, 27, 14, 0)); assert.equal(n.title, "It's 14:00"); assert.equal(n.status, "Hourly Reminder"); }
   assert.equal(zaicodeIntervalNotice(rule, new Date(2026, 8, 27, 9, 30)).title, "It's 09:30");
 });
 
 test("an elapsed reminder says how long it has been", () => {
   const rule = { ...ZAICODE_INTERVAL_DEFAULT_RULE, name: "Stretch", alignMode: "elapsed" as const, minutes: 50 };
-  assert.deepEqual(zaicodeIntervalNotice(rule, new Date()), { title: "50 min passed", status: "Stretch" });
+  { const n = zaicodeIntervalNotice(rule, new Date()); assert.equal(n.title, "50 min passed"); assert.equal(n.status, "Stretch"); }
   assert.equal(formatZaicodeIntervalLength(60), "1 hour");
   assert.equal(formatZaicodeIntervalLength(90), "1 h 30 min");
   assert.equal(formatZaicodeIntervalLength(120), "2 hours");

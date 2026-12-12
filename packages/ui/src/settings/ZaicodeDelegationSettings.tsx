@@ -8,6 +8,7 @@ import {
 } from "@zcode/shared";
 import { ZaicodePrefCheck, ZaicodePrefStepper } from "@/zaicode/ZaicodePrefControls.js";
 import type { ZaicodeServices } from "@/zaicode/zaicodeServices.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 /**
  * Settings -> ZAICODE -> Delegation: how far a running coordinator may hand
@@ -15,6 +16,8 @@ import type { ZaicodeServices } from "@/zaicode/zaicodeServices.js";
  * service enforces them on every request.
  */
 export function ZaicodeDelegationSettings({ services }: { services: ZaicodeServices }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string) => intl.formatMessage({ id });
   const [policy, setPolicy] = useState<ZaicodeDelegationPolicy | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -51,24 +54,21 @@ export function ZaicodeDelegationSettings({ services }: { services: ZaicodeServi
   return (
     <section className="flex flex-col gap-2 rounded-xl border border-border bg-card p-4 text-ui-xs" data-zaicode-delegation-settings>
       <div>
-        <h2 className="text-ui-lg text-foreground">Delegation</h2>
-        <p className="mt-1 max-w-[620px] text-ui-base text-foreground-subtle">
-          A running coordinator job may hand parts of its task to helper agents by itself. Helpers run as ordinary queued jobs linked to their parent,
-          cannot delegate further and do not take over the parent&apos;s SAIPEN Work; their results come back to the parent. 0 helpers switches it off.
-        </p>
+        <h2 className="text-ui-lg text-foreground">{fmt("zaicode.settings.delegation.title")}</h2>
+        <p className="mt-1 max-w-[620px] text-ui-base text-foreground-subtle">{fmt("zaicode.settings.delegation.intro")}</p>
       </div>
       {error ? <p className="text-destructive">{error}</p> : null}
       {policy ? (
         <div className="flex max-w-[520px] flex-col gap-2">
           <ZaicodePrefStepper
-            label="Helpers per coordinator run"
+            label={fmt("zaicode.settings.delegation.helpersPerRun")}
             value={policy.maxChildrenPerParent}
             min={0}
             max={ZAICODE_DELEGATION_MAX_CHILDREN_LIMIT}
             onChange={(value) => save({ ...policy, maxChildrenPerParent: value })}
           />
           <div className="flex flex-col gap-1">
-            <span className="text-foreground-subtle">Roles that may delegate</span>
+            <span className="text-foreground-subtle">{fmt("zaicode.settings.delegation.rolesMayDelegate")}</span>
             <div className="flex flex-wrap gap-x-3 gap-y-1">
               {ZAICODE_AGENT_ROLES.filter((role) => role === "coordinator" || role === "implementer").map((role) => (
                 <ZaicodePrefCheck
@@ -81,7 +81,7 @@ export function ZaicodeDelegationSettings({ services }: { services: ZaicodeServi
             </div>
           </div>
           <div className="flex flex-col gap-1">
-            <span className="text-foreground-subtle">Helper roles</span>
+            <span className="text-foreground-subtle">{fmt("zaicode.settings.delegation.helperRoles")}</span>
             <div className="flex flex-wrap gap-x-3 gap-y-1">
               {ZAICODE_AGENT_ROLES.filter((role) => role !== "coordinator").map((role) => (
                 <ZaicodePrefCheck
@@ -98,7 +98,7 @@ export function ZaicodeDelegationSettings({ services }: { services: ZaicodeServi
             className="self-start text-foreground-subtlest underline-offset-2 hover:text-foreground hover:underline"
             onClick={() => save(ZAICODE_DELEGATION_DEFAULT_POLICY)}
           >
-            Reset to the operator default (coordinator, 3 helpers)
+            {fmt("zaicode.settings.delegation.resetDefault")}
           </button>
         </div>
       ) : null}

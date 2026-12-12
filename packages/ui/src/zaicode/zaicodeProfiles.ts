@@ -12,6 +12,7 @@ import {
   normalizeZaicodeAvatarUploads,
   type ZaicodeAvatarUpload,
 } from "./zaicodeAvatarUploads.js";
+import { zaicodeActiveText } from "../i18n/activeText.js";
 
 export type { ZaicodeAvatarUpload } from "./zaicodeAvatarUploads.js";
 export { ZAICODE_PROFILE_KEYS } from "./zaicodeProfileBundles.js";
@@ -263,18 +264,18 @@ export function importZaicodeProfile(json: string): { ok: boolean; message: stri
   try {
     parsed = JSON.parse(json);
   } catch {
-    return { ok: false, message: "This file is not JSON." };
+    return { ok: false, message: zaicodeActiveText("zaicode.profiles.thisFileIsNotJson") };
   }
   const value = (parsed ?? {}) as { kind?: unknown; name?: unknown; icon?: unknown; avatar?: unknown; bundle?: unknown };
   const bundle = value.kind === ZAICODE_PROFILE_FILE_KIND ? parseZaicodeProfileBundle(JSON.stringify(value.bundle ?? null)) : null;
-  if (!bundle) return { ok: false, message: "No ZAICODE profile in this file (expected an export from Profiles → Export)." };
+  if (!bundle) return { ok: false, message: zaicodeActiveText("zaicode.profiles.noZaicodeProfileInThis") };
   const state = read();
   saveActiveBundle(state);
   const id = `profile-${Date.now().toString(36)}`;
   try {
     localStorage.setItem(zaicodeProfileBundleKey(id), JSON.stringify(bundle));
   } catch {
-    return { ok: false, message: "Storage is full: the profile could not be saved." };
+    return { ok: false, message: zaicodeActiveText("zaicode.profiles.storageIsFullTheProfile") };
   }
   const taken = new Set(state.profiles.map((profile) => profile.name));
   const base = typeof value.name === "string" && value.name.trim() ? value.name.trim().slice(0, 40) : "Imported";
@@ -288,7 +289,7 @@ export function importZaicodeProfile(json: string): { ok: boolean; message: stri
     ],
   });
   selectZaicodeProfile(id);
-  return { ok: true, message: `Imported profile “${name}”.` };
+  return { ok: true, message: zaicodeActiveText("zaicode.profiles.importedProfile", { name }) };
 }
 
 export function removeZaicodeProfile(id: string): void {

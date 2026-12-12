@@ -7,9 +7,12 @@ import { ZaicodeUsageView } from "./ZaicodeUsageView.js";
 import { ZaicodeSaipenSidePane } from "./ZaicodeSaipenSidePane.js";
 import { useZaicodeSidebarPrefs } from "./zaicodeSidebarPrefs.js";
 import { ZaicodeResizableInspector } from "./ZaicodeResizableInspector.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 /** Inspectors also work over a centered draft, before a workspace pane is visible. */
 export function ZaicodeGlobalSidebars() {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const swapped = useZaicodeSidebarPrefs((state) => state.sidebarsSwapped);
   const storedTarget = useZaicodeActions((state) => state.saipenSidebar);
   const setTarget = useZaicodeActions((state) => state.setSaipenSidebar);
@@ -23,7 +26,7 @@ export function ZaicodeGlobalSidebars() {
   const fullPage = usage && usageMode === "page";
   if (!target && !usage) return null;
   return createPortal(
-    <ZaicodeResizableInspector fixed fullPage={fullPage} side={swapped ? "left" : "right"} label={usage ? `9router Usage ${usageMode}` : "SAIPEN sidebar"}>
+    <ZaicodeResizableInspector fixed fullPage={fullPage} side={swapped ? "left" : "right"} label={usage ? fmt("zaicode.globalSidebars.9routerUsage", { mode: usageMode }) : fmt("zaicode.globalSidebars.saipenSidebar")}>
       {usage ? (
         <ScopedErrorBoundary scope="zaicode-global-usage" resetKeys={[usageMode]} variant="panel" className="h-full">
           <ZaicodeUsageView sidebar={usageMode === "sidebar"} />
@@ -32,7 +35,7 @@ export function ZaicodeGlobalSidebars() {
         <>
           <header className="flex shrink-0 items-center gap-2 border-b border-border p-2 text-ui-xs">
             <strong className="mr-auto truncate" title={target.workspacePath}>SAIPEN · {target.workspacePath}</strong>
-            <button type="button" aria-label="Close SAIPEN sidebar" onClick={() => setTarget(null)}>
+            <button type="button" aria-label={fmt("zaicode.globalSidebars.closeSaipenSidebar")} onClick={() => setTarget(null)}>
               <X className="size-4" />
             </button>
           </header>

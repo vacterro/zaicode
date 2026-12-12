@@ -15,6 +15,7 @@ import { ZAICODE_SAIPEN_SHORTCUTS, useZaicodeSaipen } from "@/zaicode/zaicodeSai
 import { useZaicodeSaimailDesk } from "@/zaicode/zaicodeSaimail.js";
 import { saimailBriefPrompt } from "@/zaicode/zaicodeSaimailModel.js";
 import { openZaicodeSaipenView } from "./zaicodeActions.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 /**
  * Replaces the upstream Plugins preview in ZAICODE: the chip shows the
@@ -30,12 +31,14 @@ export function ZaicodeSaipenMenu({
   workspaceIdentity?: string;
   onInsertCommand: (command: string) => void;
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const saipen = useZaicodeSaipen(workspacePath, workspaceIdentity);
   const { mailbox, desk } = useZaicodeSaimailDesk(saipen?.task ?? null);
   const openSettingsTab = useTabStore((state) => state.openSettingsTab);
   const position = saipen
     ? [saipen.task, saipen.phase].filter(Boolean).join(" · ") || "IDLE"
-    : "not initialized";
+    : fmt("zaicode.saipenMenu.notInitialized");
 
   return (
     <div className="flex shrink-0 items-center gap-px">
@@ -43,7 +46,7 @@ export function ZaicodeSaipenMenu({
         type="button"
         variant="ghost"
         onClick={() => openZaicodeSaipenView(workspacePath, workspaceIdentity)}
-        title="Open SAIPEN STATE, BOARD and LOG"
+        title={fmt("zaicode.saipenMenu.openFilesTitle")}
         data-zaicode-phase-chip
       >
         <span className="whitespace-nowrap">{position}</span>
@@ -56,7 +59,7 @@ export function ZaicodeSaipenMenu({
             size="default"
             className="shrink-0 gap-1.5 bg-transparent pl-3 pr-2 text-ui-base/relaxed text-foreground hover:bg-surface-hover focus-visible:bg-surface-hover"
             data-zaicode-saipen-menu=""
-            title={saipen?.nextAction ? `NEXT: ${saipen.nextAction}` : "SAIPEN shortcuts"}
+            title={saipen?.nextAction ? fmt("zaicode.saipenMenu.nextTitle", { action: saipen.nextAction }) : fmt("zaicode.saipenMenu.shortcutsWord")}
           >
             <span className="whitespace-nowrap">SAIPEN</span>
           </Button>
@@ -65,16 +68,16 @@ export function ZaicodeSaipenMenu({
           {saipen ? (
             <>
               <DropdownMenuLabel className="truncate text-ui-xs font-normal text-foreground-subtle">
-                NEXT: {saipen.nextAction ?? "—"}
+                {fmt("zaicode.saipenMenu.nextShort")} {saipen.nextAction ?? "—"}
               </DropdownMenuLabel>
               <DropdownMenuSeparator />
               {ZAICODE_SAIPEN_SHORTCUTS.map((shortcut) => (
                 <DropdownMenuItem
                   key={shortcut.command}
-                  title={shortcut.hint}
+                  title={fmt(shortcut.hintId)}
                   onSelect={() => onInsertCommand(shortcut.command)}
                 >
-                  <span className="min-w-0 flex-1 truncate">{shortcut.label}</span>
+                  <span className="min-w-0 flex-1 truncate">{fmt(shortcut.labelId)}</span>
                   <DropdownMenuShortcut className="font-mono">
                     {shortcut.command.trim()}
                   </DropdownMenuShortcut>
@@ -84,7 +87,7 @@ export function ZaicodeSaipenMenu({
                 <>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem
-                    title="Draft a request for the agent to read the SAIMAIL desk (headers first)"
+                    title={fmt("zaicode.saipenMenu.readDeskTitle")}
                     onSelect={() =>
                       onInsertCommand(
                         saimailBriefPrompt({
@@ -96,9 +99,9 @@ export function ZaicodeSaipenMenu({
                     }
                   >
                     <Mail className="size-3.5" />
-                    <span className="min-w-0 flex-1 truncate">Read SAIMAIL desk</span>
+                    <span className="min-w-0 flex-1 truncate">{fmt("zaicode.saipenMenu.readDeskWord")}</span>
                     <DropdownMenuShortcut className="tabular-nums">
-                      {desk.unread.length} unread
+                      {fmt("zaicode.saipenMenu.unreadShortcut", { count: desk.unread.length })}
                     </DropdownMenuShortcut>
                   </DropdownMenuItem>
                 </>
@@ -106,26 +109,26 @@ export function ZaicodeSaipenMenu({
                 <>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem
-                    title="SAIMAIL is the local agent post office. Pick or create your mailbox folder."
+                    title={fmt("zaicode.saipenMenu.saimailPitch")}
                     onSelect={() => {
                       setPendingSettingsSection("zaicode");
                       openSettingsTab();
                     }}
                   >
                     <Mail className="size-3.5" />
-                    <span className="min-w-0 flex-1 truncate">Set up SAIMAIL…</span>
-                    <DropdownMenuShortcut>{mailbox ? "not a mailbox" : "off"}</DropdownMenuShortcut>
+                    <span className="min-w-0 flex-1 truncate">{fmt("zaicode.saipenMenu.setUpSaimail")}</span>
+                    <DropdownMenuShortcut>{mailbox ? fmt("zaicode.saipenMenu.notMailbox") : fmt("zaicode.saipenMenu.offWord")}</DropdownMenuShortcut>
                   </DropdownMenuItem>
                 </>
               )}
             </>
           ) : (
             <DropdownMenuItem
-              title="Create .saipen/ memory for this project"
+              title={fmt("zaicode.saipenMenu.initTitle")}
               onSelect={() => onInsertCommand("saipen set")}
             >
-              <span className="min-w-0 flex-1 truncate">Initialize SAIPEN</span>
-              <DropdownMenuShortcut className="font-mono">saipen set</DropdownMenuShortcut>
+              <span className="min-w-0 flex-1 truncate">{fmt("zaicode.saipenMenu.initWord")}</span>
+              <DropdownMenuShortcut className="font-mono">{fmt("zaicode.saipenMenu.initCommand")}</DropdownMenuShortcut>
             </DropdownMenuItem>
           )}
         </DropdownMenuContent>

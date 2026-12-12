@@ -5,6 +5,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { ZCodeIntlProvider } from "../src/i18n/IntlProvider.js";
 import {
   describeZaicodeResetOutcome,
   parseCodexConsumeOutcome,
@@ -249,9 +250,12 @@ test("C10 without the desktop bridge nothing happens (the web build has no Codex
 
 const { ZaicodeResetCreditsSection } = await import("../src/zaicode/ZaicodeResetCreditsSection.js");
 
+const renderCredits = (props: Parameters<typeof ZaicodeResetCreditsSection>[0]): string =>
+  renderToStaticMarkup(createElement(ZCodeIntlProvider, { initialLocale: "en-US" }, createElement(ZaicodeResetCreditsSection, props)));
+
 test("C11 the section lists each account with count, what is spent, expiry and a button; Claude gets one honest line; nothing to spend draws nothing", () => {
   const rows = zaicodeResetCreditRows(accounts, { "codex:2": snapshot("codex:2", [windowOf({ remainingPercent: 0 })], oneCredit(29)) }, NOW);
-  const html = renderToStaticMarkup(createElement(ZaicodeResetCreditsSection, { rows, now: NOW, hasClaude: true }));
+  const html = renderCredits({ rows, now: NOW, hasClaude: true });
   assert.match(html, /data-zaicode-reset-credits="1"/);
   assert.match(html, /Reset credits you can use/);
   assert.match(html, />Codex 2</);
@@ -261,8 +265,8 @@ test("C11 the section lists each account with count, what is spent, expiry and a
   assert.match(html, /data-zaicode-reset-credit-button="codex:2"/);
   assert.match(html, />Reset now</);
   assert.match(html, /Claude Code has no reset credits to read\./);
-  assert.doesNotMatch(renderToStaticMarkup(createElement(ZaicodeResetCreditsSection, { rows, now: NOW, hasClaude: false })), /Claude Code has no reset credits/);
-  assert.equal(renderToStaticMarkup(createElement(ZaicodeResetCreditsSection, { rows: [], now: NOW, hasClaude: true })), "");
+  assert.doesNotMatch(renderCredits({ rows, now: NOW, hasClaude: false }), /Claude Code has no reset credits/);
+  assert.equal(renderCredits({ rows: [], now: NOW, hasClaude: true }), "");
 });
 
 // ---------------------------------------------------------------- wiring

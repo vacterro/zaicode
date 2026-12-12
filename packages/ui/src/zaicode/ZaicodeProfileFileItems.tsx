@@ -2,12 +2,15 @@ import { Download, Upload } from "lucide-react";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu.js";
 import { downloadZaicodeTextFile, pickZaicodeJsonFile, zaicodeFileStem } from "./zaicodeFiles.js";
 import { exportZaicodeProfile, importZaicodeProfile } from "./zaicodeProfiles.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 /**
  * Profiles menu: the profile in use to a file, and a file to a new profile
  * (SRC-048). Importing switches to the new profile (the window reloads).
  */
 export function ZaicodeProfileFileItems({ onError }: { onError: (message: string) => void }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   return (
     <>
       <DropdownMenuItem
@@ -17,7 +20,7 @@ export function ZaicodeProfileFileItems({ onError }: { onError: (message: string
         }}
       >
         <Download className="size-4" />
-        Export this profile…
+        {fmt("zaicode.profileFileItems.exportThisProfile")}
       </DropdownMenuItem>
       <DropdownMenuItem
         onSelect={() =>
@@ -28,7 +31,7 @@ export function ZaicodeProfileFileItems({ onError }: { onError: (message: string
         }
       >
         <Upload className="size-4" />
-        Import profile…
+        {fmt("zaicode.profileFileItems.importProfile")}
       </DropdownMenuItem>
     </>
   );

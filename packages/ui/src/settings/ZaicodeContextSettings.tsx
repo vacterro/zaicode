@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { cn } from "@/components/lib/utils.js";
 import { toast } from "@/components/ui/toast.js";
 import { useSettings } from "@/hooks/useSettingService.js";
@@ -20,6 +21,8 @@ import {
  * spawn, so this screen writes the setting and renders the current choice honestly.
  */
 export function ZaicodeContextSettings() {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const { settings, update } = useSettings();
   const [customK, setCustomK] = useState("");
   const [saving, setSaving] = useState(false);
@@ -38,12 +41,12 @@ export function ZaicodeContextSettings() {
       await update({ compactContextCeilingTokens: tokens });
       toast(
         tokens === ZAICODE_COMPACT_CEILING_MODEL_WINDOW
-          ? "Compaction now follows the model's own context window."
-          : `Auto-compact now plans for a ${Math.round(tokens / 1000)}k window.`,
+          ? fmt("zaicode.settings.context.followsWindow")
+          : fmt("zaicode.settings.context.autoCompact", { window: Math.round(tokens / 1000) }),
       );
     } catch (error) {
       logger.warn("[settings] 更新压缩上限失败", { error: String(error) });
-      toast("Could not save the compaction ceiling.");
+      toast(fmt("zaicode.settings.context.saveFailed"));
     } finally {
       setSaving(false);
     }
@@ -54,8 +57,8 @@ export function ZaicodeContextSettings() {
     if (!parsed.ok) {
       toast(
         parsed.reason === "not_whole"
-          ? "Enter a whole number of thousand tokens."
-          : `Enter a whole number from ${ZAICODE_COMPACT_CEILING_MIN_TOKENS / 1000} to ${ZAICODE_COMPACT_CEILING_MAX_TOKENS / 1000} (thousand tokens).`,
+          ? fmt("zaicode.settings.context.enterWhole")
+          : fmt("zaicode.settings.context.enterRange", { min: ZAICODE_COMPACT_CEILING_MIN_TOKENS / 1000, max: ZAICODE_COMPACT_CEILING_MAX_TOKENS / 1000 }),
       );
       return;
     }
@@ -64,20 +67,17 @@ export function ZaicodeContextSettings() {
 
   return (
     <section className="border border-border bg-card p-4" data-zaicode-context-settings>
-      <h2 className="text-ui-lg text-foreground">Context &amp; compaction</h2>
+      <h2 className="text-ui-lg text-foreground">{fmt("zaicode.settings.context.title")}</h2>
       <p className="mt-1 max-w-[620px] text-ui-xs text-foreground-subtle">
-        Auto-compact plans against the model&apos;s configured context window. An explicit
-        ceiling can lower that window for economy; it never raises it. Leaving this on{" "}
-        <strong className="font-normal text-foreground">Model window</strong> means a 1M model
-        is allowed to use its 1M window. The agent reads it at start, so a change applies to the
-        next agent process.
+        {fmt("zaicode.contextSettings.autoCompactPlansAgainstThe")}{" "}
+        <strong className="font-normal text-foreground">{fmt("zaicode.settings.context.modelWindow")}</strong> {fmt("zaicode.contextSettings.meansA1mModelIs")}
       </p>
-      <div className="mt-3 flex flex-wrap items-center gap-px" role="group" aria-label="Compaction ceiling">
+      <div className="mt-3 flex flex-wrap items-center gap-px" role="group" aria-label={fmt("zaicode.settings.context.compactionCeiling")}>
         {ZAICODE_COMPACT_CEILING_PRESETS.map((preset) => (
           <button
             key={preset.value}
             type="button"
-            title={preset.title}
+            title={fmt(preset.titleId)}
             disabled={saving || !settings}
             className={cn(
               "border px-2 py-0.5 text-ui-xs",
@@ -87,13 +87,13 @@ export function ZaicodeContextSettings() {
             )}
             onClick={() => void save(preset.value)}
           >
-            {preset.label}
+            {preset.value === ZAICODE_COMPACT_CEILING_MODEL_WINDOW ? fmt("zaicode.settings.contextCeiling.modelWindow") : preset.label}
           </button>
         ))}
       </div>
       <div className="mt-3 flex flex-wrap items-center gap-2 text-ui-xs">
         <label className="text-foreground-subtle" htmlFor="zaicode-compact-ceiling-k">
-          Custom ceiling (thousand tokens)
+          {fmt("zaicode.settings.context.customCeiling")}
         </label>
         <input
           id="zaicode-compact-ceiling-k"
@@ -114,11 +114,11 @@ export function ZaicodeContextSettings() {
           }}
         />
         <Button size="sm" variant="outline" disabled={saving || !settings} onClick={applyCustom}>
-          {saving ? "Saving…" : "Apply"}
+          {saving ? fmt("zaicode.settings.context.saving") : fmt("zaicode.settings.context.apply")}
         </Button>
       </div>
       <p className="mt-2 text-ui-xs text-foreground-subtle">
-        Minimum {ZAICODE_COMPACT_CEILING_MIN_TOKENS / 1000}k. Press Enter or Apply to save a custom value.
+        {fmt("zaicode.settings.context.minimumNote", { min: ZAICODE_COMPACT_CEILING_MIN_TOKENS / 1000 })}
       </p>
     </section>
   );

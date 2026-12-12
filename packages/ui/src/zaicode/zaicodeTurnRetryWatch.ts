@@ -41,6 +41,7 @@ import {
   recordZaicodeInvalidRequestFailure,
   zaicodeInvalidRequestFailure,
 } from "./zaicodeRetrySafety.js";
+import { zaicodeActiveText } from "../i18n/activeText.js";
 
 /**
  * Background auto-retry (SRC-051; SRC-082 gave it a leash): it only works while the
@@ -262,7 +263,7 @@ export function useZaicodeTurnRetryWatch(): void {
                 decision: outcome.decision,
               });
               toast(
-                `${outcome.action === "retry" ? "Auto-retry" : outcome.action === "resume" ? "Auto-resume" : "Auto-reconcile"} (attempt ${zaicodeAutoRetryAttempts(current.sessionId)}): ${line}`,
+                zaicodeActiveText("zaicode.turnRetryWatch.attempt", { action: outcome.action === "retry" ? zaicodeActiveText("zaicode.turnRetryWatch.autoRetry") : outcome.action === "resume" ? zaicodeActiveText("zaicode.turnRetryWatch.autoResume") : zaicodeActiveText("zaicode.turnRetryWatch.autoReconcile"), attempt: zaicodeAutoRetryAttempts(current.sessionId), line }),
                 { durationMs: 6000 },
               );
             } else {
@@ -279,8 +280,8 @@ export function useZaicodeTurnRetryWatch(): void {
       logger.info("[zaicode] background recovery", { sessionId: current.sessionId, attempt, kind });
       toast(
         kind === "cutoff"
-          ? `Auto-continue after a cut-off (attempt ${attempt}): ${line}`
-          : `Auto-retry (attempt ${attempt}): ${line}`,
+          ? zaicodeActiveText("zaicode.turnRetryWatch.autoContinueAfterACut", { attempt, line })
+          : zaicodeActiveText("zaicode.turnRetryWatch.autoRetryAttempt", { attempt, line }),
         { durationMs: 6000 },
       );
       void handle

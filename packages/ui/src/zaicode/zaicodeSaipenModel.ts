@@ -96,16 +96,16 @@ export interface ZaicodeSaipenDetail {
 
 /** Whole-message SAIPEN shortcuts offered in the ZAICODE composer (COMMANDS.md). */
 export const ZAICODE_SAIPEN_SHORTCUTS = [
-  { command: "cc", label: "Continue", hint: "saipen continue — resume active work" },
-  { command: "ccc", label: "Converge & ship", hint: "saipen continue — converge target ship" },
-  { command: "sss", label: "Status", hint: "saipen status — read-only" },
-  { command: "tt", label: "Test", hint: "saipen test — run declared suite" },
-  { command: "hh", label: "Hunt", hint: "saipen hunt — defect/improvement scan" },
-  { command: "aa", label: "Audit", hint: "saipen markhunt — dry audit, never fixes" },
-  { command: "dd ", label: "Plan…", hint: "saipen plan — type the items after dd" },
-  { command: "gg ", label: "Goal…", hint: "saipen goal — type the objective after gg" },
-  { command: "zz", label: "Undo", hint: "saipen undo — restore last safe milestone" },
-  { command: "st", label: "Stop", hint: "saipen stop — checkpoint and return control" },
+  { command: "cc", label: "Continue", labelId: "zaicode.saipenShortcut.cc.label", hint: "saipen continue — resume active work", hintId: "zaicode.saipenShortcut.cc.hint" },
+  { command: "ccc", label: "Converge & ship", labelId: "zaicode.saipenShortcut.ccc.label", hint: "saipen continue — converge target ship", hintId: "zaicode.saipenShortcut.ccc.hint" },
+  { command: "sss", label: "Status", labelId: "zaicode.saipenShortcut.sss.label", hint: "saipen status — read-only", hintId: "zaicode.saipenShortcut.sss.hint" },
+  { command: "tt", label: "Test", labelId: "zaicode.saipenShortcut.tt.label", hint: "saipen test — run declared suite", hintId: "zaicode.saipenShortcut.tt.hint" },
+  { command: "hh", label: "Hunt", labelId: "zaicode.saipenShortcut.hh.label", hint: "saipen hunt — defect/improvement scan", hintId: "zaicode.saipenShortcut.hh.hint" },
+  { command: "aa", label: "Audit", labelId: "zaicode.saipenShortcut.aa.label", hint: "saipen markhunt — dry audit, never fixes", hintId: "zaicode.saipenShortcut.aa.hint" },
+  { command: "dd ", label: "Plan…", labelId: "zaicode.saipenShortcut.dd.label", hint: "saipen plan — type the items after dd", hintId: "zaicode.saipenShortcut.dd.hint" },
+  { command: "gg ", label: "Goal…", labelId: "zaicode.saipenShortcut.gg.label", hint: "saipen goal — type the objective after gg", hintId: "zaicode.saipenShortcut.gg.hint" },
+  { command: "zz", label: "Undo", labelId: "zaicode.saipenShortcut.zz.label", hint: "saipen undo — restore last safe milestone", hintId: "zaicode.saipenShortcut.zz.hint" },
+  { command: "st", label: "Stop", labelId: "zaicode.saipenShortcut.st.label", hint: "saipen stop — checkpoint and return control", hintId: "zaicode.saipenShortcut.st.hint" },
 ] as const;
 
 function frontMatterValue(content: string, key: string): string | null {

@@ -20,22 +20,22 @@ import { SPG_TEMPLATES, saipeggleTemplate } from "./saipeggleTemplates.js";
 
 export interface SpgStage {
   index: number;
-  name: string;
+  nameId: string;
   power: SpgPower;
 }
 
 export const SPG_STAGES: readonly SpgStage[] = [
-  { index: 1, name: "Owl Grove", power: "guide" },
-  { index: 2, name: "Volt Works", power: "multiball" },
-  { index: 3, name: "Sand Tomb", power: "pyramid" },
-  { index: 4, name: "Orbit", power: "blast" },
-  { index: 5, name: "Moon Manor", power: "spooky" },
-  { index: 6, name: "Fortune Alley", power: "lucky" },
-  { index: 7, name: "Dragon Peak", power: "fireball" },
-  { index: 8, name: "Koi Garden", power: "zen" },
-  { index: 9, name: "Storm Front", power: "multiball" },
-  { index: 10, name: "Ember Deep", power: "fireball" },
-  { index: 11, name: "Masters' Trial", power: "lucky" },
+  { index: 1, nameId: "zaicode.saipeggle.stage.1", power: "guide" },
+  { index: 2, nameId: "zaicode.saipeggle.stage.2", power: "multiball" },
+  { index: 3, nameId: "zaicode.saipeggle.stage.3", power: "pyramid" },
+  { index: 4, nameId: "zaicode.saipeggle.stage.4", power: "blast" },
+  { index: 5, nameId: "zaicode.saipeggle.stage.5", power: "spooky" },
+  { index: 6, nameId: "zaicode.saipeggle.stage.6", power: "lucky" },
+  { index: 7, nameId: "zaicode.saipeggle.stage.7", power: "fireball" },
+  { index: 8, nameId: "zaicode.saipeggle.stage.8", power: "zen" },
+  { index: 9, nameId: "zaicode.saipeggle.stage.9", power: "multiball" },
+  { index: 10, nameId: "zaicode.saipeggle.stage.10", power: "fireball" },
+  { index: 11, nameId: "zaicode.saipeggle.stage.11", power: "lucky" },
 ];
 
 export const SPG_LEVELS_PER_STAGE = 5;
@@ -43,7 +43,12 @@ export const SPG_LEVELS_PER_STAGE = 5;
 export interface SpgLevelSpec {
   /** "3-2" for the adventure, "R:<seed>" for a random level, "C:<code hash>" for an imported one. */
   id: string;
+  /** Display name, or a bundle id when it starts with "zaicode.saipeggle." (callers format). */
   name: string;
+  /** Bundle id for " II"/" III" suffix (adventure levels only). */
+  nameSuffixId?: string;
+  /** Raw suffix text (random-level seed), appended after the formatted name. */
+  nameSuffixText?: string;
   seed: string;
   template: string;
   /** 1-based adventure stage, null outside the adventure. */
@@ -53,7 +58,7 @@ export interface SpgLevelSpec {
   places?: SpgPlace[];
 }
 
-const ROMAN = ["", " II", " III"];
+const ROMAN = ["", "zaicode.saipeggle.level.roman2", "zaicode.saipeggle.level.roman3"];
 
 /** The 55 adventure levels, in order. */
 export function saipeggleCampaign(): SpgLevelSpec[] {
@@ -65,7 +70,8 @@ export function saipeggleCampaign(): SpgLevelSpec[] {
       const template = saipeggleTemplate(order[index % order.length]!)!;
       specs.push({
         id: `${stage.index}-${level}`,
-        name: `${template.name}${ROMAN[Math.floor(index / order.length)] ?? ""}`,
+        name: template.nameId,
+        nameSuffixId: ROMAN[Math.floor(index / order.length)] ?? "",
         seed: `ADV-${stage.index}-${level}`,
         template: template.id,
         stage: stage.index,
@@ -80,7 +86,7 @@ export function saipeggleCampaign(): SpgLevelSpec[] {
 export function saipeggleRandomSpec(seed: string): SpgLevelSpec {
   const rng = saipeggleRng(`RANDOM/${seed}`);
   const template = rng.pick(SPG_TEMPLATES);
-  return { id: `R:${seed}`, name: `${template.name} · ${seed}`, seed, template: template.id, stage: null, power: rng.pick(SPG_POWERS) };
+  return { id: `R:${seed}`, name: template.nameId, nameSuffixText: ` · ${seed}`, seed, template: template.id, stage: null, power: rng.pick(SPG_POWERS) };
 }
 
 const MARGIN = 5;
@@ -185,7 +191,7 @@ export function saipeggleParseLevelCode(code: string): SpgLevelSpec | null {
       places.push({ x, y, shape: brick ? "brick" : "round", angle: brick ? (angle * Math.PI) / 180 : 0 });
     }
     const seed = typeof data.s === "string" && data.s ? data.s.slice(0, 32) : "SHARED";
-    const name = typeof data.n === "string" && data.n ? data.n.slice(0, 40) : "Shared board";
+    const name = typeof data.n === "string" && data.n ? data.n.slice(0, 40) : "zaicode.saipeggle.level.sharedBoard";
     const power = SPG_POWERS.includes(data.w as SpgPower) ? (data.w as SpgPower) : "guide";
     return { id: `C:${seed}:${places.length}`, name, seed, template: "code", stage: null, power, places };
   } catch {

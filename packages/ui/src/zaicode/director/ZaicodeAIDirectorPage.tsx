@@ -54,7 +54,8 @@ export function ZaicodeAIDirectorPage({ workspace, onClose, onStarted }: Directo
   const autopilots = accessor.zaicodeAuditAutopilotService ?? null;
   const audits = accessor.zaicodeAuditService ?? null;
   const modelSelection = accessor.modelSelectionService;
-  const { locale } = useZCodeIntl();
+  const { locale, intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const strings = aiDirectorStrings(locale);
 
   const [campaigns, setCampaigns] = useState<ZaicodeAuditAutopilotCampaign[]>([]);
@@ -103,19 +104,19 @@ export function ZaicodeAIDirectorPage({ workspace, onClose, onStarted }: Directo
     if (seq !== refreshSeq.current) return;
     const failures: string[] = [];
     if (campaignResult.status === "fulfilled") setCampaigns(campaignResult.value);
-    else failures.push(`Campaign state: ${campaignResult.reason instanceof Error ? campaignResult.reason.message : String(campaignResult.reason)}`);
+    else failures.push(intl.formatMessage({ id: "zaicode.director.page.campaignStateFailed" }, { reason: campaignResult.reason instanceof Error ? campaignResult.reason.message : String(campaignResult.reason) }));
     if (auditResult.status === "fulfilled") setAuditCampaigns(auditResult.value?.campaigns ?? []);
-    else failures.push(`Audit state: ${auditResult.reason instanceof Error ? auditResult.reason.message : String(auditResult.reason)}`);
+    else failures.push(intl.formatMessage({ id: "zaicode.director.page.auditStateFailed" }, { reason: auditResult.reason instanceof Error ? auditResult.reason.message : String(auditResult.reason) }));
     if (modelResult.status === "fulfilled") {
       setModels(modelChoicesFrom(modelResult.value));
       const preferred = modelResult.value.preferredSelection;
       setDefaultModelId(preferred ? `${preferred.providerId}/${preferred.modelId}` : "");
-    } else failures.push(`Model registry: ${modelResult.reason instanceof Error ? modelResult.reason.message : String(modelResult.reason)}`);
+    } else failures.push(intl.formatMessage({ id: "zaicode.director.page.modelRegistryFailed" }, { reason: modelResult.reason instanceof Error ? modelResult.reason.message : String(modelResult.reason) }));
     setError(failures.length ? failures.join(" ") : null);
     setLoaded(true);
     setLastRefreshedAt(new Date().toISOString());
     setRefreshing(false);
-  }, [audits, autopilots, modelSelection]);
+  }, [audits, autopilots, modelSelection, intl]);
 
   useEffect(() => {
     void refresh();
@@ -189,7 +190,7 @@ export function ZaicodeAIDirectorPage({ workspace, onClose, onStarted }: Directo
   const start = async () => {
     if (!autopilots || !modelId || selectedProjects.length === 0) return;
     const validationError = validateDirectorBudgets({ mode, maxIterations, concurrencyMode, maxConcurrency, maxModelCalls, unlimitedModelCalls, costCeiling, customPolicy, customPrompt });
-    if (validationError) { setError(validationError); return; }
+    if (validationError) { setError(intl.formatMessage({ id: validationError })); return; }
     if (conflictingProjects.length > 0) { setError(strings.projectConflict); return; }
     const boundedCount = Number(maxIterations.trim());
     setBusy("start");
@@ -229,7 +230,7 @@ export function ZaicodeAIDirectorPage({ workspace, onClose, onStarted }: Directo
     // form-scoped setting is considered, and it needs no selected model.
     if (!autopilots) return;
     const concurrencyError = validateDirectorConcurrencyInput(concurrencyMode, maxConcurrency);
-    if (concurrencyError) { setError(concurrencyError); return; }
+    if (concurrencyError) { setError(intl.formatMessage({ id: concurrencyError })); return; }
     const policy = { concurrencyMode, maxConcurrency: clampDirectorMaxConcurrency(maxConcurrency) };
     setBusy("director:concurrency");
     setError(null);
@@ -248,7 +249,7 @@ export function ZaicodeAIDirectorPage({ workspace, onClose, onStarted }: Directo
     await refresh();
     const boundedCount = Number(maxIterations.trim());
     const validationError = validateDirectorBudgets({ mode, maxIterations, concurrencyMode, maxConcurrency, maxModelCalls, unlimitedModelCalls, costCeiling, customPolicy, customPrompt });
-    if (validationError) { setError(validationError); setBusy(null); return; }
+    if (validationError) { setError(intl.formatMessage({ id: validationError })); setBusy(null); return; }
     // A concurrency-only save above already succeeded; the operator may not have
     // chosen a model in this form, and that must not undo or refuse it.
     if (!modelId) { setNotice(strings.savedNextIteration); setBusy(null); return; }
@@ -359,7 +360,7 @@ export function ZaicodeAIDirectorPage({ workspace, onClose, onStarted }: Directo
             live.autopilotId,
           );
           setSelected((current) => ({ ...current, [project.workspaceKey]: false }));
-          setNotice(`Director supervision turned OFF for ${project.projectName}.`);
+          setNotice(intl.formatMessage({ id: "zaicode.director.page.supervisionOff" }, { project: project.projectName }));
           await refresh();
         } catch (toggleError) {
           setError(toggleError instanceof Error ? toggleError.message : String(toggleError));
@@ -393,13 +394,13 @@ export function ZaicodeAIDirectorPage({ workspace, onClose, onStarted }: Directo
               }).zcode;
               bridge?.executeDesktopCommand?.(DesktopCommandIds.OpenDirectorLiveConsole);
             }}>
-              Live console
+              {intl.formatMessage({ id: "zaicode.director.page.liveConsole" })}
             </Button>
           )}
           <Button className="rounded-none" size="sm" variant="secondary" onClick={() => void refresh()} disabled={refreshing} data-testid="ai-director-refresh">
             {refreshing ? "..." : strings.refresh}
           </Button>
-          {onClose ? <Button className="rounded-none" size="sm" variant="ghost" onClick={onClose}>Close</Button> : null}
+          {onClose ? <Button className="rounded-none" size="sm" variant="ghost" onClick={onClose}>{intl.formatMessage({ id: "zaicode.director.page.close" })}</Button> : null}
         </div>
       </header>
 
@@ -450,7 +451,7 @@ export function ZaicodeAIDirectorPage({ workspace, onClose, onStarted }: Directo
           />
           <label className="grid gap-1 text-ui-xs">
             <span>{strings.maxModelCalls}</span>
-            <input className="min-h-6 border border-border bg-background px-1 text-foreground focus-visible:outline focus-visible:outline-1" inputMode="numeric" placeholder={unlimitedModelCalls && mode === "UNTIL_CLEAN" ? "unlimited" : "e.g. 24"} value={maxModelCalls} disabled={unlimitedModelCalls && mode === "UNTIL_CLEAN"} onChange={(event) => setMaxModelCalls(event.target.value)} data-testid="ai-director-max-model-calls" />
+            <input className="min-h-6 border border-border bg-background px-1 text-foreground focus-visible:outline focus-visible:outline-1" inputMode="numeric" placeholder={unlimitedModelCalls && mode === "UNTIL_CLEAN" ? intl.formatMessage({ id: "zaicode.director.page.unlimitedPlaceholder" }) : intl.formatMessage({ id: "zaicode.director.page.maxCallsPlaceholder" })} value={maxModelCalls} disabled={unlimitedModelCalls && mode === "UNTIL_CLEAN"} onChange={(event) => setMaxModelCalls(event.target.value)} data-testid="ai-director-max-model-calls" />
           </label>
           {mode === "UNTIL_CLEAN" ? (
             <label className="flex min-h-6 items-center gap-2 text-ui-xs">
@@ -460,7 +461,7 @@ export function ZaicodeAIDirectorPage({ workspace, onClose, onStarted }: Directo
           ) : null}
           <label className="grid gap-1 text-ui-xs">
             <span>{strings.costCeiling}</span>
-            <input className="min-h-6 border border-border bg-background px-1 text-foreground focus-visible:outline focus-visible:outline-1" inputMode="decimal" placeholder="none" value={costCeiling} onChange={(event) => setCostCeiling(event.target.value)} data-testid="ai-director-cost-ceiling" />
+            <input className="min-h-6 border border-border bg-background px-1 text-foreground focus-visible:outline focus-visible:outline-1" inputMode="decimal" placeholder={intl.formatMessage({ id: "zaicode.director.page.nonePlaceholder" })} value={costCeiling} onChange={(event) => setCostCeiling(event.target.value)} data-testid="ai-director-cost-ceiling" />
           </label>
           {sameAsDefault ? <p className="self-end text-ui-xs" role="status">{strings.sameModel}</p> : null}
           <label className="flex min-h-6 items-center gap-2 text-ui-xs">
@@ -469,15 +470,15 @@ export function ZaicodeAIDirectorPage({ workspace, onClose, onStarted }: Directo
           </label>
           <label className="flex min-h-6 items-center gap-2 text-ui-xs">
             <input type="checkbox" checked={onGoalVerifiedComplete} onChange={(event) => setOnGoalVerifiedComplete(event.target.checked)} data-testid="ai-director-trigger-goal" />
-            <span>Review when a goal is verified complete</span>
+            <span>{intl.formatMessage({ id: "zaicode.director.page.reviewGoal" })}</span>
           </label>
           <label className="flex min-h-6 items-center gap-2 text-ui-xs">
             <input type="checkbox" checked={onTicketCompleted} onChange={(event) => setOnTicketCompleted(event.target.checked)} data-testid="ai-director-trigger-ticket" />
-            <span>Review when a ticket reaches terminal state</span>
+            <span>{intl.formatMessage({ id: "zaicode.director.page.reviewTicket" })}</span>
           </label>
           <label className="flex min-h-6 items-center gap-2 text-ui-xs">
             <input type="checkbox" checked={onExecutorHandback} onChange={(event) => setOnExecutorHandback(event.target.checked)} data-testid="ai-director-trigger-handback" />
-            <span>Review on executor handback</span>
+            <span>{intl.formatMessage({ id: "zaicode.director.page.reviewHandback" })}</span>
           </label>
           {fallbackAllowed ? (
             <label className="grid gap-1 text-ui-xs">
@@ -512,7 +513,7 @@ export function ZaicodeAIDirectorPage({ workspace, onClose, onStarted }: Directo
       <section className="border border-border bg-surface p-2" data-testid="ai-director-projects">
         <div className="mb-2 flex items-center justify-between gap-2">
           <h2 className="text-ui-sm font-medium">{strings.watchedProjects}</h2>
-          <span className="text-ui-xs">{selectedProjects.length} selected</span>
+          <span className="text-ui-xs">{intl.formatMessage({ id: "zaicode.director.page.selectedCount" }, { count: selectedProjects.length })}</span>
         </div>
         {projectChoices.length === 0 ? <p className="text-ui-xs">{strings.noProjects}</p> : (
           <ul className="divide-y divide-border">
@@ -545,7 +546,9 @@ export function ZaicodeAIDirectorPage({ workspace, onClose, onStarted }: Directo
                           className="shrink-0 border border-border px-1 text-[10px] uppercase"
                         >
                           {isLiveSupervised
-                            ? `LIVE ON${liveMember?.directorLifecycle?.stage ? ` · ${liveMember.directorLifecycle.stage}` : ""}`
+                            ? liveMember?.directorLifecycle?.stage
+                              ? intl.formatMessage({ id: "zaicode.director.page.liveOnStage" }, { stage: liveMember.directorLifecycle.stage })
+                              : intl.formatMessage({ id: "zaicode.director.page.liveOn" })
                             : "OFF"}
                         </span>
                       </span>
@@ -560,9 +563,9 @@ export function ZaicodeAIDirectorPage({ workspace, onClose, onStarted }: Directo
                   {isSelected ? (
                     <div className="grid gap-1">
                       <label className="grid gap-1 text-ui-xs">
-                        <span>{strings.model} override</span>
+                        <span>{fmt("zaicode.director.page.override", { model: strings.model })}</span>
                         <select className="min-h-6 border border-border bg-background px-1 text-foreground focus-visible:outline focus-visible:outline-1" value={projectModels[project.workspaceKey] ?? ""} onChange={(event) => setProjectModels((current) => ({ ...current, [project.workspaceKey]: event.target.value }))}>
-                          <option value="">Use Director model</option>
+                          <option value="">{intl.formatMessage({ id: "zaicode.director.page.useDirectorModel" })}</option>
                           {models.map((model) => <option key={model.id} value={model.id}>{model.label}</option>)}
                         </select>
                       </label>

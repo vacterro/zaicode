@@ -25,6 +25,7 @@ import {
   useZaicodeActionIntents,
 } from "@/zaicode/zaicodeActionIntent.js";
 import { toast } from "@/components/ui/toast.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 /** Cosmetic Shift preview; actual dispatch always reads the native activation event. */
 function useShiftKey(): boolean {
@@ -56,6 +57,8 @@ export function useZaicodeModeCommands(input: {
   onDirectCommand?: (command: string) => boolean | void | Promise<boolean | void>;
   queueCount?: number;
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const {
     workspacePath,
     workspaceIdentity,
@@ -114,7 +117,7 @@ export function useZaicodeModeCommands(input: {
               const rejected = useZaicodeActionIntents.getState().transitionState(intent.id, "REJECTED", {
                 rejectionReason: reason,
               });
-              if (rejected) toast(formatIntentFeedback(rejected), { variant: "warning" });
+              if (rejected) toast(formatIntentFeedback(rejected, fmt), { variant: "warning" });
               throw err;
             }
             if (result instanceof Promise) {
@@ -128,9 +131,9 @@ export function useZaicodeModeCommands(input: {
                     return true;
                   }
                   const rejected = useZaicodeActionIntents.getState().transitionState(intent.id, "REJECTED", {
-                    rejectionReason: "The host refused this command.",
+                    rejectionReason: "zaicode.modeCommands.hostRefused",
                   });
-                  if (rejected) toast(formatIntentFeedback(rejected), { variant: "warning" });
+                  if (rejected) toast(formatIntentFeedback(rejected, fmt), { variant: "warning" });
                   return false;
                 },
                 (err) => {
@@ -138,7 +141,7 @@ export function useZaicodeModeCommands(input: {
                   const rejected = useZaicodeActionIntents.getState().transitionState(intent.id, "REJECTED", {
                     rejectionReason: reason,
                   });
-                  if (rejected) toast(formatIntentFeedback(rejected), { variant: "warning" });
+                  if (rejected) toast(formatIntentFeedback(rejected, fmt), { variant: "warning" });
                   return false;
                 },
               );
@@ -146,9 +149,9 @@ export function useZaicodeModeCommands(input: {
               useZaicodeActionIntents.getState().transitionState(intent.id, "DISPATCHED");
             } else {
               const rejected = useZaicodeActionIntents.getState().transitionState(intent.id, "REJECTED", {
-                rejectionReason: "The host refused this command.",
+                rejectionReason: "zaicode.modeCommands.hostRefused",
               });
-              if (rejected) toast(formatIntentFeedback(rejected), { variant: "warning" });
+              if (rejected) toast(formatIntentFeedback(rejected, fmt), { variant: "warning" });
             }
             return result;
           },
@@ -173,7 +176,7 @@ export function useZaicodeModeCommands(input: {
                 const rejected = useZaicodeActionIntents.getState().transitionState(intent.id, "REJECTED", {
                   rejectionReason: reason,
                 });
-                if (rejected) toast(formatIntentFeedback(rejected), { variant: "warning" });
+                if (rejected) toast(formatIntentFeedback(rejected, fmt), { variant: "warning" });
                 return;
               }
               if (result instanceof Promise) {
@@ -181,12 +184,12 @@ export function useZaicodeModeCommands(input: {
                   .then((ok) => {
                     if (ok !== false) {
                       const queued = useZaicodeActionIntents.getState().transitionState(intent.id, "QUEUED");
-                      if (queued) toast(formatIntentFeedback(queued));
+                      if (queued) toast(formatIntentFeedback(queued, fmt));
                     } else {
                       const rejected = useZaicodeActionIntents.getState().transitionState(intent.id, "REJECTED", {
-                        rejectionReason: "The host refused this command.",
+                        rejectionReason: "zaicode.modeCommands.hostRefused",
                       });
-                      if (rejected) toast(formatIntentFeedback(rejected), { variant: "warning" });
+                      if (rejected) toast(formatIntentFeedback(rejected, fmt), { variant: "warning" });
                     }
                   })
                   .catch((err) => {
@@ -194,16 +197,16 @@ export function useZaicodeModeCommands(input: {
                     const rejected = useZaicodeActionIntents.getState().transitionState(intent.id, "REJECTED", {
                       rejectionReason: reason,
                     });
-                    if (rejected) toast(formatIntentFeedback(rejected), { variant: "warning" });
+                    if (rejected) toast(formatIntentFeedback(rejected, fmt), { variant: "warning" });
                   });
               } else if (result !== false) {
                 const queued = useZaicodeActionIntents.getState().transitionState(intent.id, "QUEUED");
-                if (queued) toast(formatIntentFeedback(queued));
+                if (queued) toast(formatIntentFeedback(queued, fmt));
               } else {
                 const rejected = useZaicodeActionIntents.getState().transitionState(intent.id, "REJECTED", {
-                  rejectionReason: "The host refused this command.",
+                  rejectionReason: "zaicode.modeCommands.hostRefused",
                 });
-                if (rejected) toast(formatIntentFeedback(rejected), { variant: "warning" });
+                if (rejected) toast(formatIntentFeedback(rejected, fmt), { variant: "warning" });
               }
             } else {
               const intent = useZaicodeActionIntents.getState().createIntent({
@@ -224,7 +227,7 @@ export function useZaicodeModeCommands(input: {
                 },
                 action,
               );
-              toast(formatIntentFeedback(intent));
+              toast(formatIntentFeedback(intent, fmt));
               useZaicodeOpenSession.getState().open(workspacePath, workspaceIdentity, targetId);
             }
           },
@@ -239,7 +242,7 @@ export function useZaicodeModeCommands(input: {
               command,
             });
             useZaicodeActionIntents.getState().transitionState(intent.id, "ADMISSION_PENDING");
-            toast(formatIntentFeedback(intent));
+            toast(formatIntentFeedback(intent, fmt));
             useZaicodeFreshSession
               .getState()
               .open(workspacePath, workspaceIdentity, command, action, sessionId, intent.id);
@@ -253,7 +256,7 @@ export function useZaicodeModeCommands(input: {
               command,
             });
             useZaicodeActionIntents.getState().transitionState(intent.id, "ADMISSION_PENDING");
-            toast(formatIntentFeedback(intent));
+            toast(formatIntentFeedback(intent, fmt));
             useZaicodeFreshSession
               .getState()
               .open(workspacePath, workspaceIdentity, command, action, sessionId, intent.id);

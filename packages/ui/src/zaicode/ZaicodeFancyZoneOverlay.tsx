@@ -13,6 +13,7 @@ import { readZaicodeLastPointer } from "./useZaicodeFancyZonesHotkey.js";
 import { zaicodeDigitOf, zaicodeKeyIs } from "./zaicodeKeys.js";
 import { matchZaicodeHotkey } from "./zaicodeHotkeys.js";
 import { zaicodeLayerClass } from "@zcode/shared";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 interface ZaicodeFancyZoneOverlayProps {
   open: boolean;
@@ -29,6 +30,8 @@ const HEIGHT = 168;
  * preset, Delete removes the hovered preset, Esc / Q / clicking away closes.
  */
 export function ZaicodeFancyZoneOverlay({ open, onClose }: ZaicodeFancyZoneOverlayProps) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const settings = useZaicodeFancyZones();
   const layouts = fancyZoneLayouts(settings);
   const [pageId, setPageId] = useState(settings.layoutId);
@@ -162,7 +165,7 @@ export function ZaicodeFancyZoneOverlay({ open, onClose }: ZaicodeFancyZoneOverl
           </button>
         ))}
         <span className="ml-auto pr-1 text-foreground-subtlest">
-          {isPresets ? `S=save  Del=remove` : "Tab"}
+          {isPresets ? fmt("zaicode.fancyZoneOverlay.sSaveDelRemove") : fmt("zaicode.fancyZoneOverlay.tab")}
         </span>
       </div>
       <div className="relative m-1.5" style={{ height: HEIGHT - 20 - 12 - 14 }}>
@@ -199,13 +202,12 @@ export function ZaicodeFancyZoneOverlay({ open, onClose }: ZaicodeFancyZoneOverl
         })}
         {isPresets && page.zones.length === 0 ? (
           <div className="absolute inset-0 flex items-center justify-center px-3 text-center text-foreground-subtle">
-            No presets yet. Press S to save this window's place (up to {FANCYZONE_MAX_PRESETS}).
+            {fmt("zaicode.fancyZoneOverlay.noPresetsYetPressS", { count: FANCYZONE_MAX_PRESETS })}
           </div>
         ) : null}
       </div>
       <div className="px-1.5 text-center text-[10px] text-foreground-subtlest">
-        1-{Math.min(page.zones.length, 9) || 9}
-        {page.zones.length >= 10 ? ", 0" : ""} snap · Enter hovered · Esc/Q close
+        {fmt("zaicode.fancyZoneOverlay.1SnapEnterHoveredEsc", { count: Math.min(page.zones.length, 9) || 9, count2: page.zones.length >= 10 ? ", 0" : "" })}
       </div>
     </div>
   );

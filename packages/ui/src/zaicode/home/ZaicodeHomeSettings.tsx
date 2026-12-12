@@ -3,6 +3,7 @@ import { ZAICODE_STREAK_MEASURES, type ZaicodeStreakMeasure } from "@zcode/share
 import { useServices } from "@/hooks/useServices.js";
 import { readRuntimeHealthSnapshotJson } from "@/lib/runtimeHealthSnapshot.js";
 import { usePlatform } from "@/hooks/usePlatform.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { ZaicodePrefCheck, ZaicodePrefHeading, ZaicodePrefSegment } from "../ZaicodePrefControls.js";
 import { refreshZaicodeHome } from "./zaicodeHomeFeed.js";
 import { clearZaicodeHomeJournal } from "./zaicodeHomeJournal.js";
@@ -21,15 +22,16 @@ import {
  * of reading them).
  */
 
-const MEASURE_LABEL: Record<ZaicodeStreakMeasure, string> = {
-  activity: "Activity (any recorded work)",
-  tokens: "Tokens",
-  tasks: "Tasks done",
-  runs: "Runs (turns, queue runs, worker sessions)",
-  runtime: "Runtime",
+const MEASURE_LABEL_ID: Record<ZaicodeStreakMeasure, string> = {
+  activity: "zaicode.home.settings.measure.activity",
+  tokens: "zaicode.home.settings.measure.tokens",
+  tasks: "zaicode.home.settings.measure.tasks",
+  runs: "zaicode.home.settings.measure.runs",
+  runtime: "zaicode.home.settings.measure.runtime",
 };
 
 export function ZaicodeHomeSettingsPanel() {
+  const { intl } = useZCodeIntl();
   const prefs = useZaicodeHomePrefs();
   const { zaicodeStatsService } = useServices();
   const platform = usePlatform();
@@ -45,7 +47,7 @@ export function ZaicodeHomeSettingsPanel() {
     />
   );
   const exportStats = async () => {
-    if (!zaicodeStatsService) return setPrivacy("Statistics need the local desktop host.");
+    if (!zaicodeStatsService) return setPrivacy(intl.formatMessage({ id: "zaicode.home.settings.privacyNoHost" }));
     const json = await zaicodeStatsService.exportEvents();
     if (platform.saveFile) {
       const bytes = new TextEncoder().encode(json);
@@ -54,10 +56,10 @@ export function ZaicodeHomeSettingsPanel() {
         // The operator's calendar day, not UTC's (T-133): just after midnight the file was named after yesterday.
         suggestedName: `zaicode-statistics-${new Date().toLocaleDateString("sv-SE")}.json`,
       });
-      setPrivacy(result.canceled ? "Export cancelled." : result.success ? `Exported${result.path ? ` to ${result.path}` : ""}.` : `Export failed: ${result.error ?? "unknown error"}`);
+      setPrivacy(result.canceled ? intl.formatMessage({ id: "zaicode.home.settings.exportCancelled" }) : result.success ? (result.path ? intl.formatMessage({ id: "zaicode.home.settings.exportedTo" }, { path: result.path }) : intl.formatMessage({ id: "zaicode.home.settings.exported" })) : intl.formatMessage({ id: "zaicode.home.settings.exportFailed" }, { error: result.error ?? intl.formatMessage({ id: "zaicode.home.settings.unknownError" }) }));
     } else {
       await navigator.clipboard.writeText(json);
-      setPrivacy("Copied to the clipboard (no file dialog here).");
+      setPrivacy(intl.formatMessage({ id: "zaicode.home.settings.copiedClipboard" }));
     }
   };
   // T-164: the runtime-health snapshot is the artefact to attach to a "ZAICODE got slow"
@@ -75,163 +77,162 @@ export function ZaicodeHomeSettingsPanel() {
       });
       setPrivacy(
         result.canceled
-          ? "Export cancelled."
+          ? intl.formatMessage({ id: "zaicode.home.settings.exportCancelled" })
           : result.success
-            ? `Exported${result.path ? ` to ${result.path}` : ""}.`
-            : `Export failed: ${result.error ?? "unknown error"}`,
+            ? result.path
+              ? intl.formatMessage({ id: "zaicode.home.settings.exportedTo" }, { path: result.path })
+              : intl.formatMessage({ id: "zaicode.home.settings.exported" })
+            : intl.formatMessage({ id: "zaicode.home.settings.exportFailed" }, { error: result.error ?? intl.formatMessage({ id: "zaicode.home.settings.unknownError" }) }),
       );
     } else {
       await navigator.clipboard.writeText(json);
-      setPrivacy("Copied to the clipboard (no file dialog here).");
+      setPrivacy(intl.formatMessage({ id: "zaicode.home.settings.copiedClipboard" }));
     }
   };
   return (    <div className="flex max-w-[520px] flex-col gap-1.5" data-zaicode-home-settings>
       <ZaicodePrefSegment<ZaicodeStartupView>
-        label="When ZAICODE starts, show"
+        label={intl.formatMessage({ id: "zaicode.home.settings.startupLabel" })}
         value={prefs.startup}
         onChange={(startup) => prefs.update({ startup })}
         options={[
-          { value: "home", label: "SAIHOME", hint: "What is happening: clock, limits, projects, agents, statistics" },
-          { value: "last", label: "Last active", hint: "SAIHOME, the composer or the ZAICODE workspace, whichever was open" },
-          { value: "newTask", label: "New task", hint: "The composer" },
+          { value: "home", label: "SAIHOME", hint: intl.formatMessage({ id: "zaicode.home.settings.startupHomeHint" }) },
+          { value: "last", label: intl.formatMessage({ id: "zaicode.home.settings.startupLastLabel" }), hint: intl.formatMessage({ id: "zaicode.home.settings.startupLastHint" }) },
+          { value: "newTask", label: intl.formatMessage({ id: "zaicode.home.page.newTask" }), hint: intl.formatMessage({ id: "zaicode.home.settings.startupNewTaskHint" }) },
         ]}
       />
-      <ZaicodePrefHeading>LAYOUT</ZaicodePrefHeading>
+      <ZaicodePrefHeading>{intl.formatMessage({ id: "zaicode.home.settings.layoutHeading" })}</ZaicodePrefHeading>
       <ZaicodePrefSegment<ZaicodeHomePreset>
-        label="Preset"
+        label={intl.formatMessage({ id: "zaicode.home.settings.presetLabel" })}
         value={prefs.preset}
         onChange={(preset) => prefs.update({ preset })}
         options={[
           ...(Object.keys(ZAICODE_HOME_PRESETS) as Exclude<ZaicodeHomePreset, "custom">[]).map((preset) => ({
             value: preset,
-            label: ZAICODE_HOME_PRESETS[preset].label,
+            label: intl.formatMessage({ id: ZAICODE_HOME_PRESETS[preset].labelId }),
             hint: ZAICODE_HOME_PRESETS[preset].widgets.join(", "),
           })),
-          { value: "custom" as const, label: "CUSTOM", hint: "Your own order, visibility and sizes (Edit layout on SAIHOME)" },
+          { value: "custom" as const, label: intl.formatMessage({ id: "zaicode.home.preset.label.custom" }), hint: intl.formatMessage({ id: "zaicode.home.settings.customHint" }) },
         ]}
       />
       <ZaicodePrefSegment<"compact" | "normal">
-        label="Density"
+        label={intl.formatMessage({ id: "zaicode.home.settings.densityLabel" })}
         value={prefs.density}
         onChange={(density) => prefs.update({ density })}
         options={[
-          { value: "normal", label: "Normal" },
-          { value: "compact", label: "Compact", hint: "Narrower columns, more of them" },
+          { value: "normal", label: intl.formatMessage({ id: "zaicode.home.settings.densityNormal" }) },
+          { value: "compact", label: intl.formatMessage({ id: "zaicode.home.settings.densityCompact" }), hint: intl.formatMessage({ id: "zaicode.home.settings.densityCompactHint" }) },
         ]}
       />
       <div>
         <button type="button" className="border border-border px-1.5 text-foreground-subtle hover:bg-hover hover:text-foreground" onClick={prefs.resetLayout}>
-          Reset layout
+          {intl.formatMessage({ id: "zaicode.home.settings.resetLayout" })}
         </button>
-        <span className="ml-2 text-foreground-subtlest">Layout only: statistics stay.</span>
+        <span className="ml-2 text-foreground-subtlest">{intl.formatMessage({ id: "zaicode.home.settings.layoutOnlyNote" })}</span>
       </div>
-      <ZaicodePrefHeading>CLOCK</ZaicodePrefHeading>
+      <ZaicodePrefHeading>{intl.formatMessage({ id: "zaicode.home.settings.clockHeading" })}</ZaicodePrefHeading>
       <ZaicodePrefSegment<ZaicodeHomeClockPrefs["size"]>
-        label="Size"
+        label={intl.formatMessage({ id: "zaicode.home.settings.clockSizeLabel" })}
         value={prefs.clock.size}
         onChange={(size) => prefs.setClock({ size })}
         options={[
-          { value: "small", label: "Small" },
-          { value: "medium", label: "Medium" },
-          { value: "large", label: "Large" },
+          { value: "small", label: intl.formatMessage({ id: "zaicode.home.settings.clockSmall" }) },
+          { value: "medium", label: intl.formatMessage({ id: "zaicode.home.settings.clockMedium" }) },
+          { value: "large", label: intl.formatMessage({ id: "zaicode.home.settings.clockLarge" }) },
         ]}
       />
-      {clock("secondHand", "Second hand")}
-      {clock("smooth", "Smooth second hand", "Only while movement is allowed (calm interface off, no reduced motion); otherwise it ticks")}
-      {clock("numerals", "Hour numerals")}
-      {clock("date", "Date")}
-      {clock("timeZone", "Time zone")}
+      {clock("secondHand", intl.formatMessage({ id: "zaicode.home.settings.secondHand" }))}
+      {clock("smooth", intl.formatMessage({ id: "zaicode.home.settings.smoothSecondHand" }), intl.formatMessage({ id: "zaicode.home.settings.smoothHint" }))}
+      {clock("numerals", intl.formatMessage({ id: "zaicode.home.settings.hourNumerals" }))}
+      {clock("date", intl.formatMessage({ id: "zaicode.home.settings.clockDate" }))}
+      {clock("timeZone", intl.formatMessage({ id: "zaicode.home.settings.timeZone" }))}
+
       <ZaicodePrefSegment<ZaicodeHomeClockPrefs["digital"]>
-        label="Digital time under the face"
+        label={intl.formatMessage({ id: "zaicode.home.settings.digitalUnderFace" })}
         value={prefs.clock.digital}
         onChange={(digital) => prefs.setClock({ digital })}
         options={[
-          { value: "24", label: "24-hour" },
-          { value: "12", label: "12-hour" },
-          { value: "off", label: "None" },
+          { value: "24", label: intl.formatMessage({ id: "zaicode.home.settings.hour24" }) },
+          { value: "12", label: intl.formatMessage({ id: "zaicode.home.settings.hour12" }) },
+          { value: "off", label: intl.formatMessage({ id: "zaicode.home.settings.none" }) },
         ]}
       />
       <label className="flex items-center gap-2">
-        <span className="text-foreground-subtle">Second time zone</span>
+        <span className="text-foreground-subtle">{intl.formatMessage({ id: "zaicode.home.settings.secondTimeZone" })}</span>
         <input
           className="w-48 border border-border bg-background px-1 py-0.5 text-foreground"
-          placeholder="e.g. Asia/Tokyo (empty = none)"
+          placeholder={intl.formatMessage({ id: "zaicode.home.settings.secondZonePlaceholder" })}
           value={prefs.clock.secondZone}
           onKeyDown={(event) => event.stopPropagation()}
           onChange={(event) => prefs.setClock({ secondZone: event.target.value })}
         />
       </label>
-      <ZaicodePrefHeading>STATISTICS</ZaicodePrefHeading>
+      <ZaicodePrefHeading>{intl.formatMessage({ id: "zaicode.home.settings.statsHeading" })}</ZaicodePrefHeading>
       <ZaicodePrefCheck
         checked={prefs.tokenRibbon}
         onChange={(tokenRibbon) => prefs.update({ tokenRibbon })}
-        label="Token totals in the SAIHOME title row"
-        hint="Today, yesterday, week, month and all time, top left, whatever preset is on"
+        label={intl.formatMessage({ id: "zaicode.home.settings.tokenRibbonLabel" })}
+        hint={intl.formatMessage({ id: "zaicode.home.settings.tokenRibbonHint" })}
       />
       <ZaicodePrefSegment<ZaicodeStreakMeasure>
-        label="Activity squares and streak count"
+        label={intl.formatMessage({ id: "zaicode.home.settings.activitySquaresLabel" })}
         value={prefs.streakMeasure}
         onChange={(streakMeasure) => {
           prefs.update({ streakMeasure });
           void refreshZaicodeHome();
         }}
-        options={ZAICODE_STREAK_MEASURES.map((value) => ({ value, label: MEASURE_LABEL[value] }))}
+        options={ZAICODE_STREAK_MEASURES.map((value) => ({ value, label: intl.formatMessage({ id: MEASURE_LABEL_ID[value] }) }))}
       />
       <ZaicodePrefSegment<"1" | "0">
-        label="Week starts on"
+        label={intl.formatMessage({ id: "zaicode.home.settings.weekStartsOnLabel" })}
         value={String(prefs.weekStartsOn) as "1" | "0"}
         onChange={(value) => {
           prefs.update({ weekStartsOn: value === "0" ? 0 : 1 });
           void refreshZaicodeHome();
         }}
         options={[
-          { value: "1", label: "Monday" },
-          { value: "0", label: "Sunday" },
+          { value: "1", label: intl.formatMessage({ id: "zaicode.home.settings.monday" }) },
+          { value: "0", label: intl.formatMessage({ id: "zaicode.home.settings.sunday" }) },
         ]}
       />
       <ZaicodePrefSegment<"91" | "182" | "371">
-        label="Days in the activity grid"
+        label={intl.formatMessage({ id: "zaicode.home.settings.gridDaysLabel" })}
         value={(["91", "182", "371"].includes(String(prefs.gridDays)) ? String(prefs.gridDays) : "182") as "91" | "182" | "371"}
         onChange={(value) => {
           prefs.update({ gridDays: Number(value) });
           void refreshZaicodeHome();
         }}
         options={[
-          { value: "91", label: "3 months" },
-          { value: "182", label: "6 months" },
-          { value: "371", label: "1 year" },
+          { value: "91", label: intl.formatMessage({ id: "zaicode.home.settings.gridDays91" }) },
+          { value: "182", label: intl.formatMessage({ id: "zaicode.home.settings.gridDays182" }) },
+          { value: "371", label: intl.formatMessage({ id: "zaicode.home.settings.gridDays371" }) },
         ]}
       />
       <ZaicodePrefSegment<"30" | "60" | "180">
-        label="Refresh while SAIHOME is open"
+        label={intl.formatMessage({ id: "zaicode.home.settings.refreshLabel" })}
         value={(["30", "60", "180"].includes(String(prefs.refreshSeconds)) ? String(prefs.refreshSeconds) : "60") as "30" | "60" | "180"}
         onChange={(value) => prefs.update({ refreshSeconds: Number(value) })}
         options={[
-          { value: "30", label: "30 s" },
-          { value: "60", label: "1 min" },
-          { value: "180", label: "3 min" },
+          { value: "30", label: intl.formatMessage({ id: "zaicode.home.settings.refresh30" }) },
+          { value: "60", label: intl.formatMessage({ id: "zaicode.home.settings.refresh60" }) },
+          { value: "180", label: intl.formatMessage({ id: "zaicode.home.settings.refresh180" }) },
         ]}
       />
-      <ZaicodePrefHeading>PRIVACY</ZaicodePrefHeading>
-      <p className="text-foreground-subtle">
-        Statistics are local: they live in this profile's task database and are never sent anywhere. Tokens come from the agent's own usage store
-        (in-app model requests; shared with ZCode on this machine); queue runs from the ZAICODE queue; CLI worker sessions are recorded when they end,
-        without token counts (the subscription CLIs do not report them).
-      </p>
+      <ZaicodePrefHeading>{intl.formatMessage({ id: "zaicode.home.settings.privacyHeading" })}</ZaicodePrefHeading>
+      <p className="text-foreground-subtle">{intl.formatMessage({ id: "zaicode.home.settings.privacyText" })}</p>
       <div className="flex flex-wrap items-center gap-1">
         <button type="button" className="border border-border px-1.5 text-foreground-subtle hover:bg-hover hover:text-foreground" onClick={() => void exportStats().catch((error: unknown) => setPrivacy(String(error)))}>
-          Export statistics (JSON)
+          {intl.formatMessage({ id: "zaicode.home.settings.exportStats" })}
         </button>
         <button
           type="button"
           className="border border-border px-1.5 text-foreground-subtle hover:bg-hover hover:text-foreground"
           onClick={() => void exportHealth().catch((error: unknown) => setPrivacy(String(error)))}
         >
-          Export runtime health (JSON)
+          {intl.formatMessage({ id: "zaicode.home.settings.exportHealth" })}
         </button>
         {confirmClear ? (
           <>
-            <span className="text-foreground">Delete every local statistic of this profile? The sources are not read back.</span>
+            <span className="text-foreground">{intl.formatMessage({ id: "zaicode.home.settings.clearConfirm" })}</span>
             <button
               type="button"
               className="border border-destructive px-1.5 text-destructive hover:bg-hover"
@@ -241,21 +242,21 @@ export function ZaicodeHomeSettingsPanel() {
                   ?.clear()
                   .then(() => {
                     clearZaicodeHomeJournal();
-                    setPrivacy("Local statistics deleted.");
+                    setPrivacy(intl.formatMessage({ id: "zaicode.home.settings.deleted" }));
                     void refreshZaicodeHome();
                   })
                   .catch((error: unknown) => setPrivacy(String(error)));
               }}
             >
-              Delete statistics
+              {intl.formatMessage({ id: "zaicode.home.settings.deleteStatistics" })}
             </button>
             <button type="button" autoFocus className="border border-border px-1.5 hover:bg-hover" onClick={() => setConfirmClear(false)}>
-              Keep them
+              {intl.formatMessage({ id: "zaicode.home.settings.keepThem" })}
             </button>
           </>
         ) : (
           <button type="button" className="border border-border px-1.5 text-foreground-subtle hover:bg-hover hover:text-foreground" onClick={() => setConfirmClear(true)}>
-            Clear local statistics…
+            {intl.formatMessage({ id: "zaicode.home.settings.clearStatistics" })}
           </button>
         )}
       </div>

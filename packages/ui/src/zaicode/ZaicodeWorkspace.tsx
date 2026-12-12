@@ -52,6 +52,7 @@ export function ZaicodeWorkspace({
   onOpenSession,
 }: ZaicodeWorkspaceProps) {
   const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const accessor = useBaseWorkspaceServices();
   const services = useMemo(() => resolveZaicodeServices(accessor), [accessor]);
   const [editing, setEditing] = useState(false);
@@ -209,20 +210,20 @@ export function ZaicodeWorkspace({
             size="sm"
             variant="ghost"
             aria-pressed={showPresets}
-            title="Ready-made teams of agents"
+            title={fmt("zaicode.workspace.readyMadeTeamsOfAgents")}
             onClick={() => setPresetsOpen(!showPresets)}
           >
             <Users className="size-3" />
-            Teams
+            {fmt("zaicode.workspace.teams")}
           </Button>
           <Button
             size="sm"
             variant="ghost"
-            title="Guided tour of the screen"
+            title={fmt("zaicode.workspace.guidedTourOfTheScreen")}
             onClick={() => setTourOpen(true)}
           >
             <Play className="size-3" />
-            Tour
+            {fmt("zaicode.workspace.tour")}
           </Button>
           <Button
             size="sm"
@@ -361,7 +362,7 @@ export function ZaicodeWorkspace({
               <button
                 type="button"
                 className="absolute right-1 top-1 z-10 flex size-6 items-center justify-center text-foreground-subtle hover:bg-hover hover:text-foreground @min-[1100px]/zws:hidden"
-                title="Close"
+                title={fmt("zaicode.workspace.close")}
                 onClick={closeInspector}
               >
                 <X className="size-3.5" />

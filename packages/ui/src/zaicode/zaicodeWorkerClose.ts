@@ -6,12 +6,20 @@ import { zaicodeWorkerTitle, type ZaicodeWorker } from "./zaicodeWorkers.js";
  * already ended closes without a question. The question is the app's own dialog (the operating system's froze the window
  * and beeped); this only builds it, so it can be read without a window.
  */
-export function zaicodeWorkerCloseRequest(worker: ZaicodeWorker, confirmClose: boolean): ConfirmDialogRequest | null {
+export function zaicodeWorkerCloseRequest(
+  worker: ZaicodeWorker,
+  confirmClose: boolean,
+  fmt?: (id: string, values?: Record<string, string | number>) => string,
+): ConfirmDialogRequest | null {
   if (worker.exitCode !== null || !confirmClose) return null;
+  const title = fmt ? fmt("zaicode.workerClose.title", { title: zaicodeWorkerTitle(worker) }) : `Stop ${zaicodeWorkerTitle(worker)}?`;
+  const description = fmt
+    ? fmt("zaicode.workerClose.description", { label: worker.label, path: worker.projectPath })
+    : `The ${worker.label} process in ${worker.projectPath} ends and its terminal closes.`;
   return {
-    title: `Stop ${zaicodeWorkerTitle(worker)}?`,
-    description: `The ${worker.label} process in ${worker.projectPath} ends and its terminal closes.`,
-    confirmLabel: "Stop and close",
+    title,
+    description,
+    confirmLabel: fmt ? fmt("zaicode.workerClose.confirmLabel") : "Stop and close",
     confirmVariant: "destructive",
   };
 }

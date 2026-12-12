@@ -137,20 +137,20 @@ export function resolveZaicodeTarget(text: string, now: Date = new Date(), prefe
 }
 
 /** Ready-made choices, so nobody has to type at all. */
-export const ZAICODE_DURATION_PRESETS: readonly { label: string; value: string }[] = [
-  { label: "5 minutes", value: "5m" },
-  { label: "15 minutes", value: "15m" },
-  { label: "30 minutes", value: "30m" },
-  { label: "1 hour", value: "1h" },
-  { label: "2 hours", value: "2h" },
-  { label: "4 hours", value: "4h" },
-  { label: "5 hours", value: "5h" },
-  { label: "8 hours", value: "8h" },
-  { label: "12 hours", value: "12h" },
-  { label: "1 day", value: "1d" },
-  { label: "2 days", value: "2d" },
-  { label: "4 days 11 hours", value: "4d 11h" },
-  { label: "1 week", value: "1w" },
+export const ZAICODE_DURATION_PRESETS: readonly { label: string; labelId: string; value: string }[] = [
+  { label: "5 minutes", labelId: "zaicode.timers.duration.5m.label", value: "5m" },
+  { label: "15 minutes", labelId: "zaicode.timers.duration.15m.label", value: "15m" },
+  { label: "30 minutes", labelId: "zaicode.timers.duration.30m.label", value: "30m" },
+  { label: "1 hour", labelId: "zaicode.timers.duration.1h.label", value: "1h" },
+  { label: "2 hours", labelId: "zaicode.timers.duration.2h.label", value: "2h" },
+  { label: "4 hours", labelId: "zaicode.timers.duration.4h.label", value: "4h" },
+  { label: "5 hours", labelId: "zaicode.timers.duration.5h.label", value: "5h" },
+  { label: "8 hours", labelId: "zaicode.timers.duration.8h.label", value: "8h" },
+  { label: "12 hours", labelId: "zaicode.timers.duration.12h.label", value: "12h" },
+  { label: "1 day", labelId: "zaicode.timers.duration.1d.label", value: "1d" },
+  { label: "2 days", labelId: "zaicode.timers.duration.2d.label", value: "2d" },
+  { label: "4 days 11 hours", labelId: "zaicode.timers.duration.4d11h.label", value: "4d 11h" },
+  { label: "1 week", labelId: "zaicode.timers.duration.1w.label", value: "1w" },
 ];
 
 /** The one-click moments: in 10 m, in 1 h, tonight 22:00, tomorrow 09:00. */

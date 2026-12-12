@@ -31,6 +31,7 @@ export interface SpgPopup {
   x: number;
   y: number;
   text: string;
+  textId?: string;
   tone: SpgTone;
   age: number;
   life: number;
@@ -87,7 +88,7 @@ export interface SpgGame {
   ballBonus: number;
   slow: number;
   shake: number;
-  banner: { text: string; age: number } | null;
+  banner: { text: string; textId?: string; textValues?: Record<string, string | number>; age: number } | null;
   popups: SpgPopup[];
   particles: SpgParticle[];
   cues: SpgCue[];
@@ -119,12 +120,16 @@ export function saipegglePitch(step: number): number {
 }
 
 export function popup(game: SpgGame, x: number, y: number, text: string, tone: SpgTone, big = false): void {
-  game.popups.push({ x, y, text, tone, age: 0, life: big ? 1.6 : 0.9, big });
+  game.popups.push({ x, y, text, textId: text.startsWith("zaicode.saipeggle.") ? text : undefined, tone, age: 0, life: big ? 1.6 : 0.9, big });
   if (game.popups.length > 40) game.popups.shift();
 }
 
 export function banner(game: SpgGame, text: string): void {
-  game.banner = { text, age: 0 };
+  game.banner = { text, textId: text.startsWith("zaicode.saipeggle.") ? text : undefined, age: 0 };
+}
+
+export function bannerId(game: SpgGame, textId: string, textValues?: Record<string, string | number>): void {
+  game.banner = { text: textId, textId, textValues, age: 0 };
 }
 
 function award(game: SpgGame, points: number): void {
@@ -134,7 +139,7 @@ function award(game: SpgGame, points: number): void {
     if (game.shot.freeBalls <= index && game.shot.score >= threshold) {
       game.shot.freeBalls = index + 1;
       game.ballsLeft += 1;
-      banner(game, "FREE BALL!");
+      bannerId(game, "zaicode.saipeggle.banner.freeBall");
       game.cues.push({ id: "saipeggle.freeBall" });
     }
   }
@@ -170,13 +175,13 @@ export function lightPeg(game: SpgGame, peg: SpgPeg, ball: SpgBall): void {
     // A long flight between two hits of the same shot (the launch itself does not count).
     if (!game.shot.longShot && game.shot.hits > 1 && flight >= 120) {
       game.shot.longShot = true;
-      game.stats.style.push("LONG SHOT");
-      banner(game, `LONG SHOT +${SPG_LONG_SHOT.toLocaleString("en-US")}`);
+      game.stats.style.push("zaicode.saipeggle.style.longShot");
+      bannerId(game, "zaicode.saipeggle.banner.longShot");
       game.cues.push({ id: "saipeggle.style" });
       award(game, SPG_LONG_SHOT);
     } else if (ball.offWall) {
-      game.stats.style.push("BANK SHOT");
-      popup(game, peg.x, peg.y - 14, "BANK +1000", "gold");
+      game.stats.style.push("zaicode.saipeggle.style.bankShot");
+      popup(game, peg.x, peg.y - 14, "zaicode.saipeggle.popup.bankShot", "gold");
       award(game, 1000);
     }
     if (game.orangeHit >= game.orangeTotal && !game.fever) startFever(game, peg);
@@ -192,16 +197,16 @@ function startFever(game: SpgGame, peg: SpgPeg): void {
   game.fever = true;
   game.slow = game.settings.slowMo ? 1.6 : 0;
   game.shake = game.settings.shake ? 0.5 : 0;
-  banner(game, "EXTREME FEVER");
-  popup(game, peg.x, peg.y - 14, "LAST ORANGE!", "orange");
+  bannerId(game, "zaicode.saipeggle.banner.extremeFever");
+  popup(game, peg.x, peg.y - 14, "zaicode.saipeggle.popup.lastOrange", "orange");
   game.cues.push({ id: "saipeggle.fever" });
 }
 
 export function activatePower(game: SpgGame, peg: SpgPeg, ball: SpgBall): void {
   let power = game.power;
   if (power === "lucky") power = game.rng.pick(SPG_POWERS.filter((item) => item !== "lucky"));
-  const name = SPG_POWER_INFO[power].name.toUpperCase();
-  banner(game, game.power === "lucky" ? `LUCKY SPIN: ${name}` : name);
+  if (game.power === "lucky") bannerId(game, "zaicode.saipeggle.banner.luckySpin", { name: SPG_POWER_INFO[power].nameId });
+  else bannerId(game, SPG_POWER_INFO[power].nameId);
   game.cues.push({ id: "saipeggle.power" });
   switch (power) {
     case "guide":

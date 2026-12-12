@@ -248,7 +248,7 @@ test("a bounded start requires a whole positive number", () => {
 test("a start with no projects is refused before it reaches the service", () => {
   const plan = zaicodeAuditAutopilotStartPlan({ mode: "UNTIL_CLEAN", maxIterations: "", projects: [] });
   assert.equal(plan.ok, false);
-  assert.match(plan.ok === false ? plan.reason : "", /at least one project/);
+  assert.equal(plan.ok === false ? plan.reasonId : "", "zaicode.auditAutopilot.planNoProjects");
 });
 
 test("the grant summary lists only projects that really hold authority", () => {

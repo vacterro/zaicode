@@ -1,8 +1,8 @@
 export const ZAICODE_PRESENTATIONS = [
-  { id: "classic", label: "Classic", hint: "Existing vintage bevels" },
-  { id: "simple-boxes", label: "Simple Boxes", hint: "Clear one-pixel boxes, no decorative depth" },
-  { id: "flat", label: "Flat", hint: "Flat controls and restrained separators" },
-  { id: "minimal", label: "Minimal", hint: "Quiet controls, borders on interaction" },
+  { id: "classic", labelId: "zaicode.settings.presentation.classic.label", hintId: "zaicode.settings.presentation.classic.hint" },
+  { id: "simple-boxes", labelId: "zaicode.settings.presentation.simple-boxes.label", hintId: "zaicode.settings.presentation.simple-boxes.hint" },
+  { id: "flat", labelId: "zaicode.settings.presentation.flat.label", hintId: "zaicode.settings.presentation.flat.hint" },
+  { id: "minimal", labelId: "zaicode.settings.presentation.minimal.label", hintId: "zaicode.settings.presentation.minimal.hint" },
 ] as const;
 export type ZaicodePresentation = typeof ZAICODE_PRESENTATIONS[number]["id"];
 export function normalizeZaicodePresentation(value: string | null, legacyBevels = true): ZaicodePresentation {

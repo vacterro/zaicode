@@ -97,48 +97,72 @@ export function sharedLimitWindowText(
 }
 
 /** A window the vendor locked behind a longer one says which window locks it. */
+export type SharedLimitFmt = (id: string, values?: Record<string, string | number>) => string;
+
+/** Format an id with values, or the raw id when no formatter is supplied. */
+export function sharedLimitText(fmt: SharedLimitFmt | undefined, id: string, values?: Record<string, string | number>): string {
+  return fmt ? fmt(id, values) : id;
+}
+
 export function sharedLimitWindowLockedText(
   window: Pick<
     ZaicodeSharedLimitsWindow,
     "gatedBy" | "key" | "label" | "available" | "remainingPercent"
   >,
+  fmt?: SharedLimitFmt,
 ): string {
-  return window.gatedBy ? `locked by ${window.gatedBy}` : sharedLimitWindowText(window);
+  return window.gatedBy ? sharedLimitText(fmt, "zaicode.sharedLimits.lockedBy", { gatedBy: window.gatedBy }) : sharedLimitWindowText(window);
 }
 
-/** Typed status in words; a carried reading is STALE even when its numbers stay. */
-export function sharedLimitStatusWord(
+/** Typed status as a bundle id ("" when healthy); a carried reading is STALE even when its numbers stay. */
+export function sharedLimitStatusWordId(
   account: Pick<ZaicodeSharedLimitsAccount, "status" | "ok" | "carried" | "error">,
 ): string {
-  if (account.carried) return "Stale";
+  if (account.carried) return "zaicode.sharedLimits.status.stale";
   if (account.ok) return "";
   switch (account.status) {
     case "AUTH_REQUIRED":
-      return "Sign-in required";
+      return "zaicode.sharedLimits.status.signInRequired";
     case "RATE_LIMITED":
-      return "Rate limited";
+      return "zaicode.sharedLimits.status.rateLimited";
     case "UNSUPPORTED":
-      return "Unsupported";
+      return "zaicode.sharedLimits.status.unsupported";
     case "ERROR":
-      return "Error";
+      return "zaicode.sharedLimits.status.error";
     case "STALE":
-      return "Stale";
+      return "zaicode.sharedLimits.status.stale";
     case "UNAVAILABLE":
-      return "Unavailable";
+      return "zaicode.sharedLimits.status.unavailable";
   }
-  return account.error === "CONTEXT_OFFLINE" ? "Offline" : "Unavailable";
+  return account.error === "CONTEXT_OFFLINE" ? "zaicode.sharedLimits.status.offline" : "zaicode.sharedLimits.status.unavailable";
 }
 
-/** The latest refresh failed while the last good reading is still shown. */
-export function sharedLimitRefreshNote(
+export function sharedLimitStatusWord(
+  account: Pick<ZaicodeSharedLimitsAccount, "status" | "ok" | "carried" | "error">,
+  fmt?: SharedLimitFmt,
+): string {
+  const id = sharedLimitStatusWordId(account);
+  return id ? sharedLimitText(fmt, id) : "";
+}
+
+/** The latest refresh failed while the last good reading is still shown (bundle id). */
+export function sharedLimitRefreshNoteId(
   account: Pick<ZaicodeSharedLimitsAccount, "status" | "ok" | "carried">,
 ): string {
   if (account.ok && !account.carried) return "";
-  if (account.status === "RATE_LIMITED") return "latest refresh: rate limited";
-  if (account.status === "AUTH_REQUIRED") return "latest refresh: sign-in required";
-  if (account.status === "UNSUPPORTED") return "latest refresh: unsupported";
-  if (account.status === "ERROR") return "latest refresh failed";
+  if (account.status === "RATE_LIMITED") return "zaicode.sharedLimits.refresh.rateLimited";
+  if (account.status === "AUTH_REQUIRED") return "zaicode.sharedLimits.refresh.signInRequired";
+  if (account.status === "UNSUPPORTED") return "zaicode.sharedLimits.refresh.unsupported";
+  if (account.status === "ERROR") return "zaicode.sharedLimits.refresh.failed";
   return "";
+}
+
+export function sharedLimitRefreshNote(
+  account: Pick<ZaicodeSharedLimitsAccount, "status" | "ok" | "carried">,
+  fmt?: SharedLimitFmt,
+): string {
+  const id = sharedLimitRefreshNoteId(account);
+  return id ? sharedLimitText(fmt, id) : "";
 }
 
 function percentAllowed(window: ZaicodeSharedLimitsWindow): boolean {
@@ -168,6 +192,7 @@ export function formatSharedLimitCompactLine(
     carried: boolean;
     error: string;
   },
+  fmt?: SharedLimitFmt,
 ): string {
   const parts: string[] = [];
   const seen = new Set<string>();
@@ -177,33 +202,37 @@ export function formatSharedLimitCompactLine(
     seen.add(identity);
     parts.push(`${sharedLimitWindowLabel(window)} ${window.available ? sharedLimitWindowText(window) : "N/A"}`);
   }
-  const status = sharedLimitStatusWord(account);
+  const status = sharedLimitStatusWord(account, fmt);
   const name = account.plan ? `${account.name} (${account.plan})` : account.name;
   return [name, ...parts, ...(status ? [status] : [])].join(" · ");
 }
 
-/** How old the producer's document is, in the indicator's own words. */
-export function formatSharedLimitFreshness(checkedAtEpoch: number | null, now: number): string {
-  if (!checkedAtEpoch || !Number.isFinite(checkedAtEpoch) || checkedAtEpoch <= 0) return "update time unknown";
+/** How old the producer's document is, in the indicator's own words (formatted via fmt). */
+export function formatSharedLimitFreshness(checkedAtEpoch: number | null, now: number, fmt?: SharedLimitFmt): string {
+  if (!checkedAtEpoch || !Number.isFinite(checkedAtEpoch) || checkedAtEpoch <= 0) return sharedLimitText(fmt, "zaicode.sharedLimits.freshnessUnknown");
   const age = now - checkedAtEpoch;
-  if (age < 90) return "updated just now";
-  if (age < 3600) return `updated ${Math.floor(age / 60)}m ago`;
-  if (age < 86400) return `updated ${Math.floor(age / 3600)}h ago`;
-  return `updated ${Math.floor(age / 86400)}d ago`;
+  if (age < 90) return sharedLimitText(fmt, "zaicode.sharedLimits.updatedJustNow");
+  if (age < 3600) return sharedLimitText(fmt, "zaicode.sharedLimits.updatedMinutesAgo", { minutes: Math.floor(age / 60) });
+  if (age < 86400) return sharedLimitText(fmt, "zaicode.sharedLimits.updatedHoursAgo", { hours: Math.floor(age / 3600) });
+  return sharedLimitText(fmt, "zaicode.sharedLimits.updatedDaysAgo", { days: Math.floor(age / 86400) });
 }
 
-/** Exact reset countdown, never `0m` for a past or missing reset. */
-export function formatSharedLimitReset(resetEpoch: number | null, now: number): string {
+/** Exact reset countdown, never `0m` for a past or missing reset (formatted via fmt). */
+export function formatSharedLimitReset(resetEpoch: number | null, now: number, fmt?: SharedLimitFmt): string {
   if (!resetEpoch || !Number.isFinite(resetEpoch) || resetEpoch <= 0) return "";
   const left = resetEpoch - now;
-  if (left < 0) return "reset due";
-  if (left < 60) return "resets <1m";
-  if (left < 3600) return `resets ${Math.round(left / 60)}m`;
-  if (left < 86400) return `resets ${Math.round(left / 3600)}h`;
-  return `resets ${Math.round(left / 86400)}d`;
+  if (left < 0) return sharedLimitText(fmt, "zaicode.sharedLimits.resetDue");
+  if (left < 60) return sharedLimitText(fmt, "zaicode.sharedLimits.resetsUnder1m");
+  if (left < 3600) return sharedLimitText(fmt, "zaicode.sharedLimits.resetsMinutes", { minutes: Math.round(left / 60) });
+  if (left < 86400) return sharedLimitText(fmt, "zaicode.sharedLimits.resetsHours", { hours: Math.round(left / 3600) });
+  return sharedLimitText(fmt, "zaicode.sharedLimits.resetsDays", { days: Math.round(left / 86400) });
 }
 
 export interface SharedLimitDetailRow {
+  readonly labelId: string;
+  readonly valueId?: string;
+  readonly valueValues?: Record<string, string | number>;
+  readonly valueText?: string;
   readonly label: string;
   readonly value: string;
 }
@@ -215,29 +244,50 @@ export function sharedLimitDetailRows(
   freshness: string,
 ): readonly SharedLimitDetailRow[] {
   const rows: SharedLimitDetailRow[] = [
-    { label: "Plan", value: account.plan || "not stated" },
+    { labelId: "zaicode.sharedLimits.detail.plan", valueId: account.plan ? undefined : "zaicode.sharedLimits.notStated", valueText: account.plan || undefined, label: "Plan", value: account.plan || "not stated" },
     {
+      labelId: "zaicode.sharedLimits.detail.identity",
+      valueId: account.verifiedIdentity ? "zaicode.sharedLimits.verifiedByProvider" : "zaicode.sharedLimits.notVerified",
       label: "Identity",
       value: account.verifiedIdentity ? "verified by provider" : "not verified",
     },
-    { label: "Freshness", value: freshness },
+    { labelId: "zaicode.sharedLimits.detail.freshness", valueText: freshness, label: "Freshness", value: freshness },
   ];
   for (const window of account.windows) {
-    rows.push({
-      label: sharedLimitWindowLabel(window),
-      value: percentAllowed(window)
-        ? `${sharedLimitWindowText(window)} left${formatSharedLimitReset(window.resetEpoch, now) ? ` · ${formatSharedLimitReset(window.resetEpoch, now)}` : ""}`
-        : window.gatedBy
-          ? `N/A · ${sharedLimitWindowLockedText(window)}`
-          : sharedLimitWindowLockedText(window),
-    });
+    if (percentAllowed(window)) {
+      const text = sharedLimitWindowText(window);
+      const reset = formatSharedLimitReset(window.resetEpoch, now);
+      rows.push({
+        labelId: "zaicode.sharedLimits.detail.window",
+        label: sharedLimitWindowLabel(window),
+        valueId: reset ? "zaicode.sharedLimits.leftSuffix" : undefined,
+        valueValues: reset ? { text: `${text} · ${reset}` } : undefined,
+        valueText: reset || text,
+        value: reset ? `${text} left · ${reset}` : text,
+      });
+    } else if (window.gatedBy) {
+      rows.push({
+        labelId: "zaicode.sharedLimits.detail.window",
+        label: sharedLimitWindowLabel(window),
+        valueId: "zaicode.sharedLimits.naLine",
+        valueValues: { text: `locked by ${window.gatedBy}` },
+        value: `N/A · locked by ${window.gatedBy}`,
+      });
+    } else {
+      rows.push({
+        labelId: "zaicode.sharedLimits.detail.window",
+        label: sharedLimitWindowLabel(window),
+        value: sharedLimitWindowLockedText(window),
+        valueText: sharedLimitWindowLockedText(window),
+      });
+    }
   }
-  const status = sharedLimitStatusWord(account);
-  if (status) rows.push({ label: "Status", value: status });
-  const refresh = sharedLimitRefreshNote(account);
-  if (refresh) rows.push({ label: "Refresh", value: refresh });
-  if (account.carriedNote) rows.push({ label: "Last good", value: account.carriedNote });
-  if (account.error) rows.push({ label: "Detail", value: account.error });
+  const statusId = sharedLimitStatusWordId(account);
+  if (statusId) rows.push({ labelId: "zaicode.sharedLimits.detail.status", valueId: statusId, label: "Status", value: statusId });
+  const refreshId = sharedLimitRefreshNoteId(account);
+  if (refreshId) rows.push({ labelId: "zaicode.sharedLimits.detail.refresh", valueId: refreshId, label: "Refresh", value: refreshId });
+  if (account.carriedNote) rows.push({ labelId: "zaicode.sharedLimits.detail.lastGood", valueText: account.carriedNote, label: "Last good", value: account.carriedNote });
+  if (account.error) rows.push({ labelId: "zaicode.sharedLimits.detail.detail", valueText: account.error, label: "Detail", value: account.error });
   return rows;
 }
 

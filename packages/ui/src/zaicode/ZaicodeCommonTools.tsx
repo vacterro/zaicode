@@ -23,6 +23,7 @@ import {
   zaicodeUsageLeftClickTarget,
   zaicodeUsageRightClickTarget,
 } from "./zaicodeUsage.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 /**
  * The icon buttons the sidebar header and the sidebar footer share (SRC-062:
@@ -108,6 +109,8 @@ export function ZaicodeTopButton({
 export function useZaicodeCommonTools(
   side: "top" | "bottom",
 ): (id: ZaicodeCommonToolId) => ReactNode {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const hotkeys = useZaicodeHotkeySettings();
   const sound = useZaicodeSoundSettings();
   const workers = useZaicodeWorkers();
@@ -124,7 +127,7 @@ export function useZaicodeCommonTools(
           <ZaicodeTopButton
             key={id}
             side={side}
-            title="9router Usage · right-click: full page"
+            title={fmt("zaicode.commonTools.usageTitle")}
             shortcut={hint("ui.usageSidebar")}
             pressed={usageMode !== "closed"}
             onClick={() => openZaicodeUsage(zaicodeUsageLeftClickTarget(usageMode))}
@@ -154,7 +157,7 @@ export function useZaicodeCommonTools(
           <ZaicodeTopButton
             key={id}
             side={side}
-            title="Focus next session (click) · previous (right-click)"
+            title={fmt("zaicode.commonTools.focusCycleTitle")}
             shortcut={hint("session.next")}
             onClick={() => cycle(1)}
             onContextMenu={(event) => {
@@ -172,7 +175,7 @@ export function useZaicodeCommonTools(
           <span key={id} className="flex">
             <ZaicodeTopButton
               side={side}
-              title="Previous session"
+              title={fmt("zaicode.commonTools.prevSessionTitle")}
               shortcut={hint("session.prev")}
               onClick={() => cycle(-1)}
             >
@@ -180,7 +183,7 @@ export function useZaicodeCommonTools(
             </ZaicodeTopButton>
             <ZaicodeTopButton
               side={side}
-              title="Next session"
+              title={fmt("zaicode.commonTools.nextSessionTitle")}
               shortcut={hint("session.next")}
               onClick={() => cycle(1)}
             >
@@ -193,7 +196,7 @@ export function useZaicodeCommonTools(
           <ZaicodeTopButton
             key={id}
             side={side}
-            title="Timers"
+            title={fmt("zaicode.commonTools.timers")}
             shortcut={hint("timers.open")}
             onClick={() => openTimers("alarms")}
           >
@@ -205,7 +208,7 @@ export function useZaicodeCommonTools(
           <ZaicodeTopButton
             key={id}
             side={side}
-            title="Help"
+            title={fmt("zaicode.commonTools.help")}
             shortcut={hint("ui.help")}
             onClick={() => void openZaicodeHelp()}
           >
@@ -217,7 +220,7 @@ export function useZaicodeCommonTools(
           <ZaicodeTopButton
             key={id}
             side={side}
-            title={sound.muted ? "Sounds are muted: click to unmute" : "Mute every ZAICODE sound"}
+            title={sound.muted ? fmt("zaicode.commonTools.mutedTitle") : fmt("zaicode.commonTools.muteTitle")}
             shortcut={hint("sounds.mute")}
             pressed={sound.muted}
             onClick={() => setZaicodeSoundSettings({ muted: !sound.muted })}
@@ -229,14 +232,14 @@ export function useZaicodeCommonTools(
         // SRC-051: the theme menu one click away, not two menus deep in the footer account dropdown.
         return (
           <DropdownMenu key={id}>
-            <ControlHintTooltip title="Theme: switch the ZAICODE palette" side={side}>
+            <ControlHintTooltip title={fmt("zaicode.commonTools.paletteTitle")} side={side}>
               <DropdownMenuTrigger asChild>
                 <Button
                   type="button"
                   variant="ghost"
                   size="icon-md"
                   className="[app-region:no-drag] transition-colors"
-                  aria-label="Theme"
+                  aria-label={fmt("zaicode.commonTools.paletteLabel")}
                   data-testid={side === "bottom" ? "zaicode-header-palette" : undefined}
                 >
                   <ZaicodeIcon slot="tool.palette" />
@@ -253,7 +256,7 @@ export function useZaicodeCommonTools(
           <ZaicodeTopButton
             key={id}
             side={side}
-            title="WORKERS panel (workers keep running while hidden)"
+            title={fmt("zaicode.commonTools.workersTitle")}
             shortcut={hint("ui.workers")}
             pressed={workers.open}
             onClick={toggleZaicodeWorkersDock}

@@ -188,11 +188,19 @@ export function formatZaicodeClock(seconds: number): string {
   return h ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
 }
 
-export function describeZaicodeProductivity(timer: ZaicodeProductivityTimer): string {
-  const bits = [`${timer.phase === "work" ? "Work" : "Break"} ${formatZaicodeClock(timer.remaining)}`];
-  if (timer.state === "paused") bits.push("paused");
-  else if (timer.state === "idle") bits.push("not started");
-  if (timer.completedCycles) bits.push(`${timer.completedCycles} done`);
-  if (timer.alarmPending) bits.push("alarm ringing");
+export function describeZaicodeProductivity(
+  timer: ZaicodeProductivityTimer,
+  fmt?: (id: string, values?: Record<string, string | number>) => string,
+): string {
+  const clockText = formatZaicodeClock(timer.remaining);
+  const bits = [
+    fmt
+      ? fmt(timer.phase === "work" ? "zaicode.productivity.describeWork" : "zaicode.productivity.describeBreak", { clock: clockText })
+      : `${timer.phase === "work" ? "Work" : "Break"} ${clockText}`,
+  ];
+  if (timer.state === "paused") bits.push(fmt ? fmt("zaicode.productivity.pausedBit") : "paused");
+  else if (timer.state === "idle") bits.push(fmt ? fmt("zaicode.productivity.notStartedBit") : "not started");
+  if (timer.completedCycles) bits.push(fmt ? fmt("zaicode.productivity.doneBit", { count: timer.completedCycles }) : `${timer.completedCycles} done`);
+  if (timer.alarmPending) bits.push(fmt ? fmt("zaicode.productivity.alarmRingingBit") : "alarm ringing");
   return bits.join(" - ");
 }

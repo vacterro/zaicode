@@ -57,7 +57,7 @@ test("one appearance write dispatches the event a subscribed control listens for
 
 test("a sounds row keeps its columns and wraps the pool sub-row after the preview button", () => {
   const table = readFileSync(join(import.meta.dirname, "..", "src", "settings", "ZaicodeSoundSettings.tsx"), "utf8");
-  const preview = table.indexOf('title="Preview at the real volume"');
+  const preview = table.indexOf('title={fmt("zaicode.settings.soundSettings.previewTitle")}');
   const pool = table.indexOf("<ZaicodePoolControls event={event} row={row} />");
   assert.ok(preview >= 0, "each row ends in its preview button");
   assert.ok(pool > preview, "the full-width pool controls come after the last column cell, never between columns");

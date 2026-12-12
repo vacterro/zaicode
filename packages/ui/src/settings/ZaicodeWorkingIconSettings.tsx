@@ -10,6 +10,7 @@ import { ZAICODE_IMAGE_COMBO, ZAICODE_WORKING_CUSTOM_IMAGE_MAX, ZAICODE_WORKING_
 import { readZaicodeWorkingMedia, ZAICODE_WORKING_MEDIA_ACCEPT, ZAICODE_WORKING_MEDIA_MAX_DIMENSION } from "@/zaicode/zaicodeWorkingMedia.js";
 import { ZaicodeLayerTuningPanel, ZaicodeMotionMixTuning } from "./ZaicodeLightsTuning.js";
 import { ZaicodeEasingPicker, ZaicodeLightsSlider as Slider } from "./ZaicodeCurveEditor.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 export function Block({ title, hint, children, actions }: { title: string; hint: string; children: ReactNode; actions?: ReactNode }) {
   return (
@@ -27,6 +28,7 @@ export function Block({ title, hint, children, actions }: { title: string; hint:
 }
 
 export function ResetButton({ onClick }: { onClick: () => void }) {
+  const { intl } = useZCodeIntl();
   return (
     <button
       type="button"
@@ -34,12 +36,14 @@ export function ResetButton({ onClick }: { onClick: () => void }) {
       onClick={onClick}
     >
       <RotateCcw className="size-3" />
-      Default
+      {intl.formatMessage({ id: "zaicode.settings.workingIcon.default" })}
     </button>
   );
 }
 
 export function WorkingIconBlock({ model = null, tabs }: { model?: string | null; tabs?: ReactNode }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const global = useZaicodeLights((state) => state.working);
   const prefs = useZaicodeModelAppearancePrefs();
   const working = resolveZaicodeModelWorking(prefs, model, global);
@@ -54,8 +58,8 @@ export function WorkingIconBlock({ model = null, tabs }: { model?: string | null
   const reaches = zaicodeWorkingMotionsReach(working.motions);
   return (
     <Block
-      title="Working icon"
-      hint="Choose Default or a model below, then edit its picture, motion and colour. Shift+click mixes pictures and motions."
+      title={fmt("zaicode.settings.workingIcon.title")}
+      hint={fmt("zaicode.settings.workingIcon.hint")}
       actions={<ResetButton onClick={() => {
         if (identity) {
           setZaicodeModelAppearance(identity, { working: undefined, workerIcon: "" });
@@ -63,7 +67,7 @@ export function WorkingIconBlock({ model = null, tabs }: { model?: string | null
       }} />}
     >
       {tabs}
-      <div role="tabpanel" id="zaicode-model-appearance-editor" aria-label={model ?? "Default appearance"} className="flex min-w-0 flex-col gap-2">
+      <div role="tabpanel" id="zaicode-model-appearance-editor" aria-label={model ?? fmt("zaicode.settings.workingIcon.defaultAppearance")} className="flex min-w-0 flex-col gap-2">
       <div className="flex flex-wrap items-center gap-3 border border-border bg-background p-3" data-zaicode-working-preview>
         <span className="flex size-10 items-center justify-center">
           <ZaicodeWorkingIcon prefs={working} className="size-8" />
@@ -72,13 +76,13 @@ export function WorkingIconBlock({ model = null, tabs }: { model?: string | null
           <ZaicodeWorkingIcon prefs={working} />
           PHASE BUILD T-49
         </span>
-        <span className="text-foreground-subtlest">Live preview: the same settings every working mark uses.</span>
+        <span className="text-foreground-subtlest">{fmt("zaicode.settings.workingIcon.livePreview")}</span>
       </div>
       <div className="flex flex-col gap-2">
         <span className="text-foreground-subtle">
-          Picture
+          {fmt("zaicode.settings.workingIcon.picture")}
           <span className="text-foreground-subtlest">
-            {working.images.length > 1 ? ` · ${working.images.length} stacked` : ""} · Shift+click stacks up to {ZAICODE_IMAGE_COMBO.max}
+            {working.images.length > 1 ? fmt("zaicode.settings.workingIcon.stackedSuffix", { count: working.images.length }) : ""} · {fmt("zaicode.settings.workingIcon.stackHint", { max: ZAICODE_IMAGE_COMBO.max })}
           </span>
         </span>
         <div className="flex flex-wrap gap-1" role="group">
@@ -91,7 +95,7 @@ export function WorkingIconBlock({ model = null, tabs }: { model?: string | null
                 type="button"
                 role="checkbox"
                 aria-checked={on}
-                title={disabled ? "Load your own picture first" : `${image.label}\nShift+click: stack on top / take off`}
+                title={disabled ? fmt("zaicode.settings.workingIcon.loadFirst") : fmt("zaicode.settings.workingIcon.imageTitle", { label: fmt(image.labelId) })}
                 disabled={disabled}
                 className={cn(
                   "flex items-center gap-1 border px-1.5 py-1",
@@ -105,7 +109,7 @@ export function WorkingIconBlock({ model = null, tabs }: { model?: string | null
                 }
               >
                 <ZaicodeWorkingIcon prefs={{ ...working, images: [image.id], motions: ["none"] }} className="size-4" />
-                {image.label}
+                {fmt(image.labelId)}
               </button>
             );
           })}
@@ -115,7 +119,7 @@ export function WorkingIconBlock({ model = null, tabs }: { model?: string | null
             onClick={() => fileInput.current?.click()}
           >
             <Upload className="size-3" />
-            Load own picture…
+            {fmt("zaicode.settings.workingIcon.loadOwn")}
           </button>
           <input
             ref={fileInput}
@@ -132,40 +136,40 @@ export function WorkingIconBlock({ model = null, tabs }: { model?: string | null
             }}
           />
           <span className="text-ui-xs text-foreground-subtlest">
-            Images or browser video · up to {ZAICODE_WORKING_CUSTOM_IMAGE_MAX / 1024 / 1024} MiB · {ZAICODE_WORKING_MEDIA_MAX_DIMENSION}×{ZAICODE_WORKING_MEDIA_MAX_DIMENSION}
+            {fmt("zaicode.settings.workingIcon.mediaNote", { mib: ZAICODE_WORKING_CUSTOM_IMAGE_MAX / 1024 / 1024, dim: ZAICODE_WORKING_MEDIA_MAX_DIMENSION })}
           </span>
         </div>
       </div>
       <ZaicodePrefCombo
-        label="Motion"
+        label={fmt("zaicode.settings.workingIcon.motion")}
         values={working.motions}
         neutral="none"
         onChange={(motions) => set({ motions })}
         options={ZAICODE_WORKING_MOTIONS.map((motion) => ({
           value: motion.id,
-          label: motion.label,
-          hint: motion.hint,
+          label: fmt(motion.labelId),
+          hint: fmt(motion.hintId),
         }))}
       />
       <div className="grid max-w-[560px] gap-1.5">
-        <Slider label="Speed" value={working.seconds} min={0.2} max={20} step={0.1} format={(value) => `${value.toFixed(1)} s`} onChange={(seconds) => set({ seconds })} />
-        {reaches ? <Slider label="Reach" value={working.amplitude} min={5} max={100} format={(value) => `${value}%`} onChange={(amplitude) => set({ amplitude })} /> : null}
-        <Slider label="Size" value={working.size} min={60} max={200} step={5} format={(value) => `${value}%`} onChange={(size) => set({ size })} />
-        <Slider label="Opacity" value={working.opacity} min={20} max={100} step={5} format={(value) => `${value}%`} onChange={(opacity) => set({ opacity })} />
+        <Slider label={fmt("zaicode.settings.workingIcon.speed")} value={working.seconds} min={0.2} max={20} step={0.1} format={(value) => `${value.toFixed(1)} s`} onChange={(seconds) => set({ seconds })} />
+        {reaches ? <Slider label={fmt("zaicode.settings.workingIcon.reach")} value={working.amplitude} min={5} max={100} format={(value) => `${value}%`} onChange={(amplitude) => set({ amplitude })} /> : null}
+        <Slider label={fmt("zaicode.settings.workingIcon.size")} value={working.size} min={60} max={200} step={5} format={(value) => `${value}%`} onChange={(size) => set({ size })} />
+        <Slider label={fmt("zaicode.settings.workingIcon.opacity")} value={working.opacity} min={20} max={100} step={5} format={(value) => `${value}%`} onChange={(opacity) => set({ opacity })} />
       </div>
       <div className="flex flex-wrap gap-4">
         <ZaicodePrefSegment
-          label="Direction"
+          label={fmt("zaicode.settings.workingIcon.direction")}
           value={working.direction}
           onChange={(direction) => set({ direction })}
           options={[
-            { value: "cw", label: "↻ Clockwise" },
-            { value: "ccw", label: "↺ Counter-clockwise" },
-            { value: "alternate", label: "⇄ Back and forth" },
+            { value: "cw", label: fmt("zaicode.settings.workingIcon.cw") },
+            { value: "ccw", label: fmt("zaicode.settings.workingIcon.ccw") },
+            { value: "alternate", label: fmt("zaicode.settings.workingIcon.alternate") },
           ]}
         />
         <ZaicodeEasingPicker
-          label="Movement"
+          label={fmt("zaicode.settings.workingIcon.movement")}
           value={working.easing}
           curve={working.curve}
           onChange={(easing) => set({ easing: easing ?? "linear" })}
@@ -173,7 +177,7 @@ export function WorkingIconBlock({ model = null, tabs }: { model?: string | null
         />
         {working.easing === "steps" ? (
           <label className="flex flex-col gap-0.5">
-            <span className="text-foreground-subtle">Ticks per turn</span>
+            <span className="text-foreground-subtle">{fmt("zaicode.settings.workingIcon.ticks")}</span>
             <input
               type="number"
               min={2}
@@ -187,24 +191,24 @@ export function WorkingIconBlock({ model = null, tabs }: { model?: string | null
       </div>
       <div className="flex flex-wrap items-end gap-4">
         <ZaicodePrefSegment
-          label="Colour (drawn icons)"
+          label={fmt("zaicode.settings.workingIcon.colour")}
           value={working.color}
           onChange={(color) => set({ color })}
           options={[
-            { value: "text", label: "Text" },
-            { value: "accent", label: "Theme" },
-            { value: "custom", label: "Own" },
+            { value: "text", label: fmt("zaicode.settings.workingIcon.colourText") },
+            { value: "accent", label: fmt("zaicode.settings.workingIcon.colourTheme") },
+            { value: "custom", label: fmt("zaicode.settings.workingIcon.colourOwn") },
           ]}
         />
         {working.color === "custom" ? <input type="color" value={working.custom} onChange={(event) => set({ custom: event.target.value })} /> : null}
       </div>
       <div className="flex flex-col gap-1.5">
-        <ZaicodePrefCheck checked={working.glow} onChange={(glow) => set({ glow })} label="Glow around it" />
+        <ZaicodePrefCheck checked={working.glow} onChange={(glow) => set({ glow })} label={fmt("zaicode.settings.workingIcon.glow")} />
         <ZaicodePrefCheck
           checked={working.keepMoving}
           onChange={(keepMoving) => set({ keepMoving })}
-          label="Keep moving in the calm interface"
-          hint="Ignores “No animations” and the Windows reduced-motion setting for this icon only, so you always see that work is running"
+          label={fmt("zaicode.settings.workingIcon.keepMoving")}
+          hint={fmt("zaicode.settings.workingIcon.keepMovingHint")}
         />
       </div>
       {working.motions.filter((motion) => motion !== "none").length > 1 ? (

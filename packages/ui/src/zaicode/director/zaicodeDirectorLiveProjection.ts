@@ -71,10 +71,12 @@ export interface DirectorLiveLane {
   deliveryState: string | null;
   executorResponseSummary: string | null;
   verificationState: string;
-  nextAction: string;
+  nextActionId: string;
   liveness: DirectorLivenessState;
   state: DirectorLiveState;
-  reason: string;
+  reasonId?: string;
+  reasonValues?: Record<string, string | number>;
+  reason?: string;
 }
 
 export interface DirectorLiveProjection {
@@ -270,7 +272,7 @@ export function projectDirectorLive(
         targetSessionId: project.lastExecutorSessionId ?? live?.sessionId ?? null,
         latestHandoffId: project.latestHandoffId ?? null,
         deliveryState: project.pendingFeedbackRetry
-          ? `${project.pendingFeedbackRetry.lastState} (retry #${project.pendingFeedbackRetry.attempts})`
+          ? `zaicode.director.projection.retryLine|${project.pendingFeedbackRetry.lastState}|${project.pendingFeedbackRetry.attempts}`
           : project.lastExecutorReplyId
             ? "EXECUTOR_REPLIED"
             : project.latestHandoffId
@@ -282,22 +284,24 @@ export function projectDirectorLive(
           : project.verificationReceipt
             ? `tests=${String(project.verificationReceipt.testsPassed)} build=${String(project.verificationReceipt.buildMatches)}`
             : "UNVERIFIED",
-        nextAction:
+        nextActionId:
           classified.state === "WAITING_EXECUTOR"
-            ? "Await executor remediation & re-audit"
+            ? "zaicode.director.projection.awaitRemediation"
             : classified.state === "AUDIT_QUEUED"
-              ? "Wait for audit slot / wave dispatch"
+              ? "zaicode.director.projection.waitAuditSlot"
               : classified.state === "VERIFIED_CLEAN"
-                ? "Watching for next eligible completion/source event"
+                ? "zaicode.director.projection.watchNextEvent"
                 : classified.state === "WAITING_AUTHORIZATION"
-                  ? "Requires canonical SAIPEN authority"
+                  ? "zaicode.director.projection.requiresAuthority"
                   : classified.state === "FAILED" || classified.state === "NO_PROGRESS"
-                    ? "Inspect blocker / operator decision"
+                    ? "zaicode.director.projection.inspectBlocker"
                     : classified.state === "STOPPED"
-                      ? "Stopped"
-                      : "Observe active audit wave",
+                      ? "zaicode.director.projection.stopped"
+                      : "zaicode.director.projection.observeWave",
         liveness: classified.liveness,
         state: classified.state,
+        reasonId: classified.reasonId,
+        reasonValues: classified.reasonValues,
         reason: classified.reason,
       });
     }

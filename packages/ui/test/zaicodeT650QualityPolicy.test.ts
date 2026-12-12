@@ -50,6 +50,7 @@ test("T650-U1: no saved policy resolves unified QUALITY_MAX 72h default; questio
   assert.deepEqual(mayContinueZaicodeGoal(intent.intentId), {
     send: false,
     reason: "continuation budget exhausted",
+    reasonId: "zaicode.goalReason.budgetExhausted",
   });
 });
 
@@ -65,7 +66,7 @@ test("T650-U2: a 72h QUALITY_MAX policy earns a multi-day allowance", () => {
   }
   assert.deepEqual(
     mayContinueZaicodeGoal(intent.intentId, limit),
-    { send: true, reason: "the goal is still open" },
+    { send: true, reason: "the goal is still open", reasonId: "zaicode.goalReason.stillOpen" },
     "the old ceiling no longer cuts the campaign off",
   );
 });

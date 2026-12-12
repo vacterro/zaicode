@@ -18,6 +18,7 @@ import { decideZaicodeLimitAlert, zaicodeRefillRouteAvailability } from "./zaico
 import { notifyZaicode } from "./zaicodeNotifications.js";
 import { endZaicodeGlowsInUse } from "./zaicodeGlow.js";
 import { playZaicodeSound } from "./zaicodeSoundBus.js";
+import { zaicodeActiveText } from "../i18n/activeText.js";
 
 /**
  * T-278: the meter's refill / low-quota watcher, extracted from
@@ -90,20 +91,20 @@ export function useZaicodeLimitAlerts(): void {
         const names = refills.map((refill) => refill.label).join(" + ");
         playZaicodeSound("limits.refill");
         notifyZaicode("limits.refill", {
-          header: "Limits",
-          title: `${account.short} ${names} reset`,
+          header: zaicodeActiveText("zaicode.limitAlerts.limits"),
+          title: zaicodeActiveText("zaicode.limitAlerts.reset", { engine: account.short, names }),
           body: `${account.label}: ${refills
             .map(
               (refill) => `${refill.label} ${Math.round(refill.from)}% → ${Math.round(refill.to)}%`,
             )
             .join(", ")}`,
-          status: "Fresh quota",
+          status: zaicodeActiveText("zaicode.limitAlerts.freshQuota"),
           key: `refill:${account.id}`,
           highlight: [
             `engine:${account.id}`,
             ...refills.map((refill) => `window:${account.id}|${refill.key}`),
           ],
-          highlightLabel: `${names} reset`,
+          highlightLabel: zaicodeActiveText("zaicode.limitAlerts.reset2", { names }),
           highlightPeaks: {
             [`engine:${account.id}`]: reading.remaining,
             ...Object.fromEntries(
@@ -123,13 +124,13 @@ export function useZaicodeLimitAlerts(): void {
       if (decision.kind === "recovered") {
         playZaicodeSound("limits.refill");
         notifyZaicode("limits.refill", {
-          header: "Limits",
-          title: `${account.short} has quota again`,
-          body: `${account.label}: ${Math.round(reading.remaining)}% left`,
-          status: "Back to work",
+          header: zaicodeActiveText("zaicode.limitAlerts.limits"),
+          title: zaicodeActiveText("zaicode.limitAlerts.hasQuotaAgain", { engine: account.short }),
+          body: zaicodeActiveText("zaicode.limitAlerts.left", { label: account.label, percent: Math.round(reading.remaining) }),
+          status: zaicodeActiveText("zaicode.limitAlerts.backToWork"),
           key: `refill:${account.id}`,
           highlight: [`engine:${account.id}`],
-          highlightLabel: "quota back",
+          highlightLabel: zaicodeActiveText("zaicode.limitAlerts.quotaBack"),
           highlightPeaks: { [`engine:${account.id}`]: reading.remaining },
         });
       } else if (decision.kind === "warn") {
@@ -139,13 +140,13 @@ export function useZaicodeLimitAlerts(): void {
           alertedLowRef.current.add(key);
           playZaicodeSound("limits.low");
           notifyZaicode("limits.low", {
-            header: "Limits",
-            title: `${account.short} ${blocked ? "is out of quota" : `is low: ${Math.round(reading.remaining)}%`}`,
+            header: zaicodeActiveText("zaicode.limitAlerts.limits"),
+            title: `${account.short} ${blocked ? zaicodeActiveText("zaicode.limitAlerts.isOutOfQuota") : zaicodeActiveText("zaicode.limitAlerts.isLow", { percent: Math.round(reading.remaining) })}`,
             body: `${account.label}${reading.bottleneckLabel ? ` · ${reading.bottleneckLabel}` : ""}`,
-            status: blocked ? "Out of quota" : "Low quota",
+            status: blocked ? zaicodeActiveText("zaicode.limitAlerts.outOfQuota") : zaicodeActiveText("zaicode.limitAlerts.lowQuota"),
             key: `low:${account.id}`,
             highlight: [`engine:${account.id}`],
-            highlightLabel: blocked ? "out of quota" : "low",
+            highlightLabel: blocked ? zaicodeActiveText("zaicode.limitAlerts.outOfQuota2") : zaicodeActiveText("zaicode.limitAlerts.low"),
           });
         }
       }

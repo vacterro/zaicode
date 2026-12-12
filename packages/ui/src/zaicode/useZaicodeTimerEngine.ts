@@ -21,11 +21,14 @@ function fireTimer(timer: ZaicodeTimer, now: number): void {
   if (choice) void playZaicodeSoundFile(choice.sound, { volume: choice.volume, channel: `timer:${timer.id}` });
   if (!timer.showNotification) return;
   const store = useZaicodeTimers.getState();
+  const headerId = timer.temporary ? "zaicode.timerFire.headerTemp" : timer.kind === "calendar" ? "zaicode.timerFire.headerCalendar" : "zaicode.timerFire.headerTimer";
   notifyZaicode("timer.fire", {
     header: timer.temporary ? "Temp Timer" : timer.kind === "calendar" ? "Calendar" : "Timer",
+    headerId,
     title: timer.name,
     body: timer.description,
     status: "Time's up",
+    statusId: "zaicode.timerFire.timesUp",
     key: `timer:${timer.id}`,
     actions: [
       ...SNOOZE_CHOICES.map((minutes) => ({
@@ -38,7 +41,7 @@ function fireTimer(timer: ZaicodeTimer, now: number): void {
           else current.setTimers((timers) => [...timers, { ...snoozeCloneZaicodeTimer(timer, minutes, Date.now()), temporary: timer.temporary }]);
         },
       })),
-      { label: "Timers…", run: () => store.openDialog(timer.kind === "calendar" ? "calendar" : timer.temporary ? "temp" : "alarms") },
+      { label: "Timers…", labelId: "zaicode.timerFire.timersAction", run: () => store.openDialog(timer.kind === "calendar" ? "calendar" : timer.temporary ? "temp" : "alarms") },
     ],
   });
 }
@@ -73,7 +76,7 @@ export function useZaicodeTimerEngine(): void {
         void playZaicodeSoundFile(interval.fire.sound, { volume: interval.fire.volume, channel: "interval" });
         if (interval.fire.showNotification) {
           const notice = zaicodeIntervalNotice(interval.fire, new Date(now));
-          notifyZaicode("interval.fire", { header: "Reminder", title: notice.title, status: notice.status, key: "interval" });
+          notifyZaicode("interval.fire", { header: "Reminder", headerId: "zaicode.timerFire.intervalHeader", title: notice.title, titleId: notice.titleId, titleValues: notice.titleValues, status: notice.status, key: "interval" });
         }
       }
 
@@ -88,12 +91,17 @@ export function useZaicodeTimerEngine(): void {
           if (result.timer.showNotification) {
             notifyZaicode("productivity.phase", {
               header: "Productivity",
+              headerId: "zaicode.timerFire.productivityHeader",
               title: phase === "work" ? "Work phase done" : "Break is over",
+              titleId: phase === "work" ? "zaicode.timerFire.workDoneTitle" : "zaicode.timerFire.breakOverTitle",
               body: phase === "work" ? (result.timer.breaksEnabled ? "Take a break." : "Press Start for the next round.") : "Back to work.",
+              bodyId: phase === "work" ? (result.timer.breaksEnabled ? "zaicode.timerFire.takeBreakBody" : "zaicode.timerFire.pressStartBody") : "zaicode.timerFire.backToWorkBody",
               status: `${result.timer.completedCycles} rounds done`,
+              statusId: "zaicode.timerFire.roundsDoneStatus",
+              statusValues: { count: result.timer.completedCycles },
               key: "productivity",
               actions: result.timer.repeatAlarm
-                ? [{ label: "Silence", run: () => useZaicodeTimers.getState().setProductivity(acknowledgeZaicodeProductivity) }]
+                ? [{ label: "Silence", labelId: "zaicode.timerFire.silenceAction", run: () => useZaicodeTimers.getState().setProductivity(acknowledgeZaicodeProductivity) }]
                 : [],
             });
           }

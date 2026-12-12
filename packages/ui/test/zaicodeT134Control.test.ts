@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 import { createElement } from "react";
+import { ZCodeIntlProvider } from "../src/i18n/IntlProvider.js";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
   defaultZaicodeUpdateAuto,
@@ -89,10 +90,10 @@ test("C4 the sound engine asks the row's conditions; a sound waiting in line kee
   assert.match(engine, /const verdict = zaicodeSoundConditionsAllow\(row, \{/);
   assert.match(engine, /isZaicodeSoundQuietNow\(\) && now\.events\[id\]\?\.throughQuiet !== true/);
   const html = renderToStaticMarkup(
-    createElement(ZaicodeSoundConditionRow, {
+    createElement(ZCodeIntlProvider, { initialLocale: "en-US", children: createElement(ZaicodeSoundConditionRow, {
       event: ZAICODE_SOUND_EVENTS.find((event) => event.id === "agent.human")!,
       row: { ...defaultZaicodeSoundSettings().events["agent.human"]!, throughQuiet: true },
-    }),
+    }) }),
   );
   for (const label of ["Always", "Only in the background", "Only in front", "also in quiet hours", "once per 30 s", "reset"]) {
     assert.ok(html.includes(label), label);
@@ -154,11 +155,11 @@ test("I1 every sidebar header / footer button and every menu line draws a swappa
 });
 
 test("I2 the layout editor shows each row's icon and its when-condition", () => {
-  const header = renderToStaticMarkup(createElement(ZaicodeHeaderToolsEditor));
+  const header = renderToStaticMarkup(createElement(ZCodeIntlProvider, { initialLocale: "en-US" }, createElement(ZaicodeHeaderToolsEditor)));
   assert.match(header, /aria-label="Icon of Search"/);
   assert.match(header, /aria-label="When Search shows"/);
   for (const option of ["always", "working", "idle", "hover"]) assert.ok(header.includes(`>${option}</option>`), option);
-  const nav = renderToStaticMarkup(createElement(ZaicodeNavItemsEditor));
+  const nav = renderToStaticMarkup(createElement(ZCodeIntlProvider, { initialLocale: "en-US" }, createElement(ZaicodeNavItemsEditor)));
   assert.match(nav, /aria-label="Icon of SCHEDULER"/);
 });
 
@@ -230,7 +231,7 @@ test("F1 a first install nags about nothing: a Claude / Codex login never set up
   const fresh = { ...base, id: "A1", short: "A1", label: "Claude 1", status: "login-required" as const, statusDetail: "Optional: sign in any time", optional: true };
   const broken = { ...base, id: "A2", short: "A2", label: "Claude 2", status: "login-required" as const, statusDetail: "Not signed in (~\\.claude-account2)." };
   const rows = zaicodeHomeLimitRows({ accounts: [fresh, broken], hiddenAccounts: [], limits: {}, meterPrefs: ZAICODE_METER_DEFAULT_PREFS, showAll: true, now: 1 }).rows;
-  assert.deepEqual(rows.map((row) => [row.account.id, row.needsAttention]), [["A1", null], ["A2", "sign-in required"]]);
+  assert.deepEqual(rows.map((row) => [row.account.id, row.needsAttentionId]), [["A1", null], ["A2", "zaicode.home.limit.signInRequired"]]);
   const routing = zaicodeHomeRouting({ status: "up", message: "", host: null, combos: [{ id: "1", name: "SAIFREN", models: ["m"], kind: null, strategy: "fallback" }], connections: [], lastScanAt: null });
   const items = zaicodeHomeActionItems({ routing, limitRows: rows, projects: [], waitingSessions: 0, schedules: [], statsSources: [], statsError: null });
   assert.deepEqual(items.map((item) => item.id), ["engine-A2"], "only the login that was set up and broke asks for you");

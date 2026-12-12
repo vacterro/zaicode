@@ -28,6 +28,7 @@ import {
   type ZaicodeMotionTuning,
 } from "@/zaicode/zaicodeMotionTuning.js";
 import { ZaicodeEasingPicker, ZaicodeLightsSlider } from "./ZaicodeCurveEditor.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 /**
  * Settings -> Highlights & motion, the fine controls (SRC-048): own easing
@@ -88,7 +89,7 @@ function Frame({ title, hint, children }: { title: string; hint: string; childre
 }
 
 const DIRECTION_OPTIONS = [
-  { value: "common", label: "Common" },
+  { value: "common", labelId: "zaicode.settings.lightsTuning.commonLabel" },
   { value: "cw", label: "↻" },
   { value: "ccw", label: "↺" },
   { value: "alternate", label: "⇄" },
@@ -96,7 +97,7 @@ const DIRECTION_OPTIONS = [
 
 const REACH_MOTIONS: readonly ZaicodeWorkingMotion[] = ["swing", "wobble", "pulse", "breathe", "bounce", "blink"];
 
-const motionLabel = (motion: ZaicodeWorkingMotion) => ZAICODE_WORKING_MOTIONS.find((entry) => entry.id === motion)?.label ?? motion;
+const motionLabelId = (motion: ZaicodeWorkingMotion) => ZAICODE_WORKING_MOTIONS.find((entry) => entry.id === motion)?.labelId ?? motion;
 
 /** Working icon: own speed / easing / direction / reach / phase for every motion in the mix. */
 export function ZaicodeMotionMixTuning({
@@ -106,6 +107,9 @@ export function ZaicodeMotionMixTuning({
   working: ZaicodeWorkingIconPrefs;
   onTuning: (motion: ZaicodeWorkingMotion, tuning: ZaicodeMotionTuning | null) => void;
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string) => intl.formatMessage({ id });
+  const dirOptions = DIRECTION_OPTIONS.map((o) => ({ value: o.value, label: "labelId" in o ? fmt(o.labelId) : o.label }));
   const motions: ZaicodeWorkingMotion[] = working.motions.filter((motion) => motion !== "none");
   const [picked, setPicked] = useState<ZaicodeWorkingMotion | null>(null);
   if (motions.length === 0) return null;
@@ -117,13 +121,13 @@ export function ZaicodeMotionMixTuning({
   };
   return (
     <Frame
-      title="Separate settings per motion"
-      hint="Each motion of the mix runs on its own clock: its own speed, easing, direction, reach and starting point. Unticked = follows the common setting above."
+      title={fmt("zaicode.settings.lightsTuning.perMotion")}
+      hint={fmt("zaicode.settings.lightsTuning.perMotionHint")}
     >
-      <MixTabs items={motions} active={active} onPick={setPicked} labelOf={motionLabel} tuned={(motion) => Boolean(working.tuning[motion])} />
+      <MixTabs items={motions} active={active} onPick={setPicked} labelOf={(m) => fmt(motionLabelId(m))} tuned={(motion) => Boolean(working.tuning[motion])} />
       <div className="grid max-w-[600px] gap-1.5">
         <ZaicodeLightsSlider
-          label="Speed"
+          label={fmt("zaicode.settings.lightsTuning.speedLabel")}
           value={own.seconds ?? working.seconds}
           min={0.2}
           max={20}
@@ -134,7 +138,7 @@ export function ZaicodeMotionMixTuning({
         />
         {REACH_MOTIONS.includes(active) ? (
           <ZaicodeLightsSlider
-            label="Reach"
+            label={fmt("zaicode.settings.lightsTuning.reachLabel")}
             value={own.amplitude ?? working.amplitude}
             min={5}
             max={100}
@@ -144,7 +148,7 @@ export function ZaicodeMotionMixTuning({
           />
         ) : null}
         <ZaicodeLightsSlider
-          label="Start at"
+          label={fmt("zaicode.settings.lightsTuning.startAt")}
           value={own.phase}
           min={0}
           max={100}
@@ -153,14 +157,14 @@ export function ZaicodeMotionMixTuning({
         />
       </div>
       <ZaicodePrefSegment
-        label="Direction"
+        label={fmt("zaicode.settings.lightsTuning.directionLabel")}
         value={own.direction ?? "common"}
         onChange={(direction) => set({ direction: direction === "common" ? null : (direction as ZaicodeMotionDirection) })}
-        options={DIRECTION_OPTIONS}
+        options={dirOptions}
       />
       <ZaicodeEasingPicker
-        label="Easing"
-        common="Common"
+        label={fmt("zaicode.settings.lightsTuning.easingLabel")}
+        common={fmt("zaicode.settings.lightsTuning.commonLabel")}
         value={own.easing}
         curve={own.curve ?? working.curve}
         onChange={(easing) => set({ easing, curve: easing === "custom" ? (own.curve ?? working.curve) : own.curve })}
@@ -171,13 +175,13 @@ export function ZaicodeMotionMixTuning({
         className="self-start border border-border px-1.5 py-px text-foreground-subtle hover:bg-hover"
         onClick={() => onTuning(active, null)}
       >
-        Follow the common settings again
+        {fmt("zaicode.settings.lightsTuning.followCommonAgain")}
       </button>
     </Frame>
   );
 }
 
-const imageLabel = (image: ZaicodeWorkingImage) => ZAICODE_WORKING_IMAGES.find((entry) => entry.id === image)?.label ?? image;
+const imageLabelId = (image: ZaicodeWorkingImage) => ZAICODE_WORKING_IMAGES.find((entry) => entry.id === image)?.labelId ?? image;
 
 /** Stacked pictures as layers: opacity, size, blend, offset and an own extra motion each. */
 export function ZaicodeLayerTuningPanel({
@@ -187,6 +191,9 @@ export function ZaicodeLayerTuningPanel({
   working: ZaicodeWorkingIconPrefs;
   onLayer: (image: ZaicodeWorkingImage, layer: ZaicodeLayerTuning | null) => void;
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string) => intl.formatMessage({ id });
+  const dirOptions = DIRECTION_OPTIONS.filter((o) => o.value !== "common").map((o) => ({ value: o.value, label: "labelId" in o && o.labelId ? fmt(o.labelId as string) : ("label" in o ? o.label as string : "") }));
   const [picked, setPicked] = useState<ZaicodeWorkingImage | null>(null);
   if (working.images.length < 2) return null;
   const active = picked && working.images.includes(picked) ? picked : working.images[0]!;
@@ -194,50 +201,50 @@ export function ZaicodeLayerTuningPanel({
   const set = (patch: Partial<ZaicodeLayerTuning>) => onLayer(active, { ...layer, ...patch });
   return (
     <Frame
-      title="Layers"
-      hint="The stacked pictures, bottom first. Each layer: its own opacity, size, blend with the layers under it, offset, and a motion of its own on top of the icon's."
+      title={fmt("zaicode.settings.lightsTuning.layersTitle")}
+      hint={fmt("zaicode.settings.lightsTuning.stackedNote")}
     >
-      <MixTabs items={working.images} active={active} onPick={setPicked} labelOf={imageLabel} tuned={(image) => Boolean(working.layers[image])} />
+      <MixTabs items={working.images} active={active} onPick={setPicked} labelOf={(i) => fmt(imageLabelId(i))} tuned={(image) => Boolean(working.layers[image])} />
       <div className="grid max-w-[600px] gap-1.5">
-        <ZaicodeLightsSlider label="Opacity" value={layer.opacity} min={10} max={100} step={5} format={(v) => `${v}%`} onChange={(opacity) => set({ opacity })} />
-        <ZaicodeLightsSlider label="Size" value={layer.size} min={30} max={200} step={5} format={(v) => `${v}%`} onChange={(size) => set({ size })} />
-        <ZaicodeLightsSlider label="Offset →" value={layer.x} min={-50} max={50} format={(v) => `${v}%`} onChange={(x) => set({ x })} />
-        <ZaicodeLightsSlider label="Offset ↓" value={layer.y} min={-50} max={50} format={(v) => `${v}%`} onChange={(y) => set({ y })} />
+        <ZaicodeLightsSlider label={fmt("zaicode.settings.lightsTuning.opacityLabel")} value={layer.opacity} min={10} max={100} step={5} format={(v) => `${v}%`} onChange={(opacity) => set({ opacity })} />
+        <ZaicodeLightsSlider label={fmt("zaicode.settings.lightsTuning.sizeLabel")} value={layer.size} min={30} max={200} step={5} format={(v) => `${v}%`} onChange={(size) => set({ size })} />
+        <ZaicodeLightsSlider label={fmt("zaicode.settings.lightsTuning.offsetRight")} value={layer.x} min={-50} max={50} format={(v) => `${v}%`} onChange={(x) => set({ x })} />
+        <ZaicodeLightsSlider label={fmt("zaicode.settings.lightsTuning.offsetDown")} value={layer.y} min={-50} max={50} format={(v) => `${v}%`} onChange={(y) => set({ y })} />
       </div>
       <ZaicodePrefSegment
-        label="Blend"
+        label={fmt("zaicode.settings.lightsTuning.blendLabel")}
         value={layer.blend}
         onChange={(blend) => set({ blend: blend as ZaicodeBlend })}
-        options={ZAICODE_BLENDS.map((blend) => ({ value: blend.id, label: blend.label }))}
+        options={ZAICODE_BLENDS.map((blend) => ({ value: blend.id, label: fmt(blend.labelId) }))}
       />
       <ZaicodePrefSegment
-        label="Own motion"
+        label={fmt("zaicode.settings.lightsTuning.ownMotion")}
         value={layer.motion}
         onChange={(motion) => set({ motion })}
-        options={ZAICODE_WORKING_MOTIONS.map((motion) => ({ value: motion.id as string, label: motion.label, hint: motion.hint }))}
+        options={ZAICODE_WORKING_MOTIONS.map((motion) => ({ value: motion.id as string, label: fmt(motion.labelId), hint: fmt(motion.hintId) }))}
       />
       {layer.motion !== "none" ? (
         <div className="flex flex-wrap items-end gap-3">
           <div className="grid min-w-[360px] gap-1.5">
-            <ZaicodeLightsSlider label="Its speed" value={layer.seconds} min={0.2} max={20} step={0.1} format={(v) => `${v.toFixed(1)} s`} onChange={(seconds) => set({ seconds })} />
+            <ZaicodeLightsSlider label={fmt("zaicode.settings.lightsTuning.itsSpeed")} value={layer.seconds} min={0.2} max={20} step={0.1} format={(v) => `${v.toFixed(1)} s`} onChange={(seconds) => set({ seconds })} />
           </div>
           <ZaicodePrefSegment
-            label="Its direction"
+            label={fmt("zaicode.settings.lightsTuning.itsDirection")}
             value={layer.direction}
             onChange={(direction) => set({ direction })}
-            options={DIRECTION_OPTIONS.filter((option) => option.value !== "common") as { value: ZaicodeMotionDirection; label: string }[]}
+            options={dirOptions as { value: ZaicodeMotionDirection; label: string }[]}
           />
         </div>
       ) : null}
       <button type="button" className="self-start border border-border px-1.5 py-px text-foreground-subtle hover:bg-hover" onClick={() => onLayer(active, null)}>
-        Plain layer again
+        {fmt("zaicode.settings.lightsTuning.plainLayerAgain")}
       </button>
     </Frame>
   );
 }
 
-const effectLabel = (effect: ZaicodeHighlightEffect) => ZAICODE_HIGHLIGHT_EFFECTS.find((entry) => entry.id === effect)?.label ?? effect;
-const shapeLabel = (shape: ZaicodeHighlightShape) => ZAICODE_HIGHLIGHT_SHAPES.find((entry) => entry.id === shape)?.label ?? shape;
+const effectLabelId = (effect: ZaicodeHighlightEffect) => ZAICODE_HIGHLIGHT_EFFECTS.find((entry) => entry.id === effect)?.labelId ?? effect;
+const shapeLabelId = (shape: ZaicodeHighlightShape) => ZAICODE_HIGHLIGHT_SHAPES.find((entry) => entry.id === shape)?.labelId ?? shape;
 
 const EFFECT_TUNING_NONE: ZaicodeEffectTuning = { seconds: null, easing: null, curve: null, depth: null, phase: 0 };
 
@@ -251,6 +258,8 @@ export function ZaicodeHighlightMixTuning({
   onEffect: (effect: ZaicodeHighlightEffect, tuning: ZaicodeEffectTuning | null) => void;
   onShape: (shape: ZaicodeHighlightShape, tuning: { color: string | null; strength: number | null } | null) => void;
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string) => intl.formatMessage({ id });
   const effects: ZaicodeHighlightEffect[] = rule.effects.filter((effect) => effect !== "steady");
   const [pickedEffect, setPickedEffect] = useState<ZaicodeHighlightEffect | null>(null);
   const [pickedShape, setPickedShape] = useState<ZaicodeHighlightShape | null>(null);
@@ -270,15 +279,15 @@ export function ZaicodeHighlightMixTuning({
   const naturalDepth = activeEffect ? ZAICODE_EFFECT_DEPTH[activeEffect] : 0;
   return (
     <Frame
-      title="Separate settings per effect and shape"
-      hint="In a mix every effect keeps its own speed, easing, depth and starting point, and every shape its own colour and strength. Unticked = the highlight's common setting."
+      title={fmt("zaicode.settings.lightsTuning.perEffect")}
+      hint={fmt("zaicode.settings.lightsTuning.perEffectHint")}
     >
       {activeEffect ? (
         <>
-          <MixTabs items={effects} active={activeEffect} onPick={setPickedEffect} labelOf={effectLabel} tuned={(effect) => Boolean(rule.tuning[effect])} />
+          <MixTabs items={effects} active={activeEffect} onPick={setPickedEffect} labelOf={(e) => fmt(effectLabelId(e))} tuned={(effect) => Boolean(rule.tuning[effect])} />
           <div className="grid max-w-[600px] gap-1.5">
             <ZaicodeLightsSlider
-              label="Speed"
+              label={fmt("zaicode.settings.lightsTuning.speedLabel")}
               value={ownEffect.seconds ?? rule.seconds}
               min={0.1}
               max={10}
@@ -288,7 +297,7 @@ export function ZaicodeHighlightMixTuning({
               own={{ on: ownEffect.seconds !== null, onToggle: (on) => setEffect({ seconds: on ? rule.seconds : null }) }}
             />
             <ZaicodeLightsSlider
-              label="Depth"
+              label={fmt("zaicode.settings.lightsTuning.depthLabel")}
               value={ownEffect.depth ?? naturalDepth}
               min={5}
               max={100}
@@ -296,11 +305,11 @@ export function ZaicodeHighlightMixTuning({
               onChange={(depth) => setEffect({ depth })}
               own={{ on: ownEffect.depth !== null, onToggle: (on) => setEffect({ depth: on ? naturalDepth : null }) }}
             />
-            <ZaicodeLightsSlider label="Start at" value={ownEffect.phase} min={0} max={100} format={(value) => `${value}%`} onChange={(phase) => setEffect({ phase })} />
+            <ZaicodeLightsSlider label={fmt("zaicode.settings.lightsTuning.startAt")} value={ownEffect.phase} min={0} max={100} format={(value) => `${value}%`} onChange={(phase) => setEffect({ phase })} />
           </div>
           <ZaicodeEasingPicker
-            label="Easing"
-            common="Auto"
+            label={fmt("zaicode.settings.lightsTuning.easingLabel")}
+            common={fmt("zaicode.settings.lightsTuning.autoLabel")}
             value={ownEffect.easing}
             curve={ownEffect.curve ?? ZAICODE_DEFAULT_CURVE}
             onChange={(easing) => setEffect({ easing, curve: easing === "custom" ? (ownEffect.curve ?? [...ZAICODE_DEFAULT_CURVE]) : ownEffect.curve })}
@@ -308,16 +317,16 @@ export function ZaicodeHighlightMixTuning({
           />
         </>
       ) : (
-        <span className="text-foreground-subtlest">Steady has nothing to time: pick an effect above.</span>
+        <span className="text-foreground-subtlest">{fmt("zaicode.settings.lightsTuning.steadyNote")}</span>
       )}
-      <MixTabs items={rule.shapes} active={activeShape} onPick={setPickedShape} labelOf={shapeLabel} tuned={(shape) => Boolean(rule.shapeTuning[shape])} />
+      <MixTabs items={rule.shapes} active={activeShape} onPick={setPickedShape} labelOf={(sh) => fmt(shapeLabelId(sh))} tuned={(shape) => Boolean(rule.shapeTuning[shape])} />
       <div className="flex flex-wrap items-center gap-3">
         <label className="flex items-center gap-1.5 text-foreground-subtle cursor-pointer select-none">
           <Checkbox
             checked={ownShape.color !== null}
             onCheckedChange={(val) => setShape({ color: val ? rule.custom : null })}
           />
-          Own colour
+          {fmt("zaicode.settings.lightsTuning.ownColour")}
         </label>
         {ownShape.color !== null ? (
           <input type="color" value={ownShape.color} onChange={(event) => setShape({ color: event.target.value })} />
@@ -325,7 +334,7 @@ export function ZaicodeHighlightMixTuning({
       </div>
       <div className="grid max-w-[600px] gap-1.5">
         <ZaicodeLightsSlider
-          label="Strength"
+          label={fmt("zaicode.settings.lights.strengthLabel")}
           value={ownShape.strength ?? rule.strength}
           min={10}
           max={100}

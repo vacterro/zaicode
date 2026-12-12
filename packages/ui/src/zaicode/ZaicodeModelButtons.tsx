@@ -4,6 +4,7 @@ import { ZaicodePrefCheck, ZaicodeRightClickSettings } from "./ZaicodePrefContro
 import { type ZaicodeModelButton } from "./zaicodeModelButtonsModel.js";
 import { useZaicodeComposerModelButtonsPrefs } from "./zaicodeComposerModelButtonsPrefs.js";
 import { openZaicodeSettings } from "./zaicodeActions.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 /** T-136: the composer's model choice as buttons when there are only a few models. */
 export function ZaicodeModelButtons({
@@ -21,6 +22,8 @@ export function ZaicodeModelButtons({
   onSelect: (value: string) => void;
   onManageModels?: () => void;
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const prefs = useZaicodeComposerModelButtonsPrefs();
   const eligible = allEligibleButtons ?? buttons;
   const hiddenCount = prefs.hiddenButtons?.length ?? 0;
@@ -29,11 +32,11 @@ export function ZaicodeModelButtons({
     // SRC-151:R011: these buttons own a setting (when buttons replace the
     // picker), so a right-click on them opens that setting next to them.
     <ZaicodeRightClickSettings
-      title="Model buttons"
+      title={fmt("zaicode.modelButtons.title")}
       preferenceKey="modelButtons"
       align="start"
       className="min-w-0 shrink"
-      hint="Choose which quick buttons show in the toolbar. The rest stay in the model picker."
+      hint={fmt("zaicode.modelButtons.hint")}
       panel={
         <div
           className="flex flex-col gap-1.5 text-ui-xs text-foreground-subtle"
@@ -52,7 +55,7 @@ export function ZaicodeModelButtons({
                   key={button.value}
                   checked={isChecked}
                   disabled={isSelected}
-                  hint={isSelected ? "Selected model remains visible" : undefined}
+                  hint={isSelected ? fmt("zaicode.modelButtons.selectedRemains") : undefined}
                   onChange={(checked) => {
                     prefs.toggleButton(button.value, checked);
                   }}
@@ -68,7 +71,7 @@ export function ZaicodeModelButtons({
               onClick={() => prefs.reset()}
               disabled={hiddenCount === 0}
             >
-              Reset defaults
+              {fmt("zaicode.modelButtons.resetDefaults")}
             </button>
             <button
               type="button"
@@ -81,7 +84,7 @@ export function ZaicodeModelButtons({
                 }
               }}
             >
-              Manage models
+              {fmt("zaicode.modelButtons.manageModels")}
             </button>
           </div>
         </div>

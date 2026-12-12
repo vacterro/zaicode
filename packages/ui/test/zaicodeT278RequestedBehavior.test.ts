@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { ZCodeIntlProvider } from "../src/i18n/IntlProvider.js";
 import { test } from "node:test";
 import { parseAntigravityUsage, type ZaicodeEngineAccount } from "@zcode/shared";
 import { ZaicodeAccountLimits } from "../src/zaicode/ZaicodeLimitViews.js";
@@ -81,7 +82,7 @@ test("quota rows explain gating and elapsed resets without presenting inferred p
     },
   });
   const html = renderToStaticMarkup(
-    createElement(ZaicodeAccountLimits, {
+    createElement(ZCodeIntlProvider, { initialLocale: "en-US" }, createElement(ZaicodeAccountLimits, {
       account,
       now,
       compact: true,
@@ -94,7 +95,7 @@ test("quota rows explain gating and elapsed resets without presenting inferred p
         error: null,
         source: "test",
       },
-    }),
+    })),
   );
   assert.match(html, /blocked by Gemini weekly/);
   assert.equal(

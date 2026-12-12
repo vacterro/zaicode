@@ -8,6 +8,7 @@ import type { ZaicodeSessionBrief } from "./zaicodeContinue.js";
 import { openZaicodeSession } from "./zaicodeSessionNav.js";
 import { useZaicodeAuditStore } from "./zaicodeAuditStore.js";
 import { ZaicodeProjectAutomationControls, reviewerPolicyOf } from "./ZaicodeReviewerSettings.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 /**
  * Calm operator pass: ONE status button ("Auto: Off · Done 0 ▾") for the
@@ -35,6 +36,9 @@ export function ZaicodeAutomationStatusButton({
   sessionLine: (session: ZaicodeSessionBrief) => string;
   onOpenNextDone: () => boolean;
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
+
   const [open, setOpen] = useState(false);
   const auto = useZaicodeAuditStore();
   const key = workspaceKey.trim();
@@ -61,8 +65,8 @@ export function ZaicodeAutomationStatusButton({
             "flex min-h-9 w-full min-w-0 items-center justify-center gap-1.5 border px-2 py-1 text-ui-sm leading-tight hover:bg-hover",
             on || done.length > 0 ? "border-border text-foreground" : "border-border text-foreground-subtle",
           )}
-          title={`Automation and finished work. Auto ${policy.smartMode ? "ON" : "OFF"} · Reviewer ${rev.mode === "off" ? "OFF" : rev.mode.toUpperCase()} · ${done.length} finished, not seen yet${interrupted.length > 0 ? ` · ${interrupted.length} interrupted` : ""}. Click: switches and the DONE inbox.`}
-          aria-label={`Automation status: Auto ${policy.smartMode ? "on" : "off"}, Reviewer ${rev.mode}, ${done.length} done unseen. Open details.`}
+          title={fmt("zaicode.automationStatus.title", { auto: policy.smartMode ? fmt("zaicode.automationStatus.onWord") : fmt("zaicode.automationStatus.offWord"), reviewer: rev.mode === "off" ? fmt("zaicode.automationStatus.offWord") : rev.mode.toUpperCase(), done: done.length, interrupted: interrupted.length > 0 ? fmt("zaicode.automationStatus.interruptedSuffix", { count: interrupted.length }) : "" })}
+          aria-label={fmt("zaicode.automationStatus.aria", { auto: policy.smartMode ? fmt("zaicode.automationStatus.onLower") : fmt("zaicode.automationStatus.offLower"), reviewer: rev.mode, done: done.length })}
           aria-expanded={open}
           data-zaicode-status-button=""
         >
@@ -78,7 +82,7 @@ export function ZaicodeAutomationStatusButton({
             aria-hidden="true"
           />
           <span className="truncate">
-            Auto: {policy.smartMode ? "On" : "Off"} · Done {done.length}
+            {fmt("zaicode.automationStatus.buttonLabel", { auto: policy.smartMode ? fmt("zaicode.automationStatus.onWord") : fmt("zaicode.automationStatus.offWord"), done: done.length })}
             {interrupted.length > 0 ? ` · ‖${interrupted.length}` : ""}
           </span>
           <ChevronDown className="size-3.5 shrink-0" aria-hidden="true" />
@@ -97,14 +101,11 @@ export function ZaicodeAutomationStatusButton({
           <div className="flex items-center gap-1.5 px-1 pb-1 text-ui-xs text-foreground-subtle">
             <CheckCheck className="size-3.5 shrink-0" aria-hidden="true" />
             <span>
-              DONE {done.length}
-              {interrupted.length > 0 ? ` · ‖${interrupted.length} interrupted` : ""}
+              {fmt("zaicode.automationStatus.doneLine", { done: done.length, interrupted: interrupted.length > 0 ? fmt("zaicode.automationStatus.interruptedSuffix2", { count: interrupted.length }) : "" })}
             </span>
           </div>
           {done.length === 0 && interrupted.length === 0 ? (
-            <span className="px-1 text-ui-xs text-foreground-subtlest">
-              Nothing new: every finished session has been seen.
-            </span>
+            <span className="px-1 text-ui-xs text-foreground-subtlest">{fmt("zaicode.automationStatus.nothingNew")}</span>
           ) : (
             <div className="flex flex-col">
               {done.map((session) => (
@@ -119,9 +120,7 @@ export function ZaicodeAutomationStatusButton({
               ))}
               {interrupted.length > 0 ? (
                 <>
-                  <span className="mt-1 border-t border-border px-1 pt-1 text-ui-xs text-[#e0a03c]">
-                    INTERRUPTED — cut off mid-turn, not DONE (CONTINUE ALL / ▶ continues them)
-                  </span>
+                  <span className="mt-1 border-t border-border px-1 pt-1 text-ui-xs text-[#e0a03c]">{fmt("zaicode.automationStatus.interruptedHeader")}</span>
                   {interrupted.map((session) => (
                     <button
                       key={session.sessionId}
@@ -148,8 +147,8 @@ export function ZaicodeAutomationStatusButton({
             disabled={done.length === 0}
             title={
               done.length > 0
-                ? `Open the next finished session you have not seen (oldest first):\n${done.map(sessionLine).join("\n")}`
-                : "Nothing new: every finished session has been seen."
+                ? fmt("zaicode.automationStatus.openNextTitle", { list: done.map(sessionLine).join("\n") })
+                : fmt("zaicode.automationStatus.nothingNew")
             }
             onClick={() => {
               if (onOpenNextDone()) setOpen(false);
@@ -157,12 +156,12 @@ export function ZaicodeAutomationStatusButton({
             data-zaicode-next-done={done.length}
           >
             <CheckCheck className="size-4 shrink-0" />
-            DONE
+            {fmt("zaicode.automationStatus.doneWord")}
             <span className="tabular-nums">{done.length}</span>
             {interrupted.length > 0 ? (
               <span
                 className="text-ui-xs font-normal text-[#e0a03c]"
-                title={`${interrupted.length} interrupted (not DONE)`}
+                title={fmt("zaicode.automationStatus.interruptedNotDone", { count: interrupted.length })}
               >
                 ‖{interrupted.length}
               </span>

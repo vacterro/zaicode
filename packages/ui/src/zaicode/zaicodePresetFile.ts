@@ -1,5 +1,6 @@
 import { zaicodeFileStem } from "./zaicodeFiles.js";
 import { zaicodePresetSection, type ZaicodePresetSection, type ZaicodePresetSectionId } from "./zaicodePresetSections.js";
+import { zaicodeActiveText } from "../i18n/activeText.js";
 
 /**
  * A Settings preset as data (T-125), free of the DOM and of storage so it can be reasoned about and tested:
@@ -324,20 +325,20 @@ export function parsePresetFile(text: string): PresetFileParse {
   try {
     parsed = JSON.parse(text);
   } catch {
-    return { ok: false, error: "This file is not JSON." };
+    return { ok: false, error: zaicodeActiveText("zaicode.presetFile.thisFileIsNotJson") };
   }
   if (!isRecord(parsed) || parsed.kind !== ZAICODE_PRESET_KIND) {
-    return { ok: false, error: "This is not a ZAICODE preset (expected a file exported from a Settings page)." };
+    return { ok: false, error: zaicodeActiveText("zaicode.presetFile.thisIsNotAZaicode") };
   }
   if (typeof parsed.version !== "number" || !Number.isInteger(parsed.version) || parsed.version < 1) {
-    return { ok: false, error: "This preset has no readable format version." };
+    return { ok: false, error: zaicodeActiveText("zaicode.presetFile.thisPresetHasNoReadable") };
   }
   if (parsed.version > ZAICODE_PRESET_VERSION) {
-    return { ok: false, error: `This preset was made by a newer ZAICODE (format ${parsed.version}); update ZAICODE to read it.` };
+    return { ok: false, error: zaicodeActiveText("zaicode.presetFile.thisPresetWasMadeBy", { version: parsed.version }) };
   }
   const section = typeof parsed.section === "string" ? zaicodePresetSection(parsed.section) : undefined;
-  if (!section) return { ok: false, error: `This preset is for "${String(parsed.section)}", a page this ZAICODE has no presets for.` };
-  if (!isRecord(parsed.settings)) return { ok: false, error: "This preset holds no settings." };
+  if (!section) return { ok: false, error: zaicodeActiveText("zaicode.presetFile.thisPresetIsForA", { section: String(parsed.section) }) };
+  if (!isRecord(parsed.settings)) return { ok: false, error: zaicodeActiveText("zaicode.presetFile.thisPresetHoldsNoSettings") };
   const notes: string[] = [];
   const settings: Record<string, PresetValue> = {};
   const dropped: string[] = [];
@@ -353,7 +354,7 @@ export function parsePresetFile(text: string): PresetFileParse {
     }
   }
   if (dropped.length > 0) notes.push(`${dropped.length} setting${dropped.length === 1 ? "" : "s"} that ${section.title} does not own were left out (${dropped.slice(0, 3).join(", ")}${dropped.length > 3 ? ", ..." : ""})`);
-  if (Object.keys(settings).length === 0) return { ok: false, error: `This preset holds no ${section.title} settings this ZAICODE knows.` };
+  if (Object.keys(settings).length === 0) return { ok: false, error: zaicodeActiveText("zaicode.presetFile.thisPresetHoldsNoSettings2", { title: section.title }) };
   const assets: PresetAssetPayload[] = [];
   let total = 0;
   for (const raw of Array.isArray(parsed.assets) ? parsed.assets : []) {

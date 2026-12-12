@@ -20,6 +20,7 @@ import {
   type ZaicodeNormalizePlan,
   type ZaicodeNormalizeProfileId,
 } from "@/zaicode/zaicodeSoundAnalysis.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import {
   applyZaicodeNormalization,
   collectZaicodeNormalizeTargets,
@@ -41,20 +42,22 @@ import {
  * a 200-row table with one broken file is a normal afternoon, not a failure.
  */
 
-const PROFILE_OPTIONS = ZAICODE_NORMALIZE_PROFILE_IDS.map((id) => ({
-  value: id,
-  label: ZAICODE_NORMALIZE_PROFILES[id].label,
-}));
-
-const REASON_TEXT: Record<string, string> = {
-  "capped-attenuation": "hit your attenuation cap",
-  "capped-boost": "hit the boost ceiling",
-  "peak-limited": "limited by the peak guard",
-  unmeasured: "could not be measured",
+const REASON_TEXT_ID: Record<string, string> = {
+  "capped-attenuation": "zaicode.settings.normalize.reasonCappedAttenuation",
+  "capped-boost": "zaicode.settings.normalize.reasonCappedBoost",
+  "peak-limited": "zaicode.settings.normalize.reasonPeakLimited",
+  unmeasured: "zaicode.settings.normalize.reasonUnmeasured",
   ok: "",
 };
 
 export function ZaicodeSoundNormalizePanel() {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
+
+  const PROFILE_OPTIONS = ZAICODE_NORMALIZE_PROFILE_IDS.map((id) => ({
+    value: id,
+    label: fmt(ZAICODE_NORMALIZE_PROFILES[id].labelId),
+  }));
   const [profile, setProfile] = useState<ZaicodeNormalizeProfileId>("standard");
   const [cap, setCap] = useState(ZAICODE_NORMALIZE_ATTENUATION_CAP_DEFAULT);
   const [plan, setPlan] = useState<ZaicodeNormalizePlan | null>(null);
@@ -68,7 +71,7 @@ export function ZaicodeSoundNormalizePanel() {
       const cache = readZaicodeAnalysisCache();
       const targets = collectZaicodeNormalizeTargets(settings);
       if (targets.length === 0) {
-        toast("No configured sound to measure yet: choose a sound for an enabled event first");
+        toast(fmt("zaicode.settings.normalize.noSoundsYet"));
         return;
       }
       const context = new AudioContext();
@@ -90,7 +93,7 @@ export function ZaicodeSoundNormalizePanel() {
         },
         onProgress: (done, total) => {
           if (done === total) return;
-          toast(`Measuring ${done}/${total}…`, { durationMs: 400, dedupeKey: "zaicode-normalize-progress" });
+          toast(fmt("zaicode.settings.normalize.measuringProgress", { done, total }), { durationMs: 400, dedupeKey: "zaicode-normalize-progress" });
         },
       });
       writeZaicodeAnalysisCache(cache, Date.now());
@@ -98,9 +101,9 @@ export function ZaicodeSoundNormalizePanel() {
       const next = planZaicodeNormalization(result.inputs, { profile, attenuationCapDb: cap });
       setPlan(next);
       if (result.failed.length > 0) {
-        toast(`Measured ${result.inputs.length}; ${result.failed.length} could not be read and were left alone`, { variant: "warning" });
+        toast(fmt("zaicode.settings.normalize.measuredSummary", { inputs: result.inputs.length, failed: result.failed.length }), { variant: "warning" });
       }
-      if (next.rows.length === 0) toast("Nothing to normalize: no configured sound could be measured");
+      if (next.rows.length === 0) toast(fmt("zaicode.settings.normalize.nothingToNormalize"));
     } finally {
       setBusy(false);
     }
@@ -109,13 +112,13 @@ export function ZaicodeSoundNormalizePanel() {
   const apply = () => {
     if (!plan) return;
     setZaicodeSoundSettings(applyZaicodeNormalization(plan, readZaicodeSoundSettings()));
-    toast(`Normalized ${plan.changed} event(s). Undo puts it back.`);
+    toast(fmt("zaicode.settings.normalize.normalizedToast", { changed: plan.changed }));
     setPlan(null);
   };
 
   const undo = () => {
     setZaicodeSoundSettings(undoZaicodeNormalization(readZaicodeSoundSettings()));
-    toast("Normalization undone; your sounds and your own gains are as they were");
+    toast(fmt("zaicode.settings.normalize.undoneToast"));
   };
 
   return (
@@ -123,41 +126,41 @@ export function ZaicodeSoundNormalizePanel() {
       <div className="flex flex-wrap items-center gap-2">
         <span className="flex items-center gap-1 text-ui-sm text-foreground">
           <Wand2 className="size-3" />
-          Loudness
+          {fmt("zaicode.settings.normalize.loudness")}
         </span>
         <button
           type="button"
           className="flex items-center gap-1 border border-border px-1.5 py-px text-foreground hover:bg-hover disabled:opacity-40"
           data-zaicode-normalize-run
           disabled={busy}
-          title="Measure every sound you have configured (pool members included) and work out what each one needs. Nothing is changed until you press Apply."
+          title={fmt("zaicode.settings.normalize.runTitle")}
           onClick={() => void run()}
         >
-          {busy ? "Measuring…" : "Normalize configured sounds"}
+          {busy ? fmt("zaicode.settings.normalize.measuring") : fmt("zaicode.settings.normalize.runButton")}
         </button>
         <button
           type="button"
           className="flex items-center gap-1 border border-border px-1.5 py-px text-foreground-subtle hover:bg-hover disabled:opacity-40"
           data-zaicode-normalize-undo
           disabled={normalizedCount === 0}
-          title="Take the automatic compensation away again. Your sound choices and your own dB values are untouched."
+          title={fmt("zaicode.settings.normalize.undoTitle")}
           onClick={undo}
         >
           <RotateCcw className="size-3" />
-          Undo normalization{normalizedCount > 0 ? ` (${normalizedCount})` : ""}
+          {normalizedCount > 0 ? fmt("zaicode.settings.normalize.undoCount", { count: normalizedCount }) : fmt("zaicode.settings.normalize.undoButton")}
         </button>
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
         <ZaicodePrefSegment
-          label="Strength"
+          label={fmt("zaicode.settings.normalize.strengthLabel")}
           value={profile}
           options={PROFILE_OPTIONS}
           onChange={(value) => setProfile(value)}
         />
-        <span className="text-foreground-subtlest">{ZAICODE_NORMALIZE_PROFILES[profile].hint}</span>
+        <span className="text-foreground-subtlest">{fmt(ZAICODE_NORMALIZE_PROFILES[profile].hintId)}</span>
         <ZaicodePrefStepper
-          label="Automatic cut, at most"
+          label={fmt("zaicode.settings.normalize.capLabel")}
           value={cap}
           min={ZAICODE_NORMALIZE_ATTENUATION_CAP_MIN}
           max={ZAICODE_NORMALIZE_ATTENUATION_CAP_MAX}
@@ -166,8 +169,7 @@ export function ZaicodeSoundNormalizePanel() {
           onChange={(value) => setCap(normalizeZaicodeAttenuationCap(value))}
         />
         <span className="max-w-[46ch] text-foreground-subtlest">
-          How far DOWN this pass may pull one sound. Not a target: the set is measured against its own median and only moved by
-          {` ${Math.round(ZAICODE_NORMALIZE_PROFILES[profile].strength * 100)}%`} of the distance to it.
+          {fmt("zaicode.settings.normalize.capNote", { percent: `${Math.round(ZAICODE_NORMALIZE_PROFILES[profile].strength * 100)}%` })}
         </span>
       </div>
 
@@ -175,14 +177,14 @@ export function ZaicodeSoundNormalizePanel() {
         <div className="flex flex-col gap-1 border border-border/60 p-2" data-zaicode-normalize-plan>
           <div className="flex flex-wrap items-center gap-2 text-foreground-subtle">
             <span>
-              Reference (median of {plan.rows.filter((row) => row.measured).length} measured):{" "}
+              {fmt("zaicode.settings.normalize.referenceLine", { count: plan.rows.filter((row) => row.measured).length })}{" "}
               <b className="text-foreground">{plan.referenceDb === -Infinity ? "—" : `${plan.referenceDb.toFixed(1)} dB`}</b>
             </span>
             <span>
-              Change: <b className="text-foreground">{plan.changed} event(s)</b>
+              {fmt("zaicode.settings.normalize.changeLine")} <b className="text-foreground">{fmt("zaicode.settings.normalize.eventsWord", { count: plan.changed })}</b>
             </span>
             <span>
-              Ceiling on boosts: <b className="text-foreground">+{plan.profile.boostCapDb} dB</b>
+              {fmt("zaicode.settings.normalize.boostCeilingLine")} <b className="text-foreground">+{plan.profile.boostCapDb} dB</b>
             </span>
             <button
               type="button"
@@ -191,24 +193,24 @@ export function ZaicodeSoundNormalizePanel() {
               onClick={apply}
             >
               <Play className="size-3" />
-              Apply
+              {fmt("zaicode.settings.normalize.apply")}
             </button>
           </div>
           <div className="max-h-64 overflow-auto">
             <table className="w-full text-left">
               <thead className="text-foreground-subtlest">
                 <tr>
-                  <th className="py-0.5 pr-2 font-normal">Event</th>
-                  <th className="py-0.5 pr-2 font-normal">Before</th>
-                  <th className="py-0.5 pr-2 font-normal">Change</th>
-                  <th className="py-0.5 pr-2 font-normal">After</th>
-                  <th className="py-0.5 font-normal">Note</th>
+                  <th className="py-0.5 pr-2 font-normal">{fmt("zaicode.settings.normalize.colEvent")}</th>
+                  <th className="py-0.5 pr-2 font-normal">{fmt("zaicode.settings.normalize.colBefore")}</th>
+                  <th className="py-0.5 pr-2 font-normal">{fmt("zaicode.settings.normalize.colChange")}</th>
+                  <th className="py-0.5 pr-2 font-normal">{fmt("zaicode.settings.normalize.colAfter")}</th>
+                  <th className="py-0.5 font-normal">{fmt("zaicode.settings.normalize.colNote")}</th>
                 </tr>
               </thead>
               <tbody>
                 {plan.rows.map((row) => (
                   <tr key={row.id} className="border-t border-border/40">
-                    <td className="py-0.5 pr-2">{zaicodeSoundEventDef(row.id)?.label ?? row.id}</td>
+                    <td className="py-0.5 pr-2">{zaicodeSoundEventDef(row.id) ? fmt(zaicodeSoundEventDef(row.id)!.labelId) : row.id}</td>
                     <td className="py-0.5 pr-2 tabular-nums">{row.measured ? `${row.beforeDb.toFixed(1)} dB` : "—"}</td>
                     <td className="py-0.5 pr-2 tabular-nums">
                       <span className="inline-flex items-center gap-1">
@@ -218,7 +220,7 @@ export function ZaicodeSoundNormalizePanel() {
                           className="flex size-4 items-center justify-center border border-border text-foreground-subtle hover:bg-hover hover:text-foreground disabled:opacity-40"
                           data-zaicode-normalize-preview={row.id}
                           disabled={!row.measured}
-                          title={`Hear this one at ${row.afterDb.toFixed(1)} dB, before anything is stored`}
+                          title={fmt("zaicode.settings.normalize.hearTitle", { db: row.afterDb.toFixed(1) })}
                           onClick={() => {
                             const event = settings.events[row.id];
                             if (!event) return;
@@ -234,16 +236,13 @@ export function ZaicodeSoundNormalizePanel() {
                       </span>
                     </td>
                     <td className="py-0.5 pr-2 tabular-nums">{row.measured ? `${row.afterDb.toFixed(1)} dB` : "—"}</td>
-                    <td className="py-0.5 text-foreground-subtlest">{REASON_TEXT[row.reason]}</td>
+                    <td className="py-0.5 text-foreground-subtlest">{REASON_TEXT_ID[row.reason] ? fmt(REASON_TEXT_ID[row.reason]!) : ""}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-          <p className="text-foreground-subtlest">
-            Nothing is stored yet: the arrow auditions a sound at the level written in the table, so a proposal you do not
-            like costs nothing to try.
-          </p>
+          <p className="text-foreground-subtlest">{fmt("zaicode.settings.normalize.nothingStoredNote")}</p>
         </div>
       ) : null}
     </section>

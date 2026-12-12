@@ -11,6 +11,7 @@ import {
 } from "./ZaicodePrefControls.js";
 
 import { useZaicodeSessionNav } from "./zaicodeSessionNav.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 export interface ZaicodeEmptySessionActionsProps {
   className?: string;
@@ -44,6 +45,8 @@ export function ZaicodeEmptySessionActions({
   workspaceIdentity,
   paneId: _paneId,
 }: ZaicodeEmptySessionActionsProps) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const prefs = useZaicodeUiPrefs();
   const [inserting, setInserting] = useState<string | null>(null);
 
@@ -57,7 +60,7 @@ export function ZaicodeEmptySessionActions({
   const handleInsert = (id: string, text: string, successMessage: string) => {
     const { targetPath, targetIdentity } = resolveTarget();
     if (!targetPath) {
-      toast("Could not insert draft: no active workspace selected.");
+      toast(fmt("zaicode.emptyActions.noWorkspaceToast"));
       return;
     }
 
@@ -76,10 +79,10 @@ export function ZaicodeEmptySessionActions({
       if (requestId > 0) {
         toast(successMessage);
       } else {
-        toast("Could not insert draft: composer request was not accepted.");
+        toast(fmt("zaicode.emptyActions.notAcceptedToast"));
       }
     } catch (error) {
-      toast(`Failed to insert draft: ${error instanceof Error ? error.message : String(error)}`);
+      toast(fmt("zaicode.emptyActions.insertFailedToast", { error: error instanceof Error ? error.message : String(error) }));
     } finally {
       setInserting(null);
     }
@@ -90,7 +93,7 @@ export function ZaicodeEmptySessionActions({
     handleInsert(
       "new-handoff",
       template,
-      "Draft prefilled with SAIHANDOFF template. Review and submit.",
+      fmt("zaicode.emptyActions.handoffToast"),
     );
   };
 
@@ -99,7 +102,7 @@ export function ZaicodeEmptySessionActions({
     handleInsert(
       "goal-cc-all",
       template,
-      "Draft prefilled with /goal cc all. Review and submit to start fresh MAIN.",
+      fmt("zaicode.emptyActions.goalToast"),
     );
   };
 
@@ -114,22 +117,20 @@ export function ZaicodeEmptySessionActions({
     >
       {prefs.showNewHandoffAction ? (
         <ZaicodeRightClickSettings
-          title="NEW HANDOFF action"
+          title={fmt("zaicode.emptyActions.newHandoffTitle")}
           preferenceKey="newHandoffAction"
-          hint="Configure NEW HANDOFF button and draft template"
+          hint={fmt("zaicode.emptyActions.newHandoffHint")}
           panel={
             <div className="flex max-w-[340px] flex-col gap-2 text-ui-xs">
               <ZaicodePrefCheck
                 checked={prefs.showNewHandoffAction}
                 onChange={(showNewHandoffAction) => prefs.update({ showNewHandoffAction })}
-                label="Show NEW HANDOFF button"
+                label={fmt("zaicode.emptyActions.showNewHandoff")}
               />
-              <p className="text-foreground-subtle">
-                Prepares a new task for SAIPEN with a visible, editable template. Does not submit automatically.
-              </p>
-              <ZaicodePrefHeading>TEMPLATE</ZaicodePrefHeading>
+              <p className="text-foreground-subtle">{fmt("zaicode.emptyActions.newHandoffNote")}</p>
+              <ZaicodePrefHeading>{fmt("zaicode.emptyActions.templateHeading")}</ZaicodePrefHeading>
               <textarea
-                aria-label="NEW HANDOFF draft template"
+                aria-label={fmt("zaicode.emptyActions.newHandoffTemplateLabel")}
                 className="h-20 w-full resize-y border border-border bg-background p-1 font-mono text-ui-xs text-foreground"
                 value={prefs.newHandoffTemplate}
                 onKeyDown={(e) => e.stopPropagation()}
@@ -141,7 +142,7 @@ export function ZaicodeEmptySessionActions({
                 onClick={() => prefs.update({ newHandoffTemplate: DEFAULT_NEW_HANDOFF_TEMPLATE })}
               >
                 <RotateCcw className="size-3" />
-                Restore default template
+                {fmt("zaicode.emptyActions.restoreTemplate")}
               </button>
             </div>
           }
@@ -151,33 +152,31 @@ export function ZaicodeEmptySessionActions({
             className="flex items-center gap-1.5 border border-border bg-background px-2.5 py-1 text-ui-xs font-medium text-foreground shadow-sm hover:border-[var(--zaicode-highlight,var(--color-border-hover))] hover:bg-hover active:bg-hover/80"
             onClick={handleNewHandoff}
             disabled={inserting === "new-handoff"}
-            title="Start a new handoff in this project (right-click to configure template)"
+            title={fmt("zaicode.emptyActions.newHandoffButtonTitle")}
             data-testid="zaicode-new-handoff-action"
           >
             <FileText className="size-3.5 text-foreground-subtle" />
-            <span>NEW HANDOFF</span>
+            <span>{fmt("zaicode.emptyActions.newHandoffWord")}</span>
           </button>
         </ZaicodeRightClickSettings>
       ) : null}
 
       {prefs.showGoalCcAllAction ? (
         <ZaicodeRightClickSettings
-          title="GOAL CC ALL action"
+          title={fmt("zaicode.emptyActions.goalCcAllTitle")}
           preferenceKey="goalCcAllAction"
-          hint="Configure GOAL CC ALL button and draft behavior"
+          hint={fmt("zaicode.emptyActions.goalCcAllHint")}
           panel={
             <div className="flex max-w-[340px] flex-col gap-2 text-ui-xs">
               <ZaicodePrefCheck
                 checked={prefs.showGoalCcAllAction}
                 onChange={(showGoalCcAllAction) => prefs.update({ showGoalCcAllAction })}
-                label="Show GOAL CC ALL button"
+                label={fmt("zaicode.emptyActions.showGoalCcAll")}
               />
-              <p className="text-foreground-subtle">
-                Prepares the existing SAIPEN continuation goal (/goal cc all) for operator review. Does not auto-submit.
-              </p>
-              <ZaicodePrefHeading>COMMAND</ZaicodePrefHeading>
+              <p className="text-foreground-subtle">{fmt("zaicode.emptyActions.goalCcAllNote")}</p>
+              <ZaicodePrefHeading>{fmt("zaicode.emptyActions.commandHeading")}</ZaicodePrefHeading>
               <input
-                aria-label="GOAL CC ALL command text"
+                aria-label={fmt("zaicode.emptyActions.goalCcAllTemplateLabel")}
                 className="w-full border border-border bg-background p-1 font-mono text-ui-xs text-foreground"
                 value={prefs.goalCcAllTemplate}
                 onKeyDown={(e) => e.stopPropagation()}
@@ -189,7 +188,7 @@ export function ZaicodeEmptySessionActions({
                 onClick={() => prefs.update({ goalCcAllTemplate: DEFAULT_GOAL_CC_ALL_TEMPLATE })}
               >
                 <RotateCcw className="size-3" />
-                Restore default command
+                {fmt("zaicode.emptyActions.restoreCommand")}
               </button>
             </div>
           }
@@ -199,11 +198,11 @@ export function ZaicodeEmptySessionActions({
             className="flex items-center gap-1.5 border border-border bg-background px-2.5 py-1 text-ui-xs font-medium text-foreground shadow-sm hover:border-[var(--zaicode-highlight,var(--color-border-hover))] hover:bg-hover active:bg-hover/80"
             onClick={handleGoalCcAll}
             disabled={inserting === "goal-cc-all"}
-            title="Prepare /goal cc all for a fresh MAIN execution (right-click to configure)"
+            title={fmt("zaicode.emptyActions.goalCcAllButtonTitle")}
             data-testid="zaicode-goal-cc-all-action"
           >
             <Play className="size-3.5 text-foreground-subtle" />
-            <span>GOAL CC ALL</span>
+            <span>{fmt("zaicode.emptyActions.goalCcAllWord")}</span>
           </button>
         </ZaicodeRightClickSettings>
       ) : null}

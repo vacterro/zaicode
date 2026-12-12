@@ -12,6 +12,7 @@ import {
 } from "./zaicodeMeterPrefs.js";
 import { ZaicodePrefCheck, ZaicodePrefHeading, ZaicodePrefSegment, ZaicodePrefStepper } from "./ZaicodePrefControls.js";
 import { zaicodeVendorColor } from "./ZaicodeLimitViews.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 /**
  * FastPrompter's "Gauges & accounts" for ZAICODE: what the AI limit meters
@@ -20,6 +21,8 @@ import { zaicodeVendorColor } from "./ZaicodeLimitViews.js";
  * is seen.
  */
 export function ZaicodeMeterSettingsPanel() {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const prefs = useZaicodeMeterPrefs();
   const style = useZaicodeLimitMeterStyle();
   const engines = useZaicodeEngines();
@@ -41,52 +44,52 @@ export function ZaicodeMeterSettingsPanel() {
   return (
     <div className="flex flex-col gap-1.5 text-ui-xs" data-zaicode-meter-settings>
       <ZaicodePrefSegment
-        label="Title bar meter"
+        label={fmt("zaicode.meter.titleBarMeter")}
         value={style}
         options={[
-          { value: "stacked", label: "Stacked", hint: "Name over two thin bars: 5h, then the long window" },
-          { value: "bars", label: "Bars", hint: "One thin vertical bar per engine" },
-          { value: "dots", label: "Dots", hint: "One coloured square per engine" },
+          { value: "stacked", label: fmt("zaicode.meter.styleStacked"), hint: fmt("zaicode.meter.styleStackedHint") },
+          { value: "bars", label: fmt("zaicode.meter.styleBars"), hint: fmt("zaicode.meter.styleBarsHint") },
+          { value: "dots", label: fmt("zaicode.meter.styleDots"), hint: fmt("zaicode.meter.styleDotsHint") },
         ]}
         onChange={setZaicodeLimitMeterStyle}
       />
       <ZaicodePrefSegment
-        label="Bars show"
+        label={fmt("zaicode.meter.barsShow")}
         value={prefs.fill}
         options={[
-          { value: "remaining", label: "Quota left", hint: "Full bar = quota available; it drains as you spend" },
-          { value: "used", label: "Quota used", hint: "Empty bar = nothing spent; it grows as you spend" },
+          { value: "remaining", label: fmt("zaicode.meter.quotaLeft"), hint: fmt("zaicode.meter.quotaLeftHint") },
+          { value: "used", label: fmt("zaicode.meter.quotaUsed"), hint: fmt("zaicode.meter.quotaUsedHint") },
         ]}
         onChange={(fill) => prefs.update({ fill })}
       />
-      <ZaicodePrefHeading>WHICH ENGINES SHOW</ZaicodePrefHeading>
+      <ZaicodePrefHeading>{fmt("zaicode.meter.whichEnginesShow")}</ZaicodePrefHeading>
       <ZaicodePrefCheck
         checked={prefs.hideZeroUsage}
         onChange={(hideZeroUsage) => prefs.update({ hideZeroUsage })}
-        label="Hide spent engines"
-        hint="Fresh accounts with 100% remaining stay visible. Accounts without a reading stay visible too."
+        label={fmt("zaicode.meter.hideSpent")}
+        hint={fmt("zaicode.meter.hideSpentHint")}
       />
       <ZaicodePrefCheck
         checked={prefs.onlyUsable5h}
         onChange={(onlyUsable5h) => prefs.update({ onlyUsable5h })}
-        label="Only engines that can work now (5h window has quota)"
-        hint="A spent 5h window refuses work even with weekly quota left. Antigravity: one pool with quota is enough."
+        label={fmt("zaicode.meter.onlyUsableNow")}
+        hint={fmt("zaicode.meter.onlyUsableNowHint")}
       />
       <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 pl-5 text-foreground-subtle">
-        <span>These two rules apply to:</span>
+        <span>{fmt("zaicode.meter.rulesApplyTo")}</span>
         <label className="flex items-center gap-1 cursor-pointer select-none">
           <Checkbox checked={prefs.filterMeter} onCheckedChange={(val) => prefs.update({ filterMeter: Boolean(val) })} />
-          title bar meter
+          {fmt("zaicode.meter.titleBarMeterShort")}
         </label>
         <label className="flex items-center gap-1 cursor-pointer select-none">
           <Checkbox checked={prefs.filterTiles} onCheckedChange={(val) => prefs.update({ filterTiles: Boolean(val) })} />
-          sidebar engine tiles
+          {fmt("zaicode.meter.sidebarTilesShort")}
         </label>
       </div>
       {accounts.length > 0 ? (
         <div className="flex flex-col gap-0.5">
           <span className="text-foreground-subtle">
-            On the meter ({shownOnMeter}/{accounts.length} shown) — click to hide / show one engine there only
+            {fmt("zaicode.meter.onMeterLine", { shown: shownOnMeter, total: accounts.length })}
           </span>
           <div className="flex flex-wrap gap-px">
             {accounts.map((account, index) => {
@@ -100,10 +103,10 @@ export function ZaicodeMeterSettingsPanel() {
                   aria-pressed={!hidden}
                   title={
                     hidden
-                      ? `${account.label}: hidden from the meter. Click to show.`
+                      ? fmt("zaicode.meter.hiddenTitle", { label: account.label })
                       : filteredOut
-                        ? `${account.label}: shown, but the rules above hide it right now.`
-                        : `${account.label}: on the meter. Click to hide it there.`
+                        ? fmt("zaicode.meter.filteredTitle", { label: account.label })
+                        : fmt("zaicode.meter.onMeterTitle", { label: account.label })
                   }
                   className={cn(
                     "min-w-[30px] border px-1 font-semibold",
@@ -115,13 +118,13 @@ export function ZaicodeMeterSettingsPanel() {
                 >
                   {account.short}
                 </button>
-                <span className="flex flex-col" role="group" aria-label={`Order ${account.label}`}>
+                <span className="flex flex-col" role="group" aria-label={fmt("zaicode.meter.orderGroupLabel", { label: account.label })}>
                   <button
                     type="button"
                     className="border border-border px-0.5 leading-none hover:bg-hover disabled:opacity-30"
                     disabled={index === 0}
-                    title={`Move ${account.label} up`}
-                    aria-label={`Move ${account.label} up`}
+                    title={fmt("zaicode.meter.moveUpTitle", { label: account.label })}
+                    aria-label={fmt("zaicode.meter.moveUpTitle", { label: account.label })}
                     onClick={() => moveAccount(account.id, -1)}
                   >
                     ↑
@@ -130,8 +133,8 @@ export function ZaicodeMeterSettingsPanel() {
                     type="button"
                     className="border border-border px-0.5 leading-none hover:bg-hover disabled:opacity-30"
                     disabled={index === accounts.length - 1}
-                    title={`Move ${account.label} down`}
-                    aria-label={`Move ${account.label} down`}
+                    title={fmt("zaicode.meter.moveDownTitle", { label: account.label })}
+                    aria-label={fmt("zaicode.meter.moveDownTitle", { label: account.label })}
                     onClick={() => moveAccount(account.id, 1)}
                   >
                     ↓
@@ -143,30 +146,30 @@ export function ZaicodeMeterSettingsPanel() {
           </div>
         </div>
       ) : null}
-      <ZaicodePrefHeading>LOOK</ZaicodePrefHeading>
+      <ZaicodePrefHeading>{fmt("zaicode.meter.lookHeading")}</ZaicodePrefHeading>
       <ZaicodePrefCheck
         checked={prefs.vendorTint}
         onChange={(vendorTint) => prefs.update({ vendorTint })}
-        label="Vendor tint on the bars"
-        hint="Nudges each bar toward its vendor colour (Claude terracotta, Codex blue, Antigravity violet)."
+        label={fmt("zaicode.meter.vendorTint")}
+        hint={fmt("zaicode.meter.vendorTintHint")}
       />
       <ZaicodePrefCheck
         checked={prefs.showLabels}
         onChange={(showLabels) => prefs.update({ showLabels })}
-        label="Engine names over Bars / Dots"
-        hint="Stacked always shows them."
+        label={fmt("zaicode.meter.engineNames")}
+        hint={fmt("zaicode.meter.engineNamesHint")}
       />
       <ZaicodePrefStepper
-        label="Availability tint of the sidebar tiles"
+        label={fmt("zaicode.meter.availabilityTint")}
         value={prefs.availabilityTint}
         min={0}
         max={ZAICODE_METER_TINT_MAX}
         step={3}
-        format={(value) => (value === 0 ? "off" : `${value}%`)}
+        format={(value) => (value === 0 ? fmt("zaicode.meter.offWord") : `${value}%`)}
         onChange={(availabilityTint) => prefs.update({ availabilityTint })}
       />
       <div className="flex items-center gap-1 pl-1 text-foreground-subtlest">
-        <span>Preview:</span>
+        <span>{fmt("zaicode.meter.previewLabel")}</span>
         {[
           { label: "80%", remaining: 80 },
           { label: "35%", remaining: 35 },
@@ -184,9 +187,9 @@ export function ZaicodeMeterSettingsPanel() {
       </div>
       {accounts.length > 0 && prefs.filterTiles && (prefs.hideZeroUsage || prefs.onlyUsable5h) ? (
         <span className="text-foreground-subtlest">
-          Hidden tiles can still be started from a project&apos;s ⋯ menu and Settings → Engines.
+          {fmt("zaicode.meter.hiddenTilesNote")}
           {accounts.some((account) => readZaicodeEngine(account, engines.limits[account.id], now).tone === "offline")
-            ? " Engines that need sign-in keep their tile."
+            ? fmt("zaicode.meter.signInTilesNote")
             : ""}
         </span>
       ) : null}

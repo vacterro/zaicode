@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { ZCodeIntlProvider } from "../src/i18n/IntlProvider.js";
 
 /**
  * SRC-089 (T-126): the customization folder as the window sees it. The desktop is faked with a `window.zcode` that
@@ -330,10 +331,10 @@ const memoryEnv = {
 
 test("C12 the panel offers the folder only when there is one", () => {
   const props = { section: "zaicodeSounds" as const, env: memoryEnv, prune: async () => undefined };
-  const without = renderToStaticMarkup(createElement(panelModule.ZaicodePresetsPanel, props));
+  const without = renderToStaticMarkup(createElement(ZCodeIntlProvider, { initialLocale: "en-US" }, createElement(panelModule.ZaicodePresetsPanel, props)));
   assert.doesNotMatch(without, /data-zaicode-presets-folder/);
   assert.match(without, /Import file…/, "the file picker stays the way in");
-  const withFolder = renderToStaticMarkup(createElement(panelModule.ZaicodePresetsPanel, { ...props, folder: custom.zaicodePresetFolder() }));
+  const withFolder = renderToStaticMarkup(createElement(ZCodeIntlProvider, { initialLocale: "en-US" }, createElement(panelModule.ZaicodePresetsPanel, { ...props, folder: custom.zaicodePresetFolder() })));
   assert.match(withFolder, /data-zaicode-presets-folder/);
   assert.match(withFolder, /In the presets folder/);
   assert.match(withFolder, /Open folder/);

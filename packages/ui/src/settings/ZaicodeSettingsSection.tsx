@@ -90,10 +90,8 @@ export function ZaicodeSettingsSection() {
       <ZaicodeUpdatesSettings />
       <ZaicodeContextSettings />
       <section className="border border-border bg-card p-4" data-zaicode-save-settings>
-        <h2 className="text-ui-lg text-foreground">Release defaults</h2>
-        <p className="mt-1 text-ui-xs text-foreground-subtle">
-          Save all ZAICODE preferences as defaults for the next build. Existing local choices keep priority.
-        </p>
+        <h2 className="text-ui-lg text-foreground">{intl.formatMessage({ id: "zaicode.settings.section.releaseDefaults" })}</h2>
+        <p className="mt-1 text-ui-xs text-foreground-subtle">{intl.formatMessage({ id: "zaicode.settings.section.saveDefaultsHint" })}</p>
         <Button
           className="mt-2"
           size="sm"
@@ -109,16 +107,14 @@ export function ZaicodeSettingsSection() {
               .finally(() => setSaveBusy(false));
           }}
         >
-          {saveBusy ? "Saving…" : "Save all settings"}
+          {saveBusy ? intl.formatMessage({ id: "zaicode.settings.section.saving" }) : intl.formatMessage({ id: "zaicode.settings.section.saveAll" })}
         </Button>
         {saveResult ? <p className="mt-2 text-ui-xs text-foreground-subtle" role="status">{saveResult}</p> : null}
       </section>
       <ZaicodeTypographySettings />
       <ZaicodeSaimailSettings />
       <section className="border border-border bg-card p-4" data-zaicode-moved-settings>
-        Sidebar layout, the home screen and window zones are in <strong className="font-normal text-foreground">Layout &amp; home</strong>;
-        Ambience and Problip in <strong className="font-normal text-foreground">Sounds</strong>; the terminal font in{" "}
-        <strong className="font-normal text-foreground">Workers &amp; terminal</strong>.
+        {intl.formatMessage({ id: "zaicode.settings.section.movedNote" }, { layout: intl.formatMessage({ id: "zaicode.settings.section.layoutWord" }), sounds: intl.formatMessage({ id: "zaicode.settings.section.soundsWord" }), workers: intl.formatMessage({ id: "zaicode.settings.section.workersWord" }) })}
       </section>
       <section className="border border-border bg-card p-4">
         <label className="flex flex-col gap-2 text-ui-xs text-foreground">

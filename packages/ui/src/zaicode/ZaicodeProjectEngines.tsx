@@ -12,6 +12,7 @@ import {
 } from "./zaicodeWorkers.js";
 import { addZaicodeAutostartJob } from "./zaicodeAutostart.js";
 import { zaicodeVendorColor } from "./ZaicodeLimitViews.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 /**
  * AUDAPACK's per-project launcher row (C1 C2 A1 A2 AG ZC), inside the
@@ -19,6 +20,8 @@ import { zaicodeVendorColor } from "./ZaicodeLimitViews.js";
  * project, the fill under each short shows the quota it has left.
  */
 export function ZaicodeProjectEngineMenuItems({ projectPath }: { projectPath: string }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const engines = useZaicodeEngines();
   const openSettingsTab = useTabStore((state) => state.openSettingsTab);
   const accounts = launchableZaicodeAccounts(engines).filter((account) => account.status !== "cli-missing");
@@ -26,7 +29,7 @@ export function ZaicodeProjectEngineMenuItems({ projectPath }: { projectPath: st
   const now = Date.now();
   return (
     <>
-      <DropdownMenuLabel className="text-ui-xs text-foreground-subtle">Start worker here</DropdownMenuLabel>
+      <DropdownMenuLabel className="text-ui-xs text-foreground-subtle">{fmt("zaicode.projectEngines.startHere")}</DropdownMenuLabel>
       <div className="grid grid-cols-4 gap-0.5 px-1 pb-1" data-zaicode-project-engines>
         {accounts.map((account) => {
           const reading = readZaicodeEngine(account, engines.limits[account.id], now);
@@ -35,7 +38,7 @@ export function ZaicodeProjectEngineMenuItems({ projectPath }: { projectPath: st
             <DropdownMenuItem
               key={account.id}
               className="relative min-h-6 justify-center overflow-hidden border border-border px-1 pb-[5px] pt-0.5 text-ui-xs font-semibold"
-              title={`${account.label}${reading.remaining === null ? "" : ` · ${Math.round(reading.remaining)}% left`}`}
+              title={`${account.label}${reading.remaining === null ? "" : fmt("zaicode.projectEngines.left", { percent: Math.round(reading.remaining) })}`}
               onMouseDown={(event) => {
                 event.preventDefault();
                 event.stopPropagation();
@@ -71,7 +74,7 @@ export function ZaicodeProjectEngineMenuItems({ projectPath }: { projectPath: st
         }}
       >
         <Clock className="h-3.5 w-3.5" />
-        Autostart for this project…
+        {fmt("zaicode.projectEngines.autostartForThisProject")}
       </DropdownMenuItem>
       <DropdownMenuSeparator />
     </>
@@ -80,6 +83,8 @@ export function ZaicodeProjectEngineMenuItems({ projectPath }: { projectPath: st
 
 /** Running workers of a project as small chips on its row (click = show that worker). */
 export function ZaicodeProjectWorkerChips({ projectPath }: { projectPath: string }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   // One string per row: the chips re-render only when this project's live workers change,
   // not on every window drag / focus change of any worker.
   const signature = useZaicodeWorkersSelector((state) =>
@@ -100,7 +105,7 @@ export function ZaicodeProjectWorkerChips({ projectPath }: { projectPath: string
           key={worker.id}
           type="button"
           className="border border-[#4f9a2f] px-0.5 text-[10px] leading-3 text-[#7fc35a] hover:bg-hover"
-          title={`${worker.label} worker running here — click to show it`}
+          title={fmt("zaicode.projectEngines.runningHereTitle", { label: worker.label })}
           onClick={(event) => {
             event.stopPropagation();
             activateZaicodeWorker(worker.id);

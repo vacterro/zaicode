@@ -32,12 +32,13 @@ import { ZaicodeMeterSettingsPanel } from "@/zaicode/ZaicodeMeterSettings.js";
 import { useZaicodeAutostartJobs } from "@/zaicode/zaicodeAutostart.js";
 import { openZaicodeScheduler } from "@/zaicode/ZaicodeSchedulerBits.js";
 import { playZaicodeSound } from "@/zaicode/zaicodeSoundBus.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
-const STATUS_TEXT: Record<ZaicodeEngineAccount["status"], string> = {
-  ready: "Ready",
-  "login-required": "Sign in",
-  "cli-missing": "CLI missing",
-  "no-plan": "No plan",
+const STATUS_TEXT_ID: Record<ZaicodeEngineAccount["status"], string> = {
+  ready: "zaicode.settings.engines.status.ready",
+  "login-required": "zaicode.settings.engines.status.loginRequired",
+  "cli-missing": "zaicode.settings.engines.status.cliMissing",
+  "no-plan": "zaicode.settings.engines.status.noPlan",
 };
 
 function Segmented<T extends string | number>({
@@ -93,6 +94,8 @@ const ADD_ACCOUNT_COMMANDS: Readonly<
 });
 
 export function ZaicodeEnginesSettings() {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const engines = useZaicodeEngines();
   const activeEngine = useZaicodeActiveEngine();
   const now = useZaicodeClock(15_000);
@@ -107,7 +110,7 @@ export function ZaicodeEnginesSettings() {
   }, []);
 
   if (!isZaicodeEnginesAvailable()) {
-    return <p className="text-ui-base text-foreground-subtle">Engines need the ZAICODE desktop app.</p>;
+    return <p className="text-ui-base text-foreground-subtle">{fmt("zaicode.settings.engines.needsDesktop")}</p>;
   }
 
   const broken = engines.accounts.filter((account) => account.status !== "ready" && account.fixCommand);
@@ -116,23 +119,23 @@ export function ZaicodeEnginesSettings() {
   const addAccount = async (vendor: string) => {
     const buildCommand = ADD_ACCOUNT_COMMANDS[vendor];
     if (!buildCommand) {
-      toast("This subscription keeps one account.");
+      toast(fmt("zaicode.settings.engines.oneAccount"));
       return;
     }
     const bridge = getZaicodeEnginesBridge();
     const result = await bridge?.prepareZaicodeEngineAccountHome?.(vendor);
     if (!result?.ok) {
-      toast(result?.message ?? "Could not prepare an account folder.");
+      toast(result?.message ?? fmt("zaicode.settings.engines.prepareFailed"));
       return;
     }
     const template = engines.accounts.find((account) => account.vendor === vendor && account.cli);
     const cli = template?.cli ?? vendor;
     runZaicodeFixCommand({
-      title: `Add ${vendor} account`,
+      title: fmt("zaicode.settings.engines.addAccountTitle", { vendor }),
       command: buildCommand(result.home, cli),
       cwd: result.home,
     });
-    toast(`${result.message}. The new account appears after sign-in (Read all now).`);
+    toast(fmt("zaicode.settings.engines.addedToast", { message: result.message }));
   };
 
   return (
@@ -140,13 +143,8 @@ export function ZaicodeEnginesSettings() {
       <section className="border border-border bg-card p-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
-            <h2 className="text-ui-lg text-foreground">Engines & limits</h2>
-            <p className="mt-1 max-w-[560px] text-ui-xs text-foreground-subtle">
-              Every subscription you already signed in to — Claude Code, Codex, Antigravity, ZCode — is found
-              automatically and becomes a worker engine next to the in-app model pools. Quota is read with each
-              vendor&apos;s own read-only call (it never spends quota) and shown on the sidebar tiles and the title
-              bar meter. Pick an engine on the sidebar; START and autostart use it.
-            </p>
+            <h2 className="text-ui-lg text-foreground">{fmt("zaicode.settings.engines.title")}</h2>
+            <p className="mt-1 max-w-[560px] text-ui-xs text-foreground-subtle">{fmt("zaicode.settings.engines.intro")}</p>
           </div>
           <div className="flex shrink-0 flex-wrap gap-2">
             <Button
@@ -156,32 +154,29 @@ export function ZaicodeEnginesSettings() {
               onClick={() =>
                 void refreshZaicodeEngineLimits().then(() => {
                   playZaicodeSound("limits.refresh");
-                  toast("Quota read for every engine.");
+                  toast(fmt("zaicode.settings.engines.quotaReadAll"));
                 })
               }
             >
               <RefreshCw className={cn("size-3.5", engines.sweeping && "animate-spin")} />
-              {engines.sweeping ? "Reading…" : "Read all now"}
+              {engines.sweeping ? fmt("zaicode.settings.engines.reading") : fmt("zaicode.settings.engines.readAllNow")}
             </Button>
             <Button
               size="sm"
               variant="outline"
               disabled={broken.length === 0}
-              title={broken.length === 0 ? "Everything that can be connected is connected." : undefined}
+              title={broken.length === 0 ? fmt("zaicode.settings.engines.connectEverythingTitle") : undefined}
               onClick={() => setConfirmFixes((value) => !value)}
             >
               <Wrench className="size-3.5" />
-              Connect everything{broken.length ? ` (${broken.length})` : ""}
+              {broken.length ? fmt("zaicode.settings.engines.connectCount", { count: broken.length }) : fmt("zaicode.settings.engines.connectEverything")}
             </Button>
           </div>
         </div>
 
         {confirmFixes && broken.length > 0 ? (
           <div className="mt-3 border border-[var(--zaicode-highlight,var(--color-border-hover))] p-2 text-ui-xs">
-            <p className="text-foreground">
-              These exact commands run in WORKERS tabs, one per engine. Sign-in opens the vendor&apos;s own browser
-              page; nothing runs without this click.
-            </p>
+            <p className="text-foreground">{fmt("zaicode.settings.engines.fixesIntro")}</p>
             <ul className="mt-1.5 flex flex-col gap-1">
               {broken.map((account) => (
                 <li key={account.id} className="flex flex-col">
@@ -198,7 +193,7 @@ export function ZaicodeEnginesSettings() {
                 onClick={() => {
                   for (const account of broken) {
                     runZaicodeFixCommand({
-                      title: `Fix ${account.label}`,
+                      title: fmt("zaicode.settings.engines.fixTitle", { label: account.label }),
                       command: account.fixCommand!,
                       cwd: fixCwd(account),
                       accountId: account.id,
@@ -207,49 +202,47 @@ export function ZaicodeEnginesSettings() {
                   setConfirmFixes(false);
                 }}
               >
-                Run {broken.length} fix{broken.length === 1 ? "" : "es"}
+                {broken.length === 1 ? fmt("zaicode.settings.engines.runFixes", { count: broken.length }) : fmt("zaicode.settings.engines.runFixesPlural", { count: broken.length })}
               </Button>
               <Button size="sm" variant="outline" onClick={() => setConfirmFixes(false)}>
-                Cancel
+                {fmt("zaicode.settings.engines.cancel")}
               </Button>
             </div>
           </div>
         ) : null}
 
         <div className="mt-3 grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-2 text-ui-xs">
-          <span className="text-foreground-subtle">Read quota every</span>
+          <span className="text-foreground-subtle">{fmt("zaicode.settings.engines.readQuotaEvery")}</span>
           <Segmented
             value={engines.config.intervalMinutes}
             options={ZAICODE_ENGINE_INTERVAL_CHOICES.map((minutes) => ({
               value: minutes,
-              label: minutes === 0 ? "manual" : `${minutes}m`,
+              label: minutes === 0 ? fmt("zaicode.settings.engines.manual") : `${minutes}m`,
             }))}
             onChange={(intervalMinutes) => void updateZaicodeEnginesConfig({ intervalMinutes })}
           />
-          <span className="text-foreground-subtle">Status</span>
+          <span className="text-foreground-subtle">{fmt("zaicode.settings.engines.status")}</span>
           <span className="text-foreground-subtlest">
-            {engines.lastSweepAt ? `last read ${formatZaicodeDuration(now - engines.lastSweepAt)} ago` : "not read yet"}
-            {engines.nextSweepAt ? ` · next in ${formatZaicodeDuration(engines.nextSweepAt - now)}` : ""}
+            {engines.lastSweepAt ? fmt("zaicode.settings.engines.lastReadAgo", { duration: formatZaicodeDuration(now - engines.lastSweepAt) }) : fmt("zaicode.settings.engines.notReadYet")}
+            {engines.nextSweepAt ? fmt("zaicode.settings.engines.nextIn", { duration: formatZaicodeDuration(engines.nextSweepAt - now) }) : ""}
           </span>
         </div>
       </section>
 
       <section className="border border-border bg-card p-4" data-zaicode-meter-section>
-        <h2 className="text-ui-lg text-foreground">Limit meters</h2>
-        <p className="mb-2 mt-1 max-w-[560px] text-ui-xs text-foreground-subtle">
-          What the title bar meter and the sidebar tiles show. The same panel opens on a right-click of the meter.
-        </p>
+        <h2 className="text-ui-lg text-foreground">{fmt("zaicode.settings.engines.limitMeters")}</h2>
+        <p className="mb-2 mt-1 max-w-[560px] text-ui-xs text-foreground-subtle">{fmt("zaicode.settings.engines.limitMetersHint")}</p>
         <ZaicodeMeterSettingsPanel />
       </section>
 
       <section className="border border-border bg-card p-4" data-zaicode-engine-accounts>
         <div className="flex items-center justify-between gap-2">
-          <h2 className="text-ui-lg text-foreground">Subscriptions</h2>
+          <h2 className="text-ui-lg text-foreground">{fmt("zaicode.settings.engines.subscriptions")}</h2>
           <div className="flex flex-wrap gap-2">
             {ZAICODE_MULTI_HOME_VENDORS.map((vendor) => (
               <Button key={vendor} size="sm" variant="outline" onClick={() => void addAccount(vendor)}>
                 <UserPlus className="size-3.5" />
-                Add {ZAICODE_ENGINE_VENDOR_LABELS[vendor]} account
+                {fmt("zaicode.settings.engines.addVendorAccount", { vendor: ZAICODE_ENGINE_VENDOR_LABELS[vendor] })}
               </Button>
             ))}
           </div>
@@ -281,8 +274,8 @@ export function ZaicodeEnginesSettings() {
                     style={{ color: zaicodeVendorColor(account.vendor) }}
                     title={
                       activeEngine === account.id
-                        ? "START runs this account's CLI as a worker (explicit worker path). Click to go back to the in-app pool. In-app requests pick the account in the model menu instead: 9router fill-first puts it first, round-robin makes it a hint."
-                        : "Use for START (runs this account's CLI as a worker)"
+                        ? fmt("zaicode.settings.engines.startActiveTitle")
+                        : fmt("zaicode.settings.engines.useForStart")
                     }
                     onClick={() => setZaicodeActiveEngine(activeEngine === account.id ? null : account.id)}
                   >
@@ -296,12 +289,12 @@ export function ZaicodeEnginesSettings() {
                       account.status === "ready" ? "border-[#4f9a2f] text-[#7fc35a]" : "border-[#c9a227] text-[#e0c060]",
                     )}
                   >
-                    {STATUS_TEXT[account.status]}
+                    {fmt(STATUS_TEXT_ID[account.status])}
                   </span>
-                  {reading.availability === "blocked" ? <span className="text-[#c8502a]">blocked</span> : null}
+                  {reading.availability === "blocked" ? <span className="text-[#c8502a]">{fmt("zaicode.settings.engines.blocked")}</span> : null}
                   {metricsOnly ? (
-                    <span className="border border-border px-1 text-foreground-subtle" title="Its quota shows in the meters, the clock and SAIHOME; it never runs a worker.">
-                      metrics only
+                    <span className="border border-border px-1 text-foreground-subtle" title={fmt("zaicode.settings.engines.metricsOnlyTitle")}>
+                      {fmt("zaicode.settings.engines.metricsOnly")}
                     </span>
                   ) : null}
                   <span className="flex-1" />
@@ -311,20 +304,20 @@ export function ZaicodeEnginesSettings() {
                     size="sm"
                     variant="outline"
                     disabled={account.status === "cli-missing" || !project}
-                    title={project ? `Start ${account.short} in ${projectNameOf(project)}` : "Open a project first"}
+                    title={project ? fmt("zaicode.settings.engines.startHereTitle", { short: account.short, project: projectNameOf(project) }) : fmt("zaicode.settings.engines.openProjectFirst")}
                     onClick={() =>
                       project &&
                       void launchZaicodeWorker({ account, projectPath: project }).then((result) => toast(result.message))
                     }
                   >
                     <Play className="size-3.5" />
-                    Start here
+                    {fmt("zaicode.settings.engines.startHere")}
                   </Button>
                   <Button
                     size="sm"
                     variant="outline"
                     disabled={account.status === "cli-missing" || !project}
-                    title="Start in its own PowerShell window (survives a ZAICODE restart)"
+                    title={fmt("zaicode.settings.engines.startOwnWindow")}
                     onClick={() =>
                       project &&
                       void launchZaicodeWorker({ account, projectPath: project, where: "external" }).then((result) =>
@@ -339,7 +332,7 @@ export function ZaicodeEnginesSettings() {
                   <Button
                     size="sm"
                     variant="outline"
-                    title="Read this quota now"
+                    title={fmt("zaicode.settings.engines.readQuotaNow")}
                     disabled={engines.probing.includes(account.id)}
                     onClick={() => void refreshZaicodeEngineLimits(account.id)}
                   >
@@ -349,10 +342,10 @@ export function ZaicodeEnginesSettings() {
                     <Button
                       size="sm"
                       variant="outline"
-                      title={`Runs: ${account.fixCommand}`}
+                      title={fmt("zaicode.settings.engines.runsCommand", { command: account.fixCommand! })}
                       onClick={() =>
                         runZaicodeFixCommand({
-                          title: `Fix ${account.label}`,
+                          title: fmt("zaicode.settings.engines.fixTitle", { label: account.label }),
                           command: account.fixCommand!,
                           cwd: fixCwd(account),
                           accountId: account.id,
@@ -360,13 +353,13 @@ export function ZaicodeEnginesSettings() {
                       }
                     >
                       <Wrench className="size-3.5" />
-                      Fix
+                      {fmt("zaicode.settings.engines.fix")}
                     </Button>
                   ) : null}
                   <Button
                     size="sm"
                     variant="outline"
-                    title={isHidden ? "Show on the sidebar and the meter" : "Hide from the sidebar and the meter"}
+                    title={isHidden ? fmt("zaicode.settings.engines.showOnSidebar") : fmt("zaicode.settings.engines.hideFromSidebar")}
                     onClick={() =>
                       void updateZaicodeEnginesConfig({
                         hiddenAccounts: isHidden
@@ -391,16 +384,16 @@ export function ZaicodeEnginesSettings() {
             );
           })}
           {engines.accounts.length === 0 ? (
-            <p className="text-ui-xs text-foreground-subtle">Looking for accounts…</p>
+            <p className="text-ui-xs text-foreground-subtle">{fmt("zaicode.settings.engines.lookingForAccounts")}</p>
           ) : null}
         </div>
       </section>
 
       <section className="border border-border bg-card p-4">
-        <h2 className="text-ui-lg text-foreground">Workers</h2>
+        <h2 className="text-ui-lg text-foreground">{fmt("zaicode.settings.engines.workersTitle")}</h2>
         <div className="mt-2 flex flex-col gap-2 text-ui-xs">
           <label className="flex flex-col gap-1">
-            <span className="text-foreground-subtle">First prompt a new worker gets (START with a subscription)</span>
+            <span className="text-foreground-subtle">{fmt("zaicode.settings.engines.workerPrompt")}</span>
             <input
               className="border border-border bg-background px-2 py-1 text-foreground"
               defaultValue={engines.config.workerPrompt}
@@ -409,7 +402,7 @@ export function ZaicodeEnginesSettings() {
           </label>
           <label className="flex items-center justify-between gap-3">
             <span className="text-foreground-subtle">
-              YOLO mode (skip per-tool permission prompts: --dangerously-skip-permissions / bypass sandbox)
+              {fmt("zaicode.settings.engines.yoloMode")}
             </span>
             <Switch
               checked={engines.config.workerYolo}
@@ -418,9 +411,7 @@ export function ZaicodeEnginesSettings() {
           </label>
           <label className="flex items-center justify-between gap-3">
             <span className="text-foreground-subtle">
-              Keep 5h windows rolling: when a Claude or Codex window &quot;starts at first use&quot;, start it at once
-              with one tiny request (no tools, one-word answer, cheapest model), so the hours run without waiting for
-              you
+              {fmt("zaicode.settings.engines.keepRolling")}
             </span>
             <Switch
               checked={engines.config.keepWindowsRolling}
@@ -429,7 +420,7 @@ export function ZaicodeEnginesSettings() {
           </label>
           <label className="flex items-center justify-between gap-3">
             <span className="text-foreground-subtle">
-              Read ZCode&apos;s Coding Plan key (only that entry, only sent to api.z.ai / bigmodel.cn)
+              {fmt("zaicode.settings.engines.readZcodeKey")}
             </span>
             <Switch
               checked={engines.config.readZcodeConfig}
@@ -438,8 +429,7 @@ export function ZaicodeEnginesSettings() {
           </label>
           <label className="flex items-center justify-between gap-3">
             <span className="text-foreground-subtle">
-              Read Freebuff limits (Freebuff Desktop&apos;s own sign-in, one read-only request to codebuff.com; shown as a
-              meter, never used to run work)
+              {fmt("zaicode.settings.engines.readFreebuff")}
             </span>
             <Switch
               checked={engines.config.readFreebuff}
@@ -447,7 +437,7 @@ export function ZaicodeEnginesSettings() {
             />
           </label>
           <label className="flex items-center justify-between gap-3">
-            <span className="text-foreground-subtle">Start ZAICODE with Windows (through the root launcher)</span>
+            <span className="text-foreground-subtle">{fmt("zaicode.settings.engines.startWithWindows")}</span>
             <Switch
               checked={Boolean(startWithWindows)}
               disabled={startWithWindows === null}
@@ -468,20 +458,21 @@ export function ZaicodeEnginesSettings() {
 
 /** Scheduled starts moved to the SCHEDULER (SRC-038); this page only points there. */
 function ZaicodeSchedulerPointer() {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const jobs = useZaicodeAutostartJobs();
   const armed = jobs.filter((job) => job.enabled).length;
   return (
     <section className="flex items-center justify-between gap-3 border border-border bg-card p-4" data-zaicode-autostart>
       <div>
-        <h2 className="text-ui-lg text-foreground">Scheduled starts</h2>
+        <h2 className="text-ui-lg text-foreground">{fmt("zaicode.settings.engines.scheduledStarts")}</h2>
         <p className="mt-1 max-w-[560px] text-ui-xs text-foreground-subtle">
-          Starting engines on a timer or the moment a quota refills lives in the SCHEDULER (sidebar), with presets,
-          sidebar sections, agents and a stop time. {armed > 0 ? `${armed} armed now.` : "Nothing armed yet."}
+          {fmt("zaicode.settings.engines.scheduledHint")} {armed > 0 ? fmt("zaicode.settings.engines.armedNow", { count: armed }) : fmt("zaicode.settings.engines.nothingArmed")}
         </p>
       </div>
       <Button size="sm" variant="outline" onClick={() => openZaicodeScheduler()}>
         <CalendarClock className="size-3.5" />
-        Open SCHEDULER
+        {fmt("zaicode.settings.engines.openScheduler")}
       </Button>
     </section>
   );

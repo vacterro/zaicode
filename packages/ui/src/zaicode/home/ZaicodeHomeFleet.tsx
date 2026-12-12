@@ -18,6 +18,7 @@ import { zaicodeWorkerElapsedMs } from "../zaicodeElapsed.js";
 import { openZaicodeSession, type ZaicodeSessionRef } from "../zaicodeSessionNav.js";
 import { openZaicodeWorkspaceView } from "../zaicodeActions.js";
 import { ZaicodeHomeCard } from "./ZaicodeHomeCards.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { formatZaicodeRuntime } from "./zaicodeHomeModel.js";
 
 /**
@@ -203,17 +204,18 @@ export function ZaicodeHomeFleet({
   onGoToProject: (row: ZaicodeHomeProjectRow) => void;
   onOpenSession: (row: ZaicodeHomeProjectRow, sessionId: string) => void;
 }) {
+  const { intl } = useZCodeIntl();
   const [selected, setSelected] = useState<string | null>(null);
   const sorted = sortZaicodeHomeProjects(rows);
   const counts = sorted.reduce<Record<string, number>>((acc, row) => ({ ...acc, [row.state]: (acc[row.state] ?? 0) + 1 }), {});
   const summary = ["working", "waiting", "blocked", "pending"]
     .filter((state) => counts[state])
-    .map((state) => `${counts[state]} ${state}`)
+    .map((state) => intl.formatMessage({ id: "zaicode.home.fleet.summaryState" }, { count: counts[state] ?? 0, state }))
     .join(" · ");
   return (
-    <ZaicodeHomeCard title="Projects" widget="fleet" right={summary || `${sorted.length} project(s)`}>
+    <ZaicodeHomeCard title={intl.formatMessage({ id: "zaicode.home.widget.fleet.label" })} widget="fleet" right={summary || intl.formatMessage({ id: "zaicode.home.fleet.projectsCount" }, { count: sorted.length })}>
       {sorted.length === 0 ? (
-        <span className="text-foreground-subtle">No project open yet: add one from the sidebar (Open folder).</span>
+        <span className="text-foreground-subtle">{intl.formatMessage({ id: "zaicode.home.fleet.noProjectOpen" })}</span>
       ) : (
         <div className="flex max-h-[360px] flex-col overflow-y-auto" role="list">
           {sorted.map((row) => {
@@ -233,11 +235,11 @@ export function ZaicodeHomeFleet({
                   <span className="truncate text-foreground-subtlest">{row.slot}</span>
                   <span className={cn("truncate", row.clean && !row.disabled ? "text-[var(--color-success)]" : "text-foreground-subtle")}>
                     {row.disabled
-                      ? "OFF · switched off"
+                      ? intl.formatMessage({ id: "zaicode.home.fleet.offSwitchedOff" })
                       : row.blocker
-                        ? `BLOCKED: ${row.blocker}`
+                        ? intl.formatMessage({ id: "zaicode.home.fleet.blocked" }, { blocker: row.blocker })
                         : row.clean
-                          ? "✔ DONE · clean board"
+                          ? intl.formatMessage({ id: "zaicode.home.fleet.doneClean" })
                           : [row.task, row.phase].filter(Boolean).join(" ") || row.label}
                   </span>
                   <span className="shrink-0 tabular-nums text-foreground-subtle">
@@ -250,22 +252,21 @@ export function ZaicodeHomeFleet({
                     <span className="text-foreground-subtle">
                       {row.label} — {row.reason}
                     </span>
-                    {row.nextAction ? <span className="truncate text-foreground-subtlest">Next: {row.nextAction}</span> : null}
-                    {row.owner ? <span className="text-foreground-subtlest">Owner: {row.owner}</span> : null}
+                    {row.nextAction ? <span className="truncate text-foreground-subtlest">{intl.formatMessage({ id: "zaicode.home.fleet.nextAction" }, { action: row.nextAction })}</span> : null}
+                    {row.owner ? <span className="text-foreground-subtlest">{intl.formatMessage({ id: "zaicode.home.fleet.owner" }, { owner: row.owner })}</span> : null}
                     {row.lastAction ? (
                       <span className="truncate text-foreground-subtlest" title={row.lastAction}>
-                        Last: {row.lastActionTime ? `${row.lastActionTime} ` : ""}
-                        {row.lastAction}
+                        {intl.formatMessage({ id: "zaicode.home.fleet.lastAction" }, { time: row.lastActionTime ? `${row.lastActionTime} ` : "", action: row.lastAction })}
                       </span>
                     ) : null}
-                    {!row.hasSaipen ? <span className="text-foreground-subtlest">No SAIPEN memory in this project.</span> : null}
+                    {!row.hasSaipen ? <span className="text-foreground-subtlest">{intl.formatMessage({ id: "zaicode.home.fleet.noSaipenMemory" })}</span> : null}
                     <div className="flex flex-wrap gap-1">
                       <button type="button" className="border border-border bg-card px-1.5 hover:bg-hover" onClick={() => onGoToProject(row)}>
-                        Go to project
+                        {intl.formatMessage({ id: "zaicode.home.fleet.goToProject" })}
                       </button>
                       {row.mainSessionId ? (
                         <button type="button" className="border border-border bg-card px-1.5 hover:bg-hover" onClick={() => onOpenSession(row, row.mainSessionId!)}>
-                          Open MAIN session
+                          {intl.formatMessage({ id: "zaicode.home.fleet.openMain" })}
                         </button>
                       ) : null}
                     </div>
@@ -293,33 +294,34 @@ export function ZaicodeHomeAgents({
   overview: ZaicodeHomeQueueOverview | null;
   now: number;
 }) {
+  const { intl } = useZCodeIntl();
   const runningWorkers = workers.filter((worker) => worker.exitCode === null && worker.kind === "worker");
   const runningJobs = (overview?.jobs ?? []).filter((job) => job.status === "running");
   const blockedJobs = overview?.counts.blocked ?? 0;
   const readyJobs = overview?.counts.ready ?? 0;
   const recent = overview?.doneLast24h ?? 0;
   const summary = [
-    `${sessions.length + runningWorkers.length + (overview?.counts.running ?? 0)} running`,
-    waiting.length ? `${waiting.length} waiting` : "",
-    readyJobs ? `${readyJobs} queued` : "",
-    blockedJobs ? `${blockedJobs} blocked` : "",
-    recent ? `${recent} done 24h` : "",
+    intl.formatMessage({ id: "zaicode.home.fleet.agentsSummaryLine" }, { running: sessions.length + runningWorkers.length + (overview?.counts.running ?? 0) }),
+    waiting.length ? intl.formatMessage({ id: "zaicode.home.fleet.agentsWaiting" }, { count: waiting.length }) : "",
+    readyJobs ? intl.formatMessage({ id: "zaicode.home.fleet.agentsQueued" }, { count: readyJobs }) : "",
+    blockedJobs ? intl.formatMessage({ id: "zaicode.home.fleet.agentsBlocked" }, { count: blockedJobs }) : "",
+    recent ? intl.formatMessage({ id: "zaicode.home.fleet.agentsDone24h" }, { count: recent }) : "",
   ]
     .filter(Boolean)
     .join(" · ");
   const empty = sessions.length + runningWorkers.length + runningJobs.length + waiting.length === 0;
   return (
-    <ZaicodeHomeCard title="Agents" widget="agents" right={summary} onOpen={() => void openZaicodeWorkspaceView()} openLabel="Open the ZAICODE workspace">
+    <ZaicodeHomeCard title={intl.formatMessage({ id: "zaicode.home.widget.agents.label" })} widget="agents" right={summary} onOpen={() => void openZaicodeWorkspaceView()} openLabel={intl.formatMessage({ id: "zaicode.home.scheduler.openWorkspace" })}>
       {empty ? (
-        <span className="text-foreground-subtle">{overview?.diagnostics.length ? "Queue data needs attention." : "Nothing runs right now."}</span>
+        <span className="text-foreground-subtle">{overview?.diagnostics.length ? intl.formatMessage({ id: "zaicode.home.fleet.queueAttention" }) : intl.formatMessage({ id: "zaicode.home.fleet.nothingRuns" })}</span>
       ) : (
         <ul className="flex max-h-[260px] flex-col gap-0.5 overflow-y-auto">
           {waiting.map((session) => (
             <li key={`w-${session.sessionId}`}>
               <button type="button" className="flex w-full min-w-0 gap-2 text-left hover:bg-hover" onClick={() => void openZaicodeSession(session)}>
                 <span className="shrink-0 text-destructive">?</span>
-                <span className="min-w-0 flex-1 truncate text-foreground">{session.title || "session"}</span>
-                <span className="shrink-0 text-foreground-subtlest">waits for you</span>
+                <span className="min-w-0 flex-1 truncate text-foreground">{session.title || intl.formatMessage({ id: "zaicode.home.fleet.sessionFallback" })}</span>
+                <span className="shrink-0 text-foreground-subtlest">{intl.formatMessage({ id: "zaicode.home.fleet.waitsForYou" })}</span>
               </button>
             </li>
           ))}
@@ -331,7 +333,7 @@ export function ZaicodeHomeAgents({
                 onClick={() => void openZaicodeSession({ sessionId: session.sessionId, title: session.title, ...(session.workspacePath ? { workspacePath: session.workspacePath } : {}), ...(session.workspaceIdentity ? { workspaceIdentity: session.workspaceIdentity } : {}) })}
               >
                 <span className="shrink-0 text-[var(--zaicode-highlight,var(--color-warning))]">▸</span>
-                <span className="min-w-0 flex-1 truncate text-foreground">{session.title || "session"}</span>
+                <span className="min-w-0 flex-1 truncate text-foreground">{session.title || intl.formatMessage({ id: "zaicode.home.fleet.sessionFallback" })}</span>
                 <span className="shrink-0 tabular-nums text-foreground-subtlest">{Math.round(session.ratio * 100)}%</span>
               </button>
             </li>
@@ -349,7 +351,7 @@ export function ZaicodeHomeAgents({
             <li key={`j-${job.id}`}>
               <button type="button" className="flex w-full min-w-0 gap-2 text-left hover:bg-hover" onClick={() => void openZaicodeWorkspaceView()}>
                 <span className="shrink-0 text-foreground-subtle">⚙</span>
-                <span className="min-w-0 flex-1 truncate text-foreground">{job.title || "queue run"}</span>
+                <span className="min-w-0 flex-1 truncate text-foreground">{job.title || intl.formatMessage({ id: "zaicode.home.fleet.queueRunFallback" })}</span>
                 <span className="shrink-0 tabular-nums text-foreground-subtlest">{job.startedAt ? formatZaicodeRuntime(now - job.startedAt) : ""}</span>
               </button>
             </li>
@@ -361,15 +363,16 @@ export function ZaicodeHomeAgents({
 }
 
 export function ZaicodeHomeSaipen({ rows }: { rows: readonly ZaicodeHomeProjectRow[] }) {
+  const { intl } = useZCodeIntl();
   const withSaipen = rows.filter((row) => row.hasSaipen && !row.disabled);
   if (withSaipen.length === 0) return null;
   const count = (state: ZaicodeProjectRuntimeState) => withSaipen.filter((row) => row.state === state).length;
   const blocked = withSaipen.filter((row) => row.state === "blocked");
   const projected = withSaipen.filter((row) => row.projectedAt !== null).length;
   return (
-    <ZaicodeHomeCard title="SAIPEN" widget="saipen" right={`${withSaipen.length} project(s) · ${projected} projected`}>
+    <ZaicodeHomeCard title={intl.formatMessage({ id: "zaicode.home.widget.saipen.label" })} widget="saipen" right={intl.formatMessage({ id: "zaicode.home.fleet.saipenRight" }, { projects: withSaipen.length, projected })}>
       <span className="text-foreground-subtle">
-        {count("working")} working · {count("pending")} ready · {count("waiting")} waiting · {count("blocked")} blocked · {count("done")} done
+        {intl.formatMessage({ id: "zaicode.home.fleet.saipenCounts" }, { working: count("working"), pending: count("pending"), waiting: count("waiting"), blocked: count("blocked"), done: count("done") })}
       </span>
       {blocked.slice(0, 3).map((row) => (
         <span key={row.key} className="truncate text-destructive" title={row.reason}>

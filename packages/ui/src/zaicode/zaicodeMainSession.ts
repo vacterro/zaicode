@@ -244,13 +244,32 @@ export function resolveZaicodeModeAction(
   return mode.defaultAction;
 }
 
-export function formatZaicodeModeTooltip(mode: {
-  label: string;
-  defaultAction: ZaicodeModeAction;
-  shiftAction?: ZaicodeModeAction;
-}): string {
+export function formatZaicodeModeTooltip(
+  mode: {
+    label: string;
+    defaultAction: ZaicodeModeAction;
+    shiftAction?: ZaicodeModeAction;
+  },
+  fmt?: (id: string, values?: Record<string, string | number>) => string,
+): string {
   if (mode.shiftAction) {
+    if (fmt) {
+      return fmt("zaicode.modeTooltip.withShift", {
+        label: mode.label,
+        core: mode.defaultAction.description,
+        command: mode.defaultAction.command,
+        helper: mode.shiftAction.description,
+        helperCommand: mode.shiftAction.command,
+      });
+    }
     return `${mode.label}\nClick: ${mode.defaultAction.description} (${mode.defaultAction.command}; MAIN)\nShift+Click: ${mode.shiftAction.description} (${mode.shiftAction.command}; helper, OUTBOX)`;
+  }
+  if (fmt) {
+    return fmt("zaicode.modeTooltip.coreOnly", {
+      label: mode.label,
+      core: mode.defaultAction.description,
+      command: mode.defaultAction.command,
+    });
   }
   return `${mode.label}\nClick: ${mode.defaultAction.description} (${mode.defaultAction.command}; MAIN)`;
 }

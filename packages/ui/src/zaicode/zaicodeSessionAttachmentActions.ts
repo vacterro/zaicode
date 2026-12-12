@@ -123,6 +123,18 @@ export interface ZaicodeAttachmentActionDeps {
 export interface ZaicodeAttachmentActionResult {
   ok: boolean;
   message: string;
+  messageId?: string;
+  messageValues?: Record<string, string | number>;
+}
+
+/** Format a result/notice message id when a formatter is present; English mirror otherwise. */
+export function zaicodeAttachmentMessageText(
+  message: string,
+  messageId: string | undefined,
+  messageValues: Record<string, string | number> | undefined,
+  fmt?: (id: string, values?: Record<string, string | number>) => string,
+): string {
+  return fmt && messageId ? fmt(messageId, messageValues) : message;
 }
 
 /**
@@ -163,6 +175,7 @@ function serializedIssueSentence(text: string): { lookedLikePayload: boolean; se
 
 /** What the operator reads when a machine payload carries no sentence at all. */
 const UNREADABLE_ATTACHMENT_REFUSAL = "the attachment was refused by validation";
+const UNREADABLE_ATTACHMENT_REFUSAL_ID = "zaicode.attachmentAction.refusedByValidation";
 
 function describeAttachmentError(error: unknown): string {
   if (error instanceof Error) {
@@ -171,7 +184,7 @@ function describeAttachmentError(error: unknown): string {
     const serialized = serializedIssueSentence(error.message);
     if (serialized.sentence) return serialized.sentence;
     // Parsed JSON with no human sentence is still a machine payload: never echo it.
-    if (serialized.lookedLikePayload) return UNREADABLE_ATTACHMENT_REFUSAL;
+    if (serialized.lookedLikePayload) return UNREADABLE_ATTACHMENT_REFUSAL_ID;
     return error.message;
   }
   return attachmentIssueSentence(error) ?? String(error);
@@ -185,63 +198,67 @@ export async function dispatchZaicodeAttachmentAction(
   action: ZaicodeAttachmentActionId,
   input: ZaicodeAttachmentActionInput,
   deps: ZaicodeAttachmentActionDeps,
+  fmt?: (id: string, values?: Record<string, string | number>) => string,
 ): Promise<ZaicodeAttachmentActionResult> {
-  const say = (message: string, variant: "info" | "warning") => deps.notify?.(message, variant);
+  const say = (message: string, variant: "info" | "warning", messageId?: string, messageValues?: Record<string, string | number>) =>
+    deps.notify?.(zaicodeAttachmentMessageText(message, messageId, messageValues, fmt), variant);
+  const done = (ok: boolean, message: string, messageId?: string, messageValues?: Record<string, string | number>): ZaicodeAttachmentActionResult =>
+    ({ ok, message, ...(messageId ? { messageId, messageValues } : {}) });
   const name = input.fileName;
   try {
     switch (action) {
       case "preview": {
-        if (!deps.openPreview) return { ok: false, message: "Preview is not available" };
+        if (!deps.openPreview) return done(false, "Preview is not available", "zaicode.attachmentAction.previewUnavailable");
         const { bytes, mediaType } = await deps.readBytes();
         const { text, truncated } = decodeZaicodeAttachmentText(bytes);
         deps.openPreview({ fileName: name, mime: mediaType || input.mime, content: text, truncated });
-        return { ok: true, message: truncated ? `Preview of ${name} (truncated)` : `Preview of ${name}` };
+        return done(true, truncated ? `Preview of ${name} (truncated)` : `Preview of ${name}`, truncated ? "zaicode.attachmentAction.previewOfTruncated" : "zaicode.attachmentAction.previewOf", { name });
       }
       case "saveAs": {
-        if (!deps.saveFile) return { ok: false, message: "Save As is not available on this platform" };
+        if (!deps.saveFile) return done(false, "Save As is not available on this platform", "zaicode.attachmentAction.saveAsUnavailable");
         const { bytes } = await deps.readBytes();
         const result = await deps.saveFile({
           data: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer,
           suggestedName: name,
         });
         if (!result.success) {
-          if (result.canceled) return { ok: false, message: `Save As cancelled for ${name}` };
+          if (result.canceled) return done(false, `Save As cancelled for ${name}`, "zaicode.attachmentAction.saveAsCancelled", { name });
           const reason = result.error ?? "unknown error";
-          say(`Could not save ${name}: ${reason}`, "warning");
-          return { ok: false, message: reason };
+          say(`Could not save ${name}: ${reason}`, "warning", "zaicode.attachmentAction.couldNotSave", { name, reason });
+          return done(false, reason);
         }
-        say(`Saved ${name}`, "info");
-        return { ok: true, message: `Saved ${name}` };
+        say(`Saved ${name}`, "info", "zaicode.attachmentAction.saved", { name });
+        return done(true, `Saved ${name}`, "zaicode.attachmentAction.saved", { name });
       }
       case "copyFile": {
         if (!isZaicodeLocalAttachmentPath(input.localPath) || !deps.writeClipboardFiles)
-          return { ok: false, message: "This attachment has no local file to copy" };
+          return done(false, "This attachment has no local file to copy", "zaicode.attachmentAction.noLocalFileToCopy");
         const result = await deps.writeClipboardFiles([input.localPath!]);
         if (!result.success) {
           const reason = result.error ?? "clipboard_write_failed";
-          say(`Could not copy ${name} as a file: ${reason}`, "warning");
-          return { ok: false, message: reason };
+          say(`Could not copy ${name} as a file: ${reason}`, "warning", "zaicode.attachmentAction.couldNotCopyFile", { name, reason });
+          return done(false, reason);
         }
-        say(`${name} copied as a file`, "info");
-        return { ok: true, message: `Copied ${name} as a file` };
+        say(`${name} copied as a file`, "info", "zaicode.attachmentAction.copiedAsFile", { name });
+        return done(true, `Copied ${name} as a file`, "zaicode.attachmentAction.copiedAsFileResult", { name });
       }
       case "copyPath": {
         if (!isZaicodeLocalAttachmentPath(input.localPath) || !deps.writeClipboardText)
-          return { ok: false, message: "This attachment has no local path" };
+          return done(false, "This attachment has no local path", "zaicode.attachmentAction.noLocalPathToCopy");
         await deps.writeClipboardText(input.localPath!);
-        say("Path copied", "info");
-        return { ok: true, message: "Path copied" };
+        say("Path copied", "info", "zaicode.attachmentAction.pathCopied");
+        return done(true, "Path copied", "zaicode.attachmentAction.pathCopied");
       }
       case "reveal": {
         if (!isZaicodeLocalAttachmentPath(input.localPath) || !deps.openInFileManager)
-          return { ok: false, message: "This attachment has no local file to reveal" };
+          return done(false, "This attachment has no local file to reveal", "zaicode.attachmentAction.noLocalFileToReveal");
         const result = await deps.openInFileManager(input.localPath!);
         if (!result.success) {
           const reason = result.error ?? "open_failed";
-          say(`Could not open the folder for ${name}: ${reason}`, "warning");
-          return { ok: false, message: reason };
+          say(`Could not open the folder for ${name}: ${reason}`, "warning", "zaicode.attachmentAction.couldNotOpenFolder", { name, reason });
+          return done(false, reason);
         }
-        return { ok: true, message: `Opened the folder for ${name}` };
+        return done(true, `Opened the folder for ${name}`, "zaicode.attachmentAction.folderOpened", { name });
       }
       case "registerSaipen": {
         const workspacePath = input.workspacePath;
@@ -250,7 +267,7 @@ export async function dispatchZaicodeAttachmentAction(
           !isZaicodeLocalAttachmentPath(input.localPath) ||
           !deps.registerSaipenSource
         )
-          return { ok: false, message: "SAIPEN registration needs a local file and a project" };
+          return done(false, "SAIPEN registration needs a local file and a project", "zaicode.attachmentAction.registerNeedsLocal");
         const result = await deps.registerSaipenSource({
           workspacePath,
           filePath: input.localPath!,
@@ -262,20 +279,24 @@ export async function dispatchZaicodeAttachmentAction(
           say(
             `SAIPEN refused ${name}: ${reason}${result.detail ? ` — ${result.detail}` : ""}`,
             "warning",
+            result.detail ? "zaicode.attachmentAction.saipenRefusedDetail" : "zaicode.attachmentAction.saipenRefused",
+            result.detail ? { name, reason, detail: result.detail } : { name, reason },
           );
-          return { ok: false, message: reason };
+          return done(false, reason);
         }
         const receipt = result.receipt ?? "receipt";
-        say(`${name} registered as SAIPEN ${receipt}`, "info");
-        return { ok: true, message: `Registered as SAIPEN ${receipt}` };
+        say(`${name} registered as SAIPEN ${receipt}`, "info", "zaicode.attachmentAction.registered", { name, receipt });
+        return done(true, `Registered as SAIPEN ${receipt}`, "zaicode.attachmentAction.registeredResult", { receipt });
       }
       default:
-        return { ok: false, message: "Unknown attachment action" };
+        return done(false, "Unknown attachment action", "zaicode.attachmentAction.unknownAction");
     }
   } catch (error) {
-    const message = describeAttachmentError(error);
-    say(`Attachment action failed: ${message}`, "warning");
-    return { ok: false, message };
+    const raw = describeAttachmentError(error);
+    const isRefusalId = raw === UNREADABLE_ATTACHMENT_REFUSAL_ID;
+    const message = isRefusalId ? UNREADABLE_ATTACHMENT_REFUSAL : raw;
+    say(`Attachment action failed: ${message}`, "warning", "zaicode.attachmentAction.actionFailed", { error: message });
+    return done(false, message, isRefusalId ? UNREADABLE_ATTACHMENT_REFUSAL_ID : "zaicode.attachmentAction.actionFailed", isRefusalId ? undefined : { error: message });
   }
 }
 
@@ -292,4 +313,13 @@ export const ZAICODE_ATTACHMENT_ACTION_LABELS: Record<ZaicodeAttachmentActionId,
   copyPath: "Copy path",
   reveal: "Show in folder",
   registerSaipen: "Register with SAIPEN",
+};
+
+export const ZAICODE_ATTACHMENT_ACTION_LABEL_IDS: Record<ZaicodeAttachmentActionId, string> = {
+  preview: "zaicode.attachmentAction.preview.label",
+  saveAs: "zaicode.attachmentAction.saveAs.label",
+  copyFile: "zaicode.attachmentAction.copyFile.label",
+  copyPath: "zaicode.attachmentAction.copyPath.label",
+  reveal: "zaicode.attachmentAction.reveal.label",
+  registerSaipen: "zaicode.attachmentAction.registerSaipen.label",
 };

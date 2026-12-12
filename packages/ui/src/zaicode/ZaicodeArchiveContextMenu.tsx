@@ -8,6 +8,7 @@ import {
   archiveAllZaicodeSessionsEverywhere,
   useZaicodeArchiveUndo,
 } from "./zaicodeArchiveUndo.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 /**
  * Right-click on a session's Archive button: archive just this one, every
@@ -26,28 +27,30 @@ export function ZaicodeArchiveContextMenuContent({
   onArchiveOne: () => void;
   onArchiveProject?: () => void;
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const canUndo = useZaicodeArchiveUndo((state) => state.entries.length > 0);
   const undo = useZaicodeArchiveUndo((state) => state.undo);
   return (
     <ContextMenuContent className="w-72" data-zaicode-archive-menu>
       <ContextMenuItem onSelect={onArchiveOne}>
         <Archive className="size-4" />
-        <span className="min-w-0 truncate">Archive “{taskTitle}”</span>
+        <span className="min-w-0 truncate">{fmt("zaicode.archiveContextMenu.archive", { title: taskTitle })}</span>
       </ContextMenuItem>
       {onArchiveProject ? (
         <ContextMenuItem onSelect={onArchiveProject}>
           <FolderArchive className="size-4" />
-          <span className="min-w-0 truncate">Archive all idle in {projectLabel}</span>
+          <span className="min-w-0 truncate">{fmt("zaicode.archiveContextMenu.archiveAllIdleIn", { project: projectLabel })}</span>
         </ContextMenuItem>
       ) : null}
       <ContextMenuItem onSelect={() => void archiveAllZaicodeSessionsEverywhere()}>
         <Layers className="size-4" />
-        Archive all idle in every project
+        {fmt("zaicode.archiveContextMenu.archiveAllIdleInEvery")}
       </ContextMenuItem>
       <ContextMenuSeparator />
       <ContextMenuItem disabled={!canUndo} onSelect={() => void undo()}>
         <ArchiveRestore className="size-4" />
-        Undo last archive (Ctrl+Z)
+        {fmt("zaicode.archiveContextMenu.undoLastArchiveCtrlZ")}
       </ContextMenuItem>
     </ContextMenuContent>
   );

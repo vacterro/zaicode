@@ -3,6 +3,7 @@ import { toast } from "@/components/ui/toast.js";
 import { usePlatform } from "@/hooks/usePlatform.js";
 import { validateDriftStorageRoot } from "./zaicodeDriftCaptureContract.js";
 import { useDriftCaptureStore } from "./zaicodeDriftCaptureStore.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 // SAIHANDOFF: the drift capture center needs a complete, explicit settings
 // surface. A rejected path is reported, never silently replaced by another
@@ -36,6 +37,8 @@ export function ZaicodeDriftSettings({
   /** The vault location used when no explicit storage root is configured. */
   defaultStorageRoot: string;
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const settings = useDriftCaptureStore((state) => state.settings);
   const updateSettings = useDriftCaptureStore((state) => state.updateSettings);
   const platform = usePlatform();
@@ -46,12 +49,12 @@ export function ZaicodeDriftSettings({
   return (
     <details className="border border-border/60 bg-surface/40 px-2 py-1 text-ui-xs" data-zaicode-drift-settings>
       <summary className="cursor-pointer text-foreground-subtle">
-        Drift capture settings
+        {fmt("zaicode.driftSettings.title")}
       </summary>
       <div className="mt-1.5 flex flex-col gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
           <label className="text-foreground-subtle" htmlFor="zaicode-drift-storage-root">
-            Storage directory
+            {fmt("zaicode.driftSettings.storageDirLabel")}
           </label>
           <input
             id="zaicode-drift-storage-root"
@@ -61,7 +64,7 @@ export function ZaicodeDriftSettings({
             onChange={(event) => setRootDraft(event.target.value)}
             onBlur={() => {
               if (!validation.ok) {
-                toast(validation.reason ?? "Invalid storage directory", { variant: "warning" });
+                toast(validation.reasonId ? fmt(validation.reasonId) : (validation.reason ?? fmt("zaicode.driftSettings.invalidRoot")), { variant: "warning" });
                 return;
               }
               updateSettings({ storageRoot: rootDraft.trim() });
@@ -70,7 +73,7 @@ export function ZaicodeDriftSettings({
           <button
             type="button"
             className="border border-border bg-surface px-1.5 py-0.5 text-foreground-subtle hover:bg-hover"
-            title="Pick the folder that holds the drift evidence vault"
+            title={fmt("zaicode.driftSettings.browseTitle")}
             onClick={() => {
               void platform.selectDirectory().then((picked) => {
                 // A cancelled dialog changes nothing: the current destination
@@ -81,80 +84,80 @@ export function ZaicodeDriftSettings({
               });
             }}
           >
-            Browse
+            {fmt("zaicode.driftSettings.browseWord")}
           </button>
           <button
             type="button"
             className="border border-border bg-surface px-1.5 py-0.5 text-foreground-subtle hover:bg-hover"
             onClick={() => {
               if (!validation.ok) {
-                toast(validation.reason ?? "Invalid storage directory", { variant: "warning" });
+                toast(validation.reasonId ? fmt(validation.reasonId) : (validation.reason ?? fmt("zaicode.driftSettings.invalidRoot")), { variant: "warning" });
                 return;
               }
               updateSettings({ storageRoot: rootDraft.trim() });
               void platform.openInFileManager(effectiveRoot);
             }}
           >
-            Open
+            {fmt("zaicode.driftSettings.openWord")}
           </button>
         </div>
         {!validation.ok ? (
           <p className="text-ui-xs text-error" role="alert">
-            {validation.reason}
+            {validation.reasonId ? fmt(validation.reasonId) : validation.reason}
           </p>
         ) : null}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <BooleanField
-            label="Include historical sessions"
+            label={fmt("zaicode.driftSettings.includeHistorical")}
             checked={settings.includeHistorical}
             onChange={(value) => updateSettings({ includeHistorical: value })}
           />
           <BooleanField
-            label="Include helper sessions"
+            label={fmt("zaicode.driftSettings.includeHelper")}
             checked={settings.includeHelperSessions}
             onChange={(value) => updateSettings({ includeHelperSessions: value })}
           />
           <BooleanField
-            label="Include switched-off projects"
+            label={fmt("zaicode.driftSettings.includeDisabled")}
             checked={settings.includeDisabledProjects}
             onChange={(value) => updateSettings({ includeDisabledProjects: value })}
           />
           <BooleanField
-            label="Include protocol context"
+            label={fmt("zaicode.driftSettings.includeProtocol")}
             checked={settings.includeProtocolContext}
             onChange={(value) => updateSettings({ includeProtocolContext: value })}
           />
           <BooleanField
-            label="Keep attachment references"
+            label={fmt("zaicode.driftSettings.keepRefs")}
             checked={settings.captureAttachmentsByReference}
             onChange={(value) => updateSettings({ captureAttachmentsByReference: value })}
-            title="Attachments are stored as references; bytes stay out of the evidence."
+            title={fmt("zaicode.driftSettings.keepRefsTitle")}
           />
           <BooleanField
-            label="Export binary attachments"
+            label={fmt("zaicode.driftSettings.exportBinary")}
             checked={settings.exportBinaryAttachments}
             onChange={(value) => updateSettings({ exportBinaryAttachments: value })}
-            title="Off by default: exported packs carry transcript text and references only."
+            title={fmt("zaicode.driftSettings.exportBinaryTitle")}
           />
           <BooleanField
-            label="Skip unchanged sessions"
+            label={fmt("zaicode.driftSettings.skipUnchanged")}
             checked={settings.skipUnchanged}
             onChange={(value) => updateSettings({ skipUnchanged: value })}
           />
           <BooleanField
-            label="Force recapture"
+            label={fmt("zaicode.driftSettings.forceRecapture")}
             checked={settings.forceRecapture}
             onChange={(value) => updateSettings({ forceRecapture: value })}
           />
           <BooleanField
-            label="Notify when finished"
+            label={fmt("zaicode.driftSettings.notifyFinished")}
             checked={settings.notifyOnComplete}
             onChange={(value) => updateSettings({ notifyOnComplete: value })}
           />
         </div>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <label className="text-foreground-subtle">
-            Concurrency
+            {fmt("zaicode.driftSettings.concurrency")}
             <input
               type="number"
               min={1}
@@ -169,7 +172,7 @@ export function ZaicodeDriftSettings({
             />
           </label>
           <label className="text-foreground-subtle">
-            Storage warning (GB)
+            {fmt("zaicode.driftSettings.storageWarningGb")}
             <input
               type="number"
               min={1}
@@ -183,7 +186,7 @@ export function ZaicodeDriftSettings({
             />
           </label>
           <label className="text-foreground-subtle">
-            Review pack
+            {fmt("zaicode.driftSettings.reviewPack")}
             <select
               className={`${FIELD_CLASS} ml-1`}
               value={settings.exportBundleFormat}
@@ -193,12 +196,12 @@ export function ZaicodeDriftSettings({
                 })
               }
             >
-              <option value="folder">Folder</option>
-              <option value="zip">ZIP archive</option>
+              <option value="folder">{fmt("zaicode.driftSettings.folderOption")}</option>
+              <option value="zip">{fmt("zaicode.driftSettings.zipOption")}</option>
             </select>
           </label>
           <label className="text-foreground-subtle">
-            Split part size (MB)
+            {fmt("zaicode.driftSettings.splitPartMb")}
             <input
               type="number"
               min={16}
@@ -213,8 +216,7 @@ export function ZaicodeDriftSettings({
           </label>
         </div>
         <p className="text-ui-xs text-foreground-subtlest">
-          Evidence is read-only. Retiring a session removes its marker but keeps the archived
-          files; deleting evidence is an explicit action that deletes without asking.
+          {fmt("zaicode.driftSettings.evidenceNote")}
         </p>
       </div>
     </details>

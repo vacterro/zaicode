@@ -17,6 +17,8 @@ import {
 } from "@/zaicode/zaicodeNotifications.js";
 import { openZaicodeSettings } from "@/zaicode/zaicodeActions.js";
 import { ZaicodeTimeField } from "@/zaicode/ZaicodeTimeFields.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
+import { zaicodeActiveText } from "@/i18n/activeText.js";
 
 /**
  * Notification scenarios: for every kind of moment, whether a card shows, for
@@ -24,25 +26,25 @@ import { ZaicodeTimeField } from "@/zaicode/ZaicodeTimeFields.js";
  * that changed glows afterwards (which subscription refilled, which window).
  */
 
-const POSITIONS: readonly { value: ZaicodeNotifyPosition; label: string }[] = [
-  { value: "bottom-right", label: "Bottom right" },
-  { value: "top-right", label: "Top right" },
-  { value: "bottom-left", label: "Bottom left" },
-  { value: "top-center", label: "Top center" },
+const POSITIONS: readonly { value: ZaicodeNotifyPosition; labelId: string }[] = [
+  { value: "bottom-right", labelId: "zaicode.settings.notifications.cornerBottomRight" },
+  { value: "top-right", labelId: "zaicode.settings.notifications.cornerTopRight" },
+  { value: "bottom-left", labelId: "zaicode.settings.notifications.cornerBottomLeft" },
+  { value: "top-center", labelId: "zaicode.settings.notifications.cornerTopCenter" },
 ];
 
-const DELIVERIES: readonly { value: ZaicodeNotifyDelivery; label: string; hint: string }[] = [
-  { value: "custom", label: "Per moment", hint: "Each moment's Card / Windows ticks in the table below decide" },
-  { value: "in-app", label: "In-app cards", hint: "Every moment that is on shows a ZAICODE card, never a Windows notification" },
-  { value: "windows", label: "Windows", hint: "Every moment that is on goes to the Windows notification area, also while ZAICODE is in front" },
-  { value: "both", label: "Both", hint: "Every moment that is on shows a card and a Windows notification" },
+const DELIVERIES: readonly { value: ZaicodeNotifyDelivery; labelId: string; hintId: string }[] = [
+  { value: "custom", labelId: "zaicode.settings.notifications.deliverPerMoment", hintId: "zaicode.settings.notifications.deliverPerMomentHint" },
+  { value: "in-app", labelId: "zaicode.settings.notifications.deliverCards", hintId: "zaicode.settings.notifications.deliverCardsHint" },
+  { value: "windows", labelId: "zaicode.settings.notifications.windowsGroup", hintId: "zaicode.settings.notifications.deliverWindowsHint" },
+  { value: "both", labelId: "zaicode.settings.notifications.deliverBoth", hintId: "zaicode.settings.notifications.deliverBothHint" },
 ];
 
-const GLOW_RULES: readonly { key: keyof ZaicodeGlowRules; label: string; hint: string }[] = [
-  { key: "timed", label: "after its minutes", hint: "Ends after the moment's Glow min (table below); off = no time limit" },
-  { key: "hover", label: "when I rest the pointer on it", hint: "Seen: the pointer stays on the glowing thing for a moment" },
-  { key: "click", label: "when I click it", hint: "Acknowledged: one click on the glowing tile, meter or row" },
-  { key: "use", label: "when that quota starts going down", hint: "The fresh quota is being used: the glow has done its job" },
+const GLOW_RULES: readonly { key: keyof ZaicodeGlowRules; labelId: string; hintId: string }[] = [
+  { key: "timed", labelId: "zaicode.settings.notifications.endsAfterMinutes", hintId: "zaicode.settings.notifications.endsAfterHint" },
+  { key: "hover", labelId: "zaicode.settings.notifications.endsPointer", hintId: "zaicode.settings.notifications.endsPointerHint" },
+  { key: "click", labelId: "zaicode.settings.notifications.endsClick", hintId: "zaicode.settings.notifications.endsClickHint" },
+  { key: "use", labelId: "zaicode.settings.notifications.endsQuota", hintId: "zaicode.settings.notifications.endsQuotaHint" },
 ];
 
 const inputClass = "w-14 border border-border bg-background px-1 py-px text-right tabular-nums text-foreground";
@@ -53,14 +55,16 @@ function sample(id: string) {
     markZaicodeFresh(["demo"], 1, "test");
   }
   notifyZaicode(id, {
-    title: ZAICODE_NOTIFY_SCENARIOS.find((scenario) => scenario.id === id)?.label ?? id,
-    body: "This is how this moment will look.",
-    status: "Test",
+    title: zaicodeActiveText(ZAICODE_NOTIFY_SCENARIOS.find((scenario) => scenario.id === id)?.labelId ?? id),
+    body: zaicodeActiveText("zaicode.settings.notifications.previewMoment"),
+    status: zaicodeActiveText("zaicode.notificationsSettings.test"),
     key: `test:${id}`,
   });
 }
 
 export function ZaicodeNotificationsSettings() {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const settings = useZaicodeNotifySettings();
   const groups = [...new Set(ZAICODE_NOTIFY_SCENARIOS.map((scenario) => scenario.group))];
   return (
@@ -68,22 +72,18 @@ export function ZaicodeNotificationsSettings() {
       <section className="border border-border bg-card p-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="text-ui-lg text-foreground">Notifications</h2>
+            <h2 className="text-ui-lg text-foreground">{fmt("zaicode.settings.notifications.title")}</h2>
             <p className="text-foreground-subtle">
-              One row per moment. Sounds for the same moments live in{" "}
-              <button type="button" className="underline" onClick={() => openZaicodeSettings("zaicodeSounds")}>
-                Sounds
-              </button>
-              ; the Windows pop-up for finished agent turns is in General → Notifications.
+              {fmt("zaicode.settings.notifications.intro", { sounds: fmt("zaicode.settings.notifications.soundsWord") })}
             </p>
           </div>
           <label className="flex items-center gap-2 text-foreground">
-            Cards on
+            {fmt("zaicode.settings.notifications.cardsOn")}
             <Switch checked={settings.enabled} onCheckedChange={(enabled) => setZaicodeNotifySettings({ enabled })} />
           </label>
         </div>
         <div className="mt-2 grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-1.5">
-          <span className="text-foreground-subtle">Where cards appear</span>
+          <span className="text-foreground-subtle">{fmt("zaicode.settings.notifications.whereCards")}</span>
           <div className="flex flex-wrap gap-px">
             {POSITIONS.map((position) => (
               <button
@@ -97,34 +97,34 @@ export function ZaicodeNotificationsSettings() {
                 )}
                 onClick={() => setZaicodeNotifySettings({ position: position.value })}
               >
-                {position.label}
+                {fmt(position.labelId)}
               </button>
             ))}
           </div>
-          <span className="text-foreground-subtle">Cards at once</span>
+          <span className="text-foreground-subtle">{fmt("zaicode.settings.notifications.cardsAtOnce")}</span>
           <input type="number" min={1} max={10} className={inputClass} value={settings.maxVisible} onChange={(event) => setZaicodeNotifySettings({ maxVisible: Number(event.target.value) || 1 })} />
-          <span className="text-foreground-subtle">Quiet hours</span>
+          <span className="text-foreground-subtle">{fmt("zaicode.settings.notifications.quietHours")}</span>
           <div className="flex flex-wrap items-center gap-2">
             <Switch checked={settings.quietEnabled} onCheckedChange={(quietEnabled) => setZaicodeNotifySettings({ quietEnabled })} />
-            <ZaicodeTimeField minute={settings.quietFrom} disabled={!settings.quietEnabled} ariaLabel="Quiet from" onChange={(quietFrom) => setZaicodeNotifySettings({ quietFrom })} />
-            <span className="text-foreground-subtle">to</span>
-            <ZaicodeTimeField minute={settings.quietTo} disabled={!settings.quietEnabled} ariaLabel="Quiet until" onChange={(quietTo) => setZaicodeNotifySettings({ quietTo })} />
+            <ZaicodeTimeField minute={settings.quietFrom} disabled={!settings.quietEnabled} ariaLabel={fmt("zaicode.settings.notifications.quietFrom")} onChange={(quietFrom) => setZaicodeNotifySettings({ quietFrom })} />
+            <span className="text-foreground-subtle">{fmt("zaicode.settings.notifications.toWord")}</span>
+            <ZaicodeTimeField minute={settings.quietTo} disabled={!settings.quietEnabled} ariaLabel={fmt("zaicode.settings.notifications.quietUntil")} onChange={(quietTo) => setZaicodeNotifySettings({ quietTo })} />
             <label className="flex items-center gap-1.5 text-foreground cursor-pointer select-none">
               <Checkbox disabled={!settings.quietEnabled} checked={settings.quietSounds} onCheckedChange={(val) => setZaicodeNotifySettings({ quietSounds: Boolean(val) })} />
-              also mute sounds
+              {fmt("zaicode.settings.notifications.alsoMuteSounds")}
             </label>
           </div>
         </div>
         <div className="mt-2 grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-1.5 border-t border-border/60 pt-2">
-          <span className="text-foreground-subtle">Deliver to</span>
-          <div className="flex flex-wrap gap-px" role="radiogroup" aria-label="Deliver notifications to">
+          <span className="text-foreground-subtle">{fmt("zaicode.settings.notifications.deliverTo")}</span>
+          <div className="flex flex-wrap gap-px" role="radiogroup" aria-label={fmt("zaicode.settings.notifications.deliverToLabel")}>
             {DELIVERIES.map((delivery) => (
               <button
                 key={delivery.value}
                 type="button"
                 role="radio"
                 aria-checked={settings.delivery === delivery.value}
-                title={delivery.hint}
+                title={fmt(delivery.hintId)}
                 className={cn(
                   "border px-1.5 leading-4",
                   settings.delivery === delivery.value
@@ -133,73 +133,73 @@ export function ZaicodeNotificationsSettings() {
                 )}
                 onClick={() => setZaicodeNotifySettings({ delivery: delivery.value })}
               >
-                {delivery.label}
+                {fmt(delivery.labelId)}
               </button>
             ))}
           </div>
-          <span className="text-foreground-subtle">Windows</span>
+          <span className="text-foreground-subtle">{fmt("zaicode.settings.notifications.windowsGroup")}</span>
           <div className="flex flex-wrap items-center gap-2">
-            <label className="flex items-center gap-1.5 text-foreground cursor-pointer select-none" title="Off: Windows notifications only while ZAICODE is in the background">
+            <label className="flex items-center gap-1.5 text-foreground cursor-pointer select-none" title={fmt("zaicode.settings.notifications.windowsOffHint")}>
               <Checkbox
                 disabled={settings.delivery === "windows" || settings.delivery === "in-app"}
                 checked={settings.delivery === "windows" || settings.systemWhenFocused}
                 onCheckedChange={(val) => setZaicodeNotifySettings({ systemWhenFocused: Boolean(val) })}
               />
-              also while ZAICODE is in front
+              {fmt("zaicode.settings.notifications.alsoFront")}
             </label>
             <button
               type="button"
               className="border border-border px-1.5 text-foreground-subtle hover:bg-hover"
-              onClick={() => showZaicodeSystemNotification("ZAICODE", "This is how a Windows notification from ZAICODE looks.", true)}
+              onClick={() => showZaicodeSystemNotification("ZAICODE", fmt("zaicode.settings.notifications.windowsPreview"), true)}
             >
-              Test Windows
+              {fmt("zaicode.settings.notifications.testWindows")}
             </button>
             <button
               type="button"
               className="border border-border px-1.5 text-foreground-subtle hover:bg-hover"
               onClick={() =>
-                notifyZaicode("agent.question", { title: "ZAICODE", body: "This is how an in-app card looks.", status: "Test", key: "test:card", seconds: 6 })
+                notifyZaicode("agent.question", { title: "ZAICODE", body: fmt("zaicode.settings.notifications.cardPreview"), status: fmt("zaicode.notificationsSettings.test"), key: "test:card", seconds: 6 })
               }
             >
-              Test card
+              {fmt("zaicode.settings.notifications.testCard")}
             </button>
           </div>
-          <span className="text-foreground-subtle">Glow ends</span>
+          <span className="text-foreground-subtle">{fmt("zaicode.settings.notifications.glowEnds")}</span>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1" data-zaicode-glow-rules>
             {GLOW_RULES.map((rule) => (
-              <label key={rule.key} className="flex items-center gap-1.5 text-foreground cursor-pointer select-none" title={rule.hint}>
+              <label key={rule.key} className="flex items-center gap-1.5 text-foreground cursor-pointer select-none" title={fmt(rule.hintId)}>
                 <Checkbox checked={settings.glow[rule.key]} onCheckedChange={(val) => setZaicodeNotifySettings({ glow: { ...settings.glow, [rule.key]: Boolean(val) } })} />
-                {rule.label}
+                {fmt(rule.labelId)}
               </label>
             ))}
           </div>
-          <span className="text-foreground-subtle">Glow look</span>
-          <label className="flex items-center gap-1.5 text-foreground cursor-pointer select-none" title="The glow gets fainter as it ages; off = full strength until it ends">
+          <span className="text-foreground-subtle">{fmt("zaicode.settings.notifications.glowLook")}</span>
+          <label className="flex items-center gap-1.5 text-foreground cursor-pointer select-none" title={fmt("zaicode.settings.notifications.glowFadeHint")}>
             <Checkbox checked={settings.glow.fade} onCheckedChange={(val) => setZaicodeNotifySettings({ glow: { ...settings.glow, fade: Boolean(val) } })} />
-            fade out as it ages
+            {fmt("zaicode.settings.notifications.fadeOut")}
           </label>
         </div>
         <div className="mt-2 flex gap-2">
           <button type="button" className="border border-border px-2 text-foreground-subtle hover:bg-hover" onClick={resetZaicodeNotifySettings}>
-            Reset to defaults
+            {fmt("zaicode.settings.notifications.resetDefaults")}
           </button>
         </div>
       </section>
       <section className="border border-border bg-card p-3">
         <div className="grid grid-cols-[minmax(150px,1fr)_40px_52px_64px_40px_64px_40px] items-center gap-x-2 gap-y-1">
-          <span className="text-foreground-subtlest">Moment</span>
-          <span className="text-center text-foreground-subtlest" title="In-app card">Card</span>
-          <span className="text-center text-foreground-subtlest" title="Windows notification (with Deliver to: Per moment); with the other choices either tick just means on">Windows</span>
-          <span className="text-center text-foreground-subtlest" title="Seconds on screen; 0 = until you dismiss it">Seconds</span>
-          <span className="text-center text-foreground-subtlest" title="The thing that changed glows for a while">Glow</span>
-          <span className="text-center text-foreground-subtlest" title="Minutes the glow lasts">Glow min</span>
+          <span className="text-foreground-subtlest">{fmt("zaicode.settings.notifications.colMoment")}</span>
+          <span className="text-center text-foreground-subtlest" title={fmt("zaicode.settings.notifications.colCardHint")}>{fmt("zaicode.settings.notifications.colCard")}</span>
+          <span className="text-center text-foreground-subtlest" title={fmt("zaicode.settings.notifications.colWindowsHint")}>{fmt("zaicode.settings.notifications.colWindows")}</span>
+          <span className="text-center text-foreground-subtlest" title={fmt("zaicode.settings.notifications.colSecondsHint")}>{fmt("zaicode.settings.notifications.colSeconds")}</span>
+          <span className="text-center text-foreground-subtlest" title={fmt("zaicode.settings.notifications.colGlowHint")}>{fmt("zaicode.settings.notifications.colGlow")}</span>
+          <span className="text-center text-foreground-subtlest" title={fmt("zaicode.settings.notifications.colGlowMinHint")}>{fmt("zaicode.settings.notifications.colGlowMin")}</span>
           <span />
           {groups.map((group) => (
             <GroupRows key={group} group={group} settings={settings} />
           ))}
         </div>
         <p className="mt-2 text-foreground-subtlest">
-          Glow: after a reset the engine tile, the title-bar meter cell and the exact window row (5h, weekly, …) keep a warm outline for the set minutes; hover shows when it happened.
+          {fmt("zaicode.settings.notifications.glowNote")}
         </p>
       </section>
     </div>
@@ -208,17 +208,19 @@ export function ZaicodeNotificationsSettings() {
 }
 
 function GroupRows({ group, settings }: { group: string; settings: ZaicodeNotifySettings }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string) => intl.formatMessage({ id });
   return (
     <>
-      <span className="col-span-7 mt-1 border-b border-border/60 text-foreground-subtle">{group}</span>
+      <span className="col-span-7 mt-1 border-b border-border/60 text-foreground-subtle">{fmt(`zaicode.settings.notifyGroup.${group.toLowerCase()}`)}</span>
       {ZAICODE_NOTIFY_SCENARIOS.filter((scenario) => scenario.group === group).map((scenario) => {
         const row = settings.scenarios[scenario.id] ?? scenario.defaults;
         return (
           <div key={scenario.id} className="contents">
             {/* One line: the hint follows the label (full text in the tooltip) instead of doubling every row (SRC-087). */}
-            <span className="flex min-w-0 items-baseline gap-2" title={scenario.hint}>
-              <span className="shrink-0 text-foreground">{scenario.label}</span>
-              <span className="min-w-0 truncate text-[10px] text-foreground-subtlest">{scenario.hint}</span>
+            <span className="flex min-w-0 items-baseline gap-2" title={fmt(scenario.hintId)}>
+              <span className="shrink-0 text-foreground">{fmt(scenario.labelId)}</span>
+              <span className="min-w-0 truncate text-[10px] text-foreground-subtlest">{fmt(scenario.hintId)}</span>
             </span>
             <Checkbox className="mx-auto" checked={row.toast} onCheckedChange={(val) => setZaicodeNotifyScenario(scenario.id, { toast: Boolean(val) })} />
             <Checkbox className="mx-auto" checked={row.system} onCheckedChange={(val) => setZaicodeNotifyScenario(scenario.id, { system: Boolean(val) })} />
@@ -235,7 +237,7 @@ function GroupRows({ group, settings }: { group: string; settings: ZaicodeNotify
               </>
             )}
             <button type="button" className="border border-border px-1 text-foreground-subtle hover:bg-hover" onClick={() => sample(scenario.id)}>
-              Test
+              {fmt("zaicode.settings.notifications.testButton")}
             </button>
           </div>
         );

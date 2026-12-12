@@ -72,7 +72,7 @@ test("T-684: Clear All, session delete and evidence delete all run directly", ()
   assert.match(clearAll, /await executeCleanup\("ALL_SESSIONS"\);/);
 
   const middleClick = source("TaskListItem.tsx");
-  assert.match(middleClick, /await taskService\.deleteTask\(\{ workspacePath, taskId: task\.taskId \}\)/);
+  assert.match(middleClick, /await taskService\.deleteTask\(\s*zaicodeTaskRowDeleteTarget\(\{\s*workspacePath,\s*taskId: task\.taskId,/);
 
   const evidence = source("zaicode/ZaicodeDriftMarker.tsx");
   assert.match(evidence, /await fileService\.deleteFiles\(\{ paths \}\)/);
@@ -85,7 +85,7 @@ test("T-684: non-delete confirmations are preserved", () => {
   const logout = source("root/useRootWorkspaceActions.ts");
   assert.match(logout, /requestConfirmation\(\{\s*title: intl\.formatMessage\(\{ id: "logout\.confirm\.title"/);
   const importSettings = source("settings/ZaicodeSessionTextSettings.tsx");
-  assert.match(importSettings, /Import Session text settings\?/);
+  assert.match(importSettings, /fmt\("zaicode\.sessionText\.settings\.importConfirmTitle"\)/);
   const offPeakCancel = source("settings/AutomationsSection.tsx");
   assert.match(offPeakCancel, /id: "offPeak\.cancel\.title"/);
 });

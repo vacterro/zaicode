@@ -28,6 +28,8 @@ import {
 import { ZAICODE_PALETTES, ZAICODE_PALETTE_NONE, findZaicodePalette, type ZaicodePaletteTokens } from "@/zaicode/zaicodePalettes.js";
 import { ColorField, ContrastReport, StudioPreview, StudioSection, studioButton } from "./ZaicodeColorParts.js";
 import { ZaicodeDiamondSettings } from "./ZaicodeDiamondSettings.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
+
 
 /**
  * Settings -> ZAICODE -> Colors: the Color Studio (SRC-035). Pick a theme,
@@ -35,11 +37,11 @@ import { ZaicodeDiamondSettings } from "./ZaicodeDiamondSettings.js";
  * override single app colours. Everything applies live; Undo steps back.
  */
 
-const ADJUSTERS: readonly { key: keyof ZaicodeColorAdjust; label: string; min: number; max: number; unit: string }[] = [
-  { key: "hue", label: "Hue", min: -180, max: 180, unit: "°" },
-  { key: "saturation", label: "Saturation", min: -100, max: 100, unit: "" },
-  { key: "lightness", label: "Lightness", min: -50, max: 50, unit: "" },
-  { key: "contrast", label: "Contrast", min: -50, max: 50, unit: "" },
+const ADJUSTERS: readonly { key: keyof ZaicodeColorAdjust; labelId: string; min: number; max: number; unit: string }[] = [
+  { key: "hue", labelId: "zaicode.settings.colourStudio.adjustHue", min: -180, max: 180, unit: "°" },
+  { key: "saturation", labelId: "zaicode.settings.colourStudio.adjustSaturation", min: -100, max: 100, unit: "" },
+  { key: "lightness", labelId: "zaicode.settings.colourStudio.adjustLightness", min: -50, max: 50, unit: "" },
+  { key: "contrast", labelId: "zaicode.settings.colourStudio.adjustContrast", min: -50, max: 50, unit: "" },
 ];
 
 function readLiveVariable(name: string): string {
@@ -48,6 +50,8 @@ function readLiveVariable(name: string): string {
 }
 
 export function ZaicodeColorSettings() {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const { palette: activeSlug, presentation } = useZaicodeAppearance();
   const studio = useZaicodeColorStudio();
   const active = findAnyZaicodePalette(activeSlug);
@@ -74,10 +78,10 @@ export function ZaicodeColorSettings() {
     let slug = active.slug;
     if (!own) {
       const copy = createZaicodeCustomPalette(active.slug);
-      if (!copy) return setMessage("Too many own themes: delete one first.");
+      if (!copy) return setMessage(fmt("zaicode.settings.colourStudio.tooManyThemes"));
       slug = copy;
       setZaicodePalette(copy);
-      setMessage(`"${active.label}" is built in: your changes went into your own copy.`);
+      setMessage(fmt("zaicode.settings.colourStudio.builtInCopied", { label: active.label }));
     }
     setZaicodeCustomToken(slug, key, hex);
   };
@@ -86,21 +90,21 @@ export function ZaicodeColorSettings() {
 
   return (
     <div className="flex flex-col gap-3 text-ui-xs" data-zaicode-color-studio>
-      <StudioSection title="Interface style" hint="Presentation changes independently of theme colors.">
-        <div role="radiogroup" aria-label="Interface style" className="flex flex-wrap gap-1">
-          {ZAICODE_PRESENTATIONS.map((preset) => <button key={preset.id} type="button" role="radio" aria-checked={presentation === preset.id} title={preset.hint} data-zaicode-style-preset={preset.id} className={cn(studioButton, presentation === preset.id && "bg-selected")} onClick={() => setZaicodePresentation(preset.id)}>{preset.label}</button>)}
+      <StudioSection title={fmt("zaicode.settings.colourStudio.interfaceStyle")} hint={fmt("zaicode.settings.colourStudio.interfaceStyleHint")}>
+        <div role="radiogroup" aria-label={fmt("zaicode.settings.colourStudio.interfaceStyle")} className="flex flex-wrap gap-1">
+          {ZAICODE_PRESENTATIONS.map((preset) => <button key={preset.id} type="button" role="radio" aria-checked={presentation === preset.id} title={fmt(preset.hintId)} data-zaicode-style-preset={preset.id} className={cn(studioButton, presentation === preset.id && "bg-selected")} onClick={() => setZaicodePresentation(preset.id)}>{fmt(preset.labelId)}</button>)}
         </div>
       </StudioSection>
       <StudioSection
-        title="Color Studio"
-        hint="Theme, then your own colours, then whole-palette shifts, then single-colour overrides — the later step wins. Changes apply live."
+        title={fmt("zaicode.settings.colourStudio.title")}
+        hint={fmt("zaicode.settings.colourStudio.intro")}
         right={
-          <button type="button" className={studioButton} disabled={!canUndoZaicodeColors()} onClick={undoZaicodeColors} title="Step back one colour change">
-            Undo
+          <button type="button" className={studioButton} disabled={!canUndoZaicodeColors()} onClick={undoZaicodeColors} title={fmt("zaicode.settings.colourStudio.stepBack")}>
+            {fmt("zaicode.settings.colourStudio.undo")}
           </button>
         }
       >
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-1" role="radiogroup" aria-label="Theme">
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-1" role="radiogroup" aria-label={fmt("zaicode.colorSettings.theme")}>
           {themes.map((theme) => (
             <button
               key={theme.slug}
@@ -112,7 +116,7 @@ export function ZaicodeColorSettings() {
                 activeSlug === theme.slug ? "border-[var(--zaicode-highlight,var(--color-border-hover))] bg-selected" : "border-border hover:bg-hover",
               )}
               onClick={() => setZaicodePalette(theme.slug)}
-              title={isZaicodeCustomPalette(theme.slug) ? "Your own theme" : "Built-in theme"}
+              title={isZaicodeCustomPalette(theme.slug) ? fmt("zaicode.settings.colourStudio.ownTheme") : fmt("zaicode.settings.colourStudio.builtInTheme")}
             >
               {(["background", "surface", "textPrimary", "borderHighlight"] as const).map((key) => (
                 <span key={key} aria-hidden className="size-3 shrink-0 border border-black/60" style={{ background: theme.tokens[key] }} />
@@ -130,7 +134,7 @@ export function ZaicodeColorSettings() {
             className={cn("border px-1 py-0.5 text-left", activeSlug === ZAICODE_PALETTE_NONE ? "border-[var(--zaicode-highlight,var(--color-border-hover))] bg-selected" : "border-border hover:bg-hover")}
             onClick={() => setZaicodePalette(ZAICODE_PALETTE_NONE)}
           >
-            Upstream colours
+            {fmt("zaicode.settings.colourStudio.upstreamColours")}
           </button>
         </div>
         <div className="mt-2 flex flex-wrap items-center gap-1">
@@ -142,11 +146,11 @@ export function ZaicodeColorSettings() {
               const slug = active ? createZaicodeCustomPalette(active.slug) : null;
               if (slug) {
                 setZaicodePalette(slug);
-                flash("Own copy made: edit any colour below.");
+                flash(fmt("zaicode.settings.colourStudio.ownCopyMade"));
               }
             }}
           >
-            Make my own copy
+            {fmt("zaicode.settings.colourStudio.makeOwnCopy")}
           </button>
           {own ? (
             renaming === own.slug ? (
@@ -165,14 +169,14 @@ export function ZaicodeColorSettings() {
               />
             ) : (
               <button type="button" className={studioButton} onClick={() => setRenaming(own.slug)}>
-                Rename
+                {fmt("zaicode.settings.colourStudio.rename")}
               </button>
             )
           ) : null}
           {own ? (
             confirmDelete ? (
               <span className="flex items-center gap-1">
-                <span className="text-foreground-subtle">Delete “{own.label}”?</span>
+                <span className="text-foreground-subtle">{fmt("zaicode.settings.colourStudio.deleteConfirm", { label: own.label })}</span>
                 <button
                   type="button"
                   className="border border-destructive px-1.5 text-destructive hover:bg-hover"
@@ -182,15 +186,15 @@ export function ZaicodeColorSettings() {
                     setConfirmDelete(false);
                   }}
                 >
-                  Delete
+                  {fmt("zaicode.settings.colourStudio.delete")}
                 </button>
                 <button type="button" className={studioButton} onClick={() => setConfirmDelete(false)}>
-                  Keep
+                  {fmt("zaicode.settings.colourStudio.keep")}
                 </button>
               </span>
             ) : (
               <button type="button" className={studioButton} onClick={() => setConfirmDelete(true)}>
-                Delete…
+                {fmt("zaicode.settings.colourStudio.deleteEllipsis")}
               </button>
             )
           ) : null}
@@ -202,19 +206,19 @@ export function ZaicodeColorSettings() {
               const json = active ? exportZaicodePalette(active.slug) : null;
               if (!json) return;
               void navigator.clipboard?.writeText(json).then(
-                () => flash("Theme copied as JSON: paste it anywhere, or into Import on another machine."),
+                () => flash(fmt("zaicode.settings.colourStudio.copiedJson")),
                 () => setImportText(json),
               );
             }}
           >
-            Export (copy JSON)
+            {fmt("zaicode.settings.colourStudio.exportCopyJson")}
           </button>
           <span className="mx-1 h-4 border-l border-border" />
-          <span className="text-foreground-subtle">From one colour</span>
-          <input type="color" aria-label="Seed colour" className="h-5 w-7 border border-border p-0" value={seed.toLowerCase()} onChange={(event) => setSeed(event.target.value)} />
+          <span className="text-foreground-subtle">{fmt("zaicode.settings.colourStudio.fromOneColour")}</span>
+          <input type="color" aria-label={fmt("zaicode.settings.colourStudio.seedColour")} className="h-5 w-7 border border-border p-0" value={seed.toLowerCase()} onChange={(event) => setSeed(event.target.value)} />
           <label className="flex items-center gap-1 text-foreground cursor-pointer select-none">
             <Checkbox checked={seedDark} onCheckedChange={(val) => setSeedDark(Boolean(val))} />
-            dark
+            {fmt("zaicode.settings.colourStudio.dark")}
           </label>
           <button
             type="button"
@@ -223,17 +227,17 @@ export function ZaicodeColorSettings() {
               const slug = createZaicodeCustomPalette(ZAICODE_PALETTES[0]!.slug, `From ${seed.toUpperCase()}`, generateZaicodePalette(seed, seedDark));
               if (slug) {
                 setZaicodePalette(slug);
-                flash("A whole theme from one colour: tune any colour below.");
+                flash(fmt("zaicode.settings.colourStudio.seedHint"));
               }
             }}
           >
-            Create
+            {fmt("zaicode.settings.colourStudio.create")}
           </button>
         </div>
         <div className="mt-2 flex flex-wrap items-start gap-1">
           <textarea
             className="h-12 min-w-[240px] flex-1 border border-border bg-background px-1 font-mono text-foreground"
-            placeholder='Import: paste a theme JSON ({"label": "...", "tokens": {"background": "#101010", ...}})'
+            placeholder={fmt("zaicode.settings.colourStudio.importPlaceholder")}
             value={importText}
             onChange={(event) => setImportText(event.target.value)}
           />
@@ -246,10 +250,10 @@ export function ZaicodeColorSettings() {
               if ("error" in result) return flash(result.error);
               setZaicodePalette(result.slug);
               setImportText("");
-              flash("Theme imported and switched on.");
+              flash(fmt("zaicode.settings.colourStudio.imported"));
             }}
           >
-            Import
+            {fmt("zaicode.settings.colourStudio.import")}
           </button>
         </div>
         {message ? (
@@ -261,24 +265,24 @@ export function ZaicodeColorSettings() {
 
       {active && shownTokens ? (
         <StudioSection
-          title={`Colours of “${active.label}”`}
-          hint={own ? "Your own theme: every colour is yours. ↺ returns one colour to the theme it was made from." : "Built-in theme: the first change makes your own copy (the built-in stays as it is)."}
+          title={fmt("zaicode.settings.colourStudio.coloursOf", { label: active.label })}
+          hint={own ? fmt("zaicode.settings.colourStudio.ownHint") : fmt("zaicode.settings.colourStudio.builtInHint")}
         >
           <ContrastReport tokens={shownTokens} />
           <div className="mt-2 grid gap-3 lg:grid-cols-2">
             {ZAICODE_TOKEN_GROUPS.map((group) => (
-              <div key={group.title} className="flex flex-col gap-1">
-                <span className="border-b border-border/60 text-foreground-subtle">{group.title}</span>
+              <div key={group.titleId} className="flex flex-col gap-1">
+                <span className="border-b border-border/60 text-foreground-subtle">{fmt(group.titleId)}</span>
                 {group.tokens.map((token) => {
                   const baseColor = own ? findZaicodePalette(own.base)?.tokens[token.key] : null;
                   return (
-                    <div key={token.key} className="grid grid-cols-[110px_auto_1fr] items-center gap-2" title={token.hint}>
-                      <span className="truncate text-foreground">{token.label}</span>
-                      <ColorField value={active.tokens[token.key]} title={token.label} onChange={(hex) => editToken(token.key, hex)} />
+                    <div key={token.key} className="grid grid-cols-[110px_auto_1fr] items-center gap-2" title={fmt(token.hintId)}>
+                      <span className="truncate text-foreground">{fmt(token.labelId)}</span>
+                      <ColorField value={active.tokens[token.key]} title={fmt(token.labelId)} onChange={(hex) => editToken(token.key, hex)} />
                       <span className="flex min-w-0 items-center gap-1">
-                        <span className="truncate text-foreground-subtlest">{token.hint}</span>
+                        <span className="truncate text-foreground-subtlest">{fmt(token.hintId)}</span>
                         {own && baseColor && baseColor !== own.tokens[token.key] ? (
-                          <button type="button" className={studioButton} title={`Back to ${baseColor}`} onClick={() => resetZaicodeCustomToken(own.slug, token.key)}>
+                          <button type="button" className={studioButton} title={fmt("zaicode.settings.colourStudio.backTo", { base: baseColor })} onClick={() => resetZaicodeCustomToken(own.slug, token.key)}>
                             ↺
                           </button>
                         ) : null}
@@ -293,24 +297,24 @@ export function ZaicodeColorSettings() {
       ) : null}
 
       <StudioSection
-        title="Shift everything"
-        hint="Moves every colour of the theme together, so it stays in harmony: warmer, colder, softer, brighter."
+        title={fmt("zaicode.settings.colourStudio.shiftEverything")}
+        hint={fmt("zaicode.settings.colourStudio.shiftHint")}
         right={
           <button type="button" className={studioButton} onClick={() => resetZaicodeColorStudioLayer("adjust")}>
-            Reset shifts
+            {fmt("zaicode.settings.colourStudio.resetShifts")}
           </button>
         }
       >
         <div className="grid grid-cols-[90px_1fr_48px] items-center gap-x-2 gap-y-1">
           {ADJUSTERS.map((adjuster) => (
             <div key={adjuster.key} className="contents">
-              <span className="text-foreground-subtle">{adjuster.label}</span>
+              <span className="text-foreground-subtle">{fmt(adjuster.labelId)}</span>
               <input
                 type="range"
                 min={adjuster.min}
                 max={adjuster.max}
                 value={studio.adjust[adjuster.key]}
-                aria-label={adjuster.label}
+                aria-label={fmt(adjuster.labelId)}
                 onChange={(event) => setZaicodeColorAdjust({ [adjuster.key]: Number(event.target.value) })}
                 onDoubleClick={() => setZaicodeColorAdjust({ [adjuster.key]: 0 })}
               />
@@ -322,24 +326,24 @@ export function ZaicodeColorSettings() {
             </div>
           ))}
         </div>
-        <p className="mt-1 text-foreground-subtlest">Double-click a slider to put it back to 0. Shifts apply to built-in and own themes alike.</p>
+        <p className="mt-1 text-foreground-subtlest">{fmt("zaicode.settings.colourStudio.sliderNote")}</p>
       </StudioSection>
 
       <StudioSection
-        title="Single colours"
-        hint="Any one app colour, whatever the theme says: e.g. only the sidebar, only borders, only the terminal. An override wins over everything above."
+        title={fmt("zaicode.settings.colourStudio.singleColours")}
+        hint={fmt("zaicode.settings.colourStudio.singleHint")}
         right={
           <>
-            <span className="text-foreground-subtle">{Object.keys(studio.overrides).length} overridden</span>
+            <span className="text-foreground-subtle">{fmt("zaicode.settings.colourStudio.overriddenCount", { count: Object.keys(studio.overrides).length })}</span>
             <button type="button" className={studioButton} disabled={Object.keys(studio.overrides).length === 0} onClick={() => resetZaicodeColorStudioLayer("overrides")}>
-              Clear all
+              {fmt("zaicode.settings.colourStudio.clearAll")}
             </button>
           </>
         }
       >
         <input
           className="mb-1 w-full border border-border bg-background px-1 text-foreground"
-          placeholder="Filter: sidebar, border, text, terminal…"
+          placeholder={fmt("zaicode.settings.colourStudio.filterPlaceholder")}
           value={filter}
           onChange={(event) => setFilter(event.target.value)}
         />
@@ -352,7 +356,7 @@ export function ZaicodeColorSettings() {
                   {name.replace(/^--(color-)?/, "")}
                 </span>
                 <ColorField value={overridden ?? live[name] ?? ""} title={name} onChange={(hex) => setZaicodeColorOverride(name, hex)} />
-                <button type="button" className={cn(studioButton, !overridden && "invisible")} title="Remove this override" onClick={() => setZaicodeColorOverride(name, null)}>
+                <button type="button" className={cn(studioButton, !overridden && "invisible")} title={fmt("zaicode.settings.colourStudio.removeOverride")} onClick={() => setZaicodeColorOverride(name, null)}>
                   ✕
                 </button>
               </div>
@@ -363,7 +367,7 @@ export function ZaicodeColorSettings() {
 
       <ZaicodeDiamondSettings />
 
-      <StudioSection title="Preview" hint="Drawn with the live colours; the whole app changes the same way.">
+      <StudioSection title={fmt("zaicode.settings.colourStudio.preview")} hint={fmt("zaicode.settings.colourStudio.previewNote")}>
         <StudioPreview />
       </StudioSection>
     </div>

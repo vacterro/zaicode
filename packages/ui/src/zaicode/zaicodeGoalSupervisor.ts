@@ -220,12 +220,12 @@ export function mayContinueZaicodeGoal(
   intentId: string,
   /** T-650/MODE-2 §13: continuation safety cap or full elapsed-time resource envelope. */
   continuationLimitOrBudget?: number | ZaicodeGoalContinuationBudgetSpec,
-): { send: boolean; reason: string } {
+): { send: boolean; reason: string; reasonId?: string } {
   const intent = intents.get(intentId);
-  if (!intent) return { send: false, reason: "no such goal intent" };
-  if (intent.stopped) return { send: false, reason: "the operator stopped this goal" };
-  if (intent.outcome === "complete") return { send: false, reason: "the goal is complete" };
-  if (intent.outcome === "blocked") return { send: false, reason: "the goal is blocked on a real dependency" };
+  if (!intent) return { send: false, reason: "no such goal intent", reasonId: "zaicode.goalReason.noIntent" };
+  if (intent.stopped) return { send: false, reason: "the operator stopped this goal", reasonId: "zaicode.goalReason.operatorStopped" };
+  if (intent.outcome === "complete") return { send: false, reason: "the goal is complete", reasonId: "zaicode.goalReason.complete" };
+  if (intent.outcome === "blocked") return { send: false, reason: "the goal is blocked on a real dependency", reasonId: "zaicode.goalReason.blockedDependency" };
   const budgetCheck = checkZaicodeGoalContinuationBudget({
     intentId,
     continuations: intent.continuations,
@@ -233,9 +233,12 @@ export function mayContinueZaicodeGoal(
     defaultLimit: ZAICODE_GOAL_MAX_CONTINUATIONS,
     continuationLimitOrBudget,
   });
-  if (!budgetCheck.allowed) return { send: false, reason: budgetCheck.reason ?? "continuation budget exhausted" };
-  if (intent.pending) return { send: false, reason: "a continuation is already in flight" };
-  return { send: true, reason: "the goal is still open" };
+  if (!budgetCheck.allowed) {
+    const reason = budgetCheck.reason ?? "continuation budget exhausted";
+    return { send: false, reason, reasonId: ZAICODE_GOAL_REASON_IDS[reason] };
+  }
+  if (intent.pending) return { send: false, reason: "a continuation is already in flight", reasonId: "zaicode.goalReason.alreadyInFlight" };
+  return { send: true, reason: "the goal is still open", reasonId: "zaicode.goalReason.stillOpen" };
 }
 
 /** Record that one automatic continuation went out; sets the in-flight mark. */
@@ -271,16 +274,16 @@ export function claimZaicodeGoalContinuation(
   now: number = Date.now(),
   /** T-650/MODE-2 §13: derived allowance or elapsed-time budget envelope. */
   continuationLimitOrBudget?: number | ZaicodeGoalContinuationBudgetSpec,
-): { claimed: true; intent: ZaicodeGoalIntent } | { claimed: false; reason: string } {
+): { claimed: true; intent: ZaicodeGoalIntent } | { claimed: false; reason: string; reasonId?: string } {
   const gate = mayContinueZaicodeGoal(
     intentId,
     typeof continuationLimitOrBudget === "object" && continuationLimitOrBudget !== null
       ? { nowMs: now, ...continuationLimitOrBudget }
       : continuationLimitOrBudget,
   );
-  if (!gate.send) return { claimed: false, reason: gate.reason };
+  if (!gate.send) return { claimed: false, reason: gate.reason, ...(gate.reasonId ? { reasonId: gate.reasonId } : {}) };
   const intent = recordZaicodeGoalContinuation(intentId, now);
-  if (!intent) return { claimed: false, reason: "no such goal intent" };
+  if (!intent) return { claimed: false, reason: "no such goal intent", reasonId: "zaicode.goalReason.noIntent" };
   return { claimed: true, intent };
 }
 
@@ -346,16 +349,47 @@ export function detachZaicodeGoalSupervision(projectKey: string): number {
  * The compact truthful readout. One short line, the operator words, never a
  * cockpit: Auto Goal ON/OFF is the switch business; this is the goal.
  */
-export function describeZaicodeGoalState(autoGoalEnabled: boolean, intent: ZaicodeGoalIntent | null): string {
-  if (!intent) return autoGoalEnabled ? "Auto Goal ON" : "Auto Goal OFF";
-  const prefix = autoGoalEnabled ? "Auto Goal ON" : "Auto Goal OFF";
-  let state = "Goal stopped";
-  if (intent.outcome === "active") state = "Goal active";
-  else if (intent.outcome === "recovering") state = "Goal recovering";
-  else if (intent.outcome === "waiting") state = "Goal waiting";
-  else if (intent.outcome === "blocked") state = "Goal blocked";
-  else if (intent.outcome === "complete") state = "Goal complete";
-  return prefix + " - " + state;
+export const ZAICODE_GOAL_STATE_EN: Record<string, string> = {
+  on: "Auto Goal ON",
+  off: "Auto Goal OFF",
+  stopped: "Goal stopped",
+  active: "Goal active",
+  recovering: "Goal recovering",
+  waiting: "Goal waiting",
+  blocked: "Goal blocked",
+  complete: "Goal complete",
+};
+
+export const ZAICODE_GOAL_STATE_IDS: Record<string, string> = {
+  on: "zaicode.goalState.autoGoalOn",
+  off: "zaicode.goalState.autoGoalOff",
+  stopped: "zaicode.goalState.goalStopped",
+  active: "zaicode.goalState.goalActive",
+  recovering: "zaicode.goalState.goalRecovering",
+  waiting: "zaicode.goalState.goalWaiting",
+  blocked: "zaicode.goalState.goalBlocked",
+  complete: "zaicode.goalState.goalComplete",
+};
+
+export function describeZaicodeGoalState(
+  autoGoalEnabled: boolean,
+  intent: ZaicodeGoalIntent | null,
+  fmt?: (id: string, values?: Record<string, string | number>) => string,
+): string {
+  const prefixId = autoGoalEnabled ? "zaicode.goalState.autoGoalOn" : "zaicode.goalState.autoGoalOff";
+  if (!intent) return fmt ? fmt(prefixId) : ZAICODE_GOAL_STATE_EN[autoGoalEnabled ? "on" : "off"]!;
+  const stateKey =
+    intent.outcome === "active" ? "active"
+    : intent.outcome === "recovering" ? "recovering"
+    : intent.outcome === "waiting" ? "waiting"
+    : intent.outcome === "blocked" ? "blocked"
+    : intent.outcome === "complete" ? "complete"
+    : "stopped";
+  if (!fmt) return `${ZAICODE_GOAL_STATE_EN[autoGoalEnabled ? "on" : "off"]!} - ${ZAICODE_GOAL_STATE_EN[stateKey]!}`;
+  return fmt("zaicode.goalState.describeLine", {
+    prefix: fmt(prefixId),
+    state: fmt(ZAICODE_GOAL_STATE_IDS[stateKey]!),
+  });
 }
 
 import { useSyncExternalStore } from "react";
@@ -602,24 +636,57 @@ export interface ZaicodeGoalContinuationFacts {
  * Note what is NOT here: a timer, a counter of idle minutes, or a clock. Every
  * reason below is a fact about the world, and anything absent means "no send".
  */
+export const ZAICODE_GOAL_REASON_IDS: Record<string, string> = {
+  "no such goal intent": "zaicode.goalReason.noIntent",
+  "the operator stopped this goal": "zaicode.goalReason.operatorStopped",
+  "the goal is complete": "zaicode.goalReason.complete",
+  "the goal is blocked on a real dependency": "zaicode.goalReason.blockedDependency",
+  "continuation budget exhausted": "zaicode.goalReason.budgetExhausted",
+  "a continuation is already in flight": "zaicode.goalReason.alreadyInFlight",
+  "the goal is still open": "zaicode.goalReason.stillOpen",
+  "Auto Goal is off for this project": "zaicode.goalReason.autoGoalOff",
+  "every automatic send is stopped": "zaicode.goalReason.allStopped",
+  "the project is switched off": "zaicode.goalReason.projectSwitchedOff",
+  "the turn is still running": "zaicode.goalReason.turnRunning",
+  "the session waits for your answer": "zaicode.goalReason.sessionWaits",
+  "the last turn failed: the retry watch owns it": "zaicode.goalReason.lastTurnFailed",
+  "the goal is not open": "zaicode.goalReason.goalNotOpen",
+  "the handback for this objective still stands: nothing new was published": "zaicode.goalReason.handbackStands",
+  "no turn has ended since this goal was submitted": "zaicode.goalReason.noTurnEnded",
+  "the persisted goal is open after project restoration": "zaicode.goalReason.restoredOpen",
+  "the goal is open and its turn has ended": "zaicode.goalReason.openTurnEnded",
+};
+
+/** Localized form of a goal reason (English mirror when no formatter). */
+export function zaicodeGoalReasonText(
+  reason: string,
+  reasonId: string | undefined,
+  fmt?: (id: string, values?: Record<string, string | number>) => string,
+): string {
+  if (fmt && reasonId) return fmt(reasonId);
+  return reason;
+}
+
 export function zaicodeGoalContinuationAllowed(facts: ZaicodeGoalContinuationFacts): {
   allowed: boolean;
   reason: string;
+  reasonId?: string;
 } {
-  if (!facts.autoGoalOn) return { allowed: false, reason: "Auto Goal is off for this project" };
-  if (facts.halted) return { allowed: false, reason: "every automatic send is stopped" };
-  if (facts.projectDisabled) return { allowed: false, reason: "the project is switched off" };
-  if (facts.running) return { allowed: false, reason: "the turn is still running" };
-  if (facts.waiting) return { allowed: false, reason: "the session waits for your answer" };
-  if (facts.failed) return { allowed: false, reason: "the last turn failed: the retry watch owns it" };
-  if (!facts.goalOpen) return { allowed: false, reason: "the goal is not open" };
+  const deny = (reason: string) => ({ allowed: false, reason, reasonId: ZAICODE_GOAL_REASON_IDS[reason] });
+  if (!facts.autoGoalOn) return deny("Auto Goal is off for this project");
+  if (facts.halted) return deny("every automatic send is stopped");
+  if (facts.projectDisabled) return deny("the project is switched off");
+  if (facts.running) return deny("the turn is still running");
+  if (facts.waiting) return deny("the session waits for your answer");
+  if (facts.failed) return deny("the last turn failed: the retry watch owns it");
+  if (!facts.goalOpen) return deny("the goal is not open");
   if (facts.handbackStands) {
-    return { allowed: false, reason: "the handback for this objective still stands: nothing new was published" };
+    return deny("the handback for this objective still stands: nothing new was published");
   }
-  if (facts.pending) return { allowed: false, reason: "a continuation is already in flight" };
-  if (!facts.sawRunning && !facts.restored) return { allowed: false, reason: "no turn has ended since this goal was submitted" };
-  if (facts.restored && !facts.sawRunning) return { allowed: true, reason: "the persisted goal is open after project restoration" };
-  return { allowed: true, reason: "the goal is open and its turn has ended" };
+  if (facts.pending) return deny("a continuation is already in flight");
+  if (!facts.sawRunning && !facts.restored) return deny("no turn has ended since this goal was submitted");
+  if (facts.restored && !facts.sawRunning) return { allowed: true, reason: "the persisted goal is open after project restoration", reasonId: "zaicode.goalReason.restoredOpen" };
+  return { allowed: true, reason: "the goal is open and its turn has ended", reasonId: "zaicode.goalReason.openTurnEnded" };
 }
 
 /** Re-export the preserved text contract so one import covers both halves. */

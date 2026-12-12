@@ -38,6 +38,7 @@ import {
 } from "./zaicodeDirectorComposerActions.js";
 import { useZaicodeRunningSessions } from "./zaicodeSidebarPrefs.js";
 import { newOperationId } from "./director/directorConfig.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 /**
  * The live Director campaign that holds THIS workspace, plus whether THIS
@@ -64,15 +65,15 @@ function liveSupervisionCampaign(
   return null;
 }
 
-function budgetSummary(campaign: ZaicodeAuditAutopilotCampaign | null): string {
+function budgetSummary(campaign: ZaicodeAuditAutopilotCampaign | null, fmt?: (id: string, values?: Record<string, string | number>) => string): string {
   const config = campaign?.directorConfig;
-  if (!config) return "default policy";
+  if (!config) return fmt ? fmt("zaicode.directorChip.budgetDefaultPolicy") : "default policy";
   const parts: string[] = [];
   parts.push(config.mode === "UNTIL_CLEAN" ? "UNTIL_CLEAN" : `BOUNDED ${config.budgets.maxIterations ?? "?"}`);
-  if (config.budgets.unlimitedModelCalls) parts.push("unlimited calls");
-  else if (config.budgets.maxModelCalls !== null) parts.push(`${config.budgets.maxModelCalls} calls`);
-  if (config.budgets.costCeiling !== null) parts.push(`ceiling ${config.budgets.costCeiling}`);
-  return parts.join(", ") || "no budget limits recorded";
+  if (config.budgets.unlimitedModelCalls) parts.push(fmt ? fmt("zaicode.directorChip.budgetUnlimitedCalls") : "unlimited calls");
+  else if (config.budgets.maxModelCalls !== null && config.budgets.maxModelCalls !== undefined) parts.push(fmt ? fmt("zaicode.directorChip.budgetCalls", { count: config.budgets.maxModelCalls }) : `${config.budgets.maxModelCalls} calls`);
+  if (config.budgets.costCeiling !== null && config.budgets.costCeiling !== undefined) parts.push(fmt ? fmt("zaicode.directorChip.budgetCeiling", { value: config.budgets.costCeiling }) : `ceiling ${config.budgets.costCeiling}`);
+  return parts.join(", ") || (fmt ? fmt("zaicode.directorChip.budgetNoneRecorded") : "no budget limits recorded");
 }
 
 export function ZaicodeDirectorComposerChip({
@@ -88,6 +89,8 @@ export function ZaicodeDirectorComposerChip({
   disabled: boolean;
   className?: string;
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const show = useZaicodeComposerPrefs((state) => state.showDirectorControls);
   const accessor = useServices();
   const { settings, update: updateSettings } = useSettings();
@@ -164,7 +167,7 @@ export function ZaicodeDirectorComposerChip({
     async () => {
       if (!autopilots || starting.current) return false;
       if (!defaultModelId && !savedConfig?.modelId && !savedConfig?.modelPolicy.projectModelIds[workspaceKey]) {
-        toast("Director model is not available yet; try again in a moment", { variant: "warning" });
+        toast(fmt("zaicode.directorChip.modelUnavailableToast"), { variant: "warning" });
         return false;
       }
       const modelId = defaultModelId || savedConfig?.modelId || "";
@@ -192,7 +195,7 @@ export function ZaicodeDirectorComposerChip({
             },
           ],
         });
-        toast(`Director supervision is ON for this session (${directorConfig.mode})`, { variant: "info" });
+        toast(fmt("zaicode.directorChip.supervisionOnToast", { mode: directorConfig.mode }), { variant: "info" });
         return true;
       } catch (error) {
         toast(error instanceof Error ? error.message : String(error), { variant: "warning" });
@@ -201,7 +204,7 @@ export function ZaicodeDirectorComposerChip({
         starting.current = false;
       }
     },
-    [autopilots, defaultModelId, projectName, savedConfig, sessionId, updateSettings, workspaceKey, workspacePath],
+    [autopilots, defaultModelId, fmt, projectName, savedConfig, sessionId, updateSettings, workspaceKey, workspacePath],
   );
   if (!show || !autopilots) return null;
 
@@ -225,7 +228,7 @@ export function ZaicodeDirectorComposerChip({
           liveCampaign.autopilotId,
         )
         .then(() =>
-          toast(enabled ? "Director supervision restored for this project" : "Director supervision detached for this project"),
+          toast(fmt(enabled ? "zaicode.directorChip.supervisionRestoredToast" : "zaicode.directorChip.supervisionDetachedToast")),
         )
         .catch((error: unknown) =>
           toast(error instanceof Error ? error.message : String(error), { variant: "warning" }),
@@ -245,7 +248,7 @@ export function ZaicodeDirectorComposerChip({
     });
     const enqueue = autopilots.enqueueDirectorOneshot?.bind(autopilots);
     if (!enqueue) {
-      toast("This build has no durable one-shot queue yet", { variant: "warning" });
+      toast(fmt("zaicode.directorChip.noQueueToast"), { variant: "warning" });
       return;
     }
     void (async () => {
@@ -259,14 +262,12 @@ export function ZaicodeDirectorComposerChip({
           executionMode: decision.action === "queue-oneshot" ? "AFTER_TURN" : "IMMEDIATE",
         });
         if (decision.action === "queue-oneshot") {
-          toast("One-shot audit queued for the end of this turn");
+          toast(fmt("zaicode.directorChip.queuedEndOfTurnToast"));
           return;
         }
         const admitted = await autopilots.admitDirectorOneshots?.({ immediateRecordId: record.id });
         toast(
-          admitted && admitted.admitted > 0
-            ? "One-shot audit admitted"
-            : "One-shot audit queued for a safe workspace boundary",
+          fmt(admitted && admitted.admitted > 0 ? "zaicode.directorChip.auditAdmittedToast" : "zaicode.directorChip.auditQueuedBoundaryToast"),
         );
       } catch (error) {
         toast(error instanceof Error ? error.message : String(error), { variant: "warning" });
@@ -277,16 +278,16 @@ export function ZaicodeDirectorComposerChip({
   const cancelQueuedAudit = () => {
     if (!queuedForThisSession) return;
     void autopilots.cancelDirectorOneshot?.(queuedForThisSession.id)
-      .then((result) => toast(result.cancelled ? "Queued audit cancelled" : result.reason))
+      .then((result) => toast(result.cancelled ? fmt("zaicode.directorChip.auditCancelledToast") : result.reason))
       .catch((error: unknown) => toast(error instanceof Error ? error.message : String(error), { variant: "warning" }));
   };
 
   const effectiveModel = savedConfig?.modelId || defaultModelId;
   const supervisionTitle = projectSupervised
-    ? "Detach Director supervision for this project"
-    : `DIRECTOR: turn supervision ON for this session's project (${
-        savedConfig ? savedConfig.mode : "UNTIL_CLEAN, default call limit"
-      }${effectiveModel ? `; model ${effectiveModel}` : ""})`;
+    ? fmt("zaicode.directorChip.detachTitle")
+    : fmt("zaicode.directorChip.turnOnTitle", {
+        mode: savedConfig ? savedConfig.mode : fmt("zaicode.directorChip.defaultCallLimit"),
+      }) + (effectiveModel ? fmt("zaicode.directorChip.modelSuffix", { model: effectiveModel }) : "");
 
   return (
     <span
@@ -316,9 +317,9 @@ export function ZaicodeDirectorComposerChip({
           "flex items-center gap-1 border border-border px-1.5 py-0.5 text-ui-xs text-foreground-subtle hover:bg-hover hover:text-foreground",
           queuedForThisSession && "text-[var(--zaicode-highlight,var(--color-warning))]",
         )}
-        title={`One-shot AUDIT + repair (BOUNDED 1), pinned to this session${
-          liveCampaign ? `; live supervision policy: ${budgetSummary(liveCampaign)}` : ""
-        }. Ctrl+click requests the earliest safe workspace boundary.`}
+        title={`${fmt("zaicode.directorChip.oneshotTitleBase")}${
+          liveCampaign ? fmt("zaicode.directorChip.oneshotTitleLive", { policy: budgetSummary(liveCampaign, fmt) }) : ""
+        }${fmt("zaicode.directorChip.oneshotTitleSuffix")}`}
         disabled={disabled}
         onClick={onOneshotClick}
         data-zaicode-director-oneshot
@@ -330,8 +331,8 @@ export function ZaicodeDirectorComposerChip({
         <button
           type="button"
           className="shrink-0 border border-border p-0.5 text-foreground-subtle hover:bg-hover hover:text-foreground"
-          title="Cancel queued audit"
-          aria-label="Cancel queued audit"
+          title={fmt("zaicode.directorChip.cancelAuditTitle")}
+          aria-label={fmt("zaicode.directorChip.cancelAuditTitle")}
           onClick={cancelQueuedAudit}
         >
           <X className="size-3.5" />

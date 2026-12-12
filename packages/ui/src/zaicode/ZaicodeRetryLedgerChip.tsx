@@ -6,6 +6,7 @@ import { useZaicodeUiPrefs } from "./zaicodeUiPrefs.js";
 import { useZaicodeSessionBriefs } from "./zaicodeContinue.js";
 import { getZaicodeRecoveryStatus } from "./zaicodeBackgroundSupervisor.js";
 import { useZaicodeSecondNow } from "./zaicodeSecondClock.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 /**
  * SRC-082 & T-505: an automatic retry or recovery that nobody can see is a hole.
@@ -15,6 +16,8 @@ import { useZaicodeSecondNow } from "./zaicodeSecondClock.js";
  * Nothing is drawn when nothing is scheduled/recovering and nothing is halted.
  */
 export function ZaicodeRetryLedgerChip() {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const pending = useZaicodeRetryLedger((state) => state.pending);
   const halted = useZaicodeRetryLedger((state) => state.halted);
   const briefs = useZaicodeSessionBriefs((state) => state.sessions);
@@ -43,7 +46,7 @@ export function ZaicodeRetryLedgerChip() {
     // Persisted: the setting goes off too, so a restart does not bring the knocking back.
     useZaicodeUiPrefs.getState().update({ autoRetry: false });
     useZaicodeRetryLedger.getState().halt();
-    toast("Automatic retries stopped for every session. Turn them back on here or in Settings > Workers.", { durationMs: 6000 });
+    toast(fmt("zaicode.retryLedger.haltedTitle"), { durationMs: 6000 });
   };
   const resume = () => {
     useZaicodeUiPrefs.getState().update({ autoRetry: true });
@@ -66,11 +69,11 @@ export function ZaicodeRetryLedgerChip() {
   const totalCount = entries.length + recovering.length;
 
   const title = halted
-    ? "Automatic retries are stopped. Click to allow them again (they still need the sidebar Auto ON)."
+    ? fmt("zaicode.retryLedger.stoppedTitle")
     : [
-        "Scheduled retries & active recoveries (click: stop them all):",
-        ...entries.map((entry) => `${entry.title} · attempt ${entry.attempt} in ${Math.max(0, Math.ceil((entry.nextAt - now) / 1000))} s (${entry.source})`),
-        ...recovering.map(({ brief, recovery }) => `${brief.title} · ${recovery.status} (${recovery.selectedRoute ?? recovery.lastFailedRoute ?? "current"}) in ${recovery.nextProbeTime ? Math.max(0, Math.ceil((recovery.nextProbeTime - now) / 1000)) : 0} s`),
+        fmt("zaicode.retryLedger.scheduledHeading"),
+        ...entries.map((entry) => fmt("zaicode.retryLedger.entryLine", { title: entry.title, attempt: entry.attempt, seconds: Math.max(0, Math.ceil((entry.nextAt - now) / 1000)), source: entry.source })),
+        ...recovering.map(({ brief, recovery }) => fmt("zaicode.retryLedger.recoveryLine", { title: brief.title, status: recovery.status, route: recovery.selectedRoute ?? recovery.lastFailedRoute ?? fmt("zaicode.retryLedger.currentRoute"), seconds: recovery.nextProbeTime ? Math.max(0, Math.ceil((recovery.nextProbeTime - now) / 1000)) : 0 })),
       ].join("\n");
 
   // Calm operator pass: a quiet one-line status, not a full-width button
@@ -88,17 +91,17 @@ export function ZaicodeRetryLedgerChip() {
       )}
       <span className="min-w-0 flex-1 truncate" title={title}>
         {halted
-          ? "Auto-retry stopped"
-          : `Retry / recovery ${totalCount} · next ${seconds} s`}
+          ? fmt("zaicode.retryLedger.stoppedWord")
+          : fmt("zaicode.retryLedger.summaryTitle", { total: totalCount, seconds })}
       </span>
       <button
         type="button"
         className="shrink-0 border border-border px-1.5 py-px text-foreground-subtle hover:bg-hover hover:text-foreground"
         title={title}
-        aria-label={halted ? "Allow automatic retries again" : "Stop all automatic retries"}
+        aria-label={fmt(halted ? "zaicode.retryLedger.allowTitle" : "zaicode.retryLedger.stopTitle")}
         onClick={halted ? resume : stopAll}
       >
-        {halted ? "Allow" : "Stop all"}
+        {halted ? fmt("zaicode.retryLedger.allowWord") : fmt("zaicode.retryLedger.stopAllWord")}
       </button>
     </div>
   );

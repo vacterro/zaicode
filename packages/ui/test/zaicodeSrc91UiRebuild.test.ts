@@ -5,6 +5,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { ZCodeIntlProvider } from "../src/i18n/IntlProvider.js";
 import { ZaicodeFolderMenu } from "../src/zaicode/ZaicodeProjectFolderParts.js";
 import { ZaicodeNameField, resolveZaicodeName } from "../src/zaicode/ZaicodeNameField.js";
 import { zaicodeWorkerCloseRequest } from "../src/zaicode/zaicodeWorkerClose.js";
@@ -47,7 +48,7 @@ test("U2 a name field gives back what was typed, tidied, and the fallback when i
 });
 
 test("U3 the name field says what it asks, starts on the suggestion and offers the two ways out", () => {
-  const html = renderToStaticMarkup(createElement(ZaicodeNameField, { initial: "New folder", label: "Folder name", confirmLabel: "Create", onSubmit: () => undefined, onCancel: () => undefined }));
+  const html = renderToStaticMarkup(createElement(ZCodeIntlProvider, { initialLocale: "en-US" }, createElement(ZaicodeNameField, { initial: "New folder", label: "Folder name", confirmLabel: "Create", onSubmit: () => undefined, onCancel: () => undefined })));
   assert.match(html, /Folder name/);
   assert.match(html, /value="New folder"/);
   assert.match(html, /autofocus|autoFocus/i);
@@ -58,7 +59,7 @@ test("U3 the name field says what it asks, starts on the suggestion and offers t
 
 test("U4 the folder menu is there when the header opens it, with Rename and Delete; the old menu rendered nothing", () => {
   const folder = { id: "folder-reviews", name: "Reviews", order: 0, collapsed: false };
-  const html = renderToStaticMarkup(createElement(ZaicodeFolderMenu, { folder, onClose: () => undefined }));
+  const html = renderToStaticMarkup(createElement(ZCodeIntlProvider, { initialLocale: "en-US" }, createElement(ZaicodeFolderMenu, { folder, onClose: () => undefined })));
   assert.match(html, /data-zaicode-folder-menu="folder-reviews"/);
   assert.match(html, /role="menu"/);
   assert.match(html, />Rename folder</);
@@ -70,9 +71,9 @@ test("U4 the folder menu is there when the header opens it, with Rename and Dele
 
 test("U5 New folder asks for the name in a popover and Rename in the menu; Delete folder proceeds directly", () => {
   const parts = source("zaicode/ZaicodeProjectFolderParts.tsx");
-  assert.match(parts, /<ZaicodeNameField\s+initial="New folder"/);
-  assert.match(parts, /confirmLabel="Create"/);
-  assert.match(parts, /confirmLabel="Rename"/);
+  assert.match(parts, /<ZaicodeNameField\s+initial=\{fmt\("zaicode\.folderParts\.newFolder"\)\}/);
+  assert.match(parts, /confirmLabel=\{fmt\("zaicode\.folderParts\.createWord"\)\}/);
+  assert.match(parts, /confirmLabel=\{fmt\("zaicode\.folderParts\.renameWord"\)\}/);
   assert.match(parts, /onClose\(\);\s*deleteFolder\(folder\.id\);/);
   assert.doesNotMatch(parts, /requestConfirmation\(/, "deletion no longer asks for confirmation");
   assert.doesNotMatch(parts, /createFolder\(name\.trim\(\)/, "the old prompt result handling is gone");
@@ -103,7 +104,7 @@ test("U7 Clear all done runs on the first click; a plan reset and the Session te
   assert.equal(clear.indexOf("confirmDialogStore"), -1, "the confirmation store is not even imported");
   const runStart = clear.indexOf("const run = async () => {");
   assert.ok(runStart > 0 && clear.indexOf("archiveZaicodeSessions(byProject)") > runStart, "the tidy-up runs inside the click handler itself");
-  assert.ok(clear.includes("CLEAR ALL DONE") && clear.includes("${describe(plan)}"), "what it will do stays on the button's own tooltip");
+  assert.ok(clear.includes("zaicode.clearDone.buttonTitle") && clear.includes("describe(plan, fmt)"), "what it will do stays on the button's own tooltip");
   // T-299: the number is what CAN run, never what ran; what remains after a run
   // is read back from the reconciled session list, and a second click while the
   // first run is working is refused by the busy guard.
@@ -114,7 +115,7 @@ test("U7 Clear all done runs on the first click; a plan reset and the Session te
   assert.match(clear, /disabled=\{busy \|\| count === 0\}/, "a running cleanup blocks a duplicate click");
   assert.match(clear, /if \(busy \|\| count === 0\) return;/, "the handler itself refuses re-entry");
   assert.match(clear, /remaining: \(\) =>/, "the remaining count is recomputed from the session list, not assumed zero");
-  assert.match(clear, /formatZaicodeClearDoneRun\(result\)/, "the result summary names archived / accepted / skipped / failed apart");
+  assert.match(clear, /formatZaicodeClearDoneRun\(result, fmt\)/, "the result summary names archived / accepted / skipped / failed apart");
   const resets = source("zaicode/ZaicodeCodingPlanResets.tsx");
   const resetAsk = resets.indexOf("requestConfirmation({");
   assert.ok(resetAsk > 0 && resets.indexOf("await resets.reset(kind)") > resetAsk, "a reset is asked for before it is spent");
@@ -124,6 +125,6 @@ test("U7 Clear all done runs on the first click; a plan reset and the Session te
   const importAsk = text.indexOf("requestConfirmation({");
   assert.ok(importAsk > 0 && text.indexOf("store.importDocument(text)") > importAsk, "the import says what it replaces, then asks");
   assert.ok(text.indexOf("if (!confirmed) {") > importAsk && text.indexOf("if (!confirmed) {") < text.indexOf("store.importDocument(text)"), "a declined dialog leaves the settings alone");
-  assert.match(text, /<ZaicodeNameField initial="My text"/, "Save as preset asks for its name in place");
+  assert.match(text, /<ZaicodeNameField initial=\{fmt\("zaicode\.sessionText\.settings\.myText"\)\}/, "Save as preset asks for its name in place");
   assert.match(text, /naming \? \(/);
 });

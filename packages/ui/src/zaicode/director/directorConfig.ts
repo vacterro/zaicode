@@ -126,7 +126,7 @@ export function validateDirectorConcurrencyInput(
   if (concurrencyMode !== "custom") return null;
   const concurrencyCount = Number(String(maxConcurrency).trim());
   if (!Number.isSafeInteger(concurrencyCount) || concurrencyCount < 1) {
-    return "Maximum concurrent audits must be a positive whole number (safe integer).";
+    return "zaicode.director.config.concurrencyInvalid";
   }
   return null;
 }
@@ -144,7 +144,7 @@ export function validateDirectorBudgets(input: {
 }): string | null {
   const boundedCount = Number(input.maxIterations.trim());
   if (input.mode === "BOUNDED" && (!Number.isInteger(boundedCount) || boundedCount < 1)) {
-    return "Maximum iterations must be a positive whole number.";
+    return "zaicode.director.config.iterationsInvalid";
   }
   // SAIHANDOFF XXVI: only CUSTOM carries a number; unlimited/adaptive do not.
   const concurrencyError = validateDirectorConcurrencyInput(input.concurrencyMode, input.maxConcurrency);
@@ -152,23 +152,23 @@ export function validateDirectorBudgets(input: {
   // SAIHANDOFF XXVI §6: recursive autonomy is unlimited by default. Unchecking
   // the continuous-loop box means the operator wants an explicit ceiling.
   if (input.mode === "UNTIL_CLEAN" && !input.unlimitedModelCalls && !input.maxModelCalls.trim()) {
-    return "Enter a model-call limit or keep the continuous loop unlimited.";
+    return "zaicode.director.config.modelCallLimitMissing";
   }
   if (
     !input.unlimitedModelCalls &&
     input.maxModelCalls.trim() &&
     (!Number.isInteger(Number(input.maxModelCalls.trim())) || Number(input.maxModelCalls.trim()) < 1)
   ) {
-    return "Maximum model calls must be a positive whole number.";
+    return "zaicode.director.config.modelCallsInvalid";
   }
   if (
     input.costCeiling.trim() &&
     (!Number.isFinite(Number(input.costCeiling.trim())) || Number(input.costCeiling.trim()) <= 0)
   ) {
-    return "Cost ceiling must be a positive number.";
+    return "zaicode.director.config.costCeilingInvalid";
   }
   if (input.customPolicy && !input.customPrompt.trim()) {
-    return "Custom Director instructions cannot be empty.";
+    return "zaicode.director.config.customInstructionsEmpty";
   }
   return null;
 }

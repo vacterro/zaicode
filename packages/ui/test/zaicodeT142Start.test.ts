@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 import { planZaicodeStart, zaicodeStartCopy } from "../src/prompt-editor/zaicodeStartPlan.js";
+import { MESSAGES } from "../src/i18n/messages.js";
 
 /**
  * T-318 (SRC-230): the composer START button no longer opens a new session.
@@ -143,11 +144,22 @@ test("the follow-up is delivered to the composer that owns the session, not to t
 });
 
 test("the button's words describe the gesture it performs", () => {
-  const copy = zaicodeStartCopy(null);
+  const en = MESSAGES["en-US"];
+  const render = (id: string, values?: Record<string, string | number>) =>
+    (en[id] ?? id).replace(/\{(\w+)\}/g, (_, k: string) => String(values?.[k] ?? ""));
+  const copyIds = zaicodeStartCopy(null);
+  const copy = {
+    compact: render(copyIds.compactId, copyIds.compactValues),
+    title: render(copyIds.titleId, copyIds.titleValues),
+  };
   assert.match(copy.compact, /in THIS session/, "a plain click acts here");
   assert.match(copy.compact, /Shift\+click: clears this session first/, "Shift empties this session first");
   assert.match(copy.title, /no new one/, "the tooltip says no session is created");
-  const worker = zaicodeStartCopy({ short: "PAID", label: "Paid engine" });
+  const workerIds = zaicodeStartCopy({ short: "PAID", label: "Paid engine" });
+  const worker = {
+    aria: render(workerIds.ariaId, workerIds.ariaValues),
+    title: render(workerIds.titleId, workerIds.titleValues),
+  };
   assert.match(worker.aria, /as a worker/, "the worker route keeps its own words");
   assert.match(worker.title, /Shift\+click: empties THIS session/, "Shift is described for the worker route too");
 });

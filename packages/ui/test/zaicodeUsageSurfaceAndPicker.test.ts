@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { ZCodeIntlProvider } from "../src/i18n/IntlProvider.js";
 import { resolveWorkspaceKey } from "@zcode/shared";
 import {
   formatZaicodeUsageUpdated,
@@ -99,11 +100,11 @@ test("live refresh: the first reading is the only one that blanks the panel", ()
   // A failure keeps the last good snapshot and never invents a timestamp.
   assert.match(view, /setUpdatedAt\(stamp\); setNow\(stamp\); setFailures\(0\);/);
   assert.match(view, /setFailures\(\(count\) => count \+ 1\)/);
-  assert.match(view, /Showing the last successful reading\./);
+  assert.match(view, /fmt\("zaicode\.usage\.showingLastGood"\)/);
 });
 
 test("the mounted usage panel opens in the first-load state with a disabled Refresh", () => {
-  const html = renderToStaticMarkup(createElement(ZaicodeUsageView));
+  const html = renderToStaticMarkup(createElement(ZCodeIntlProvider, { initialLocale: "en-US" }, createElement(ZaicodeUsageView)));
   assert.match(html, /data-zaicode-usage-status="loading"/);
   assert.match(html, /Reading usage…/);
   assert.match(html, /disabled/);
@@ -203,11 +204,11 @@ test("day maths: month and year boundaries, leap day, and rejection of impossibl
 
 test("a new one-time schedule shows today's date without committing it", () => {
   const today = formatZaicodeDay(zaicodeDayOf(new Date()));
-  const html = renderToStaticMarkup(createElement(ZaicodeMomentField, { value: null, onChange: () => {} }));
+  const html = renderToStaticMarkup(createElement(ZCodeIntlProvider, { initialLocale: "en-US" }, createElement(ZaicodeMomentField, { value: null, onChange: () => {} })));
   assert.match(html, new RegExp(`value="${today}"`));
   assert.match(html, /data-zaicode-moment-default="today"/);
   const saved = zaicodeMomentOf(zaicodeDayOf(new Date(2026, 8, 25)), 9 * 60);
-  const savedHtml = renderToStaticMarkup(createElement(ZaicodeMomentField, { value: saved, onChange: () => {} }));
+  const savedHtml = renderToStaticMarkup(createElement(ZCodeIntlProvider, { initialLocale: "en-US" }, createElement(ZaicodeMomentField, { value: saved, onChange: () => {} })));
   assert.match(savedHtml, /value="25.09.2026"/);
   assert.doesNotMatch(savedHtml, /data-zaicode-moment-default/);
   const field = source("ZaicodeTimeFields.tsx");
@@ -217,7 +218,7 @@ test("a new one-time schedule shows today's date without committing it", () => {
 });
 
 test("the time picker is opt-in, a draft until Done, and dismissible three ways", () => {
-  const closed = renderToStaticMarkup(createElement(ZaicodeTimeField, { minute: null, onChange: () => {} }));
+  const closed = renderToStaticMarkup(createElement(ZCodeIntlProvider, { initialLocale: "en-US" }, createElement(ZaicodeTimeField, { minute: null, onChange: () => {} })));
   assert.match(closed, /data-zaicode-time-picker-toggle/);
   assert.doesNotMatch(closed, /data-zaicode-time-picker="open"/);
   const field = source("ZaicodeTimeFields.tsx");

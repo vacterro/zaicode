@@ -210,6 +210,7 @@ test("T-557: one continuation per turn end still holds, so the fix does not free
   assert.deepEqual(engine.zaicodeGoalContinuationAllowed(openFacts()), {
     allowed: true,
     reason: "the goal is open and its turn has ended",
+    reasonId: "zaicode.goalReason.openTurnEnded",
   });
   const claim = engine.claimZaicodeGoalContinuation(intent.intentId);
   assert.equal(claim.claimed, true);

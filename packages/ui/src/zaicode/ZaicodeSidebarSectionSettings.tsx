@@ -6,6 +6,7 @@ import {
   ZaicodePrefSegment,
   ZaicodeRightClickSettings,
 } from "./ZaicodePrefControls.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import {
   ZAICODE_SLOT_GROUPS,
   useZaicodeSidebarPrefs,
@@ -25,84 +26,86 @@ const SLOT_OPTIONS = ZAICODE_SLOT_GROUPS.map((group) => ({ value: group, label: 
 
 /** SLOTS toggle in the Projects header. Left click: on/off. Right click: every slot option. */
 export function ZaicodeSlotsToggle() {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const prefs = useZaicodeSidebarPrefs();
   return (
     <ZaicodeRightClickSettings
-      title="SLOTS"
+      title={fmt("zaicode.sidebar.slotsTitle")}
       preferenceKey="sidebarSections"
-      hint="Priority groups for projects. Drag a project onto one in another slot, right-click a project to pick its slot, Ctrl+click to send it down."
+      hint={fmt("zaicode.sidebar.slotsHint")}
       panel={
         <>
           <ZaicodePrefCheck
             checked={prefs.slots}
             onChange={(slots) => prefs.update({ slots })}
-            label="Group projects into slots"
+            label={fmt("zaicode.sidebar.groupIntoSlots")}
           />
           <ZaicodePrefSegment
-            label="Slot name position"
+            label={fmt("zaicode.sidebar.slotNamePosition")}
             value={prefs.slotLabelAlign}
             options={[
-              { value: "left", label: "Left" },
-              { value: "center", label: "Center" },
-              { value: "right", label: "Right" },
+              { value: "left", label: fmt("zaicode.sidebar.alignLeft") },
+              { value: "center", label: fmt("zaicode.sidebar.alignCenter") },
+              { value: "right", label: fmt("zaicode.sidebar.alignRight") },
             ]}
             onChange={(slotLabelAlign) => prefs.update({ slotLabelAlign })}
           />
           <ZaicodePrefSegment
-            label="Project name position"
+            label={fmt("zaicode.sidebar.projectNamePosition")}
             value={prefs.projectTitleAlign}
             options={[
-              { value: "left", label: "⇤ Left" },
-              { value: "center", label: "↔ Middle" },
-              { value: "right", label: "Right ⇥" },
+              { value: "left", label: fmt("zaicode.sidebar.alignLeftArrow") },
+              { value: "center", label: fmt("zaicode.sidebar.alignMiddleArrow") },
+              { value: "right", label: fmt("zaicode.sidebar.alignRightArrow") },
             ]}
             onChange={(projectTitleAlign) => prefs.update({ projectTitleAlign })}
           />
           <ZaicodePrefSegment
-            label="Session title position"
+            label={fmt("zaicode.sidebar.sessionTitlePosition")}
             value={prefs.sessionTitleAlign}
             options={[
-              { value: "left", label: "⇤ Left" },
-              { value: "center", label: "↔ Middle" },
-              { value: "right", label: "Right ⇥" },
+              { value: "left", label: fmt("zaicode.sidebar.alignLeftArrow") },
+              { value: "center", label: fmt("zaicode.sidebar.alignMiddleArrow") },
+              { value: "right", label: fmt("zaicode.sidebar.alignRightArrow") },
             ]}
             onChange={(sessionTitleAlign) => prefs.update({ sessionTitleAlign })}
           />
           <ZaicodePrefCheck
             checked={prefs.hideEmptySlots}
             onChange={(hideEmptySlots) => prefs.update({ hideEmptySlots })}
-            label="Hide empty slots"
-            hint="Off: empty slots stay as thin drop lines."
+            label={fmt("zaicode.sidebar.hideEmptySlots")}
+            hint={fmt("zaicode.sidebar.hideEmptySlotsHint")}
           />
           <ZaicodePrefCheck
             checked={prefs.showSlotCounts}
             onChange={(showSlotCounts) => prefs.update({ showSlotCounts })}
-            label="Show project count on each slot line"
+            label={fmt("zaicode.sidebar.showSlotCounts")}
           />
           <ZaicodePrefCheck
             checked={prefs.tintMainSlots}
             onChange={(tintMainSlots) => prefs.update({ tintMainSlots })}
-            label="Highlight MAIN slots"
+            label={fmt("zaicode.sidebar.highlightMainSlots")}
           />
           <ZaicodePrefCheck
             checked={prefs.compact}
             onChange={(compact) => prefs.update({ compact })}
-            label="Compact rows"
+            label={fmt("zaicode.sidebar.compactRows")}
           />
-          <ZaicodePrefHeading>MOVING PROJECTS</ZaicodePrefHeading>
+          <ZaicodePrefHeading>{fmt("zaicode.sidebar.movingProjectsHeading")}</ZaicodePrefHeading>
           <ZaicodePrefSegment
-            label="Ctrl+click on a project sends it to"
+            label={fmt("zaicode.sidebar.ctrlClickSendsTo")}
             value={prefs.ctrlClickSlot}
             options={SLOT_OPTIONS}
             onChange={(ctrlClickSlot) => prefs.update({ ctrlClickSlot })}
           />
           <ZaicodePrefSegment
-            label="New / unsorted projects live in"
+            label={fmt("zaicode.sidebar.newProjectsLiveIn")}
             value={prefs.defaultSlot}
             options={SLOT_OPTIONS}
             onChange={(defaultSlot) => prefs.update({ defaultSlot })}
           />
-          <ZaicodePrefHeading>FOLDED SLOTS (click a slot line to fold it)</ZaicodePrefHeading>
+          <ZaicodePrefHeading>{fmt("zaicode.sidebar.foldedSlotsHeading")}</ZaicodePrefHeading>
           <div className="flex flex-wrap gap-px">
             {ZAICODE_SLOT_GROUPS.map((group) => {
               const folded = prefs.collapsedSlots.includes(group);
@@ -123,10 +126,10 @@ export function ZaicodeSlotsToggle() {
             <button
               type="button"
               className="border border-border px-1.5 text-foreground-subtle hover:bg-hover hover:text-foreground"
-              title="Every project goes back to the default slot"
+              title={fmt("zaicode.sidebar.resetSlotsTitle")}
               onClick={() => prefs.resetGroups()}
             >
-              Reset all project slots
+              {fmt("zaicode.sidebar.resetAllSlots")}
             </button>
           </div>
         </>
@@ -135,7 +138,7 @@ export function ZaicodeSlotsToggle() {
       <button
         type="button"
         aria-pressed={prefs.slots}
-        title="SLOTS: group projects by priority MAIN0 / MAIN1 / SIDE0..SIDE3. Right-click: slot settings."
+        title={fmt("zaicode.sidebar.slotsButtonTitle")}
         className={toggleClass(prefs.slots)}
         onClick={() => prefs.update({ slots: !prefs.slots })}
       >
@@ -147,56 +150,58 @@ export function ZaicodeSlotsToggle() {
 
 /** LIVE toggle in the Projects header. Left click: on/off. Right click: live ordering options. */
 export function ZaicodeLiveToggle() {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const prefs = useZaicodeSidebarPrefs();
   return (
     <ZaicodeRightClickSettings
-      title="LIVE"
+      title={fmt("zaicode.sidebar.liveTitle")}
       preferenceKey="sidebarSections"
-      hint="Projects where something is happening right now come first."
+      hint={fmt("zaicode.sidebar.liveHint")}
       panel={
         <>
           <ZaicodePrefCheck
             checked={prefs.liveFirst}
             onChange={(liveFirst) => prefs.update({ liveFirst })}
-            label="Working projects first"
+            label={fmt("zaicode.sidebar.workingFirst")}
           />
           <ZaicodePrefSegment
-            label="Where they go"
+            label={fmt("zaicode.sidebar.whereTheyGo")}
             value={prefs.liveScope}
             disabled={!prefs.liveFirst}
             options={[
-              { value: "slot", label: "Top of their slot", hint: "A project never leaves its slot" },
-              { value: "global", label: "LIVE group on top", hint: "One LIVE line above every slot" },
+              { value: "slot", label: fmt("zaicode.sidebar.liveSlotTop"), hint: fmt("zaicode.sidebar.liveSlotTopHint") },
+              { value: "global", label: fmt("zaicode.sidebar.liveGroupTop"), hint: fmt("zaicode.sidebar.liveGroupTopHint") },
             ]}
             onChange={(liveScope) => prefs.update({ liveScope })}
           />
           <ZaicodePrefSegment
-            label="Order"
+            label={fmt("zaicode.sidebar.orderLabel")}
             value={prefs.liveOrder}
             disabled={!prefs.liveFirst}
             options={[
-              { value: "closest", label: "Closest to done", hint: "Most todo items finished first" },
-              { value: "furthest", label: "Least done", hint: "Just-started work first" },
-              { value: "recent", label: "Most recent", hint: "Latest activity first" },
+              { value: "closest", label: fmt("zaicode.sidebar.liveClosest"), hint: fmt("zaicode.sidebar.liveClosestHint") },
+              { value: "furthest", label: fmt("zaicode.sidebar.liveFurthest"), hint: fmt("zaicode.sidebar.liveFurthestHint") },
+              { value: "recent", label: fmt("zaicode.sidebar.liveRecent"), hint: fmt("zaicode.sidebar.liveRecentHint") },
             ]}
             onChange={(liveOrder) => prefs.update({ liveOrder })}
           />
           <ZaicodePrefCheck
             checked={prefs.liveIncludeWaiting}
             onChange={(liveIncludeWaiting) => prefs.update({ liveIncludeWaiting })}
-            label="Waiting for me counts as live (and comes first)"
-            hint="A session asking a question or a permission."
+            label={fmt("zaicode.sidebar.waitingCountsLive")}
+            hint={fmt("zaicode.sidebar.waitingCountsLiveHint")}
           />
-          <ZaicodePrefHeading>INDICATORS</ZaicodePrefHeading>
+          <ZaicodePrefHeading>{fmt("zaicode.sidebar.indicatorsHeading")}</ZaicodePrefHeading>
           <ZaicodePrefCheck
             checked={prefs.liveProjectIndicator}
             onChange={(liveProjectIndicator) => prefs.update({ liveProjectIndicator })}
-            label="Spinning working icon + running count on the project row"
+            label={fmt("zaicode.sidebar.spinningIconLabel")}
           />
           <ZaicodePrefCheck
             checked={prefs.liveDimIdle}
             onChange={(liveDimIdle) => prefs.update({ liveDimIdle })}
-            label="Dim projects where nothing runs"
+            label={fmt("zaicode.sidebar.dimIdle")}
             disabled={!prefs.liveFirst}
           />
         </>
@@ -205,7 +210,7 @@ export function ZaicodeLiveToggle() {
       <button
         type="button"
         aria-pressed={prefs.liveFirst}
-        title="LIVE: projects working right now move to the top. Right-click: live settings."
+        title={fmt("zaicode.sidebar.liveButtonTitle")}
         className={toggleClass(prefs.liveFirst)}
         onClick={() => prefs.update({ liveFirst: !prefs.liveFirst })}
       >
@@ -223,6 +228,8 @@ export function ZaicodeSlotGroupHeader({
   group: ZaicodeProjectSectionGroup;
   count: number;
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const prefs = useZaicodeSidebarPrefs();
   const slot = group === "LIVE" ? null : (group as ZaicodeSlotGroup);
   const folded = slot ? prefs.collapsedSlots.includes(slot) : false;
@@ -260,8 +267,12 @@ export function ZaicodeSlotGroupHeader({
       aria-expanded={slot ? !folded : undefined}
       title={
         slot
-          ? `${group}: ${count} project(s). Click to ${folded ? "unfold" : "fold"}. Drag a project onto one in another slot, right-click a project, or Ctrl+click it to move it.`
-          : "Projects working right now"
+          ? fmt("zaicode.sidebar.slotHeaderTitle", {
+              group,
+              count,
+              action: fmt(folded ? "zaicode.sidebar.unfoldWord" : "zaicode.sidebar.foldWord"),
+            })
+          : fmt("zaicode.sidebar.liveHeaderTitle")
       }
       onClick={() => {
         if (slot) prefs.toggleSlotCollapsed(slot);

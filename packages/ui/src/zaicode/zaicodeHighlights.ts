@@ -39,74 +39,74 @@ export type { ZaicodeBezier, ZaicodeMotionDirection, ZaicodeMotionEasing } from 
 // ---------------------------------------------------------------- highlights
 
 export const ZAICODE_HIGHLIGHT_TARGETS = [
-  { id: "sessionTests", label: "Session tests running", hint: "A live test command in this session; separate from its agent" },
-  { id: "projectTests", label: "Project tests running", hint: "Live tests in any session of this project" },
+  { id: "sessionTests", labelId: "zaicode.settings.highlightTarget.sessionTests.label", hintId: "zaicode.settings.highlightTarget.sessionTests.hint" },
+  { id: "projectTests", labelId: "zaicode.settings.highlightTarget.projectTests.label", hintId: "zaicode.settings.highlightTarget.projectTests.hint" },
   {
     id: "sessionWorking",
-    label: "Session title while it works",
-    hint: "Sidebar row of a session whose agent is working right now",
+    labelId: "zaicode.settings.highlightTarget.sessionWorking.label",
+    hintId: "zaicode.settings.highlightTarget.sessionWorking.hint",
   },
   {
     id: "sessionWaiting",
-    label: "Session waiting for you",
-    hint: "A question or a permission is waiting in that session",
+    labelId: "zaicode.settings.highlightTarget.sessionWaiting.label",
+    hintId: "zaicode.settings.highlightTarget.sessionWaiting.hint",
   },
   {
     id: "sessionOpen",
-    label: "The session you have open",
-    hint: "The selected row in the sidebar",
+    labelId: "zaicode.settings.highlightTarget.sessionOpen.label",
+    hintId: "zaicode.settings.highlightTarget.sessionOpen.hint",
   },
   {
     id: "projectWorking",
-    label: "Project title while work runs",
-    hint: "A project with at least one working session",
+    labelId: "zaicode.settings.highlightTarget.projectWorking.label",
+    hintId: "zaicode.settings.highlightTarget.projectWorking.hint",
   },
   {
     id: "projectWaiting",
-    label: "Project waiting for you",
-    hint: "A project with a session that waits for your answer",
+    labelId: "zaicode.settings.highlightTarget.projectWaiting.label",
+    hintId: "zaicode.settings.highlightTarget.projectWaiting.hint",
   },
   {
     id: "headerWorking",
-    label: "Title bar while the open session works",
-    hint: "The session name at the top of the chat",
+    labelId: "zaicode.settings.highlightTarget.headerWorking.label",
+    hintId: "zaicode.settings.highlightTarget.headerWorking.hint",
   },
   {
     id: "meterPrepared",
-    label: "Limit meter with a prompt ready",
-    hint: "An AI limit meter whose scheduled prompt fires right after its reset (Scheduler)",
+    labelId: "zaicode.settings.highlightTarget.meterPrepared.label",
+    hintId: "zaicode.settings.highlightTarget.meterPrepared.hint",
   },
 ] as const;
 
 export type ZaicodeHighlightTarget = (typeof ZAICODE_HIGHLIGHT_TARGETS)[number]["id"];
 
 export const ZAICODE_HIGHLIGHT_EFFECTS = [
-  { id: "steady", label: "Steady", hint: "Always on, no movement" },
-  { id: "pulse", label: "Slow pulse", hint: "Fades down and back up" },
-  { id: "breathe", label: "Breathe", hint: "Rises from almost nothing and sinks again" },
-  { id: "heartbeat", label: "Heartbeat", hint: "Two quick beats, then rest" },
-  { id: "blink", label: "Blink", hint: "On / off, half and half" },
-  { id: "strobe", label: "Strobe", hint: "A short flash, then dark" },
-  { id: "flicker", label: "Flicker", hint: "An old neon sign" },
+  { id: "steady", labelId: "zaicode.settings.highlightEffect.steady.label", hintId: "zaicode.settings.highlightEffect.steady.hint" },
+  { id: "pulse", labelId: "zaicode.settings.highlightEffect.pulse.label", hintId: "zaicode.settings.highlightEffect.pulse.hint" },
+  { id: "breathe", labelId: "zaicode.settings.highlightEffect.breathe.label", hintId: "zaicode.settings.highlightEffect.breathe.hint" },
+  { id: "heartbeat", labelId: "zaicode.settings.highlightEffect.heartbeat.label", hintId: "zaicode.settings.highlightEffect.heartbeat.hint" },
+  { id: "blink", labelId: "zaicode.settings.highlightEffect.blink.label", hintId: "zaicode.settings.highlightEffect.blink.hint" },
+  { id: "strobe", labelId: "zaicode.settings.highlightEffect.strobe.label", hintId: "zaicode.settings.highlightEffect.strobe.hint" },
+  { id: "flicker", labelId: "zaicode.settings.highlightEffect.flicker.label", hintId: "zaicode.settings.highlightEffect.flicker.hint" },
 ] as const;
 export type ZaicodeHighlightEffect = (typeof ZAICODE_HIGHLIGHT_EFFECTS)[number]["id"];
 
 export const ZAICODE_HIGHLIGHT_SHAPES = [
-  { id: "text", label: "Text colour", hint: "The words themselves take the colour" },
-  { id: "glow", label: "Glow", hint: "A halo around the letters" },
-  { id: "underline", label: "Underline", hint: "A line under the title" },
-  { id: "box", label: "Box", hint: "A frame around the title" },
-  { id: "fill", label: "Fill", hint: "A tinted background" },
-  { id: "bar", label: "Side bar", hint: "A bar on the left edge" },
-  { id: "dot", label: "Dot", hint: "A small square before the title" },
+  { id: "text", labelId: "zaicode.settings.highlightShape.text.label", hintId: "zaicode.settings.highlightShape.text.hint" },
+  { id: "glow", labelId: "zaicode.settings.highlightShape.glow.label", hintId: "zaicode.settings.highlightShape.glow.hint" },
+  { id: "underline", labelId: "zaicode.settings.highlightShape.underline.label", hintId: "zaicode.settings.highlightShape.underline.hint" },
+  { id: "box", labelId: "zaicode.settings.highlightShape.box.label", hintId: "zaicode.settings.highlightShape.box.hint" },
+  { id: "fill", labelId: "zaicode.settings.highlightShape.fill.label", hintId: "zaicode.settings.highlightShape.fill.hint" },
+  { id: "bar", labelId: "zaicode.settings.highlightShape.bar.label", hintId: "zaicode.settings.highlightShape.bar.hint" },
+  { id: "dot", labelId: "zaicode.settings.highlightShape.dot.label", hintId: "zaicode.settings.highlightShape.dot.hint" },
 ] as const;
 export type ZaicodeHighlightShape = (typeof ZAICODE_HIGHLIGHT_SHAPES)[number]["id"];
 
 export const ZAICODE_HIGHLIGHT_COLORS = [
-  { id: "accent", label: "Theme", hint: "The theme's highlight colour" },
-  { id: "state", label: "State", hint: "Gold while working, amber while waiting, green when done" },
-  { id: "custom", label: "Own", hint: "Pick any colour" },
-  { id: "rainbow", label: "Rainbow", hint: "Walks through every colour" },
+  { id: "accent", labelId: "zaicode.settings.highlightColor.accent.label", hintId: "zaicode.settings.highlightColor.accent.hint" },
+  { id: "state", labelId: "zaicode.settings.highlightColor.state.label", hintId: "zaicode.settings.highlightColor.state.hint" },
+  { id: "custom", labelId: "zaicode.settings.highlightColor.custom.label", hintId: "zaicode.settings.highlightColor.custom.hint" },
+  { id: "rainbow", labelId: "zaicode.settings.highlightColor.rainbow.label", hintId: "zaicode.settings.highlightColor.rainbow.hint" },
 ] as const;
 export type ZaicodeHighlightColor = (typeof ZAICODE_HIGHLIGHT_COLORS)[number]["id"];
 
@@ -220,30 +220,30 @@ export const ZAICODE_IMAGE_COMBO = { max: 3 } as const;
 // ---------------------------------------------------------------- working icon
 
 export const ZAICODE_WORKING_IMAGES = [
-  { id: "saipen", label: "SAIPEN mark" },
-  { id: "loader", label: "Spinner" },
-  { id: "cog", label: "Cog" },
-  { id: "orbit", label: "Orbit" },
-  { id: "atom", label: "Atom" },
-  { id: "sparkle", label: "Sparkle" },
-  { id: "asterisk", label: "Asterisk" },
-  { id: "fan", label: "Fan" },
-  { id: "hourglass", label: "Hourglass" },
-  { id: "square", label: "Pixel square" },
-  { id: "custom", label: "Own picture" },
+  { id: "saipen", labelId: "zaicode.settings.workingImage.saipen.label" },
+  { id: "loader", labelId: "zaicode.settings.workingImage.loader.label" },
+  { id: "cog", labelId: "zaicode.settings.workingImage.cog.label" },
+  { id: "orbit", labelId: "zaicode.settings.workingImage.orbit.label" },
+  { id: "atom", labelId: "zaicode.settings.workingImage.atom.label" },
+  { id: "sparkle", labelId: "zaicode.settings.workingImage.sparkle.label" },
+  { id: "asterisk", labelId: "zaicode.settings.workingImage.asterisk.label" },
+  { id: "fan", labelId: "zaicode.settings.workingImage.fan.label" },
+  { id: "hourglass", labelId: "zaicode.settings.workingImage.hourglass.label" },
+  { id: "square", labelId: "zaicode.settings.workingImage.square.label" },
+  { id: "custom", labelId: "zaicode.settings.workingImage.custom.label" },
 ] as const;
 export type ZaicodeWorkingImage = (typeof ZAICODE_WORKING_IMAGES)[number]["id"];
 
 export const ZAICODE_WORKING_MOTIONS = [
-  { id: "spin", label: "Spin", hint: "Turns round and round" },
-  { id: "swing", label: "Swing", hint: "Rocks left and right" },
-  { id: "wobble", label: "Wobble", hint: "A nervous shake, then still" },
-  { id: "pulse", label: "Pulse", hint: "Grows and shrinks" },
-  { id: "breathe", label: "Breathe", hint: "Fades out and in" },
-  { id: "bounce", label: "Bounce", hint: "Hops up and down" },
-  { id: "flip", label: "Flip", hint: "Turns over like a coin" },
-  { id: "blink", label: "Blink", hint: "On / off" },
-  { id: "none", label: "Still", hint: "Does not move" },
+  { id: "spin", labelId: "zaicode.settings.workingMotion.spin.label", hintId: "zaicode.settings.workingMotion.spin.hint" },
+  { id: "swing", labelId: "zaicode.settings.workingMotion.swing.label", hintId: "zaicode.settings.workingMotion.swing.hint" },
+  { id: "wobble", labelId: "zaicode.settings.workingMotion.wobble.label", hintId: "zaicode.settings.workingMotion.wobble.hint" },
+  { id: "pulse", labelId: "zaicode.settings.workingMotion.pulse.label", hintId: "zaicode.settings.workingMotion.pulse.hint" },
+  { id: "breathe", labelId: "zaicode.settings.workingMotion.breathe.label", hintId: "zaicode.settings.workingMotion.breathe.hint" },
+  { id: "bounce", labelId: "zaicode.settings.workingMotion.bounce.label", hintId: "zaicode.settings.workingMotion.bounce.hint" },
+  { id: "flip", labelId: "zaicode.settings.workingMotion.flip.label", hintId: "zaicode.settings.workingMotion.flip.hint" },
+  { id: "blink", labelId: "zaicode.settings.workingMotion.blink.label", hintId: "zaicode.settings.workingMotion.blink.hint" },
+  { id: "none", labelId: "zaicode.settings.workingMotion.none.label", hintId: "zaicode.settings.workingMotion.none.hint" },
 ] as const;
 export type ZaicodeWorkingMotion = (typeof ZAICODE_WORKING_MOTIONS)[number]["id"];
 

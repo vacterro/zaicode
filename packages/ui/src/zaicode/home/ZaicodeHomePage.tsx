@@ -63,6 +63,7 @@ import {
   zaicodeHomeCustomFromScreen,
 } from "./zaicodeHomePrefs.js";
 import { playZaicodeSound } from "../zaicodeSoundBus.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 /**
  * SAIHOME (T-56): "what is happening?". NEW TASK stays the composer
@@ -92,6 +93,7 @@ function useGridColumns(minColumn: number): { ref: (element: HTMLDivElement | nu
 }
 
 function LayoutEditor({ entries, onChange, onDone }: { entries: ZaicodeHomeWidgetEntry[]; onChange: (entries: ZaicodeHomeWidgetEntry[]) => void; onDone: () => void }) {
+  const { intl } = useZCodeIntl();
   const move = (index: number, delta: number) => {
     const next = [...entries];
     const target = index + delta;
@@ -100,32 +102,32 @@ function LayoutEditor({ entries, onChange, onDone }: { entries: ZaicodeHomeWidge
     onChange(next);
   };
   return (
-    <ZaicodeHomeCard title="Edit layout" widget="editor" right="order · show · size — saved on this profile">
+    <ZaicodeHomeCard title={intl.formatMessage({ id: "zaicode.home.page.editLayout" })} widget="editor" right={intl.formatMessage({ id: "zaicode.home.page.editLayoutRight" })}>
       <div className="grid grid-cols-[repeat(auto-fill,minmax(230px,1fr))] gap-1">
         {entries.map((entry, index) => {
           const def = ZAICODE_HOME_WIDGETS.find((widget) => widget.id === entry.id)!;
           return (
-            <div key={entry.id} className="flex items-center gap-1 border border-border/70 bg-background px-1 py-0.5" title={def.hint}>
+            <div key={entry.id} className="flex items-center gap-1 border border-border/70 bg-background px-1 py-0.5" title={intl.formatMessage({ id: def.hintId })}>
               <Checkbox
-                aria-label={`Show ${def.label}`}
+                aria-label={intl.formatMessage({ id: "zaicode.home.page.showWidget" }, { label: intl.formatMessage({ id: def.labelId }) })}
                 checked={entry.visible}
                 onCheckedChange={(val) => onChange(entries.map((current) => (current.id === entry.id ? { ...current, visible: Boolean(val) } : current)))}
               />
-              <span className={cn("min-w-0 flex-1 truncate", entry.visible ? "text-foreground" : "text-foreground-subtlest")}>{def.label}</span>
+              <span className={cn("min-w-0 flex-1 truncate", entry.visible ? "text-foreground" : "text-foreground-subtlest")}>{intl.formatMessage({ id: def.labelId })}</span>
               <select
-                aria-label={`${def.label} size`}
+                aria-label={intl.formatMessage({ id: "zaicode.home.page.widgetSize" }, { label: intl.formatMessage({ id: def.labelId }) })}
                 className="border border-border bg-background text-foreground"
                 value={entry.size}
                 onChange={(event) => onChange(entries.map((current) => (current.id === entry.id ? { ...current, size: event.target.value as ZaicodeHomeWidgetEntry["size"] } : current)))}
               >
-                <option value="compact">compact</option>
-                <option value="normal">normal</option>
-                <option value="large">large</option>
+                <option value="compact">{intl.formatMessage({ id: "zaicode.home.page.sizeCompact" })}</option>
+                <option value="normal">{intl.formatMessage({ id: "zaicode.home.page.sizeNormal" })}</option>
+                <option value="large">{intl.formatMessage({ id: "zaicode.home.page.sizeLarge" })}</option>
               </select>
-              <button type="button" aria-label={`Move ${def.label} up`} className="border border-border px-1 hover:bg-hover" onClick={() => move(index, -1)}>
+              <button type="button" aria-label={intl.formatMessage({ id: "zaicode.home.page.moveUp" }, { label: intl.formatMessage({ id: def.labelId }) })} className="border border-border px-1 hover:bg-hover" onClick={() => move(index, -1)}>
                 ↑
               </button>
-              <button type="button" aria-label={`Move ${def.label} down`} className="border border-border px-1 hover:bg-hover" onClick={() => move(index, 1)}>
+              <button type="button" aria-label={intl.formatMessage({ id: "zaicode.home.page.moveDown" }, { label: intl.formatMessage({ id: def.labelId }) })} className="border border-border px-1 hover:bg-hover" onClick={() => move(index, 1)}>
                 ↓
               </button>
             </div>
@@ -134,7 +136,7 @@ function LayoutEditor({ entries, onChange, onDone }: { entries: ZaicodeHomeWidge
       </div>
       <div className="flex justify-end">
         <button type="button" className="border border-border bg-card px-2 hover:bg-hover" onClick={onDone}>
-          Done
+          {intl.formatMessage({ id: "zaicode.home.page.done" })}
         </button>
       </div>
     </ZaicodeHomeCard>
@@ -151,6 +153,7 @@ export function ZaicodeHomePage({
   onOpenProject: (workspacePath: string, workspaceIdentity?: string) => void;
   onNewTask: () => void;
 }) {
+  const { intl } = useZCodeIntl();
   const prefs = useZaicodeHomePrefs();
   const [editing, setEditing] = useState(false);
   // SRC-061: drag a card by its title onto another card to move it.
@@ -202,8 +205,8 @@ export function ZaicodeHomePage({
       .filter((job) => job.enabled)
       .map((job) => {
         const decision = decideZaicodeAutostartJob(job, now);
-        const problem = decision.state === "invalid" ? "cannot run as set up" : job.lastResult?.startsWith("missed") ? job.lastResult : null;
-        return { id: job.id, name: job.name || "schedule", problem };
+        const problem = decision.state === "invalid" ? intl.formatMessage({ id: "zaicode.home.page.cannotRunAsSetUp" }) : job.lastResult?.startsWith("missed") ? job.lastResult : null;
+        return { id: job.id, name: job.name || intl.formatMessage({ id: "zaicode.home.page.scheduleFallback" }), problem };
       }),
     statsSources: stats?.sources ?? [],
     statsError: feed.stats.error,
@@ -232,7 +235,7 @@ export function ZaicodeHomePage({
     switch (id) {
       case "clock":
         return (
-          <ZaicodeHomeCard title="Clock" widget="clock">
+          <ZaicodeHomeCard title={intl.formatMessage({ id: "zaicode.home.widget.clock.label" })} widget="clock">
             <ZaicodeAnalogClock prefs={prefs.clock} />
           </ZaicodeHomeCard>
         );
@@ -253,7 +256,7 @@ export function ZaicodeHomePage({
                 truth: statsTruth,
               },
               nextReset: nextResetRow ? { label: nextResetRow.account.short, at: nextResetRow.nextResetAt! } : null,
-              nextSchedule: nextSchedule ? { label: nextSchedule.autopilotRequired ? "Autopilot OFF" : nextSchedule.job.name || "schedule", at: nextSchedule.autopilotRequired ? null : nextSchedule.decision.dueAt ?? null } : null,
+              nextSchedule: nextSchedule ? { label: nextSchedule.autopilotRequired ? intl.formatMessage({ id: "zaicode.home.page.autopilotOffValue" }) : nextSchedule.job.name || intl.formatMessage({ id: "zaicode.home.page.scheduleFallback" }), at: nextSchedule.autopilotRequired ? null : nextSchedule.decision.dueAt ?? null } : null,
               problems: actions.length,
               now,
             }}
@@ -308,10 +311,10 @@ export function ZaicodeHomePage({
         {prefs.tokenRibbon && stats ? (
           <ZaicodeHomeTokenRibbon stats={stats} error={feed.stats.error} />
         ) : (
-          <span className="text-foreground-subtlest">what is happening</span>
+          <span className="text-foreground-subtlest">{intl.formatMessage({ id: "zaicode.home.page.whatIsHappening" })}</span>
         )}
         <span className="flex-1" />
-        <span role="group" aria-label="Layout preset" className="flex gap-px">
+        <span role="group" aria-label={intl.formatMessage({ id: "zaicode.home.page.layoutPreset" })} className="flex gap-px">
           {presets.map((preset) => (
             <button
               key={preset}
@@ -320,7 +323,7 @@ export function ZaicodeHomePage({
               className={cn("border px-1.5", prefs.preset === preset ? "border-[var(--zaicode-highlight,var(--color-border-hover))] bg-selected text-foreground" : "border-border text-foreground-subtle hover:text-foreground")}
               onClick={() => prefs.update({ preset })}
             >
-              {preset === "custom" ? "CUSTOM" : ZAICODE_HOME_PRESETS[preset].label}
+              {preset === "custom" ? intl.formatMessage({ id: "zaicode.home.preset.label.custom" }) : intl.formatMessage({ id: ZAICODE_HOME_PRESETS[preset].labelId })}
             </button>
           ))}
         </span>
@@ -334,23 +337,23 @@ export function ZaicodeHomePage({
             setEditing(!editing);
           }}
         >
-          Edit layout
+          {intl.formatMessage({ id: "zaicode.home.page.editLayout" })}
         </button>
         <button
           type="button"
           className="flex items-center gap-1 border border-border px-1.5 text-foreground-subtle hover:text-foreground"
-          title={feed.lastRefreshAt ? `Last refresh ${new Date(feed.lastRefreshAt).toLocaleTimeString()}` : "Refresh"}
+          title={feed.lastRefreshAt ? intl.formatMessage({ id: "zaicode.home.page.lastRefresh" }, { time: new Date(feed.lastRefreshAt).toLocaleTimeString() }) : intl.formatMessage({ id: "zaicode.home.page.refresh" })}
           onClick={() => void refreshZaicodeHome()}
         >
           <RefreshCw className="size-3" />
-          {feed.refreshing ? "…" : "Refresh"}
+          {feed.refreshing ? "…" : intl.formatMessage({ id: "zaicode.home.page.refresh" })}
         </button>
-        <button type="button" className="flex items-center gap-1 border border-border px-1.5 text-foreground-subtle hover:text-foreground" title="SAIHOME settings" onClick={() => void openZaicodeSettings("zaicodeLayout")}>
+        <button type="button" className="flex items-center gap-1 border border-border px-1.5 text-foreground-subtle hover:text-foreground" title={intl.formatMessage({ id: "zaicode.home.page.saihomeSettingsTitle" })} onClick={() => void openZaicodeSettings("zaicodeLayout")}>
           <Settings2 className="size-3" />
         </button>
-        <button type="button" className="flex items-center gap-1 border border-border bg-card px-1.5 text-foreground hover:bg-hover" title="NEW TASK: the composer (SAIHOME itself starts nothing)" onClick={onNewTask}>
+        <button type="button" className="flex items-center gap-1 border border-border bg-card px-1.5 text-foreground hover:bg-hover" title={intl.formatMessage({ id: "zaicode.home.page.newTaskTitle" })} onClick={onNewTask}>
           <MessageCirclePlus className="size-3" />
-          New task
+          {intl.formatMessage({ id: "zaicode.home.page.newTask" })}
         </button>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">

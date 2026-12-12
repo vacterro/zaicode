@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { formatZaicodeTimeOfDay, zaicodeTimeZoneName } from "@zcode/shared";
 import { useZaicodeUiPrefs } from "../zaicodeUiPrefs.js";
 import type { ZaicodeHomeClockPrefs } from "./zaicodeHomePrefs.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 /**
  * SAIHOME's large classic analog clock (T-56). SVG, so it stays sharp at any
@@ -73,6 +74,8 @@ function zoneTime(date: Date, timeZone: string, hour12: boolean): string | null 
 }
 
 export function ZaicodeAnalogClock({ prefs }: { prefs: ZaicodeHomeClockPrefs }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const calm = useZaicodeUiPrefs((state) => state.noMotion);
   const smooth = prefs.secondHand && prefs.smooth && !calm && !prefersReducedMotion();
   const everyMs = prefs.secondHand || prefs.digital !== "off" ? 1000 : 15_000;
@@ -89,7 +92,7 @@ export function ZaicodeAnalogClock({ prefs }: { prefs: ZaicodeHomeClockPrefs }) 
     <div className="flex flex-col items-center gap-1" data-zaicode-clock>
       <svg
         role="img"
-        aria-label={`Clock: ${spoken}`}
+        aria-label={fmt("zaicode.analogClock.clock", { time: spoken })}
         viewBox="0 0 200 200"
         className="aspect-square h-auto max-w-full"
         style={{ width: `min(${size}px, 100%)` }}

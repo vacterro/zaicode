@@ -1,23 +1,23 @@
 import { Switch } from "@/components/ui/switch.js";
 import { ZaicodePrefSegment } from "@/zaicode/ZaicodePrefControls.js";
 import { setZaicodeSoundSettings, useZaicodeSoundSettings } from "@/zaicode/zaicodeSoundEvents.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import {
   ZAICODE_SOUND_LIMIT_MAX,
   ZAICODE_SOUND_LIMIT_MIN,
   type ZaicodeSoundOverlap,
 } from "@/zaicode/zaicodeSoundPolicy.js";
 
-const OVERLAPS: readonly { value: ZaicodeSoundOverlap; label: string; hint: string }[] = [
-  { value: "mix", label: "Mix", hint: "Sounds play over each other, up to the limit; above it the oldest one fades." },
-  { value: "queue", label: "Queue", hint: "One after another. Each repeated input waits, up to the limit." },
-  { value: "cut", label: "Cut", hint: "A new sound fades the ones still ringing: never two at once." },
+const OVERLAPS: readonly { value: ZaicodeSoundOverlap; labelId: string; hintId: string }[] = [
+  { value: "mix", labelId: "zaicode.settings.soundOverlap.mixLabel", hintId: "zaicode.settings.soundOverlap.mixHint" },
+  { value: "queue", labelId: "zaicode.settings.soundOverlap.queueLabel", hintId: "zaicode.settings.soundOverlap.queueHint" },
+  { value: "cut", labelId: "zaicode.settings.soundOverlap.cutLabel", hintId: "zaicode.settings.soundOverlap.cutHint" },
 ];
 
-const EXPLAIN: Record<ZaicodeSoundOverlap, (limit: number) => string> = {
-  mix: (limit) => `Sounds play over each other, at most ${limit} at once; above that the oldest one fades out.`,
-  queue: (limit) =>
-    `Sounds play one after another. Each repeated input waits; at most ${limit} wait, and further inputs are skipped.`,
-  cut: () => "A new sound fades out whatever is still ringing, so there is never more than one: no cacophony.",
+const EXPLAIN_ID: Record<ZaicodeSoundOverlap, string> = {
+  mix: "zaicode.settings.soundOverlap.mixExplain",
+  queue: "zaicode.settings.soundOverlap.queueExplain",
+  cut: "zaicode.settings.soundOverlap.cutExplain",
 };
 
 /**
@@ -26,29 +26,33 @@ const EXPLAIN: Record<ZaicodeSoundOverlap, (limit: number) => string> = {
  * (label | control | value).
  */
 export function ZaicodeSoundOverlapSettings() {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
+
+  const overlaps = OVERLAPS.map((o) => ({ value: o.value, label: fmt(o.labelId), hint: fmt(o.hintId) }));
   const settings = useZaicodeSoundSettings();
   const { overlap, overlapLimit } = settings;
   return (
     <>
-      <span className="text-foreground-subtle">When sounds meet</span>
+      <span className="text-foreground-subtle">{fmt("zaicode.settings.soundOverlap.whenMeet")}</span>
       <div data-zaicode-sound-overlap={overlap}>
         <ZaicodePrefSegment
           label=""
           value={overlap}
-          options={OVERLAPS}
+          options={overlaps}
           onChange={(next) => setZaicodeSoundSettings({ overlap: next, ...(next === "mix" ? { interfaceOneAtATime: false } : {}) })}
         />
       </div>
       <span />
       {overlap === "cut" ? null : (
         <>
-          <span className="text-foreground-subtle">{overlap === "mix" ? "At most at once" : "At most waiting"}</span>
+          <span className="text-foreground-subtle">{overlap === "mix" ? fmt("zaicode.settings.soundOverlap.atMostAtOnce") : fmt("zaicode.settings.soundOverlap.atMostWaiting")}</span>
           <input
             type="range"
             min={ZAICODE_SOUND_LIMIT_MIN}
             max={ZAICODE_SOUND_LIMIT_MAX}
             value={overlapLimit}
-            aria-label={overlap === "mix" ? "Sounds at once" : "Sounds waiting"}
+            aria-label={overlap === "mix" ? fmt("zaicode.settings.soundOverlap.soundsAtOnce") : fmt("zaicode.settings.soundOverlap.soundsWaiting")}
             onChange={(event) => setZaicodeSoundSettings({ overlapLimit: Number(event.target.value) })}
           />
           <span className="w-10 text-right tabular-nums text-foreground">{overlapLimit}</span>
@@ -58,9 +62,9 @@ export function ZaicodeSoundOverlapSettings() {
         <>
           <span
             className="text-foreground-subtle"
-            title="Buttons, menus, the sidebar, sessions and window sounds cut each other: a new one fades the one still ringing, so fast clicking through projects never piles sounds up. Agent, engine and mail sounds always mix."
+            title={fmt("zaicode.settings.soundOverlap.interfaceTitle")}
           >
-            Interface sounds one at a time
+            {fmt("zaicode.settings.soundOverlap.interfaceOne")}
           </span>
           <Switch
             checked={settings.interfaceOneAtATime}
@@ -70,7 +74,7 @@ export function ZaicodeSoundOverlapSettings() {
         </>
       ) : null}
       <span className="col-span-3 text-foreground-subtlest">
-        {EXPLAIN[overlap](overlapLimit)} Previews, SAIPEGGLE, Problip and Ambience keep their own rules.
+        {fmt(EXPLAIN_ID[overlap], { limit: overlapLimit })}{fmt("zaicode.settings.soundOverlap.explainSuffix")}
       </span>
     </>
   );

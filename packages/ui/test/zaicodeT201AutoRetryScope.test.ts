@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { ZCodeIntlProvider } from "../src/i18n/IntlProvider.js";
 import { test } from "node:test";
 import {
   ZAICODE_UI_DEFAULT_PREFS,
@@ -20,7 +21,7 @@ import { zaicodeEffectiveAutoRetryFor } from "../src/zaicode/zaicodeRetryPolicy.
 // job — it clicks the real switch in the running app.
 const buttonHtml = () =>
   renderToStaticMarkup(
-    createElement(TooltipProvider, null, createElement(ZaicodeAutoRetryButton, { projectKey: "p1" })),
+    createElement(ZCodeIntlProvider, { initialLocale: "en-US" }, createElement(TooltipProvider, null, createElement(ZaicodeAutoRetryButton, { projectKey: "p1" }))),
   );
 
 const prefs = (over: Partial<ZaicodeUiPrefs> = {}): ZaicodeUiPrefs => ({

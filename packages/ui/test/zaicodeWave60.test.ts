@@ -197,6 +197,7 @@ test("project START: MAIN continues in place, a cut-off session becomes MAIN, fr
       action: "open",
       sessionId: "m",
       why: "MAIN is already working",
+      whyId: "zaicode.continueWhy.mainWorking",
     },
   );
   const cut = decideZaicodeProjectStart("m", [

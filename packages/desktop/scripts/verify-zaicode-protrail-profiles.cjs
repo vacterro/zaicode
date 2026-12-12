@@ -129,7 +129,12 @@ async function checkProtrailProfiles({
     };
     try {
       let page = await launch();
-      await page.evaluate(({ key, value }) => localStorage.setItem(key, value), {
+      await page.evaluate(({ key, value }) => {
+        // The exact accessible name in openControls is English. A fresh profile
+        // otherwise inherits the machine locale, including localized ProTrail labels.
+        localStorage.setItem("zcode-locale-preference", "en-US");
+        localStorage.setItem(key, value);
+      }, {
         key: KEY,
         value: saved,
       });

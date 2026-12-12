@@ -135,7 +135,7 @@ test("limits wall: filters, temporary show-all, sign-in always visible, stale ma
   const filtered = zaicodeHomeLimitRows(input);
   assert.deepEqual(filtered.rows.map((row) => row.account.id), ["A1", "C1"]);
   assert.equal(filtered.filtered, 1);
-  assert.equal(filtered.rows[1]!.needsAttention, "sign-in required");
+  assert.equal(filtered.rows[1]!.needsAttentionId, "zaicode.home.limit.signInRequired");
   const all = zaicodeHomeLimitRows({ ...input, showAll: true });
   assert.deepEqual(all.rows.map((row) => row.account.id), ["A1", "A2", "C1"]);
   const stale = zaicodeHomeLimitRows({ ...input, limits: { A1: snapshot("A1", now - 3_600_000, 40, "timeout") } });
@@ -154,7 +154,7 @@ test("routing: healthy, degraded, down, not known yet", () => {
   assert.equal(zaicodeHomeRouting({ ...base, status: "loading" }).state, "checking");
   const degraded = zaicodeHomeRouting({ ...base, status: "up", combos: [{ ...combos[0]!, models: [] }, combos[1]!] });
   assert.equal(degraded.state, "degraded");
-  assert.match(degraded.headline, /SAIFREN has no model/);
+  assert.equal(degraded.headlineId, "zaicode.home.routing.upWhy"); assert.equal(degraded.headlineValues?.why, "zaicode.home.routing.degraded.saifrenNoModel");
   // A paid pool without a subscription yet is no fault (fresh profile).
   assert.equal(zaicodeHomeRouting({ ...base, status: "up", combos: [combos[0]!, { ...combos[1]!, models: [] }] }).state, "healthy");
 });
@@ -174,7 +174,7 @@ test("NEEDS YOU: problems only, blocking first, disabled projects ignored", () =
     statsError: null,
   });
   assert.deepEqual(items.map((item) => item.id), ["router-down", "project-V:\\a", "schedule-s"]);
-  assert.ok(items.every((item) => item.what && item.why && item.impact && item.action.label));
+  assert.ok(items.every((item) => item.whatId && (item.whyId || item.whyText) && item.impactId && item.action.labelId));
   const healthy = zaicodeHomeActionItems({
     routing: zaicodeHomeRouting({ status: "up", message: "", host: null, combos: [{ id: "1", name: "SAIFREN", models: ["m"], kind: null, strategy: "fallback" }], connections: [], lastScanAt: null }),
     limitRows: [],
@@ -204,7 +204,7 @@ test("queue counts and honest formatting", () => {
   const counts = zaicodeHomeQueueCounts([job("running"), job("queued"), job("blocked"), job("completed", midnight + 1), job("completed", midnight - 1), job("failed", midnight + 5)], midnight);
   assert.deepEqual(counts, { running: 1, ready: 1, waiting: 0, blocked: 1, doneToday: 1, failedToday: 1 });
   assert.equal(zaicodeHomeQueueCounts(null, midnight), null, "unknown is not zero");
-  assert.equal(formatZaicodeRatio(null), "not enough data");
+  assert.equal(formatZaicodeRatio(null), "zaicode.home.stats.notEnoughData");
   assert.equal(formatZaicodeRatio(2), "×2.0");
   assert.equal(formatZaicodeRatio(0.6), "−40%");
   assert.equal(formatZaicodeRuntime(null), "—");
@@ -237,7 +237,7 @@ test("recent timeline: runs, worker sessions and journal events, newest first", 
     useZaicodeHomeJournal.getState().events,
   );
   assert.deepEqual(lines.map((line) => line.at), [3000, 2000, 1000]);
-  assert.match(lines[1]!.text, /run recovered · _X/);
+  assert.equal(lines[1]!.textId, "zaicode.home.stats.timeline.runRecovered"); assert.equal(lines[1]!.textValues?.project, "_X");
   assert.equal(lines[2]!.bad, true);
   clearZaicodeHomeJournal();
   assert.equal(useZaicodeHomeJournal.getState().events.length, 0);

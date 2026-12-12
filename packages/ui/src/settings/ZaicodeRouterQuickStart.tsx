@@ -24,6 +24,7 @@ import {
 } from "@/zaicode/zaicodeRouterSetup.js";
 import { runZaicodeRouterSetup } from "@/zaicode/useZaicodeRouterAutoSetup.js";
 import { ZaicodeRouterStatus } from "@/zaicode/ZaicodeRouterStatus.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 /**
  * Router -> Overview, top: SAIFREN without setup (SRC-035, T-46). What runs,
@@ -32,22 +33,10 @@ import { ZaicodeRouterStatus } from "@/zaicode/ZaicodeRouterStatus.js";
  * own best: subscriptions, paid keys) is filled.
  */
 
-const MODES: readonly { value: ZaicodeRouterMode; label: string; hint: string }[] = [
-  {
-    value: "auto",
-    label: "Auto",
-    hint: "Your 9router when this machine has one, else ZAICODE's own",
-  },
-  {
-    value: "shared",
-    label: "My 9router",
-    hint: "Preferred local 9router; bounded silent recovery, then internal fallback",
-  },
-  {
-    value: "isolated",
-    label: "ZAICODE's own",
-    hint: "A private 9router run by ZAICODE (own data folder and port), nothing to install",
-  },
+const MODES: readonly { value: ZaicodeRouterMode; labelId: string; hintId: string }[] = [
+  { value: "auto", labelId: "zaicode.settings.quickstart.modeAuto", hintId: "zaicode.settings.quickstart.modeAutoHint" },
+  { value: "shared", labelId: "zaicode.settings.quickstart.modeShared", hintId: "zaicode.settings.quickstart.modeSharedHint" },
+  { value: "isolated", labelId: "zaicode.settings.quickstart.modeIsolated", hintId: "zaicode.settings.quickstart.modeIsolatedHint" },
 ];
 
 const STEP_MARK: Record<ZaicodeRouterSetupStep["status"], { mark: string; className: string }> = {
@@ -72,6 +61,9 @@ function StepList({ steps }: { steps: readonly ZaicodeRouterSetupStep[] }) {
 }
 
 function FreeKeyRow({ providerId }: { providerId: string }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
+
   const provider = ZAICODE_FREE_PROVIDERS.find((entry) => entry.id === providerId)!;
   const platform = usePlatform();
   const busy = useZaicodeRouterSetup((state) => state.busy);
@@ -100,13 +92,13 @@ function FreeKeyRow({ providerId }: { providerId: string }) {
             className="shrink-0 underline text-foreground-subtle"
             onClick={() => platform.openExternal(provider.keyUrl!)}
           >
-            get free key
+            {fmt("zaicode.settings.quickstart.getFreeKey")}
           </button>
         ) : null}
         <input
           type="password"
           className="w-40 border border-border bg-background px-1 text-foreground"
-          placeholder="paste key"
+          placeholder={fmt("zaicode.settings.quickstart.pasteKey")}
           value={key}
           onChange={(event) => setKey(event.target.value)}
           onKeyDown={(event) => {
@@ -120,7 +112,7 @@ function FreeKeyRow({ providerId }: { providerId: string }) {
           disabled={!key.trim() || busy === "key"}
           onClick={() => void add()}
         >
-          Add
+          {fmt("zaicode.settings.quickstart.add")}
         </Button>
       </span>
     </div>
@@ -128,6 +120,9 @@ function FreeKeyRow({ providerId }: { providerId: string }) {
 }
 
 export function ZaicodeRouterQuickStart() {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
+
   const { providerSettingsService } = useServices();
   const state = useZaicodeRouterSetup();
   const refreshRouter = useZaicodeRouter((store) => store.refresh);
@@ -148,8 +143,8 @@ export function ZaicodeRouterQuickStart() {
     void refreshRouter();
     toast(
       result?.ok
-        ? `${ZAICODE_FREE_POOL} works: ${result.firstToken?.detail ?? "ok"}`
-        : "Some steps need you: see the list",
+        ? fmt("zaicode.settings.quickstart.worksToast", { pool: ZAICODE_FREE_POOL, detail: result.firstToken?.detail ?? fmt("zaicode.settings.quickstart.okWord") })
+        : fmt("zaicode.settings.quickstart.someStepsNeedYou"),
     );
   };
   const scan = async () => {
@@ -158,14 +153,14 @@ export function ZaicodeRouterQuickStart() {
     toast(
       result
         ? [
-            card?.title ?? "Model scan complete",
-            `${result.checked} provider listings checked`,
-            result.removed.length ? `${result.removed.length} unsupported models removed` : "",
-            result.errors.length ? `${result.errors.length} provider errors` : "",
+            card?.title ?? fmt("zaicode.settings.quickstart.modelScanComplete"),
+            fmt("zaicode.settings.quickstart.providersChecked", { checked: result.checked }),
+            result.removed.length ? fmt("zaicode.settings.quickstart.removedUnsupported", { count: result.removed.length }) : "",
+            result.errors.length ? fmt("zaicode.settings.quickstart.providerErrors", { count: result.errors.length }) : "",
           ]
             .filter(Boolean)
             .join(" · ")
-        : "Scan unavailable",
+        : fmt("zaicode.settings.quickstart.scanUnavailable"),
     );
     void refreshRouter();
   };
@@ -175,9 +170,7 @@ export function ZaicodeRouterQuickStart() {
       return null;
     });
     if (result)
-      toast(
-        `${result.checked} live provider listings · 0 generated tokens · generation and quota not tested`,
-      );
+      toast(fmt("zaicode.settings.quickstart.checkToast", { checked: result.checked }));
   };
   const providerChecks =
     state.check && state.check.checkedAt >= (state.scan?.lastScanAt ?? 0)
@@ -191,14 +184,8 @@ export function ZaicodeRouterQuickStart() {
       <ZaicodeRouterStatus />
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
-          <h2 className="text-ui-lg text-foreground">
-            {ZAICODE_FREE_POOL} · free AI, nothing to set up
-          </h2>
-          <p className="max-w-[680px] text-foreground-subtle">
-            ZAICODE keeps a router with free models ready: open ZAICODE, write a task, press Enter.{" "}
-            {ZAICODE_FREE_POOL} holds the free ones (no account needed for the first ones, more with
-            free keys below); {ZAICODE_OWN_POOL} holds your own best (subscriptions, paid keys).
-          </p>
+          <h2 className="text-ui-lg text-foreground">{fmt("zaicode.settings.quickstart.title", { pool: ZAICODE_FREE_POOL })}</h2>
+          <p className="max-w-[680px] text-foreground-subtle">{fmt("zaicode.settings.quickstart.intro", { free: ZAICODE_FREE_POOL, own: ZAICODE_OWN_POOL })}</p>
         </div>
         <div className="flex shrink-0 flex-col items-end gap-1">
           <Button
@@ -209,23 +196,21 @@ export function ZaicodeRouterQuickStart() {
             data-zaicode-autotroubleshoot
           >
             {state.busy === "troubleshoot" || state.busy === "setup"
-              ? "Checking…"
-              : "Autotroubleshoot"}
+              ? fmt("zaicode.settings.quickstart.checking")
+              : fmt("zaicode.settings.quickstart.autotroubleshoot")}
           </Button>
-          <span className="text-foreground-subtlest">
-            checks and repairs everything, step by step
-          </span>
+          <span className="text-foreground-subtlest">{fmt("zaicode.settings.quickstart.checksRepairsNote")}</span>
         </div>
       </div>
 
       <div className="grid grid-cols-[90px_1fr] items-center gap-x-2 gap-y-1">
-        <span className="text-foreground-subtle">Router</span>
+        <span className="text-foreground-subtle">{fmt("zaicode.settings.quickstart.routerWord")}</span>
         <span className="flex flex-wrap items-center gap-1">
           {MODES.map((mode) => (
             <button
               key={mode.value}
               type="button"
-              title={mode.hint}
+              title={fmt(mode.hintId)}
               disabled={state.busy !== null}
               className={cn(
                 "border px-1.5 leading-4",
@@ -239,16 +224,16 @@ export function ZaicodeRouterQuickStart() {
                   .then(() => refreshRouter())
               }
             >
-              {mode.label}
+              {fmt(mode.labelId)}
             </button>
           ))}
           <span className="text-foreground-subtlest">
             {host
-              ? `${host.mode === "isolated" ? "ZAICODE's own" : "yours"} · ${host.url}${host.managed ? (host.running ? " · running" : " · stopped") : ""}${host.restarts > 0 ? ` · restarted ${host.restarts}×` : ""}`
+              ? `${host.mode === "isolated" ? fmt("zaicode.settings.quickstart.ownWord") : fmt("zaicode.settings.quickstart.yoursWord")} · ${host.url}${host.managed ? (host.running ? fmt("zaicode.settings.quickstart.runningSuffix") : fmt("zaicode.settings.quickstart.stoppedSuffix")) : ""}${host.restarts > 0 ? fmt("zaicode.settings.quickstart.restartedSuffix", { count: host.restarts }) : ""}`
               : "…"}
           </span>
         </span>
-        <span className="text-foreground-subtle">First token</span>
+        <span className="text-foreground-subtle">{fmt("zaicode.settings.quickstart.firstToken")}</span>
         <span
           className={cn(
             last?.firstToken
@@ -260,16 +245,16 @@ export function ZaicodeRouterQuickStart() {
         >
           {last?.firstToken
             ? last.firstToken.ok
-              ? `${ZAICODE_FREE_POOL} answered ${last.firstToken.detail.replace(/^answered /, "")}${last.firstToken.servedBy ? ` (${last.firstToken.servedBy})` : ""}`
+              ? fmt("zaicode.settings.quickstart.answeredLine", { pool: ZAICODE_FREE_POOL, detail: `${last.firstToken.detail.replace(new RegExp(`^${fmt("zaicode.settings.quickstart.answeredPrefix")}`), "")}${last.firstToken.servedBy ? ` (${last.firstToken.servedBy})` : ""}` })
               : last.firstToken.detail
-            : "not checked in this run (Autotroubleshoot checks it)"}
+            : fmt("zaicode.settings.quickstart.notCheckedRun")}
         </span>
-        <span className="text-foreground-subtle">Free scan</span>
+        <span className="text-foreground-subtle">{fmt("zaicode.settings.quickstart.freeScanWord")}</span>
         <span className="flex flex-wrap items-center gap-2">
           <span className="text-foreground-subtlest">
             {state.lastScanAt
-              ? `last ${formatZaicodeDuration(now - state.lastScanAt)} ago · hourly`
-              : "not yet · runs hourly"}
+              ? fmt("zaicode.settings.quickstart.lastScanAgo", { duration: formatZaicodeDuration(now - state.lastScanAt) })
+              : fmt("zaicode.settings.quickstart.notYetHourly")}
           </span>
           <Button
             size="sm"
@@ -278,7 +263,7 @@ export function ZaicodeRouterQuickStart() {
             disabled={state.busy !== null}
             onClick={() => void scan()}
           >
-            {state.busy === "scan" ? "Scanning…" : "Add models"}
+            {state.busy === "scan" ? fmt("zaicode.settings.quickstart.scanning") : fmt("zaicode.settings.quickstart.addModels")}
           </Button>
           <Button
             size="sm"
@@ -288,20 +273,18 @@ export function ZaicodeRouterQuickStart() {
             onClick={() => void check()}
             data-zaicode-router-model-check
           >
-            {state.busy === "check" ? "Checking…" : "Check"}
+            {state.busy === "check" ? fmt("zaicode.settings.quickstart.checking") : fmt("zaicode.settings.quickstart.checkWord")}
           </Button>
-          <span className="text-foreground-subtlest">Metadata only · 0 generated tokens</span>
+          <span className="text-foreground-subtlest">{fmt("zaicode.settings.quickstart.metadataNote")}</span>
           {state.scan && state.scan.added.length > 0 ? (
-            <span className="text-foreground">
-              added: {state.scan.added.map((entry) => entry.id).join(", ")}
-            </span>
+            <span className="text-foreground">{fmt("zaicode.settings.quickstart.addedPrefix", { list: state.scan.added.map((entry) => entry.id).join(", ") })}</span>
           ) : null}
           {state.scan && state.scan.removed.length > 0 ? (
-            <span className="text-destructive">removed: {state.scan.removed.join(", ")}</span>
+            <span className="text-destructive">{fmt("zaicode.settings.quickstart.removedPrefix", { list: state.scan.removed.join(", ") })}</span>
           ) : null}
           {state.scan && state.scan.errors.length > 0 ? (
             <span className="text-destructive" title={state.scan.errors.join("\n")}>
-              {state.scan.errors.length} scan errors
+              {fmt("zaicode.settings.quickstart.scanErrors", { count: state.scan.errors.length })}
             </span>
           ) : null}
         </span>
@@ -310,14 +293,9 @@ export function ZaicodeRouterQuickStart() {
       {providerChecks.length > 0 ? (
         <details className="border-t border-border/60 pt-1" data-zaicode-router-model-checks>
           <summary className="cursor-pointer text-foreground">
-            Provider listings (
-            {providerChecks.filter((provider) => provider.status === "reachable").length} live /{" "}
-            {providerChecks.length} total)
+            {fmt("zaicode.settings.quickstart.providerListings", { live: providerChecks.filter((provider) => provider.status === "reachable").length, total: providerChecks.length })}
           </summary>
-          <p className="py-1 text-foreground-subtle">
-            Checks metadata availability. Generation and remaining quota are not tested. Errors and
-            static catalogues never confirm a model is dead.
-          </p>
+          <p className="py-1 text-foreground-subtle">{fmt("zaicode.settings.quickstart.providerListingsHint")}</p>
           <ul className="max-h-60 overflow-auto">
             {providerChecks.map((provider) => (
               <li
@@ -338,8 +316,8 @@ export function ZaicodeRouterQuickStart() {
                   {provider.status}
                 </span>
                 <span className="text-foreground-subtlest">
-                  {provider.models} models · {provider.free} free
-                  {provider.ms !== null ? ` · ${provider.ms} ms` : ""}
+                  {fmt("zaicode.settings.quickstart.modelsFreeLine", { models: provider.models, free: provider.free })}
+                  {provider.ms !== null ? fmt("zaicode.settings.quickstart.msSuffix", { ms: provider.ms }) : ""}
                 </span>
                 <span className="min-w-0 break-words text-foreground-subtle">
                   {provider.detail}
@@ -353,33 +331,21 @@ export function ZaicodeRouterQuickStart() {
       {steps.length > 0 ? (
         <div className="border-t border-border/60 pt-1">
           <span className="text-foreground-subtle">
-            {state.lastKind === "troubleshoot" ? "Autotroubleshoot" : "Start-up check"}
+            {state.lastKind === "troubleshoot" ? fmt("zaicode.settings.quickstart.autotroubleshoot") : fmt("zaicode.settings.quickstart.startupCheck")}
           </span>
           <StepList steps={steps} />
         </div>
       ) : null}
 
       <div className="border-t border-border/60 pt-1">
-        <span className="text-foreground-subtle">
-          More free models: one free key each (no card), pasted once
-        </span>
+        <span className="text-foreground-subtle">{fmt("zaicode.settings.quickstart.moreFree")}</span>
         {ZAICODE_FREE_PROVIDERS.filter((provider) => !provider.keyless).map((provider) => (
           <FreeKeyRow key={provider.id} providerId={provider.id} />
         ))}
       </div>
 
       <div className="border-t border-border/60 pt-1 text-foreground-subtle">
-        {ZAICODE_OWN_POOL}: your subscriptions (Claude, Codex, Gemini CLI, Cline, Kiro…) sign in
-        once in{" "}
-        <button
-          type="button"
-          className="underline"
-          onClick={() => void getZaicodeRouterBridge()?.openZaicodeRouterDashboard?.("providers")}
-        >
-          the router's Providers page
-        </button>{" "}
-        (OAuth, no key to copy), then put the models you trust most into {ZAICODE_OWN_POOL} under
-        Pools; they also appear under “Subscriptions as models”.
+        {fmt("zaicode.settings.quickstart.ownPoolNote", { own: ZAICODE_OWN_POOL, link: fmt("zaicode.settings.quickstart.providersPageLink") })}
       </div>
     </section>
   );

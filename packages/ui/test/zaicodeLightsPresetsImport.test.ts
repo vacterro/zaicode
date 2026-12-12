@@ -37,13 +37,15 @@ async function runSubjectImport() {
   const file = { text: () => Promise.reject(new Error("read failed")) };
   const setMessage = (text: string): void => void messages.push(text);
   const importZaicodeLightsPresets = (): { ok: boolean; message: string } => ({ ok: true, message: "Imported 1 preset." });
+  const fmt = (id: string) => id === "zaicode.settings.lightsPreset.fileUnreadable" ? "That file could not be read." : id;
   const run = new Function(
     "file",
     "setMessage",
     "importZaicodeLightsPresets",
+    "fmt",
     `void (${subjectImportStatement()});`,
   );
-  run(file, setMessage, importZaicodeLightsPresets);
+  run(file, setMessage, importZaicodeLightsPresets, fmt);
   await setImmediate();
   process.removeListener("unhandledRejection", onRejection);
   return { messages, rejection };

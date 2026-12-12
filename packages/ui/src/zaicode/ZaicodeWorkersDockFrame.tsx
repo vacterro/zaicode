@@ -3,7 +3,8 @@ import type { IServiceAccessor } from "@zcode/services";
 import { isZaicodeProductMode } from "@zcode/shared";
 import { cn } from "@/components/lib/utils.js";
 import { ZaicodeWorkersPanel } from "./ZaicodeWorkersPanel.js";
-import { ZAICODE_DOCK_LABEL, useZaicodeDockDrag } from "./zaicodePanelDock.js";
+import { ZAICODE_DOCK_LABEL, ZAICODE_DOCK_LABEL_IDS, useZaicodeDockDrag } from "./zaicodePanelDock.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { zaicodeWorkersDisplayDock, type ZaicodeDockEdge } from "./zaicodeWorkerLayout.js";
 import { useZaicodeWorkerPrefs } from "./zaicodeWorkerPrefs.js";
 
@@ -38,6 +39,7 @@ export function ZaicodeWorkersDockFrame({
 }
 
 function DockFrame({ services, children }: { services: IServiceAccessor; children: ReactNode }) {
+  const { intl } = useZCodeIntl();
   const dock = useZaicodeWorkerPrefs((state) => state.panelDock);
   const collapsed = useZaicodeWorkerPrefs((state) => state.panelCollapsed);
   const target = useZaicodeDockDrag((state) => state.target);
@@ -59,7 +61,7 @@ function DockFrame({ services, children }: { services: IServiceAccessor; childre
           )}
           data-zaicode-dock-preview={target}
         >
-          WORKERS → {ZAICODE_DOCK_LABEL[target]}
+          {intl.formatMessage({ id: "zaicode.dockFrame.moveLabel" }, { label: intl.formatMessage({ id: ZAICODE_DOCK_LABEL_IDS[target] }) })}
         </div>
       ) : null}
     </div>

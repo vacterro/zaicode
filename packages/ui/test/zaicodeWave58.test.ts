@@ -290,11 +290,13 @@ test("continue one session: goal taken up again, cc / continue, a waiting one op
     // SRC-341: "paused" alone is not proof of an operator Stop; the sidebar states
     // the observed status and names no origin it cannot verify.
     why: "its goal is paused, not finished",
+    whyId: "zaicode.continueWhy.goalPaused",
   });
   assert.deepEqual(decideZaicodeSessionContinue(brief({ sessionId: "s", projectKey: "a" }), true), {
     action: "send",
     command: { kind: "text", text: "cc" },
     why: "continue where it stopped",
+    whyId: "zaicode.continueWhy.continueWhereStopped",
   });
   const plain = decideZaicodeSessionContinue(
     brief({ sessionId: "s", projectKey: "a", goalStatus: "complete", goalObjective: "x" }),
@@ -356,8 +358,8 @@ test("CONTINUE ALL: stopped goals and failed turns, SAIPEN work via MAIN or a ne
   );
   assert.deepEqual(summary, ["g1:cc", "f1:continue", "m1:goal cc all", "start:fresh:cc all"]);
   assert.deepEqual(plan.skipped, [
-    { name: "failed", why: "1 session(s) wait for your answer" },
-    { name: "off", why: "switched off" },
+    { name: "failed", why: "1 session(s) wait for your answer", whyId: "zaicode.continueWhy.sessionsWait", whyValues: { count: 1 } },
+    { name: "off", why: "switched off", whyId: "zaicode.continueWhy.switchedOff" },
   ]);
 });
 

@@ -12,6 +12,7 @@ import {
   type ZaicodeProviderCreateResult,
 } from "@/zaicode/zaicodeRouterProviderCreate.js";
 import { ZaicodeRouterProviderCatalogue } from "./ZaicodeRouterProviderCatalogue.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 /**
  * Router -> Providers & keys: every 9router connection with its state, a
@@ -39,15 +40,18 @@ function statusTone(connection: ZaicodeRouterConnection): string {
 }
 
 /** The row's tooltip: the error and when it happened, on this PC's clock. */
-function statusTitle(connection: ZaicodeRouterConnection): string {
+function statusTitle(connection: ZaicodeRouterConnection, fmt: (id: string, values?: Record<string, string | number>) => string): string {
   if (!connection.lastError) return connection.testStatus ?? "";
   const at = connection.lastErrorAt ? new Date(connection.lastErrorAt) : null;
   if (!at || Number.isNaN(at.getTime())) return connection.lastError;
   const when = at.toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-  return `${connection.lastError}\nLast error ${when}${isStaleError(connection) ? " (old: it clears on the next success)" : ""}`;
+  return `${connection.lastError}\n${fmt("zaicode.settings.routerProviders.lastErrorLine", { when })}${isStaleError(connection) ? fmt("zaicode.settings.routerProviders.staleErrorSuffix") : ""}`;
 }
 
 function AddProviderForm() {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
+
   const nodes = useZaicodeRouter((state) => state.nodes);
   const refresh = useZaicodeRouter((state) => state.refresh);
   const [type, setType] = useState<NodeType>("openai-compatible");
@@ -71,12 +75,12 @@ function AddProviderForm() {
       setPrefix("");
       setBaseUrl("");
       setApiKey("");
-      toast(result.reusedNode ? `${displayName} key saved on the existing provider node` : `${displayName} added as ${displayPrefix}/…`);
+      toast(result.reusedNode ? fmt("zaicode.settings.routerProviders.keySavedExisting", { name: displayName }) : fmt("zaicode.settings.routerProviders.addedAs", { name: displayName, prefix: displayPrefix }));
     } else if (result.kind === "node-failed") {
-      toast(`Provider not added: ${result.message}`);
+      toast(fmt("zaicode.settings.routerProviders.notAdded", { message: result.message }));
     } else {
       setPartial({ nodeId: result.nodeId, message: result.message });
-      toast(`Provider node saved, but the key was not: ${result.message}. Press Add provider again to retry only the key step.`);
+      toast(fmt("zaicode.settings.routerProviders.keyNotSavedRetry", { message: result.message }));
     }
   };
 
@@ -89,7 +93,7 @@ function AddProviderForm() {
     try {
       const result = await submission.run(() =>
         createZaicodeProviderWithKey(
-          (call) => zaicodeRouterChange("Adding provider", call).then((response) => response),
+          (call) => zaicodeRouterChange(fmt("zaicode.settings.routerProviders.addingProvider"), call).then((response) => response),
           latest,
           { type, name: displayName, prefix: displayPrefix, baseUrl: baseUrl.trim(), apiType, apiKey: apiKey.trim() },
         ),
@@ -102,7 +106,7 @@ function AddProviderForm() {
 
   return (
     <div className="flex flex-col gap-1 border border-border p-2">
-      <strong className="font-normal text-foreground">Add a provider (OpenAI / Anthropic compatible)</strong>
+      <strong className="font-normal text-foreground">{fmt("zaicode.settings.routerProviders.addTitle")}</strong>
       <div className="flex flex-wrap gap-px">
         {(["openai-compatible", "anthropic-compatible"] as const).map((value) => (
           <button
@@ -114,7 +118,7 @@ function AddProviderForm() {
             )}
             onClick={() => setType(value)}
           >
-            {value === "openai-compatible" ? "OpenAI compatible" : "Anthropic compatible"}
+            {value === "openai-compatible" ? fmt("zaicode.settings.routerProviders.openaiCompatible") : fmt("zaicode.settings.routerProviders.anthropicCompatible")}
           </button>
         ))}
         {type === "openai-compatible"
@@ -127,7 +131,7 @@ function AddProviderForm() {
                   apiType === value ? "border-[var(--zaicode-highlight,var(--color-border-hover))] bg-selected text-foreground" : "border-border text-foreground-subtle",
                 )}
                 onClick={() => setApiType(value)}
-                title={value === "chat" ? "/chat/completions (most providers)" : "/responses (OpenAI Responses API)"}
+                title={value === "chat" ? fmt("zaicode.settings.routerProviders.chatTitle") : fmt("zaicode.settings.routerProviders.responsesTitle")}
               >
                 {value}
               </button>
@@ -135,29 +139,32 @@ function AddProviderForm() {
           : null}
       </div>
       <div className="grid grid-cols-[6rem_1fr] items-center gap-1">
-        <span className="text-foreground-subtle">Name</span>
-        <input className={inputClass} value={name} placeholder="My provider" onChange={(event) => setName(event.target.value)} />
-        <span className="text-foreground-subtle">Prefix</span>
-        <input className={inputClass} value={prefix} placeholder={effectivePrefix} onChange={(event) => setPrefix(event.target.value)} title="Models are routed as prefix/model" />
-        <span className="text-foreground-subtle">Base URL</span>
+        <span className="text-foreground-subtle">{fmt("zaicode.settings.routerProviders.nameLabel")}</span>
+        <input className={inputClass} value={name} placeholder={fmt("zaicode.settings.routerProviders.myProviderPlaceholder")} onChange={(event) => setName(event.target.value)} />
+        <span className="text-foreground-subtle">{fmt("zaicode.settings.routerProviders.prefixLabel")}</span>
+        <input className={inputClass} value={prefix} placeholder={effectivePrefix} onChange={(event) => setPrefix(event.target.value)} title={fmt("zaicode.settings.routerProviders.prefixHint")} />
+        <span className="text-foreground-subtle">{fmt("zaicode.settings.routerProviders.baseUrlLabel")}</span>
         <input
           className={`${inputClass} font-mono`}
           value={baseUrl}
           placeholder={type === "openai-compatible" ? "https://api.example.com/v1" : "https://api.example.com/v1"}
           onChange={(event) => setBaseUrl(event.target.value)}
         />
-        <span className="text-foreground-subtle">API key</span>
+        <span className="text-foreground-subtle">{fmt("zaicode.settings.routerProviders.apiKeyLabel")}</span>
         <input className={`${inputClass} font-mono`} type="password" autoComplete="off" value={apiKey} onChange={(event) => setApiKey(event.target.value)} />
       </div>
-      {partial ? <p role="alert" className="text-error">Key pending on node {partial.nodeId}: {partial.message}</p> : null}
+      {partial ? <p role="alert" className="text-error">{fmt("zaicode.settings.routerProviders.keyPending", { nodeId: partial.nodeId, message: partial.message })}</p> : null}
       <Button size="sm" variant="secondary" className="self-start" disabled={!canAdd} onClick={() => void add()}>
-        {busy ? "Adding…" : partial ? "Retry key step" : "Add provider"}
+        {busy ? fmt("zaicode.settings.routerProviders.adding") : partial ? fmt("zaicode.settings.routerProviders.retryKeyStep") : fmt("zaicode.settings.routerProviders.addProvider")}
       </Button>
     </div>
   );
 }
 
 function AddKeyForm() {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
+
   const nodes = useZaicodeRouter((state) => state.nodes);
   const [nodeId, setNodeId] = useState("");
   const [apiKey, setApiKey] = useState("");
@@ -166,9 +173,9 @@ function AddKeyForm() {
   const node = llmNodes.find((item) => item.id === nodeId) ?? null;
   return (
     <div className="flex flex-wrap items-center gap-1 border border-border p-2">
-      <strong className="mr-1 font-normal text-foreground">Another key for</strong>
+      <strong className="mr-1 font-normal text-foreground">{fmt("zaicode.settings.routerProviders.anotherKeyFor")}</strong>
       <select className={inputClass} value={nodeId} onChange={(event) => setNodeId(event.target.value)}>
-        <option value="">pick a custom provider…</option>
+        <option value="">{fmt("zaicode.settings.routerProviders.pickCustom")}</option>
         {llmNodes.map((item) => (
           <option key={item.id} value={item.id}>
             {item.name} ({item.prefix})
@@ -179,7 +186,7 @@ function AddKeyForm() {
         className={`${inputClass} w-56 font-mono`}
         type="password"
         autoComplete="off"
-        placeholder="API key"
+        placeholder={fmt("zaicode.settings.routerProviders.apiKeyLabel")}
         value={apiKey}
         onChange={(event) => setApiKey(event.target.value)}
       />
@@ -189,23 +196,26 @@ function AddKeyForm() {
         disabled={!node || !apiKey.trim()}
         onClick={() =>
           node &&
-          void zaicodeRouterChange("Adding key", {
+          void zaicodeRouterChange(fmt("zaicode.settings.routerProviders.addingKey"), {
             method: "POST",
             path: "/api/providers",
             body: { provider: node.id, apiKey: apiKey.trim(), name: `${node.name} key` },
           }).then((result) => {
-            toast(result.ok ? `Key added to ${node.name} (9router rotates the keys)` : `Key not saved: ${result.message}`);
+            toast(result.ok ? fmt("zaicode.settings.routerProviders.keyAdded", { name: node.name }) : fmt("zaicode.settings.routerProviders.keyNotSaved", { message: result.message }));
             if (result.ok) setApiKey("");
           })
         }
       >
-        Add key
+        {fmt("zaicode.settings.routerProviders.addKey")}
       </Button>
     </div>
   );
 }
 
 export function ZaicodeRouterProviders() {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
+
   const connections = useZaicodeRouter((state) => state.connections);
   const busy = useZaicodeRouter((state) => state.busy);
   const [filter, setFilter] = useState("");
@@ -221,10 +231,10 @@ export function ZaicodeRouterProviders() {
 
   const test = async (connection: ZaicodeRouterConnection) => {
     setTesting(connection.id);
-    const result = await zaicodeRouterChange("Testing", { method: "POST", path: `/api/providers/${connection.id}/test` });
+    const result = await zaicodeRouterChange(fmt("zaicode.settings.routerProviders.testing"), { method: "POST", path: `/api/providers/${connection.id}/test` });
     setTesting(null);
     const valid = (result.data as { valid?: boolean; error?: string } | null)?.valid;
-    toast(result.ok && valid ? `${connection.name}: works` : `${connection.name}: ${(result.data as { error?: string } | null)?.error ?? result.message ?? "failed"}`);
+    toast(result.ok && valid ? fmt("zaicode.settings.routerProviders.worksToast", { name: connection.name }) : `${connection.name}: ${(result.data as { error?: string } | null)?.error ?? result.message ?? fmt("zaicode.settings.routerProviders.failedWord")}`);
   };
 
   const saveEdit = async () => {
@@ -236,13 +246,13 @@ export function ZaicodeRouterProviders() {
     }
     const call = buildZaicodeRouterConnectionEdit(connection, editing);
     if (!call) {
-      toast("Nothing changed.");
+      toast(fmt("zaicode.settings.routerProviders.nothingChanged"));
       setEditing(null);
       return;
     }
     const savedName = editing.name.trim() || connection.name;
-    const result = await zaicodeRouterChange("Saving", call);
-    toast(result.ok ? `${savedName} updated` : `Not saved: ${result.message}`);
+    const result = await zaicodeRouterChange(fmt("zaicode.settings.routerProviders.saving"), call);
+    toast(result.ok ? fmt("zaicode.settings.routerProviders.updatedToast", { name: savedName }) : fmt("zaicode.settings.routerProviders.notSavedToast", { message: result.message }));
     if (result.ok) setEditing(null);
   };
 
@@ -250,34 +260,34 @@ export function ZaicodeRouterProviders() {
   // runs OAuth flows through its proxy); this only opens that page there.
   const openSignIn = async () => {
     const report = await getZaicodeRouterBridge()?.openZaicodeRouterDashboard?.("providers");
-    if (!report || !report.ok) toast("Could not open the router page: " + (report?.message ?? "no desktop bridge"));
+    if (!report || !report.ok) toast(fmt("zaicode.settings.routerProviders.couldNotOpen", { message: report?.message ?? fmt("zaicode.settings.routerProviders.noDesktopBridge") }));
   };
 
   return (
     <section className="flex flex-col gap-2 border border-border bg-card p-3 text-ui-xs" data-zaicode-router-providers>
       <ZaicodeRouterProviderCatalogue />
       <details>
-        <summary className="cursor-pointer text-foreground-subtle">Quick connection controls</summary>
+        <summary className="cursor-pointer text-foreground-subtle">{fmt("zaicode.settings.routerProviders.quickControls")}</summary>
         <div className="mt-2 flex flex-col gap-2">
       <div className="flex items-center gap-2">
-        <h2 className="text-ui-lg text-foreground">Providers &amp; keys</h2>
-        <span className="text-foreground-subtlest">{connections.length} connections{busy ? ` · ${busy}…` : ""}</span>
-        <input className={`${inputClass} ml-auto w-48`} placeholder="Filter…" value={filter} onChange={(event) => setFilter(event.target.value)} />
+        <h2 className="text-ui-lg text-foreground">{fmt("zaicode.settings.routerProviders.title")}</h2>
+        <span className="text-foreground-subtlest">{fmt("zaicode.settings.routerProviders.connectionsCount", { count: connections.length })}{busy ? ` · ${busy}…` : ""}</span>
+        <input className={`${inputClass} ml-auto w-48`} placeholder={fmt("zaicode.settings.routerProviders.filterPlaceholder")} value={filter} onChange={(event) => setFilter(event.target.value)} />
       </div>
       <div className="flex max-h-[360px] flex-col overflow-y-auto border border-border">
         {shown.map((connection) => (
           <div key={connection.id} className="flex flex-wrap items-center gap-2 border-b border-border/50 px-1.5 py-0.5 last:border-b-0">
             <Checkbox
               checked={connection.isActive}
-              title={connection.isActive ? "On: 9router routes to it" : "Off: 9router skips it"}
+              title={connection.isActive ? fmt("zaicode.settings.routerProviders.onTitle") : fmt("zaicode.settings.routerProviders.offTitle")}
               onCheckedChange={(val) =>
-                void zaicodeRouterChange("Saving", { method: "PUT", path: `/api/providers/${connection.id}`, body: { isActive: Boolean(val) } })
+                void zaicodeRouterChange(fmt("zaicode.settings.routerProviders.saving"), { method: "PUT", path: `/api/providers/${connection.id}`, body: { isActive: Boolean(val) } })
               }
             />
             {editing?.id === connection.id ? (
               <>
                 <label className="flex items-center gap-1 text-foreground-subtlest">
-                  Name
+                  {fmt("zaicode.settings.routerProviders.nameField")}
                   <input
                     className={`${inputClass} w-40`}
                     value={editing.name}
@@ -285,7 +295,7 @@ export function ZaicodeRouterProviders() {
                   />
                 </label>
                 <label className="flex items-center gap-1 text-foreground-subtlest">
-                  Base URL
+                  {fmt("zaicode.settings.routerProviders.baseUrlField")}
                   <input
                     className={`${inputClass} w-56 font-mono`}
                     value={editing.baseUrl}
@@ -297,18 +307,18 @@ export function ZaicodeRouterProviders() {
                   variant="secondary"
                   className="h-5 px-1"
                   disabled={busy !== null}
-                  title={busy ? `Waiting for: ${busy}` : "Save the changed fields to 9router"}
+                  title={busy ? fmt("zaicode.settings.routerProviders.waitingFor", { busy }) : fmt("zaicode.settings.routerProviders.saveFieldsTitle")}
                   onClick={() => void saveEdit()}
                 >
-                  Save
+                  {fmt("zaicode.settings.routerProviders.save")}
                 </Button>
                 <Button size="sm" variant="ghost" className="h-5 px-1" onClick={() => setEditing(null)}>
-                  Cancel
+                  {fmt("zaicode.settings.routerProviders.cancel")}
                 </Button>
               </>
             ) : (
               <>
-                <span className={cn("min-w-0 flex-1 truncate", statusTone(connection))} title={statusTitle(connection)}>
+                <span className={cn("min-w-0 flex-1 truncate", statusTone(connection))} title={statusTitle(connection, fmt)}>
                   {connection.name}
                 </span>
                 <span className="w-40 shrink-0 truncate text-foreground-subtlest" title={connection.baseUrl ?? connection.provider}>
@@ -319,24 +329,24 @@ export function ZaicodeRouterProviders() {
                   size="sm"
                   variant="ghost"
                   className="h-5 px-1"
-                  title={`Edit the name or base URL of ${connection.name}`}
+                  title={fmt("zaicode.settings.routerProviders.editTitle", { name: connection.name })}
                   onClick={() => setEditing({ id: connection.id, name: connection.name, baseUrl: connection.baseUrl ?? "" })}
                 >
-                  Edit
+                  {fmt("zaicode.settings.routerProviders.edit")}
                 </Button>
                 {connection.authType === "oauth" ? (
                   <Button
                     size="sm"
                     variant="ghost"
                     className="h-5 px-1"
-                    title="Open the 9router dashboard to manage this account's sign-in"
+                    title={fmt("zaicode.settings.routerProviders.signInTitle")}
                     onClick={() => void openSignIn()}
                   >
-                    Sign-in
+                    {fmt("zaicode.settings.routerProviders.signIn")}
                   </Button>
                 ) : null}
                 <Button size="sm" variant="ghost" className="h-5 px-1" disabled={testing === connection.id} onClick={() => void test(connection)}>
-                  {testing === connection.id ? "…" : "Test"}
+                  {testing === connection.id ? "…" : fmt("zaicode.settings.routerProviders.test")}
                 </Button>
                 {confirmDelete === connection.id ? (
                   <span className="flex items-center gap-1">
@@ -346,19 +356,19 @@ export function ZaicodeRouterProviders() {
                       className="h-5 px-1"
                       onClick={() => {
                         setConfirmDelete(null);
-                        void zaicodeRouterChange("Removing", { method: "DELETE", path: `/api/providers/${connection.id}` }).then((result) =>
-                          toast(result.ok ? `${connection.name} removed` : result.message),
+                        void zaicodeRouterChange(fmt("zaicode.settings.routerProviders.removing"), { method: "DELETE", path: `/api/providers/${connection.id}` }).then((result) =>
+                          toast(result.ok ? fmt("zaicode.settings.routerProviders.removedToast", { name: connection.name }) : result.message),
                         );
                       }}
                     >
-                      Remove
+                      {fmt("zaicode.settings.routerProviders.remove")}
                     </Button>
                     <Button size="sm" variant="ghost" className="h-5 px-1" onClick={() => setConfirmDelete(null)}>
-                      Keep
+                      {fmt("zaicode.settings.routerProviders.keep")}
                     </Button>
                   </span>
                 ) : (
-                  <Button size="sm" variant="ghost" className="h-5 px-1" onClick={() => setConfirmDelete(connection.id)} title="Remove this connection from 9router">
+                  <Button size="sm" variant="ghost" className="h-5 px-1" onClick={() => setConfirmDelete(connection.id)} title={fmt("zaicode.settings.routerProviders.removeTitle")}>
                     ✕
                   </Button>
                 )}
@@ -366,7 +376,7 @@ export function ZaicodeRouterProviders() {
             )}
           </div>
         ))}
-        {shown.length === 0 ? <div className="px-2 py-1 text-foreground-subtlest">Nothing matches.</div> : null}
+        {shown.length === 0 ? <div className="px-2 py-1 text-foreground-subtlest">{fmt("zaicode.settings.routerProviders.nothingMatches")}</div> : null}
       </div>
       <AddProviderForm />
       <AddKeyForm />

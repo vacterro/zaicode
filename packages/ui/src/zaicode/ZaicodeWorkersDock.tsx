@@ -37,6 +37,7 @@ import {
   useZaicodeNow,
   zaicodeWorkerStatus,
 } from "./ZaicodeWorkerParts.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 /**
  * Worker windows and the minimized-worker tray, above the whole app. A worker
@@ -96,6 +97,8 @@ function WorkerWindow({
   now: number;
   onSnapPreview: (zone: ZaicodeSnapZone | null) => void;
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const prefs = useZaicodeWorkerPrefs();
   const state = worker.window ?? { ...clampZaicodeWindowRect({ x: 80, y: 80, width: 640, height: 360 }, workArea()), maximized: false };
   const [live, setLive] = useState<ZaicodeWorkerWindowState | null>(null);
@@ -209,7 +212,7 @@ function WorkerWindow({
               "flex h-6 shrink-0 cursor-move select-none items-center gap-1 border-b border-border px-1.5 text-ui-xs",
               focused ? "bg-selected" : "bg-card",
             )}
-            title={`${zaicodeWorkerTitle(worker)} · ${worker.projectPath}\n${zaicodeWorkerStatus(worker, now)}\nDrag: move (edges snap, bottom edge docks) · double-click: maximize`}
+            title={fmt("zaicode.workersDock.tabTitle", { title: zaicodeWorkerTitle(worker), path: worker.projectPath, status: zaicodeWorkerStatus(worker, now) })}
             onPointerDown={beginMove}
             onDoubleClick={toggleMaximize}
           >
@@ -254,6 +257,8 @@ const TRAY_POSITION: Record<ZaicodeWorkersTrayAnchor, string> = {
 const TRAY_SIZE = "max-h-[70vh] max-w-[70vw] overflow-auto";
 
 function WorkerTray({ workers, now }: { workers: readonly ZaicodeWorker[]; now: number }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const anchor = useZaicodeWorkerPrefs((state) => state.trayAnchor);
   const panelOpen = useZaicodeWorkers().open;
   if (workers.length === 0) return null;
@@ -275,9 +280,7 @@ function WorkerTray({ workers, now }: { workers: readonly ZaicodeWorker[]; now: 
                   "flex max-w-[220px] items-center border bg-card px-1.5 py-0.5 text-ui-xs hover:bg-hover",
                   inHiddenPanel ? "border-border" : "border-[var(--zaicode-highlight,var(--color-border-hover))]",
                 )}
-                title={`${zaicodeWorkerTitle(worker)} · ${worker.projectPath}\n${zaicodeWorkerStatus(worker, now)}\n${
-                  inHiddenPanel ? "In the hidden WORKERS panel" : "Minimized"
-                } — click to show · right-click: more`}
+                title={fmt("zaicode.workersDock.clickToShowRightClick", { worker: zaicodeWorkerTitle(worker), path: worker.projectPath, status: zaicodeWorkerStatus(worker, now), place: inHiddenPanel ? fmt("zaicode.workersDock.hiddenPanelTitle") : fmt("zaicode.workersDock.minimized") })}
                 data-zaicode-worker-chip={worker.short}
                 onClick={() => focusZaicodeWorker(worker.id)}
               >
@@ -296,6 +299,8 @@ function WorkerTray({ workers, now }: { workers: readonly ZaicodeWorker[]; now: 
 
 /** Mount once (App): worker windows, the snap preview and the tray. */
 export function ZaicodeWorkersDock({ services }: { services: IServiceAccessor }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const state = useZaicodeWorkers();
   const showHiddenPanel = useZaicodeWorkerPrefs((prefs) => prefs.trayShowsHiddenPanel);
   const now = useZaicodeNow(30_000, zaicodeAnyWorkerRunning(state.workers));
@@ -343,7 +348,7 @@ export function ZaicodeWorkersDock({ services }: { services: IServiceAccessor })
           data-zaicode-snap-preview={zone ?? undefined}
         >
           <span className="m-1 inline-block bg-card px-1 text-ui-xs text-foreground">
-            {zone === "dock" ? "Dock into the WORKERS panel" : zone === "maximize" ? "Maximize" : `Snap ${zone}`}
+            {zone === "dock" ? fmt("zaicode.workersDock.dockTitle") : zone === "maximize" ? fmt("zaicode.workersDock.maximize") : fmt("zaicode.workersDock.snap", { zone: zone ?? "" })}
           </span>
         </div>
       ) : null}

@@ -41,6 +41,7 @@ export function ZaicodeAgentEditor({
   onCancel,
 }: ZaicodeAgentEditorProps) {
   const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const [name, setName] = useState("");
   const [role, setRole] = useState<ZaicodeAgentRole>("custom");
   const [instructions, setInstructions] = useState("");
@@ -225,7 +226,7 @@ export function ZaicodeAgentEditor({
             value={reasoningValid ? reasoningLevel : ""}
             onChange={(event) => setReasoningLevel(event.target.value)}
           >
-            {!reasoningValid ? <option value="">Choose a supported level</option> : null}
+            {!reasoningValid ? <option value="">{fmt("zaicode.agentEditor.chooseASupportedLevel")}</option> : null}
             {reasoningLevels.map((level) => <option key={level} value={level}>{level}</option>)}
           </select>
         ) : (

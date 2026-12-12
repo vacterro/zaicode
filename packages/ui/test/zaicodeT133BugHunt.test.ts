@@ -8,10 +8,11 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { IServiceAccessor } from "@zcode/services";
 import { resolveZaicodeServices } from "../src/zaicode/zaicodeServices.js";
 import { ZaicodeHomeNow, type ZaicodeHomeNowFacts } from "../src/zaicode/home/ZaicodeHomeCards.js";
+import { ZCodeIntlProvider } from "../src/i18n/IntlProvider.js";
 import { ZaicodeHeaderProjectTitle } from "../src/zaicode/ZaicodeHeaderProjectTitle.js";
 import { ZaicodeWrappedPath } from "../src/settings/ZaicodeCustomSoundsStrip.js";
 import { presetDateLabel } from "../src/zaicode/zaicodePresetLabels.js";
-import { dayTitle, zaicodeCount } from "../src/zaicode/home/ZaicodeHomeStatsCards.js";
+import { dayTitleParts } from "../src/zaicode/home/ZaicodeHomeStatsCards.js";
 import { zaicodeHomeActionItems, zaicodeHomeRouting } from "../src/zaicode/home/zaicodeHomeModel.js";
 import { isZaicodeRouterErrorRecent } from "@zcode/shared";
 
@@ -65,7 +66,7 @@ const idleFacts: ZaicodeHomeNowFacts = {
 };
 
 test("B2 SAIHOME Now: a value wraps inside its tile instead of losing its end ('0 run · 0 r...', 'none pendi...')", () => {
-  const html = renderToStaticMarkup(createElement(ZaicodeHomeNow, { facts: idleFacts }));
+  const html = renderToStaticMarkup(createElement(ZCodeIntlProvider, { initialLocale: "en-US", children: createElement(ZaicodeHomeNow, { facts: idleFacts }) }));
   const values = [...html.matchAll(/data-zaicode-home-stat="([A-Z ]+)"[^>]*>(?:(?!<\/div>)[\s\S])*?<span class="([^"]*)">[^<]*<\/span>\s*<span class="([^"]*)"/g)];
   assert.equal(values.length, 6, "six tiles");
   for (const [, label, , valueClass] of values) {
@@ -79,7 +80,7 @@ test("B2 SAIHOME Now: a value wraps inside its tile instead of losing its end ('
 
 test("B3 the title-bar project name shrinks with an ellipsis instead of running under the clock", () => {
   const html = renderToStaticMarkup(
-    createElement(ZaicodeHeaderProjectTitle, { projectName: "zaicode-explore-proj", workspacePath: "C:\\tmp\\zaicode-explore-proj", placement: "start" }),
+    createElement(ZCodeIntlProvider, { initialLocale: "en-US" }, createElement(ZaicodeHeaderProjectTitle, { projectName: "zaicode-explore-proj", workspacePath: "C:\\tmp\\zaicode-explore-proj", placement: "start" })),
   );
   const wrapper = /^<div class="([^"]*)"/.exec(html)?.[1] ?? "";
   assert.match(wrapper, /\bmin-w-0\b/, "the flex item may shrink below the name's width");
@@ -141,9 +142,12 @@ test("B10 SAIHOME Activity's day line counts in words that agree ('1 turn', not 
     tokens: 43_466, input: 43_000, output: 3, cacheRead: 153, cacheWrite: 0, reasoning: 0, requests: 2, failedRequests: 1, turns: 1,
     jobsDone: 0, jobsFailed: 0, jobsCancelled: 0, jobsRecovered: 0, modelMs: 7000, agentMs: 0, workerSessions: 1,
   };
-  const line = dayTitle({ date: "2026-09-30", totals } as unknown as Parameters<typeof dayTitle>[0], "activity");
-  assert.match(line, /· 2 requests · 1 turn · 0 tasks done · 1 worker session · runtime/);
-  assert.equal(zaicodeCount(0, "turn"), "0 turns");
+  const parts = dayTitleParts({ date: "2026-09-30", totals } as unknown as Parameters<typeof dayTitleParts>[0], "activity");
+  assert.equal(parts.id, "zaicode.home.stats.dayTitle");
+  assert.equal(parts.values.requests, "zaicode.home.stats.countRequest");
+  assert.equal(parts.values.turns, "zaicode.home.stats.countTurn");
+  assert.equal(parts.values.workers, "zaicode.home.stats.countWorkerSession");
+  assert.equal(parts.values.jobs, 0);
 });
 
 test("B11 SAIHOME Routing counts only recent provider errors; old ones stayed red for weeks", () => {
@@ -160,19 +164,19 @@ test("B11 SAIHOME Routing counts only recent provider errors; old ones stayed re
   const fine = Array.from({ length: 16 }, (_, index) => connection(100 + index, null, null));
   const calm = route([...old, ...fine]);
   assert.equal(calm.state, "healthy", "two-week-old errors are history");
-  assert.equal(calm.headline, "Router healthy");
+  assert.equal(calm.headlineId, "zaicode.home.routing.healthy");
   assert.deepEqual(zaicodeHomeActionItems({ routing: calm, limitRows: [], projects: [], waitingSessions: 0, schedules: [], statsSources: [], statsError: null }), []);
 
   const twoRecent = route([...old, ...fine.slice(2), connection(200, "2026-09-30T00:40:00Z"), connection(201, "2026-09-30T00:10:00Z")]);
   assert.equal(twoRecent.state, "healthy", "a pool routes around two of 57");
-  assert.match(twoRecent.headline, /2 provider\(s\) erred in the last hour/);
+  assert.equal(twoRecent.headlineId, "zaicode.home.routing.healthyWithFailures"); assert.equal(twoRecent.headlineValues?.failing, 2);
 
   const many = [...Array.from({ length: 20 }, (_, index) => connection(300 + index, "2026-09-30T00:30:00Z")), connection(400, "2026-09-30T00:55:00Z", "[429]: newest"), ...fine];
   const degraded = route(many);
   assert.equal(degraded.state, "degraded");
-  assert.match(degraded.headline, /21 of 37 provider\(s\) failed in the last hour/);
+  assert.equal(degraded.headlineValues?.failing, 21); assert.equal(degraded.headlineValues?.active, 37);
   const item = zaicodeHomeActionItems({ routing: degraded, limitRows: [], projects: [], waitingSessions: 0, schedules: [], statsSources: [], statsError: null })[0]!;
-  assert.equal(item.why, "[429]: newest", "the newest error explains it");
+  assert.equal(item.whyText, "[429]: newest", "the newest error explains it");
 
   assert.equal(isZaicodeRouterErrorRecent({ lastError: "x", lastErrorAt: null }, now), true, "no time: cannot be shown to be old");
   assert.equal(isZaicodeRouterErrorRecent({ lastError: null, lastErrorAt: "2026-09-30T00:59:00Z" }, now), false);

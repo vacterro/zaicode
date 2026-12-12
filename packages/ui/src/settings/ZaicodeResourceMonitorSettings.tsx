@@ -1,46 +1,49 @@
 import { ZaicodePrefSegment } from "@/zaicode/ZaicodePrefControls.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { useZaicodeSidebarPrefs } from "@/zaicode/zaicodeSidebarPrefs.js";
 
 export function ZaicodeResourceMonitorSettings() {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string) => intl.formatMessage({ id });
   const prefs = useZaicodeSidebarPrefs();
   return (
     <div className="grid gap-1">
       <ZaicodePrefSegment
-        label="Project resource indicators"
+        label={fmt("zaicode.settings.resourceMonitor.title")}
         value={prefs.resourceIndicators}
         options={[
-          { value: "off", label: "Off" },
+          { value: "off", label: fmt("zaicode.settings.resourceMonitor.off") },
           { value: "cpu", label: "CPU" },
-          { value: "cpu-ram", label: "CPU + RAM" },
-          { value: "detailed", label: "Detailed" },
+          { value: "cpu-ram", label: fmt("zaicode.settings.resourceMonitor.cpuRam") },
+          { value: "detailed", label: fmt("zaicode.settings.resourceMonitor.detailed") },
         ]}
         onChange={(resourceIndicators) => prefs.update({ resourceIndicators })}
       />
       <ZaicodePrefSegment
-        label="Conversation timing"
+        label={fmt("zaicode.settings.resourceMonitor.conversationTiming")}
         value={prefs.timingDisplay}
         options={[
-          { value: "off", label: "Off" },
-          { value: "start", label: "Start only" },
-          { value: "elapsed", label: "Elapsed only" },
-          { value: "start-elapsed", label: "Start + elapsed" },
-          { value: "detailed", label: "Detailed" },
+          { value: "off", label: fmt("zaicode.settings.resourceMonitor.off") },
+          { value: "start", label: fmt("zaicode.settings.resourceMonitor.startOnly") },
+          { value: "elapsed", label: fmt("zaicode.settings.resourceMonitor.elapsedOnly") },
+          { value: "start-elapsed", label: fmt("zaicode.settings.resourceMonitor.startElapsed") },
+          { value: "detailed", label: fmt("zaicode.settings.resourceMonitor.detailed") },
         ]}
         onChange={(timingDisplay) => prefs.update({ timingDisplay })}
       />
       <ZaicodePrefSegment
-        label="Resource sampling"
+        label={fmt("zaicode.settings.resourceMonitor.sampling")}
         value={prefs.resourcePreset}
         options={[
-          { value: "balanced", label: "Balanced" },
-          { value: "performance", label: "Performance" },
-          { value: "eco", label: "Eco" },
+          { value: "balanced", label: fmt("zaicode.settings.resourceMonitor.balanced") },
+          { value: "performance", label: fmt("zaicode.settings.resourceMonitor.performance") },
+          { value: "eco", label: fmt("zaicode.settings.resourceMonitor.eco") },
         ]}
         onChange={(resourcePreset) => prefs.update({ resourcePreset })}
       />
       <div className="flex flex-wrap gap-3 tabular-nums">
         <label className="flex items-center gap-1">
-          Idle CPU threshold (%)
+          {fmt("zaicode.settings.resourceMonitor.idleCpuThreshold")}
           <input className="w-16 border border-border bg-background px-1" type="number" min={1} max={100}
             defaultValue={prefs.resourceIdleCpuThreshold}
             onBlur={(event) => {
@@ -51,7 +54,7 @@ export function ZaicodeResourceMonitorSettings() {
             }} />
         </label>
         <label className="flex items-center gap-1">
-          Idle observation (seconds)
+          {fmt("zaicode.settings.resourceMonitor.idleObservation")}
           <input className="w-16 border border-border bg-background px-1" type="number" min={30} max={3600}
             defaultValue={prefs.resourceIdleSeconds}
             onBlur={(event) => {

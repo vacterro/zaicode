@@ -12,6 +12,7 @@ import { ZaicodeComposerPartsPanel } from "@/zaicode/ZaicodeComposerPartsPanel.j
 import { ZaicodeRightClickSettings } from "@/zaicode/ZaicodePrefControls.js";
 import { ZaicodeRoleGlyph } from "@/zaicode/ZaicodeRoleGlyph.js";
 import { useZaicodeComposerPrefs } from "@/zaicode/zaicodeComposerPrefs.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import {
   formatZaicodeModeTooltip,
   resolveZaicodeModeAction,
@@ -25,13 +26,16 @@ import {
 
 /** Compact <-> full; right-click lists every part of the strip. */
 export function ZaicodeComposerCompactToggle() {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
+
   const compact = useZaicodeComposerPrefs((state) => state.compact);
   const update = useZaicodeComposerPrefs((state) => state.update);
   return (
     <ZaicodeRightClickSettings
-      title="Message box"
+      title={fmt("zaicode.saipenCompact.messageBox")}
       preferenceKey="composer"
-      hint="What the SAIPEN strip shows. Left click on this button: compact ↔ full."
+      hint={fmt("zaicode.saipenCompact.messageBoxHint")}
       side="top"
       align="end"
       panel={<ZaicodeComposerPartsPanel />}
@@ -42,8 +46,8 @@ export function ZaicodeComposerCompactToggle() {
         className="flex size-6 shrink-0 items-center justify-center border border-border text-foreground-subtle hover:bg-hover hover:text-foreground"
         title={
           compact
-            ? "Full strip: buttons with words, MODES row, NEXT / THEN / LAST (right-click: what shows)"
-            : "Compact: one row of small square buttons (right-click: what shows)"
+            ? fmt("zaicode.saipenCompact.fullStripTitle")
+            : fmt("zaicode.saipenCompact.compactTitle")
         }
         aria-pressed={compact}
         onClick={() => update({ compact: !compact })}
@@ -91,6 +95,8 @@ const SQUARE =
   "flex size-6 shrink-0 items-center justify-center border border-border bg-selected text-foreground hover:bg-hover disabled:opacity-40";
 
 export function ZaicodeSaipenCompactRow(props: ZaicodeSaipenCompactRowProps) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string) => intl.formatMessage({ id });
   const { slot, start, step, clear, modes, onMode, shiftPressed, blocker, chip, endActions } =
     props;
   return (
@@ -105,10 +111,10 @@ export function ZaicodeSaipenCompactRow(props: ZaicodeSaipenCompactRowProps) {
           )}
           title={
             slot === "main"
-              ? "MAIN session of this project"
+              ? fmt("zaicode.saipenCompact.mainSlotTitle")
               : slot === "side"
-                ? "Side slot"
-                : "No MAIN yet: START makes this session MAIN"
+                ? fmt("zaicode.saipenCompact.sideSlotTitle")
+                : fmt("zaicode.saipenCompact.noMainTitle")
           }
         >
           {slot === "main" ? "◆" : "◇"}
@@ -125,7 +131,7 @@ export function ZaicodeSaipenCompactRow(props: ZaicodeSaipenCompactRowProps) {
       </CompactButton>
       <CompactButton
         className={SQUARE}
-        label="STEP — cc, one SAIPEN step here"
+        label={fmt("zaicode.saipenCompact.stepLabel")}
         disabled={step.disabled}
         onClick={step.onClick}
         sound="saipen.step"
@@ -156,7 +162,7 @@ export function ZaicodeSaipenCompactRow(props: ZaicodeSaipenCompactRowProps) {
                     : "border-border",
                   mode.dimmed && "opacity-50",
                 )}
-                label={formatZaicodeModeTooltip(mode)}
+                label={formatZaicodeModeTooltip(mode, (id, values) => intl.formatMessage({ id }, values))}
                 onClick={(event) => {
                   event.stopPropagation();
                   onMode(mode, event.shiftKey);
@@ -185,7 +191,7 @@ export function ZaicodeSaipenCompactRow(props: ZaicodeSaipenCompactRowProps) {
         <button
           type="button"
           onClick={chip.onClick}
-          aria-label="Open SAIPEN STATE, BOARD and LOG"
+          aria-label={fmt("zaicode.saipenCompact.openStateAria")}
           className="shrink-0 border border-border px-1 leading-5 tabular-nums text-foreground"
           style={chip.style}
           data-zaicode-readiness={chip.state}
@@ -285,6 +291,8 @@ export function ZaicodeSaipenModesRow({
   onMode: (mode: ZaicodeStripMode, shiftKey: boolean) => void;
   shiftPressed?: boolean;
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string) => intl.formatMessage({ id });
   return (
     <div
       className="flex min-w-0 flex-wrap items-center gap-1 text-foreground-subtlest"
@@ -299,11 +307,11 @@ export function ZaicodeSaipenModesRow({
         data-zaicode-modes-label
         title={
           parallelHint
-            ? "MAIN is working. Click sends Core work to MAIN; Shift+Click opens a supported read-only helper."
-            : "Click: Core commands in MAIN. Shift+Click: supported persistent helpers with their own OUTBOX."
+            ? fmt("zaicode.saipenCompact.parallelHint")
+            : fmt("zaicode.saipenCompact.clickHint")
         }
       >
-        {parallelHint ? "PARALLEL:" : "MODES:"}
+        {parallelHint ? fmt("zaicode.saipenCompact.parallelWord") : fmt("zaicode.saipenCompact.modesWord")}
       </span>
       {modes.map((mode) => {
         const action = resolveZaicodeModeAction(mode, Boolean(shiftPressed));
@@ -319,7 +327,7 @@ export function ZaicodeSaipenModesRow({
                 : "border-border text-foreground-subtle",
               parallelHint && !action.parallel && "opacity-50",
             )}
-            title={formatZaicodeModeTooltip(mode)}
+            title={formatZaicodeModeTooltip(mode, (id, values) => intl.formatMessage({ id }, values))}
             aria-label={mode.label}
             onClick={(event) => {
               event.stopPropagation();
@@ -339,33 +347,35 @@ export function ZaicodeSaipenModesRow({
 export function ZaicodeSaipenSlotBadge({ isMain, isSideSlot, mainWorking, onOpenMain }: {
   isMain: boolean; isSideSlot: boolean; mainWorking: boolean; onOpenMain: () => void;
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   return isMain ? (
     <span
       className="shrink-0 border border-[var(--zaicode-highlight,var(--color-warning))] px-1 text-[var(--zaicode-highlight,var(--color-warning))]"
-      title="MAIN session of this project: the work starts and is planned here. Side sessions run helpers in parallel."
+      title={fmt("zaicode.saipenCompact.mainBadgeTitle")}
       data-zaicode-slot="main"
     >
-      <span data-zaicode-slot-word>◆ MAIN</span>
+      <span data-zaicode-slot-word>{fmt("zaicode.saipenCompact.mainWord")}</span>
       <span data-zaicode-slot-short>◆</span>
     </span>
   ) : isSideSlot ? (
     <button
       type="button"
       className="shrink-0 border border-border px-1 text-foreground-subtle hover:bg-hover hover:text-foreground"
-      title={`Side slot. ${mainWorking ? "The MAIN session is working right now." : "The MAIN session is idle."} Click to open MAIN.`}
+      title={mainWorking ? fmt("zaicode.saipenCompact.mainWorkingTitle") : fmt("zaicode.saipenCompact.mainIdleTitle")}
       onClick={onOpenMain}
       data-zaicode-slot="side"
     >
-      <span data-zaicode-slot-word>{mainWorking ? "SIDE · MAIN working →" : "SIDE · → MAIN"}</span>
+      <span data-zaicode-slot-word>{mainWorking ? fmt("zaicode.saipenCompact.sideWorking") : fmt("zaicode.saipenCompact.sideToMain")}</span>
       <span data-zaicode-slot-short>◇</span>
     </button>
   ) : (
     <span
       className="shrink-0 border border-dashed border-border px-1 text-foreground-subtlest"
-      title="This project has no MAIN session yet. START (or the first STEP) makes this session MAIN."
+      title={fmt("zaicode.saipenCompact.noMainBadgeTitle")}
       data-zaicode-slot="none"
     >
-      <span data-zaicode-slot-word>◇ MAIN?</span>
+      <span data-zaicode-slot-word>{fmt("zaicode.saipenCompact.mainQuestion")}</span>
       <span data-zaicode-slot-short>◇</span>
     </span>
   );

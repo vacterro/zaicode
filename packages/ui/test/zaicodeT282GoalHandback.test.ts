@@ -91,10 +91,12 @@ test("T-282: the gate refuses while a delivered handback stands, and says why", 
   assert.deepEqual(zaicodeGoalContinuationAllowed(openFacts()), {
     allowed: true,
     reason: "the goal is open and its turn has ended",
+    reasonId: "zaicode.goalReason.openTurnEnded",
   });
   assert.deepEqual(zaicodeGoalContinuationAllowed(openFacts({ handbackStands: true })), {
     allowed: false,
     reason: "the handback for this objective still stands: nothing new was published",
+    reasonId: "zaicode.goalReason.handbackStands",
   });
   // The wall is consulted after the operator's own switches, so their reasons win.
   assert.equal(
@@ -152,7 +154,7 @@ test("T-282: the audit's blocked scenario hands back once and never again, acros
         handbackStands: reloaded.zaicodeGoalHandbackStands(intent.intentId, AUDIT_STATE),
       }),
     ),
-    { allowed: false, reason: "the handback for this objective still stands: nothing new was published" },
+    { allowed: false, reason: "the handback for this objective still stands: nothing new was published", reasonId: "zaicode.goalReason.handbackStands" },
   );
 
   // A qualifying change reactivates: SAIPEN published a NEW revision.

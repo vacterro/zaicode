@@ -34,8 +34,8 @@ export interface ZaicodeHomeLimitRow {
   account: ZaicodeEngineAccount;
   snapshot: ZaicodeLimitSnapshot | undefined;
   truth: ZaicodeHomeTruth;
-  /** Sign-in needed / CLI missing: the tile says so instead of a number. */
-  needsAttention: string | null;
+  /** i18n id ("zaicode.home.limit.*") or null; callers format it. */
+  needsAttentionId: string | null;
   nextResetAt: number | null;
 }
 
@@ -59,14 +59,14 @@ export function zaicodeHomeLimitRows(input: {
     if (input.hiddenAccounts.includes(account.id)) continue;
     const snapshot = input.limits[account.id];
     // T-134: a login never set up on this machine is an offer, not a problem (no "needs you", no red HEALTH).
-    const needsAttention = account.optional
+    const needsAttentionId = account.optional
       ? null
       : account.status === "login-required"
-        ? "sign-in required"
+        ? "zaicode.home.limit.signInRequired"
         : account.status === "cli-missing"
-          ? "CLI missing"
+          ? "zaicode.home.limit.cliMissing"
           : null;
-    if (!input.showAll && !needsAttention && !isZaicodeEngineShown(account, snapshot, input.meterPrefs, "meter", input.now)) {
+    if (!input.showAll && !needsAttentionId && !isZaicodeEngineShown(account, snapshot, input.meterPrefs, "meter", input.now)) {
       filtered += 1;
       continue;
     }
@@ -76,7 +76,7 @@ export function zaicodeHomeLimitRows(input: {
         : snapshot.error || input.now - snapshot.fetchedAt > ZAICODE_HOME_QUOTA_STALE_MS
           ? "stale"
           : "authoritative";
-    rows.push({ account, snapshot, truth, needsAttention, nextResetAt: zaicodeNextResetOf(snapshot, input.now) });
+    rows.push({ account, snapshot, truth, needsAttentionId, nextResetAt: zaicodeNextResetOf(snapshot, input.now) });
   }
   return { rows, filtered };
 }
@@ -139,7 +139,8 @@ export function zaicodeStartOfToday(now: number): number {
 
 export interface ZaicodeHomeRouting {
   state: "healthy" | "degraded" | "down" | "unavailable" | "checking";
-  headline: string;
+  headlineId: string;
+  headlineValues?: Record<string, string | number>;
   mode: string | null;
   pools: { name: string; models: number }[];
   providers: { total: number; active: number; failing: ZaicodeRouterConnection[] };
@@ -178,19 +179,21 @@ export function zaicodeHomeRouting(input: {
   const failing = zaicodeRecentRouterFailures(input.connections, input.now ?? Date.now());
   const active = input.connections.filter((connection) => connection.isActive).length;
   const base = {
-    mode: input.host ? `${input.host.mode}${input.host.requestedMode === "auto" ? " (auto)" : ""}` : null,
+    mode: input.host ? `${input.host.mode}${input.host.requestedMode === "auto" ? "zaicode.home.routing.modeAuto" : ""}` : null,
     pools,
     providers: { total: input.connections.length, active, failing },
     restarts: input.host?.restarts ?? 0,
     lastError: input.host?.lastError ?? null,
     lastScanAt: input.lastScanAt,
   };
-  if (input.status === "unavailable") return { ...base, state: "unavailable", headline: "Router needs the desktop app", truth: "unavailable" };
+  if (input.status === "unavailable") return { ...base, state: "unavailable", headlineId: "zaicode.home.routing.unavailable", truth: "unavailable" };
   if (input.status === "idle" || input.status === "loading") {
-    return { ...base, state: "checking", headline: "Checking the router…", truth: "unavailable" };
+    return { ...base, state: "checking", headlineId: "zaicode.home.routing.checking", truth: "unavailable" };
   }
   if (input.status === "down") {
-    return { ...base, state: "down", headline: `Router down${input.message ? `: ${input.message}` : ""}`, truth: "authoritative" };
+    return input.message
+      ? { ...base, state: "down", headlineId: "zaicode.home.routing.downWithMessage", headlineValues: { message: input.message }, truth: "authoritative" }
+      : { ...base, state: "down", headlineId: "zaicode.home.routing.down", truth: "authoritative" };
   }
   // SAIFREN (free) must have a model; SAIOPP (paid) is empty until a subscription is added, which is no fault.
   const free = pools.find((pool) => pool.name === "SAIFREN");
@@ -198,19 +201,29 @@ export function zaicodeHomeRouting(input: {
   // A pool routes around a provider that erred: one or two out of dozens are no fault of the router. A real share is.
   const manyFailing = failing.length > 0 && failing.length >= Math.max(3, Math.ceil(active * 0.25));
   if (manyFailing || emptyFree || !free) {
-    const why = emptyFree
-      ? "SAIFREN has no model"
+    const whyId = emptyFree
+      ? "zaicode.home.routing.degraded.saifrenNoModel"
       : !free
-        ? "no SAIFREN pool"
-        : `${failing.length} of ${active} provider(s) failed in the last hour`;
-    return { ...base, state: "degraded", headline: `Router up · ${why}`, truth: "authoritative" };
+        ? "zaicode.home.routing.degraded.noSaifrenPool"
+        : "zaicode.home.routing.degraded.providersFailed";
+    return {
+      ...base,
+      state: "degraded",
+      headlineId: "zaicode.home.routing.upWhy",
+      headlineValues: { why: whyId, failing: failing.length, active },
+      truth: "authoritative",
+    };
   }
-  return {
-    ...base,
-    state: "healthy",
-    headline: failing.length > 0 ? `Router healthy · ${failing.length} provider(s) erred in the last hour` : "Router healthy",
-    truth: "authoritative",
-  };
+  if (failing.length > 0) {
+    return {
+      ...base,
+      state: "healthy",
+      headlineId: "zaicode.home.routing.healthyWithFailures",
+      headlineValues: { failing: failing.length },
+      truth: "authoritative",
+    };
+  }
+  return { ...base, state: "healthy", headlineId: "zaicode.home.routing.healthy", truth: "authoritative" };
 }
 
 // ---------------------------------------------------------------------------
@@ -230,10 +243,15 @@ export type ZaicodeHomeActionKind =
 export interface ZaicodeHomeActionItem {
   id: string;
   severity: "blocking" | "warning";
-  what: string;
-  why: string;
-  impact: string;
-  action: { label: string; kind: ZaicodeHomeActionKind; target?: string };
+  whatId: string;
+  whatValues?: Record<string, string | number>;
+  /** Dynamic/host text when present; formatted copy otherwise via whyId. */
+  whyId?: string;
+  whyValues?: Record<string, string | number>;
+  whyText?: string;
+  impactId: string;
+  impactValues?: Record<string, string | number>;
+  action: { labelId: string; kind: ZaicodeHomeActionKind; target?: string };
 }
 
 export interface ZaicodeHomeProjectFact {
@@ -260,29 +278,34 @@ export function zaicodeHomeActionItems(input: {
     items.push({
       id: "router-down",
       severity: "blocking",
-      what: "Router down",
-      why: input.routing.lastError ?? "the SAIRoute router does not answer",
-      impact: "SAIFREN / SAIOPP chats and pool agents fail until it is back",
-      action: { label: "Autotroubleshoot", kind: "troubleshoot-router" },
+      whatId: "zaicode.home.action.routerDown.what",
+      ...(input.routing.lastError
+        ? { whyText: input.routing.lastError }
+        : { whyId: "zaicode.home.action.routerDown.whyFallback" }),
+      impactId: "zaicode.home.action.routerDown.impact",
+      action: { labelId: "zaicode.home.action.autotroubleshoot", kind: "troubleshoot-router" },
     });
   } else if (input.routing.state === "degraded") {
+    const failingError = input.routing.providers.failing[0]?.lastError;
     items.push({
       id: "router-degraded",
       severity: "warning",
-      what: input.routing.headline,
-      why: input.routing.providers.failing[0]?.lastError ?? "a model pool is incomplete",
-      impact: "fewer fallbacks: requests fail sooner",
-      action: { label: "Open Router", kind: "open-router" },
+      whatId: input.routing.headlineId,
+      whatValues: input.routing.headlineValues,
+      ...(failingError ? { whyText: failingError } : { whyId: "zaicode.home.action.routerDegraded.whyFallback" }),
+      impactId: "zaicode.home.action.routerDegraded.impact",
+      action: { labelId: "zaicode.home.action.openRouter", kind: "open-router" },
     });
   }
   if (input.waitingSessions > 0) {
     items.push({
       id: "sessions-waiting",
       severity: "blocking",
-      what: `${input.waitingSessions} session(s) wait for you`,
-      why: "a question or a permission request",
-      impact: "that work is paused until you answer",
-      action: { label: "Open", kind: "open-waiting" },
+      whatId: "zaicode.home.action.sessionsWaiting.what",
+      whatValues: { count: input.waitingSessions },
+      whyId: "zaicode.home.action.sessionsWaiting.why",
+      impactId: "zaicode.home.action.sessionsWaiting.impact",
+      action: { labelId: "zaicode.home.action.open", kind: "open-waiting" },
     });
   }
   for (const project of input.projects) {
@@ -290,30 +313,33 @@ export function zaicodeHomeActionItems(input: {
     items.push({
       id: `project-${project.path}`,
       severity: "blocking",
-      what: `${project.name} is blocked`,
-      why: project.reason ?? "SAIPEN reports a blocker",
-      impact: "no agent can continue this project",
-      action: { label: "Open project", kind: "open-project", target: project.path },
+      whatId: "zaicode.home.action.projectBlocked.what",
+      whatValues: { name: project.name },
+      ...(project.reason ? { whyText: project.reason } : { whyId: "zaicode.home.action.projectBlocked.whyFallback" }),
+      impactId: "zaicode.home.action.projectBlocked.impact",
+      action: { labelId: "zaicode.home.action.openProject", kind: "open-project", target: project.path },
     });
   }
   for (const row of input.limitRows) {
-    if (row.needsAttention) {
+    if (row.needsAttentionId) {
+      const attentionId = row.needsAttentionId;
       items.push({
         id: `engine-${row.account.id}`,
         severity: "warning",
-        what: `${row.account.label}: ${row.needsAttention}`,
-        why: row.account.statusDetail || row.needsAttention,
-        impact: "this subscription cannot start workers or scheduled runs",
-        action: { label: "Engines & limits", kind: "open-engines" },
+        whatId: attentionId,
+        ...(row.account.statusDetail ? { whyText: row.account.statusDetail } : { whyId: attentionId }),
+        impactId: "zaicode.home.action.engineAttention.impact",
+        action: { labelId: "zaicode.home.action.enginesLimits", kind: "open-engines" },
       });
     } else if (row.truth === "stale" && row.snapshot?.error) {
       items.push({
         id: `engine-stale-${row.account.id}`,
         severity: "warning",
-        what: `${row.account.label}: quota reading is stale`,
-        why: row.snapshot.error,
-        impact: "the shown quota may be out of date",
-        action: { label: "Read again", kind: "read-engine", target: row.account.id },
+        whatId: "zaicode.home.action.engineStale.what",
+        whatValues: { label: row.account.label },
+        whyText: row.snapshot.error,
+        impactId: "zaicode.home.action.engineStale.impact",
+        action: { labelId: "zaicode.home.action.readAgain", kind: "read-engine", target: row.account.id },
       });
     }
   }
@@ -322,10 +348,11 @@ export function zaicodeHomeActionItems(input: {
     items.push({
       id: `schedule-${schedule.id}`,
       severity: "warning",
-      what: `Schedule "${schedule.name}": ${schedule.problem}`,
-      why: schedule.problem,
-      impact: "the prepared work will not start",
-      action: { label: "Open Scheduler", kind: "open-scheduler" },
+      whatId: "zaicode.home.action.schedule.what",
+      whatValues: { name: schedule.name, problem: schedule.problem },
+      whyText: schedule.problem,
+      impactId: "zaicode.home.action.schedule.impact",
+      action: { labelId: "zaicode.home.action.openScheduler", kind: "open-scheduler" },
     });
   }
   const agentDb = input.statsSources.find((source) => source.source === "agent-db" && source.state === "unavailable");
@@ -338,10 +365,10 @@ export function zaicodeHomeActionItems(input: {
     items.push({
       id: "stats-source",
       severity: "warning",
-      what: "Statistics source unavailable",
-      why: statsDown,
-      impact: "token totals miss what this source would add",
-      action: { label: "SAIHOME settings", kind: "open-home-settings" },
+      whatId: "zaicode.home.action.statsSource.what",
+      whyText: statsDown,
+      impactId: "zaicode.home.action.statsSource.impact",
+      action: { labelId: "zaicode.home.action.saihomeSettings", kind: "open-home-settings" },
     });
   }
   return items.sort((left, right) => (left.severity === right.severity ? 0 : left.severity === "blocking" ? -1 : 1));
@@ -359,13 +386,18 @@ export function formatZaicodeRuntime(ms: number | null): string {
   return `${Math.floor(hours / 24)}d ${hours % 24}h`;
 }
 
-/** "×1.8", "−40%" style comparison text; null ratio -> "not enough data". */
+/** "×1.8", "−40%" style comparison text; null ratio -> the not-enough-data bundle id. */
 export function formatZaicodeRatio(ratio: number | null): string {
-  if (ratio === null || !Number.isFinite(ratio)) return "not enough data";
+  if (ratio === null || !Number.isFinite(ratio)) return "zaicode.home.stats.notEnoughData";
   if (ratio >= 1) return `×${ratio.toFixed(ratio >= 10 ? 0 : 1)}`;
   return `−${Math.round((1 - ratio) * 100)}%`;
 }
 
 export function formatZaicodePercent(share: number | null): string {
-  return share === null || !Number.isFinite(share) ? "not enough data" : `${Math.round(share * 100)}%`;
+  return share === null || !Number.isFinite(share) ? "zaicode.home.stats.notEnoughData" : `${Math.round(share * 100)}%`;
+}
+
+/** True when a format* result is the not-enough-data sentinel id, not a number. */
+export function zaicodeHomeIsNotEnoughData(text: string): boolean {
+  return text === "zaicode.home.stats.notEnoughData";
 }

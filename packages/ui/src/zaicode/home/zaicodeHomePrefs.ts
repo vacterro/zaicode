@@ -30,40 +30,40 @@ export type ZaicodeHomeWidgetSize = "compact" | "normal" | "large";
 
 export interface ZaicodeHomeWidgetDef {
   id: ZaicodeHomeWidgetId;
-  label: string;
-  hint: string;
+  labelId: string;
+  hintId: string;
   size: ZaicodeHomeWidgetSize;
 }
 
 export const ZAICODE_HOME_WIDGETS: readonly ZaicodeHomeWidgetDef[] = [
-  { id: "clock", label: "Clock", hint: "Large analog clock, date and time zone", size: "normal" },
-  { id: "now", label: "Now", hint: "Working, queue, today, next reset / schedule, health", size: "large" },
-  { id: "actions", label: "Needs you", hint: "Problems with one next step each; empty when all is well", size: "large" },
-  { id: "stats", label: "Tokens & work", hint: "Tokens today, yesterday, week, month, all time; runs and runtime", size: "normal" },
-  { id: "limits", label: "AI limits", hint: "Every subscription's quota, resets and prepared prompts", size: "normal" },
-  { id: "scheduler", label: "Scheduler", hint: "The next armed schedules and their countdowns", size: "normal" },
-  { id: "fleet", label: "Projects", hint: "Every project: SAIPEN phase, work, blocker, workers", size: "large" },
-  { id: "load", label: "Project load", hint: "CPU bar, share and memory per running project: who eats the machine", size: "normal" },
-  { id: "agents", label: "Agents", hint: "Running sessions, workers and queue runs", size: "normal" },
-  { id: "streak", label: "Activity", hint: "Day squares with current and longest streak", size: "large" },
-  { id: "routing", label: "Routing", hint: "Router, SAIFREN and SAIOPP health", size: "compact" },
-  { id: "saipen", label: "SAIPEN", hint: "Protocol state over all projects", size: "compact" },
-  { id: "saimail", label: "SAIMAIL", hint: "Unread mail (hidden when there is none)", size: "compact" },
-  { id: "nerd", label: "Numbers", hint: "Streaks, ratios, busiest day, peak hour, favourite model", size: "normal" },
-  { id: "activity", label: "Recent", hint: "Latest queue runs and worker sessions", size: "normal" },
+  { id: "clock", labelId: "zaicode.home.widget.clock.label", hintId: "zaicode.home.widget.clock.hint", size: "normal" },
+  { id: "now", labelId: "zaicode.home.widget.now.label", hintId: "zaicode.home.widget.now.hint", size: "large" },
+  { id: "actions", labelId: "zaicode.home.widget.actions.label", hintId: "zaicode.home.widget.actions.hint", size: "large" },
+  { id: "stats", labelId: "zaicode.home.widget.stats.label", hintId: "zaicode.home.widget.stats.hint", size: "normal" },
+  { id: "limits", labelId: "zaicode.home.widget.limits.label", hintId: "zaicode.home.widget.limits.hint", size: "normal" },
+  { id: "scheduler", labelId: "zaicode.home.widget.scheduler.label", hintId: "zaicode.home.widget.scheduler.hint", size: "normal" },
+  { id: "fleet", labelId: "zaicode.home.widget.fleet.label", hintId: "zaicode.home.widget.fleet.hint", size: "large" },
+  { id: "load", labelId: "zaicode.home.widget.load.label", hintId: "zaicode.home.widget.load.hint", size: "normal" },
+  { id: "agents", labelId: "zaicode.home.widget.agents.label", hintId: "zaicode.home.widget.agents.hint", size: "normal" },
+  { id: "streak", labelId: "zaicode.home.widget.streak.label", hintId: "zaicode.home.widget.streak.hint", size: "large" },
+  { id: "routing", labelId: "zaicode.home.widget.routing.label", hintId: "zaicode.home.widget.routing.hint", size: "compact" },
+  { id: "saipen", labelId: "zaicode.home.widget.saipen.label", hintId: "zaicode.home.widget.saipen.hint", size: "compact" },
+  { id: "saimail", labelId: "zaicode.home.widget.saimail.label", hintId: "zaicode.home.widget.saimail.hint", size: "compact" },
+  { id: "nerd", labelId: "zaicode.home.widget.nerd.label", hintId: "zaicode.home.widget.nerd.hint", size: "normal" },
+  { id: "activity", labelId: "zaicode.home.widget.activity.label", hintId: "zaicode.home.widget.activity.hint", size: "normal" },
 ];
 
 export type ZaicodeHomePreset = "everything" | "minimal" | "operator" | "stats" | "factory" | "custom";
 
-export const ZAICODE_HOME_PRESETS: Record<Exclude<ZaicodeHomePreset, "custom">, { label: string; widgets: readonly ZaicodeHomeWidgetId[] }> = {
+export const ZAICODE_HOME_PRESETS: Record<Exclude<ZaicodeHomePreset, "custom">, { labelId: string; widgets: readonly ZaicodeHomeWidgetId[] }> = {
   everything: {
-    label: "EVERYTHING",
+    labelId: "zaicode.home.preset.label.everything",
     widgets: ["clock", "now", "actions", "stats", "limits", "scheduler", "fleet", "load", "agents", "streak", "routing", "saipen", "saimail", "nerd", "activity"],
   },
-  minimal: { label: "MINIMAL", widgets: ["clock", "now", "limits", "scheduler", "actions"] },
-  operator: { label: "OPERATOR", widgets: ["clock", "now", "actions", "limits", "fleet", "load", "agents", "scheduler", "routing"] },
-  stats: { label: "STATS", widgets: ["clock", "stats", "streak", "nerd", "activity"] },
-  factory: { label: "FACTORY", widgets: ["now", "actions", "fleet", "agents", "scheduler", "limits", "routing", "saipen"] },
+  minimal: { labelId: "zaicode.home.preset.label.minimal", widgets: ["clock", "now", "limits", "scheduler", "actions"] },
+  operator: { labelId: "zaicode.home.preset.label.operator", widgets: ["clock", "now", "actions", "limits", "fleet", "load", "agents", "scheduler", "routing"] },
+  stats: { labelId: "zaicode.home.preset.label.stats", widgets: ["clock", "stats", "streak", "nerd", "activity"] },
+  factory: { labelId: "zaicode.home.preset.label.factory", widgets: ["now", "actions", "fleet", "agents", "scheduler", "limits", "routing", "saipen"] },
 };
 
 export interface ZaicodeHomeWidgetEntry {

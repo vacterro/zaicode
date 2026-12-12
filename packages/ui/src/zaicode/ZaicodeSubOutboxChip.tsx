@@ -8,6 +8,7 @@ import { zaicodeCollectCommand, zaicodeOutboxCollectGuard } from "./zaicodeSubOu
 import { useOptionalPlatform } from "@/hooks/usePlatform.js";
 import { useZaicodeSubOutbox } from "./useZaicodeSubOutbox.js";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 /**
  * SRC-112: the SubSaipen OUTBOX, in one row above the composer.
@@ -36,6 +37,8 @@ export function ZaicodeSubOutboxChip({
   onCommand: (command: string) => boolean | void | Promise<boolean | void>;
   className?: string;
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const outbox = useZaicodeSubOutbox(workspacePath, workspaceIdentity);
   const platform = useOptionalPlatform();
   const workspaceKey = resolveWorkspaceKey({ workspacePath, workspaceIdentity });
@@ -48,9 +51,9 @@ export function ZaicodeSubOutboxChip({
   if (!counts.actionable && !open) return null;
 
   const label = [
-    counts.ready > 0 ? `${counts.ready} ready` : null,
-    counts.blocked > 0 ? `${counts.blocked} blocked` : null,
-    counts.draft > 0 ? `${counts.draft} in progress` : null,
+    counts.ready > 0 ? fmt("zaicode.subOutbox.readyCount", { count: counts.ready }) : null,
+    counts.blocked > 0 ? fmt("zaicode.subOutbox.blockedCount", { count: counts.blocked }) : null,
+    counts.draft > 0 ? fmt("zaicode.subOutbox.inProgress", { count: counts.draft }) : null,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -69,15 +72,15 @@ export function ZaicodeSubOutboxChip({
         className="flex h-6 min-w-0 shrink-0 items-center gap-1.5 border border-border px-2 text-ui-xs text-foreground hover:bg-hover"
         title={[
           outbox.readError
-            ? `OUTBOX could not be read: ${outbox.readError}`
-            : "SubSaipen packages in .saipen/extensions/subs/*/kitchen/OUTBOX.md",
+            ? fmt("zaicode.subOutbox.couldNotRead", { error: outbox.readError })
+            : fmt("zaicode.subOutbox.packagesTitle"),
           label,
-          "Click: the full list.",
+          fmt("zaicode.subOutbox.clickFullList"),
         ]
           .filter(Boolean)
           .join("\n")}
         aria-expanded={open}
-        aria-label={`OUTBOX: ${label || "No waiting packages"}`}
+        aria-label={fmt("zaicode.subOutbox.ariaLabel", { label: label || fmt("zaicode.subOutbox.noWaiting") })}
         data-zaicode-sub-outbox-toggle
       >
         <Inbox className="size-3 shrink-0" />
@@ -88,7 +91,7 @@ export function ZaicodeSubOutboxChip({
           type="button"
           className="flex h-6 shrink-0 items-center gap-1.5 border border-[var(--zaicode-highlight,var(--color-border-hover))] px-2 text-ui-xs text-foreground hover:bg-hover disabled:opacity-45"
           disabled={disabled}
-          title={`Collect ${producers.join(", ")} -- the canonical saipen collect command; SAIPEN keeps admission and decides what becomes a ticket.`}
+          title={fmt("zaicode.subOutbox.collectTitle", { producers: producers.join(", ") })}
           onClick={() => {
             // T-635: the Host can run the canonical collect itself and answer
             // with SAIPEN's own terminal class, so this generation's outcome is
@@ -113,12 +116,12 @@ export function ZaicodeSubOutboxChip({
                   const integrated =
                     result.outcome === "INTEGRATED" || result.outcome === "ALREADY_CONSUMED";
                   toast(
-                    `${producer}: ${result.outcome}${result.code ? ` (${result.code})` : ""}`,
+                    fmt("zaicode.subOutbox.resultLine", { producer, outcome: result.outcome }) + (result.code ? fmt("zaicode.subOutbox.resultCodeSuffix", { code: result.code }) : ""),
                     integrated ? { durationMs: 5000 } : { variant: "warning", durationMs: 8000 },
                   );
                 }
               })().catch((error: unknown) => {
-                toast(error instanceof Error ? error.message : "The collect command failed.", {
+                toast(error instanceof Error ? error.message : fmt("zaicode.subOutbox.collectFailedToast"), {
                   variant: "warning",
                 });
               });
@@ -134,24 +137,24 @@ export function ZaicodeSubOutboxChip({
             void delivery
               .then((accepted) => {
                 if (accepted.length > 0)
-                  toast(`Collecting ${accepted.join(", ")}.`, { durationMs: 5000 });
+                  toast(fmt("zaicode.subOutbox.collectingToast", { names: accepted.join(", ") }), { durationMs: 5000 });
               })
               .catch((error: unknown) => {
                 toast(
-                  error instanceof Error ? error.message : "The collect command was refused.",
+                  error instanceof Error ? error.message : fmt("zaicode.subOutbox.collectRefusedToast"),
                   { variant: "warning" },
                 );
               });
           }}
           data-zaicode-sub-outbox-collect={producers.join(",")}
         >
-          COLLECT
+          {fmt("zaicode.subOutbox.collectWord")}
         </button>
       ) : null}
       {open ? (
         <PopoverContent side="top" align="end" className="max-w-[min(420px,90vw)]"><div className="flex min-w-0 flex-col gap-0.5 text-ui-xs text-foreground-subtlest">
           {listed.length === 0 ? (
-            <span>No package is waiting. A subSaipen writes its OUTBOX when it finishes.</span>
+            <span>{fmt("zaicode.subOutbox.noneWaitingLine")}</span>
           ) : (
             listed.map((entry) => (
               <span key={entry.id} className="truncate" title={entry.summary ?? entry.title}>

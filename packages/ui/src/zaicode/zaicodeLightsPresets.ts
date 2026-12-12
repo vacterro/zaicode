@@ -9,6 +9,7 @@ import {
   useZaicodeLights,
   type ZaicodeLightsPrefs,
 } from "./zaicodeHighlights.js";
+import { zaicodeActiveText } from "../i18n/activeText.js";
 
 /**
  * Saved presets for Highlights & motion (SRC-048): the whole set -- Working
@@ -147,7 +148,7 @@ export function parseZaicodeLightsPresets(json: string, taken: readonly string[]
   try {
     parsed = JSON.parse(json);
   } catch {
-    return { error: "This file is not JSON." };
+    return { error: zaicodeActiveText("zaicode.lightsPresets.thisFileIsNotJson") };
   }
   const value = (parsed ?? {}) as { kind?: unknown; presets?: unknown; highlights?: unknown; working?: unknown };
   const rows: unknown[] = Array.isArray(value.presets)
@@ -167,7 +168,7 @@ export function parseZaicodeLightsPresets(json: string, taken: readonly string[]
   }
   return presets.length > 0
     ? { presets }
-    : { error: "No Highlights & motion presets found in this file (expected an export from ZAICODE)." };
+    : { error: zaicodeActiveText("zaicode.lightsPresets.noHighlightsMotionPresetsFound") };
 }
 
 // ---------------------------------------------------------------- store
@@ -249,15 +250,13 @@ export function importZaicodeLightsPresets(json: string): { ok: boolean; message
   if ("error" in result) return { ok: false, message: result.error };
   const own = useZaicodeLightsPresets.getState().own;
   const room = ZAICODE_LIGHTS_PRESETS_MAX - own.length;
-  if (room <= 0) return { ok: false, message: `The list is full (${ZAICODE_LIGHTS_PRESETS_MAX} presets): delete some first.` };
+  if (room <= 0) return { ok: false, message: zaicodeActiveText("zaicode.lightsPresets.theListIsFullPresets", { count: ZAICODE_LIGHTS_PRESETS_MAX }) };
   const added = result.presets.slice(0, room);
   const stored = persist([...own, ...added]);
   const skipped = result.presets.length - added.length;
   return {
     ok: true,
-    message: `Imported ${added.length} preset${added.length === 1 ? "" : "s"}: ${added.map((preset) => preset.name).join(", ")}${
-      skipped > 0 ? ` (${skipped} left out: the list is full)` : ""
-    }${stored ? "" : " (not saved: storage is full, they last until restart)"}.`,
+    message: zaicodeActiveText("zaicode.lightsPresets.importedPresets", { list: added.map((preset) => preset.name).join(", "), skipped: skipped > 0 ? zaicodeActiveText("zaicode.lightsPresets.leftOutTheListIs", { skipped }) : "", stored: stored ? "" : zaicodeActiveText("zaicode.lightsPresets.notSavedStorageIsFull") }),
   };
 }
 

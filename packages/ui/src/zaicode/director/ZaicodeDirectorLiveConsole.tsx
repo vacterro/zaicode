@@ -136,8 +136,8 @@ export function ZaicodeDirectorLiveConsoleBody({
   initialTab = "LIVE",
   tabRequest = null,
 }: LiveConsoleProps) {
-  const { locale } = useZCodeIntl();
-  void locale;
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const services = useOptionalServices();
   const agentService = services?.zcodeAgentService ?? null;
   const autopilots = services?.zaicodeAuditAutopilotService ?? null;
@@ -280,7 +280,7 @@ export function ZaicodeDirectorLiveConsoleBody({
         if (!overridePrompt) setChatQuestion("");
         onRefreshNow();
       } else {
-        setChatError(result.error ?? "Director model request failed.");
+        setChatError(result.error ?? fmt("zaicode.director.consoleModelRequestFailed"));
       }
     } catch (caught) {
       setChatError(caught instanceof Error ? caught.message : String(caught));
@@ -315,7 +315,7 @@ export function ZaicodeDirectorLiveConsoleBody({
 
   const submitInstruction = async () => {
     if (!agentService || !instructionWorkspace || !instructionSessionId) {
-      setInstructionError("Select a real target session in this workspace first.");
+      setInstructionError(fmt("zaicode.director.selectSessionFirst"));
       return;
     }
     setInstructionError(null);
@@ -330,7 +330,7 @@ export function ZaicodeDirectorLiveConsoleBody({
         instructionText,
       );
       setInstructionReceipt(receipt);
-      if (!receipt.accepted) setInstructionError(`Host rejected: ${receipt.reasonCode ?? receipt.status}`);
+      if (!receipt.accepted) setInstructionError(fmt("zaicode.director.hostRejected", { reason: receipt.reasonCode ?? receipt.status }));
       else setInstructionText("");
     } catch (caught) {
       setInstructionError(caught instanceof Error ? caught.message : String(caught));
@@ -342,7 +342,7 @@ export function ZaicodeDirectorLiveConsoleBody({
   const totalDurableEvents = campaigns.reduce((sum, c) => sum + (c.directorEventsTotal ?? c.directorEvents?.length ?? 0), 0);
   const hostIdentityText = hostStatus?.hostId
     ? `${hostStatus.hostId}${hostStatus.hostPid ? ` (PID ${hostStatus.hostPid})` : ""}${hostStatus.windowId ? ` · win #${hostStatus.windowId}` : ""}${hostStatus.workspaceLabel ? ` · ${hostStatus.workspaceLabel}` : ""}`
-    : services ? "attached local Host" : "none";
+    : services ? fmt("zaicode.director.attachedLocalHost") : fmt("zaicode.director.noneHost");
 
   return (
     <div
@@ -480,10 +480,10 @@ export function ZaicodeDirectorLiveConsoleBody({
           It is no longer appended under every tab. */}
       {tab === "LIVE" ? (
         <details className="mt-2 border border-border bg-surface p-2" data-testid="director-live-stream-panel">
-          <summary className="cursor-pointer text-ui-sm font-medium">LIVE STREAM &amp; DURABLE EVENTS</summary>
+          <summary className="cursor-pointer text-ui-sm font-medium">{fmt("zaicode.director.liveStreamTitle")}</summary>
           <DirectorLiveEventFeed streamEvents={streamEvents} campaigns={campaigns} />
           <p className="mt-2 text-ui-xs text-foreground-subtlest">
-            {totalDurableEvents} total durable events across campaigns · {auditCampaigns.length} Quick3 campaigns · {streamEvents.length} live stream entries.
+            {fmt("zaicode.director.liveStreamSummary", { events: totalDurableEvents, audits: auditCampaigns.length, stream: streamEvents.length })}
           </p>
         </details>
       ) : null}
@@ -508,6 +508,8 @@ export function ZaicodeDirectorLiveConsole({
   initialTab?: "LIVE" | "PROJECTS" | "HANDOFFS" | "AUDITS" | "TOOLS" | "CONVERSATIONS" | "EVIDENCE" | "HISTORY" | "SETTINGS";
   tabRequest?: { tab: ConsoleTab; requestId: number } | null;
 } = {}) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const services = useOptionalServices();
   // T-620: the embedded workspace is reached by in-app navigation, which records
   // its target in the shared action store instead of opening a window.
@@ -540,7 +542,7 @@ export function ZaicodeDirectorLiveConsole({
     const seq = ++refreshSeq.current;
     if (!autopilots && !audits) {
       setSnapshotUnavailable(true);
-      setError("Host services not attached; preserving last verified snapshot.");
+      setError(fmt("zaicode.director.hostNotAttached"));
       return;
     }
     setStreamLoading(true);
@@ -560,9 +562,9 @@ export function ZaicodeDirectorLiveConsole({
 
     const failures: string[] = [];
     if (campaignResult.status === "fulfilled") setCampaigns(campaignResult.value);
-    else failures.push("campaign snapshot unavailable");
+    else failures.push(fmt("zaicode.director.campaignSnapshotUnavailable"));
     if (auditResult.status === "fulfilled") setAuditCampaigns(auditResult.value?.campaigns ?? []);
-    else failures.push("audit snapshot unavailable");
+    else failures.push(fmt("zaicode.director.auditSnapshotUnavailable"));
     if (streamResult.status === "fulfilled") {
       setStreamEvents(streamResult.value);
       const maxSeq = streamResult.value.reduce((acc, ev) => Math.max(acc, ev.eventSequence), 0);
@@ -579,7 +581,7 @@ export function ZaicodeDirectorLiveConsole({
       setNowMs(Date.now());
       setReplayState(hostStatus?.state === "HOST_REATTACHED" ? "EVENT_REPLAY_COMPLETE" : "SNAPSHOT_RESTORED");
     }
-  }, [audits, autopilots, hostStatus?.state]);
+  }, [audits, autopilots, hostStatus?.state, fmt]);
 
   useEffect(() => {
     if (hostStatus?.state === "HOST_DISCONNECTED" || hostStatus?.state === "RECONNECTING") {
@@ -652,7 +654,7 @@ export function ZaicodeDirectorLiveConsole({
           // instead of letting a frozen list look like quiet progress.
           if (!active) return;
           setError(
-            `Live stream read failed: ${caught instanceof Error ? caught.message : String(caught)}. Showing the last verified events.`,
+            fmt("zaicode.director.liveStreamReadFailed", { error: caught instanceof Error ? caught.message : String(caught) }),
           );
         });
     }, ACTIVE_STREAM_SYNC_MS);

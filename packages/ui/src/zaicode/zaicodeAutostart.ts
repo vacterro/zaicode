@@ -43,6 +43,7 @@ import {
   zaicodeHomeRows,
   zaicodeTargetIdle,
 } from "./zaicodeScheduleRun.js";
+import { zaicodeActiveText } from "../i18n/activeText.js";
 
 /**
  * ZAICODE autostart = the SCHEDULER engine (AUDAPACK "prepared launches"): a
@@ -301,7 +302,7 @@ async function fire(
   const announce = (title: string, body: string) => {
     playZaicodeSound("autostart.fire");
     notifyZaicode("autostart.fire", {
-      header: "Scheduler",
+      header: zaicodeActiveText("zaicode.autostart.scheduler"),
       title,
       body,
       key: `autostart:${job.id}`,
@@ -491,9 +492,9 @@ export function useZaicodeAutostartRunner(): void {
               });
               playZaicodeSound("autostart.missed");
               notifyZaicode("autostart.missed", {
-                header: "Scheduler",
-                title: `Missed: ${job.name || projectNameOf(job.projectPath)}`,
-                body: `Due ${decision.dueAt ? new Date(decision.dueAt).toLocaleString() : "earlier"} while ZAICODE was closed or the engine was busy — not started late.`,
+                header: zaicodeActiveText("zaicode.autostart.scheduler"),
+                title: zaicodeActiveText("zaicode.autostart.missed", { name: job.name || projectNameOf(job.projectPath) }),
+                body: zaicodeActiveText("zaicode.autostart.dueWhileZaicodeWasClosed", { due: decision.dueAt ? new Date(decision.dueAt).toLocaleString() : zaicodeActiveText("zaicode.autostart.earlier") }),
                 key: `autostart-missed:${job.id}`,
               });
             }

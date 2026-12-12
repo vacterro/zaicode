@@ -2,6 +2,7 @@ import { Trash2 } from "lucide-react";
 import { Switch } from "@/components/ui/switch.js";
 import { Button } from "@/components/ui/button.js";
 import { cn } from "@/components/lib/utils.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import {
   FANCYZONE_MAX_PRESETS,
   applyFancyZone,
@@ -30,6 +31,8 @@ function Row({ label, hint, children }: { label: string; hint: string; children:
 }
 
 export function ZaicodeFancyZonesSettings({ onOpenPicker }: ZaicodeFancyZonesSettingsProps) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const settings = useZaicodeFancyZones();
   const layouts = fancyZoneLayouts(settings);
 
@@ -37,30 +40,26 @@ export function ZaicodeFancyZonesSettings({ onOpenPicker }: ZaicodeFancyZonesSet
     <section className="border border-border bg-card p-4" data-zaicode-fancyzones-settings>
       <div className="flex items-center justify-between gap-2">
         <div>
-          <h2 className="text-ui-lg text-foreground">Window zones (Ctrl+Q)</h2>
-          <p className="mt-1 text-ui-xs text-foreground-subtle">
-            FastPrompter&apos;s zone picker: a small map under the pointer. Quarters, Columns and your own Presets;
-            Tab switches pages, 1-9 / 0 snaps, S saves this window, Del removes a preset, Esc / Q closes. Works on any
-            keyboard layout.
-          </p>
+          <h2 className="text-ui-lg text-foreground">{fmt("zaicode.settings.fancy.title")}</h2>
+          <p className="mt-1 text-ui-xs text-foreground-subtle">{fmt("zaicode.settings.fancy.intro")}</p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
           {onOpenPicker ? (
             <Button size="sm" variant="outline" onClick={onOpenPicker}>
-              Open picker
+              {fmt("zaicode.settings.fancy.openPicker")}
             </Button>
           ) : null}
           <Button size="sm" variant="outline" onClick={() => void cycleFastFancyZone(1)}>
-            Snap next zone
+            {fmt("zaicode.settings.fancy.snapNext")}
           </Button>
         </div>
       </div>
 
       <div className="mt-3 flex flex-col gap-2 font-mono">
-        <Row label="Ctrl+Q hotkey" hint="Off: Ctrl+Q is left alone for other apps and editors.">
+        <Row label={fmt("zaicode.settings.fancy.hotkeyLabel")} hint={fmt("zaicode.settings.fancy.hotkeyHint")}>
           <Switch checked={settings.enabled} onCheckedChange={(enabled) => writeZaicodeFancyZonesSettings({ enabled })} />
         </Row>
-        <Row label="Page" hint="Remembered page: where the picker opens and what fast mode walks through.">
+        <Row label={fmt("zaicode.settings.fancy.pageLabel")} hint={fmt("zaicode.settings.fancy.pageHint")}>
           <div className="flex gap-px">
             {layouts.map((layout) => (
               <button
@@ -79,16 +78,16 @@ export function ZaicodeFancyZonesSettings({ onOpenPicker }: ZaicodeFancyZonesSet
             ))}
           </div>
         </Row>
-        <Row label="Fast mode" hint="Ctrl+Q moves straight to the next zone of the page, no picker.">
+        <Row label={fmt("zaicode.settings.fancy.fastModeLabel")} hint={fmt("zaicode.settings.fancy.fastModeHint")}>
           <Switch checked={settings.fastMode} onCheckedChange={(fastMode) => writeZaicodeFancyZonesSettings({ fastMode })} />
         </Row>
-        <Row label="Snap sound cue" hint="Plays the Window → Snap sound (Settings → Sounds) when the window lands.">
+        <Row label={fmt("zaicode.settings.fancy.snapSoundLabel")} hint={fmt("zaicode.settings.fancy.snapSoundHint")}>
           <Switch
             checked={settings.soundEnabled}
             onCheckedChange={(soundEnabled) => writeZaicodeFancyZonesSettings({ soundEnabled })}
           />
         </Row>
-        <Row label="Presets page" hint={`Your saved window places (position, size, maximized), up to ${FANCYZONE_MAX_PRESETS}.`}>
+        <Row label={fmt("zaicode.settings.fancy.presetsLabel")} hint={fmt("zaicode.settings.fancy.presetsHint", { max: FANCYZONE_MAX_PRESETS })}>
           <Switch
             checked={settings.presetsEnabled}
             onCheckedChange={(presetsEnabled) => writeZaicodeFancyZonesSettings({ presetsEnabled })}
@@ -98,7 +97,7 @@ export function ZaicodeFancyZonesSettings({ onOpenPicker }: ZaicodeFancyZonesSet
           <div className="flex flex-col gap-1 border-t border-border/40 pt-2 text-ui-xs">
             <div className="flex items-center gap-2">
               <Button size="sm" variant="outline" onClick={() => void saveCurrentWindowAsFancyPreset()}>
-                Save this window as a preset
+                {fmt("zaicode.settings.fancy.savePreset")}
               </Button>
               <span className="text-foreground-subtlest">
                 {settings.presets.length}/{FANCYZONE_MAX_PRESETS}
@@ -110,19 +109,19 @@ export function ZaicodeFancyZonesSettings({ onOpenPicker }: ZaicodeFancyZonesSet
                   type="button"
                   className="border border-border px-1.5 hover:bg-hover"
                   onClick={() => void applyFancyZone(preset)}
-                  title="Apply now"
+                  title={fmt("zaicode.settings.fancy.applyNow")}
                 >
                   {index === 9 ? 0 : index + 1}
                 </button>
                 <span className="tabular-nums text-foreground-subtle">
                   {preset.state === "maximized"
-                    ? "maximized"
+                    ? fmt("zaicode.settings.fancy.maximized")
                     : `${Math.round(preset.fx * 100)}%,${Math.round(preset.fy * 100)}% · ${Math.round(preset.fw * 100)}×${Math.round(preset.fh * 100)}%`}
                 </span>
                 <button
                   type="button"
                   className="ml-auto flex size-5 items-center justify-center text-foreground-subtlest hover:text-foreground"
-                  title="Remove preset"
+                  title={fmt("zaicode.settings.fancy.removePreset")}
                   onClick={() => deleteFancyPreset(index)}
                 >
                   <Trash2 className="size-3.5" />

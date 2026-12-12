@@ -18,6 +18,7 @@ import { ZaicodeResourceMonitorSettings } from "./ZaicodeResourceMonitorSettings
 import { ZaicodeComposerPartsPanel } from "@/zaicode/ZaicodeComposerPartsPanel.js";
 import { ZaicodeHeaderTitleSettingsPanel } from "@/zaicode/ZaicodeHeaderProjectTitle.js";
 import { ZaicodePrefCheck, ZaicodePrefSegment } from "@/zaicode/ZaicodePrefControls.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import {
   isZaicodeCalm,
   useZaicodeUiPrefs,
@@ -25,7 +26,7 @@ import {
 } from "@/zaicode/zaicodeUiPrefs.js";
 import { ZaicodeSaipenStatusSettingsPanel } from "@/zaicode/ZaicodeSaipenStatusSettings.js";
 import {
-  ZAICODE_SIDE_PANE_VISIBILITY_LABELS,
+  ZAICODE_SIDE_PANE_VISIBILITY_LABEL_IDS,
   ZAICODE_SIDE_PANE_VISIBILITY_MODES,
   type ZaicodeSidePaneVisibilityMode,
 } from "@/zaicode/zaicodeSidePaneVisibility.js";
@@ -64,30 +65,32 @@ function Block({
 
 const ALIGNS: readonly {
   value: ZaicodeSlotLabelAlign;
-  label: string;
+  labelId: string;
   Icon: typeof TextAlignStart;
 }[] = [
-  { value: "left", label: "Left", Icon: TextAlignStart },
-  { value: "center", label: "Middle", Icon: TextAlignCenter },
-  { value: "right", label: "Right", Icon: TextAlignEnd },
+  { value: "left", labelId: "zaicode.settings.layout.alignLeft", Icon: TextAlignStart },
+  { value: "center", labelId: "zaicode.settings.layout.alignMiddle", Icon: TextAlignCenter },
+  { value: "right", labelId: "zaicode.settings.layout.alignRight", Icon: TextAlignEnd },
 ];
 
 /** SRC-038: where project names and session titles sit in their row, picked by looking at it. */
 export function ZaicodeTitleAlignPicker() {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string) => intl.formatMessage({ id });
   const projectAlign = useZaicodeSidebarPrefs((state) => state.projectTitleAlign);
   const sessionAlign = useZaicodeSidebarPrefs((state) => state.sessionTitleAlign);
   const update = useZaicodeSidebarPrefs((state) => state.update);
   const rows = [
     {
       key: "projectTitleAlign",
-      label: "Project names",
+      label: fmt("zaicode.settings.layout.projectNames"),
       sample: "_ZAICODE",
       Icon: FolderOpen,
       value: projectAlign,
     },
     {
       key: "sessionTitleAlign",
-      label: "Session titles",
+      label: fmt("zaicode.settings.layout.sessionTitles"),
       sample: "PHASE BUILD T-49",
       Icon: MessageSquare,
       value: sessionAlign,
@@ -99,13 +102,13 @@ export function ZaicodeTitleAlignPicker() {
         <div key={row.key} className="flex flex-wrap items-center gap-2">
           <span className="w-28 shrink-0 text-foreground-subtle">{row.label}</span>
           <div className="flex gap-px" role="radiogroup" aria-label={row.label}>
-            {ALIGNS.map(({ value, label, Icon }) => (
+            {ALIGNS.map(({ value, labelId, Icon }) => (
               <button
                 key={value}
                 type="button"
                 role="radio"
                 aria-checked={row.value === value}
-                title={label}
+                title={fmt(labelId)}
                 className={cn(
                   "flex size-7 items-center justify-center border",
                   row.value === value
@@ -131,6 +134,8 @@ export function ZaicodeTitleAlignPicker() {
 }
 
 export function ZaicodeLayoutSettings() {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const clearMode = useZaicodeUiPrefs((state) => state.clearMode);
   const noMotion = useZaicodeUiPrefs((state) => state.noMotion);
   const noDim = useZaicodeUiPrefs((state) => state.noDim);
@@ -142,31 +147,30 @@ export function ZaicodeLayoutSettings() {
     <div className="flex flex-col gap-4" data-zaicode-layout-settings>
       <Block
         title="SAIHOME"
-        hint="The operator home: what is happening (clock, limits, projects, agents, statistics). It is not New task: opening it starts nothing. Alt+H, the SAIHOME menu line or the tray menu open it."
+        hint={fmt("zaicode.settings.layout.saihomeHint")}
         testId="saihome"
       >
         <ZaicodeHomeSettingsPanel />
       </Block>
-      <Block title="Project Resource Monitor" hint="Live sidebar values, sampling cadence and idle CPU flags." testId="resources">
+      <Block title={fmt("zaicode.settings.layout.resourcesTitle")} hint={fmt("zaicode.settings.layout.resourcesHint")} testId="resources">
         <ZaicodeResourceMonitorSettings />
       </Block>
       <section
         className="border border-border bg-card p-4 text-ui-xs text-foreground-subtle"
         data-zaicode-moved-sidebar
       >
-        Everything sidebar - header buttons, the menu, the project list, slots, LIVE, text and icon
-        size - is in <strong className="font-normal text-foreground">Sidebar</strong>.
+        {fmt("zaicode.settings.layout.movedSidebar", { strong: fmt("zaicode.settings.layout.sidebarWord") })}
       </section>
       <Block
-        title="Title bar"
-        hint="The project's name in big letters in the title bar, so every session says whose it is. Right-click the name itself for the same panel."
+        title={fmt("zaicode.settings.layout.titleBarTitle")}
+        hint={fmt("zaicode.settings.layout.titleBarHint")}
         testId="title-bar"
       >
         <ZaicodeHeaderTitleSettingsPanel />
       </Block>
       <Block
-        title="New task screen"
-        hint="What an empty new session (the composer) shows: the welcome text and when, the faint “Empty” marker, the SAIMAIL line. Quiet by default; right-click that screen for the same panel. SAIHOME is configured above."
+        title={fmt("zaicode.settings.layout.newTaskTitle")}
+        hint={fmt("zaicode.settings.layout.newTaskHint")}
         testId="home"
       >
         <div className="flex max-w-[420px] flex-col gap-1.5">
@@ -174,65 +178,65 @@ export function ZaicodeLayoutSettings() {
         </div>
       </Block>
       <Block
-        title="Calm interface"
-        hint="Less visual noise: switch off movement, dimming and hover pop-ups. Each one alone, or all at once (also a hotkey in Hotkeys → Interface)."
+        title={fmt("zaicode.settings.layout.calmTitle")}
+        hint={fmt("zaicode.settings.layout.calmHint")}
         testId="calm"
       >
         <div className="flex max-w-[480px] flex-col gap-1.5">
           <ZaicodePrefCheck
             checked={isZaicodeCalm(calm)}
             onChange={(on) => updateUiPrefs({ noMotion: on, noDim: on, noHoverPopups: on })}
-            label="Calm: all three below"
+            label={fmt("zaicode.settings.layout.calmAll")}
           />
           <ZaicodePrefCheck
             checked={calm.noMotion}
             onChange={(on) => updateUiPrefs({ noMotion: on })}
-            label="No animations or transitions"
-            hint="Nothing fades, slides, pulses or spins; panels and menus appear at once"
+            label={fmt("zaicode.settings.layout.noAnimations")}
+            hint={fmt("zaicode.settings.layout.noAnimationsHint")}
           />
           <ZaicodePrefCheck
             checked={calm.noDim}
             onChange={(on) => updateUiPrefs({ noDim: on })}
-            label="No dimming or blur"
-            hint="Dialogs do not darken the window; no frosted, see-through panels"
+            label={fmt("zaicode.settings.layout.noDim")}
+            hint={fmt("zaicode.settings.layout.noDimHint")}
           />
           <ZaicodePrefCheck
             checked={calm.noHoverPopups}
             onChange={(on) => updateUiPrefs({ noHoverPopups: on })}
-            label="No pop-ups on hover"
-            hint="ZAICODE tooltips and hover cards stay hidden (the small system hint some buttons have still shows); right-click menus and clicks work as before"
+            label={fmt("zaicode.settings.layout.noPopups")}
+            hint={fmt("zaicode.settings.layout.noPopupsHint")}
           />
         </div>
       </Block>
       <Block
-        title="Message box"
-        hint="Most of the work happens here, so all of it is yours: compact mode folds the SAIPEN strip into one row of small square buttons (also the ⇕ button at the end of the strip; right-click it for this list), and every line can be hidden. START and the model: the model you pick in a message box is what START runs next; a subscription engine picked on the sidebar is released by that pick."
+        title={fmt("zaicode.settings.layout.messageBoxTitle")}
+        hint={fmt("zaicode.settings.layout.messageBoxHint")}
         testId="composer"
       >
         <div className="max-w-[480px]">
           <ZaicodeComposerPartsPanel />
         </div>
         <ZaicodePrefSegment<ZaicodeClearMode>
-          label="CLEAR"
+          label={fmt("zaicode.settings.layout.clearLabel")}
           value={clearMode}
           onChange={(value) => updateUiPrefs({ clearMode: value })}
           options={[
             {
               value: "session",
-              label: "Empty this session",
-              hint: "Stops the running turn, drops the goal and the queue; the session stays where it is",
+              label: fmt("zaicode.settings.layout.clearSession"),
+              hint: fmt("zaicode.settings.layout.clearSessionHint"),
             },
             {
               value: "new",
-              label: "Open a new session",
-              hint: "Leaves this session as it is and starts an empty one in the same project",
+              label: fmt("zaicode.settings.layout.clearNew"),
+              hint: fmt("zaicode.settings.layout.clearNewHint"),
             },
           ]}
         />
       </Block>
       <Block
-        title="SAIPEN live status strip"
-        hint="The status row at the top of every session: NEXT EXACT ACTION, RESULT, phase and ticket. Off hides it completely — the eye button on the strip hides it the same way, and this is where you turn it back on. The font size is this strip's only; the rest of the interface keeps its own."
+        title={fmt("zaicode.settings.layout.saipenStripTitle")}
+        hint={fmt("zaicode.settings.layout.saipenStripHint")}
         testId="saipen-status"
       >
         <div className="max-w-[480px]">
@@ -240,21 +244,21 @@ export function ZaicodeLayoutSettings() {
         </div>
       </Block>
       <Block
-        title="SAIPEN side pane (Ctrl+Alt+B)"
-        hint="The right-side pane with the SAIPEN, browser and task tabs. Ctrl+Alt+B opens and closes it. Either that answer is one for everywhere, or each project and session remembers its own and gets it back when you return."
+        title={fmt("zaicode.settings.layout.sidePaneTitle")}
+        hint={fmt("zaicode.settings.layout.sidePaneHint")}
         testId="side-pane-memory"
       >
         <div className="max-w-[480px]">
           <ZaicodePrefSegment<ZaicodeSidePaneVisibilityMode>
-            label="When you switch project or session, the side pane…"
+            label={fmt("zaicode.settings.layout.sidePaneVisibilityLabel")}
             value={sidePaneVisibility.mode}
             onChange={(mode) =>
               updateUiPrefs({ sidePaneVisibility: { ...sidePaneVisibility, mode } })
             }
             options={ZAICODE_SIDE_PANE_VISIBILITY_MODES.map((mode) => ({
               value: mode,
-              label: ZAICODE_SIDE_PANE_VISIBILITY_LABELS[mode].label,
-              hint: ZAICODE_SIDE_PANE_VISIBILITY_LABELS[mode].hint,
+              label: fmt(ZAICODE_SIDE_PANE_VISIBILITY_LABEL_IDS[mode].labelId),
+              hint: fmt(ZAICODE_SIDE_PANE_VISIBILITY_LABEL_IDS[mode].hintId),
             }))}
           />
         </div>

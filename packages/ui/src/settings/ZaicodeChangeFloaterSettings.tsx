@@ -2,6 +2,7 @@ import { useState } from "react";
 import { RotateCcw } from "lucide-react";
 import { ZaicodePrefCheck, ZaicodePrefSegment, ZaicodePrefStepper } from "@/zaicode/ZaicodePrefControls.js";
 import { ZaicodeChangeCounter } from "@/zaicode/ZaicodeChangeCounter.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import {
   ZAICODE_FLOATER_LIMITS,
   ZAICODE_FLOATER_ORDERS,
@@ -16,10 +17,10 @@ import {
  * test counter to try them on.
  */
 
-const SUFFIXES: readonly { value: ZaicodeFloaterSuffix; label: string; hint: string }[] = [
-  { value: "none", label: "+12", hint: "Only the number" },
-  { value: "hp", label: "+12 HP", hint: "Hit points, like a game" },
-  { value: "lines", label: "+12 lines", hint: "Say what it counts" },
+const SUFFIXES: readonly { value: ZaicodeFloaterSuffix; labelId: string; hintId: string }[] = [
+  { value: "none", labelId: "zaicode.settings.changeFloater.onlyNumber", hintId: "zaicode.settings.changeFloater.onlyNumber" },
+  { value: "hp", labelId: "zaicode.settings.changeFloater.hpExample", hintId: "zaicode.settings.changeFloater.hpHint" },
+  { value: "lines", labelId: "zaicode.settings.changeFloater.linesExample", hintId: "zaicode.settings.changeFloater.linesHint" },
 ];
 
 function ColorField({
@@ -33,6 +34,8 @@ function ColorField({
   fallback: string;
   onChange: (value: string) => void;
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   return (
     <label className="flex items-center justify-between gap-2">
       <span className="text-foreground-subtle">{label}</span>
@@ -47,10 +50,10 @@ function ColorField({
           type="button"
           className="border border-border px-1 text-foreground-subtlest hover:bg-hover hover:text-foreground disabled:opacity-40"
           disabled={!value}
-          title="Back to the theme colour"
+          title={intl.formatMessage({ id: "zaicode.settings.changeFloater.backToTheme" })}
           onClick={() => onChange("")}
         >
-          theme
+          {fmt("zaicode.changeFloaterSettings.theme")}
         </button>
       </span>
     </label>
@@ -58,6 +61,8 @@ function ColorField({
 }
 
 export function ZaicodeChangeFloaterSettings() {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const prefs = useZaicodeChangeFloaters();
   const [test, setTest] = useState({ added: 120, removed: 30 });
   const off = !prefs.enabled;
@@ -69,13 +74,8 @@ export function ZaicodeChangeFloaterSettings() {
     >
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h2 className="text-ui-lg text-foreground">Change numbers</h2>
-          <p className="mt-1 max-w-[620px] text-foreground-subtle">
-            When an agent adds lines, a green +N floats up from the Changes counter like healing in
-            a game; removed lines fly off as a red -N like damage. A big change is a critical hit.
-            Numbers that start close together stack one above the other instead of printing over
-            each other.
-          </p>
+          <h2 className="text-ui-lg text-foreground">{fmt("zaicode.settings.changeFloater.title")}</h2>
+          <p className="mt-1 max-w-[620px] text-foreground-subtle">{fmt("zaicode.settings.changeFloater.intro")}</p>
         </div>
         <button
           type="button"
@@ -83,12 +83,12 @@ export function ZaicodeChangeFloaterSettings() {
           onClick={() => prefs.reset()}
         >
           <RotateCcw className="size-3" />
-          Default
+          {fmt("zaicode.settings.changeFloater.default")}
         </button>
       </div>
 
       <div className="flex flex-wrap items-center gap-3 border border-border/60 px-3 py-2">
-        <span className="text-foreground-subtle">Try it:</span>
+        <span className="text-foreground-subtle">{fmt("zaicode.settings.changeFloater.tryIt")}</span>
         <ZaicodeChangeCounter
           added={test.added}
           removed={test.removed}
@@ -100,22 +100,22 @@ export function ZaicodeChangeFloaterSettings() {
           <span className="text-[var(--color-diff-removed)]">-{test.removed}</span>
         </ZaicodeChangeCounter>
         {(
-          [
-            ["Heal +12", { added: 12, removed: 0 }],
-            ["Damage -7", { added: 0, removed: 7 }],
-            ["Both", { added: 24, removed: 9 }],
-            ["Critical", { added: Math.max(prefs.critAt, 1), removed: 0 }],
-          ] as const
-        ).map(([label, delta]) => (
+          ([
+            ["zaicode.settings.changeFloater.healExample", { added: 12, removed: 0 }],
+            ["zaicode.settings.changeFloater.damageExample", { added: 0, removed: 7 }],
+            ["zaicode.settings.changeFloater.both", { added: 24, removed: 9 }],
+            ["zaicode.settings.changeFloater.critical", { added: Math.max(prefs.critAt, 1), removed: 0 }],
+          ] as const)
+        ).map(([labelId, delta]) => (
           <button
-            key={label}
+            key={labelId}
             type="button"
             className="border border-border px-1.5 py-px text-foreground-subtle hover:bg-hover hover:text-foreground"
             onClick={() =>
               setTest((current) => ({ added: current.added + delta.added, removed: current.removed + delta.removed }))
             }
           >
-            {label}
+            {fmt(labelId)}
           </button>
         ))}
       </div>
@@ -125,48 +125,48 @@ export function ZaicodeChangeFloaterSettings() {
           <ZaicodePrefCheck
             checked={prefs.enabled}
             onChange={(enabled) => prefs.update({ enabled })}
-            label="Show change numbers"
+            label={fmt("zaicode.settings.changeFloater.show")}
           />
           <ZaicodePrefCheck
             checked={prefs.showHeal}
             disabled={off}
             onChange={(showHeal) => prefs.update({ showHeal })}
-            label="Added lines: green +N (heal)"
+            label={fmt("zaicode.settings.changeFloater.addedHeal")}
           />
           <ZaicodePrefCheck
             checked={prefs.showDamage}
             disabled={off}
             onChange={(showDamage) => prefs.update({ showDamage })}
-            label="Removed lines: red -N (damage)"
+            label={fmt("zaicode.settings.changeFloater.removedDamage")}
           />
           <ZaicodePrefCheck
             checked={prefs.showSpawn}
             disabled={off}
             onChange={(showSpawn) => prefs.update({ showSpawn })}
-            label="New files: a spawned number (once per file the agent created)"
-            hint="A file that already existed, or one that was only renamed, does not spawn"
+            label={fmt("zaicode.settings.changeFloater.newFiles")}
+            hint={fmt("zaicode.settings.changeFloater.newFilesHint")}
           />
           <label className="flex items-center justify-between gap-2">
-            <span className="text-foreground-subtle">Spawned word</span>
+            <span className="text-foreground-subtle">{fmt("zaicode.settings.changeFloater.spawnedWord")}</span>
             <input
               className="w-24 border border-border bg-background px-1 text-foreground"
               value={prefs.spawnLabel}
               maxLength={12}
-              title="The word before the count, e.g. NEW 3"
+              title={fmt("zaicode.settings.changeFloater.spawnedWordHint")}
               onChange={(event) => prefs.update({ spawnLabel: event.target.value })}
             />
           </label>
           <ZaicodePrefSegment
-            label="Style"
+            label={fmt("zaicode.settings.changeFloater.styleLabel")}
             value={prefs.style}
-            options={ZAICODE_FLOATER_STYLES.map((style) => ({ value: style.id, label: style.label, hint: style.hint }))}
+            options={ZAICODE_FLOATER_STYLES.map((style) => ({ value: style.id, label: fmt(style.labelId), hint: fmt(style.hintId) }))}
             disabled={off}
             onChange={(style) => prefs.update({ style })}
           />
           <ZaicodePrefSegment
-            label="Text"
+            label={fmt("zaicode.settings.changeFloater.textLabel")}
             value={prefs.suffix}
-            options={SUFFIXES}
+            options={SUFFIXES.map((s) => ({ value: s.value, label: fmt(s.labelId), hint: fmt(s.hintId) }))}
             disabled={off}
             onChange={(suffix) => prefs.update({ suffix })}
           />
@@ -174,48 +174,48 @@ export function ZaicodeChangeFloaterSettings() {
             checked={prefs.outline}
             disabled={off}
             onChange={(outline) => prefs.update({ outline })}
-            label="Dark outline around the digits"
+            label={fmt("zaicode.settings.changeFloater.darkOutline")}
           />
           <ZaicodePrefCheck
             checked={prefs.flashCounter}
             disabled={off}
             onChange={(flashCounter) => prefs.update({ flashCounter })}
-            label="The counter flashes when it changes"
+            label={fmt("zaicode.settings.changeFloater.flashes")}
           />
           <ZaicodePrefCheck
             checked={prefs.sound}
             disabled={off}
             onChange={(sound) => prefs.update({ sound })}
-            label="Sound (Sounds -> Agent: Lines added / Lines removed)"
+            label={fmt("zaicode.settings.changeFloater.soundHint")}
           />
           <ZaicodePrefCheck
             checked={prefs.ignoreReducedMotion}
             disabled={off}
             onChange={(ignoreReducedMotion) => prefs.update({ ignoreReducedMotion })}
-            label="Keep moving when animations are off"
-            hint="The calm interface (Layout & home) and the system's 'reduce motion' stop every animation. On: these numbers still fly. Off: they follow the rest and only fade in place."
+            label={fmt("zaicode.settings.changeFloater.keepMovingCalm")}
+            hint={fmt("zaicode.settings.changeFloater.keepMovingHint")}
           />
           <ZaicodePrefSegment
-            label="Both at once"
+            label={fmt("zaicode.settings.changeFloater.bothAtOnce")}
             value={prefs.order}
-            options={ZAICODE_FLOATER_ORDERS}
+            options={ZAICODE_FLOATER_ORDERS.map((o) => ({ value: o.value, label: fmt(o.labelId), hint: fmt(o.hintId) }))}
             disabled={off}
             onChange={(order) => prefs.update({ order })}
           />
           <ZaicodePrefStepper
-            label="Gap between - and +"
+            label={fmt("zaicode.settings.changeFloater.gap")}
             value={prefs.sequenceGapMs}
             min={ZAICODE_FLOATER_LIMITS.sequenceGapMs[0]}
             max={ZAICODE_FLOATER_LIMITS.sequenceGapMs[1]}
             step={50}
-            format={(ms) => (ms === 0 ? "none" : `${(ms / 1000).toFixed(2)} s`)}
+            format={(ms) => (ms === 0 ? fmt("zaicode.settings.changeFloater.noneValue") : `${(ms / 1000).toFixed(2)} s`)}
             disabled={off || prefs.order === "together"}
             onChange={(sequenceGapMs) => prefs.update({ sequenceGapMs })}
           />
         </div>
         <div className="flex flex-col gap-1.5">
           <ZaicodePrefStepper
-            label="Float distance"
+            label={fmt("zaicode.settings.changeFloater.floatDistance")}
             value={prefs.distancePx}
             min={ZAICODE_FLOATER_LIMITS.distancePx[0]}
             max={ZAICODE_FLOATER_LIMITS.distancePx[1]}
@@ -225,7 +225,7 @@ export function ZaicodeChangeFloaterSettings() {
             onChange={(distancePx) => prefs.update({ distancePx })}
           />
           <ZaicodePrefStepper
-            label="How long it stays"
+            label={fmt("zaicode.settings.changeFloater.howLongStays")}
             value={prefs.durationMs}
             min={ZAICODE_FLOATER_LIMITS.durationMs[0]}
             max={ZAICODE_FLOATER_LIMITS.durationMs[1]}
@@ -235,7 +235,7 @@ export function ZaicodeChangeFloaterSettings() {
             onChange={(durationMs) => prefs.update({ durationMs })}
           />
           <ZaicodePrefStepper
-            label="Size"
+            label={fmt("zaicode.settings.changeFloater.sizeLabel")}
             value={prefs.scalePct}
             min={ZAICODE_FLOATER_LIMITS.scalePct[0]}
             max={ZAICODE_FLOATER_LIMITS.scalePct[1]}
@@ -245,7 +245,7 @@ export function ZaicodeChangeFloaterSettings() {
             onChange={(scalePct) => prefs.update({ scalePct })}
           />
           <ZaicodePrefStepper
-            label="Critical hit from (lines, 0 = never)"
+            label={fmt("zaicode.settings.changeFloater.criticalFrom")}
             value={prefs.critAt}
             min={ZAICODE_FLOATER_LIMITS.critAt[0]}
             max={ZAICODE_FLOATER_LIMITS.critAt[1]}
@@ -254,17 +254,17 @@ export function ZaicodeChangeFloaterSettings() {
             onChange={(critAt) => prefs.update({ critAt })}
           />
           <ZaicodePrefStepper
-            label="Add up changes within"
+            label={fmt("zaicode.settings.changeFloater.addUpWithin")}
             value={prefs.mergeMs}
             min={ZAICODE_FLOATER_LIMITS.mergeMs[0]}
             max={ZAICODE_FLOATER_LIMITS.mergeMs[1]}
             step={100}
-            format={(ms) => (ms === 0 ? "off" : `${(ms / 1000).toFixed(1)} s`)}
+            format={(ms) => (ms === 0 ? fmt("zaicode.settings.changeFloater.offValue") : `${(ms / 1000).toFixed(1)} s`)}
             disabled={off}
             onChange={(mergeMs) => prefs.update({ mergeMs })}
           />
           <ZaicodePrefStepper
-            label="Most numbers at once"
+            label={fmt("zaicode.settings.changeFloater.mostAtOnce")}
             value={prefs.maxFloaters}
             min={ZAICODE_FLOATER_LIMITS.maxFloaters[0]}
             max={ZAICODE_FLOATER_LIMITS.maxFloaters[1]}
@@ -272,13 +272,13 @@ export function ZaicodeChangeFloaterSettings() {
             onChange={(maxFloaters) => prefs.update({ maxFloaters })}
           />
           <ColorField
-            label="Heal colour"
+            label={fmt("zaicode.settings.changeFloater.healColour")}
             value={prefs.healColor}
             fallback="#4caf50"
             onChange={(healColor) => prefs.update({ healColor })}
           />
           <ColorField
-            label="Damage colour"
+            label={fmt("zaicode.settings.changeFloater.damageColour")}
             value={prefs.damageColor}
             fallback="#e05555"
             onChange={(damageColor) => prefs.update({ damageColor })}

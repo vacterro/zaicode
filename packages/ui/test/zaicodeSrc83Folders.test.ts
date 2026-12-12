@@ -14,7 +14,7 @@ test("New folder is an icon button that still reads as a button", () => {
   assert.ok(button.length > 0, "the button is still exported");
   assert.match(button, /<FolderPlus className="size-4" \/>/);
   assert.doesNotMatch(button, />\s*New folder\s*</, "no word in the button");
-  assert.match(button, /aria-label="New folder"/, "the name lives in the label and the tooltip");
+  assert.match(button, /aria-label=\{fmt\("zaicode\.folderParts\.newFolder"\)\}/, "the name lives in the label and the tooltip");
   assert.match(button, /border border-border/, "framed, so it is plainly a button");
   assert.match(button, /size-6/);
 });

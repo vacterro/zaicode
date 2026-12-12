@@ -28,6 +28,12 @@ export interface ZaicodeComposerPrefs {
   compactNext: boolean;
   /** Smaller padding and gaps around the message box while compact. */
   compactShell: boolean;
+  /** T-812: the context size as text ("236K/1M") beside the toolbar's context ring. */
+  showContextSize: boolean;
+  /** T-812: what the strip's ⋯ menu carries (the MODES and DIRECTOR switches above cover theirs). */
+  menuSessionWork: boolean;
+  menuAutoSwitches: boolean;
+  menuStateLink: boolean;
 }
 
 export const ZAICODE_COMPOSER_DEFAULT_PREFS: ZaicodeComposerPrefs = {
@@ -46,24 +52,32 @@ export const ZAICODE_COMPOSER_DEFAULT_PREFS: ZaicodeComposerPrefs = {
   compactPhase: true,
   compactNext: false,
   compactShell: true,
+  showContextSize: true,
+  menuSessionWork: true,
+  menuAutoSwitches: true,
+  menuStateLink: true,
 };
 
 /** What each switch is called in Settings and in the right-click panel, in strip order. */
-export const ZAICODE_COMPOSER_PARTS: readonly { key: keyof ZaicodeComposerPrefs; label: string; hint: string; compact?: boolean }[] = [
-  { key: "showSlot", label: "MAIN / SIDE badge", hint: "Which slot this session is" },
-  { key: "showPhase", label: "Phase chip", hint: "SCOUT · T-49, tinted by the board state" },
-  { key: "showBoard", label: "Board count", hint: "done / all tickets" },
-  { key: "showModes", label: "MODES row", hint: "WIKI, TRANSL, TEST, AUDIT, HUNT, CLEAN, CREW" },
-  { key: "showEngineRoute", label: "Engine route line", hint: "Where START goes when a subscription is picked on the sidebar" },
-  { key: "showBlocker", label: "BLOCKER line", hint: "Shown only when SAIPEN names one" },
-  { key: "showNext", label: "NEXT line", hint: "SAIPEN's next exact action" },
-  { key: "showThen", label: "THEN line", hint: "The ticket after this one" },
-  { key: "showLast", label: "LAST line", hint: "The last LOG event" },
-  { key: "showDirectorControls", label: "DIRECTOR buttons", hint: "DIRECTOR: supervision on/off here · AUDIT 1x: one-shot audit + repair (Ctrl+click: run now, click: queue after this turn)" },
-  { key: "compactModes", label: "Mode squares", hint: "Compact: the MODES as small squares", compact: true },
-  { key: "compactPhase", label: "Phase chip", hint: "Compact: the phase chip at the end of the row", compact: true },
-  { key: "compactNext", label: "NEXT line", hint: "Compact: one NEXT line under the row", compact: true },
-  { key: "compactShell", label: "Tight message box", hint: "Compact: less padding around the text and buttons", compact: true },
+export const ZAICODE_COMPOSER_PARTS: readonly { key: keyof ZaicodeComposerPrefs; label: string; hint: string; labelId: string; hintId: string; compact?: boolean; menu?: boolean }[] = [
+  { key: "showSlot", label: "MAIN / SIDE badge", hint: "Which slot this session is", labelId: "zaicode.composerPart.showSlot.label", hintId: "zaicode.composerPart.showSlot.hint" },
+  { key: "showPhase", label: "Phase chip", hint: "SCOUT · T-49, tinted by the board state", labelId: "zaicode.composerPart.showPhase.label", hintId: "zaicode.composerPart.showPhase.hint" },
+  { key: "showBoard", label: "Board count", hint: "done / all tickets", labelId: "zaicode.composerPart.showBoard.label", hintId: "zaicode.composerPart.showBoard.hint" },
+  { key: "showModes", label: "MODES row", hint: "WIKI, TRANSL, TEST, AUDIT, HUNT, CLEAN, CREW", labelId: "zaicode.composerPart.showModes.label", hintId: "zaicode.composerPart.showModes.hint" },
+  { key: "showEngineRoute", label: "Engine route line", hint: "Where START goes when a subscription is picked on the sidebar", labelId: "zaicode.composerPart.showEngineRoute.label", hintId: "zaicode.composerPart.showEngineRoute.hint" },
+  { key: "showBlocker", label: "BLOCKER line", hint: "Shown only when SAIPEN names one", labelId: "zaicode.composerPart.showBlocker.label", hintId: "zaicode.composerPart.showBlocker.hint" },
+  { key: "showNext", label: "NEXT line", hint: "SAIPEN's next exact action", labelId: "zaicode.composerPart.showNext.label", hintId: "zaicode.composerPart.showNext.hint" },
+  { key: "showThen", label: "THEN line", hint: "The ticket after this one", labelId: "zaicode.composerPart.showThen.label", hintId: "zaicode.composerPart.showThen.hint" },
+  { key: "showLast", label: "LAST line", hint: "The last LOG event", labelId: "zaicode.composerPart.showLast.label", hintId: "zaicode.composerPart.showLast.hint" },
+  { key: "showDirectorControls", label: "DIRECTOR buttons", hint: "DIRECTOR: supervision on/off here · AUDIT 1x: one-shot audit + repair (Ctrl+click: run now, click: queue after this turn)", labelId: "zaicode.composerPart.showDirectorControls.label", hintId: "zaicode.composerPart.showDirectorControls.hint" },
+  { key: "compactModes", label: "Mode squares", hint: "Compact: the MODES as small squares", labelId: "zaicode.composerPart.compactModes.label", hintId: "zaicode.composerPart.compactModes.hint", compact: true },
+  { key: "compactPhase", label: "Phase chip", hint: "Compact: the phase chip at the end of the row", labelId: "zaicode.composerPart.compactPhase.label", hintId: "zaicode.composerPart.compactPhase.hint", compact: true },
+  { key: "compactNext", label: "NEXT line", hint: "Compact: one NEXT line under the row", labelId: "zaicode.composerPart.compactNext.label", hintId: "zaicode.composerPart.compactNext.hint", compact: true },
+  { key: "compactShell", label: "Tight message box", hint: "Compact: less padding around the text and buttons", labelId: "zaicode.composerPart.compactShell.label", hintId: "zaicode.composerPart.compactShell.hint", compact: true },
+  { key: "showContextSize", label: "Context size as text", hint: "Toolbar: 236K/1M beside the context ring; off: the ring only", labelId: "zaicode.composerPart.showContextSize.label", hintId: "zaicode.composerPart.showContextSize.hint", menu: true },
+  { key: "menuSessionWork", label: "STEP / CLEAR", hint: "⋯ menu: one SAIPEN step and emptying this session", labelId: "zaicode.composerPart.menuSessionWork.label", hintId: "zaicode.composerPart.menuSessionWork.hint", menu: true },
+  { key: "menuAutoSwitches", label: "Auto-Goal / Auto retry", hint: "⋯ menu: the two automation switches", labelId: "zaicode.composerPart.menuAutoSwitches.label", hintId: "zaicode.composerPart.menuAutoSwitches.hint", menu: true },
+  { key: "menuStateLink", label: "STATE / BOARD / LOG link", hint: "⋯ menu: open this project's SAIPEN files", labelId: "zaicode.composerPart.menuStateLink.label", hintId: "zaicode.composerPart.menuStateLink.hint", menu: true },
 ];
 
 const STORAGE_KEY = "zaicode-composer-prefs-v1";

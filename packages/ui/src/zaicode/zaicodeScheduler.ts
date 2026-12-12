@@ -49,8 +49,10 @@ export function zaicodeScheduleTargets(
   return projects.filter((project) => (groups[project.key] ?? defaultSlot) === job.section);
 }
 
-/** The words a schedule is summed up with in lists and tooltips. */
-export function describeZaicodeSchedule(
+export type ZaicodeScheduleFmt = (id: string, values?: Record<string, string | number>) => string;
+
+/** The words a schedule is summed up with in lists and tooltips (ids; format via zaicodeScheduleDescribeText). */
+export function zaicodeScheduleDescribeValues(
   job: Pick<
     ZaicodeAutostartJob,
     | "trigger"
@@ -64,20 +66,73 @@ export function describeZaicodeSchedule(
     | "projectPath"
   >,
   engineLabel: string,
-): string {
-  const when =
+): { prompt: string; whereId?: string; whereText?: string; engine: string; whenId: string; whenValues?: Record<string, string | number> } {
+  const windowWord = job.window === "five_hour" ? "zaicode.scheduler.describe.window5h" : job.window;
+  const when: { whenId: string; whenValues: Record<string, string | number> } =
     job.trigger === "at"
-      ? `once at ${job.at ? new Date(job.at).toLocaleString() : "?"}`
+      ? { whenId: "zaicode.scheduler.describe.onceAt", whenValues: { when: job.at ? new Date(job.at).toLocaleString() : "?" } }
       : job.trigger === "daily"
-        ? `every day at ${job.dailyTime}`
+        ? { whenId: "zaicode.scheduler.describe.everyDayAt", whenValues: { time: job.dailyTime } }
         : job.trigger === "interval"
-          ? `every ${job.intervalMinutes} min`
+          ? { whenId: "zaicode.scheduler.describe.everyMinutes", whenValues: { minutes: job.intervalMinutes } }
           : job.trigger === "reset"
-            ? `after the next ${job.window === "five_hour" ? "5h" : job.window} reset`
-            : `after every ${job.window === "five_hour" ? "5h" : job.window} reset`;
+            ? { whenId: "zaicode.scheduler.describe.afterNextReset", whenValues: { window: windowWord } }
+            : { whenId: "zaicode.scheduler.describe.afterEveryReset", whenValues: { window: windowWord } };
   const where =
-    job.targetKind === "section" ? `every ${job.section} project` : shortProject(job.projectPath);
-  return `${job.prompt.trim() || ZAICODE_HIT_AND_GO_PROMPT} · ${where} · ${engineLabel} · ${when}`;
+    job.targetKind === "section"
+      ? { whereId: "zaicode.scheduler.describe.everySectionProject", whereText: undefined as string | undefined }
+      : { whereId: undefined as string | undefined, whereText: shortProject(job.projectPath) };
+  return {
+    prompt: job.prompt.trim() || ZAICODE_HIT_AND_GO_PROMPT,
+    ...(where.whereId ? { whereId: where.whereId } : { whereText: where.whereText }),
+    engine: engineLabel,
+    ...when,
+  };
+}
+
+/** English mirror formatter (the UI formats the values' ids itself). */
+export function zaicodeScheduleDescribeText(
+  values: ReturnType<typeof zaicodeScheduleDescribeValues>,
+  fmt?: ZaicodeScheduleFmt,
+): string {
+  const render = (id: string, vals?: Record<string, string | number>) => {
+    if (fmt) return fmt(id, vals);
+    switch (id) {
+      case "zaicode.scheduler.describe.onceAt": return `once at ${String(vals?.when ?? "?")}`;
+      case "zaicode.scheduler.describe.everyDayAt": return `every day at ${String(vals?.time ?? "")}`;
+      case "zaicode.scheduler.describe.everyMinutes": return `every ${String(vals?.minutes ?? "")} min`;
+      case "zaicode.scheduler.describe.afterNextReset": {
+        const w = vals?.window === "zaicode.scheduler.describe.window5h" ? "5h" : String(vals?.window ?? "");
+        return `after the next ${w} reset`;
+      }
+      case "zaicode.scheduler.describe.afterEveryReset": {
+        const w = vals?.window === "zaicode.scheduler.describe.window5h" ? "5h" : String(vals?.window ?? "");
+        return `after every ${w} reset`;
+      }
+      case "zaicode.scheduler.describe.everySectionProject": return `every ${String(vals?.section ?? "")} project`;
+      case "zaicode.scheduler.describe.line": return `${String(vals?.prompt ?? "")} · ${String(vals?.where ?? "")} · ${String(vals?.engine ?? "")} · ${String(vals?.when ?? "")}`;
+      default: return id;
+    }
+  };
+  const whenValues = { ...(values.whenValues ?? {}) };
+  if (whenValues.window === "zaicode.scheduler.describe.window5h") {
+    whenValues.window = fmt ? fmt("zaicode.scheduler.describe.window5h") : "5h";
+  }
+  const where = values.whereId
+    ? render(values.whereId, { section: values.whereText ?? "" })
+    : (values.whereText ?? "");
+  const when = render(values.whenId, whenValues);
+  if (!fmt) return `${values.prompt} · ${where} · ${values.engine} · ${when}`;
+  return fmt("zaicode.scheduler.describe.line", { prompt: values.prompt, where, engine: values.engine, when });
+}
+
+/** The words a schedule is summed up with in lists and tooltips. */
+export function describeZaicodeSchedule(
+  job: Parameters<typeof zaicodeScheduleDescribeValues>[0],
+  engineLabel: string,
+  fmt?: ZaicodeScheduleFmt,
+): string {
+  return zaicodeScheduleDescribeText(zaicodeScheduleDescribeValues(job, engineLabel), fmt);
 }
 
 function shortProject(path: string): string {
@@ -96,12 +151,36 @@ export interface ZaicodeScheduleNext {
 export function zaicodeScheduleActivity(
   job: Pick<ZaicodeContinuingJob, "continuationRuns">,
   label: (id: string) => string,
-): { text: string; title: string } | null {
+  fmt?: ZaicodeScheduleFmt,
+): { text: string; textId: string; textValues?: Record<string, string | number>; title: string; titleLines: { project: string; state: string; runner: string; result: string }[] } | null {
   const active = job.continuationRuns.filter((run) => !["complete", "stopped"].includes(run.state));
   if (active.length === 0) return null;
+  const titleLines = active.map((run) => ({
+    project: run.projectPath,
+    state: run.state,
+    runner: label(run.runnerId),
+    result: run.result,
+  }));
+  const title = fmt
+    ? titleLines.map((line) => fmt("zaicode.scheduler.activityLine", line)).join("\n")
+    : titleLines.map((line) => `${line.project}: ${line.state} · ${line.runner} · ${line.result}`).join("\n");
+  if (active.length === 1) {
+    const textValues = { state: active[0]!.state, runner: label(active[0]!.runnerId) };
+    return {
+      text: fmt ? fmt("zaicode.scheduler.activity.one", textValues) : `${textValues.state} · ${textValues.runner}`,
+      textId: "zaicode.scheduler.activity.one",
+      textValues,
+      title,
+      titleLines,
+    };
+  }
+  const textValues = { count: active.length };
   return {
-    text: active.length === 1 ? `${active[0]!.state} · ${label(active[0]!.runnerId)}` : `${active.length} active projects`,
-    title: active.map((run) => `${run.projectPath}: ${run.state} · ${label(run.runnerId)} · ${run.result}`).join("\n"),
+    text: fmt ? fmt("zaicode.scheduler.activity.many", textValues) : `${active.length} active projects`,
+    textId: "zaicode.scheduler.activity.many",
+    textValues,
+    title,
+    titleLines,
   };
 }
 
@@ -225,6 +304,9 @@ export function zaicodeRunsToStop(
 
 export interface ZaicodeSchedulePreset {
   id: string;
+  labelId: string;
+  hintId: string;
+  /** English mirrors of the label/hint ids (tests and non-React readers). */
   label: string;
   hint: string;
   patch: Partial<ZaicodeAutostartJob>;
@@ -236,6 +318,8 @@ export interface ZaicodeSchedulePreset {
 export const ZAICODE_SCHEDULE_PRESETS: readonly ZaicodeSchedulePreset[] = [
   {
     id: "every-reset",
+    labelId: "zaicode.scheduler.preset.every-reset.label",
+    hintId: "zaicode.scheduler.preset.every-reset.hint",
     label: "Every 5h reset → /goal cc all here",
     hint: "The moment the subscription's 5-hour window refills, work continues in this project until the board is clear. No window wasted.",
     patch: {
@@ -249,6 +333,8 @@ export const ZAICODE_SCHEDULE_PRESETS: readonly ZaicodeSchedulePreset[] = [
   },
   {
     id: "main0-reset",
+    labelId: "zaicode.scheduler.preset.main0-reset.label",
+    hintId: "zaicode.scheduler.preset.main0-reset.hint",
     label: "Every 5h reset → /goal cc all in MAIN0",
     hint: "Each refill continues every MAIN0 project's MAIN session (a new MAIN only where there is none), the most blocked / open projects first.",
     patch: {
@@ -263,6 +349,8 @@ export const ZAICODE_SCHEDULE_PRESETS: readonly ZaicodeSchedulePreset[] = [
   },
   {
     id: "night",
+    labelId: "zaicode.scheduler.preset.night.label",
+    hintId: "zaicode.scheduler.preset.night.hint",
     label: "Every night 02:00 → /goal cc all in MAIN0, stop 07:00",
     hint: "Night shift: the MAIN0 projects' MAIN sessions work while you sleep and are stopped before morning.",
     patch: {
@@ -277,6 +365,8 @@ export const ZAICODE_SCHEDULE_PRESETS: readonly ZaicodeSchedulePreset[] = [
   },
   {
     id: "every-2h",
+    labelId: "zaicode.scheduler.preset.every-2h.label",
+    hintId: "zaicode.scheduler.preset.every-2h.hint",
     label: "Every 2 hours → cc here",
     hint: "One SAIPEN step every two hours: small, steady progress.",
     patch: {
@@ -289,6 +379,8 @@ export const ZAICODE_SCHEDULE_PRESETS: readonly ZaicodeSchedulePreset[] = [
   },
   {
     id: "docs-morning",
+    labelId: "zaicode.scheduler.preset.docs-morning.label",
+    hintId: "zaicode.scheduler.preset.docs-morning.hint",
     label: "Every morning 08:00 → saiwiki",
     hint: "Documentation refreshed before you start the day.",
     patch: {
@@ -301,6 +393,8 @@ export const ZAICODE_SCHEDULE_PRESETS: readonly ZaicodeSchedulePreset[] = [
   },
   {
     id: "weekly-hunt",
+    labelId: "zaicode.scheduler.preset.weekly-hunt.label",
+    hintId: "zaicode.scheduler.preset.weekly-hunt.hint",
     label: "Weekly reset → saihunt",
     hint: "When the weekly window refills, one bug hunt over the project.",
     patch: {

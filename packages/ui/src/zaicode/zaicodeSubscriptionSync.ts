@@ -19,6 +19,7 @@ import { logger } from "@/logger.js";
 import { notifyZaicode } from "./zaicodeNotifications.js";
 import { zaicodeRouterCall } from "./zaicodeRouter.js";
 import { ZAICODE_READINESS_TONE_COLORS } from "./ZaicodeReadinessBar.js";
+import { zaicodeActiveText } from "../i18n/activeText.js";
 
 /**
  * Renderer half of subscriptions as models (SRC-061). Keeps one provider per
@@ -182,10 +183,10 @@ async function runSync(target: ProviderSettingsService): Promise<ZaicodeSubscrip
     notifyZaicode("router.accounts", {
       title:
         plan.create.length === 1
-          ? `${plan.create[0]!.account.label} is in the model menu`
-          : `${plan.create.length} subscription accounts are in the model menu`,
-      body: "Pick the account, then the model, then the effort next to it.",
-      status: "Subscriptions",
+          ? zaicodeActiveText("zaicode.subscriptionSync.isInTheModelMenu", { label: plan.create[0]!.account.label })
+          : zaicodeActiveText("zaicode.subscriptionSync.subscriptionAccountsAreInThe", { count: plan.create.length }),
+      body: zaicodeActiveText("zaicode.subscriptionSync.pickTheAccountThenThe"),
+      status: zaicodeActiveText("zaicode.subscriptionSync.subscriptions"),
       key: "router.accounts",
     });
   }

@@ -5,12 +5,15 @@ import { useZaicodeRunningSessions, useZaicodeSidebarPrefs } from "./zaicodeSide
 import { useZaicodeUiPrefs } from "./zaicodeUiPrefs.js";
 import { isZaicodeLayoutEntryShown, useZaicodeLayout } from "./zaicodeLayoutPrefs.js";
 import { cycleZaicodeSession, openZaicodeSession, useZaicodeSessionNav } from "./zaicodeSessionNav.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 /** Header toggle for the sidebar menu block (New task, ZAICODE, ... as the operator chose). */
 export function ZaicodeSidebarNavToggle() {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const navOpen = useZaicodeSidebarPrefs((state) => state.navOpen);
   const update = useZaicodeSidebarPrefs((state) => state.update);
-  const label = navOpen ? "Hide the menu (New task, ZAICODE, …)" : "Show the menu (New task, ZAICODE, …)";
+  const label = fmt(navOpen ? "zaicode.sidebarTools.hideMenuTitle" : "zaicode.sidebarTools.showMenuTitle");
   return (
     <button
       type="button"
@@ -35,6 +38,8 @@ export function ZaicodeSidebarNavToggle() {
  * working one (right-click: back).
  */
 export function ZaicodeRunningMeter() {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const sessions = useZaicodeRunningSessions((state) => state.sessions);
   const entry = useZaicodeLayout((state) => state.headerTools.find((tool) => tool.id === "meter"));
   const actionView = useZaicodeUiPrefs((state) => state.actionView);
@@ -45,8 +50,8 @@ export function ZaicodeRunningMeter() {
   const ordered = [...sessions].sort((left, right) => right.ratio - left.ratio);
   const title =
     count === 0
-      ? "Nothing is working right now"
-      : `${count} working now — click a cell to open it\n${ordered
+      ? fmt("zaicode.sidebarTools.nothingWorking")
+      : `${fmt("zaicode.sidebarTools.workingNowTitle", { count })}\n${ordered
           .map((session) => `${Math.round(session.ratio * 100)}%  ${session.title}`)
           .join("\n")}`;
   const shown = ordered.slice(0, 12);
@@ -57,7 +62,7 @@ export function ZaicodeRunningMeter() {
     <span
       className={cn("flex h-7 shrink-0 items-center px-1 tabular-nums max-w-[88px]", cellGap)}
       title={title}
-      aria-label={`${count} sessions working`}
+      aria-label={fmt("zaicode.sidebarTools.sessionsWorking", { count })}
       data-zaicode-running-meter={count}
       data-zaicode-help="header"
     >
@@ -66,8 +71,8 @@ export function ZaicodeRunningMeter() {
           <button
             key={session.sessionId}
             type="button"
-            title={`${Math.round(session.ratio * 100)}%  ${session.title}\nClick: open this session`}
-            aria-label={`Open ${session.title}`}
+            title={fmt("zaicode.sidebarTools.cellTitle", { pct: Math.round(session.ratio * 100), title: session.title })}
+            aria-label={fmt("zaicode.sidebarHeaderTools.open", { title: session.title })}
             className={cn(
               "h-4 shrink-0 border hover:border-[var(--zaicode-highlight,#f0c040)]",
               session.sessionId === activeTaskId ? "border-[var(--zaicode-highlight,#f0c040)]" : "border-black",
@@ -81,7 +86,7 @@ export function ZaicodeRunningMeter() {
       <button
         type="button"
         className={cn("text-ui-sm shrink-0 hover:text-foreground", count > 0 ? "text-foreground" : "text-foreground-subtlest")}
-        title={count > 0 ? "Next working session (right-click: previous)" : "Nothing is working"}
+        title={count > 0 ? fmt("zaicode.sidebarTools.nextWorkingTitle") : fmt("zaicode.sidebarTools.nothingWorkingShort")}
         disabled={count === 0}
         onClick={() => cycleZaicodeSession(1, sessions)}
         onContextMenu={(event) => {

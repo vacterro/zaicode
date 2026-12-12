@@ -245,6 +245,8 @@ export interface ZaicodeIconPreset {
   id: string;
   label: string;
   hint: string;
+  labelId: string;
+  hintId: string;
   overrides: Overrides;
 }
 
@@ -268,12 +270,16 @@ export const ZAICODE_ICON_PRESETS: readonly ZaicodeIconPreset[] = [
     id: "reset",
     label: "Theme icons",
     hint: "Every slot back to its built-in icon",
+    labelId: "zaicode.iconPreset.reset.label",
+    hintId: "zaicode.iconPreset.reset.hint",
     overrides: {},
   },
   {
     id: "emoji",
     label: "Emoji",
     hint: "Plain emoji for the main controls",
+    labelId: "zaicode.iconPreset.emoji.label",
+    hintId: "zaicode.iconPreset.emoji.hint",
     overrides: {
       "workspace.dispatch": "🚀",
       "workspace.refresh": "🔄",
@@ -291,6 +297,8 @@ export const ZAICODE_ICON_PRESETS: readonly ZaicodeIconPreset[] = [
     id: "gold-badges",
     label: "Gold badges",
     hint: "Gradient badge with the slot's initial, generated with the same badge builder",
+    labelId: "zaicode.iconPreset.gold-badges.label",
+    hintId: "zaicode.iconPreset.gold-badges.hint",
     overrides: goldBadgeOverrides(),
   },
 ];

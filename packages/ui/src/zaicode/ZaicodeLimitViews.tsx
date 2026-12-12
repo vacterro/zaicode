@@ -27,6 +27,7 @@ import { useZaicodeUiPrefs } from "./zaicodeUiPrefs.js";
 import { zaicodeSchedulerEligible, zaicodeSchedulerEligibilityPatch } from "./zaicodeSchedulerEligibility.js";
 import { ZaicodeResetCreditButton, expiryLabel } from "./ZaicodeResetCreditsSection.js";
 import { zaicodeResetCreditRows } from "./zaicodeResetCredits.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 /**
  * The short and long windows for one quota group, with 5h above weekly.
@@ -104,15 +105,18 @@ export function describeZaicodeReading(
   reading: ZaicodeEngineReading,
   snapshot: ZaicodeLimitSnapshot | undefined,
   now: number,
+  fmt?: (id: string, values?: Record<string, string | number>) => string,
 ): string {
-  if (account.optional) return `${account.label}: optional, sign in any time`;
-  if (account.status === "cli-missing") return `${account.label}: CLI missing`;
-  if (account.status === "login-required") return `${account.label}: sign-in required`;
+  if (account.optional) return fmt ? fmt("zaicode.limitViews.readingOptional", { label: account.label }) : `${account.label}: optional, sign in any time`;
+  if (account.status === "cli-missing") return fmt ? fmt("zaicode.limitViews.readingCliMissing", { label: account.label }) : `${account.label}: CLI missing`;
+  if (account.status === "login-required") return fmt ? fmt("zaicode.limitViews.readingSignIn", { label: account.label }) : `${account.label}: sign-in required`;
   if (reading.availability === "blocked") {
     const back = zaicodeNextRefillAt(snapshot, now);
-    return `${account.label}: blocked${back ? ` · back in ${formatZaicodeDuration(back - now)}` : ""}`;
+    return back
+      ? (fmt ? fmt("zaicode.limitViews.readingBlockedBack", { label: account.label, duration: formatZaicodeDuration(back - now) }) : `${account.label}: blocked · back in ${formatZaicodeDuration(back - now)}`)
+      : (fmt ? fmt("zaicode.limitViews.readingBlocked", { label: account.label }) : `${account.label}: blocked`);
   }
-  if (reading.remaining === null) return `${account.label}: no reading yet`;
+  if (reading.remaining === null) return fmt ? fmt("zaicode.limitViews.readingNoReading", { label: account.label }) : `${account.label}: no reading yet`;
   return `${account.label}: ${Math.round(reading.remaining)}% ${reading.bottleneckLabel ?? ""}`.trim();
 }
 
@@ -150,6 +154,8 @@ export function ZaicodeAccountLimits({
    */
   hideEmptyRows?: boolean;
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   useZaicodeFreshVersion();
   const glow = useZaicodeNotifySettings().glow;
   // SRC-132: Ctrl+Click answers "may the Scheduler route work here?" -- never "is
@@ -173,7 +179,7 @@ export function ZaicodeAccountLimits({
   // The panel only renders from the meter, which subscribes to this store, so the
   // rolling-window setting read here is the same one the main process started with.
   const rollingConfig = readZaicodeEnginesState().config;
-  const updated = snapshot?.fetchedAt ? `${formatZaicodeDuration(now - snapshot.fetchedAt)} ago` : null;
+  const updated = snapshot?.fetchedAt ? fmt("zaicode.limitViews.agoSuffix", { duration: formatZaicodeDuration(now - snapshot.fetchedAt) }) : null;
   // T-130: a Codex account with reset credits says so here, with the button, right under the windows they would refill.
   const credits = zaicodeResetCreditRows([account], { [account.id]: snapshot }, now)[0] ?? null;
   return (
@@ -183,8 +189,8 @@ export function ZaicodeAccountLimits({
       data-zaicode-scheduler-eligible={eligible ? "yes" : "no"}
       title={
         eligible
-          ? "Ctrl+Click: do not schedule work here (the account stays usable by hand)"
-          : "Ctrl+Click: let the Scheduler route work here again"
+          ? fmt("zaicode.limitViews.ctrlClickEligibleTitle")
+          : fmt("zaicode.limitViews.ctrlClickIneligibleTitle")
       }
       onClick={(event) => {
         if (!event.ctrlKey && !event.metaKey) return;
@@ -200,15 +206,15 @@ export function ZaicodeAccountLimits({
         </span>
         {snapshot?.plan ? <span className="text-foreground-subtle">({snapshot.plan})</span> : null}
         <span className="text-foreground-subtlest">
-          [{probing ? "reading…" : updated ? `updated ${updated}` : account.short}]
+          [{probing ? fmt("zaicode.limitViews.readingWord") : updated ? fmt("zaicode.limitViews.updatedAgo", { ago: updated }) : account.short}]
         </span>
-        {!eligible ? <span className="text-foreground-subtlest">· not scheduled</span> : null}
+        {!eligible ? <span className="text-foreground-subtlest">{fmt("zaicode.limitViews.notScheduled")}</span> : null}
       </div>
       {account.status !== "ready" && account.status !== "no-plan" ? (
         <div className="pl-2 text-[color:var(--zaicode-warn,#c9a227)]">{account.statusDetail}</div>
       ) : null}
       {windows.length === 0 && account.status === "ready" ? (
-        <div className="pl-2 text-foreground-subtlest">{snapshot?.error ?? "not read yet"}</div>
+        <div className="pl-2 text-foreground-subtlest">{snapshot?.error ?? fmt("zaicode.limitViews.notReadYet")}</div>
       ) : null}
       {windows.map((window) => {
         // 另一个窗口的阻塞或时钟推断不是供应商报告的此窗口用量。
@@ -221,7 +227,7 @@ export function ZaicodeAccountLimits({
         const startRecord = windowStartFor(window.key, snapshot?.windowStart, snapshot?.windowStarts);
         // Only ZAICODE's own start lifecycle is shown. A window nobody has asked
         // ZAICODE to start has no record and needs no line here.
-        const startLine = startRecord ? describeZaicodeWindowStartPhase(startPhase, startRecord, now) : null;
+        const startLine = startRecord ? describeZaicodeWindowStartPhase(startPhase, startRecord, now, fmt) : null;
         return (
           <div
             key={window.key}
@@ -229,7 +235,7 @@ export function ZaicodeAccountLimits({
             // 紧凑额度行彼此相邻，外扩描边会重叠；仅此处将边框画在行内。
             style={fresh ? { ...zaicodeGlowStyle(fresh, now, glow), outlineOffset: "-1px" } : undefined}
             data-zaicode-fresh={fresh ? "true" : undefined}
-            title={fresh ? `${fresh.label}: click to mark it seen` : undefined}
+            title={fresh ? fmt("zaicode.limitViews.markSeenTitle", { label: fresh.label }) : undefined}
             {...zaicodeGlowHandlers([`window:${account.id}|${window.key}`], Boolean(fresh))}
           >
             <span className="truncate text-foreground-subtle">{window.label}</span>
@@ -256,7 +262,7 @@ export function ZaicodeAccountLimits({
       {credits ? (
         <div className="flex items-center gap-2 pl-2" data-zaicode-account-reset-credits={account.id}>
           <span className="shrink-0 font-semibold text-[var(--zaicode-highlight,var(--color-warning))]">
-            ⟲ {credits.usable} reset credit{credits.usable === 1 ? "" : "s"}
+            {fmt("zaicode.limitViews.creditsLine", { count: credits.usable })}
           </span>
           <span className="min-w-0 flex-1 truncate text-foreground-subtlest" title={credits.credit?.description ?? undefined}>
             {credits.credit?.title ? `${credits.credit.title} · ` : ""}
@@ -266,11 +272,11 @@ export function ZaicodeAccountLimits({
         </div>
       ) : null}
       {snapshot?.error && windows.length > 0 ? (
-        <div className="pl-2 text-foreground-subtlest">last read failed: {snapshot.error}</div>
+        <div className="pl-2 text-foreground-subtlest">{fmt("zaicode.limitViews.lastReadFailed", { error: snapshot.error })}</div>
       ) : null}
       {snapshot?.windowStart ? (
         <div className="pl-2 text-foreground-subtlest" title={snapshot.windowStart.detail}>
-          {describeZaicodeWindowStart(snapshot.windowStart, now)}
+          {describeZaicodeWindowStart(snapshot.windowStart, now, fmt)}
         </div>
       ) : null}
     </div>
@@ -281,10 +287,14 @@ export function ZaicodeAccountLimits({
 export function describeZaicodeWindowStart(
   record: { at: number; ok: boolean; detail: string },
   now: number,
+  fmt?: (id: string, values?: Record<string, string | number>) => string,
 ): string {
-  const ago = `${formatZaicodeDuration(Math.max(0, now - record.at))} ago`;
+  const dur = formatZaicodeDuration(Math.max(0, now - record.at));
+  const ago = fmt ? fmt("zaicode.limitViews.agoSuffix", { duration: dur }) : `${dur} ago`;
   // CLI 完成只证明请求被接受；是否真的运行由供应商 quota/reset 决定。
-  return record.ok ? `window start request accepted ${ago}` : `window start failed ${ago}: ${record.detail}`;
+  return record.ok
+    ? (fmt ? fmt("zaicode.limitViews.windowStartAccepted", { ago }) : `window start request accepted ${ago}`)
+    : (fmt ? fmt("zaicode.limitViews.windowStartFailed", { ago, detail: record.detail }) : `window start failed ${ago}: ${record.detail}`);
 }
 
 /**
@@ -295,23 +305,25 @@ export function describeZaicodeWindowStartPhase(
   phase: ZaicodeWindowStartPhase,
   record: { at: number; ok: boolean; detail: string } | null,
   now: number,
+  fmt?: (id: string, values?: Record<string, string | number>) => string,
 ): string | null {
-  const ago = record ? ` ${formatZaicodeDuration(Math.max(0, now - record.at))} ago` : "";
+  const ago = record ? ` ${fmt ? fmt("zaicode.limitViews.agoSuffix", { duration: formatZaicodeDuration(Math.max(0, now - record.at)) }) : `${formatZaicodeDuration(Math.max(0, now - record.at))} ago`}` : "";
+  const noDetail = fmt ? fmt("zaicode.limitViews.noDetail") : "no detail";
   switch (phase) {
     case "NOT_STARTED":
-      return "window not started yet";
+      return fmt ? fmt("zaicode.limitViews.startNotStarted") : "window not started yet";
     case "START_REQUESTED":
-      return `start requested${ago}`;
+      return fmt ? fmt("zaicode.limitViews.startRequested", { ago }) : `start requested${ago}`;
     case "START_CONFIRMED":
-      return record ? `window started${ago}` : "window running";
+      return record ? (fmt ? fmt("zaicode.limitViews.startConfirmed", { ago }) : `window started${ago}`) : fmt ? fmt("zaicode.limitViews.startRunning") : "window running";
     case "START_UNVERIFIED":
-      return `start request accepted${ago} but no quota read has confirmed it yet`;
+      return fmt ? fmt("zaicode.limitViews.startUnverified", { ago }) : `start request accepted${ago} but no quota read has confirmed it yet`;
     case "START_FAILED":
-      return `start failed${ago}: ${record?.detail ?? "no detail"}`;
+      return fmt ? fmt("zaicode.limitViews.startFailed", { ago, detail: record?.detail ?? noDetail }) : `start failed${ago}: ${record?.detail ?? "no detail"}`;
     case "COOLDOWN":
-      return `start requested${ago} — not asking again until the window's own cooldown ends`;
+      return fmt ? fmt("zaicode.limitViews.startCooldown", { ago }) : `start requested${ago} — not asking again until the window's own cooldown ends`;
     case "UNSUPPORTED":
-      return "automatic start unavailable for this account";
+      return fmt ? fmt("zaicode.limitViews.startUnsupported") : "automatic start unavailable for this account";
   }
 }
 
@@ -332,6 +344,8 @@ export function ZaicodeLimitsPanel({
   /** T-464: drop zero-allowance window rows once the meter filter has already narrowed the list. */
   hideEmptyRows?: boolean;
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   return (
     // SRC-161:REQ-007: the panel used to be a fixed 420px column with 8px gaps
     // and default line-height, inside a card whose height ceiling it could not
@@ -341,13 +355,13 @@ export function ZaicodeLimitsPanel({
     // SRC-162: tighter still -- the operator asked for the minimum line height and no voids.
     <div className="flex w-full min-w-0 flex-col gap-0.5 text-ui-xs leading-[1.2]" data-zaicode-limits-panel>
       <div className="flex min-w-0 items-baseline gap-2">
-        <span className="shrink-0 font-semibold text-foreground">AI Usage Limits</span>
+        <span className="shrink-0 font-semibold text-foreground">{fmt("zaicode.limitViews.panelTitle")}</span>
         <span className="min-w-0 truncate text-foreground-subtlest">
-          {accounts.length} engines · reading quota never spends quota
+          {fmt("zaicode.limitViews.panelSubtitle", { count: accounts.length })}
         </span>
       </div>
       {accounts.length === 0 ? (
-        <div className="text-foreground-subtle">No Claude / Codex / Antigravity / ZCode account found yet.</div>
+        <div className="text-foreground-subtle">{fmt("zaicode.limitViews.panelEmpty")}</div>
       ) : null}
       {accounts.map((account) => (
         <div key={account.id} className="border-t border-border/60 pt-0.5">
@@ -370,21 +384,24 @@ export function zaicodeReadingTitle(
   account: ZaicodeEngineAccount,
   snapshot: ZaicodeLimitSnapshot | undefined,
   now: number,
+  fmt?: (id: string, values?: Record<string, string | number>) => string,
 ): string {
   const reading = readZaicodeEngine(account, snapshot, now);
   const lines = [
     `${account.label} (${ZAICODE_ENGINE_VENDOR_LABELS[account.vendor]}) · ${account.source}`,
-    describeZaicodeReading(account, reading, snapshot, now),
+    describeZaicodeReading(account, reading, snapshot, now, fmt),
   ];
   for (const window of snapshot ? effectiveZaicodeWindows(snapshot.windows, now) : []) {
     lines.push(
       `  ${window.label}: ${window.remainingPercent === null ? "--" : `${Math.round(window.remainingPercent)}%`} ${
-        window.gatedBy ? `(blocked by ${window.gatedBy})` : formatZaicodeWindowReset(window, now)
+        window.gatedBy
+          ? (fmt ? fmt("zaicode.limitViews.readingTitleBlockedBy", { gate: window.gatedBy }) : `(blocked by ${window.gatedBy})`)
+          : formatZaicodeWindowReset(window, now)
       }`,
     );
   }
-  if (snapshot?.error) lines.push(`  last read: ${snapshot.error}`);
-  if (snapshot?.windowStart) lines.push(`  ${describeZaicodeWindowStart(snapshot.windowStart, now)}`);
+  if (snapshot?.error) lines.push(`  ${fmt ? fmt("zaicode.limitViews.readingTitleLastRead", { error: snapshot.error }) : `last read: ${snapshot.error}`}`);
+  if (snapshot?.windowStart) lines.push(`  ${describeZaicodeWindowStart(snapshot.windowStart, now, fmt)}`);
   if (account.status !== "ready" && account.statusDetail) lines.push(account.statusDetail);
   return lines.join("\n");
 }

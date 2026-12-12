@@ -19,6 +19,7 @@ import {
   useZaicodeNow,
   zaicodeWorkerStatus,
 } from "./ZaicodeWorkerParts.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 /**
  * Every worker in the sidebar under the engine tiles: where it runs, for how
@@ -26,6 +27,8 @@ import {
  * header. For people who live in the CLIs and want them one glance away.
  */
 export function ZaicodeSidebarWorkers() {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const state = useZaicodeWorkers();
   const enabled = useZaicodeWorkerPrefs((prefs) => prefs.sidebarList);
   const now = useZaicodeNow(30_000, zaicodeAnyWorkerRunning(state.workers));
@@ -37,7 +40,7 @@ export function ZaicodeSidebarWorkers() {
         <button
           type="button"
           className="flex min-w-0 flex-1 items-center gap-1 text-left hover:text-foreground"
-          title={state.open ? "Hide the WORKERS panel (workers keep running)" : "Show the WORKERS panel"}
+          title={state.open ? fmt("zaicode.sidebarWorkers.hidePanelTitle") : fmt("zaicode.sidebarWorkers.showPanelTitle")}
           onClick={toggleZaicodeWorkersPanel}
         >
           {state.open ? <ChevronDown className="size-3" /> : <ChevronUp className="size-3" />}
@@ -47,7 +50,7 @@ export function ZaicodeSidebarWorkers() {
           </span>
         </button>
         <ZaicodeWorkerIconButton
-          title="New shell in this project"
+          title={fmt("zaicode.sidebarWorkers.newShellTitle")}
           onClick={() => {
             const cwd = readZaicodeCurrentWorkspace()?.path;
             if (cwd) openZaicodeShellWorker(cwd);
@@ -70,7 +73,7 @@ export function ZaicodeSidebarWorkers() {
                     : "border-transparent hover:border-border",
                 )}
                 title={`${zaicodeWorkerTitle(worker)} · ${worker.projectPath}\n${zaicodeWorkerStatus(worker, now)}\n${
-                  worker.minimized ? "minimized" : worker.placement === "window" ? "own window" : "WORKERS panel"
+                  worker.minimized ? fmt("zaicode.sidebarWorkers.minimized") : worker.placement === "window" ? fmt("zaicode.sidebarWorkers.ownWindowWord") : fmt("zaicode.sidebarWorkers.panelWord")
                 }`}
               >
                 <button type="button" className="flex min-w-0 flex-1 text-left" onClick={() => focusZaicodeWorker(worker.id)}>

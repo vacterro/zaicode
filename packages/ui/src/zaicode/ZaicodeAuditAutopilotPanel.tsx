@@ -21,6 +21,7 @@ import {
 } from "./zaicodeAuditAutopilotView.js";
 import { readZaicodeKnownProjects } from "./zaicodeScheduler.js";
 import { useZaicodeAuditStore } from "./zaicodeAuditStore.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 /**
  * A3 Quick3 autopilot in the existing Audits tab (T-427, SRC-318).
@@ -56,12 +57,15 @@ function newOperationId(): string {
 }
 
 export function ZaicodeAuditAutopilotPanel({
+
   services,
   workspace,
 }: {
   services: ZaicodeServices;
   workspace: { workspaceKey: string; workspacePath: string };
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const autopilots = services.autopilots;
   /**
    * The audit campaigns the autopilot's iterations point at. Read through the
@@ -102,11 +106,9 @@ export function ZaicodeAuditAutopilotPanel({
         newOperationId(),
       );
       await refresh();
-      toast(
-        `A3 Autopilot ${enabled ? "enabled" : "disabled"} for ${currentProjectName}: ${res.effectiveStatus.effectiveStatus}`,
-      );
+      toast(fmt("zaicode.auditAutopilotPanel.toggledToast", { state: enabled ? fmt("zaicode.auditAutopilotPanel.enabledWord") : fmt("zaicode.auditAutopilotPanel.disabledWord"), project: currentProjectName, status: res.effectiveStatus.effectiveStatus }));
     } catch (err) {
-      toast(`Failed to toggle A3 Autopilot: ${err instanceof Error ? err.message : String(err)}`);
+      toast(fmt("zaicode.auditAutopilotPanel.toggleFailed", { error: err instanceof Error ? err.message : String(err) }));
     } finally {
       setToggling(false);
     }
@@ -179,11 +181,9 @@ export function ZaicodeAuditAutopilotPanel({
       <div className="mt-4 border-t border-border pt-3">
         <div className="flex items-center gap-1.5 font-medium text-foreground">
           <Zap className="size-3 text-foreground-subtle" />
-          <span>A3 Autopilot</span>
+          <span>{fmt("zaicode.auditAutopilotPanel.title")}</span>
         </div>
-        <p className="mt-1 text-foreground-subtlest">
-          This host predates the autopilot service. Single Quick3 campaigns above still work.
-        </p>
+        <p className="mt-1 text-foreground-subtlest">{fmt("zaicode.auditAutopilotPanel.noServiceNote")}</p>
       </div>
     );
   }
@@ -203,7 +203,7 @@ export function ZaicodeAuditAutopilotPanel({
       projects: projectChoices.filter((project) => selected.has(project.workspacePath)),
     });
     if (!plan.ok) {
-      toast(plan.reason);
+      toast(plan.reasonId ? fmt(plan.reasonId) : plan.reason);
       return;
     }
     setStarting(true);
@@ -218,11 +218,9 @@ export function ZaicodeAuditAutopilotPanel({
         projects: plan.projects,
       });
       await refresh();
-      toast(
-        `${campaign.mode === "UNTIL_CLEAN" ? "Until-clean" : `Bounded (${campaign.maxIterations})`} autopilot started for ${campaign.projects.map((project) => project.projectName).join(", ")}.`,
-      );
+      toast(fmt("zaicode.auditAutopilotPanel.startedToast", { mode: campaign.mode === "UNTIL_CLEAN" ? fmt("zaicode.auditAutopilotPanel.untilCleanMode") : campaign.maxIterations ? fmt("zaicode.auditAutopilotPanel.boundedMode", { count: campaign.maxIterations ?? 0 }) : fmt("zaicode.auditAutopilotPanel.boundedLabel"), projects: campaign.projects.map((project) => project.projectName).join(", ") }));
     } catch (error) {
-      toast(`Could not start the autopilot: ${error instanceof Error ? error.message : String(error)}`);
+      toast(fmt("zaicode.auditAutopilotPanel.startFailedToast", { error: error instanceof Error ? error.message : String(error) }));
     } finally {
       setStarting(false);
     }
@@ -241,9 +239,9 @@ export function ZaicodeAuditAutopilotPanel({
             ? await autopilots.resume(campaign.autopilotId)
             : await autopilots.stop(campaign.autopilotId);
       await refresh();
-      if (updated?.stop && action === "stop") toast(`Autopilot stopped: ${updated.stop.reason}`);
+      if (updated?.stop && action === "stop") toast(fmt("zaicode.auditAutopilotPanel.stoppedToast", { reason: updated.stop.reason }));
     } catch (error) {
-      toast(`${action} failed: ${error instanceof Error ? error.message : String(error)}`);
+      toast(fmt("zaicode.auditAutopilotPanel.failed", { action, error: error instanceof Error ? error.message : String(error) }));
     } finally {
       setBusy(null);
     }
@@ -270,11 +268,11 @@ export function ZaicodeAuditAutopilotPanel({
         toast(
           answer
             ? `${project.projectName}: ${answer.detail}`
-            : `${project.projectName}: campaign not found`,
+            : fmt("zaicode.auditAutopilotPanel.campaignNotFound", { project: project.projectName }),
         );
       }
     } catch (error) {
-      toast(`Grant refresh failed: ${error instanceof Error ? error.message : String(error)}`);
+      toast(fmt("zaicode.auditAutopilotPanel.grantRefreshFailed", { error: error instanceof Error ? error.message : String(error) }));
     } finally {
       setBusy(null);
     }
@@ -288,16 +286,14 @@ export function ZaicodeAuditAutopilotPanel({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 font-medium text-foreground">
           <Zap className="size-3 text-foreground-subtle" />
-          <span>A3 Autopilot — audit → fix → verify → re-audit</span>
+          <span>{fmt("zaicode.auditAutopilotPanel.subtitle")}</span>
         </div>
-        <span className="text-[10px] text-foreground-subtlest">
-          Repairs need a persistent SAIPEN grant; audits never write to the project.
-        </span>
+        <span className="text-[10px] text-foreground-subtlest">{fmt("zaicode.auditAutopilotPanel.grantNote")}</span>
       </div>
 
       {loadError ? (
         <div role="alert" className="mt-2 border border-error/50 bg-error/10 px-2 py-1 text-error">
-          Autopilot state unavailable: {loadError}
+          {fmt("zaicode.auditAutopilotPanel.loadErrorLine", { error: loadError })}
         </div>
       ) : null}
 
@@ -313,11 +309,11 @@ export function ZaicodeAuditAutopilotPanel({
             <AutomationSwitchToggle
               checked={summary.intent === "ON"}
               onChange={(val) => void handleToggle(val)}
-              ariaLabel={`Toggle A3 Autopilot for ${summary.projectName}`}
+              ariaLabel={fmt("zaicode.auditAutopilotPanel.toggleAria", { project: summary.projectName })}
               color="blue"
             />
             <span className="font-semibold text-foreground">
-              A3 Autopilot: {summary.intent}
+              {fmt("zaicode.auditAutopilotPanel.intentLine", { intent: summary.intent })}
             </span>
             <span
               className={cn(
@@ -325,16 +321,16 @@ export function ZaicodeAuditAutopilotPanel({
                 STATE_CLASS[summary.effectiveStatus as ZaicodeAuditAutopilotRow["state"]] ?? "border-border text-foreground-subtle",
               )}
             >
-              {summary.effectiveStatusLabel}
+              {summary.effectiveStatusLabelId ? fmt(summary.effectiveStatusLabelId) : summary.effectiveStatusLabel}
             </span>
             {toggling ? (
-              <span className="text-[10px] text-foreground-subtlest italic">updating…</span>
+              <span className="text-[10px] text-foreground-subtlest italic">{fmt("zaicode.auditAutopilotPanel.updating")}</span>
             ) : null}
           </div>
           {summary.authority ? (
             <div className="text-[11px] text-foreground-subtle">
-              <span className="font-medium text-foreground-subtlest">AUTHORITY: </span>
-              <span className="font-mono">{summary.authority}</span>
+              <span className="font-medium text-foreground-subtlest">{fmt("zaicode.auditAutopilotPanel.authorityLabel")}</span>
+              <span className="font-mono">{summary.authorityId ? fmt(summary.authorityId, summary.authorityValues) : summary.authority}</span>
             </div>
           ) : null}
         </div>
@@ -342,41 +338,41 @@ export function ZaicodeAuditAutopilotPanel({
         {/* Detailed 10-field matrix */}
         <div className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-xs sm:grid-cols-3 md:grid-cols-5 border-t border-border/50 pt-2">
           <div>
-            <span className="text-foreground-subtlest block text-[10px] uppercase">PROJECT</span>
+            <span className="text-foreground-subtlest block text-[10px] uppercase">{fmt("zaicode.auditAutopilotPanel.colProjectUpper")}</span>
             <span className="font-medium text-foreground truncate block" title={summary.workspacePath}>
               {summary.projectName}
             </span>
           </div>
           <div>
-            <span className="text-foreground-subtlest block text-[10px] uppercase">CAMPAIGN ID</span>
+            <span className="text-foreground-subtlest block text-[10px] uppercase">{fmt("zaicode.auditAutopilotPanel.campaignId")}</span>
             <span className="font-mono text-foreground-subtle truncate block">
-              {summary.campaignId ? summary.campaignId.slice(0, 12) + "…" : "none"}
+              {summary.campaignId ? summary.campaignId.slice(0, 12) + "…" : fmt("zaicode.auditAutopilotPanel.noneWord")}
             </span>
           </div>
           <div>
-            <span className="text-foreground-subtlest block text-[10px] uppercase">CURRENT ITERATION</span>
-            <span className="text-foreground-subtle">{summary.currentIteration}</span>
+            <span className="text-foreground-subtlest block text-[10px] uppercase">{fmt("zaicode.auditAutopilotPanel.currentIteration")}</span>
+            <span className="text-foreground-subtle">{summary.currentIterationId ? fmt(summary.currentIterationId, summary.currentIterationValues) : summary.currentIteration}</span>
           </div>
           <div>
-            <span className="text-foreground-subtlest block text-[10px] uppercase">CURRENT STAGE</span>
-            <span className="text-foreground-subtle truncate block" title={summary.currentStage}>
-              {summary.currentStage}
+            <span className="text-foreground-subtlest block text-[10px] uppercase">{fmt("zaicode.auditAutopilotPanel.currentStage")}</span>
+            <span className="text-foreground-subtle truncate block" title={summary.currentStageId ? fmt(summary.currentStageId, summary.currentStageValues) : summary.currentStage}>
+              {summary.currentStageId ? fmt(summary.currentStageId, summary.currentStageValues) : summary.currentStage}
             </span>
           </div>
           <div>
-            <span className="text-foreground-subtlest block text-[10px] uppercase">NEXT ACTION</span>
-            <span className="text-foreground-subtle truncate block" title={summary.nextAction}>
-              {summary.nextAction}
+            <span className="text-foreground-subtlest block text-[10px] uppercase">{fmt("zaicode.auditAutopilotPanel.nextAction")}</span>
+            <span className="text-foreground-subtle truncate block" title={summary.nextActionId ? fmt(summary.nextActionId) : summary.nextAction}>
+              {summary.nextActionId ? fmt(summary.nextActionId) : summary.nextAction}
             </span>
           </div>
           <div>
-            <span className="text-foreground-subtlest block text-[10px] uppercase">LAST CHECKPOINT</span>
+            <span className="text-foreground-subtlest block text-[10px] uppercase">{fmt("zaicode.auditAutopilotPanel.lastCheckpoint")}</span>
             <span className="text-foreground-subtle">{summary.lastCheckpoint ?? "—"}</span>
           </div>
           <div className="col-span-2">
-            <span className="text-foreground-subtlest block text-[10px] uppercase">BLOCKER</span>
-            <span className={cn("truncate block", summary.blocker ? "text-amber-400 font-medium" : "text-foreground-subtle")} title={summary.blocker ?? "none"}>
-              {summary.blocker ?? "none"}
+            <span className="text-foreground-subtlest block text-[10px] uppercase">{fmt("zaicode.auditAutopilotPanel.blockerUpper")}</span>
+            <span className={cn("truncate block", summary.blocker ? "text-amber-400 font-medium" : "text-foreground-subtle")} title={summary.blockerId ? fmt(summary.blockerId, summary.blockerValues) : summary.blocker ?? fmt("zaicode.auditAutopilotPanel.noneWord")}>
+              {summary.blockerId ? fmt(summary.blockerId, summary.blockerValues) : summary.blocker ?? fmt("zaicode.auditAutopilotPanel.noneWord")}
             </span>
           </div>
         </div>
@@ -386,20 +382,20 @@ export function ZaicodeAuditAutopilotPanel({
       <div className="mt-2 rounded border border-border bg-surface/30 p-2">
         <div className="flex flex-wrap items-center gap-2">
           <label className="flex items-center gap-1">
-            <span className="text-foreground-subtle">Mode</span>
+            <span className="text-foreground-subtle">{fmt("zaicode.auditAutopilotPanel.mode")}</span>
             <select
               className="border border-border bg-surface px-1 py-0.5"
               value={mode}
               disabled={starting}
               onChange={(event) => setMode(event.target.value as ZaicodeAuditAutopilotMode)}
             >
-              <option value="UNTIL_CLEAN">Until clean (no cycle cap)</option>
-              <option value="BOUNDED">Bounded</option>
+              <option value="UNTIL_CLEAN">{fmt("zaicode.auditAutopilotPanel.untilCleanLabel")}</option>
+              <option value="BOUNDED">{fmt("zaicode.auditAutopilotPanel.boundedLabel")}</option>
             </select>
           </label>
           {mode === "BOUNDED" ? (
             <label className="flex items-center gap-1">
-              <span className="text-foreground-subtle">Max iterations</span>
+              <span className="text-foreground-subtle">{fmt("zaicode.auditAutopilotPanel.maxIterations")}</span>
               <input
                 className="w-14 border border-border bg-surface px-1 py-0.5"
                 value={maxIterations}
@@ -414,7 +410,7 @@ export function ZaicodeAuditAutopilotPanel({
             disabled={starting || selected.size === 0}
             onClick={() => void start()}
           >
-            {starting ? "Starting…" : `Start autopilot (${selected.size})`}
+            {starting ? fmt("zaicode.auditAutopilotPanel.starting") : fmt("zaicode.auditAutopilotPanel.startButton", { count: selected.size })}
           </button>
         </div>
         <div className="mt-1.5 grid grid-cols-1 gap-x-4 gap-y-0.5 md:grid-cols-2">
@@ -430,17 +426,11 @@ export function ZaicodeAuditAutopilotPanel({
             </label>
           ))}
         </div>
-        <p className="mt-1 text-[10px] text-foreground-subtlest">
-          Clean means two consecutive full Quick3 audits on distinct run identities; findings are
-          repaired only under a grant SAIPEN itself verifies.
-        </p>
+        <p className="mt-1 text-[10px] text-foreground-subtlest">{fmt("zaicode.auditAutopilotPanel.cleanNote")}</p>
       </div>
 
       {live.length === 0 && finished.length === 0 ? (
-        <p className="mt-2 border border-dashed border-border p-3 text-center text-foreground-subtlest">
-          No autopilot campaign yet. Pick projects above and start one; it keeps running across
-          audits instead of stopping after one Quick3.
-        </p>
+        <p className="mt-2 border border-dashed border-border p-3 text-center text-foreground-subtlest">{fmt("zaicode.auditAutopilotPanel.noCampaignYet")}</p>
       ) : null}
 
       <div className="mt-2 flex flex-col gap-2">
@@ -458,7 +448,7 @@ export function ZaicodeAuditAutopilotPanel({
             >
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 <span className="font-medium text-foreground">
-                  {campaign.mode === "UNTIL_CLEAN" ? "Until clean" : `Bounded ×${campaign.maxIterations}`}
+                  {campaign.mode === "UNTIL_CLEAN" ? fmt("zaicode.auditAutopilotPanel.untilCleanShort") : fmt("zaicode.auditAutopilotPanel.boundedShort", { count: campaign.maxIterations ?? 0 })}
                 </span>
                 <span
                   className={cn(
@@ -473,11 +463,11 @@ export function ZaicodeAuditAutopilotPanel({
                     ? covered.projects
                         .map((project) => `${project.projectName} ${project.authoritySource}`)
                         .join(" · ")
-                    : "no persistent grant recorded"}
+                    : fmt("zaicode.auditAutopilotPanel.noGrantRecorded")}
                 </span>
                 {covered?.checkpointDue ? (
                   <span className="rounded border border-yellow-700/60 px-1 text-[10px] text-yellow-300">
-                    checkpoint due — grant still covers continuation
+                    {fmt("zaicode.auditAutopilotPanel.checkpointDueBadge")}
                   </span>
                 ) : null}
                 <div className="ml-auto flex items-center gap-1">
@@ -488,7 +478,7 @@ export function ZaicodeAuditAutopilotPanel({
                       disabled={busyHere}
                       onClick={() => void control(campaign, "pause")}
                     >
-                      <Pause className="size-3" /> Pause
+                      <Pause className="size-3" /> {fmt("zaicode.auditAutopilotPanel.pause")}
                     </button>
                   ) : null}
                   {campaign.state === "PAUSED" ? (
@@ -498,17 +488,17 @@ export function ZaicodeAuditAutopilotPanel({
                       disabled={busyHere}
                       onClick={() => void control(campaign, "resume")}
                     >
-                      <Play className="size-3" /> Resume
+                      <Play className="size-3" /> {fmt("zaicode.auditAutopilotPanel.resume")}
                     </button>
                   ) : null}
                   <button
                     type="button"
                     className="flex items-center gap-1 border border-border bg-surface px-1.5 py-0.5 hover:bg-hover disabled:opacity-50"
                     disabled={busyHere || campaign.state === "STOPPED"}
-                    title="Ask SAIPEN again whether a persistent grant still covers this project."
+                    title={fmt("zaicode.auditAutopilotPanel.askSaipenAgain")}
                     onClick={() => void refreshGrant(campaign)}
                   >
-                    <ShieldCheck className="size-3" /> Refresh grant
+                    <ShieldCheck className="size-3" /> {fmt("zaicode.auditAutopilotPanel.refreshGrant")}
                   </button>
                   <button
                     type="button"
@@ -516,7 +506,7 @@ export function ZaicodeAuditAutopilotPanel({
                     disabled={busyHere || campaign.state === "STOPPED"}
                     onClick={() => void control(campaign, "stop")}
                   >
-                    <Square className="size-3" /> Stop
+                    <Square className="size-3" /> {fmt("zaicode.auditAutopilotPanel.stop")}
                   </button>
                 </div>
               </div>
@@ -524,15 +514,15 @@ export function ZaicodeAuditAutopilotPanel({
               <table className="mt-1.5 w-full text-left">
                 <thead className="text-[10px] uppercase text-foreground-subtlest">
                   <tr>
-                    <th className="font-normal">Project</th>
-                    <th className="font-normal">State</th>
-                    <th className="font-normal">Progress</th>
-                    <th className="font-normal">Elapsed</th>
-                    <th className="font-normal">Model</th>
-                    <th className="font-normal">Worker</th>
-                    <th className="font-normal">Open findings</th>
-                    <th className="font-normal">Latest artifact</th>
-                    <th className="font-normal">Why it stopped</th>
+                    <th className="font-normal">{fmt("zaicode.auditAutopilotPanel.colProject")}</th>
+                    <th className="font-normal">{fmt("zaicode.auditAutopilotPanel.colState")}</th>
+                    <th className="font-normal">{fmt("zaicode.auditAutopilotPanel.colProgress")}</th>
+                    <th className="font-normal">{fmt("zaicode.auditAutopilotPanel.colElapsed")}</th>
+                    <th className="font-normal">{fmt("zaicode.auditAutopilotPanel.colModel")}</th>
+                    <th className="font-normal">{fmt("zaicode.auditAutopilotPanel.colWorker")}</th>
+                    <th className="font-normal">{fmt("zaicode.auditAutopilotPanel.openFindings")}</th>
+                    <th className="font-normal">{fmt("zaicode.auditAutopilotPanel.latestArtifact")}</th>
+                    <th className="font-normal">{fmt("zaicode.auditAutopilotPanel.whyStopped")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -541,14 +531,14 @@ export function ZaicodeAuditAutopilotPanel({
                       <td className="pr-2 text-foreground">{row.projectName}</td>
                       <td className="pr-2">
                         <span className={cn("rounded border px-1 text-[10px]", STATE_CLASS[row.state])}>
-                          {row.stateLabel}
+                          {fmt(row.stateLabelId)}
                         </span>
                       </td>
                       <td className="pr-2 text-foreground-subtle">
-                        {row.iteration} · {row.cleanStreak}
+                        {fmt(row.iterationId, row.iterationValues)} · {fmt(row.cleanStreakId, row.cleanStreakValues)}
                       </td>
                       <td className="pr-2 text-foreground-subtle">{row.elapsed ?? "—"}</td>
-                      <td className="pr-2 text-foreground-subtle">{row.model ?? "not dispatched"}</td>
+                      <td className="pr-2 text-foreground-subtle">{row.model ?? fmt("zaicode.auditAutopilotPanel.notDispatched")}</td>
                       <td className="pr-2 font-mono text-[10px] text-foreground-subtle">
                         {row.worker ?? "—"}
                       </td>
@@ -558,8 +548,8 @@ export function ZaicodeAuditAutopilotPanel({
                       </td>
                       <td className="text-foreground-subtle">
                         {row.stopReason ??
-                          row.waitingOn ??
-                          (row.needsOperator ? "needs an operator decision" : "—")}
+                          (row.waitingOnId ? fmt(row.waitingOnId, row.waitingOnValues) : row.waitingOn) ??
+                          (row.needsOperator ? fmt("zaicode.auditAutopilotPanel.needsOperator") : "—")}
                       </td>
                     </tr>
                   ))}
@@ -571,7 +561,7 @@ export function ZaicodeAuditAutopilotPanel({
               {history.length > 0 ? (
                 <div className="mt-1.5 border-t border-border/60 pt-1.5" data-zaicode-autopilot-history>
                   <div className="text-[10px] uppercase text-foreground-subtlest">
-                    Automatic continuation decisions ({history.length})
+                    {fmt("zaicode.auditAutopilotPanel.historyTitle", { count: history.length })}
                   </div>
                   <ul className="mt-0.5 flex flex-col gap-0.5">
                     {history.slice(-6).map((event, index) => (
@@ -583,7 +573,7 @@ export function ZaicodeAuditAutopilotPanel({
                         <span className="rounded border border-border px-1">{event.wave}</span>
                         <span>{event.classification}</span>
                         <span className="text-foreground-subtlest">→ {event.transition}</span>
-                        <span className="text-foreground-subtlest">· {event.decidedBy}</span>
+                        <span className="text-foreground-subtlest">· {event.decidedById ? fmt(event.decidedById) : event.decidedBy}</span>
                       </li>
                     ))}
                   </ul>

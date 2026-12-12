@@ -5,6 +5,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { ZCodeIntlProvider } from "../src/i18n/IntlProvider.js";
 import { presetSoundIds } from "../src/zaicode/zaicodePresetFile.js";
 import { heaviestPoolSound, normalizeZaicodePool, seedPool, togglePoolMember, type ZaicodePoolEntry } from "../src/zaicode/zaicodeSoundPools.js";
 import { addZaicodePoolMember, removeZaicodePoolMember, setZaicodeSoundSelectionMode, toggleZaicodePoolMember, toggleZaicodePoolPin } from "../src/zaicode/zaicodeSoundPoolActions.js";
@@ -120,7 +121,7 @@ const poolRow = (entries: ZaicodePoolEntry[], soundMode: "pool" | "single" = "po
 });
 // The adding control (a picker, which plays audio) is the parent's; here it is a marker so the line around it can be read.
 const html = (entries: ZaicodePoolEntry[]): string =>
-  renderToStaticMarkup(createElement(ZaicodePoolMembers, { event: eventDef, row: poolRow(entries), add: createElement("i", null, "ADD-CONTROL"), onListen: () => undefined }));
+  renderToStaticMarkup(createElement(ZCodeIntlProvider, { initialLocale: "en-US" }, createElement(ZaicodePoolMembers, { event: eventDef, row: poolRow(entries), add: createElement("i", null, "ADD-CONTROL"), onListen: () => undefined })));
 
 test("P9 the members are listed at once under one control that adds sounds; the old duplicate-first button and the show/hide step are gone", () => {
   const three = html(pool([A, B, C]));
@@ -143,7 +144,7 @@ test("P10 'pin' means something only with two or more members (or while one is p
 test("P11 an empty pool says what plays meanwhile; the row's own cell says how many", () => {
   assert.match(html([]), /Empty: this event plays its own sound until you add some\./);
   assert.doesNotMatch(html([]), /data-zaicode-pool-members/);
-  const summary = (entries: ZaicodePoolEntry[]) => renderToStaticMarkup(createElement(ZaicodePoolSummary, { row: poolRow(entries) }));
+  const summary = (entries: ZaicodePoolEntry[]) => renderToStaticMarkup(createElement(ZCodeIntlProvider, { initialLocale: "en-US" }, createElement(ZaicodePoolSummary, { row: poolRow(entries) })));
   assert.match(summary([]), /Pool: empty/);
   assert.match(summary(pool([A])), /Pool: 1 sound</);
   assert.match(summary(pool([A, B, C])), /Pool: 3 sounds</);
@@ -166,10 +167,10 @@ test("P13 the row shows the pool summary instead of a sound picker in pool mode;
   assert.match(table, /row\.soundMode === "pool" \? \(\s*<ZaicodePoolSummary row=\{row\} \/>/);
   const picker = source("zaicode/ZaicodeSoundPicker.tsx");
   assert.match(picker, /if \(multi\) return multi\.onToggle\(sound\);/, "a pick in several-choice mode toggles and the list stays open");
-  assert.match(picker, /multi \? \(picked\(id\) \? "remove" : "add"\) : "use"/);
+  assert.match(picker, /multi \? \(picked\(id\) \? fmt\("zaicode\.soundPicker\.removeWord"\) : fmt\("zaicode\.soundPicker\.addWord"\)\) : fmt\("zaicode\.soundPicker\.useWord"\)/);
   assert.match(source("zaicode/zaicodeSoundEvents.ts"), /soundMode === "pool"\) addZaicodePoolMember\(id, `custom:\$\{id\}`\)/);
   const controls = source("settings/ZaicodeSoundPoolControls.tsx");
   assert.match(controls, /toggleZaicodePoolMember\(event\.id, sound\)/, "a pick in the add control flips membership");
-  assert.match(controls, /label: "Add sounds to the pool…"/, "the control says what it does, not which sound it holds");
+  assert.match(controls, /label: intl\.formatMessage\(\{ id: "zaicode\.settings\.soundPool\.addSounds" \}\)/, "the control says what it does, not which sound it holds");
   assert.match(controls, /if \(row\.soundMode !== "pool"\) return null;/, "a single-sound event draws no pool line");
 });

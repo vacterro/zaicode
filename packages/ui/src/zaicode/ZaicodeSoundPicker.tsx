@@ -22,6 +22,7 @@ import {
   type ZaicodeSoundTab,
 } from "./zaicodeSoundTabs.js";
 import { zaicodeSameSoundId } from "./zaicodeSoundResolution.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 /**
  * Sound picker: the library sorted by kind and length instead of one
@@ -159,6 +160,8 @@ function previewSound(sound: string, props: Pick<ZaicodeSoundPickerProps, "previ
 }
 
 export function ZaicodeSoundPicker(props: ZaicodeSoundPickerProps) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const { value, onChange, allowDefault, ownFileLabel, onImportOwn, className, disabled, preferKind, multi } = props;
   const [open, setOpen] = useState(false);
   const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
@@ -167,9 +170,9 @@ export function ZaicodeSoundPicker(props: ZaicodeSoundPickerProps) {
   const label = multi
     ? multi.label
     : value.startsWith("custom:")
-      ? `★ ${ownFileLabel ?? "own file"}`
+      ? `★ ${ownFileLabel ?? fmt("zaicode.soundPicker.ownFile")}`
       : value === "default"
-        ? "(notification pop)"
+        ? fmt("zaicode.soundPicker.notificationPop")
         : zaicodeSoundDisplayName(value);
 
   /** Shift+wheel over the closed picker: next / previous sound of the same kind, played at once. */
@@ -204,8 +207,8 @@ export function ZaicodeSoundPicker(props: ZaicodeSoundPickerProps) {
           )}
           title={
             multi
-              ? "Click: browse and listen. Double-click, Enter or the button on a row adds a sound to the pool (or takes it out)."
-              : `${value}\nShift+wheel: previous / next sound of this kind (plays it). Click: browse and listen.`
+              ? fmt("zaicode.soundPicker.multiTitle")
+              : fmt("zaicode.soundPicker.triggerTitle", { value })
           }
           data-zaicode-sound-picker
         >
@@ -258,6 +261,8 @@ function PickerBody(
     allowDefault: boolean;
   },
 ) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const { value, current, onPick, allowDefault, onImportOwn, preferKind, multi } = props;
   const members = new Set(multi?.members ?? []);
   // A stored id is never rewritten to match the disk's casing, so "is this row the chosen one" compares the
@@ -359,12 +364,17 @@ function PickerBody(
 
   const mineCount = countZaicodeMineSounds(catalog);
   const tabList: { id: Tab; label: string; hint: string; count: number }[] = [
-    { id: "all", label: "All", hint: "Every sound", count: catalog.length },
-    { id: "favorites", label: "★", hint: "Your favourites (click the star on a row)", count: prefs.favorites.length },
+    { id: "all", label: fmt("zaicode.soundPicker.tabAllLabel"), hint: fmt("zaicode.soundPicker.tabAllHint"), count: catalog.length },
+    { id: "favorites", label: "★", hint: fmt("zaicode.soundPicker.tabFavoritesHint"), count: prefs.favorites.length },
     ...(custom.available
-      ? [{ id: "mine" as const, label: "Mine", hint: "Files you dropped into the customization folder (the list updates by itself)", count: mineCount }]
+      ? [{ id: "mine" as const, label: fmt("zaicode.soundPicker.tabMineLabel"), hint: fmt("zaicode.soundPicker.tabMineHint"), count: mineCount }]
       : []),
-    ...ZAICODE_SOUND_KINDS.map((kind) => ({ ...kind, count: counts.get(kind.id) ?? 0 })),
+    ...ZAICODE_SOUND_KINDS.map((kind) => ({
+      id: kind.id,
+      label: fmt(kind.labelId),
+      hint: fmt(kind.hintId),
+      count: counts.get(kind.id) ?? 0,
+    })),
   ];
 
   return (
@@ -397,7 +407,7 @@ function PickerBody(
         <input
           ref={searchRef}
           className="min-w-0 flex-1 border border-border bg-background px-1.5 py-0.5 text-foreground"
-          placeholder="Search sounds… (↑↓ listen, Enter pick)"
+          placeholder={fmt("zaicode.soundPicker.searchPlaceholder")}
           value={filter}
           onChange={(event) => setFilter(event.target.value)}
         />
@@ -409,16 +419,16 @@ function PickerBody(
               ? "border-[var(--zaicode-highlight,var(--color-border-hover))] bg-selected text-foreground"
               : "border-border text-foreground-subtle",
           )}
-          title="Play each sound as the wheel or the arrow keys reach it (hovering never plays)"
+          title={fmt("zaicode.soundPicker.listenTitle")}
           onClick={() => writePrefs({ audition: !prefs.audition })}
         >
           <Play className="size-3" />
-          listen
+          {fmt("zaicode.soundPicker.listen")}
         </button>
         <button
           type="button"
           className="flex size-5 shrink-0 items-center justify-center border border-border text-foreground-subtle hover:bg-hover"
-          title="Stop the preview"
+          title={fmt("zaicode.soundPicker.stopPreviewTitle")}
           onClick={() => stopZaicodeSoundChannel(PREVIEW_CHANNEL)}
         >
           <Square className="size-3" />
@@ -431,7 +441,7 @@ function PickerBody(
             type="button"
             role="tab"
             aria-selected={tabs.includes(entry.id)}
-            title={`${entry.hint}\nShift / Ctrl + click: add or remove · press and drag across tabs: several at once`}
+            title={`${entry.hint}${fmt("zaicode.soundPicker.tabDragSuffix")}`}
             className={cn(
               "select-none whitespace-nowrap border px-1 leading-4",
               tabs.includes(entry.id)
@@ -465,7 +475,7 @@ function PickerBody(
                 ? "border-[var(--zaicode-highlight,var(--color-border-hover))] text-foreground"
                 : "border-border text-foreground-subtle hover:bg-hover hover:text-foreground",
             )}
-            title={`Quick slot ${index + 1}: ${zaicodeSoundDisplayName(id)}\nClick: use it (plays once). Right-click: store the current sound here.`}
+            title={fmt("zaicode.soundPicker.quickSlotTitle", { slot: index + 1, name: zaicodeSoundDisplayName(id) })}
             onMouseDown={keepSearchFocus}
             onClick={() => onPick(id)}
             onContextMenu={(event) => {
@@ -488,13 +498,13 @@ function PickerBody(
         tabIndex={0}
         className="flex max-h-[320px] min-h-[96px] flex-1 flex-col overflow-y-auto border border-border bg-background outline-none"
         role="listbox"
-        aria-label="Sounds"
+        aria-label={fmt("zaicode.soundPicker.listLabel")}
       >
         {ids.length === 0 ? (
           <div className="px-2 py-1 text-foreground-subtlest">
             {tabs.includes("mine") && !filter.trim() && mineCount === 0
-              ? "Nothing here yet. Drop WAV, MP3 or OGG files into your sounds folder (button below): they appear here at once."
-              : "Nothing matches."}
+              ? fmt("zaicode.soundPicker.emptyMine")
+              : fmt("zaicode.soundPicker.emptyNoMatch")}
           </div>
         ) : null}
         {ids.map((id, index) => {
@@ -518,13 +528,13 @@ function PickerBody(
                 audition(index, true);
               }}
               onDoubleClick={() => onPick(id)}
-              title={multi ? "Click: listen. Double-click or Enter: add this sound to the pool, or take it out" : "Click: listen. Double-click or Enter: use this sound"}
+              title={multi ? fmt("zaicode.soundPicker.rowTitleMulti") : fmt("zaicode.soundPicker.rowTitleSingle")}
             >
               <span className="w-3 shrink-0 text-center">{picked(id) ? "✓" : ""}</span>
-              <span className="min-w-0 flex-1 truncate">{entry ? entry.name : "(notification pop)"}</span>
+              <span className="min-w-0 flex-1 truncate">{entry ? entry.name : fmt("zaicode.soundPicker.notificationPop")}</span>
               {entry?.source === "personal" ? (
-                <span className="shrink-0 text-[10px] text-foreground-subtlest" title="Your own file plays; the stored id is unchanged">
-                  personal
+                <span className="shrink-0 text-[10px] text-foreground-subtlest" title={fmt("zaicode.soundPicker.personalTitle")}>
+                  {fmt("zaicode.soundPicker.personalWord")}
                 </span>
               ) : null}
               {entry?.folder ? (
@@ -546,21 +556,21 @@ function PickerBody(
                 <button
                   type="button"
                   className="shrink-0 border border-[var(--zaicode-highlight,var(--color-border-hover))] px-1 text-[10px] leading-4 text-foreground hover:bg-hover"
-                  title={multi ? (picked(id) ? "Take this sound out of the pool" : "Add this sound to the pool") : "Use this sound for the row"}
+                  title={multi ? (picked(id) ? fmt("zaicode.soundPicker.takeOutTitle") : fmt("zaicode.soundPicker.addToPoolTitle")) : fmt("zaicode.soundPicker.useTitle")}
                   onClick={(event) => {
                     event.stopPropagation();
                     onPick(id);
                   }}
                   data-zaicode-sound-use
                 >
-                  {multi ? (picked(id) ? "remove" : "add") : "use"}
+                  {multi ? (picked(id) ? fmt("zaicode.soundPicker.removeWord") : fmt("zaicode.soundPicker.addWord")) : fmt("zaicode.soundPicker.useWord")}
                 </button>
               ) : null}
               {entry ? (
                 <button
                   type="button"
                   className={cn("shrink-0 px-0.5", favorite ? "text-[#f0c040]" : "text-foreground-subtlest hover:text-foreground")}
-                  title={favorite ? "Remove from favourites" : "Add to favourites"}
+                  title={favorite ? fmt("zaicode.soundPicker.removeFavoriteTitle") : fmt("zaicode.soundPicker.addFavoriteTitle")}
                   onClick={(event) => {
                     event.stopPropagation();
                     toggleFavorite(id);
@@ -574,26 +584,26 @@ function PickerBody(
         })}
         {rows.length > MAX_ROWS ? (
           <div className="px-2 py-1 text-foreground-subtlest">
-            {rows.length - MAX_ROWS} more — type to narrow the list.
+            {fmt("zaicode.soundPicker.moreLine", { count: rows.length - MAX_ROWS })}
           </div>
         ) : null}
       </div>
       <div className="flex items-center justify-between gap-2 text-[10px] text-foreground-subtlest">
         <span>
           {multi
-            ? "Click listens · wheel / ↑↓ listen while “listen” is on · double-click, Enter or “add” adds or removes · Esc closes"
-            : "Click listens · wheel / ↑↓ listen while “listen” is on · double-click, Enter or “use” picks · Esc closes"}
+            ? fmt("zaicode.soundPicker.footerMulti")
+            : fmt("zaicode.soundPicker.footerSingle")}
         </span>
         <div className="flex shrink-0 items-center gap-1">
           {custom.available ? (
             <button
               type="button"
               className="flex items-center gap-1 border border-border px-1 text-foreground-subtle hover:bg-hover hover:text-foreground"
-              title={`Open the folder for your own sounds${custom.info ? `\n${custom.info.soundsDir}` : ""}\nWhat you drop there shows up in the "Mine" tab at once.`}
+              title={`${fmt("zaicode.soundPicker.folderTitleBase")}${custom.info ? `\n${custom.info.soundsDir}` : ""}${fmt("zaicode.soundPicker.folderTitleSuffix")}`}
               onClick={() => void openZaicodeCustomizationFolder({ kind: "sounds" })}
             >
               <FolderOpen className="size-3" />
-              Folder
+              {fmt("zaicode.soundPicker.folderWord")}
             </button>
           ) : null}
           {onImportOwn ? (
@@ -603,7 +613,7 @@ function PickerBody(
               onClick={onImportOwn}
             >
               <Upload className="size-3" />
-              Own file…
+              {fmt("zaicode.soundPicker.ownFileWord")}
             </button>
           ) : null}
         </div>

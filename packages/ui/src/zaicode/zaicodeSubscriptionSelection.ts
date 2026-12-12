@@ -50,6 +50,8 @@ export function zaicodePoolSubscription(
 
 export interface ZaicodeSchedulerWatchNote {
   tone: "same" | "missing" | "unwatchable" | "mismatch";
+  textId: string;
+  textValues?: Record<string, string | number>;
   text: string;
 }
 
@@ -66,17 +68,31 @@ export function zaicodeSchedulerWatchNote(
   if (!backing.engineId) {
     return {
       tone: "unwatchable",
+      textId: "zaicode.scheduler.watchNote.unwatchable",
+      textValues: { label: backing.label },
       text: `Runs on the ${backing.label} subscription, which has no engine row: reset triggers cannot watch its quota, Watch below follows another account.`,
     };
   }
   if (!watchEngineId) {
-    return { tone: "missing", text: `Runs on the ${backing.label} subscription: pick it under Watch.` };
+    return {
+      tone: "missing",
+      textId: "zaicode.scheduler.watchNote.missing",
+      textValues: { label: backing.label },
+      text: `Runs on the ${backing.label} subscription: pick it under Watch.`,
+    };
   }
   if (watchEngineId === backing.engineId) {
-    return { tone: "same", text: `Watch follows the same subscription (${backing.label}).` };
+    return {
+      tone: "same",
+      textId: "zaicode.scheduler.watchNote.same",
+      textValues: { label: backing.label },
+      text: `Watch follows the same subscription (${backing.label}).`,
+    };
   }
   return {
     tone: "mismatch",
+    textId: "zaicode.scheduler.watchNote.mismatch",
+    textValues: { watch: watchLabel(watchEngineId) ?? watchEngineId, label: backing.label },
     text: `Watch follows ${watchLabel(watchEngineId) ?? watchEngineId}, but this run bills the ${backing.label} subscription.`,
   };
 }

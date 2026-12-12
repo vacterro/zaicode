@@ -182,7 +182,10 @@ export function classifyDirectorLaneState(
 ): {
   state: DirectorLiveState;
   liveness: DirectorLivenessState;
-  reason: string;
+  /** Bundle id for the reason (preferred), or raw host text when present. */
+  reasonId?: string;
+  reasonValues?: Record<string, string | number>;
+  reason?: string;
   activeWorker: boolean;
   activeModelRequest: boolean;
 } {
@@ -190,7 +193,8 @@ export function classifyDirectorLaneState(
     return {
       state: "STOPPED",
       liveness: "STOPPED",
-      reason: project.stop?.reason ?? campaign.stop?.reason ?? "campaign stopped",
+      reasonId: "zaicode.director.reason.campaignStopped",
+      reason: project.stop?.reason ?? campaign.stop?.reason ?? undefined,
       activeWorker: false,
       activeModelRequest: false,
     };
@@ -206,7 +210,8 @@ export function classifyDirectorLaneState(
     return {
       state: "NO_PROGRESS",
       liveness: "NO_PROGRESS",
-      reason: project.stop?.reason ?? "identical findings recurred",
+      reasonId: "zaicode.director.reason.identicalFindings",
+      reason: project.stop?.reason ?? undefined,
       activeWorker: false,
       activeModelRequest: false,
     };
@@ -215,7 +220,8 @@ export function classifyDirectorLaneState(
     return {
       state: "FAILED",
       liveness: "FAILED",
-      reason: project.stop?.reason ?? campaign.directorStopReason ?? "blocked",
+      reasonId: "zaicode.director.reason.blocked",
+      reason: project.stop?.reason ?? campaign.directorStopReason ?? undefined,
       activeWorker: false,
       activeModelRequest: false,
     };
@@ -224,7 +230,7 @@ export function classifyDirectorLaneState(
     return {
       state: "WAITING_AUTHORIZATION",
       liveness: "WAITING",
-      reason: "campaign waits for verified SAIPEN authority",
+      reasonId: "zaicode.director.reason.waitingAuthority",
       activeWorker: false,
       activeModelRequest: false,
     };
@@ -233,9 +239,8 @@ export function classifyDirectorLaneState(
     return {
       state: "WAITING_EXECUTOR",
       liveness: "WAITING",
-      reason: project.executorWait?.layerRel
-        ? `waiting for executor on ${project.executorWait.layerRel}`
-        : "executor wait recorded",
+      reasonId: project.executorWait?.layerRel ? "zaicode.director.reason.waitingExecutorOn" : "zaicode.director.reason.executorWaitRecorded",
+      reasonValues: project.executorWait?.layerRel ? { layer: project.executorWait.layerRel } : undefined,
       activeWorker: false,
       activeModelRequest: false,
     };
@@ -244,7 +249,7 @@ export function classifyDirectorLaneState(
     return {
       state: "VERIFIED_CLEAN",
       liveness: "WAITING",
-      reason: "host recorded converged clean state",
+      reasonId: "zaicode.director.reason.convergedClean",
       activeWorker: false,
       activeModelRequest: false,
     };
@@ -259,7 +264,8 @@ export function classifyDirectorLaneState(
       return {
         state: "AUDIT_QUEUED",
         liveness: disconnected ? "DISCONNECTED" : "WAITING",
-        reason: `host job ${live.jobId} is ${live.status}`,
+        reasonId: "zaicode.director.reason.hostJobState",
+        reasonValues: { job: live.jobId, status: live.status },
         activeWorker: false,
         activeModelRequest: false,
       };
@@ -277,7 +283,8 @@ export function classifyDirectorLaneState(
       return {
         state: "DISCONNECTED",
         liveness: "DISCONNECTED",
-        reason: `Host connection unavailable; last known job ${live.jobId} is stale`,
+        reasonId: "zaicode.director.reason.hostDisconnectedStale",
+        reasonValues: { job: live.jobId },
         activeWorker: false,
         activeModelRequest: false,
       };
@@ -289,7 +296,8 @@ export function classifyDirectorLaneState(
         return {
           state: "TOOL_RUNNING",
           liveness: "CONFIRMED_ACTIVE",
-          reason: `host job ${live.jobId} running tool ${activeTool}`,
+          reasonId: "zaicode.director.reason.runningTool",
+          reasonValues: { job: live.jobId, tool: activeTool },
           activeWorker: true,
           activeModelRequest: false,
         };
@@ -299,7 +307,8 @@ export function classifyDirectorLaneState(
         return {
           state: "MODEL_REQUEST_RUNNING",
           liveness: "CONFIRMED_ACTIVE",
-          reason: `provider inference confirmed in flight for job ${live.jobId}`,
+          reasonId: "zaicode.director.reason.providerInference",
+          reasonValues: { job: live.jobId },
           activeWorker: true,
           activeModelRequest: true,
         };
@@ -308,7 +317,8 @@ export function classifyDirectorLaneState(
         return {
           state: "MODEL_OUTPUT_RECENT",
           liveness: "CONFIRMED_ACTIVE",
-          reason: `recent model output observed on job ${live.jobId}`,
+          reasonId: "zaicode.director.reason.modelOutputRecent",
+          reasonValues: { job: live.jobId },
           activeWorker: true,
           activeModelRequest: false,
         };
@@ -317,7 +327,8 @@ export function classifyDirectorLaneState(
         return {
           state: "WAITING_PROVIDER",
           liveness: "WAITING",
-          reason: `host job ${live.jobId} admitted, awaiting provider stream`,
+          reasonId: "zaicode.director.reason.admittedAwaiting",
+          reasonValues: { job: live.jobId },
           activeWorker: true,
           activeModelRequest: false,
         };
@@ -326,7 +337,8 @@ export function classifyDirectorLaneState(
         return {
           state: "TURN_ACTIVE",
           liveness: "CONFIRMED_ACTIVE",
-          reason: `model turn active on job ${live.jobId}; active provider request not independently confirmed`,
+          reasonId: "zaicode.director.reason.turnActive",
+          reasonValues: { job: live.jobId },
           activeWorker: true,
           activeModelRequest: false,
         };
@@ -335,7 +347,8 @@ export function classifyDirectorLaneState(
         return {
           state: "REQUEST_UNCONFIRMED",
           liveness: "WAITING",
-          reason: `job ${live.jobId} active, provider request unconfirmed`,
+          reasonId: "zaicode.director.reason.requestUnconfirmed",
+          reasonValues: { job: live.jobId },
           activeWorker: true,
           activeModelRequest: false,
         };
@@ -343,7 +356,8 @@ export function classifyDirectorLaneState(
       return {
         state: "AUDIT_JOB_RUNNING",
         liveness: "CONFIRMED_ACTIVE",
-        reason: `fresh host audit job ${live.jobId} (${live.status}); provider inference not separately confirmed`,
+        reasonId: "zaicode.director.reason.freshAuditJob",
+        reasonValues: { job: live.jobId, status: live.status },
         activeWorker: true,
         activeModelRequest: false,
       };
@@ -352,7 +366,8 @@ export function classifyDirectorLaneState(
     return {
       state: "EXECUTION_UNCONFIRMED",
       liveness: "EXECUTION_UNCONFIRMED",
-      reason: `job ${live.jobId} heartbeat expired; active execution unconfirmed`,
+      reasonId: "zaicode.director.reason.heartbeatExpired",
+      reasonValues: { job: live.jobId },
       activeWorker: false,
       activeModelRequest: false,
     };
@@ -362,7 +377,7 @@ export function classifyDirectorLaneState(
     return {
       state: "DISCONNECTED",
       liveness: "DISCONNECTED",
-      reason: "Host connection lost; showing last known campaign state",
+      reasonId: "zaicode.director.reason.hostLost",
       activeWorker: false,
       activeModelRequest: false,
     };
@@ -374,7 +389,7 @@ export function classifyDirectorLaneState(
     return {
       state: "CONFIGURED",
       liveness: "STOPPED",
-      reason: "campaign holds no live workspace",
+      reasonId: "zaicode.director.reason.noLiveWorkspace",
       activeWorker: false,
       activeModelRequest: false,
     };
@@ -383,7 +398,7 @@ export function classifyDirectorLaneState(
     return {
       state: "AUDIT_QUEUED",
       liveness: "WAITING",
-      reason: "waiting for an audit slot: the campaign's effective concurrency limit is reached",
+      reasonId: "zaicode.director.reason.waitingAuditSlot",
       activeWorker: false,
       activeModelRequest: false,
     };
@@ -392,7 +407,7 @@ export function classifyDirectorLaneState(
     return {
       state: "AUDIT_QUEUED",
       liveness: "WAITING",
-      reason: "host recorded an open audit campaign without an active worker job yet",
+      reasonId: "zaicode.director.reason.openCampaignNoJob",
       activeWorker: false,
       activeModelRequest: false,
     };
@@ -400,7 +415,7 @@ export function classifyDirectorLaneState(
   return {
     state: "WATCHING",
     liveness: "WAITING",
-    reason: "campaign watching workspace; no audit job currently dispatched",
+    reasonId: "zaicode.director.reason.watchingNoJob",
     activeWorker: false,
     activeModelRequest: false,
   };

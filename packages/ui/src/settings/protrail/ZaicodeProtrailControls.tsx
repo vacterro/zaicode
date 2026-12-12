@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { Checkbox } from "@/components/ui/checkbox.js";
 import {
   PROTRAIL_PALETTE,
@@ -89,6 +90,7 @@ export function ProtrailGrid<T extends string>({
 }
 
 export function ProtrailColor({ label, value, onChange, disabled }: { label: string; value: ProtrailRgb; onChange: (value: ProtrailRgb) => void; disabled?: boolean }) {
+  const { intl } = useZCodeIntl();
   const hex = protrailRgbToHex(value);
   return (
     <div className={`flex flex-col gap-1 ${disabled ? "opacity-50" : ""}`}>
@@ -98,7 +100,7 @@ export function ProtrailColor({ label, value, onChange, disabled }: { label: str
           type="color"
           className="h-5 w-10 cursor-pointer border border-border bg-card p-0"
           value={hex}
-          title="Custom colour"
+          title={intl.formatMessage({ id: "zaicode.settings.protrail.customColour" })}
           disabled={disabled}
           onChange={(event) => {
             const rgb = protrailHexToRgb(event.target.value);

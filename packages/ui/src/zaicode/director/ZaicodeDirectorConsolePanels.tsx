@@ -12,6 +12,22 @@ import {
   type ZaicodeDirectorStreamEvent,
 } from "@zcode/shared";
 import type { DirectorLiveLane, DirectorLiveProjection } from "./zaicodeDirectorLiveProjection.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
+type DirectorFmt = (id: string, values?: Record<string, string | number>) => string;
+export function directorReasonText(fmt: DirectorFmt, lane: { reasonId?: string; reasonValues?: Record<string, string | number>; reason?: string }): string {
+  if (lane.reason) return lane.reason;
+  if (lane.reasonId) return fmt(lane.reasonId, lane.reasonValues);
+  return fmt("zaicode.director.reason.blocked");
+}
+export function directorDeliveryText(fmt: DirectorFmt, raw: string | null | undefined): string {
+  if (!raw) return "—";
+  if (raw.startsWith("zaicode.director.projection.retryLine|")) {
+    const parts = raw.split("|");
+    return fmt("zaicode.director.projection.retryLine", { state: parts[1] ?? "", attempts: parts[2] ?? "" });
+  }
+  return raw;
+}
+
 
 export function formatConsoleTime(value: string | number | null | undefined): string {
   if (value === null || value === undefined) return "—";
@@ -32,6 +48,7 @@ export function formatConsoleElapsed(ms: number | null | undefined): string {
 }
 
 export function CopyableId({ label, value }: { label: string; value: string | null | undefined }) {
+  const { intl } = useZCodeIntl();
   const [copied, setCopied] = useState(false);
   if (!value) return null;
   return (
@@ -50,7 +67,7 @@ export function CopyableId({ label, value }: { label: string; value: string | nu
           }).catch(() => setCopied(false));
         }}
       >
-        {copied ? "copied" : "copy"}
+        {copied ? intl.formatMessage({ id: "zaicode.director.console.copied" }) : intl.formatMessage({ id: "zaicode.director.console.copy" })}
       </button>
     </span>
   );
@@ -73,13 +90,15 @@ export function DirectorLiveLanesSection({
   onSelectLane: (key: string) => void;
   disconnected?: boolean;
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt: DirectorFmt = (id, values) => intl.formatMessage({ id }, values);
   const occupancy = [
-    `${projection.openIterations} open iterations`,
-    `${projection.activeWorkerJobs} worker jobs`,
-    `${projection.activeModelRequests} model requests`,
-    `${projection.waitingAudits} waiting audits`,
-    `${projection.waitingExecutors} waiting executors`,
-    `${projection.unconfirmed} unconfirmed`,
+    fmt("zaicode.director.console.openIterations", { count: projection.openIterations }),
+    fmt("zaicode.director.console.workerJobs", { count: projection.activeWorkerJobs }),
+    fmt("zaicode.director.console.modelRequests", { count: projection.activeModelRequests }),
+    fmt("zaicode.director.console.waitingAudits", { count: projection.waitingAudits }),
+    fmt("zaicode.director.console.waitingExecutors", { count: projection.waitingExecutors }),
+    fmt("zaicode.director.console.unconfirmed", { count: projection.unconfirmed }),
   ].join(" · ");
   const limitText = projection.concurrencyMixed
     ? "mixed"
@@ -87,27 +106,27 @@ export function DirectorLiveLanesSection({
       ? "∞"
       : String(projection.concurrencyLimit);
   const admission = [
-    `mode ${projection.concurrencyMode ?? "none"}`,
-    `effective limit ${limitText}`,
-    `${projection.enabledProjectCount} enabled projects`,
-    `${projection.eligibleQueued} eligible queued`,
-    `${projection.providerBlocked} provider-blocked`,
-    ...(projection.adaptiveUnmeasured ? ["adaptive: no local resource telemetry yet, currently unlimited"] : []),
+    fmt("zaicode.director.console.admissionMode", { mode: projection.concurrencyMode ?? fmt("zaicode.director.console.none") }),
+    fmt("zaicode.director.console.effectiveLimit", { limit: limitText }),
+    fmt("zaicode.director.console.enabledProjects", { count: projection.enabledProjectCount }),
+    fmt("zaicode.director.console.eligibleQueued", { count: projection.eligibleQueued }),
+    fmt("zaicode.director.console.providerBlocked", { count: projection.providerBlocked }),
+    ...(projection.adaptiveUnmeasured ? [fmt("zaicode.director.console.adaptiveUnmeasured")] : []),
   ].join(" · ");
   return (
     <section className="border border-border bg-surface p-3" data-testid="director-live-lanes">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="text-ui-lg font-semibold">LIVE LANES</h2>
+        <h2 className="text-ui-lg font-semibold">{fmt("zaicode.director.console.liveLanes")}</h2>
         <span className="text-ui-sm text-foreground-subtlest" data-testid="director-live-occupancy">
-          {projection.lanes.length} supervised projects · {occupancy} · {disconnected ? "RESTORED SNAPSHOT" : "LIVE"}
+          {fmt("zaicode.director.console.occupancy", { lanes: projection.lanes.length, occupancy, state: disconnected ? fmt("zaicode.director.console.restoredSnapshot") : fmt("zaicode.director.console.live") })}
         </span>
       </div>
       <p className="mt-1 text-ui-sm text-foreground-subtlest" data-testid="director-admission-evidence">
-        Admission: {admission}
+        {fmt("zaicode.director.console.admissionLine", { admission })}
       </p>
-      <p className="mt-1 text-ui-sm text-foreground-subtlest">Click a project to inspect its verified evidence and history.</p>
+      <p className="mt-1 text-ui-sm text-foreground-subtlest">{fmt("zaicode.director.console.clickProjectHint")}</p>
       {projection.lanes.length === 0 ? (
-        <p className="mt-2 text-ui-base text-foreground-subtlest">No Director campaign is recorded.</p>
+        <p className="mt-2 text-ui-base text-foreground-subtlest">{fmt("zaicode.director.console.noCampaignRecorded")}</p>
       ) : (
         <ul className="mt-2 grid gap-2">
           {projection.lanes.map((lane) => {
@@ -129,40 +148,40 @@ export function DirectorLiveLanesSection({
                       {lane.lifecycleStage ?? lane.state}
                     </span>
                     <span className="border border-border px-1.5 py-0.5">{lane.liveness}</span>
-                    <span className="border border-border px-1.5 py-0.5">{disconnected ? "RESTORED SNAPSHOT" : "LIVE"}</span>
+                    <span className="border border-border px-1.5 py-0.5">{disconnected ? fmt("zaicode.director.console.restoredSnapshot") : fmt("zaicode.director.console.live")}</span>
                   </span>
                 </div>
                 <dl className="mt-2 grid grid-cols-1 gap-x-6 gap-y-1 text-ui-base md:grid-cols-2">
                   <div className="min-w-0">
-                    <dt className="text-ui-caption text-foreground-subtlest">Current action</dt>
-                    <dd className="break-words">{lane.lifecycleStage ?? lane.state} · {lane.lifecycleDetail ?? lane.reason}</dd>
+                    <dt className="text-ui-caption text-foreground-subtlest">{fmt("zaicode.director.console.currentAction")}</dt>
+                    <dd className="break-words">{lane.lifecycleStage ?? lane.state} · {lane.lifecycleDetail ?? directorReasonText(fmt, lane)}</dd>
                   </div>
                   <div className="min-w-0">
-                    <dt className="text-ui-caption text-foreground-subtlest">Reason for action</dt>
-                    <dd className="break-words">{lane.reason}</dd>
+                    <dt className="text-ui-caption text-foreground-subtlest">{fmt("zaicode.director.console.reasonForAction")}</dt>
+                    <dd className="break-words">{directorReasonText(fmt, lane)}</dd>
                   </div>
                   <div className="min-w-0">
-                    <dt className="text-ui-caption text-foreground-subtlest">Next action</dt>
-                    <dd className="break-words">{lane.lifecycleNextAction ?? lane.nextAction}</dd>
+                    <dt className="text-ui-caption text-foreground-subtlest">{fmt("zaicode.director.console.nextAction")}</dt>
+                    <dd className="break-words">{lane.lifecycleNextAction ?? fmt(lane.nextActionId)}</dd>
                   </div>
                   <div className="min-w-0">
-                    <dt className="text-ui-caption text-foreground-subtlest">State held for</dt>
-                    <dd>{formatConsoleElapsed(lane.stateElapsedMs)} (since {formatConsoleTime(lane.stateSince)})</dd>
+                    <dt className="text-ui-caption text-foreground-subtlest">{fmt("zaicode.director.console.stateHeldFor")}</dt>
+                    <dd>{fmt("zaicode.director.console.heldForValue", { elapsed: formatConsoleElapsed(lane.stateElapsedMs), time: formatConsoleTime(lane.stateSince) })}</dd>
                   </div>
                   <div className="min-w-0">
-                    <dt className="text-ui-caption text-foreground-subtlest">Last meaningful progress</dt>
+                    <dt className="text-ui-caption text-foreground-subtlest">{fmt("zaicode.director.console.lastProgress")}</dt>
                     <dd>{formatConsoleTime(lane.lastActivityAt ?? lane.heartbeatAt)}</dd>
                   </div>
                   <div className="min-w-0">
-                    <dt className="text-ui-caption text-foreground-subtlest">Verification</dt>
+                    <dt className="text-ui-caption text-foreground-subtlest">{fmt("zaicode.director.console.verification")}</dt>
                     <dd className="break-words">{lane.verificationState}</dd>
                   </div>
                   <div className="min-w-0">
-                    <dt className="text-ui-caption text-foreground-subtlest">Effective model</dt>
-                    <dd className="break-words">{lane.model ?? "unknown"}</dd>
+                    <dt className="text-ui-caption text-foreground-subtlest">{fmt("zaicode.director.console.effectiveModel")}</dt>
+                    <dd className="break-words">{lane.model ?? fmt("zaicode.director.console.unknown")}</dd>
                   </div>
                   <div className="min-w-0">
-                    <dt className="text-ui-caption text-foreground-subtlest">Open findings</dt>
+                    <dt className="text-ui-caption text-foreground-subtlest">{fmt("zaicode.director.console.openFindings")}</dt>
                     <dd>{lane.openFindingsCount}</dd>
                   </div>
                 </dl>
@@ -171,22 +190,22 @@ export function DirectorLiveLanesSection({
                   data-testid="director-lane-details"
                   onClick={(event) => event.stopPropagation()}
                 >
-                  <summary className="cursor-pointer">Technical details (IDs, hashes, raw state)</summary>
+                  <summary className="cursor-pointer">{fmt("zaicode.director.console.technicalDetailsHashes")}</summary>
                   <div className="mt-1 grid grid-cols-1 gap-1 md:grid-cols-2">
-                    <CopyableId label="campaign" value={lane.autopilotId} />
-                    <CopyableId label="audit" value={lane.auditCampaignId} />
-                    <CopyableId label="run" value={lane.runId} />
-                    <CopyableId label="job" value={lane.jobId} />
-                    <CopyableId label="session" value={lane.targetSessionId ?? lane.sessionId} />
-                    <CopyableId label="handoff" value={lane.latestHandoffId} />
-                    <CopyableId label="workspace" value={lane.workspaceKey} />
-                    <CopyableId label="path" value={lane.workspacePath} />
+                    <CopyableId label={fmt("zaicode.director.console.campaign")} value={lane.autopilotId} />
+                    <CopyableId label={fmt("zaicode.director.console.audit")} value={lane.auditCampaignId} />
+                    <CopyableId label={fmt("zaicode.director.console.run")} value={lane.runId} />
+                    <CopyableId label={fmt("zaicode.director.console.job")} value={lane.jobId} />
+                    <CopyableId label={fmt("zaicode.director.console.session")} value={lane.targetSessionId ?? lane.sessionId} />
+                    <CopyableId label={fmt("zaicode.director.console.handoff")} value={lane.latestHandoffId} />
+                    <CopyableId label={fmt("zaicode.director.console.workspace")} value={lane.workspaceKey} />
+                    <CopyableId label={fmt("zaicode.director.console.path")} value={lane.workspacePath} />
                   </div>
                   <p className="mt-1 break-words text-ui-caption text-foreground-subtlest">
-                    raw state: {lane.state} · liveness: {lane.liveness} · campaign state: {lane.autopilotState}
-                    {lane.currentWave ? ` · wave: ${lane.currentWave}` : ""}
-                    {lane.deliveryState ? ` · delivery: ${lane.deliveryState}` : ""}
-                    {lane.activeToolName ? ` · tool: ${lane.activeToolName}` : ""}
+                    {fmt("zaicode.director.console.rawState", { state: lane.state, liveness: lane.liveness, campaignState: lane.autopilotState })}
+                    {lane.currentWave ? fmt("zaicode.director.console.waveSuffix", { wave: lane.currentWave }) : ""}
+                    {lane.deliveryState ? fmt("zaicode.director.console.deliverySuffix", { state: directorDeliveryText(fmt, lane.deliveryState) }) : ""}
+                    {lane.activeToolName ? fmt("zaicode.director.console.toolSuffix", { tool: lane.activeToolName }) : ""}
                   </p>
                 </details>
               </li>
@@ -213,69 +232,71 @@ export function DirectorProjectInspector({
   onJumpHandoffs?: (workspaceKey: string) => void;
   onTargetInstruction: (workspacePath: string) => void;
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt: DirectorFmt = (id, values) => intl.formatMessage({ id }, values);
   const project = campaign?.projects.find((item) => item.workspaceKey === lane.workspaceKey) ?? null;
   const openFindings = project?.findings.filter((f) => !f.resolved) ?? [];
   return (
     <section className="border border-[#a06a20] bg-surface p-3 text-ui-base" data-testid="director-project-inspector">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-1">
         <span className="text-ui-lg font-semibold text-[#f0c040]">
-          PROJECT INSPECTOR · {lane.projectName} ({lane.lifecycleStage ?? lane.state} · {lane.liveness})
+          {fmt("zaicode.director.console.projectInspector", { project: lane.projectName, stage: lane.lifecycleStage ?? lane.state, liveness: lane.liveness })}
         </span>
         <div className="flex flex-wrap gap-1 text-ui-sm">
           {onJumpHandoffs ? (
-            <button type="button" className="border border-border bg-background px-2 py-0.5" onClick={() => onJumpHandoffs(lane.workspaceKey)}>Handoffs</button>
+            <button type="button" className="border border-border bg-background px-2 py-0.5" onClick={() => onJumpHandoffs(lane.workspaceKey)}>{fmt("zaicode.director.console.handoffs")}</button>
           ) : null}
-          <button type="button" className="border border-border bg-background px-2 py-0.5" onClick={() => onJumpHistory(lane.workspaceKey)}>History</button>
-          <button type="button" className="border border-border bg-background px-2 py-0.5" onClick={() => onJumpConversations(lane.workspaceKey)}>Conversations</button>
-          <button type="button" className="border border-[#a06a20] bg-[#2b2111] px-2 py-0.5 text-[#f0c040]" onClick={() => onTargetInstruction(lane.workspacePath)}>Target in Interact</button>
+          <button type="button" className="border border-border bg-background px-2 py-0.5" onClick={() => onJumpHistory(lane.workspaceKey)}>{fmt("zaicode.director.console.history")}</button>
+          <button type="button" className="border border-border bg-background px-2 py-0.5" onClick={() => onJumpConversations(lane.workspaceKey)}>{fmt("zaicode.director.console.conversations")}</button>
+          <button type="button" className="border border-[#a06a20] bg-[#2b2111] px-2 py-0.5 text-[#f0c040]" onClick={() => onTargetInstruction(lane.workspacePath)}>{fmt("zaicode.director.console.targetInInteract")}</button>
         </div>
       </div>
       <div className="mt-2 grid grid-cols-1 gap-1 md:grid-cols-2">
-        <div className="break-words">Project: {lane.projectName}</div>
-        <div className="break-words">Current goal: {lane.currentGoal ?? "—"}</div>
-        <div className="break-words">Current action: {lane.lifecycleDetail ?? lane.reason}</div>
-        <div className="break-words">Next action: {lane.lifecycleNextAction ?? lane.nextAction}</div>
-        <div>State held for: {formatConsoleElapsed(lane.stateElapsedMs)} (since {formatConsoleTime(lane.stateSince)})</div>
-        <div>Last meaningful progress: {formatConsoleTime(lane.lastActivityAt ?? lane.heartbeatAt)}</div>
-        <div>Current audit wave: {lane.currentWave ?? "none"}</div>
-        <div>Delivery state: {lane.deliveryState ?? "—"}</div>
-        <div className="break-words">Director model: {lane.model ?? "unknown"}</div>
-        <div className="break-words">Active tool: {lane.activeToolName ?? "none"} · Provider signal: {lane.providerSignal ?? (lane.state === "MODEL_REQUEST_RUNNING" ? "MODEL_OUTPUT_RECENT" : lane.state)}</div>
-        <div className="break-words">Executor response: {lane.executorResponseSummary ?? "none recorded"}</div>
-        <div className="break-words">Verification state: {lane.verificationState}</div>
+        <div className="break-words">{fmt("zaicode.director.console.projectField", { project: lane.projectName })}</div>
+        <div className="break-words">{fmt("zaicode.director.console.currentGoalField", { goal: lane.currentGoal ?? "—" })}</div>
+        <div className="break-words">{fmt("zaicode.director.console.currentActionField", { action: lane.lifecycleDetail ?? directorReasonText(fmt, lane) })}</div>
+        <div className="break-words">{fmt("zaicode.director.console.nextActionField", { action: lane.lifecycleNextAction ?? fmt(lane.nextActionId) })}</div>
+        <div>{fmt("zaicode.director.console.heldField", { elapsed: formatConsoleElapsed(lane.stateElapsedMs), time: formatConsoleTime(lane.stateSince) })}</div>
+        <div>{fmt("zaicode.director.console.lastProgressField", { time: formatConsoleTime(lane.lastActivityAt ?? lane.heartbeatAt) })}</div>
+        <div>{fmt("zaicode.director.console.currentWaveField", { wave: lane.currentWave ?? fmt("zaicode.director.console.none") })}</div>
+        <div>{fmt("zaicode.director.console.deliveryStateField", { state: lane.deliveryState ? directorDeliveryText(fmt, lane.deliveryState) : "—" })}</div>
+        <div className="break-words">{fmt("zaicode.director.console.directorModelField", { model: lane.model ?? fmt("zaicode.director.console.unknown") })}</div>
+        <div className="break-words">{fmt("zaicode.director.console.activeToolField", { tool: lane.activeToolName ?? fmt("zaicode.director.console.none"), signal: lane.providerSignal ?? (lane.state === "MODEL_REQUEST_RUNNING" ? "MODEL_OUTPUT_RECENT" : lane.state) })}</div>
+        <div className="break-words">{fmt("zaicode.director.console.executorResponseField", { response: lane.executorResponseSummary ?? fmt("zaicode.director.console.noneRecorded") })}</div>
+        <div className="break-words">{fmt("zaicode.director.console.verificationStateField", { state: lane.verificationState })}</div>
         {project?.missionMode ? (
-          <div>Mission mode: {project.missionMode}</div>
+          <div>{fmt("zaicode.director.console.missionModeField", { mode: project.missionMode })}</div>
         ) : null}
       </div>
       <details className="mt-2 border border-border bg-background p-2 text-ui-sm" data-testid="director-inspector-details">
-        <summary className="cursor-pointer">Technical details (IDs, source identity, binding)</summary>
+        <summary className="cursor-pointer">{fmt("zaicode.director.console.technicalDetailsBinding")}</summary>
         <div className="mt-1 grid grid-cols-1 gap-1 md:grid-cols-2">
-          <CopyableId label="workspace" value={lane.workspaceKey} />
-          <CopyableId label="path" value={lane.workspacePath} />
-          <CopyableId label="session" value={lane.targetSessionId ?? lane.sessionId} />
-          <CopyableId label="handoff" value={lane.latestHandoffId} />
-          <CopyableId label="run" value={lane.runId} />
-          <CopyableId label="job" value={lane.jobId} />
-          <CopyableId label="source" value={project?.sourceIdentity} />
+          <CopyableId label={fmt("zaicode.director.console.workspace")} value={lane.workspaceKey} />
+          <CopyableId label={fmt("zaicode.director.console.path")} value={lane.workspacePath} />
+          <CopyableId label={fmt("zaicode.director.console.session")} value={lane.targetSessionId ?? lane.sessionId} />
+          <CopyableId label={fmt("zaicode.director.console.handoff")} value={lane.latestHandoffId} />
+          <CopyableId label={fmt("zaicode.director.console.run")} value={lane.runId} />
+          <CopyableId label={fmt("zaicode.director.console.job")} value={lane.jobId} />
+          <CopyableId label={fmt("zaicode.director.console.source")} value={project?.sourceIdentity} />
         </div>
         {project?.bindingReconciliationStatus ? (
           <p className="mt-1 break-words text-ui-caption">
-            Session binding: {project.bindingReconciliationStatus.status} ({project.bindingReconciliationStatus.reason})
+            {fmt("zaicode.director.console.sessionBinding", { status: project.bindingReconciliationStatus.status, reason: project.bindingReconciliationStatus.reason })}
           </p>
         ) : null}
       </details>
       {project?.lastSupervisoryDecision ? (
         <div className="mt-1 border border-[#a06a20]/60 bg-background p-1.5" data-testid="director-supervisory-decision">
           <div className="font-mono text-[11px] text-[#f0c040]">
-            DIRECTOR DECISION · {project.lastSupervisoryDecision.action} · model={project.lastSupervisoryDecision.modelIdentity} · {project.lastSupervisoryDecision.hostValidated ? "HOST_VALIDATED" : `HOST_REFUSED (${project.lastSupervisoryDecision.hostRejectionReason ?? "policy"})`}
+            {fmt("zaicode.director.console.directorDecision", { action: project.lastSupervisoryDecision.action, model: project.lastSupervisoryDecision.modelIdentity, verdict: project.lastSupervisoryDecision.hostValidated ? fmt("zaicode.director.console.hostValidated") : fmt("zaicode.director.console.hostRefused", { reason: project.lastSupervisoryDecision.hostRejectionReason ?? "policy" }) })}
           </div>
           <p className="mt-0.5 break-words">{project.lastSupervisoryDecision.rationale}</p>
           {project.lastSupervisoryDecision.directive ? (
-            <p className="mt-0.5 break-words text-foreground-subtlest">Directive: {project.lastSupervisoryDecision.directive}</p>
+            <p className="mt-0.5 break-words text-foreground-subtlest">{fmt("zaicode.director.console.directiveField", { directive: project.lastSupervisoryDecision.directive })}</p>
           ) : null}
         </div>
       ) : null}
-      <p className="mt-1 break-words text-foreground-subtlest">Evidence: {lane.reason}</p>
+      <p className="mt-1 break-words text-foreground-subtlest">{fmt("zaicode.director.console.evidenceField", { evidence: directorReasonText(fmt, lane) })}</p>
       {openFindings.length > 0 ? (
         <ul className="mt-1 grid gap-0.5 border-t border-border pt-1">
           {openFindings.slice(0, 6).map((finding) => (
@@ -294,6 +315,8 @@ export function DirectorToolsPanel({
   events: readonly ZaicodeDirectorStreamEvent[];
   loading: boolean;
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt: DirectorFmt = (id, values) => intl.formatMessage({ id }, values);
   const toolEvents = events.filter(
     (item) =>
       item.eventType === "TOOL_STARTED" ||
@@ -304,22 +327,22 @@ export function DirectorToolsPanel({
   return (
     <section className="border border-border bg-surface p-2" data-testid="director-live-tools">
       <h2 className="mb-2 text-ui-sm font-medium">
-        TOOL CALLS · {toolEvents.length} recorded {loading ? "(loading…)" : ""}
+        {fmt("zaicode.director.console.toolCallsTitle", { count: toolEvents.length })} {loading ? fmt("zaicode.director.console.loadingSuffix") : ""}
       </h2>
       {toolEvents.length === 0 ? (
-        <p className="text-ui-xs text-foreground-subtlest">No structured tool calls observed in active Host sessions yet.</p>
+        <p className="text-ui-xs text-foreground-subtlest">{fmt("zaicode.director.console.noToolCalls")}</p>
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full text-left text-ui-xs">
             <thead className="text-foreground-subtlest">
               <tr>
-                <th className="pr-2">Time</th>
-                <th className="pr-2">Workspace</th>
-                <th className="pr-2">Tool</th>
-                <th className="pr-2">Status</th>
-                <th className="pr-2">Job / Session</th>
-                <th className="pr-2">Exit / Duration</th>
-                <th>Command / Redacted Output</th>
+                <th className="pr-2">{fmt("zaicode.director.console.colTime")}</th>
+                <th className="pr-2">{fmt("zaicode.director.console.colWorkspace")}</th>
+                <th className="pr-2">{fmt("zaicode.director.console.colTool")}</th>
+                <th className="pr-2">{fmt("zaicode.director.console.colStatus")}</th>
+                <th className="pr-2">{fmt("zaicode.director.console.colJobSession")}</th>
+                <th className="pr-2">{fmt("zaicode.director.console.colExitDuration")}</th>
+                <th>{fmt("zaicode.director.console.colCommandOutput")}</th>
               </tr>
             </thead>
             <tbody>
@@ -327,12 +350,12 @@ export function DirectorToolsPanel({
                 <tr key={item.eventId} className="border-t border-border/50" data-testid="director-tool-row">
                   <td className="py-1 pr-2 align-top whitespace-nowrap">{formatConsoleTime(item.timestamp)}</td>
                   <td className="py-1 pr-2 align-top">{item.workspaceIdentity}</td>
-                  <td className="py-1 pr-2 align-top font-mono">{item.toolName ?? "tool"}</td>
+                  <td className="py-1 pr-2 align-top font-mono">{item.toolName ?? fmt("zaicode.director.console.toolFallback")}</td>
                   <td className="py-1 pr-2 align-top">{item.eventType}</td>
                   <td className="py-1 pr-2 align-top font-mono break-all">{item.jobId ?? "—"} / {item.sessionId ?? "—"}</td>
                   <td className="py-1 pr-2 align-top whitespace-nowrap">
-                    {item.exitStatus !== null && item.exitStatus !== undefined ? `exit ${item.exitStatus}` : "—"}
-                    {typeof item.durationMs === "number" ? ` · ${Math.round(item.durationMs)}ms` : ""}
+                    {item.exitStatus !== null && item.exitStatus !== undefined ? fmt("zaicode.director.console.exitStatus", { status: item.exitStatus }) : "—"}
+                    {typeof item.durationMs === "number" ? fmt("zaicode.director.console.durationSuffix", { ms: Math.round(item.durationMs) }) : ""}
                   </td>
                   <td className="py-1 align-top break-words">
                     <div>{item.commandSummary ?? item.summary}</div>
@@ -365,6 +388,8 @@ export function DirectorConversationsPanel({
   onTargetSession: (workspacePath: string, sessionId: string) => void;
   loading: boolean;
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt: DirectorFmt = (id, values) => intl.formatMessage({ id }, values);
   const filtered = workspaceFilter ? items.filter((item) => item.workspaceKey === workspaceFilter) : items;
   const projectChoices = [...new Map(lanes.map((lane) => [lane.workspaceKey, lane.projectName])).entries()];
   const fallbackLifecycle = campaigns
@@ -375,14 +400,14 @@ export function DirectorConversationsPanel({
   return (
     <section className="border border-border bg-surface p-2" data-testid="director-live-conversations">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-ui-sm font-medium">CORRELATED CONVERSATIONS · {filtered.length} {loading ? "(loading…)" : ""}</h2>
+        <h2 className="text-ui-sm font-medium">{fmt("zaicode.director.console.correlatedTitle", { count: filtered.length })} {loading ? fmt("zaicode.director.console.loadingSuffix") : ""}</h2>
         <select
           className="border border-border bg-background px-1 py-0.5 text-ui-xs"
           value={workspaceFilter}
           onChange={(event) => onWorkspaceFilterChange(event.target.value)}
           data-testid="director-conversations-workspace-filter"
         >
-          <option value="">All projects</option>
+          <option value="">{fmt("zaicode.director.console.allProjects")}</option>
           {projectChoices.map(([key, name]) => <option key={key} value={key}>{name}</option>)}
         </select>
       </div>
@@ -397,10 +422,10 @@ export function DirectorConversationsPanel({
                 </span>
                 {item.sessionAvailable && item.targetSessionId && item.workspacePath ? (
                   <button type="button" className="border border-border px-1.5 py-0.5 text-ui-xs" onClick={() => onTargetSession(item.workspacePath, item.targetSessionId!)}>
-                    Open in Interact
+                    {fmt("zaicode.director.console.openInInteract")}
                   </button>
                 ) : !item.sessionAvailable && item.targetSessionId ? (
-                  <span className="border border-border px-1 text-foreground-subtlest">SESSION_UNAVAILABLE</span>
+                  <span className="border border-border px-1 text-foreground-subtlest">{fmt("zaicode.director.console.sessionUnavailable")}</span>
                 ) : null}
               </div>
               <p className="mt-1 whitespace-pre-wrap break-words">{item.body || item.summary}</p>
@@ -423,13 +448,13 @@ export function DirectorConversationsPanel({
           {fallbackLifecycle.map(({ campaign, event }) => (
             <li key={event.id} className="border-l-2 border-border pl-2 text-ui-xs" data-testid="director-live-message">
               <span>{event.at} · {event.state} · {event.kind} · {campaign.autopilotId}</span>
-              <span className="block break-words text-foreground-subtlest">{event.stage ?? "no stage"} · source {event.sourceHead}</span>
+              <span className="block break-words text-foreground-subtlest">{fmt("zaicode.director.console.sourceHead", { stage: event.stage ?? fmt("zaicode.director.console.noStage"), head: event.sourceHead })}</span>
               {event.evidence.length > 0 ? <span className="block break-words text-foreground-subtlest">{event.evidence.join(" | ")}</span> : null}
             </li>
           ))}
         </ul>
       ) : (
-        <p className="text-ui-xs text-foreground-subtlest">No correlated Director/Executor messages recorded yet.</p>
+        <p className="text-ui-xs text-foreground-subtlest">{fmt("zaicode.director.console.noCorrelated")}</p>
       )}
     </section>
   );
@@ -454,21 +479,23 @@ export function DirectorAuditsAndEvidencePanels({
   hostStatus: ZaicodeDirectorHostStatusPayload | null;
   desktopBridgeConnected: boolean;
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt: DirectorFmt = (id, values) => intl.formatMessage({ id }, values);
   if (tab === "AUDITS") {
     return (
       <section className="border border-border bg-surface p-2" data-testid="director-live-audits">
-        <h2 className="mb-2 text-ui-sm font-medium">QUICK3 AUDITS · {auditCampaigns.length}</h2>
+        <h2 className="mb-2 text-ui-sm font-medium">{fmt("zaicode.director.console.quick3Audits", { count: auditCampaigns.length })}</h2>
         {auditCampaigns.length === 0 ? (
-          <p className="text-ui-xs text-foreground-subtlest">No audit campaign in the current Host snapshot.</p>
+          <p className="text-ui-xs text-foreground-subtlest">{fmt("zaicode.director.console.noAuditCampaign")}</p>
         ) : (
           <ul className="grid gap-1.5">
             {auditCampaigns.map((audit) => (
               <li key={audit.campaignId} className="border-l-2 border-border pl-2 text-ui-xs">
-                <span className="font-medium">{audit.campaignId} · {audit.status} · run {audit.runId ?? "manual"}</span>
+                <span className="font-medium">{audit.campaignId} · {audit.status} · {fmt("zaicode.director.console.runLabel", { run: audit.runId ?? fmt("zaicode.director.console.manualRun") })}</span>
                 <span className="block break-words text-foreground-subtlest">
-                  {audit.waves.length} wave(s) · model {audit.effectiveModelIdentity ?? audit.modelIdentity ?? "unknown"} · job {audit.live?.jobId ?? "none"}
-                  {audit.live?.activeToolName ? ` · tool ${audit.live.activeToolName}` : ""}
-                  {audit.live?.providerRequestInFlight ? " · inference in flight" : ""}
+                  {fmt("zaicode.director.console.auditLine", { waves: audit.waves.length, model: audit.effectiveModelIdentity ?? audit.modelIdentity ?? fmt("zaicode.director.console.unknown"), job: audit.live?.jobId ?? fmt("zaicode.director.console.none") })}
+                  {audit.live?.activeToolName ? fmt("zaicode.director.console.toolInFlight", { tool: audit.live.activeToolName }) : ""}
+                  {audit.live?.providerRequestInFlight ? fmt("zaicode.director.console.inferenceInFlight") : ""}
                 </span>
                 {audit.live?.modelOutputPreview ? (
                   <span className="block break-words font-mono text-foreground-subtlest">{audit.live.modelOutputPreview}</span>
@@ -483,18 +510,21 @@ export function DirectorAuditsAndEvidencePanels({
   if (tab === "EVIDENCE") {
     return (
       <section className="border border-border bg-surface p-2" data-testid="director-live-evidence">
-        <h2 className="mb-2 text-ui-sm font-medium">VERIFIED EVIDENCE</h2>
+        <h2 className="mb-2 text-ui-sm font-medium">{fmt("zaicode.director.console.verifiedEvidence")}</h2>
         {campaigns.length === 0 ? (
-          <p className="text-ui-xs text-foreground-subtlest">No Directed campaign recorded.</p>
+          <p className="text-ui-xs text-foreground-subtlest">{fmt("zaicode.director.console.noDirectedCampaign")}</p>
         ) : (
           campaigns.map((campaign) => (
             <div key={campaign.autopilotId} className="mb-2 border border-border bg-background p-2 text-ui-xs">
-              <span className="font-medium">{campaign.autopilotId} · {campaign.state} · {campaign.directorEventsTotal ?? 0} durable events</span>
+              <span className="font-medium">{fmt("zaicode.director.console.campaignLine", { id: campaign.autopilotId, state: campaign.state, count: campaign.directorEventsTotal ?? 0 })}</span>
               {campaign.projects.map((project) => (
                 <p key={project.workspaceKey} className="break-words text-foreground-subtlest">
                   {project.projectName}: {project.verificationReceipt
-                    ? `tests ${project.verificationReceipt.testsPassed === true ? "PASS" : project.verificationReceipt.testsPassed === false ? "FAIL" : "unverified"}, build ${project.verificationReceipt.buildMatches === true ? "MATCH" : "unverified"}`
-                    : "no verification receipt recorded"}
+                    ? fmt("zaicode.director.console.testsBuildLine", {
+                        tests: project.verificationReceipt.testsPassed === true ? fmt("zaicode.director.dashboard.gatePass") : project.verificationReceipt.testsPassed === false ? fmt("zaicode.director.dashboard.gateFail") : fmt("zaicode.director.console.gateUnverifiedLower"),
+                        build: project.verificationReceipt.buildMatches === true ? fmt("zaicode.director.dashboard.gateMatch") : fmt("zaicode.director.console.gateUnverifiedLower"),
+                      })
+                    : fmt("zaicode.director.console.noVerificationReceipt")}
                 </p>
               ))}
             </div>
@@ -511,15 +541,15 @@ export function DirectorAuditsAndEvidencePanels({
     activePolicy.kind === "custom" ? activePolicy.text : ZAICODE_DIRECTOR_DEFAULT_POLICY_TEXT;
   return (
     <section className="border border-border bg-surface p-2 text-ui-xs" data-testid="director-live-settings">
-      <h2 className="mb-2 text-ui-sm font-medium">OBSERVATION SETTINGS, EFFECTIVE POLICY & HOST IDENTITY</h2>
-      <p className="text-foreground-subtlest">Read-only by default. Pause, resume, stop, and campaign policy changes remain in the Host-authoritative workspace Director page.</p>
-      <p className="mt-1">Attached Host: {hostIdentityText}</p>
-      <p className="mt-1">Lifecycle: {effectiveLifecycle} (reconnects: {hostStatus?.reconnectCount ?? 0})</p>
-      <p className="mt-1">Models observed: {projection.modelIds.join(", ") || "unknown"}</p>
-      <p className="mt-1">Host command route: {desktopBridgeConnected ? "connected" : "unavailable"}</p>
-      <p className="mt-1 font-mono">Effective Policy: {activePolicy.kind} · v{activePolicy.version}</p>
+      <h2 className="mb-2 text-ui-sm font-medium">{fmt("zaicode.director.console.observationSettings")}</h2>
+      <p className="text-foreground-subtlest">{fmt("zaicode.director.console.readOnlyNote")}</p>
+      <p className="mt-1">{fmt("zaicode.director.console.attachedHost", { host: hostIdentityText })}</p>
+      <p className="mt-1">{fmt("zaicode.director.console.lifecycleLine", { lifecycle: effectiveLifecycle, count: hostStatus?.reconnectCount ?? 0 })}</p>
+      <p className="mt-1">{fmt("zaicode.director.console.modelsObserved", { models: projection.modelIds.join(", ") || fmt("zaicode.director.console.unknown") })}</p>
+      <p className="mt-1">{fmt("zaicode.director.console.hostRoute", { statue: desktopBridgeConnected ? fmt("zaicode.director.console.connected") : fmt("zaicode.director.console.unavailable") })}</p>
+      <p className="mt-1 font-mono">{fmt("zaicode.director.console.effectivePolicyLine", { kind: activePolicy.kind, version: activePolicy.version })}</p>
       <details className="mt-2 border border-border bg-background p-2">
-        <summary className="cursor-pointer font-medium">Show Effective Director Policy & Immutable Safety Contract</summary>
+        <summary className="cursor-pointer font-medium">{fmt("zaicode.director.console.showPolicyContract")}</summary>
         <pre className="mt-2 whitespace-pre-wrap break-words font-mono text-[11px]">{`${ZAICODE_DIRECTOR_SAFETY_CONTRACT}\n\n${activePolicyText}`}</pre>
       </details>
     </section>
@@ -533,6 +563,8 @@ export function DirectorLiveEventFeed({
   streamEvents: readonly ZaicodeDirectorStreamEvent[];
   campaigns: readonly ZaicodeAuditAutopilotCampaign[];
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt: DirectorFmt = (id, values) => intl.formatMessage({ id }, values);
   if (streamEvents.length > 0) {
     return (
       <ul className="grid gap-1" data-testid="director-live-events">
@@ -548,13 +580,13 @@ export function DirectorLiveEventFeed({
   const events = campaigns
     .flatMap((campaign) => (campaign.directorEvents ?? []).map((event) => ({ campaign, event })))
     .sort((left, right) => right.event.at.localeCompare(left.event.at));
-  if (events.length === 0) return <p className="text-ui-xs text-foreground-subtlest">No durable Director events recorded.</p>;
+  if (events.length === 0) return <p className="text-ui-xs text-foreground-subtlest">{fmt("zaicode.director.console.noDurableEvents")}</p>;
   return (
     <ul className="grid gap-1" data-testid="director-live-events">
       {events.slice(0, 30).map(({ campaign, event }) => (
         <li key={event.id} className="border-l-2 border-border pl-2 text-ui-xs">
           <span className="break-words">{event.at} · {campaign.autopilotId} · {event.kind} · {event.state}</span>
-          <span className="block break-words text-foreground-subtlest">{event.stage ?? "no stage"} · {event.modelIdentity ?? "model unknown"}</span>
+          <span className="block break-words text-foreground-subtlest">{fmt("zaicode.director.console.eventUnknownStage", { stage: event.stage ?? fmt("zaicode.director.console.noStage"), model: event.modelIdentity ?? fmt("zaicode.director.console.modelUnknown") })}</span>
         </li>
       ))}
     </ul>

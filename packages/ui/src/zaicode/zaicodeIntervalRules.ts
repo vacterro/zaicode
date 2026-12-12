@@ -181,42 +181,80 @@ export function zaicodeIntervalRemaining(rule: ZaicodeIntervalRule, now: Date): 
  * elapsed reminder names how long it has been. The rule's own name is the
  * status line either way.
  */
-export function zaicodeIntervalNotice(rule: Pick<ZaicodeIntervalRule, "alignMode" | "minutes" | "name">, now: Date): { title: string; status: string } {
+export function zaicodeIntervalNotice(
+  rule: Pick<ZaicodeIntervalRule, "alignMode" | "minutes" | "name">,
+  now: Date,
+  fmt?: (id: string, values?: Record<string, string | number>) => string,
+): { title: string; titleId: string; titleValues?: Record<string, string | number>; status: string } {
   if (rule.alignMode === "clock") {
     const time = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
-    return { title: `It's ${time}`, status: rule.name };
+    return {
+      title: fmt ? fmt("zaicode.timers.intervalNotice.itsTime", { time }) : `It's ${time}`,
+      titleId: "zaicode.timers.intervalNotice.itsTime",
+      titleValues: { time },
+      status: rule.name,
+    };
   }
-  return { title: `${formatZaicodeIntervalLength(rule.minutes)} passed`, status: rule.name };
+  const length = formatZaicodeIntervalLength(rule.minutes, fmt);
+  return {
+    title: fmt ? fmt("zaicode.timers.intervalNotice.passed", { length }) : `${length} passed`,
+    titleId: "zaicode.timers.intervalNotice.passed",
+    titleValues: { length },
+    status: rule.name,
+  };
 }
 
 /** "25 min", "1 hour", "1 h 30 min", "2 hours". */
-export function formatZaicodeIntervalLength(minutes: number): string {
-  if (minutes < 60) return `${minutes} min`;
+export function formatZaicodeIntervalLength(
+  minutes: number,
+  fmt?: (id: string, values?: Record<string, string | number>) => string,
+): string {
+  if (!fmt) {
+    if (minutes < 60) return `${minutes} min`;
+    const hours = Math.floor(minutes / 60);
+    const rest = minutes % 60;
+    if (rest === 0) return hours === 1 ? "1 hour" : `${hours} hours`;
+    return `${hours} h ${rest} min`;
+  }
+  if (minutes < 60) return fmt("zaicode.timers.intervalLength.minutes", { minutes });
   const hours = Math.floor(minutes / 60);
   const rest = minutes % 60;
-  if (rest === 0) return hours === 1 ? "1 hour" : `${hours} hours`;
-  return `${hours} h ${rest} min`;
+  if (rest === 0) return hours === 1 ? fmt("zaicode.timers.intervalLength.oneHour") : fmt("zaicode.timers.intervalLength.hours", { hours });
+  return fmt("zaicode.timers.intervalLength.hoursMinutes", { hours, minutes: rest });
 }
 
 /**
  * When a rule rings, in the list: a clock rule by its marks on the clock
  * (":00", ":00 :30", "every 2 h at :00"), an elapsed rule by its length.
  */
-export function zaicodeIntervalWhen(rule: Pick<ZaicodeIntervalRule, "alignMode" | "minutes">): string {
-  if (rule.alignMode === "elapsed") return `every ${formatZaicodeIntervalLength(rule.minutes)}`;
-  if (rule.minutes === 60) return "every hour :00";
+export function zaicodeIntervalWhen(
+  rule: Pick<ZaicodeIntervalRule, "alignMode" | "minutes">,
+  fmt?: (id: string, values?: Record<string, string | number>) => string,
+): string {
+  const f = fmt ?? ((id: string, values?: Record<string, string | number>) => {
+    switch (id) {
+      case "zaicode.timers.intervalWhen.everyLength": return `every ${String(values?.length ?? "")}`;
+      case "zaicode.timers.intervalWhen.everyHour00": return "every hour :00";
+      case "zaicode.timers.intervalWhen.everyMinutesMin": return `every ${String(values?.minutes ?? "")} min`;
+      case "zaicode.timers.intervalWhen.onTheClock": return `every ${String(values?.length ?? "")} on the clock`;
+      default: return id;
+    }
+  });
+  if (rule.alignMode === "elapsed") return f("zaicode.timers.intervalWhen.everyLength", { length: formatZaicodeIntervalLength(rule.minutes, fmt) });
+  if (rule.minutes === 60) return f("zaicode.timers.intervalWhen.everyHour00");
   if (rule.minutes < 60 && 60 % rule.minutes === 0) {
     const marks = Array.from({ length: 60 / rule.minutes }, (_, index) => `:${String(index * rule.minutes).padStart(2, "0")}`);
-    return marks.length <= 4 ? marks.join(" ") : `every ${rule.minutes} min`;
+    return marks.length <= 4 ? marks.join(" ") : f("zaicode.timers.intervalWhen.everyMinutesMin", { minutes: rule.minutes });
   }
-  return `every ${formatZaicodeIntervalLength(rule.minutes)} on the clock`;
+  return f("zaicode.timers.intervalWhen.onTheClock", { length: formatZaicodeIntervalLength(rule.minutes, fmt) });
 }
 
 /** FastPrompter's Presets… menu, plus plain everyday ones (SRC-061). */
-export const ZAICODE_INTERVAL_PRESETS: readonly { id: string; label: string; rules: () => ZaicodeIntervalRule[] }[] = [
+export const ZAICODE_INTERVAL_PRESETS: readonly { id: string; label: string; labelId: string; rules: () => ZaicodeIntervalRule[] }[] = [
   {
     id: "chime",
     label: "24h Chime (Genie / NewDay / Owl)",
+    labelId: "zaicode.timers.intervalPreset.chime.label",
     rules: () =>
       [
         { name: "Noon (12:00)", sound: fp("GENIE.wav"), allDay: false, startMinute: 720, endMinute: 779 },
@@ -228,6 +266,7 @@ export const ZAICODE_INTERVAL_PRESETS: readonly { id: string; label: string; rul
   {
     id: "workday",
     label: "Workday Hours (09:00 - 18:00)",
+    labelId: "zaicode.timers.intervalPreset.workday.label",
     rules: () => [
       { ...ZAICODE_INTERVAL_DEFAULT_RULE, id: newId(), name: "Workday (09:00 - 18:00)", enabled: true, volume: 0.05, showNotification: true, allDay: false, startMinute: 540, endMinute: 1079 },
     ],
@@ -235,6 +274,7 @@ export const ZAICODE_INTERVAL_PRESETS: readonly { id: string; label: string; rul
   {
     id: "hourly",
     label: "Hourly Bell (24/7)",
+    labelId: "zaicode.timers.intervalPreset.hourly.label",
     rules: () => [
       { ...ZAICODE_INTERVAL_DEFAULT_RULE, id: newId(), name: "Hourly Bell (24/7)", enabled: true, volume: 0.05, showNotification: true },
     ],
@@ -242,6 +282,7 @@ export const ZAICODE_INTERVAL_PRESETS: readonly { id: string; label: string; rul
   {
     id: "pomodoro",
     label: "Pomodoro Focus (every 25 m)",
+    labelId: "zaicode.timers.intervalPreset.pomodoro.label",
     rules: () => [
       { ...ZAICODE_INTERVAL_DEFAULT_RULE, id: newId(), name: "Pomodoro Focus (25m)", minutes: 25, enabled: true, sound: fp("QUEST.wav"), volume: 0.05, showNotification: true, showInTopBar: true, alignMode: "elapsed" },
     ],
@@ -249,6 +290,7 @@ export const ZAICODE_INTERVAL_PRESETS: readonly { id: string; label: string; rul
   {
     id: "speaking",
     label: "Speaking clock: each hour names the time (08:00 - 22:00)",
+    labelId: "zaicode.timers.intervalPreset.speaking.label",
     rules: () => [
       { ...ZAICODE_INTERVAL_DEFAULT_RULE, id: newId(), name: "Speaking clock", enabled: true, sound: fp("chime_bell_ding1.wav"), volume: 0.1, showNotification: true, allDay: false, startMinute: 480, endMinute: 1320 },
     ],
@@ -256,6 +298,7 @@ export const ZAICODE_INTERVAL_PRESETS: readonly { id: string; label: string; rul
   {
     id: "halfhour",
     label: "Half-hour chime (:00 and :30)",
+    labelId: "zaicode.timers.intervalPreset.halfhour.label",
     rules: () => [
       { ...ZAICODE_INTERVAL_DEFAULT_RULE, id: newId(), name: "Half-hour chime", minutes: 30, enabled: true, sound: fp("chime_twinkle1.wav"), volume: 0.08, showNotification: true },
     ],
@@ -263,6 +306,7 @@ export const ZAICODE_INTERVAL_PRESETS: readonly { id: string; label: string; rul
   {
     id: "eyes",
     label: "Eye rest: look away every 20 min",
+    labelId: "zaicode.timers.intervalPreset.eye.label",
     rules: () => [
       { ...ZAICODE_INTERVAL_DEFAULT_RULE, id: newId(), name: "Look 20 s at something far away", minutes: 20, enabled: true, sound: fp("blip1.wav"), volume: 0.1, showNotification: true, alignMode: "elapsed" },
     ],
@@ -270,6 +314,7 @@ export const ZAICODE_INTERVAL_PRESETS: readonly { id: string; label: string; rul
   {
     id: "stretch",
     label: "Stretch break every 50 min",
+    labelId: "zaicode.timers.intervalPreset.stretch.label",
     rules: () => [
       { ...ZAICODE_INTERVAL_DEFAULT_RULE, id: newId(), name: "Stand up and stretch", minutes: 50, enabled: true, sound: fp("success_powerup.wav"), volume: 0.1, showNotification: true, showInTopBar: true, alignMode: "elapsed" },
     ],
@@ -277,6 +322,7 @@ export const ZAICODE_INTERVAL_PRESETS: readonly { id: string; label: string; rul
   {
     id: "water",
     label: "Drink water every 90 min (09:00 - 21:00)",
+    labelId: "zaicode.timers.intervalPreset.water.label",
     rules: () => [
       { ...ZAICODE_INTERVAL_DEFAULT_RULE, id: newId(), name: "Drink some water", minutes: 90, enabled: true, sound: fp("water_splash.wav"), volume: 0.1, showNotification: true, alignMode: "elapsed", allDay: false, startMinute: 540, endMinute: 1260 },
     ],
@@ -284,6 +330,7 @@ export const ZAICODE_INTERVAL_PRESETS: readonly { id: string; label: string; rul
   {
     id: "night",
     label: "Night Owl (22:00 - 06:00)",
+    labelId: "zaicode.timers.intervalPreset.night.label",
     rules: () => [
       { ...ZAICODE_INTERVAL_DEFAULT_RULE, id: newId(), name: "Night Owl (22:00 - 06:00)", enabled: true, sound: fp("alert_owl2.wav"), volume: 0.05, showNotification: true, allDay: false, startMinute: 1320, endMinute: 419 },
     ],

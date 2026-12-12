@@ -25,7 +25,7 @@ const read = (relative: string) => readFileSync(join(uiSrc, ...relative.split("/
 test("T-291 R002: the AUTO button opens its own settings on right-click", () => {
   const button = read("zaicode/ZaicodeAutoSettings.tsx");
   assert.ok(button.includes("<ZaicodeRightClickSettings"), "AUTO owns a right-click panel");
-  assert.ok(button.includes('title="AUTO settings"'), "the panel is titled AUTO settings");
+  assert.ok(button.includes('title={fmt("zaicode.autoSettings.title")}'), "the panel is titled AUTO settings");
   assert.ok(button.includes("preferenceKey="), "the control registers its right-click key");
   assert.ok(
     button.includes("panel={<ZaicodeAutoSettingsPanel"),
@@ -35,9 +35,9 @@ test("T-291 R002: the AUTO button opens its own settings on right-click", () => 
 
 test("T-291 R002: the AUTO panel holds the audit toggle and the cycle limit", () => {
   const panel = read("zaicode/ZaicodeAutoSettings.tsx");
-  assert.ok(panel.includes("Run A3 audits after project work"), "automatic-audit toggle present");
+  assert.ok(panel.includes('fmt("zaicode.autoSettings.runAudits")'), "automatic-audit toggle present");
   assert.ok(
-    panel.includes("Maximum automatic audits per project"),
+    panel.includes('fmt("zaicode.autoSettings.maxAudits")'),
     "audit cycle limit present",
   );
   assert.ok(panel.includes("setAutoAudits"), "toggle persists through the audit store");

@@ -13,6 +13,7 @@ import {
 } from "@/zaicode/zaicodeTodoProgress.js";
 import { playZaicodeSound } from "@/zaicode/zaicodeSoundBus.js";
 import { ZaicodeAnchoredCard } from "@/zaicode/ZaicodeAnchoredCard.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 type PlanItem = PlanState["items"][number];
 
@@ -38,6 +39,8 @@ export function ZaicodeTodoCells({
   className?: string;
   cellClassName?: string;
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const [hover, setHover] = useState<HoverState | null>(null);
   const done = items.filter((item) => item.status === "completed").length;
   const hovered = hover ? items[hover.index] : undefined;
@@ -74,7 +77,7 @@ export function ZaicodeTodoCells({
             anchorEl={hover.el}
             width={Math.min(320, Math.max(160, hover.rect.width))}
             side={hover.side}
-            ariaLabel={`Todo ${hover.index + 1} of ${items.length}`}
+            ariaLabel={fmt("zaicode.todoGauge.cellAria", { index: hover.index + 1, total: items.length })}
             className="px-2 py-1.5"
           >
             <div className="mb-0.5 flex items-center gap-2 tabular-nums">
@@ -88,7 +91,7 @@ export function ZaicodeTodoCells({
                 {hover.index + 1}/{items.length} · {ZAICODE_TODO_STATUS_LABEL[hovered.status]}
               </strong>
               <span className="ml-auto text-tooltip-tag-foreground">
-                {done}/{items.length} done
+                {fmt("zaicode.todoGauge.doneOf", { done, total: items.length })}
               </span>
             </div>
             <div className="whitespace-pre-wrap break-words">{hovered.content}</div>
@@ -110,6 +113,8 @@ export function ZaicodeTodoGauge({
   items: readonly PlanItem[];
   sessionId?: string | null;
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const publish = useZaicodeTodoProgress((state) => state.publish);
   useEffect(() => {
     if (sessionId) publish(sessionId, items);
@@ -139,15 +144,15 @@ export function ZaicodeTodoGauge({
         aria-valuemin={0}
         aria-valuemax={items.length}
         aria-valuenow={done}
-        aria-label={`Todo ${done}/${items.length}`}
+        aria-label={fmt("zaicode.todoGauge.todoWord") + ` ${done}/${items.length}`}
       >
         <ZaicodeTodoCells items={items} className="h-2.5" />
       </div>
       <button
         type="button"
         className="shrink-0 whitespace-nowrap border border-border bg-card px-1 tabular-nums text-foreground-subtle hover:text-foreground focus-visible:text-foreground"
-        aria-label={`Open todo board: ${done}/${items.length} done`}
-        title="Show / hide the todo list"
+        aria-label={fmt("zaicode.todoGauge.openBoardAria", { done, total: items.length })}
+        title={fmt("zaicode.todoGauge.showHideTitle")}
         onClick={toggleZaicodeTodoDock}
       >
         <strong className="font-normal text-foreground">{done}</strong>/{items.length}
@@ -168,6 +173,8 @@ export function ZaicodeTodoMiniGauge({
   sessionId: string;
   liveItems?: readonly ZaicodeTodoItem[];
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string) => intl.formatMessage({ id });
   const stored = useZaicodeTodoProgress((state) => state.bySession[sessionId]);
   const publish = useZaicodeTodoProgress((state) => state.publish);
   useEffect(() => {
@@ -199,6 +206,8 @@ export function ZaicodeQueueTodometer({
   workspacePath?: string;
 }) {
   const bySession = useZaicodeTodoProgress((state) => state.bySession);
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const saipen = useZaicodeSaipen(workspacePath ?? "");
 
   let items: readonly ZaicodeTodoItem[] = [];
@@ -237,19 +246,19 @@ export function ZaicodeQueueTodometer({
       for (let i = 0; i < saipen.counts.done; i++) {
         synthetic.push({
           status: "completed",
-          content: `Completed SAIPEN ticket (${i + 1}/${saipen.counts.done})`,
+          content: fmt("zaicode.todoGauge.completedTicket", { index: i + 1, total: saipen.counts.done }),
         });
       }
       if (saipen.counts.doing > 0) {
         synthetic.push({
           status: "inProgress",
-          content: saipen.doing ? `${saipen.doing.id}: ${saipen.doing.title}` : (saipen.task ? `${saipen.task}: active` : "In progress ticket"),
+          content: saipen.doing ? `${saipen.doing.id}: ${saipen.doing.title}` : (saipen.task ? `${saipen.task}: active` : fmt("zaicode.todoGauge.inProgressTicket")),
         });
       }
       for (let i = 0; i < saipen.counts.todo; i++) {
         synthetic.push({
           status: "pending",
-          content: i === 0 && saipen.nextTicket ? `${saipen.nextTicket.id}: ${saipen.nextTicket.title}` : `Queued ticket (${i + 1})`,
+          content: i === 0 && saipen.nextTicket ? `${saipen.nextTicket.id}: ${saipen.nextTicket.title}` : fmt("zaicode.todoGauge.queuedTicket", { index: i + 1 }),
         });
       }
       items = synthetic;
@@ -265,7 +274,7 @@ export function ZaicodeQueueTodometer({
     >
       <div className="flex min-w-0 flex-1 items-center gap-2">
         <span className="shrink-0 font-medium uppercase tracking-wide text-foreground-subtle">
-          {items.length > 0 ? "Todo" : "Todometer"}
+          {items.length > 0 ? fmt("zaicode.todoGauge.todoWord") : fmt("zaicode.todoGauge.todometerWord")}
         </span>
         <div
           className="min-w-0 flex-1"
@@ -273,7 +282,7 @@ export function ZaicodeQueueTodometer({
           aria-valuemin={0}
           aria-valuemax={Math.max(1, items.length)}
           aria-valuenow={done}
-          aria-label={`Todo ${done}/${items.length}`}
+          aria-label={fmt("zaicode.todoGauge.todoWord") + ` ${done}/${items.length}`}
         >
           {items.length > 0 ? (
             <ZaicodeTodoCells items={items} className="h-2.5" />
@@ -285,8 +294,8 @@ export function ZaicodeQueueTodometer({
       <button
         type="button"
         className="shrink-0 whitespace-nowrap border border-border bg-card px-1.5 py-0.5 tabular-nums text-foreground-subtle hover:text-foreground focus-visible:text-foreground"
-        aria-label={`Open todo board: ${done}/${items.length} done`}
-        title="Show / hide the todo list"
+        aria-label={fmt("zaicode.todoGauge.openBoardAria", { done, total: items.length })}
+        title={fmt("zaicode.todoGauge.showHideTitle")}
         onClick={toggleZaicodeTodoDock}
       >
         <strong className="font-normal text-foreground">{done}</strong>/{items.length}
@@ -332,6 +341,8 @@ function ZaicodeTodoColumn({
   items: readonly ZaicodeTodoItem[];
   anchorRef: { current: HTMLDivElement | null };
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const [box, setBox] = useState<ColumnBox | null>(null);
   useLayoutEffect(() => {
     const anchor = anchorRef.current;
@@ -384,8 +395,8 @@ function ZaicodeTodoColumn({
       type="button"
       data-zaicode-todo-column
       onClick={toggleZaicodeTodoDock}
-      title={`Todo ${done}/${items.length} — click to show / hide the list`}
-      aria-label={`Todo ${done}/${items.length}: show or hide the todo list`}
+      title={fmt("zaicode.todoGauge.columnTitle", { done, total: items.length })}
+      aria-label={fmt("zaicode.todoGauge.columnAria", { done, total: items.length })}
       className={cn("fixed flex flex-col border border-[var(--zaicode-bevel-dark,#000)] bg-black p-[2px]", zaicodeLayerClass("gauge"))}
       style={{ left: box.left, top: box.top, width: COLUMN_WIDTH, height: box.height }}
     >

@@ -16,7 +16,8 @@ import { openZaicodeWorkspaceView } from "../zaicodeActions.js";
 import { projectNameOf } from "../zaicodeEngines.js";
 import { ZaicodeHomeCard, ZaicodeTruthValue } from "./ZaicodeHomeCards.js";
 import { ZaicodeUsageScope } from "./ZaicodeScopePanel.js";
-import { formatZaicodePercent, formatZaicodeRatio, formatZaicodeRuntime, type ZaicodeHomeTruth } from "./zaicodeHomeModel.js";
+import { zaicodeHomeIsNotEnoughData, formatZaicodePercent, formatZaicodeRatio, formatZaicodeRuntime, type ZaicodeHomeTruth } from "./zaicodeHomeModel.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { useZaicodeHomePrefs } from "./zaicodeHomePrefs.js";
 import type { ZaicodeHomeJournalEvent } from "./zaicodeHomeJournal.js";
 
@@ -27,13 +28,19 @@ import type { ZaicodeHomeJournalEvent } from "./zaicodeHomeJournal.js";
  * denominator of zero reads "not enough data", never 0 %.
  */
 
-const MEASURE_LABEL: Record<ZaicodeStreakMeasure, string> = {
-  activity: "Activity",
-  tokens: "Tokens",
-  tasks: "Tasks done",
-  runs: "Runs",
-  runtime: "Runtime",
+const MEASURE_LABEL_ID: Record<ZaicodeStreakMeasure, string> = {
+  activity: "zaicode.home.widget.streak.label",
+  tokens: "zaicode.home.settings.measure.tokens",
+  tasks: "zaicode.home.settings.measure.tasks",
+  runs: "zaicode.home.settings.measure.runs",
+  runtime: "zaicode.home.settings.measure.runtime",
 };
+
+/** Format a model "not enough data" sentinel or a plain number string. */
+type ZaicodeFmt = (id: string, values?: Record<string, string | number>) => string;
+function fmtHomeValue(fmt: ZaicodeFmt, text: string): string {
+  return zaicodeHomeIsNotEnoughData(text) ? fmt(text) : text;
+}
 
 function statsTruth(stats: ZaicodeHomeStats | null, error: string | null): ZaicodeHomeTruth {
   if (!stats) return "unavailable";
@@ -47,28 +54,30 @@ function exact(value: number): string {
 }
 
 function TokenTile({ label, totals, truth }: { label: string; totals: ZaicodeStatsTotals; truth: ZaicodeHomeTruth }) {
+  const { intl } = useZCodeIntl();
+  const fmt: ZaicodeFmt = (id, values) => intl.formatMessage({ id }, values);
   return (
     <div
       className="flex min-w-[92px] flex-1 flex-col border border-border/70 bg-background px-1.5 py-1"
-      title={`${label}: ${exact(totals.tokens)} tokens (in ${exact(totals.input)} · out ${exact(totals.output)} · cache read ${exact(totals.cacheRead)} · cache write ${exact(totals.cacheWrite)})\n${exact(totals.requests)} model requests · ${exact(totals.turns)} turns · ${totals.jobsDone} queue runs done`}
+      title={fmt("zaicode.home.stats.tileTitle", { label, tokens: exact(totals.tokens), input: exact(totals.input), output: exact(totals.output), cacheRead: exact(totals.cacheRead), cacheWrite: exact(totals.cacheWrite), requests: exact(totals.requests), turns: exact(totals.turns), jobs: totals.jobsDone })}
     >
       <span className="text-[10px] tracking-wide text-foreground-subtlest">{label.toUpperCase()}</span>
       <ZaicodeTruthValue truth={truth} className="text-ui-base text-foreground">
         {formatZaicodeCompactCount(totals.tokens)}
       </ZaicodeTruthValue>
       <span className="truncate text-[10px] text-foreground-subtlest">
-        {formatZaicodeCompactCount(totals.requests)} req · {totals.jobsDone} done
+        {fmt("zaicode.home.stats.tileDone", { requests: formatZaicodeCompactCount(totals.requests), jobs: totals.jobsDone })}
       </span>
     </div>
   );
 }
 
 const RIBBON_PERIODS = [
-  ["today", "Today"],
-  ["yesterday", "Yday"],
-  ["week", "Week"],
-  ["month", "Month"],
-  ["all", "All"],
+  ["today", "zaicode.home.stats.ribbonToday"],
+  ["yesterday", "zaicode.home.stats.ribbonYday"],
+  ["week", "zaicode.home.stats.ribbonWeek"],
+  ["month", "zaicode.home.stats.ribbonMonth"],
+  ["all", "zaicode.home.stats.ribbonAll"],
 ] as const;
 
 /**
@@ -76,14 +85,16 @@ const RIBBON_PERIODS = [
  * preset is on. Same numbers and truth marks as the Tokens & work card.
  */
 export function ZaicodeHomeTokenRibbon({ stats, error }: { stats: ZaicodeHomeStats | null; error: string | null }) {
+  const { intl } = useZCodeIntl();
   if (!stats) return null;
   const truth = statsTruth(stats, error);
   return (
-    <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 tabular-nums" data-zaicode-token-ribbon aria-label="Tokens">
-      {RIBBON_PERIODS.map(([key, label]) => {
+    <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 tabular-nums" data-zaicode-token-ribbon aria-label={intl.formatMessage({ id: "zaicode.home.settings.measure.tokens" })}>
+      {RIBBON_PERIODS.map(([key, labelId]) => {
         const totals = stats.periods[key];
+        const label = intl.formatMessage({ id: labelId });
         return (
-          <span key={key} className="flex items-baseline gap-1" title={`${label}: ${exact(totals.tokens)} tokens · ${exact(totals.requests)} model requests`}>
+          <span key={key} className="flex items-baseline gap-1" title={intl.formatMessage({ id: "zaicode.home.stats.ribbonTitle" }, { label, tokens: exact(totals.tokens), requests: exact(totals.requests) })}>
             <span className="text-[10px] tracking-wide text-foreground-subtlest">{label.toUpperCase()}</span>
             <ZaicodeTruthValue truth={truth} className="text-foreground">
               {formatZaicodeCompactCount(totals.tokens)}
@@ -96,20 +107,23 @@ export function ZaicodeHomeTokenRibbon({ stats, error }: { stats: ZaicodeHomeSta
 }
 
 export function ZaicodeHomeStats({ stats, error }: { stats: ZaicodeHomeStats | null; error: string | null }) {
+  const { intl } = useZCodeIntl();
+  const fmt: ZaicodeFmt = (id, values) => intl.formatMessage({ id }, values);
+  const M = (id: string, values?: Record<string, string | number>) => fmt(id, values);
   const range = useZaicodeHomePrefs((state) => state.statsRange);
   const update = useZaicodeHomePrefs((state) => state.update);
   const truth = statsTruth(stats, error);
   if (!stats) {
     return (
-      <ZaicodeHomeCard title="Tokens & work" widget="stats">
-        <span className="text-foreground-subtle">{error ? `Statistics unavailable: ${error}` : "Reading local statistics…"}</span>
+      <ZaicodeHomeCard title={M("zaicode.home.widget.stats.label")} widget="stats">
+        <span className="text-foreground-subtle">{error ? M("zaicode.home.stats.unavailableError", { error }) : M("zaicode.home.stats.reading")}</span>
       </ZaicodeHomeCard>
     );
   }
   if (stats.eventCount === 0) {
     return (
-      <ZaicodeHomeCard title="Tokens & work" widget="stats">
-        <span className="text-foreground-subtle">Statistics start locally with your first run.</span>
+      <ZaicodeHomeCard title={M("zaicode.home.widget.stats.label")} widget="stats">
+        <span className="text-foreground-subtle">{M("zaicode.home.stats.startLocally")}</span>
       </ZaicodeHomeCard>
     );
   }
@@ -117,19 +131,19 @@ export function ZaicodeHomeStats({ stats, error }: { stats: ZaicodeHomeStats | n
   const coverage = stats.coverage.share;
   return (
     <ZaicodeHomeCard
-      title="Tokens & work"
+      title={M("zaicode.home.widget.stats.label")}
       widget="stats"
-      right={coverage !== null && coverage < 0.995 ? `${formatZaicodePercent(coverage)} measured` : "measured"}
+      right={coverage !== null && coverage < 0.995 ? M("zaicode.home.stats.measuredSuffix", { percent: fmtHomeValue(M, formatZaicodePercent(coverage)) }) : M("zaicode.home.stats.measuredPlain")}
     >
       <div className="flex flex-wrap gap-1">
-        <TokenTile label="Today" totals={stats.periods.today} truth={truth} />
-        <TokenTile label="Yesterday" totals={stats.periods.yesterday} truth={truth} />
-        <TokenTile label="Week" totals={stats.periods.week} truth={truth} />
-        <TokenTile label="Month" totals={stats.periods.month} truth={truth} />
-        <TokenTile label="All time" totals={stats.periods.all} truth={truth} />
+        <TokenTile label={M("zaicode.home.stats.ribbonToday")} totals={stats.periods.today} truth={truth} />
+        <TokenTile label={M("zaicode.home.stats.ribbonYday")} totals={stats.periods.yesterday} truth={truth} />
+        <TokenTile label={M("zaicode.home.stats.ribbonWeek")} totals={stats.periods.week} truth={truth} />
+        <TokenTile label={M("zaicode.home.stats.ribbonMonth")} totals={stats.periods.month} truth={truth} />
+        <TokenTile label={fmt("zaicode.homeStatsCards.allTime")} totals={stats.periods.all} truth={truth} />
       </div>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-foreground-subtle">
-        <span role="group" aria-label="Range" className="flex gap-px">
+        <span role="group" aria-label={M("zaicode.home.stats.rangeAria")} className="flex gap-px">
           {(["today", "week", "month", "all"] as const).map((value) => (
             <button
               key={value}
@@ -138,37 +152,48 @@ export function ZaicodeHomeStats({ stats, error }: { stats: ZaicodeHomeStats | n
               className={cn("border px-1", range === value ? "border-[var(--zaicode-highlight,var(--color-border-hover))] text-foreground" : "border-border hover:text-foreground")}
               onClick={() => update({ statsRange: value })}
             >
-              {value}
+              {M(`zaicode.home.stats.range${value[0]!.toUpperCase()}${value.slice(1)}`)}
             </button>
           ))}
         </span>
-        <span title="Input / output / cache read tokens of the chosen range">
-          in {formatZaicodeCompactCount(period.input)} · out {formatZaicodeCompactCount(period.output)} · cache {formatZaicodeCompactCount(period.cacheRead)}
+        <span title={M("zaicode.home.stats.ioHint")}>
+          {M("zaicode.home.stats.ioLine", { input: formatZaicodeCompactCount(period.input), output: formatZaicodeCompactCount(period.output), cache: formatZaicodeCompactCount(period.cacheRead) })}
         </span>
-        <span title="Queue runs + CLI worker sessions (autonomous runtime) · model generation time">
-          agents {formatZaicodeRuntime(period.agentMs)} · model {formatZaicodeRuntime(period.modelMs)}
+        <span title={M("zaicode.home.stats.agentRuntimeHint")}>
+          {M("zaicode.home.stats.agentRuntimeLine", { agent: formatZaicodeRuntime(period.agentMs), model: formatZaicodeRuntime(period.modelMs) })}
         </span>
         <span>
-          {period.jobsDone} done · {period.jobsFailed} failed · {period.workerSessions} worker session(s)
+          {M("zaicode.home.stats.jobsLine", { done: period.jobsDone, failed: period.jobsFailed, workers: period.workerSessions })}
         </span>
       </div>
       <ZaicodeUsageScope />
       <span className="text-[10px] text-foreground-subtlest" title={stats.sources.map((source) => `${source.label}: ${source.state} — ${source.detail}`).join("\n")}>
-        Local only. Tokens: in-app model requests (agent usage store). CLI workers report no token counts
-        {stats.coverage.unmeasuredMs > 0 ? ` (${formatZaicodeRuntime(stats.coverage.unmeasuredMs)} unmeasured)` : ""}.
+        {M("zaicode.home.stats.localNote")}
+        {stats.coverage.unmeasuredMs > 0 ? M("zaicode.home.stats.unmeasuredSuffix", { duration: formatZaicodeRuntime(stats.coverage.unmeasuredMs) }) : ""}.
       </span>
     </ZaicodeHomeCard>
   );
 }
 
-/** "1 turn", "2 turns" (T-133: the day line read "1 turns"). */
-export function zaicodeCount(count: number, noun: string): string {
-  return `${count} ${noun}${count === 1 ? "" : "s"}`;
+/** Format a day count via bundle ids: "request" | "turn" | "worker session". */
+export function zaicodeCountId(count: number, kind: "request" | "turn" | "workerSession"): string {
+  return kind === "request" ? "zaicode.home.stats.countRequest" : kind === "turn" ? "zaicode.home.stats.countTurn" : "zaicode.home.stats.countWorkerSession";
 }
 
-export function dayTitle(day: ZaicodeStatsDay, measure: ZaicodeStreakMeasure): string {
+/** Day tooltip ids + values (the caller formats them). */
+export function dayTitleParts(day: ZaicodeStatsDay, measure: ZaicodeStreakMeasure): { id: string; values: Record<string, string | number> } {
   const t = day.totals;
-  return `${day.date}: ${exact(t.tokens)} tokens · ${zaicodeCount(t.requests, "request")} · ${zaicodeCount(t.turns, "turn")} · ${t.jobsDone} tasks done · ${zaicodeCount(t.workerSessions, "worker session")} · runtime ${formatZaicodeRuntime(t.agentMs + t.modelMs)}${measure !== "activity" ? ` · ${MEASURE_LABEL[measure]}: ${exact(zaicodeStreakValue(t, measure))}` : ""}`;
+  const base = {
+    date: day.date,
+    tokens: exact(t.tokens),
+    requests: zaicodeCountId(t.requests, "request"),
+    turns: zaicodeCountId(t.turns, "turn"),
+    jobs: t.jobsDone,
+    workers: zaicodeCountId(t.workerSessions, "workerSession"),
+    runtime: formatZaicodeRuntime(t.agentMs + t.modelMs),
+  };
+  if (measure === "activity") return { id: "zaicode.home.stats.dayTitle", values: base };
+  return { id: "zaicode.home.stats.dayTitleMeasure", values: { ...base, measure: MEASURE_LABEL_ID[measure], value: exact(zaicodeStreakValue(t, measure)) } };
 }
 
 const LEVEL_COLORS = [
@@ -180,6 +205,15 @@ const LEVEL_COLORS = [
 ];
 
 export function ZaicodeHomeStreak({ stats }: { stats: ZaicodeHomeStats | null }) {
+  const { intl } = useZCodeIntl();
+  const fmt: ZaicodeFmt = (id, values) => intl.formatMessage({ id }, values);
+  const dayText = (day: ZaicodeStatsDay, m: ZaicodeStreakMeasure) => {
+    const parts = dayTitleParts(day, m);
+    const v = { ...parts.values };
+    for (const k of ["requests", "turns", "workers"] as const) v[k] = fmt(String(v[k]), { count: (v[k] === "zaicode.home.stats.countRequest" ? day.totals.requests : v[k] === "zaicode.home.stats.countTurn" ? day.totals.turns : day.totals.workerSessions) });
+    if (typeof v.measure === "string" && String(v.measure).startsWith("zaicode.")) v.measure = fmt(String(v.measure));
+    return fmt(parts.id, v);
+  };
   const measure = useZaicodeHomePrefs((state) => state.streakMeasure);
   const update = useZaicodeHomePrefs((state) => state.update);
   const [focus, setFocus] = useState<number | null>(null);
@@ -201,12 +235,12 @@ export function ZaicodeHomeStreak({ stats }: { stats: ZaicodeHomeStats | null })
   };
   return (
     <ZaicodeHomeCard
-      title="Activity"
+      title={fmt("zaicode.home.widget.streak.label")}
       widget="streak"
-      right={`streak ${stats.streak.current}d · longest ${stats.streak.longest}d · ${stats.streak.activeDays} active day(s)`}
+      right={fmt("zaicode.home.stats.streakRight", { current: stats.streak.current, longest: stats.streak.longest, days: stats.streak.activeDays })}
     >
       <div className="flex flex-wrap items-center gap-1 text-foreground-subtle">
-        <span>Measure</span>
+        <span>{fmt("zaicode.home.stats.measureLabel")}</span>
         {ZAICODE_STREAK_MEASURES.map((value) => (
           <button
             key={value}
@@ -215,13 +249,13 @@ export function ZaicodeHomeStreak({ stats }: { stats: ZaicodeHomeStats | null })
             className={cn("border px-1", measure === value ? "border-[var(--zaicode-highlight,var(--color-border-hover))] text-foreground" : "border-border hover:text-foreground")}
             onClick={() => update({ streakMeasure: value })}
           >
-            {MEASURE_LABEL[value]}
+            {fmt(MEASURE_LABEL_ID[value])}
           </button>
         ))}
       </div>
       <div
         role="grid"
-        aria-label={`Activity by day, ${MEASURE_LABEL[measure]}. Arrow keys move between days.`}
+        aria-label={fmt("zaicode.home.stats.activityByDay", { measure: fmt(MEASURE_LABEL_ID[measure]) })}
         tabIndex={0}
         onKeyDown={onKey}
         className="grid w-max max-w-full gap-[2px] overflow-x-auto pb-0.5 outline-none focus-visible:outline focus-visible:outline-1 focus-visible:outline-[var(--zaicode-highlight,var(--color-border-hover))]"
@@ -232,8 +266,8 @@ export function ZaicodeHomeStreak({ stats }: { stats: ZaicodeHomeStats | null })
             <span
               key={cell.day.date}
               role="gridcell"
-              aria-label={dayTitle(cell.day, measure)}
-              title={dayTitle(cell.day, measure)}
+              aria-label={dayText(cell.day, measure)}
+              title={dayText(cell.day, measure)}
               onMouseEnter={() => setFocus(cell.index)}
               className={cn("size-[10px] border", cell.index === days.length - 1 ? "border-[var(--zaicode-highlight,var(--color-warning))]" : "border-black/30", focus === cell.index && "outline outline-1 outline-foreground")}
               style={{ background: LEVEL_COLORS[zaicodeIntensity(values[cell.index] ?? 0, max)] }}
@@ -243,7 +277,7 @@ export function ZaicodeHomeStreak({ stats }: { stats: ZaicodeHomeStats | null })
           ),
         )}
       </div>
-      {detail ? <span className="truncate text-foreground-subtle">{dayTitle(detail, measure)}</span> : null}
+      {detail ? <span className="truncate text-foreground-subtle">{dayText(detail, measure)}</span> : null}
     </ZaicodeHomeCard>
   );
 }
@@ -258,49 +292,55 @@ function Fact({ label, value, formula }: { label: string; value: string; formula
 }
 
 export function ZaicodeHomeNerdStats({ stats }: { stats: ZaicodeHomeStats | null }) {
+  const { intl } = useZCodeIntl();
+  const fmt: ZaicodeFmt = (id, values) => intl.formatMessage({ id }, values);
+  const ned = () => fmt("zaicode.home.stats.notEnoughData");
   if (!stats || stats.eventCount === 0) return null;
   const d = stats.derived;
-  const hour = d.peakHour === null ? "not enough data" : `${String(d.peakHour).padStart(2, "0")}:00–${String((d.peakHour + 1) % 24).padStart(2, "0")}:00`;
+  const hour = d.peakHour === null ? ned() : `${String(d.peakHour).padStart(2, "0")}:00–${String((d.peakHour + 1) % 24).padStart(2, "0")}:00`;
   return (
-    <ZaicodeHomeCard title="Numbers" widget="nerd" right="hover a line for its formula">
+    <ZaicodeHomeCard title={fmt("zaicode.home.widget.nerd.label")} widget="nerd" right={fmt("zaicode.home.stats.hoverFormulaRight")}>
       <div className="flex flex-col">
-        <Fact label="Current / longest streak" value={`${stats.streak.current}d / ${stats.streak.longest}d`} formula="Consecutive local days with at least one recorded event (current: ending today, or yesterday while today is empty)" />
-        <Fact label="Tokens today vs yesterday" value={formatZaicodeRatio(d.tokensTodayVsYesterday)} formula="today tokens ÷ yesterday tokens" />
-        <Fact label="Last 7 days vs the 7 before" value={formatZaicodeRatio(d.tokensWeekVsPreviousWeek)} formula="tokens of the last 7 days ÷ tokens of the 7 days before them" />
-        <Fact label="Queue run success" value={formatZaicodePercent(d.jobSuccessRate)} formula="runs done ÷ (runs done + runs failed), all time" />
-        <Fact label="Model request failures" value={formatZaicodePercent(d.requestFailureRate)} formula="failed model requests ÷ all model requests, all time" />
-        <Fact label="Cache share" value={formatZaicodePercent(d.cacheShare)} formula="cache-read tokens ÷ (input + cache-read + cache-write tokens), all time" />
-        <Fact label="Tasks per 1M tokens" value={d.jobsPerMillionTokens === null ? "not enough data" : d.jobsPerMillionTokens.toFixed(2)} formula="queue runs done ÷ (measured tokens ÷ 1,000,000), all time" />
-        <Fact label="Recovered runs" value={String(d.recoveredRuns)} formula="queue runs that finished OK as a retry of an earlier run" />
-        <Fact label="Average run" value={formatZaicodeRuntime(d.averageJobMs)} formula="queue run time ÷ finished queue runs" />
-        <Fact label="Longest autonomous run" value={formatZaicodeRuntime(d.longestRunMs)} formula="longest queue run or CLI worker session" />
-        <Fact label="Peak hour" value={hour} formula="local hour with the most model requests, all time" />
-        <Fact label="Busiest day" value={d.busiestDay ? `${d.busiestDay.date} · ${formatZaicodeCompactCount(d.busiestDay.tokens)}` : "not enough data"} formula="local date with the most tokens" />
-        <Fact label="Most used model" value={d.mostUsedModel ? d.mostUsedModel.key : "not enough data"} formula="provider / model with the most tokens" />
-        <Fact label="Most active project" value={d.mostActiveProject ? projectNameOf(d.mostActiveProject.key) : "not enough data"} formula="project folder with the most tokens (then events)" />
+        <Fact label={fmt("zaicode.home.stats.fact.streak.label")} value={`${stats.streak.current}d / ${stats.streak.longest}d`} formula={fmt("zaicode.home.stats.fact.streak.formula")} />
+        <Fact label={fmt("zaicode.home.stats.fact.tokensVs.label")} value={fmtHomeValue(fmt, formatZaicodeRatio(d.tokensTodayVsYesterday))} formula={fmt("zaicode.home.stats.fact.tokensVs.formula")} />
+        <Fact label={fmt("zaicode.home.stats.fact.weekVs.label")} value={fmtHomeValue(fmt, formatZaicodeRatio(d.tokensWeekVsPreviousWeek))} formula={fmt("zaicode.home.stats.fact.weekVs.formula")} />
+        <Fact label={fmt("zaicode.home.stats.fact.queueSuccess.label")} value={fmtHomeValue(fmt, formatZaicodePercent(d.jobSuccessRate))} formula={fmt("zaicode.home.stats.fact.queueSuccess.formula")} />
+        <Fact label={fmt("zaicode.home.stats.fact.requestFail.label")} value={fmtHomeValue(fmt, formatZaicodePercent(d.requestFailureRate))} formula={fmt("zaicode.home.stats.fact.requestFail.formula")} />
+        <Fact label={fmt("zaicode.home.stats.fact.cacheShare.label")} value={fmtHomeValue(fmt, formatZaicodePercent(d.cacheShare))} formula={fmt("zaicode.home.stats.fact.cacheShare.formula")} />
+        <Fact label={fmt("zaicode.home.stats.fact.tasksPer1m.label")} value={d.jobsPerMillionTokens === null ? ned() : d.jobsPerMillionTokens.toFixed(2)} formula={fmt("zaicode.home.stats.fact.tasksPer1m.formula")} />
+        <Fact label={fmt("zaicode.home.stats.fact.recovered.label")} value={String(d.recoveredRuns)} formula={fmt("zaicode.home.stats.fact.recovered.formula")} />
+        <Fact label={fmt("zaicode.home.stats.fact.averageRun.label")} value={formatZaicodeRuntime(d.averageJobMs)} formula={fmt("zaicode.home.stats.fact.averageRun.formula")} />
+        <Fact label={fmt("zaicode.home.stats.fact.longestRun.label")} value={formatZaicodeRuntime(d.longestRunMs)} formula={fmt("zaicode.home.stats.fact.longestRun.formula")} />
+        <Fact label={fmt("zaicode.home.stats.fact.peakHour.label")} value={hour} formula={fmt("zaicode.home.stats.fact.peakHour.formula")} />
+        <Fact label={fmt("zaicode.home.stats.fact.busiestDay.label")} value={d.busiestDay ? `${d.busiestDay.date} · ${formatZaicodeCompactCount(d.busiestDay.tokens)}` : ned()} formula={fmt("zaicode.home.stats.fact.busiestDay.formula")} />
+        <Fact label={fmt("zaicode.home.stats.fact.mostModel.label")} value={d.mostUsedModel ? d.mostUsedModel.key : ned()} formula={fmt("zaicode.home.stats.fact.mostModel.formula")} />
+        <Fact label={fmt("zaicode.home.stats.fact.mostProject.label")} value={d.mostActiveProject ? projectNameOf(d.mostActiveProject.key) : ned()} formula={fmt("zaicode.home.stats.fact.mostProject.formula")} />
       </div>
     </ZaicodeHomeCard>
   );
 }
 
-const JOURNAL_LABEL: Record<string, string> = {
-  "agent.done": "turn finished",
-  "agent.failed": "turn failed",
-  "agent.question": "question for you",
-  "agent.human": "permission needed",
-  "limits.refill": "quota refilled",
-  "limits.low": "quota low",
-  "autostart.fire": "schedule fired",
-  "autostart.missed": "schedule missed",
-  "router.free": "free model added",
-  "router.ready": "SAIFREN ready",
-  "saimail.new": "SAIMAIL letter",
+export const JOURNAL_LABEL_ID: Record<string, string> = {
+  "agent.done": "zaicode.home.stats.journal.agentDone",
+  "agent.failed": "zaicode.home.stats.journal.agentFailed",
+  "agent.question": "zaicode.home.stats.journal.agentQuestion",
+  "agent.human": "zaicode.home.stats.journal.agentHuman",
+  "limits.refill": "zaicode.home.stats.journal.limitsRefill",
+  "limits.low": "zaicode.home.stats.journal.limitsLow",
+  "autostart.fire": "zaicode.home.stats.journal.autostartFire",
+  "autostart.missed": "zaicode.home.stats.journal.autostartMissed",
+  "router.free": "zaicode.home.stats.journal.routerFree",
+  "router.ready": "zaicode.home.stats.journal.routerReady",
+  "saimail.new": "zaicode.home.stats.journal.saimailNew",
 };
 
 export interface ZaicodeHomeTimelineLine {
   key: string;
   at: number;
-  text: string;
+  /** Bundle id + values, or the raw title when the scenario has no label. */
+  textId?: string;
+  textValues?: Record<string, string | number>;
+  text?: string;
   detail: string;
   bad: boolean;
   duration: number | null;
@@ -312,31 +352,40 @@ export function zaicodeHomeTimeline(
   journal: readonly ZaicodeHomeJournalEvent[],
 ): ZaicodeHomeTimelineLine[] {
   const lines: ZaicodeHomeTimelineLine[] = activity.map((entry) => {
-    const what =
-      entry.kind === "worker.session"
-        ? `${entry.engine ?? "worker"} session ${entry.result === "failed" ? "failed" : "ended"}`
-        : entry.result === "completed"
-          ? entry.recovered
-            ? "run recovered"
-            : "run done"
-          : entry.result === "cancelled"
-            ? "run cancelled"
-            : "run failed";
-    return {
+    const project = entry.project ? projectNameOf(entry.project) : undefined;
+    const base: Omit<ZaicodeHomeTimelineLine, "textId" | "textValues" | "text"> = {
       key: entry.id,
       at: entry.at,
-      text: `${what}${entry.project ? ` · ${projectNameOf(entry.project)}` : ""}`,
       detail: [entry.failure, entry.project].filter(Boolean).join("\n"),
       bad: entry.result === "failed",
       duration: entry.durationMs,
     };
+    if (entry.kind === "worker.session") {
+      const workerLine: ZaicodeHomeTimelineLine = {
+        ...base,
+        textId: entry.result === "failed" ? "zaicode.home.stats.timeline.workerFailed" : "zaicode.home.stats.timeline.workerEnded",
+        textValues: { engine: entry.engine ?? "zaicode.home.stats.timeline.workerFallback", project: project ?? "" },
+      };
+      return workerLine;
+    }
+    const id =
+      entry.result === "completed"
+        ? entry.recovered
+          ? "zaicode.home.stats.timeline.runRecovered"
+          : "zaicode.home.stats.timeline.runDone"
+        : entry.result === "cancelled"
+          ? "zaicode.home.stats.timeline.runCancelled"
+          : "zaicode.home.stats.timeline.runFailed";
+    const runLine: ZaicodeHomeTimelineLine = { ...base, textId: id, textValues: { project: project ?? "" } };
+    return runLine;
   });
   for (const event of journal) {
     const repeats = event.count && event.count > 1 ? ` ×${event.count}` : "";
     lines.push({
       key: `j-${event.scenario}-${event.at}`,
       at: event.at,
-      text: `${JOURNAL_LABEL[event.scenario] ?? event.scenario} · ${event.title}${repeats}`,
+      textId: "zaicode.home.stats.timeline.journalLine",
+      textValues: { label: JOURNAL_LABEL_ID[event.scenario] ?? event.scenario, title: event.title, repeats },
       detail: event.body,
       bad: event.scenario === "agent.failed" || event.scenario === "autostart.missed" || event.scenario === "limits.low",
       duration: null,
@@ -346,14 +395,24 @@ export function zaicodeHomeTimeline(
 }
 
 export function ZaicodeHomeActivity({ lines, now }: { lines: readonly ZaicodeHomeTimelineLine[]; now: number }) {
+  const { intl } = useZCodeIntl();
+  const fmt: ZaicodeFmt = (id, values) => intl.formatMessage({ id }, values);
+  const lineText = (line: ZaicodeHomeTimelineLine) => {
+    if (!line.textId) return line.text ?? "";
+    const v = { ...(line.textValues ?? {}) };
+    if (typeof v.engine === "string" && String(v.engine).startsWith("zaicode.")) v.engine = fmt(String(v.engine));
+    if (typeof v.label === "string" && String(v.label).startsWith("zaicode.")) v.label = fmt(String(v.label));
+    const core = fmt(line.textId, v);
+    return v.project ? `${core}${fmt("zaicode.home.stats.timeline.projectSuffix", { project: String(v.project) })}` : core;
+  };
   if (lines.length === 0) return null;
   return (
-    <ZaicodeHomeCard title="Recent" widget="activity" onOpen={() => void openZaicodeWorkspaceView()} openLabel="Open the ZAICODE workspace">
+    <ZaicodeHomeCard title={fmt("zaicode.home.widget.activity.label")} widget="activity" onOpen={() => void openZaicodeWorkspaceView()} openLabel={fmt("zaicode.home.scheduler.openWorkspace")}>
       <ul className="flex flex-col gap-0.5">
         {lines.slice(0, 12).map((line) => (
           <li key={line.key} className="flex min-w-0 gap-2" title={line.detail || undefined}>
-            <span className="min-w-[64px] shrink-0 whitespace-nowrap tabular-nums text-foreground-subtlest">{formatZaicodeDuration(Math.max(0, now - line.at))} ago</span>
-            <span className={cn("min-w-0 flex-1 truncate", line.bad ? "text-destructive" : "text-foreground")}>{line.text}</span>
+            <span className="min-w-[64px] shrink-0 whitespace-nowrap tabular-nums text-foreground-subtlest">{fmt("zaicode.home.stats.timeline.ago", { duration: formatZaicodeDuration(Math.max(0, now - line.at)) })}</span>
+            <span className={cn("min-w-0 flex-1 truncate", line.bad ? "text-destructive" : "text-foreground")}>{lineText(line)}</span>
             {line.duration !== null ? <span className="shrink-0 tabular-nums text-foreground-subtlest">{formatZaicodeRuntime(line.duration)}</span> : null}
           </li>
         ))}

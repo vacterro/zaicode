@@ -50,6 +50,7 @@ export interface ZaicodeCrashResumeStep {
 
 /** Pure: what to continue after a crash, oldest cut first. */
 import { isZaicodeCleanupInProgress, isSessionRetired } from "./zaicodeCleanupFence.js";
+import { zaicodeActiveText } from "../i18n/activeText.js";
 
 export function planZaicodeCrashResume(
   sessions: readonly ZaicodeSessionBrief[],
@@ -189,7 +190,7 @@ export function useZaicodeCrashResume(): void {
         const steps = look().filter((step) => candidates.has(step.sessionId));
         if (steps.length === 0) return;
         logger.info("[zaicode] auto-continue after a crash", { sessions: steps.map((step) => step.sessionId) });
-        toast(`Auto-continue after a crash: ${steps.length} session(s) cut off mid-turn…`, { durationMs: 6000 });
+        toast(zaicodeActiveText("zaicode.crashResume.autoContinueAfterACrash", { count: steps.length }), { durationMs: 6000 });
         void runSteps(steps).then(({ sent, failed }) => {
           toast(
             [`Auto-continue after a crash: ${sent.length} continued${failed.length ? `, ${failed.length} failed` : ""}`, ...sent, ...failed].join("\n"),

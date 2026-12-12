@@ -15,6 +15,7 @@ import type {
 } from "@zcode/shared";
 import { ZAICODE_JOB_GLOBAL_CONCURRENCY_DEFAULT, zaicodeAuditCampaignIsActive } from "@zcode/shared";
 import { logger } from "@/logger.js";
+import { zaicodeActiveText } from "@/i18n/activeText.js";
 import { playZaicodeSound } from "./zaicodeSoundBus.js";
 import { uiMemoryDiagnosticsRegistry } from "@/lib/memoryDiagnostics.js";
 
@@ -359,7 +360,7 @@ export const useZaicodeAuditStore = create<ZaicodeAuditStoreState>((set, get) =>
             set({
               loading: false,
               syncState: lastTrustedSnapshot ? "STALE" : "HOST_UNAVAILABLE",
-              error: `Host unavailable: ${err}`,
+              error: zaicodeActiveText("zaicode.auditStore.hostUnavailableToast", { error: err }),
             });
             return;
           }
@@ -401,7 +402,7 @@ export const useZaicodeAuditStore = create<ZaicodeAuditStoreState>((set, get) =>
               autoWaves: state.autoWaves !== false,
               loading: false,
               syncState: "PARTIAL",
-              error: `Partial update: ${err}`,
+              error: zaicodeActiveText("zaicode.auditStore.partialUpdateToast", { error: err }),
               generation: thisGen,
             });
             return;

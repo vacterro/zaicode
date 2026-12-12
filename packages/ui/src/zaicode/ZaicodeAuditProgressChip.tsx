@@ -2,6 +2,7 @@ import { DesktopCommandIds } from "@zcode/shared";
 import { openAIDirectorForWorkspace } from "./zaicodeActions.js";
 import type { ZaicodeAuditProgress } from "./zaicodeAuditStore.js";
 import type { ZaicodeDirectorWatching } from "./zaicodeDirectorWatching.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 /**
  * T-288 (SRC-201): the "A3 x/y" audit-wave chip on a project row.
@@ -36,6 +37,8 @@ export function ZaicodeAuditProgressChip({
   workspaceKey?: string | null;
   workspacePath?: string | null;
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   // T-607: a Director campaign is often planned or waiting with no audit wave
   // yet, so the old A3-progress-only visibility would hide the one fact the
   // operator asked for — what the Director is doing on this project.
@@ -47,8 +50,8 @@ export function ZaicodeAuditProgressChip({
       <button
         type="button"
         className="inline-flex min-w-[78px] shrink-0 cursor-pointer items-center justify-center whitespace-nowrap border border-[#a06a20] bg-[#2b2111] px-1 text-[10px] leading-3 text-[#f0c040] hover:bg-[#3a2c16] focus-visible:outline focus-visible:outline-1 focus-visible:outline-[#f0c040]"
-        title={`${watching.detail} Click to open AI Director on this project.`}
-        aria-label={`AI Director on this project: ${watching.detail}. Open the AI Director workspace.`}
+        title={`${watching.detailId ? fmt(watching.detailId, watching.detailValues) : watching.detail}${fmt("zaicode.auditProgress.openDirectorSuffix")}`}
+        aria-label={fmt("zaicode.auditProgress.directorOnProject", { detail: watching.detailId ? fmt(watching.detailId, watching.detailValues) : watching.detail })}
         data-zaicode-director-watching={watching.kind}
         data-zaicode-director-audits={watching.openAudits}
         data-zaicode-director-workspace={workspaceKey ?? undefined}
@@ -71,7 +74,7 @@ export function ZaicodeAuditProgressChip({
           });
         }}
       >
-        {watching.label}
+        {fmt(watching.labelId, watching.labelValues)}
       </button>
     );
   }
@@ -83,7 +86,7 @@ export function ZaicodeAuditProgressChip({
           ? "border border-[#a06a20] bg-[#2b2111] px-0.5 text-[10px] leading-3 text-[#f0c040]"
           : "border border-border px-0.5 text-[10px] leading-3 text-foreground-subtlest"
       }
-      title={`${progress.currentComplete}/${progress.currentTotal} waves in the current A3${progress.otherCampaigns > 0 ? ` · ${progress.otherCampaigns} other nonterminal campaign(s): ${progress.complete}/${progress.total} waves total` : ""}${running ? " · running now" : " · planned: nothing runs until you press Start in the audit centre"}`}
+      title={fmt("zaicode.auditProgress.title", { current: progress.currentComplete, total: progress.currentTotal, other: progress.otherCampaigns > 0 ? fmt("zaicode.auditProgress.otherCampaigns", { count: progress.otherCampaigns, complete: progress.complete, total: progress.total }) : "", state: running ? fmt("zaicode.auditProgress.runningNowSuffix") : fmt("zaicode.auditProgress.plannedSuffix") })}
       data-zaicode-a3-progress={`${progress.currentComplete}/${progress.currentTotal}`}
       data-zaicode-a3-other-campaigns={progress.otherCampaigns}
       data-zaicode-a3-running={running ? "1" : "0"}

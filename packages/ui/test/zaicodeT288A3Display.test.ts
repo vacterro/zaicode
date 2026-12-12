@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { ZCodeIntlProvider } from "../src/i18n/IntlProvider.js";
 import test from "node:test";
 import { ZaicodeAuditProgressChip } from "../src/zaicode/ZaicodeAuditProgressChip.js";
 import { zaicodeProjectDoneMark } from "../src/zaicode/zaicodeProjectDone.js";
@@ -29,7 +30,7 @@ const progress = {
 };
 
 const chip = (props: Parameters<typeof ZaicodeAuditProgressChip>[0]) =>
-  renderToStaticMarkup(createElement(ZaicodeAuditProgressChip, props));
+  renderToStaticMarkup(createElement(ZCodeIntlProvider, { initialLocale: "en-US" }, createElement(ZaicodeAuditProgressChip, props)));
 
 test("the A3 marks are shown until the operator switches them off", () => {
   assert.equal(ZAICODE_SIDEBAR_DEFAULT_PREFS.showAuditMarks, true);

@@ -12,6 +12,7 @@ import { ZaicodePrefCheck, ZaicodePrefCombo, ZaicodePrefSegment } from "@/zaicod
 import { ZaicodeLightsPresetsBlock } from "./ZaicodeLightsPresets.js";
 import { ZaicodeHighlightMixTuning } from "./ZaicodeLightsTuning.js";
 import { ZaicodeLightsSlider as Slider } from "./ZaicodeCurveEditor.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import {
   ZAICODE_HIGHLIGHT_COLORS,
   ZAICODE_HIGHLIGHT_EFFECTS,
@@ -31,6 +32,8 @@ import { Block, ResetButton, WorkingIconBlock } from "./ZaicodeWorkingIconSettin
  */
 
 function HighlightRow({ target, model }: { target: (typeof ZAICODE_HIGHLIGHT_TARGETS)[number]; model: string | null }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string) => intl.formatMessage({ id });
   const global = useZaicodeLights((state) => state.highlights[target.id]);
   const prefs = useZaicodeModelAppearancePrefs();
   const rule = resolveZaicodeModelHighlight(prefs, model, target.id, global);
@@ -56,8 +59,8 @@ function HighlightRow({ target, model }: { target: (typeof ZAICODE_HIGHLIGHT_TAR
         <label className="flex items-center gap-2 text-foreground">
           <Switch checked={rule.enabled} onCheckedChange={(enabled) => set({ enabled })} />
           <span>
-            {target.label}
-            <span className="block text-foreground-subtlest">{target.hint}</span>
+            {fmt(target.labelId)}
+            <span className="block text-foreground-subtlest">{fmt(target.hintId)}</span>
           </span>
         </label>
         <div className="flex items-center gap-2">
@@ -68,7 +71,7 @@ function HighlightRow({ target, model }: { target: (typeof ZAICODE_HIGHLIGHT_TAR
               },
               preview,
             )}
-            title="Preview"
+            title={fmt("zaicode.settings.lights.previewTitle")}
           >
             PHASE BUILD T-49
           </span>
@@ -83,53 +86,53 @@ function HighlightRow({ target, model }: { target: (typeof ZAICODE_HIGHLIGHT_TAR
       </div>
       <div className={cn("flex flex-col gap-2", !rule.enabled && "opacity-50")}>
         <ZaicodePrefCombo
-          label="Effect"
+          label={fmt("zaicode.settings.lights.effectLabel")}
           values={rule.effects}
           neutral="steady"
           onChange={(effects) => set({ effects })}
           options={ZAICODE_HIGHLIGHT_EFFECTS.map((effect) => ({
             value: effect.id,
-            label: effect.label,
-            hint: effect.hint,
+            label: fmt(effect.labelId),
+            hint: fmt(effect.hintId),
           }))}
         />
         <ZaicodePrefCombo
-          label="Shape"
+          label={fmt("zaicode.settings.lights.shapeLabel")}
           values={rule.shapes}
           onChange={(shapes) => set({ shapes })}
           options={ZAICODE_HIGHLIGHT_SHAPES.map((shape) => ({
             value: shape.id,
-            label: shape.label,
-            hint: shape.hint,
+            label: fmt(shape.labelId),
+            hint: fmt(shape.hintId),
           }))}
         />
         <div className="flex flex-wrap items-end gap-3">
           <ZaicodePrefSegment
-            label="Colour"
+            label={fmt("zaicode.settings.lights.colourLabel")}
             value={rule.color}
             onChange={(color) => set({ color })}
             options={ZAICODE_HIGHLIGHT_COLORS.map((color) => ({
               value: color.id,
-              label: color.label,
-              hint: color.hint,
+              label: fmt(color.labelId),
+              hint: fmt(color.hintId),
             }))}
           />
           {rule.color === "custom" ? <input type="color" value={rule.custom} onChange={(event) => set({ custom: event.target.value })} /> : null}
         </div>
         <div className="grid max-w-[560px] gap-1.5">
-          <Slider label="Strength" value={rule.strength} min={10} max={100} step={5} format={(value) => `${value}%`} onChange={(strength) => set({ strength })} />
+          <Slider label={fmt("zaicode.settings.lights.strengthLabel")} value={rule.strength} min={10} max={100} step={5} format={(value) => `${value}%`} onChange={(strength) => set({ strength })} />
           {rule.effects.some((effect) => effect !== "steady") || rule.color === "rainbow" ? (
-            <Slider label="Speed" value={rule.seconds} min={0.1} max={10} step={0.1} format={(value) => `${value.toFixed(1)} s`} onChange={(seconds) => set({ seconds })} />
+            <Slider label={fmt("zaicode.settings.lights.speedLabel")} value={rule.seconds} min={0.1} max={10} step={0.1} format={(value) => `${value.toFixed(1)} s`} onChange={(seconds) => set({ seconds })} />
           ) : null}
         </div>
         <ZaicodePrefCheck
           checked={rule.keepMoving}
           onChange={(keepMoving) => set({ keepMoving })}
-          label="Keep moving in the calm interface"
-          hint="This highlight still pulses while “No animations” is on"
+          label={fmt("zaicode.settings.lights.keepMovingCalm")}
+          hint={fmt("zaicode.settings.lights.keepMovingHint")}
         />
         <details open={mixed} className="text-foreground-subtle">
-          <summary className="cursor-pointer select-none">Fine controls: every effect and shape on its own</summary>
+          <summary className="cursor-pointer select-none">{fmt("zaicode.settings.lights.fineControls")}</summary>
           <div className="mt-2">
             <ZaicodeHighlightMixTuning
               rule={rule}
@@ -154,6 +157,8 @@ function HighlightRow({ target, model }: { target: (typeof ZAICODE_HIGHLIGHT_TAR
 }
 
 export function ZaicodeLightsSettings() {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const [model, setModel] = useState<string | null>(null);
   const { groups } = useZaicodePoolGroups();
   // The models that actually did work, not the ones a picker is highlighting:
@@ -169,8 +174,8 @@ export function ZaicodeLightsSettings() {
       <WorkingIconBlock model={model} tabs={<ZaicodeModelAppearanceSettings seenModels={seenModels} model={model} onModel={setModel} />} />
       <ZaicodeLightsPresetsBlock />
       <Block
-        title={`Highlights · ${parseZaicodeModelIdentity(model)?.modelId ?? "Default"}`}
-        hint="How things that need your eye light up: a working session, one that waits for you, the open one, busy projects, the title bar, a limit meter with a prompt ready. Effect, shape, colour, strength and speed for each; Shift+click mixes several effects or shapes into one."
+        title={fmt("zaicode.settings.lights.modelTitle", { model: parseZaicodeModelIdentity(model)?.modelId ?? fmt("zaicode.settings.lights.defaultModel") })}
+        hint={fmt("zaicode.settings.lights.intro")}
       >
         <div className="flex flex-col gap-2">
           {ZAICODE_HIGHLIGHT_TARGETS.map((target) => (

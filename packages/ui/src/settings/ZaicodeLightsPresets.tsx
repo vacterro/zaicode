@@ -16,6 +16,7 @@ import {
   type ZaicodeLightsPreset,
 } from "@/zaicode/zaicodeLightsPresets.js";
 import { downloadZaicodeTextFile } from "@/zaicode/zaicodeFiles.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 /**
  * Settings -> Highlights & motion -> Presets (SRC-048): save the whole look
@@ -27,6 +28,8 @@ import { downloadZaicodeTextFile } from "@/zaicode/zaicodeFiles.js";
 const button = "flex items-center gap-1 border border-border px-1.5 py-px text-foreground-subtle hover:bg-hover hover:text-foreground disabled:opacity-40";
 
 function PresetRow({ preset, onMessage }: { preset: ZaicodeLightsPreset; onMessage: (text: string) => void }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(preset.name);
   return (
@@ -35,7 +38,7 @@ function PresetRow({ preset, onMessage }: { preset: ZaicodeLightsPreset; onMessa
         <input
           autoFocus
           value={draft}
-          aria-label="Preset name"
+          aria-label={fmt("zaicode.settings.lightsPreset.presetName")}
           className="w-48 border border-border bg-background px-1 text-foreground"
           onChange={(event) => setDraft(event.target.value)}
           onBlur={() => {
@@ -53,7 +56,7 @@ function PresetRow({ preset, onMessage }: { preset: ZaicodeLightsPreset; onMessa
       ) : (
         <span
           className={cn("min-w-[12rem] flex-1 truncate text-foreground", !preset.builtIn && "cursor-text")}
-          title={preset.builtIn ? "Built in" : "Double-click to rename"}
+          title={preset.builtIn ? fmt("zaicode.settings.lightsPreset.builtIn") : fmt("zaicode.settings.lightsPreset.renameHint")}
           onDoubleClick={() => {
             if (preset.builtIn) return;
             setDraft(preset.name);
@@ -61,7 +64,7 @@ function PresetRow({ preset, onMessage }: { preset: ZaicodeLightsPreset; onMessa
           }}
         >
           {preset.name}
-          {preset.builtIn ? <span className="ml-1 text-foreground-subtlest">built in</span> : null}
+          {preset.builtIn ? <span className="ml-1 text-foreground-subtlest">{fmt("zaicode.settings.lightsPreset.builtInTag")}</span> : null}
         </span>
       )}
       <button
@@ -69,32 +72,32 @@ function PresetRow({ preset, onMessage }: { preset: ZaicodeLightsPreset; onMessa
         className={button}
         onClick={() => {
           applyZaicodeLightsPreset(preset.id);
-          onMessage(`Applied “${preset.name}”.`);
+          onMessage(fmt("zaicode.settings.lightsPreset.applied", { name: preset.name }));
         }}
       >
-        Apply
+        {fmt("zaicode.settings.lights.apply")}
       </button>
       {!preset.builtIn ? (
         <button
           type="button"
           className={button}
-          title="Replace this preset with what is set now"
+          title={fmt("zaicode.settings.lightsPreset.replaceTitle")}
           onClick={() => {
             overwriteZaicodeLightsPreset(preset.id);
-            onMessage(`“${preset.name}” now holds the current settings.`);
+            onMessage(fmt("zaicode.settings.lightsPreset.replaced", { name: preset.name }));
           }}
         >
-          Save here
+          {fmt("zaicode.settings.lights.saveHere")}
         </button>
       ) : null}
       <button
         type="button"
         className={button}
-        title="Save this preset as a file"
+        title={fmt("zaicode.settings.lightsPreset.saveAsFile")}
         onClick={() => downloadZaicodeTextFile(zaicodePresetFileName(preset.name), exportZaicodeLightsPresets([preset]))}
       >
         <Download className="size-3" />
-        Export
+        {fmt("zaicode.settings.lights.export")}
       </button>
       {!preset.builtIn ? (
         <button
@@ -102,10 +105,10 @@ function PresetRow({ preset, onMessage }: { preset: ZaicodeLightsPreset; onMessa
           className={button}
           onClick={() => {
             removeZaicodeLightsPreset(preset.id);
-            onMessage(`Deleted preset “${preset.name}”.`);
+            onMessage(fmt("zaicode.settings.lightsPreset.deleted", { name: preset.name }));
           }}
         >
-          Delete
+          {fmt("zaicode.settings.lights.delete")}
         </button>
       ) : null}
     </div>
@@ -113,6 +116,8 @@ function PresetRow({ preset, onMessage }: { preset: ZaicodeLightsPreset; onMessa
 }
 
 export function ZaicodeLightsPresetsBlock() {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const own = useZaicodeLightsPresets((state) => state.own);
   const [name, setName] = useState("");
   const [message, setMessage] = useState<string | null>(null);
@@ -122,17 +127,14 @@ export function ZaicodeLightsPresetsBlock() {
   return (
     <section className="flex flex-col gap-2 border border-border bg-card p-4 text-ui-xs" data-zaicode-lights-presets>
       <div>
-        <h2 className="text-ui-lg text-foreground">Presets</h2>
-        <p className="mt-1 max-w-[620px] text-foreground-subtle">
-          The whole look under one name: Working icon, every highlight and every separate mix setting. Apply one with a
-          click, export it to a file, import files from another machine. Presets are shared by all profiles.
-        </p>
+        <h2 className="text-ui-lg text-foreground">{fmt("zaicode.settings.lightsPreset.title")}</h2>
+        <p className="mt-1 max-w-[620px] text-foreground-subtle">{fmt("zaicode.settings.lights.presetsIntro")}</p>
       </div>
       <div className="flex flex-wrap items-center gap-1">
         <input
           value={name}
-          aria-label="Name for the new preset"
-          placeholder="Name, e.g. Night shift"
+          aria-label={fmt("zaicode.settings.lightsPreset.newNameLabel")}
+          placeholder={fmt("zaicode.settings.lightsPreset.newNamePlaceholder")}
           className="w-48 border border-border bg-background px-1 text-foreground"
           onChange={(event) => setName(event.target.value)}
         />
@@ -140,30 +142,30 @@ export function ZaicodeLightsPresetsBlock() {
           type="button"
           className={button}
           disabled={full}
-          title={full ? `At most ${ZAICODE_LIGHTS_PRESETS_MAX} own presets: delete one first` : "Save what is set now as a new preset"}
+          title={full ? fmt("zaicode.settings.lightsPreset.atMost", { max: ZAICODE_LIGHTS_PRESETS_MAX }) : fmt("zaicode.settings.lightsPreset.saveCurrent")}
           onClick={() => {
-            const saved = saveZaicodeLightsPreset(name || "My preset");
-            if (!saved) return setMessage(`At most ${ZAICODE_LIGHTS_PRESETS_MAX} own presets: delete one first.`);
+            const saved = saveZaicodeLightsPreset(name || fmt("zaicode.settings.lightsPreset.myPreset"));
+            if (!saved) return setMessage(fmt("zaicode.settings.lightsPreset.atMostFull", { max: ZAICODE_LIGHTS_PRESETS_MAX }));
             setName("");
-            setMessage(saved.stored ? "Saved the current settings as a preset." : "Saved for this session only: storage is full.");
+            setMessage(saved.stored ? fmt("zaicode.settings.lightsPreset.saved") : fmt("zaicode.settings.lightsPreset.savedSessionOnly"));
           }}
         >
-          Save current as preset
+          {fmt("zaicode.settings.lights.saveCurrentButton")}
         </button>
         <span className="mx-1 h-4 border-l border-border" />
         <button type="button" className={button} onClick={() => fileInput.current?.click()}>
           <Upload className="size-3" />
-          Import file…
+          {fmt("zaicode.settings.lights.importFile")}
         </button>
         <button
           type="button"
           className={button}
           disabled={own.length === 0}
-          title={own.length === 0 ? "No own presets yet" : "All own presets in one file"}
+          title={own.length === 0 ? fmt("zaicode.settings.lightsPreset.noOwnYet") : fmt("zaicode.settings.lightsPreset.allInOneFile")}
           onClick={() => downloadZaicodeTextFile(zaicodePresetFileName("all"), exportZaicodeLightsPresets(own))}
         >
           <Download className="size-3" />
-          Export all own
+          {fmt("zaicode.settings.lights.exportAllOwn")}
         </button>
         <input
           ref={fileInput}
@@ -176,7 +178,7 @@ export function ZaicodeLightsPresetsBlock() {
             if (!file) return;
             void file.text()
               .then((text) => setMessage(importZaicodeLightsPresets(text).message))
-              .catch(() => setMessage("That file could not be read."));
+              .catch(() => setMessage(fmt("zaicode.settings.lightsPreset.fileUnreadable")));
           }}
         />
       </div>
@@ -184,7 +186,7 @@ export function ZaicodeLightsPresetsBlock() {
         <div className="flex items-center gap-2 border border-border bg-background px-2 py-1 text-foreground" role="status">
           <span className="flex-1">{message}</span>
           <button type="button" className={button} onClick={() => setMessage(null)}>
-            Dismiss
+            {fmt("zaicode.settings.lights.dismiss")}
           </button>
         </div>
       ) : null}

@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { ZaicodeSoundNormalizePanel } from "./ZaicodeSoundNormalizePanel.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { ZaicodeCustomSoundsStrip } from "./ZaicodeCustomSoundsStrip.js";
 import { ZAICODE_SOUND_GLYPHS } from "./zaicodeSoundGlyphs.js";
 import { ZaicodePoolControls, ZaicodePoolModeButton, ZaicodePoolSummary } from "./ZaicodeSoundPoolControls.js";
@@ -36,11 +37,17 @@ import {
   useZaicodeSoundSettings,
   zaicodeSoundDiagnostics,
   type ZaicodeSoundEventDef,
+  type ZaicodeSoundGroup,
 } from "@/zaicode/zaicodeSoundEvents.js";
 
 function formatDb(value: number): string {
   const rounded = Math.round(value * 2) / 2;
   return `${rounded > 0 ? "+" : ""}${rounded} dB`;
+}
+
+/** The section name in the operator's language; the stored group id stays English. */
+function zaicodeSoundGroupLabelId(group: ZaicodeSoundGroup): string {
+  return `zaicode.settings.soundGroup.${group.toLowerCase()}`;
 }
 
 /**
@@ -49,6 +56,9 @@ function formatDb(value: number): string {
  * dB relative to the master volume (double-click = 0 dB) and a preview.
  */
 export function ZaicodeSoundSettings() {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
+
   const settings = useZaicodeSoundSettings();
   const [filter, setFilter] = useState("");
   const [customNames, setCustomNames] = useState(() => readZaicodeCustomSoundNames());
@@ -59,8 +69,9 @@ export function ZaicodeSoundSettings() {
   const rows = ZAICODE_SOUND_EVENTS.filter(
     (event) =>
       !needle ||
-      event.label.toLowerCase().includes(needle) ||
+      fmt(event.labelId).toLowerCase().includes(needle) ||
       event.group.toLowerCase().includes(needle) ||
+      fmt(zaicodeSoundGroupLabelId(event.group)).toLowerCase().includes(needle) ||
       event.id.includes(needle) ||
       (settings.events[event.id]?.sound ?? "").toLowerCase().includes(needle),
   );
@@ -71,14 +82,12 @@ export function ZaicodeSoundSettings() {
       <section className="border border-border bg-card p-3">
       <ZaicodeSoundNormalizePanel />
         <div className="flex flex-wrap items-center gap-3 text-ui-xs">
-          <span className="text-ui-lg text-foreground">Sounds</span>
-          <span className="text-foreground-subtle">
-            Every action has its own row. Gain is relative to the master volume: 0 dB = master.
-          </span>
+          <span className="text-ui-lg text-foreground">{fmt("zaicode.settings.soundSettings.title")}</span>
+          <span className="text-foreground-subtle">{fmt("zaicode.settings.soundSettings.intro")}</span>
         </div>
         <ZaicodeCustomSoundsStrip />
         <div className="mt-2 grid grid-cols-[auto_1fr_auto] items-center gap-x-3 gap-y-2 text-ui-xs">
-          <span className="text-foreground-subtle">Master volume</span>
+          <span className="text-foreground-subtle">{fmt("zaicode.settings.soundSettings.masterVolume")}</span>
           <input
             type="range"
             min={0}
@@ -87,10 +96,10 @@ export function ZaicodeSoundSettings() {
             onChange={(event) => setZaicodeSoundSettings({ masterVolume: Number(event.target.value) })}
           />
           <span className="w-10 text-right tabular-nums text-foreground">{settings.masterVolume}%</span>
-          <span className="text-foreground-subtle">Mute everything</span>
+          <span className="text-foreground-subtle">{fmt("zaicode.settings.soundSettings.muteEverything")}</span>
           <Switch checked={settings.muted} onCheckedChange={(muted) => setZaicodeSoundSettings({ muted })} />
           <span />
-          <span className="text-foreground-subtle">Also while ZAICODE is focused</span>
+          <span className="text-foreground-subtle">{fmt("zaicode.settings.soundSettings.alsoFocused")}</span>
           <Switch
             checked={settings.whenFocused}
             onCheckedChange={(whenFocused) => setZaicodeSoundSettings({ whenFocused })}
@@ -101,16 +110,16 @@ export function ZaicodeSoundSettings() {
         <div className="mt-3 flex flex-wrap gap-2">
           <Button size="sm" variant="outline" onClick={stopAllZaicodeSounds}>
             <Square className="size-3.5" />
-            STOP ALL SOUNDS
+            {fmt("zaicode.settings.soundSettings.stopAll")}
           </Button>
           <Button size="sm" variant="outline" onClick={() => setAllZaicodeSoundEvents(true)}>
-            Enable all
+            {fmt("zaicode.settings.soundSettings.enableAll")}
           </Button>
           <Button size="sm" variant="outline" onClick={() => setAllZaicodeSoundEvents(false)}>
-            Disable all
+            {fmt("zaicode.settings.soundSettings.disableAll")}
           </Button>
           <Button size="sm" variant="outline" onClick={resetZaicodeSoundSettings}>
-            Reset to defaults
+            {fmt("zaicode.settings.soundSettings.resetDefaults")}
           </Button>
           <Button
             size="sm"
@@ -118,29 +127,27 @@ export function ZaicodeSoundSettings() {
             onClick={() =>
               void navigator.clipboard
                 .writeText(zaicodeSoundDiagnostics())
-                .then(() => toast("Sound diagnostics copied."))
+                .then(() => toast(fmt("zaicode.settings.soundSettings.diagnosticsCopied")))
             }
           >
             <Copy className="size-3.5" />
-            Copy sound diagnostics
+            {fmt("zaicode.settings.soundSettings.copyDiagnostics")}
           </Button>
         </div>
       </section>
 
       <section className="border border-border bg-card p-3" data-zaicode-background-audio>
         <div className="flex flex-wrap items-baseline gap-2">
-          <span className="text-ui-lg text-foreground">Background</span>
-          <span className="text-ui-xs text-foreground-subtle">
-            Problip keeps a rhythm with a short cue; Ambience is a quiet loop only while agents work.
-          </span>
+          <span className="text-ui-lg text-foreground">{fmt("zaicode.settings.soundSettings.backgroundTitle")}</span>
+          <span className="text-ui-xs text-foreground-subtle">{fmt("zaicode.settings.soundSettings.backgroundHint")}</span>
         </div>
         <div className="mt-2 grid grid-cols-1 gap-3 lg:grid-cols-2">
           <div className="flex flex-col gap-1 border border-border p-2">
-            <span className="text-ui-sm text-foreground">Problip</span>
+            <span className="text-ui-sm text-foreground">{fmt("zaicode.settings.soundSettings.problipTitle")}</span>
             <ZaicodeProblipPanel />
           </div>
           <div className="flex flex-col gap-1 border border-border p-2">
-            <span className="text-ui-sm text-foreground">Ambience</span>
+            <span className="text-ui-sm text-foreground">{fmt("zaicode.settings.soundSettings.ambienceTitle")}</span>
             <ZaicodeAmbienceCompact />
           </div>
         </div>
@@ -149,21 +156,21 @@ export function ZaicodeSoundSettings() {
       <section className="border border-border bg-card p-2">
         <input
           className="mb-2 w-full border border-border bg-background px-2 py-1 text-ui-xs text-foreground"
-          placeholder="Filter events…"
+          placeholder={fmt("zaicode.settings.soundSettings.filterPlaceholder")}
           value={filter}
           onChange={(event) => setFilter(event.target.value)}
         />
         <div className="grid grid-cols-[18px_minmax(120px,1.2fr)_28px_minmax(120px,1fr)_22px_22px_58px_minmax(110px,1fr)_52px_34px_22px] items-center gap-x-1.5 gap-y-1 text-ui-xs">
           <span />
-          <span className="text-foreground-subtlest">Event</span>
-          <span className="text-center text-foreground-subtlest">On</span>
-          <span className="text-foreground-subtlest">Sound</span>
+          <span className="text-foreground-subtlest">{fmt("zaicode.settings.soundSettings.colEvent")}</span>
+          <span className="text-center text-foreground-subtlest">{fmt("zaicode.settings.soundSettings.colOn")}</span>
+          <span className="text-foreground-subtlest">{fmt("zaicode.settings.soundSettings.colSound")}</span>
           <span />
-          <span className="text-center text-foreground-subtlest" title="1 = one sound, N = a pool of sounds chosen by weight">1/N</span>
-          <span className="text-foreground-subtlest">Mode</span>
-          <span className="text-foreground-subtlest">Gain</span>
+          <span className="text-center text-foreground-subtlest" title={fmt("zaicode.settings.soundSettings.modeHint")}>1/N</span>
+          <span className="text-foreground-subtlest">{fmt("zaicode.settings.soundSettings.colMode")}</span>
+          <span className="text-foreground-subtlest">{fmt("zaicode.settings.soundSettings.colGain")}</span>
           <span />
-          <span className="text-foreground-subtlest" title="The row's own conditions: only in the background / in front, through quiet hours, at most once per N seconds">When</span>
+          <span className="text-foreground-subtlest" title={fmt("zaicode.settings.soundSettings.whenHint")}>{fmt("zaicode.settings.soundSettings.colWhen")}</span>
           <span />
           {groups.map((group) => (
             <SoundGroup
@@ -204,35 +211,39 @@ export function ZaicodeSoundSettings() {
 }
 
 function SoundGroup({
+
   group,
   rows,
   settings,
   customNames,
   onImport,
 }: {
-  group: string;
+  group: ZaicodeSoundGroup;
   rows: readonly ZaicodeSoundEventDef[];
   settings: ReturnType<typeof useZaicodeSoundSettings>;
   customNames: Record<string, string>;
   onImport: (id: string) => void;
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
+  const groupLabel = fmt(zaicodeSoundGroupLabelId(group));
   return (
     <>
       <span className="col-span-full mt-1 flex items-center gap-2 border-b border-border/60 pb-0.5 font-semibold text-foreground-subtle">
-        <span className="min-w-0 flex-1">{group}</span>
+        <span className="min-w-0 flex-1">{groupLabel}</span>
         {/* SRC-060: a whole section (the 17-voice Orchestra) on or off in one click. */}
         {(["on", "off"] as const).map((state) => (
           <button
             key={state}
             type="button"
             className="border border-border px-1 font-normal leading-4 text-foreground-subtlest hover:bg-hover hover:text-foreground"
-            title={`Turn every ${group} sound ${state}`}
+            title={fmt("zaicode.settings.soundSettings.groupAllTitle", { group: groupLabel, state })}
             data-zaicode-sound={state === "on" ? "ui.checkOn" : "ui.checkOff"}
             onClick={() => {
               for (const event of rows) setZaicodeSoundEvent(event.id, { enabled: state === "on" });
             }}
           >
-            all {state}
+            {state === "on" ? fmt("zaicode.settings.soundSettings.allOn") : fmt("zaicode.settings.soundSettings.allOff")}
           </button>
         ))}
       </span>
@@ -255,6 +266,7 @@ function SoundGroup({
 }
 
 function SoundRow({
+
   event,
   row,
   Glyph,
@@ -267,18 +279,20 @@ function SoundRow({
   ownFileLabel: string | null;
   onImport: (id: string) => void;
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const [conditionsOpen, setConditionsOpen] = useState(false);
   return (
     <>
       <Glyph className={cn("size-3.5", row.enabled ? "text-foreground-subtle" : "text-foreground-subtlest")} />
-      <span className={cn("truncate", row.enabled ? "text-foreground" : "text-foreground-subtlest")} title={event.hint}>
-        {event.label}
+      <span className={cn("truncate", row.enabled ? "text-foreground" : "text-foreground-subtlest")} title={fmt(event.hintId)}>
+        {fmt(event.labelId)}
       </span>
       <Checkbox
         className="mx-auto"
         checked={row.enabled}
         onCheckedChange={(val) => setZaicodeSoundEvent(event.id, { enabled: Boolean(val) })}
-        aria-label={`${event.label} on`}
+        aria-label={fmt("zaicode.settings.soundSettings.eventOnAria", { label: fmt(event.labelId) })}
       />
       {row.soundMode === "pool" ? (
         <ZaicodePoolSummary row={row} />
@@ -299,7 +313,7 @@ function SoundRow({
       <button
         type="button"
         className="flex size-5 items-center justify-center border border-border text-foreground-subtle hover:bg-hover hover:text-foreground"
-        title="Use your own WAV / MP3 / OGG for this event"
+        title={fmt("zaicode.settings.soundSettings.ownFileTitle")}
         onClick={() => onImport(event.id)}
       >
         <Upload className="size-3" />
@@ -310,7 +324,7 @@ function SoundRow({
           <button
             key={mode}
             type="button"
-            title={mode === "overlay" ? "Mix: sounds may overlap" : "Cut: a new one stops this event's previous sound"}
+            title={mode === "overlay" ? fmt("zaicode.settings.soundSettings.mixTitle") : fmt("zaicode.settings.soundSettings.cutTitle")}
             className={cn(
               "flex-1 border px-0.5 text-[10px]",
               row.mode === mode
@@ -319,7 +333,7 @@ function SoundRow({
             )}
             onClick={() => setZaicodeSoundEvent(event.id, { mode })}
           >
-            {mode === "overlay" ? "mix" : "cut"}
+            {mode === "overlay" ? fmt("zaicode.settings.soundSettings.mixWord") : fmt("zaicode.settings.soundSettings.cutWord")}
           </button>
         ))}
       </div>
@@ -329,7 +343,7 @@ function SoundRow({
         max={ZAICODE_SOUND_GAIN_MAX}
         step={0.5}
         value={row.gainDb}
-        title="Double-click: 0 dB (= master volume)"
+        title={fmt("zaicode.settings.soundSettings.gainTitle")}
         onChange={(change) => setZaicodeSoundEvent(event.id, { gainDb: Number(change.target.value) })}
         onMouseUp={() => playZaicodeSound(event.id, { preview: true })}
         onDoubleClick={() => setZaicodeSoundEvent(event.id, { gainDb: 0 })}
@@ -337,7 +351,7 @@ function SoundRow({
       <span className="text-right tabular-nums text-foreground-subtle">
         {formatDb(row.gainDb)}
         {row.normalizeDb !== 0 ? (
-          <span title={`Automatic loudness compensation: ${formatDb(row.normalizeDb)}`} className="ml-1 text-foreground-subtlest">
+          <span title={fmt("zaicode.settings.soundSettings.compensationTitle", { db: formatDb(row.normalizeDb) })} className="ml-1 text-foreground-subtlest">
             ({row.normalizeDb > 0 ? "+" : ""}
             {row.normalizeDb})
           </span>
@@ -347,7 +361,7 @@ function SoundRow({
       <button
         type="button"
         className="flex size-5 items-center justify-center border border-border text-foreground-subtle hover:bg-hover hover:text-foreground"
-        title="Preview at the real volume"
+        title={fmt("zaicode.settings.soundSettings.previewTitle")}
         onClick={() => playZaicodeSound(event.id, { preview: true })}
       >
         <Play className="size-3" />

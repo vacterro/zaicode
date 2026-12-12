@@ -24,16 +24,16 @@ import { readZaicodeSetting } from "./zaicodeSettingsSnapshot.js";
 export const ZAICODE_AUTO_CONTINUE_MODES = ["default", "on", "off"] as const;
 export type ZaicodeAutoContinueMode = (typeof ZAICODE_AUTO_CONTINUE_MODES)[number];
 
-export const ZAICODE_AUTO_CONTINUE_LABEL: Record<ZaicodeAutoContinueMode, string> = {
-  default: "Auto-continue: Default (follow the global switch)",
-  on: "Auto-continue: On (this session continues itself)",
-  off: "Auto-continue: Off (this session never continues itself)",
+export const ZAICODE_AUTO_CONTINUE_LABEL_ID: Record<ZaicodeAutoContinueMode, string> = {
+  default: "zaicode.autoContinue.label.default",
+  on: "zaicode.autoContinue.label.on",
+  off: "zaicode.autoContinue.label.off",
 };
 
-export const ZAICODE_AUTO_CONTINUE_SHORT: Record<ZaicodeAutoContinueMode, string> = {
-  default: "Default",
-  on: "On",
-  off: "Off",
+export const ZAICODE_AUTO_CONTINUE_SHORT_ID: Record<ZaicodeAutoContinueMode, string> = {
+  default: "zaicode.autoContinue.short.default",
+  on: "zaicode.autoContinue.short.on",
+  off: "zaicode.autoContinue.short.off",
 };
 
 /** The one rule: an explicit per-session decision wins over the global default. */

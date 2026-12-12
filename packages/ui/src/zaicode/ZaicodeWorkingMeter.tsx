@@ -5,6 +5,7 @@ import {
   todoReadinessRatio,
   useZaicodeTodoProgress,
 } from "@/zaicode/zaicodeTodoProgress.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 /**
  * Battlezone F-group readiness strip: one small rectangle per running worker,
@@ -13,6 +14,8 @@ import {
  * read dark (just started); a nearly finished one reads green.
  */
 export function ZaicodeWorkingMeter({ jobs }: { jobs: readonly ZaicodeJob[] }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const bySession = useZaicodeTodoProgress((state) => state.bySession);
   const running = jobs.filter((job) => job.status === "running" || job.status === "waiting");
   const count = running.length;
@@ -27,10 +30,10 @@ export function ZaicodeWorkingMeter({ jobs }: { jobs: readonly ZaicodeJob[] }) {
       data-zaicode-working-meter={count}
       title={
         count === 0
-          ? "No workers running"
-          : `${count} working · ${readiness.map((r) => `${Math.round(r.ratio * 100)}%`).join(", ")}`
+          ? fmt("zaicode.workingMeter.noWorkersRunning")
+          : fmt("zaicode.workingMeter.working", { count, list: readiness.map((r) => `${Math.round(r.ratio * 100)}%`).join(", ") })
       }
-      aria-label={`${count} workers running`}
+      aria-label={fmt("zaicode.workingMeter.workersRunning", { count })}
     >
       {readiness.map((worker) => (
         <span

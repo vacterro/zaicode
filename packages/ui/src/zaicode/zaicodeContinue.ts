@@ -149,10 +149,10 @@ export function describeZaicodeContinueCommand(command: ZaicodeContinueCommand):
 }
 
 export type ZaicodeSessionContinueDecision =
-  | { action: "send"; command: ZaicodeContinueCommand; why: string }
+  | { action: "send"; command: ZaicodeContinueCommand; why: string; whyId?: string }
   /** A human answer is what it needs: open it instead. */
-  | { action: "open"; why: string }
-  | { action: "none"; why: string };
+  | { action: "open"; why: string; whyId?: string }
+  | { action: "none"; why: string; whyId?: string };
 
 /**
  * Explicit continue of one session (▶ on the row, Alt+Click): a goal it was
@@ -163,8 +163,8 @@ export function decideZaicodeSessionContinue(
   session: Pick<ZaicodeSessionBrief, "running" | "waiting" | "goalStatus" | "goalObjective">,
   hasSaipen: boolean,
 ): ZaicodeSessionContinueDecision {
-  if (session.running) return { action: "none", why: "already working" };
-  if (session.waiting) return { action: "open", why: "it waits for your answer" };
+  if (session.running) return { action: "none", why: "already working", whyId: "zaicode.continueWhy.alreadyWorking" };
+  if (session.waiting) return { action: "open", why: "it waits for your answer", whyId: "zaicode.continueWhy.waitsForAnswer" };
   if (session.goalObjective && session.goalStatus && session.goalStatus !== "complete") {
     return {
       action: "send",
@@ -175,6 +175,7 @@ export function decideZaicodeSessionContinue(
       // Stop. State the observed status; never assert who stopped it.
       // ponytail: generic wording; thread the brief's origin here when the sidebar needs it.
       why: session.goalStatus === "paused" ? "its goal is paused, not finished" : "its goal is not finished",
+      whyId: session.goalStatus === "paused" ? "zaicode.continueWhy.goalPaused" : "zaicode.continueWhy.goalNotFinished",
     };
   }
   return {
@@ -184,6 +185,7 @@ export function decideZaicodeSessionContinue(
       text: hasSaipen ? ZAICODE_CONTINUE_SAIPEN_TEXT : ZAICODE_CONTINUE_PLAIN_TEXT,
     },
     why: "continue where it stopped",
+    whyId: "zaicode.continueWhy.continueWhereStopped",
   };
 }
 
@@ -191,17 +193,19 @@ export function decideZaicodeSessionContinue(
 
 export type ZaicodeProjectStartDecision =
   /** MAIN already works or waits for an answer: show it, send nothing. */
-  | { action: "open"; sessionId: string; why: string }
+  | { action: "open"; sessionId: string; why: string; whyId?: string }
   /** Continue an existing session in place; `makeMain` when it becomes the project's MAIN. */
   | {
       action: "send";
       sessionId: string;
       command: ZaicodeContinueCommand;
       why: string;
+      whyId?: string;
+      whyValues?: Record<string, string | number>;
       makeMain: boolean;
     }
   /** Nothing to continue: a fresh MAIN session gets START. */
-  | { action: "fresh"; why: string };
+  | { action: "fresh"; why: string; whyId?: string };
 
 function startCommandFor(
   session: Pick<ZaicodeSessionBrief, "goalStatus" | "goalObjective">,
@@ -228,9 +232,9 @@ export function decideZaicodeProjectStart(
   if (mainSessionId) {
     const main = sessions.find((session) => session.sessionId === mainSessionId);
     if (main?.running)
-      return { action: "open", sessionId: main.sessionId, why: "MAIN is already working" };
+      return { action: "open", sessionId: main.sessionId, why: "MAIN is already working", whyId: "zaicode.continueWhy.mainWorking" };
     if (main?.waiting)
-      return { action: "open", sessionId: main.sessionId, why: "MAIN waits for your answer" };
+      return { action: "open", sessionId: main.sessionId, why: "MAIN waits for your answer", whyId: "zaicode.continueWhy.mainWaits" };
     return {
       action: "send",
       sessionId: mainSessionId,
@@ -238,6 +242,7 @@ export function decideZaicodeProjectStart(
         ? startCommandFor(main)
         : { kind: "goal", objective: ZAICODE_CONTINUE_START_OBJECTIVE },
       why: main?.interrupted ? "MAIN was cut off: continuing it" : "START in MAIN",
+      whyId: main?.interrupted ? "zaicode.continueWhy.mainCutOff" : "zaicode.continueWhy.startInMain",
       makeMain: false,
     };
   }
@@ -250,10 +255,12 @@ export function decideZaicodeProjectStart(
       sessionId: stopped.sessionId,
       command: startCommandFor(stopped),
       why: `continuing "${stopped.title}" (${stopped.failed ? "stopped on an error" : "cut off mid-turn"}); it becomes MAIN`,
+      whyId: stopped.failed ? "zaicode.continueWhy.continuingStoppedError" : "zaicode.continueWhy.continuingCutOff",
+      whyValues: { title: stopped.title },
       makeMain: true,
     };
   }
-  return { action: "fresh", why: "no MAIN and nothing to continue: a fresh MAIN session" };
+  return { action: "fresh", why: "no MAIN and nothing to continue: a fresh MAIN session", whyId: "zaicode.continueWhy.noMainFresh" };
 }
 
 // ---------------------------------------------------------------- continue all
@@ -278,6 +285,8 @@ export type ZaicodeContinueStep =
       title: string;
       command: ZaicodeContinueCommand;
       why: string;
+      whyId?: string;
+      whyValues?: Record<string, string | number>;
       autoEligible: boolean;
     }
   /** No MAIN session yet: a fresh one becomes MAIN and gets the command. */
@@ -287,13 +296,15 @@ export type ZaicodeContinueStep =
       projectName: string;
       command: ZaicodeContinueCommand;
       why: string;
+      whyId?: string;
+      whyValues?: Record<string, string | number>;
       autoEligible: true;
     };
 
 export interface ZaicodeContinuePlan {
   steps: ZaicodeContinueStep[];
   /** What was left alone and why (shown in the button's tooltip and the result). */
-  skipped: { name: string; why: string }[];
+  skipped: { name: string; why: string; whyId?: string; whyValues?: Record<string, string | number> }[];
 }
 
 /**
@@ -316,7 +327,7 @@ export function planZaicodeContinueAll(
   for (const project of projects) {
     const own = sessions.filter((session) => session.projectKey === project.key);
     if (project.disabled) {
-      skipped.push({ name: project.name, why: "switched off" });
+      skipped.push({ name: project.name, why: "switched off", whyId: "zaicode.continueWhy.switchedOff" });
       continue;
     }
     const waiting = own.filter((session) => session.waiting);
@@ -324,6 +335,8 @@ export function planZaicodeContinueAll(
       skipped.push({
         name: project.name,
         why: `${waiting.length} session(s) wait for your answer`,
+        whyId: "zaicode.continueWhy.sessionsWait",
+        whyValues: { count: waiting.length },
       });
     }
     let continued = false;
@@ -343,6 +356,7 @@ export function planZaicodeContinueAll(
             ? { kind: "text", text: ZAICODE_CONTINUE_SAIPEN_TEXT }
             : { kind: "goal", objective: session.goalObjective! },
           why: session.goalStatus === "paused" ? "goal is paused, not finished" : "goal not finished",
+          whyId: session.goalStatus === "paused" ? "zaicode.continueWhy.goalPausedShort" : "zaicode.continueWhy.goalNotFinishedShort",
           autoEligible: !session.manuallyStopped && !session.failed,
         });
         continued = true;
@@ -358,6 +372,7 @@ export function planZaicodeContinueAll(
             text: project.hasSaipen ? ZAICODE_CONTINUE_SAIPEN_TEXT : ZAICODE_CONTINUE_PLAIN_TEXT,
           },
           why: session.failed ? "stopped on an error" : "cut off mid-turn",
+          whyId: session.failed ? "zaicode.continueWhy.stoppedOnError" : "zaicode.continueWhy.cutOffMidTurn",
           autoEligible: !session.manuallyStopped && !session.failed,
         });
         continued = true;
@@ -381,6 +396,7 @@ export function planZaicodeContinueAll(
         title: main?.title ?? "MAIN",
         command: start,
         why: "SAIPEN has open tickets",
+        whyId: "zaicode.continueWhy.saipenOpenTickets",
         autoEligible: true,
       });
     } else {
@@ -390,6 +406,7 @@ export function planZaicodeContinueAll(
         projectName: project.name,
         command: start,
         why: "SAIPEN has open tickets, no MAIN yet",
+        whyId: "zaicode.continueWhy.saipenOpenNoMain",
         autoEligible: true,
       });
     }
@@ -398,12 +415,24 @@ export function planZaicodeContinueAll(
 }
 
 /** One line per step for the button's tooltip and the result notice. */
-export function describeZaicodeContinueStep(step: ZaicodeContinueStep): string {
+export function describeZaicodeContinueStep(step: ZaicodeContinueStep, fmt?: (id: string, values?: Record<string, string | number>) => string): string {
+  const whyText = fmt && step.whyId ? fmt(step.whyId, step.whyValues) : step.why;
+  if (!fmt) {
+    const where =
+      step.kind === "start"
+        ? `${step.projectName} · new MAIN`
+        : `${step.projectName} · ${step.title}`;
+    return `${where} → ${describeZaicodeContinueCommand(step.command)} (${step.why})`;
+  }
   const where =
     step.kind === "start"
-      ? `${step.projectName} · new MAIN`
-      : `${step.projectName} · ${step.title}`;
-  return `${where} → ${describeZaicodeContinueCommand(step.command)} (${step.why})`;
+      ? fmt("zaicode.continueStep.newMainWhere", { project: step.projectName })
+      : fmt("zaicode.continueStep.sessionWhere", { project: step.projectName, title: step.title });
+  return fmt("zaicode.continueStep.line", {
+    where,
+    command: describeZaicodeContinueCommand(step.command),
+    why: whyText,
+  });
 }
 
 // ---------------------------------------------------------------- reaching a host

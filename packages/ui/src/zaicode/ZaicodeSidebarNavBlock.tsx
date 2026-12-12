@@ -13,6 +13,8 @@ import { openAIDirectorView, openZaicodeHelp, openZaicodeHomeView, openZaicodeSe
 import { toggleZaicodeWorkersDock, useZaicodeWorkersSelector } from "./zaicodeWorkers.js";
 import { ZaicodeSchedulerNavButton } from "./ZaicodeSchedulerBits.js";
 import { useZaicodeWorkspaceTab } from "./zaicodeScheduler.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
+import { ZAICODE_NAV_ITEMS } from "./zaicodeLayoutPrefs.js";
 
 /**
  * The sidebar menu block in ZAICODE: only the lines the operator picked
@@ -50,6 +52,8 @@ export function ZaicodeSidebarNavBlock({
   zaicodeActive: boolean;
   zaicodeLabel: string;
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const items = useZaicodeLayout((state) => state.navItems);
   const working = useZaicodeRunningSessions((state) => state.sessions.length);
   // SRC-113: Full view shows every ticked menu line, ignoring the moment-based conditions.
@@ -76,11 +80,11 @@ export function ZaicodeSidebarNavBlock({
             data-testid="zaicode-sidebar-saihome"
             aria-pressed={homeActive}
             className={line(homeActive)}
-            title="SAIHOME: what is happening (clock, limits, projects, agents, statistics). Opening it starts nothing."
+            title={fmt("zaicode.navBlock.saihomeTitle")}
             onClick={() => void openZaicodeHomeView()}
           >
             <ZaicodeIcon slot="nav.saihome" />
-            {label("saihome", "SAIHOME")}
+            {label("saihome", fmt("zaicode.layout.tool.saihome.label"))}
           </Button>
         );
       case "newTask":
@@ -89,14 +93,14 @@ export function ZaicodeSidebarNavBlock({
         return (
           <Button key={id} variant="ghost" size="lg" data-icon="inline-start" data-testid="zaicode-sidebar-open" aria-pressed={zaicodeActive} className={line(zaicodeActive)} onClick={() => { useZaicodeWorkspaceTab.getState().setTab("agents"); onOpenZaicode?.(); }}>
             <ZaicodeIcon slot="nav.zaicode" />
-            {label("zaicode", zaicodeLabel)}
+            {label("zaicode", zaicodeLabel || fmt("zaicode.layout.nav.zaicode.label"))}
           </Button>
         );
       case "search":
         return (
           <Button key={id} variant="ghost" size="lg" data-icon="inline-start" className={line(false)} onClick={onOpenCommandCenter}>
             <ZaicodeIcon slot="nav.search" />
-            <span className="min-w-0 flex-1 truncate text-left">{label("search", searchLabel)}</span>
+            <span className="min-w-0 flex-1 truncate text-left">{label("search", searchLabel || fmt("zaicode.layout.tool.search.label"))}</span>
             <span className="ml-auto shrink-0 text-ui-xs font-normal text-foreground-subtlest">{searchShortcut}</span>
           </Button>
         );
@@ -112,46 +116,46 @@ export function ZaicodeSidebarNavBlock({
             data-testid="zaicode-sidebar-ai-director"
             aria-pressed={directorActive}
             className={line(directorActive)}
-            title="AI Director: independent quality auditor and night-shift supervisor"
+            title={fmt("zaicode.navBlock.aiDirectorTitle")}
             onClick={() => void openAIDirectorView()}
           >
             <ZaicodeIcon slot="nav.aiDirector" />
-            {label("aiDirector", "AI DIRECTOR")}
+            {label("aiDirector", fmt("zaicode.layout.nav.aiDirector.label"))}
           </Button>
         );
       case "plugins":
         return (
           <Button key={id} variant="ghost" size="lg" data-icon="inline-start" data-testid="plugin-store-sidebar-open" aria-pressed={pluginStoreActive} className={line(pluginStoreActive)} onClick={onOpenPluginStore}>
             <ZaicodeIcon slot="nav.plugins" />
-            {label("plugins", pluginsLabel)}
+            {label("plugins", pluginsLabel || fmt("zaicode.layout.nav.plugins.label"))}
           </Button>
         );
       case "timers":
         return (
           <Button key={id} variant="ghost" size="lg" data-icon="inline-start" className={line(false)} onClick={() => openTimers("alarms")}>
             <ZaicodeIcon slot="nav.timers" />
-            {label("timers", "Timers")}
+            {label("timers", fmt("zaicode.layout.tool.timers.label"))}
           </Button>
         );
       case "help":
         return (
           <Button key={id} variant="ghost" size="lg" data-icon="inline-start" className={line(false)} onClick={() => void openZaicodeHelp()}>
             <ZaicodeIcon slot="nav.help" />
-            {label("help", "Help")}
+            {label("help", fmt("zaicode.layout.tool.help.label"))}
           </Button>
         );
       case "workers":
         return (
           <Button key={id} variant="ghost" size="lg" data-icon="inline-start" aria-pressed={workersOpen} className={line(workersOpen)} onClick={toggleZaicodeWorkersDock}>
             <ZaicodeIcon slot="nav.workers" />
-            {label("workers", "WORKERS")}
+            {label("workers", fmt("zaicode.layout.tool.workers.label"))}
           </Button>
         );
       case "settings":
         return (
           <Button key={id} variant="ghost" size="lg" data-icon="inline-start" className={line(false)} onClick={() => void openZaicodeSettings()}>
             <ZaicodeIcon slot="nav.settings" />
-            {label("settings", "Settings")}
+            {label("settings", fmt("zaicode.layout.tool.settings.label"))}
           </Button>
         );
       default:
@@ -178,9 +182,9 @@ export function ZaicodeSidebarNavBlock({
   const visible = items.filter((item) => isZaicodeLayoutEntryShown(item, { working, hover, view: actionView }));
   return (
     <ZaicodeRightClickSettings
-      title="Menu lines"
+      title={fmt("zaicode.navBlock.menuLinesTitle")}
       preferenceKey="sidebarNav"
-      hint="Which lines this menu shows and in what order. Search also lives in the header as an icon."
+      hint={fmt("zaicode.navBlock.menuLinesHint")}
       panel={<ZaicodeNavItemsEditor /
 >}
       className="flex w-full"
@@ -193,9 +197,9 @@ export function ZaicodeSidebarNavBlock({
       >
         {visible.length > 0 ? visible.map((item) => render(item.id)) : items.some((item) => item.visible) ? (
           // T-134: every ticked line waits for a moment (hover / working / idle): keep a strip to point at.
-          <span className="px-2 text-ui-xs text-foreground-subtlest" title="The menu lines show on hover or while agents work / idle (right-click: when)">⋯</span>
+          <span className="px-2 text-ui-xs text-foreground-subtlest" title={fmt("zaicode.navBlock.emptyMenuTitle")}>⋯</span>
         ) : (
-          <span className="px-2 text-ui-xs text-foreground-subtlest">Empty menu — right-click to add lines.</span>
+          <span className="px-2 text-ui-xs text-foreground-subtlest">{fmt("zaicode.navBlock.emptyMenu")}</span>
         )}
       </div>
     </ZaicodeRightClickSettings>
@@ -204,6 +208,13 @@ export function ZaicodeSidebarNavBlock({
 
 /** The operator's names for the menu lines (SRC-044), read once per render. */
 function useZaicodeNavLabels(): (id: ZaicodeNavItemId, fallback: string) => string {
+  const { intl } = useZCodeIntl();
   const items = useZaicodeLayout((state) => state.navItems);
-  return (id, fallback) => items.find((item) => item.id === id)?.label || fallback;
+  return (id, fallback) => {
+    const own = items.find((item) => item.id === id)?.label;
+    if (own) return own;
+    if (fallback) return fallback;
+    const def = ZAICODE_NAV_ITEMS.find((entry) => entry.id === id);
+    return def ? intl.formatMessage({ id: def.labelId }) : id;
+  };
 }

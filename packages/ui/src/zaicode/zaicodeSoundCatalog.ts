@@ -10,13 +10,13 @@ import { zaicodeLegacySoundPath, zaicodeSameSoundId, zaicodeSoundPathKey } from 
 
 export type ZaicodeSoundKind = "click" | "alert" | "jingle" | "long" | "ambience" | "voice";
 
-export const ZAICODE_SOUND_KINDS: readonly { id: ZaicodeSoundKind; label: string; hint: string }[] = [
-  { id: "click", label: "Clicks", hint: "Under half a second: clicks, blips, ticks" },
-  { id: "alert", label: "Alerts", hint: "Half a second to 1.5 s: pops, chimes, beeps" },
-  { id: "jingle", label: "Jingles", hint: "1.5 to 5 s: short melodies and stings" },
-  { id: "long", label: "Long", hint: "5 to 15 s: fanfares, themes, music" },
-  { id: "ambience", label: "Ambience", hint: "Loops and anything over 15 s: background layers" },
-  { id: "voice", label: "Voice", hint: "Spoken lines (HEV / VOX / G-Man)" },
+export const ZAICODE_SOUND_KINDS: readonly { id: ZaicodeSoundKind; label: string; hint: string; labelId: string; hintId: string }[] = [
+  { id: "click", label: "Clicks", hint: "Under half a second: clicks, blips, ticks", labelId: "zaicode.soundKind.click.label", hintId: "zaicode.soundKind.click.hint" },
+  { id: "alert", label: "Alerts", hint: "Half a second to 1.5 s: pops, chimes, beeps", labelId: "zaicode.soundKind.alert.label", hintId: "zaicode.soundKind.alert.hint" },
+  { id: "jingle", label: "Jingles", hint: "1.5 to 5 s: short melodies and stings", labelId: "zaicode.soundKind.jingle.label", hintId: "zaicode.soundKind.jingle.hint" },
+  { id: "long", label: "Long", hint: "5 to 15 s: fanfares, themes, music", labelId: "zaicode.soundKind.long.label", hintId: "zaicode.soundKind.long.hint" },
+  { id: "ambience", label: "Ambience", hint: "Loops and anything over 15 s: background layers", labelId: "zaicode.soundKind.ambience.label", hintId: "zaicode.soundKind.ambience.hint" },
+  { id: "voice", label: "Voice", hint: "Spoken lines (HEV / VOX / G-Man)", labelId: "zaicode.soundKind.voice.label", hintId: "zaicode.soundKind.voice.hint" },
 ];
 
 const AMBIENCE_NAME = /(^|\/)(loop|computalk|cicada|rain)/i;

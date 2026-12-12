@@ -4,6 +4,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import * as messageTime from "../src/v4/messageTimeLabel.js";
 import { ZaicodeTimePicker } from "../src/zaicode/ZaicodeTimeFields.js";
+import { ZCodeIntlProvider } from "../src/i18n/IntlProvider.js";
 import { zaicodeNowBucketChanged } from "../src/zaicode/zaicodeNowGate.js";
 
 const sent = new Date(2026, 9, 14, 6, 20).getTime();
@@ -66,7 +67,7 @@ test("T-335: elapsed labels follow the interface language", () => {
 
 test("T-335: picker exposes every hour, minute stop and explicit commit/cancel", () => {
   const html = renderToStaticMarkup(
-    createElement(ZaicodeTimePicker, { minute: 23 * 60 + 55, onCommit() {}, onDismiss() {} }),
+    createElement(ZCodeIntlProvider, { initialLocale: "en-US" }, createElement(ZaicodeTimePicker, { minute: 23 * 60 + 55, onCommit() {}, onDismiss() {} })),
   );
   assert.equal((html.match(/data-zaicode-time-picker-hour=/g) ?? []).length, 24);
   assert.equal((html.match(/data-zaicode-time-picker-minute=/g) ?? []).length, 12);

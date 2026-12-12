@@ -26,6 +26,7 @@ import { readZaicodeWorkerPrefs, type ZaicodeWorkerPlacement } from "./zaicodeWo
 import { notifyZaicode } from "./zaicodeNotifications.js";
 import { playZaicodeSound } from "./zaicodeSoundBus.js";
 import { emitZaicodeWorkerCancelled, emitZaicodeWorkerRemoved } from "./zaicodeWorkerEvents.js";
+import { zaicodeActiveText } from "../i18n/activeText.js";
 export { onZaicodeWorkerCancelled, onZaicodeWorkerRemoved } from "./zaicodeWorkerEvents.js";
 
 /**
@@ -290,12 +291,12 @@ export function markZaicodeWorkerExited(id: string, exitCode: number): void {
   playZaicodeSound(exitCode === 0 ? "worker.exit" : "worker.fail");
   if (!worker) return;
   notifyZaicode(exitCode === 0 ? "worker.exit" : "worker.fail", {
-    header: "Workers",
-    title: `${zaicodeWorkerTitle(worker)} ${exitCode === 0 ? "finished" : `exited with ${exitCode}`}`,
+    header: zaicodeActiveText("zaicode.workers.title"),
+    title: `${zaicodeWorkerTitle(worker)} ${exitCode === 0 ? zaicodeActiveText("zaicode.workers.finished") : zaicodeActiveText("zaicode.workers.exitedWith", { exitCode })}`,
     body: worker.label,
-    status: exitCode === 0 ? "Finished" : "Crashed",
+    status: exitCode === 0 ? zaicodeActiveText("zaicode.workers.finished2") : zaicodeActiveText("zaicode.workers.crashed"),
     key: `worker:${id}`,
-    actions: [{ label: "Show", run: () => focusZaicodeWorker(id) }],
+    actions: [{ label: zaicodeActiveText("zaicode.workers.show"), run: () => focusZaicodeWorker(id) }],
   });
 }
 
@@ -369,10 +370,10 @@ export async function launchZaicodeWorker(params: {
   const { account, projectPath } = params;
   const owns = (worker: ZaicodeWorker) => worker.kind === "worker" && worker.accountId === account.id && worker.projectPath.toLowerCase() === projectPath.toLowerCase();
   const existing = params.workerId ? findWorker(params.workerId) : undefined;
-  if (existing && !owns(existing)) return { ok: false, message: "Worker lease belongs to another account or project" };
-  if (existing) return { ok: existing.exitCode === null, message: existing.exitCode === null ? "Owned worker is already running" : "Owned worker already ended", worker: existing };
+  if (existing && !owns(existing)) return { ok: false, message: zaicodeActiveText("zaicode.workers.workerLeaseBelongsToAnother") };
+  if (existing) return { ok: existing.exitCode === null, message: existing.exitCode === null ? zaicodeActiveText("zaicode.workers.ownedWorkerIsAlreadyRunning") : zaicodeActiveText("zaicode.workers.ownedWorkerAlreadyEnded"), worker: existing };
   if (isZaicodeMetricsOnlyAccount(account)) {
-    return { ok: false, message: `${account.label} is shown for its limits only; it does not run workers.` };
+    return { ok: false, message: zaicodeActiveText("zaicode.workers.isShownForItsLimits", { label: account.label }) };
   }
   if (account.status === "cli-missing") return { ok: false, message: account.statusDetail };
   const config = readZaicodeEnginesState().config;
@@ -385,22 +386,22 @@ export async function launchZaicodeWorker(params: {
   if (config.workerYolo && !zaicodeWorkerYoloArgs(account.vendor)) {
     return {
       ok: false,
-      message: `${account.label}: the ${account.vendor} CLI has no supported unattended flag, so a YOLO worker would stop at a prompt. Turn off YOLO for workers or start it in a terminal first.`,
+      message: zaicodeActiveText("zaicode.workers.theCliHasNoSupported", { label: account.label, vendor: account.vendor }),
     };
   }
   const prompt = params.prompt ?? config.workerPrompt;
   const linePrompt = await resolveZaicodeWorkerLinePrompt(prompt);
   // 长提示写文件期间关闭/暂停任务，不得继续生成新终端。
-  if (params.canDispatch && !params.canDispatch()) return { ok: false, message: "Scheduled dispatch was cancelled" };
+  if (params.canDispatch && !params.canDispatch()) return { ok: false, message: zaicodeActiveText("zaicode.workers.scheduledDispatchWasCancelled") };
   const reconciled = params.workerId ? findWorker(params.workerId) : undefined;
-  if (reconciled && !owns(reconciled)) return { ok: false, message: "Worker lease belongs to another account or project" };
-  if (reconciled) return { ok: reconciled.exitCode === null, message: "Owned worker already dispatched", worker: reconciled };
+  if (reconciled && !owns(reconciled)) return { ok: false, message: zaicodeActiveText("zaicode.workers.workerLeaseBelongsToAnother") };
+  if (reconciled) return { ok: reconciled.exitCode === null, message: zaicodeActiveText("zaicode.workers.ownedWorkerAlreadyDispatched"), worker: reconciled };
   const command = buildZaicodeWorkerCommand(account, projectPath, { prompt: linePrompt, yolo: config.workerYolo });
-  if (!command) return { ok: false, message: `${account.label} has no launchable CLI.` };
+  if (!command) return { ok: false, message: zaicodeActiveText("zaicode.workers.hasNoLaunchableCli", { label: account.label }) };
   const projectName = projectNameOf(projectPath);
   if (params.where === "external") {
     const bridge = getZaicodeEnginesBridge();
-    if (!bridge?.launchZaicodeExternalWorker) return { ok: false, message: "External windows need the desktop app." };
+    if (!bridge?.launchZaicodeExternalWorker) return { ok: false, message: zaicodeActiveText("zaicode.workers.externalWindowsNeedTheDesktop") };
     const result = await bridge.launchZaicodeExternalWorker({
       cwd: projectPath,
       command,
@@ -429,7 +430,7 @@ export async function launchZaicodeWorker(params: {
     params.generation,
   );
   playZaicodeSound("worker.launch");
-  return { ok: true, message: `${account.short} started in ${projectName}`, worker };
+  return { ok: true, message: zaicodeActiveText("zaicode.workers.startedIn", { engine: account.short, projectName }), worker };
 }
 
 /** Runs an exact, already-shown fix command (login / install) in a worker terminal. */

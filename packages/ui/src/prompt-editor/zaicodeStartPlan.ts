@@ -28,22 +28,30 @@ export function planZaicodeStart(input: {
   return { kind: "send" };
 }
 
-/** The START button's own words (compact row, aria, tooltip) for both routes. */
+/** The START button's own words (compact row, aria, tooltip) for both routes, as bundle ids. */
 export function zaicodeStartCopy(engineAccount: { short: string; label: string } | null): {
-  compact: string;
-  aria: string;
-  title: string;
+  compactId: string;
+  compactValues?: Record<string, string | number>;
+  ariaId: string;
+  ariaValues?: Record<string, string | number>;
+  titleId: string;
+  titleValues?: Record<string, string | number>;
 } {
   if (engineAccount) {
     return {
-      compact: `START with ${engineAccount.short} (worker) · Shift+click: clears this session, then ${ZAICODE_SAIPEN_START_COMMAND}`,
-      aria: `Start ${engineAccount.label} as a worker · Shift+click: clears this session, then sends the goal`,
-      title: `START with ${engineAccount.short} ${engineAccount.label}: its CLI starts as a worker. Shift+click: empties THIS session, then sends ${ZAICODE_SAIPEN_START_COMMAND} in it.`,
+      compactId: "zaicode.startPlan.workerCompact",
+      compactValues: { short: engineAccount.short, command: ZAICODE_SAIPEN_START_COMMAND },
+      ariaId: "zaicode.startPlan.workerAria",
+      ariaValues: { label: engineAccount.label },
+      titleId: "zaicode.startPlan.workerTitle",
+      titleValues: { short: engineAccount.short, label: engineAccount.label, command: ZAICODE_SAIPEN_START_COMMAND },
     };
   }
   return {
-    compact: `START — ${ZAICODE_SAIPEN_START_COMMAND} in THIS session · Shift+click: clears this session first`,
-    aria: `Start SAIPEN goal in this session · Shift+click: clears this session first`,
-    title: `${ZAICODE_SAIPEN_START_COMMAND} — sent in THIS session, no new one. Shift+click: empties THIS session first, then sends it.`,
+    compactId: "zaicode.startPlan.sendCompact",
+    compactValues: { command: ZAICODE_SAIPEN_START_COMMAND },
+    ariaId: "zaicode.startPlan.sendAria",
+    titleId: "zaicode.startPlan.sendTitle",
+    titleValues: { command: ZAICODE_SAIPEN_START_COMMAND },
   };
 }

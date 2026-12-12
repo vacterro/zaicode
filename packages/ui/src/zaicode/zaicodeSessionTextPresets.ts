@@ -13,6 +13,8 @@ export interface ZaicodeSessionTextPreset {
   id: string;
   name: string;
   hint: string;
+  nameId?: string;
+  hintId?: string;
   builtIn: boolean;
   prefs: ZaicodeSessionTextPrefs;
 }
@@ -31,12 +33,12 @@ export function applyZaicodeSessionTextPatch(base: ZaicodeSessionTextPrefs, patc
 const headings = (patch: Patch, levels: readonly string[] = ["h1", "h2", "h3", "h4", "h5", "h6"]) =>
   Object.fromEntries(levels.map((level) => [level, patch]));
 
-const BUILT_IN: readonly { id: string; name: string; hint: string; patch: Patch }[] = [
-  { id: "app", name: "As the app", hint: "Nothing changed: the ZAICODE look", patch: {} },
+const BUILT_IN: readonly { id: string; nameId: string; hintId: string; patch: Patch }[] = [
+  { id: "app", nameId: "zaicode.sessionText.preset.app.name", hintId: "zaicode.sessionText.preset.app.hint", patch: {} },
   {
     id: "word",
-    name: "Word document",
-    hint: "Calibri body, blue Cambria headings, a rule under Heading 1, numbered sections",
+    nameId: "zaicode.sessionText.preset.word.name",
+    hintId: "zaicode.sessionText.preset.word.hint",
     patch: {
       numberHeadings: true,
       body: { font: "calibri", sizePx: 15, lineHeight: 1.5, marginBottom: 10 },
@@ -54,8 +56,8 @@ const BUILT_IN: readonly { id: string; name: string; hint: string; patch: Patch 
   },
   {
     id: "book",
-    name: "Book",
-    hint: "Serif, justified, first-line indent, small-caps headings, calm links",
+    nameId: "zaicode.sessionText.preset.book.name",
+    hintId: "zaicode.sessionText.preset.book.hint",
     patch: {
       body: { font: "georgia", sizePx: 16, lineHeight: 1.7, align: "justify", indentPx: 24, hyphens: true, maxWidthCh: 80, marginBottom: 4 },
       headings: headings({ font: "garamond", textCase: "small-caps", weight: 600, letterSpacing: 4 }),
@@ -67,8 +69,8 @@ const BUILT_IN: readonly { id: string; name: string; hint: string; patch: Patch 
   },
   {
     id: "typewriter",
-    name: "Typewriter",
-    hint: "Courier everywhere, underlined capital headings, bold is underlined too",
+    nameId: "zaicode.sessionText.preset.typewriter.name",
+    hintId: "zaicode.sessionText.preset.typewriter.hint",
     patch: {
       body: { font: "courier", sizePx: 15, lineHeight: 1.6 },
       headings: headings({ font: "courier", textCase: "uppercase", decoration: "solid", weight: 700, underlineOffset: 3 }),
@@ -79,8 +81,8 @@ const BUILT_IN: readonly { id: string; name: string; hint: string; patch: Patch 
   },
   {
     id: "terminal",
-    name: "Terminal",
-    hint: "Bitmap Terminus, green prompt-like headings, ▸ bullets",
+    nameId: "zaicode.sessionText.preset.terminal.name",
+    hintId: "zaicode.sessionText.preset.terminal.hint",
     patch: {
       body: { font: "terminus", sizePx: 16, lineHeight: 1.45 },
       headings: headings({ font: "terminus", color: "#7fc35a", textCase: "uppercase", weight: 700 }),
@@ -92,8 +94,8 @@ const BUILT_IN: readonly { id: string; name: string; hint: string; patch: Patch 
   },
   {
     id: "pixel",
-    name: "Pixel (FastPrompter)",
-    hint: "Verdana m1 bitmap text, bars before headings, ■ bullets, no smoothing anywhere",
+    nameId: "zaicode.sessionText.preset.pixel.name",
+    hintId: "zaicode.sessionText.preset.pixel.hint",
     patch: {
       body: { font: "verdana", sizePx: 13, lineHeight: 1.6 },
       headings: headings({ font: "verdana", weight: 700, rule: "bar", ruleColor: "#d3b57a", textCase: "uppercase", letterSpacing: 6 }),
@@ -105,8 +107,8 @@ const BUILT_IN: readonly { id: string; name: string; hint: string; patch: Patch 
   },
   {
     id: "highlighter",
-    name: "Highlighter",
-    hint: "What the agent stresses gets a marker behind it; links wavy-underlined",
+    nameId: "zaicode.sessionText.preset.highlighter.name",
+    hintId: "zaicode.sessionText.preset.highlighter.hint",
     patch: {
       strong: { background: "#5a4a10", color: "#ffe38a", weight: 700 },
       em: { background: "#20304a", italic: "on" },
@@ -117,8 +119,8 @@ const BUILT_IN: readonly { id: string; name: string; hint: string; patch: Patch 
   },
   {
     id: "large",
-    name: "Large print",
-    hint: "Big, airy text for long reading",
+    nameId: "zaicode.sessionText.preset.large.name",
+    hintId: "zaicode.sessionText.preset.large.hint",
     patch: {
       body: { sizePx: 19, lineHeight: 1.9, maxWidthCh: 90, marginBottom: 14 },
       headings: { h1: { sizePx: 30 }, h2: { sizePx: 25 }, h3: { sizePx: 21 } },
@@ -127,8 +129,8 @@ const BUILT_IN: readonly { id: string; name: string; hint: string; patch: Patch 
   },
   {
     id: "compact",
-    name: "Compact",
-    hint: "Small and dense: more of the answer on screen",
+    nameId: "zaicode.sessionText.preset.compact.name",
+    hintId: "zaicode.sessionText.preset.compact.hint",
     patch: {
       body: { sizePx: 12, lineHeight: 1.35, marginBottom: 4 },
       headings: { ...headings({ marginTop: 8, marginBottom: 4 }), h1: { sizePx: 16, marginTop: 8, marginBottom: 4 }, h2: { sizePx: 14, marginTop: 8, marginBottom: 4 } },
@@ -140,8 +142,10 @@ const BUILT_IN: readonly { id: string; name: string; hint: string; patch: Patch 
 
 export const ZAICODE_SESSION_TEXT_BUILT_INS: readonly ZaicodeSessionTextPreset[] = BUILT_IN.map((preset) => ({
   id: preset.id,
-  name: preset.name,
-  hint: preset.hint,
+  name: preset.nameId,
+  hint: preset.hintId,
+  nameId: preset.nameId,
+  hintId: preset.hintId,
   builtIn: true,
   prefs: applyZaicodeSessionTextPatch(zaicodeSessionTextDefaults(), preset.patch),
 }));
@@ -176,7 +180,7 @@ export function exportZaicodeSessionTextPresets(presets: readonly ZaicodeSession
 /** A file from another machine: its presets get fresh ids so nothing of ours is overwritten. */
 export function parseZaicodeSessionTextPresets(text: string, taken: readonly string[]): ZaicodeSessionTextPreset[] {
   const data = JSON.parse(text) as { kind?: unknown; presets?: unknown };
-  if (data.kind !== EXPORT_KIND) throw new Error("This file is not a ZAICODE session-text preset file.");
+  if (data.kind !== EXPORT_KIND) throw new Error("zaicode.sessionText.doc.notPresetFile");
   const names = new Set(taken);
   return normalizeZaicodeSessionTextPresets(data.presets).map((preset, index) => {
     let name = preset.name;

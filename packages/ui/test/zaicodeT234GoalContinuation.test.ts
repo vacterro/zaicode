@@ -43,10 +43,12 @@ const OK: ZaicodeGoalContinuationFacts = {
 };
 
 test("T-234: the owner's gate is one truth table, ordered by authority", () => {
-  assert.deepEqual(zaicodeGoalContinuationAllowed(OK), {
-    allowed: true,
-    reason: "the goal is open and its turn has ended",
-  });
+  {
+    const verdict = zaicodeGoalContinuationAllowed(OK);
+    assert.equal(verdict.allowed, true);
+    assert.equal(verdict.reason, "the goal is open and its turn has ended");
+    assert.equal(verdict.reasonId, "zaicode.goalReason.openTurnEnded");
+  }
   // Each blocker refuses on its own, with its own reason (no single blanket "no").
   const refusals: Array<[Partial<ZaicodeGoalContinuationFacts>, string]> = [
     [{ autoGoalOn: false }, "Auto Goal is off for this project"],
@@ -93,7 +95,8 @@ test("T-234: a completed goal is never continued", () => {
   assert.equal(outcome, "complete");
   assert.equal(isZaicodeGoalTerminal(outcome), true, "the owner skips terminal intents entirely");
   const claim = claimZaicodeGoalContinuation(intent.intentId);
-  assert.deepEqual(claim, { claimed: false, reason: "the goal is complete" });
+  assert.equal(claim.claimed, false);
+  assert.equal(claim.claimed === false ? claim.reason : "", "the goal is complete");
 });
 
 test("T-234: an explicit STOP is never resurrected by the owner", () => {
@@ -101,27 +104,30 @@ test("T-234: an explicit STOP is never resurrected by the owner", () => {
   const { intent } = registerZaicodeGoalIntent({ projectKey: "p1", sessionId: "s1", objective: "cc all" });
   noteZaicodeGoalSawRunning(intent.intentId);
   stopZaicodeGoalIntents("p1", "s1");
-  assert.deepEqual(claimZaicodeGoalContinuation(intent.intentId), {
-    claimed: false,
-    reason: "the operator stopped this goal",
-  });
+  {
+    const rejected = claimZaicodeGoalContinuation(intent.intentId);
+    assert.equal(rejected.claimed, false);
+    assert.equal(rejected.claimed === false ? rejected.reason : "", "the operator stopped this goal");
+  }
 });
 
 test("T-234: a blocker and an exhausted budget stop the owner", () => {
   resetZaicodeGoalIntentsForTest();
   const blocked = registerZaicodeGoalIntent({ projectKey: "p1", sessionId: "s1", objective: "cc all" }).intent;
   observeZaicodeGoalIntent(blocked.intentId, { goalActive: true, operatorBlocked: true });
-  assert.deepEqual(claimZaicodeGoalContinuation(blocked.intentId), {
-    claimed: false,
-    reason: "the goal is blocked on a real dependency",
-  });
+  {
+    const rejected = claimZaicodeGoalContinuation(blocked.intentId);
+    assert.equal(rejected.claimed, false);
+    assert.equal(rejected.claimed === false ? rejected.reason : "", "the goal is blocked on a real dependency");
+  }
 
   const spent = registerZaicodeGoalIntent({ projectKey: "p1", sessionId: "s2", objective: "cc all" }).intent;
   for (let i = 0; i < ZAICODE_GOAL_MAX_CONTINUATIONS; i += 1) recordZaicodeGoalContinuation(spent.intentId);
-  assert.deepEqual(claimZaicodeGoalContinuation(spent.intentId), {
-    claimed: false,
-    reason: "continuation budget exhausted",
-  });
+  {
+    const rejected = claimZaicodeGoalContinuation(spent.intentId);
+    assert.equal(rejected.claimed, false);
+    assert.equal(rejected.claimed === false ? rejected.reason : "", "continuation budget exhausted");
+  }
 });
 
 test("T-234: one claim per turn end -- two observers cannot both send", () => {

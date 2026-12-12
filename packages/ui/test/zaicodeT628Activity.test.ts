@@ -138,7 +138,7 @@ test("T628: Auto Collect defaults OFF, normalizes, and resolves per project", ()
 
 test("T628: Auto Collect is exposed as its own context-menu preference and dispatch gate", () => {
   const panel = source("zaicode/ZaicodeAutoSettings.tsx");
-  assert.match(panel, /Auto collect SubSAIPEN packages/);
+  assert.match(panel, /fmt\("zaicode\.autoSettings\.collectPackages"\)/);
   assert.match(panel, /setAutoCollect/);
   const service = source("../../services/src/zaicode/zaicodeAuditService.ts");
   assert.match(service, /autoCollect: \(raw as \{ autoCollect\?: unknown \} \| null\)\?\.autoCollect === true/);

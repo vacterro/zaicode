@@ -2,13 +2,14 @@ import { useEffect, useState } from "react";
 import { emptyZaicodeStatsTotals, type ZaicodeStatsTotals } from "@zcode/shared";
 import { cn } from "@/components/lib/utils.js";
 import { useServices } from "@/hooks/useServices.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import {
-  ZAICODE_USAGE_SCOPE_LABEL,
+  ZAICODE_USAGE_SCOPE_LABEL_ID,
   ZAICODE_USAGE_SCOPES,
   zaicodeScopeIsEmpty,
   zaicodeScopeRequest,
   zaicodeScopeSessionLabel,
-  zaicodeScopeSummary,
+  zaicodeScopeSummaryValues,
   type ZaicodeUsageScopeId,
 } from "./zaicodeUsageScope.js";
 
@@ -24,6 +25,8 @@ interface ScopeOption {
  * usage stays on the Usage page — this panel is locally recorded usage.
  */
 export function ZaicodeUsageScope() {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const { zaicodeStatsService } = useServices();
   const [scope, setScope] = useState<ZaicodeUsageScopeId>("global");
   const [projects, setProjects] = useState<ScopeOption[]>([]);
@@ -41,7 +44,7 @@ export function ZaicodeUsageScope() {
     void Promise.all([zaicodeStatsService.getScopeProjects(), zaicodeStatsService.getScopeSessions(null)])
       .then(([projectRows, sessionRows]) => {
         if (disposed) return;
-        setProjects(projectRows.map((row) => ({ key: row.project, label: `${row.project} · ${row.events} events` })));
+        setProjects(projectRows.map((row) => ({ key: row.project, label: fmt("zaicode.home.scope.projectOption", { project: row.project, events: row.events }) })));
         setSessions(sessionRows.map((row) => ({ id: row.sessionId, label: zaicodeScopeSessionLabel(row.sessionId, row.project), project: row.project })));
         setProject((current) => current ?? projectRows[0]?.project ?? null);
         setSessionId((current) => current ?? sessionRows[0]?.sessionId ?? null);
@@ -88,7 +91,7 @@ export function ZaicodeUsageScope() {
   const shown = totals ?? emptyZaicodeStatsTotals();
   return (
     <div className="flex flex-col gap-1 border-t border-border/70 pt-1" data-zaicode-usage-scope>
-      <span role="group" aria-label="Usage scope" className="flex gap-px">
+      <span role="group" aria-label={fmt("zaicode.home.scope.usageScope")} className="flex gap-px">
         {ZAICODE_USAGE_SCOPES.map((value) => (
           <button
             key={value}
@@ -102,14 +105,14 @@ export function ZaicodeUsageScope() {
             )}
             onClick={() => setScope(value)}
           >
-            {ZAICODE_USAGE_SCOPE_LABEL[value]}
+            {fmt(ZAICODE_USAGE_SCOPE_LABEL_ID[value])}
           </button>
         ))}
       </span>
       {scope !== "global" && (
         <span className="flex flex-wrap items-center gap-1">
           <select
-            aria-label={scope === "project" ? "Project scope" : "Session project filter"}
+            aria-label={scope === "project" ? fmt("zaicode.home.scope.projectScope") : fmt("zaicode.home.scope.sessionProjectFilter")}
             className="border border-border bg-background px-1"
             value={project ?? ""}
             onChange={(event) => {
@@ -117,7 +120,7 @@ export function ZaicodeUsageScope() {
               setSessionId(null);
             }}
           >
-            {scope === "session" && <option value="">All projects</option>}
+            {scope === "session" && <option value="">{fmt("zaicode.home.scope.allProjects")}</option>}
             {projects.map((option) => (
               <option key={option.key} value={option.key}>
                 {option.label}
@@ -126,7 +129,7 @@ export function ZaicodeUsageScope() {
           </select>
           {scope === "session" && (
             <select
-              aria-label="Session scope"
+              aria-label={fmt("zaicode.home.scope.sessionScope")}
               className="border border-border bg-background px-1"
               value={sessionId ?? ""}
               onChange={(event) => setSessionId(event.target.value || null)}
@@ -142,19 +145,19 @@ export function ZaicodeUsageScope() {
           )}
         </span>
       )}
-      <span className="text-foreground" title={zaicodeScopeSummary(shown)}>
-        {loading ? "Reading scope…" : zaicodeScopeSummary(shown)}
+      <span className="text-foreground" title={fmt("zaicode.home.scope.summary", zaicodeScopeSummaryValues(shown))}>
+        {loading ? fmt("zaicode.home.scope.reading") : fmt("zaicode.home.scope.summary", zaicodeScopeSummaryValues(shown))}
       </span>
       {error ? (
-        <span className="text-foreground-subtle">Scope unavailable: {error}</span>
+        <span className="text-foreground-subtle">{fmt("zaicode.home.scope.unavailable", { error })}</span>
       ) : (
         totals &&
         zaicodeScopeIsEmpty(totals) && (
-          <span className="text-foreground-subtle">No recorded events for this scope — not zero usage everywhere.</span>
+          <span className="text-foreground-subtle">{fmt("zaicode.home.scope.emptyNote")}</span>
         )
       )}
       <span className="text-[10px] text-foreground-subtlest">
-        Locally recorded usage only. Router-wide usage stays on the Usage page.
+        {fmt("zaicode.home.scope.localNote")}
       </span>
     </div>
   );

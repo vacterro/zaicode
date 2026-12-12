@@ -10,21 +10,21 @@ import { readZaicodeSetting } from "./zaicodeSettingsSnapshot.js";
  */
 
 export type ZaicodeFloaterStyle = "rise" | "pop" | "drift" | "arcade";
-export const ZAICODE_FLOATER_STYLES: readonly { id: ZaicodeFloaterStyle; label: string; hint: string }[] = [
-  { id: "rise", label: "Rise", hint: "Floats straight up and fades, like a heal number" },
-  { id: "pop", label: "Pop", hint: "Pops out big, settles, then fades" },
-  { id: "drift", label: "Drift", hint: "Floats up and drifts sideways, like a damage number" },
-  { id: "arcade", label: "Arcade", hint: "Slams in with a shake, then rises" },
+export const ZAICODE_FLOATER_STYLES: readonly { id: ZaicodeFloaterStyle; labelId: string; hintId: string }[] = [
+  { id: "rise", labelId: "zaicode.settings.floaterStyle.rise.label", hintId: "zaicode.settings.floaterStyle.rise.hint" },
+  { id: "pop", labelId: "zaicode.settings.floaterStyle.pop.label", hintId: "zaicode.settings.floaterStyle.pop.hint" },
+  { id: "drift", labelId: "zaicode.settings.floaterStyle.drift.label", hintId: "zaicode.settings.floaterStyle.drift.hint" },
+  { id: "arcade", labelId: "zaicode.settings.floaterStyle.arcade.label", hintId: "zaicode.settings.floaterStyle.arcade.hint" },
 ];
 
 export type ZaicodeFloaterSuffix = "none" | "hp" | "lines";
 
 /** When one burst has both: which number goes first (SRC-062: "first minus, then plus, so they don't pile up"). */
 export type ZaicodeFloaterOrder = "damage-first" | "heal-first" | "together";
-export const ZAICODE_FLOATER_ORDERS: readonly { value: ZaicodeFloaterOrder; label: string; hint: string }[] = [
-  { value: "damage-first", label: "- then +", hint: "The red -N first, the green +N after the gap" },
-  { value: "heal-first", label: "+ then -", hint: "The green +N first, the red -N after the gap" },
-  { value: "together", label: "Together", hint: "Both at once, side by side" },
+export const ZAICODE_FLOATER_ORDERS: readonly { value: ZaicodeFloaterOrder; labelId: string; hintId: string }[] = [
+  { value: "damage-first", labelId: "zaicode.settings.floaterOrder.damageFirst.label", hintId: "zaicode.settings.floaterOrder.damageFirst.hint" },
+  { value: "heal-first", labelId: "zaicode.settings.floaterOrder.healFirst.label", hintId: "zaicode.settings.floaterOrder.healFirst.hint" },
+  { value: "together", labelId: "zaicode.settings.floaterOrder.together.label", hintId: "zaicode.settings.floaterOrder.together.hint" },
 ];
 
 /** The chat's numbers may use the counter's style or their own. */

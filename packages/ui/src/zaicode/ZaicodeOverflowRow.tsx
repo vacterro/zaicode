@@ -4,6 +4,7 @@ import { cn } from "@/components/lib/utils.js";
 import { Button } from "@/components/ui/button.js";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover.js";
 import { ZAICODE_OVERFLOW_UNKNOWN_WIDTH, zaicodeOverflowHidden } from "./zaicodeOverflow.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 export interface ZaicodeOverflowItem {
   key: string;
@@ -34,6 +35,8 @@ export function ZaicodeOverflowRow({
   className?: string;
   moreTitle?: string;
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const outerRef = useRef<HTMLDivElement | null>(null);
   const rowRef = useRef<HTMLDivElement | null>(null);
   const widths = useRef(new Map<string, number>());
@@ -148,7 +151,7 @@ export function ZaicodeOverflowRow({
               size="icon-md"
               className="ml-0.5 shrink-0 [app-region:no-drag]"
               aria-label={`${moreTitle} (${hidden.length})`}
-              title={`${moreTitle}: ${hidden.length} button(s) that do not fit`}
+              title={fmt("zaicode.overflowRow.moreTitle", { base: moreTitle, count: hidden.length })}
               data-zaicode-overflow-more
             >
               <Ellipsis className="size-4" />

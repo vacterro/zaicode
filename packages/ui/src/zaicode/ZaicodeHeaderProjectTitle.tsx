@@ -6,6 +6,7 @@ import { zaicodeProjectColor } from "./ZaicodeGroupedRowDecor.js";
 import { ZaicodePrefCheck, ZaicodePrefSegment, ZaicodePrefStepper, ZaicodeRightClickSettings } from "./ZaicodePrefControls.js";
 import { readZaicodeSetting } from "./zaicodeSettingsSnapshot.js";
 import { useZaicodeSidebarPrefs } from "./zaicodeSidebarPrefs.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 /**
  * The project's name in big letters in the title bar (SRC-044): the header
@@ -102,22 +103,24 @@ export function zaicodeHeaderTitleFamily(prefs: Pick<ZaicodeHeaderTitlePrefs, "f
 }
 
 export function ZaicodeHeaderTitleSettingsPanel() {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const prefs = useZaicodeHeaderTitle();
   const installed = useZaicodeSystemFonts();
   return (
     <div className="flex max-w-[480px] flex-col gap-1.5 text-ui-xs" data-zaicode-header-title-settings>
-      <ZaicodePrefCheck checked={prefs.showProject} onChange={(showProject) => prefs.update({ showProject })} label="Project name in the title bar" />
+      <ZaicodePrefCheck checked={prefs.showProject} onChange={(showProject) => prefs.update({ showProject })} label={fmt("zaicode.headerTitle.showProject")} />
       <ZaicodePrefSegment
-        label="Where"
+        label={fmt("zaicode.headerTitle.whereLabel")}
         value={prefs.align}
         options={[
-          { value: "start", label: "Before the session title" },
-          { value: "center", label: "Centre of the title bar" },
+          { value: "start", label: fmt("zaicode.headerTitle.alignStart") },
+          { value: "center", label: fmt("zaicode.headerTitle.alignCenter") },
         ]}
         onChange={(align) => prefs.update({ align })}
       />
       <label className="flex items-center justify-between gap-2">
-        <span className="text-foreground-subtle">Font</span>
+        <span className="text-foreground-subtle">{fmt("zaicode.headerTitle.fontLabel")}</span>
         <ZaicodeFontSelect
           className="min-w-0 border border-border bg-background px-1 py-0.5 text-foreground"
           presets={FONT_OPTIONS}
@@ -130,38 +133,38 @@ export function ZaicodeHeaderTitleSettingsPanel() {
         <input
           className="border border-border bg-background px-1 py-0.5 text-foreground"
           value={prefs.customFont}
-          placeholder="Font name installed on this computer"
+          placeholder={fmt("zaicode.headerTitle.customFontPlaceholder")}
           onChange={(event) => prefs.update({ customFont: event.target.value })}
         />
       ) : null}
-      <ZaicodePrefStepper label="Size" value={prefs.size} min={10} max={40} suffix=" px" onChange={(size) => prefs.update({ size })} />
+      <ZaicodePrefStepper label={fmt("zaicode.headerTitle.sizeLabel")} value={prefs.size} min={10} max={40} suffix={fmt("zaicode.headerTitle.pxSuffix")} onChange={(size) => prefs.update({ size })} />
       <ZaicodePrefStepper
-        label="Letter spacing"
+        label={fmt("zaicode.headerTitle.letterSpacing")}
         value={prefs.letterSpacing}
         min={0}
         max={8}
-        suffix=" px"
+        suffix={fmt("zaicode.headerTitle.pxSuffix")}
         onChange={(letterSpacing) => prefs.update({ letterSpacing })}
       />
-      <ZaicodePrefCheck checked={prefs.bold} onChange={(bold) => prefs.update({ bold })} label="Bold" />
-      <ZaicodePrefCheck checked={prefs.uppercase} onChange={(uppercase) => prefs.update({ uppercase })} label="CAPITALS" />
+      <ZaicodePrefCheck checked={prefs.bold} onChange={(bold) => prefs.update({ bold })} label={fmt("zaicode.headerTitle.bold")} />
+      <ZaicodePrefCheck checked={prefs.uppercase} onChange={(uppercase) => prefs.update({ uppercase })} label={fmt("zaicode.headerTitle.capitals")} />
       <ZaicodePrefSegment
-        label="Colour"
+        label={fmt("zaicode.headerTitle.colourLabel")}
         value={prefs.color}
         options={[
-          { value: "accent", label: "Highlight" },
-          { value: "text", label: "Text" },
-          { value: "project", label: "Project stripe", hint: "The project's own colour from the Group view" },
+          { value: "accent", label: fmt("zaicode.headerTitle.colourHighlight") },
+          { value: "text", label: fmt("zaicode.headerTitle.colourText") },
+          { value: "project", label: fmt("zaicode.headerTitle.colourProject"), hint: fmt("zaicode.headerTitle.colourProjectHint") },
         ]}
         onChange={(color) => prefs.update({ color })}
       />
-      <ZaicodePrefCheck checked={prefs.showSession} onChange={(showSession) => prefs.update({ showSession })} label="Session title next to it" />
+      <ZaicodePrefCheck checked={prefs.showSession} onChange={(showSession) => prefs.update({ showSession })} label={fmt("zaicode.headerTitle.showSession")} />
       <ZaicodePrefStepper
-        label="Session title size"
+        label={fmt("zaicode.headerTitle.sessionSize")}
         value={prefs.sessionSize}
         min={10}
         max={24}
-        suffix=" px"
+        suffix={fmt("zaicode.headerTitle.pxSuffix")}
         disabled={!prefs.showSession}
         onChange={(sessionSize) => prefs.update({ sessionSize })}
       />
@@ -187,6 +190,8 @@ export function ZaicodeHeaderProjectTitle({
   workspacePath: string;
   placement: ZaicodeHeaderTitleAlign;
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const prefs = useZaicodeHeaderTitle();
   const sidebarRight = useZaicodeSidebarPrefs((state) => state.sidebarsSwapped);
   if (!prefs.showProject || !projectName || prefs.align !== placement) return null;
@@ -200,7 +205,7 @@ export function ZaicodeHeaderProjectTitle({
   const title = (
     // T-133: the right-click wrapper is the flex item; without min-w-0 it kept the whole name's width, so a long name
     // ran under the title-bar widgets (only "ZAI" showed, no ellipsis) and pushed the session title out.
-    <ZaicodeRightClickSettings title="Title bar: project name" preferenceKey="projectTitle" panel={<ZaicodeHeaderTitleSettingsPanel />} className="min-w-0 shrink">
+    <ZaicodeRightClickSettings title={fmt("zaicode.headerTitle.settingsTitle")} preferenceKey="projectTitle" panel={<ZaicodeHeaderTitleSettingsPanel />} className="min-w-0 shrink">
       <span
         className={cn(
           "min-w-0 max-w-[40vw] shrink truncate leading-none [app-region:no-drag]",
@@ -214,7 +219,7 @@ export function ZaicodeHeaderProjectTitle({
           color,
           ...(family ? { fontFamily: family } : {}),
         }}
-        title={`${projectName} — ${workspacePath}\nRight-click: font, size, place`}
+        title={fmt("zaicode.headerTitle.nameTitle", { name: projectName, path: workspacePath })}
         data-zaicode-header-project=""
         data-zaicode-pixel-snap
       >

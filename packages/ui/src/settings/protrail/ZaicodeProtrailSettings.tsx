@@ -7,6 +7,7 @@ import { zaicodeProtrailStatusLine } from "@/zaicode/protrail/protrailGlobalConv
 import { ZaicodeProtrailClickTab } from "./ZaicodeProtrailClickTab.js";
 import { ProtrailCheck, ProtrailGrid, ProtrailGroup } from "./ZaicodeProtrailControls.js";
 import { ZaicodeProtrailTrailTab } from "./ZaicodeProtrailTrailTab.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 /**
  * Settings -> ProTrail (SRC-062): ProTrail (vacterro/protrail) inside
@@ -16,13 +17,10 @@ import { ZaicodeProtrailTrailTab } from "./ZaicodeProtrailTrailTab.js";
  */
 
 type Tab = "general" | "trail" | "click";
-const TABS: readonly { value: Tab; label: string }[] = [
-  { value: "general", label: "General" },
-  { value: "trail", label: "Trail" },
-  { value: "click", label: "Click" },
-];
 
 function GeneralTab() {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const { config, set, setTrail, setClick, resetAll } = useZaicodeProtrail();
   const status = useZaicodeProtrailGlobalStatus();
   const desktop = zaicodeProtrailGlobalSupported();
@@ -30,47 +28,45 @@ function GeneralTab() {
   return (
     <div className="flex flex-col gap-2">
       <ProtrailGroup
-        title="ProTrail"
+        title={fmt("zaicode.settings.protrail.title")}
         right={
           <button type="button" className="flex items-center gap-1 border border-border px-1.5 py-0.5 text-foreground-subtle hover:bg-hover" onClick={resetAll}>
-            <RotateCcw className="size-3" /> Restore all defaults
+            <RotateCcw className="size-3" /> {fmt("zaicode.settings.protrail.restoreAll")}
           </button>
         }
       >
-        <ProtrailCheck label="ProTrail is on (the trail behind the cursor and the click effects)" checked={config.enabled} onChange={(enabled) => set({ enabled })} />
+        <ProtrailCheck label={fmt("zaicode.settings.protrail.onHint")} checked={config.enabled} onChange={(enabled) => set({ enabled })} />
         <div className="flex flex-wrap gap-3">
-          <ProtrailCheck label="Trail" checked={config.trail.enabled} disabled={off} onChange={(enabled) => setTrail({ enabled })} />
-          <ProtrailCheck label="Click effects" checked={config.click.enabled} disabled={off} onChange={(enabled) => setClick({ enabled })} />
+          <ProtrailCheck label={fmt("zaicode.settings.protrail.trailCheck")} checked={config.trail.enabled} disabled={off} onChange={(enabled) => setTrail({ enabled })} />
+          <ProtrailCheck label={fmt("zaicode.settings.protrail.clickEffects")} checked={config.click.enabled} disabled={off} onChange={(enabled) => setClick({ enabled })} />
         </div>
       </ProtrailGroup>
-      <ProtrailGroup title="Where it draws">
+      <ProtrailGroup title={fmt("zaicode.settings.protrail.whereDraws")}>
         <ProtrailGrid
           value={config.everywhere ? "everywhere" : "window"}
           columns={2}
           disabled={off}
           options={[
-            { value: "everywhere", label: "Everywhere in Windows", hint: "Over every monitor and every app, like ProTrail itself" },
-            { value: "window", label: "Only inside ZAICODE", hint: "Only over the ZAICODE window" },
+            { value: "everywhere", label: fmt("zaicode.settings.protrail.everywhereWin"), hint: fmt("zaicode.settings.protrail.everywhereHint") },
+            { value: "window", label: fmt("zaicode.settings.protrail.onlyZaicode"), hint: fmt("zaicode.settings.protrail.onlyZaicodeHint") },
           ]}
           onChange={(value) => set({ everywhere: value === "everywhere" })}
         />
         {config.everywhere ? (
           <span className="text-foreground-subtle" data-zaicode-protrail-status={status.state}>
-            {desktop ? zaicodeProtrailStatusLine(status) : "This build has no desktop app, so ProTrail draws only inside ZAICODE."}
+            {desktop ? zaicodeProtrailStatusLine(status) : fmt("zaicode.settings.protrail.noDesktop")}
           </span>
         ) : null}
-        <span className="text-foreground-subtle">
-          Clicks always reach the app under the cursor: every ProTrail layer is click-through and never takes focus.
-        </span>
+        <span className="text-foreground-subtle">{fmt("zaicode.settings.protrail.clickThroughNote")}</span>
       </ProtrailGroup>
-      <ProtrailGroup title="Colour presets">
+      <ProtrailGroup title={fmt("zaicode.settings.protrail.colourPresets")}>
         <div className="grid grid-cols-3 gap-px md:grid-cols-6">
           {PROTRAIL_COLOR_PRESETS.map((preset) => (
             <button
               key={preset.name}
               type="button"
               disabled={off}
-              title={`Trail ${preset.mode === "full" ? "solid" : "gradient"}, click colour included`}
+              title={fmt("zaicode.settings.protrail.presetModeLine", { mode: preset.mode === "full" ? fmt("zaicode.settings.protrail.modeSolid") : fmt("zaicode.settings.protrail.modeGradient") })}
               className="flex items-center gap-1.5 border border-border px-1.5 py-0.5 text-foreground-subtle hover:bg-hover hover:text-foreground disabled:opacity-50"
               onClick={() => {
                 setTrail({ colorMode: preset.mode, start: preset.start, fade: preset.fade });
@@ -86,17 +82,17 @@ function GeneralTab() {
           ))}
         </div>
       </ProtrailGroup>
-      <ProtrailGroup title="ZAICODE look">
+      <ProtrailGroup title={fmt("zaicode.settings.protrail.lookGroup")}>
         <ProtrailGrid
-          label="Pixel size (1 = ProTrail's smooth look; 2-4 = hard pixel edges)"
+          label={fmt("zaicode.settings.protrail.pixelSizeHint")}
           value={String(config.pixelSize)}
           columns={4}
           disabled={off}
-          options={["1", "2", "3", "4"].map((value) => ({ value, label: value === "1" ? "Smooth" : `${value} px` }))}
+          options={["1", "2", "3", "4"].map((value) => ({ value, label: value === "1" ? fmt("zaicode.settings.protrail.smoothOption") : `${value} px` }))}
           onChange={(value) => set({ pixelSize: Number(value) })}
         />
         <ProtrailCheck
-          label="Pause while the calm interface (no animations) is on"
+          label={fmt("zaicode.settings.protrail.pauseCalm")}
           checked={config.followCalm}
           disabled={off}
           onChange={(followCalm) => set({ followCalm })}
@@ -107,18 +103,20 @@ function GeneralTab() {
 }
 
 export function ZaicodeProtrailSettings() {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string) => intl.formatMessage({ id });
   const [tab, setTab] = useState<Tab>("general");
   return (
     <section className="flex flex-col gap-2 border border-border bg-card p-4 text-ui-xs" data-zaicode-protrail-settings data-zaicode-help="protrail">
       <div>
-        <h2 className="text-ui-lg text-foreground">ProTrail</h2>
-        <p className="mt-1 max-w-[620px] text-foreground-subtle">
-          ProTrail's cursor trail and click effects, built into ZAICODE with every one of its settings: eight trail
-          styles, sparkles, eleven click styles, press-and-hold with a charged release and the motion wake. Move the
-          mouse or click anywhere to see a change right away.
-        </p>
+        <h2 className="text-ui-lg text-foreground">{fmt("zaicode.settings.protrail.title")}</h2>
+        <p className="mt-1 max-w-[620px] text-foreground-subtle">{fmt("zaicode.settings.protrail.intro")}</p>
       </div>
-      <ProtrailGrid value={tab} columns={3} options={TABS} onChange={setTab} />
+      <ProtrailGrid value={tab} columns={3} options={[
+        { value: "general", label: fmt("zaicode.settings.protrail.tabGeneral") },
+        { value: "trail", label: fmt("zaicode.settings.protrail.tabTrail") },
+        { value: "click", label: fmt("zaicode.settings.protrail.tabClick") },
+      ]} onChange={setTab} />
       {tab === "general" ? <GeneralTab /> : tab === "trail" ? <ZaicodeProtrailTrailTab /> : <ZaicodeProtrailClickTab />}
     </section>
   );

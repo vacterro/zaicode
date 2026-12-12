@@ -15,6 +15,7 @@ import type { IServiceAccessor } from "@zcode/services";
 import { cn } from "@/components/lib/utils.js";
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "@/components/ui/context-menu.js";
 import { openZaicodeSettings } from "./zaicodeActions.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { readZaicodeCurrentWorkspace } from "./zaicodeEngines.js";
 import {
   evenZaicodeSplitSizes,
@@ -28,7 +29,7 @@ import {
   ZAICODE_DOCK_BORDER,
   ZAICODE_DOCK_GROWTH,
   ZAICODE_DOCK_ICON,
-  ZAICODE_DOCK_LABEL,
+  ZAICODE_DOCK_LABEL_IDS,
   ZAICODE_DOCK_NEXT,
   ZaicodeWorkersDockMenuItems,
   ZaicodeWorkersPanelResizeHandle,
@@ -71,6 +72,8 @@ import {
  */
 
 export function ZaicodeWorkersPanel({ services }: { services: IServiceAccessor }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const state = useZaicodeWorkers();
   const prefs = useZaicodeWorkerPrefs();
   const now = useZaicodeNow(30_000, zaicodeAnyWorkerRunning(state.workers));
@@ -209,7 +212,7 @@ export function ZaicodeWorkersPanel({ services }: { services: IServiceAccessor }
           <ContextMenuTrigger asChild>
             <span
               className="flex shrink-0 cursor-move items-center gap-1"
-              title="Drag to dock the panel to another edge · right-click: dock"
+              title={fmt("zaicode.workersPanel.dockDragTitle")}
               onPointerDown={beginDockDrag}
             >
               <SquareTerminal className="size-3.5 shrink-0 text-foreground-subtle" />
@@ -220,8 +223,9 @@ export function ZaicodeWorkersPanel({ services }: { services: IServiceAccessor }
             <ZaicodeWorkersDockMenuItems />
           </ContextMenuContent>
         </ContextMenu>
-        <span className="shrink-0 text-foreground-subtlest" title={elsewhere > 0 ? `${elsewhere} in own windows or minimized` : undefined}>
-          {running} running{elsewhere > 0 ? ` · ${elsewhere} elsewhere` : ""}
+        <span className="shrink-0 text-foreground-subtlest" title={elsewhere > 0 ? fmt("zaicode.workersPanel.elsewhereTitle", { count: elsewhere }) : undefined}>
+          {fmt("zaicode.workersPanel.runningCount", { count: running })}
+          {elsewhere > 0 ? fmt("zaicode.workersPanel.elsewhereSuffix", { count: elsewhere }) : ""}
         </span>
         <div className="flex min-w-0 flex-1 items-stretch gap-px overflow-x-auto !scrollbar-hide" role="tablist">
           {panelWorkers.map((worker, index) => {
@@ -234,7 +238,7 @@ export function ZaicodeWorkersPanel({ services }: { services: IServiceAccessor }
                     role="tab"
                     aria-selected={selected}
                     draggable
-                    title={`${zaicodeWorkerTitle(worker)}\n${worker.projectPath}\n${zaicodeWorkerStatus(worker, now)}\nDrag to reorder · right-click: more`}
+                    title={fmt("zaicode.workersPanel.tabTitle", { title: zaicodeWorkerTitle(worker), path: worker.projectPath, status: zaicodeWorkerStatus(worker, now) })}
                     className={cn(
                       "flex max-w-[200px] shrink-0 items-center border px-1.5",
                       selected
@@ -276,14 +280,14 @@ export function ZaicodeWorkersPanel({ services }: { services: IServiceAccessor }
         </div>
         <span className="flex shrink-0 items-center">
           <ZaicodeWorkerIconButton
-            title="Split: all docked workers side by side"
+            title={fmt("zaicode.workersPanel.splitTitle")}
             pressed={layout === "split"}
             onClick={() => useZaicodeWorkerPrefs.getState().update({ panelLayout: "split" })}
           >
             <Columns3 className="size-3.5" />
           </ZaicodeWorkerIconButton>
           <ZaicodeWorkerIconButton
-            title="Tabs: one worker at a time"
+            title={fmt("zaicode.workersPanel.tabsTitle")}
             pressed={layout === "tabs"}
             onClick={() => useZaicodeWorkerPrefs.getState().update({ panelLayout: "tabs" })}
           >
@@ -292,7 +296,7 @@ export function ZaicodeWorkersPanel({ services }: { services: IServiceAccessor }
           {layout === "split" ? (
             <>
               <ZaicodeWorkerIconButton
-                title={`Split direction: ${direction === "row" ? "side by side" : direction === "column" ? "stacked" : "grid"} (click to change)`}
+                title={fmt("zaicode.workersPanel.splitDirTitle", { direction: fmt(direction === "row" ? "zaicode.workersPanel.splitDirSideBySide" : direction === "column" ? "zaicode.workersPanel.splitDirStacked" : "zaicode.workersPanel.splitDirGrid") })}
                 onClick={() =>
                   useZaicodeWorkerPrefs.getState().update({
                     splitDirection: direction === "row" ? "column" : direction === "column" ? "grid" : "row",
@@ -305,28 +309,28 @@ export function ZaicodeWorkersPanel({ services }: { services: IServiceAccessor }
                   <Rows3 className={cn("size-3.5", direction === "row" && "rotate-90")} />
                 )}
               </ZaicodeWorkerIconButton>
-              <ZaicodeWorkerIconButton title="Even: share the panel equally" onClick={even}>
+              <ZaicodeWorkerIconButton title={fmt("zaicode.workersPanel.evenTitle")} onClick={even}>
                 <Equal className="size-3.5" />
               </ZaicodeWorkerIconButton>
             </>
           ) : null}
           <ZaicodeWorkerIconButton
-            title={`Docked: ${ZAICODE_DOCK_LABEL[dock]} · click: ${ZAICODE_DOCK_LABEL[ZAICODE_DOCK_NEXT[dock]]} · or drag the WORKERS title to an edge`}
+            title={fmt("zaicode.workersPanel.dockTitle", { dock: fmt(ZAICODE_DOCK_LABEL_IDS[dock]), next: fmt(ZAICODE_DOCK_LABEL_IDS[ZAICODE_DOCK_NEXT[dock]]) })}
             onClick={() => setZaicodeWorkersDock(ZAICODE_DOCK_NEXT[dock])}
           >
             <DockIcon className="size-3.5" />
           </ZaicodeWorkerIconButton>
-          <ZaicodeWorkerIconButton title="Redraw: repaint the workers' screens (fixes a garbled picture)" onClick={() => redrawZaicodeWorkers(visibleIds)}>
+          <ZaicodeWorkerIconButton title={fmt("zaicode.workersPanel.redrawTitle")} onClick={() => redrawZaicodeWorkers(visibleIds)}>
             <RefreshCw className="size-3.5" />
           </ZaicodeWorkerIconButton>
-          <ZaicodeWorkerIconButton title="New shell in this project" onClick={newShell}>
+          <ZaicodeWorkerIconButton title={fmt("zaicode.workersPanel.newShellTitle")} onClick={newShell}>
             <Plus className="size-3.5" />
           </ZaicodeWorkerIconButton>
-          <ZaicodeWorkerIconButton title="Workers settings" onClick={() => void openZaicodeSettings("zaicodeWorkers")}>
+          <ZaicodeWorkerIconButton title={fmt("zaicode.workersPanel.settingsTitle")} onClick={() => void openZaicodeSettings("zaicodeWorkers")}>
             <Settings2 className="size-3.5" />
           </ZaicodeWorkerIconButton>
           <ZaicodeWorkerIconButton
-            title={state.panelMaximized ? "Restore the panel size" : "Maximize the panel"}
+            title={fmt(state.panelMaximized ? "zaicode.workersPanel.restoreSizeTitle" : "zaicode.workersPanel.maximizeTitle")}
             onClick={() => {
               if (collapsed) useZaicodeWorkerPrefs.getState().update({ panelCollapsed: false });
               setZaicodeWorkersPanelMaximized(!state.panelMaximized);
@@ -341,12 +345,12 @@ export function ZaicodeWorkersPanel({ services }: { services: IServiceAccessor }
       <div ref={bodyRef} className={cn("relative min-h-0 flex-1 overflow-hidden", collapsed && "hidden")} data-zaicode-workers-body>
         {panelWorkers.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center gap-1 text-ui-xs text-foreground-subtle">
-            <span>No worker is docked here.</span>
+            <span>{fmt("zaicode.workersPanel.noneDocked")}</span>
             <span className="text-foreground-subtlest">
-              Double-click an engine tile in the sidebar, use a project&apos;s ⋯ menu, or
+              {fmt("zaicode.workersPanel.noneDockedHelp")}
             </span>
             <button type="button" className="border border-border px-2 hover:bg-hover" onClick={newShell}>
-              open a shell in this project
+              {fmt("zaicode.workersPanel.openShellHere")}
             </button>
           </div>
         ) : null}
@@ -377,7 +381,7 @@ export function ZaicodeWorkersPanel({ services }: { services: IServiceAccessor }
                     <div
                       className="flex h-5 shrink-0 items-center gap-1 border-b border-border bg-card/70 px-1 text-ui-xs"
                       onDoubleClick={() => soloZaicodeWorker(solo ? null : worker.id)}
-                      title="Double-click: fill the panel / back to the split"
+                      title={fmt("zaicode.workersPanel.doubleClickFillTitle")}
                     >
                       <ZaicodeWorkerLabel worker={worker} now={now} className="flex-1" />
                       <ZaicodeWorkerHeaderButtons
@@ -407,7 +411,7 @@ export function ZaicodeWorkersPanel({ services }: { services: IServiceAccessor }
                   key={`divider-${index}`}
                   role="separator"
                   aria-orientation={horizontal ? "vertical" : "horizontal"}
-                  title="Drag to resize · double-click: even"
+                  title={fmt("zaicode.workersPanel.resizeEvenTitle")}
                   className={cn(
                     "absolute z-10 hover:bg-[var(--zaicode-highlight,var(--color-border-hover))]/50",
                     horizontal ? "inset-y-0 w-1.5 -translate-x-1/2 cursor-ew-resize" : "inset-x-0 h-1.5 -translate-y-1/2 cursor-ns-resize",

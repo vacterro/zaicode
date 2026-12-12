@@ -38,8 +38,8 @@ export interface ZaicodeNotifyScenarioSetting {
 export interface ZaicodeNotifyScenarioDef {
   id: string;
   group: ZaicodeNotifyGroup;
-  label: string;
-  hint: string;
+  labelId: string;
+  hintId: string;
   /** Scenario can mark something as fresh (limits, engines). */
   canHighlight: boolean;
   defaults: ZaicodeNotifyScenarioSetting;
@@ -55,24 +55,24 @@ const card = (seconds: number, extra: Partial<ZaicodeNotifyScenarioSetting> = {}
 });
 
 export const ZAICODE_NOTIFY_SCENARIOS: readonly ZaicodeNotifyScenarioDef[] = [
-  { id: "agent.done", group: "Agents", label: "Turn finished", hint: "A session finished its turn", canHighlight: false, defaults: card(6, { toast: false }) },
-  { id: "agent.failed", group: "Agents", label: "Turn failed", hint: "A session ended with an error", canHighlight: false, defaults: card(12) },
-  { id: "agent.question", group: "Agents", label: "Question", hint: "An agent asks you something or wants a plan approved", canHighlight: false, defaults: card(0) },
-  { id: "agent.human", group: "Agents", label: "Human needed", hint: "An agent needs your permission to continue", canHighlight: false, defaults: card(0) },
-  { id: "limits.refill", group: "Limits", label: "Quota refilled / window reset", hint: "A subscription window reset: the card names the exact window, the meter and engine tile glow", canHighlight: true, defaults: card(12, { highlight: true, highlightMinutes: 20 }) },
-  { id: "limits.low", group: "Limits", label: "Quota low / out", hint: "A subscription dropped under 20% or ran out", canHighlight: true, defaults: card(10, { highlight: true, highlightMinutes: 10 }) },
-  { id: "worker.exit", group: "Workers", label: "Worker finished", hint: "A subscription CLI worker exited normally", canHighlight: false, defaults: card(6, { toast: false }) },
-  { id: "worker.fail", group: "Workers", label: "Worker crashed", hint: "A worker exited with an error code", canHighlight: false, defaults: card(15) },
-  { id: "autostart.fire", group: "Workers", label: "Autostart fired", hint: "A scheduled autostart launched", canHighlight: false, defaults: card(8) },
-  { id: "autostart.missed", group: "Workers", label: "Autostart missed", hint: "A scheduled autostart missed its window", canHighlight: false, defaults: card(0) },
-  { id: "timer.fire", group: "Timers", label: "Timer / alarm", hint: "An alarm, calendar event or the Temp Timer went off (snooze buttons on the card)", canHighlight: false, defaults: card(30, { system: true }) },
-  { id: "interval.fire", group: "Timers", label: "Interval reminder", hint: "An interval rule with “Show notification” reached its time", canHighlight: false, defaults: card(4) },
-  { id: "productivity.phase", group: "Timers", label: "Work / break phase", hint: "The productivity timer switched between work and break", canHighlight: false, defaults: card(0, { system: true }) },
-  { id: "router.free", group: "Other", label: "Free model added", hint: "The daily scan added a new free model to SAIFREN", canHighlight: false, defaults: card(15) },
-  { id: "router.ready", group: "Other", label: "SAIFREN ready", hint: "ZAICODE set up its free models on its own (first start)", canHighlight: false, defaults: card(20) },
-  { id: "router.accounts", group: "Other", label: "Subscription in the model menu", hint: "A subscription account connected in 9router became a model provider (Codex 1, Claude 2, ...)", canHighlight: false, defaults: card(15) },
-  { id: "saimail.new", group: "Other", label: "New SAIMAIL letter", hint: "A letter arrived in your SAIMAIL inbox", canHighlight: false, defaults: card(8) },
-  { id: "problip.goal", group: "Other", label: "Problip goal", hint: "The problip counter reached a round number", canHighlight: false, defaults: card(5) },
+  { id: "agent.done", group: "Agents", labelId: "zaicode.settings.notifyScenario.agent.done.label", hintId: "zaicode.settings.notifyScenario.agent.done.hint", canHighlight: false, defaults: card(6, { toast: false }) },
+  { id: "agent.failed", group: "Agents", labelId: "zaicode.settings.notifyScenario.agent.failed.label", hintId: "zaicode.settings.notifyScenario.agent.failed.hint", canHighlight: false, defaults: card(12) },
+  { id: "agent.question", group: "Agents", labelId: "zaicode.settings.notifyScenario.agent.question.label", hintId: "zaicode.settings.notifyScenario.agent.question.hint", canHighlight: false, defaults: card(0) },
+  { id: "agent.human", group: "Agents", labelId: "zaicode.settings.notifyScenario.agent.human.label", hintId: "zaicode.settings.notifyScenario.agent.human.hint", canHighlight: false, defaults: card(0) },
+  { id: "limits.refill", group: "Limits", labelId: "zaicode.settings.notifyScenario.limits.refill.label", hintId: "zaicode.settings.notifyScenario.limits.refill.hint", canHighlight: true, defaults: card(12, { highlight: true, highlightMinutes: 20 }) },
+  { id: "limits.low", group: "Limits", labelId: "zaicode.settings.notifyScenario.limits.low.label", hintId: "zaicode.settings.notifyScenario.limits.low.hint", canHighlight: true, defaults: card(10, { highlight: true, highlightMinutes: 10 }) },
+  { id: "worker.exit", group: "Workers", labelId: "zaicode.settings.notifyScenario.worker.exit.label", hintId: "zaicode.settings.notifyScenario.worker.exit.hint", canHighlight: false, defaults: card(6, { toast: false }) },
+  { id: "worker.fail", group: "Workers", labelId: "zaicode.settings.notifyScenario.worker.fail.label", hintId: "zaicode.settings.notifyScenario.worker.fail.hint", canHighlight: false, defaults: card(15) },
+  { id: "autostart.fire", group: "Workers", labelId: "zaicode.settings.notifyScenario.autostart.fire.label", hintId: "zaicode.settings.notifyScenario.autostart.fire.hint", canHighlight: false, defaults: card(8) },
+  { id: "autostart.missed", group: "Workers", labelId: "zaicode.settings.notifyScenario.autostart.missed.label", hintId: "zaicode.settings.notifyScenario.autostart.missed.hint", canHighlight: false, defaults: card(0) },
+  { id: "timer.fire", group: "Timers", labelId: "zaicode.settings.notifyScenario.timer.fire.label", hintId: "zaicode.settings.notifyScenario.timer.fire.hint", canHighlight: false, defaults: card(30, { system: true }) },
+  { id: "interval.fire", group: "Timers", labelId: "zaicode.settings.notifyScenario.interval.fire.label", hintId: "zaicode.settings.notifyScenario.interval.fire.hint", canHighlight: false, defaults: card(4) },
+  { id: "productivity.phase", group: "Timers", labelId: "zaicode.settings.notifyScenario.productivity.phase.label", hintId: "zaicode.settings.notifyScenario.productivity.phase.hint", canHighlight: false, defaults: card(0, { system: true }) },
+  { id: "router.free", group: "Other", labelId: "zaicode.settings.notifyScenario.router.free.label", hintId: "zaicode.settings.notifyScenario.router.free.hint", canHighlight: false, defaults: card(15) },
+  { id: "router.ready", group: "Other", labelId: "zaicode.settings.notifyScenario.router.ready.label", hintId: "zaicode.settings.notifyScenario.router.ready.hint", canHighlight: false, defaults: card(20) },
+  { id: "router.accounts", group: "Other", labelId: "zaicode.settings.notifyScenario.router.accounts.label", hintId: "zaicode.settings.notifyScenario.router.accounts.hint", canHighlight: false, defaults: card(15) },
+  { id: "saimail.new", group: "Other", labelId: "zaicode.settings.notifyScenario.saimail.new.label", hintId: "zaicode.settings.notifyScenario.saimail.new.hint", canHighlight: false, defaults: card(8) },
+  { id: "problip.goal", group: "Other", labelId: "zaicode.settings.notifyScenario.problip.goal.label", hintId: "zaicode.settings.notifyScenario.problip.goal.hint", canHighlight: false, defaults: card(5) },
 ];
 
 const SCENARIO_BY_ID = new Map(ZAICODE_NOTIFY_SCENARIOS.map((scenario) => [scenario.id, scenario]));
@@ -318,9 +318,16 @@ const GROUP_ACCENT: Record<ZaicodeNotifyGroup, string> = {
 
 export interface ZaicodeNotifyInput {
   title: string;
+  titleId?: string;
+  titleValues?: Record<string, string | number>;
   body?: string;
+  bodyId?: string;
+  bodyValues?: Record<string, string | number>;
   header?: string;
+  headerId?: string;
   status?: string;
+  statusId?: string;
+  statusValues?: Record<string, string | number>;
   accent?: string;
   actions?: ZaicodeToastAction[];
   key?: string;
@@ -392,9 +399,13 @@ export function notifyZaicode(scenario: string, input: ZaicodeNotifyInput, now: 
     id: nextToastId++,
     scenario,
     header: input.header ?? def?.group ?? "ZAICODE",
+    ...(input.headerId ? { headerId: input.headerId } : {}),
     title: input.title,
+    ...(input.titleId ? { titleId: input.titleId, titleValues: input.titleValues } : {}),
     body: input.body ?? "",
-    status: input.status ?? def?.label ?? "",
+    ...(input.bodyId ? { bodyId: input.bodyId, bodyValues: input.bodyValues } : {}),
+    status: input.status ?? def?.labelId ?? "",
+    ...(input.statusId ? { statusId: input.statusId, statusValues: input.statusValues } : {}),
     accent: input.accent ?? GROUP_ACCENT[def?.group ?? "Other"],
     createdAt: now,
     expiresAt: seconds > 0 ? now + seconds * 1000 : null,

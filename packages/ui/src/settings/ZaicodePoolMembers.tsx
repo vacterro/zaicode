@@ -5,6 +5,7 @@ import { useZaicodeCustomSounds } from "@/zaicode/zaicodeCustomSounds.js";
 import { removeZaicodePoolMember, toggleZaicodePoolPin } from "@/zaicode/zaicodeSoundPoolActions.js";
 import { zaicodePoolForSelection, zaicodeSetPoolWeight, type ZaicodeSoundEventDef, type ZaicodeSoundEventSetting } from "@/zaicode/zaicodeSoundSettingsModel.js";
 import { normalizeZaicodePool } from "@/zaicode/zaicodeSoundPools.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 /**
  * The pool's line, without any audio in it (T-127): the members, their weights and shares, and the way to add. It takes the
@@ -13,14 +14,15 @@ import { normalizeZaicodePool } from "@/zaicode/zaicodeSoundPools.js";
 
 /** In a pool the row's own sound cell is not "the sound": it says how many there are, and the line below is where they are chosen. */
 export function ZaicodePoolSummary({ row }: { row: ZaicodeSoundEventSetting }) {
+  const { intl } = useZCodeIntl();
   const count = row.pool.length;
   return (
     <div
       data-zaicode-pool-summary
       className="flex min-w-0 items-center gap-1 border border-dashed border-border px-1 py-0.5 text-ui-xs text-foreground-subtle"
-      title="This event plays one sound out of a pool. Add and remove them in the line below."
+      title={intl.formatMessage({ id: "zaicode.settings.pool.intro" })}
     >
-      <span className="min-w-0 flex-1 truncate">{count === 0 ? "Pool: empty" : count === 1 ? "Pool: 1 sound" : `Pool: ${count} sounds`}</span>
+      <span className="min-w-0 flex-1 truncate">{count === 0 ? intl.formatMessage({ id: "zaicode.settings.pool.empty" }) : count === 1 ? intl.formatMessage({ id: "zaicode.settings.pool.oneSoundLabel" }) : intl.formatMessage({ id: "zaicode.settings.pool.count" }, { count })}</span>
     </div>
   );
 }
@@ -43,6 +45,8 @@ export function ZaicodePoolMembers({
   add: ReactNode;
   onListen: (soundId: string) => void;
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const folder = useZaicodeCustomSounds();
   // A stored `missing` flag is re-read against the layers, so a member whose file came back (a restored
   // personal library) is selectable again instead of reading "file not found" (T-416). `folder.version` is
@@ -65,10 +69,10 @@ export function ZaicodePoolMembers({
         {add}
         <span className="text-foreground-subtle" data-zaicode-pool-count>
           {row.pool.length === 0
-            ? "Empty: this event plays its own sound until you add some."
+            ? fmt("zaicode.settings.pool.emptyHint")
             : row.pool.length === 1
-              ? "1 sound. Add another: one of them plays each time, by weight."
-              : `${row.pool.length} sounds${plan.selectable < row.pool.length ? ` · ${plan.selectable} can play` : ""}. One plays each time, by weight.`}
+              ? fmt("zaicode.settings.pool.oneSound")
+              : `${fmt("zaicode.settings.pool.manySounds", { count: row.pool.length })}${plan.selectable < row.pool.length ? fmt("zaicode.settings.pool.canPlaySuffix", { count: plan.selectable }) : ""}${fmt("zaicode.settings.pool.weightedLine")}`}
         </span>
       </div>
       {row.pool.length > 0 ? (
@@ -82,15 +86,15 @@ export function ZaicodePoolMembers({
                 <button
                   type="button"
                   className="flex size-5 shrink-0 items-center justify-center border border-border text-foreground-subtle hover:bg-hover hover:text-foreground"
-                  title="Listen to this member"
-                  aria-label={`Listen to ${zaicodeSoundDisplayName(share.id)}`}
+                  title={fmt("zaicode.settings.pool.listenTitle")}
+                  aria-label={fmt("zaicode.settings.pool.listenLabel", { name: zaicodeSoundDisplayName(share.id) })}
                   onClick={() => onListen(share.id)}
                 >
                   <Play className="size-3" />
                 </button>
                 <span className="min-w-0 flex-1 truncate" title={share.id}>
                   {zaicodeSoundDisplayName(share.id)}
-                  {notFound ? <span className="ml-1 text-foreground-subtlest">(file not found)</span> : null}
+                  {notFound ? <span className="ml-1 text-foreground-subtlest">{fmt("zaicode.settings.pool.fileNotFound")}</span> : null}
                 </span>
                 {info ? <span className="w-9 shrink-0 text-right text-[10px] tabular-nums text-foreground-subtlest">{formatZaicodeSoundLength(info.seconds)}</span> : null}
                 <input
@@ -98,7 +102,7 @@ export function ZaicodePoolMembers({
                   min={0}
                   max={1000}
                   value={entry.weight}
-                  aria-label={`Weight of ${zaicodeSoundDisplayName(share.id)}`}
+                  aria-label={fmt("zaicode.settings.pool.weightOf", { name: zaicodeSoundDisplayName(share.id) })}
                   className="w-16 border border-border bg-background px-1 text-foreground"
                   onChange={(change) => zaicodeSetPoolWeight(event.id, share.id, Number(change.target.value))}
                 />
@@ -107,24 +111,24 @@ export function ZaicodePoolMembers({
                   <button
                     type="button"
                     className="border border-border px-1 text-foreground-subtlest hover:bg-hover"
-                    title="Keep this share fixed when another member's weight changes"
+                    title={fmt("zaicode.settings.pool.keepFixed")}
                     onClick={() => toggleZaicodePoolPin(event.id, share.id)}
                   >
-                    {entry.locked ? "pinned" : "pin"}
+                    {entry.locked ? fmt("zaicode.settings.pool.pinned") : fmt("zaicode.settings.pool.pin")}
                   </button>
                 ) : null}
                 <button
                   type="button"
                   className="border border-border px-1 text-foreground-subtlest hover:bg-hover"
-                  title="Take this sound out of the pool"
+                  title={fmt("zaicode.settings.pool.removeTitle")}
                   onClick={() => removeZaicodePoolMember(event.id, share.id)}
                 >
-                  remove
+                  {fmt("zaicode.settings.pool.remove")}
                 </button>
               </div>
             );
           })}
-          {many ? <p className="text-foreground-subtlest">Weights are relative; the percentages are what plays, and they always add up to 100%.</p> : null}
+          {many ? <p className="text-foreground-subtlest">{fmt("zaicode.settings.pool.weightsNote")}</p> : null}
         </div>
       ) : null}
     </div>

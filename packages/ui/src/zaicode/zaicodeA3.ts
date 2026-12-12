@@ -9,6 +9,7 @@ import {
   zaicodeA3ProjectName,
   type ZaicodeA3Target,
 } from "./zaicodeA3Core.js";
+import { zaicodeActiveText } from "../i18n/activeText.js";
 
 /**
  * `/a3` in the composer (Wave 5): one invocation, ONE Quick3 campaign, on the
@@ -40,7 +41,7 @@ export async function runZaicodeA3(target: ZaicodeA3Target): Promise<ZaicodeA3Ou
   // decision about a service that is not there is how this used to throw a
   // TypeError instead of saying "the host is not connected".
   if (!audits) {
-    toast("/a3 needs the local ZAICODE host: it is not connected.");
+    toast(zaicodeActiveText("zaicode.a3.a3NeedsTheLocalZaicode"));
     return { kind: "unavailable", reason: "the local ZAICODE host is not connected" };
   }
 
@@ -53,7 +54,7 @@ export async function runZaicodeA3(target: ZaicodeA3Target): Promise<ZaicodeA3Ou
     if (decision.kind === "open-existing") {
       openAudits();
       void useZaicodeAuditStore.getState().refresh(audits);
-      toast(`A3 is already ${decision.status} for this project — wave ${decision.currentWave} of 3.`);
+      toast(zaicodeActiveText("zaicode.a3.a3IsAlreadyForThis", { status: decision.status, wave: decision.currentWave }));
       return {
         kind: "existing" as const,
         campaignId: decision.campaignId,
@@ -70,7 +71,7 @@ export async function runZaicodeA3(target: ZaicodeA3Target): Promise<ZaicodeA3Ou
     openAudits();
     playZaicodeSound("audit.start");
     toast(
-      `A3 started for ${zaicodeA3ProjectName(target)}: wave 1 (AUDIT CORE) is on the queue, then Second Wave, then Performance.`,
+      zaicodeActiveText("zaicode.a3.a3StartedForWave1", { project: zaicodeA3ProjectName(target) }),
     );
     return { kind: "started" as const, campaignId: campaign.campaignId };
   });

@@ -2,6 +2,7 @@ import { useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNod
 import { cn } from "@/components/lib/utils.js";
 import { Checkbox } from "@/components/ui/checkbox.js";
 import { ZaicodePrefSegment } from "@/zaicode/ZaicodePrefControls.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import {
   ZAICODE_CURVE_PRESETS,
   ZAICODE_EASINGS,
@@ -38,13 +39,14 @@ export function ZaicodeLightsSlider({
   /** Own-or-common toggle: off = the slider shows the common value and is locked. */
   own?: { on: boolean; onToggle: (on: boolean) => void };
 }) {
+  const { intl } = useZCodeIntl();
   const locked = own ? !own.on : false;
   return (
     <label className="grid grid-cols-[16px_88px_1fr_64px] items-center gap-2">
       {own ? (
         <Checkbox
           checked={own.on}
-          title={own.on ? "Own value: untick to follow the common one" : "Follows the common value: tick for its own"}
+          title={own.on ? intl.formatMessage({ id: "zaicode.settings.curve.ownValue" }) : intl.formatMessage({ id: "zaicode.settings.curve.followCommon" })}
           onCheckedChange={(val) => own.onToggle(Boolean(val))}
         />
       ) : (
@@ -79,6 +81,8 @@ const toY = (y: number) => (Y_MAX - y) * PLOT_UNIT;
 
 /** Drag the two handles of a cubic-bezier curve; presets and exact numbers next to it. */
 export function ZaicodeCurveEditor({ curve, onChange }: { curve: ZaicodeBezier; onChange: (curve: ZaicodeBezier) => void }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const svg = useRef<SVGSVGElement | null>(null);
   const [dragging, setDragging] = useState<0 | 1 | null>(null);
   const [x1, y1, x2, y2] = curve;
@@ -102,7 +106,7 @@ export function ZaicodeCurveEditor({ curve, onChange }: { curve: ZaicodeBezier; 
         onPointerUp={() => setDragging(null)}
         onPointerLeave={() => setDragging(null)}
         role="img"
-        aria-label={`Curve ${css}`}
+        aria-label={fmt("zaicode.curveEditor.curve", { curve: css })}
       >
         <rect x={0} y={toY(1)} width={PLOT_W} height={toY(0) - toY(1)} fill="none" stroke="var(--color-border)" strokeDasharray="2 2" />
         <line x1={toX(0)} y1={toY(0)} x2={toX(x1)} y2={toY(y1)} stroke="var(--color-foreground-subtle)" />
@@ -156,16 +160,16 @@ export function ZaicodeCurveEditor({ curve, onChange }: { curve: ZaicodeBezier; 
         <div className="flex flex-wrap gap-px">
           {ZAICODE_CURVE_PRESETS.map((preset) => (
             <button
-              key={preset.label}
+              key={preset.labelId}
               type="button"
               className="border border-border px-1.5 py-px text-foreground-subtle hover:bg-hover hover:text-foreground"
               onClick={() => onChange([...preset.curve])}
             >
-              {preset.label}
+              {intl.formatMessage({ id: preset.labelId })}
             </button>
           ))}
         </div>
-        <div className="relative h-3 w-full border border-border bg-background" title="How it moves">
+        <div className="relative h-3 w-full border border-border bg-background" title={intl.formatMessage({ id: "zaicode.settings.curve.howItMoves" })}>
           <span className="absolute top-0 size-2.5 bg-[var(--zaicode-highlight,#f0c040)]" style={{ animation: `zaicode-ease-demo 1.6s ${css} infinite alternate` }} />
         </div>
         <span className="font-mono text-foreground-subtlest">{css}</span>
@@ -190,9 +194,10 @@ export function ZaicodeEasingPicker({
   onCurve: (curve: ZaicodeBezier) => void;
   common?: string;
 }) {
+  const { intl } = useZCodeIntl();
   const options = [
-    ...(common ? [{ value: "common", label: common, hint: "Follows the common setting" }] : []),
-    ...ZAICODE_EASINGS.map((easing) => ({ value: easing.id as string, label: easing.label, hint: easing.hint })),
+    ...(common ? [{ value: "common", label: common, hint: intl.formatMessage({ id: "zaicode.settings.curve.followsCommonSetting" }) }] : []),
+    ...ZAICODE_EASINGS.map((easing) => ({ value: easing.id as string, label: intl.formatMessage({ id: easing.labelId }), hint: intl.formatMessage({ id: easing.hintId }) })),
   ];
   return (
     <div className="flex flex-col gap-1.5">

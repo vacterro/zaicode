@@ -65,7 +65,7 @@ test("T-222: completion comes from authoritative state, never chat text", () => 
   const { intent } = registerZaicodeGoalIntent({ projectKey: "p1", sessionId: "s1", objective: "cc all" });
   // SAIPEN still working: do nothing observable.
   assert.equal(observeZaicodeGoalIntent(intent.intentId, { goalActive: true, running: true })?.outcome, "active");
-  assert.deepEqual(mayContinueZaicodeGoal(intent.intentId), { send: true, reason: "the goal is still open" });
+  assert.deepEqual(mayContinueZaicodeGoal(intent.intentId), { send: true, reason: "the goal is still open", reasonId: "zaicode.goalReason.stillOpen" });
   // Recoverable condition: normal continuation path stays open.
   assert.equal(
     observeZaicodeGoalIntent(intent.intentId, { goalActive: true, recoverable: true })?.outcome,
@@ -73,7 +73,7 @@ test("T-222: completion comes from authoritative state, never chat text", () => 
   );
   // Terminal: goal inactive, no blocker, no recovery pending.
   assert.equal(observeZaicodeGoalIntent(intent.intentId, { goalActive: false })?.outcome, "complete");
-  assert.deepEqual(mayContinueZaicodeGoal(intent.intentId), { send: false, reason: "the goal is complete" });
+  assert.deepEqual(mayContinueZaicodeGoal(intent.intentId), { send: false, reason: "the goal is complete", reasonId: "zaicode.goalReason.complete" });
   assert.equal(zaicodeGoalLiveIntent("p1", "s1"), null, "completed goals leave supervision");
 });
 
@@ -84,6 +84,7 @@ test("T-222: a real blocker is exposed, never spammed", () => {
   assert.deepEqual(mayContinueZaicodeGoal(intent.intentId), {
     send: false,
     reason: "the goal is blocked on a real dependency",
+    reasonId: "zaicode.goalReason.blockedDependency",
   });
   assert.equal(describeZaicodeGoalState(true, zaicodeGoalIntentById(intent.intentId)), "Auto Goal ON - Goal blocked");
 });
@@ -95,7 +96,7 @@ test("T-222: explicit stop wins and is never resurrected", () => {
   const stopped = zaicodeGoalIntentById(intent.intentId)!;
   assert.equal(stopped.outcome, "stopped");
   assert.equal(isZaicodeGoalTerminal("stopped"), true);
-  assert.deepEqual(mayContinueZaicodeGoal(intent.intentId), { send: false, reason: "the operator stopped this goal" });
+  assert.deepEqual(mayContinueZaicodeGoal(intent.intentId), { send: false, reason: "the operator stopped this goal", reasonId: "zaicode.goalReason.operatorStopped" });
   // An identical re-presentation after the stop does not resurrect it.
   const again = registerZaicodeGoalIntent({ projectKey: "p1", sessionId: "s1", objective: "cc all" });
   assert.equal(again.created, false);
@@ -119,7 +120,7 @@ test("T-222: continuation budget is bounded; detach parks without killing", () =
   resetZaicodeGoalIntentsForTest();
   const { intent } = registerZaicodeGoalIntent({ projectKey: "p1", sessionId: "s1", objective: "cc all" });
   for (let i = 0; i < ZAICODE_GOAL_MAX_CONTINUATIONS; i += 1) recordZaicodeGoalContinuation(intent.intentId);
-  assert.deepEqual(mayContinueZaicodeGoal(intent.intentId), { send: false, reason: "continuation budget exhausted" });
+  assert.deepEqual(mayContinueZaicodeGoal(intent.intentId), { send: false, reason: "continuation budget exhausted", reasonId: "zaicode.goalReason.budgetExhausted" });
 
   const live = registerZaicodeGoalIntent({ projectKey: "p2", sessionId: "s9", objective: "cc all" });
   assert.equal(detachZaicodeGoalSupervision("p2"), 1, "Auto Goal off mid-run parks the live goal");
@@ -157,7 +158,7 @@ test("T-222: the composer registers one intent on submit and stops on STOP", () 
 test("T-222: the button shows the live supervised state", () => {
   const button = readFileSync(new URL("../src/zaicode/ZaicodeAutoGoalButton.tsx", import.meta.url), "utf8");
   assert.match(button, /zaicodeGoalLiveIntent\(workspaceKey, sessionId/);
-  assert.match(button, /describeZaicodeGoalState\(enabled, live\)/);
+  assert.match(button, /describeZaicodeGoalState\(enabled, live, fmt\)/);
   assert.match(button, /data-zaicode-goal-state=\{live \? live\.outcome : "none"\}/);
   assert.match(button, /useZaicodeGoalVersion\(\)/);
 });
@@ -256,7 +257,7 @@ test("audit: a new user submission after a completed goal starts a fresh lifecyc
   assert.equal(second.intent.outcome, "active", "the new lifecycle is not born terminal");
   assert.equal(second.intent.continuations, 0, "the previous run's spent budget is not inherited");
   assert.equal(second.intent.stopped, false);
-  assert.deepEqual(mayContinueZaicodeGoal(second.intent.intentId), { send: true, reason: "the goal is still open" });
+  assert.deepEqual(mayContinueZaicodeGoal(second.intent.intentId), { send: true, reason: "the goal is still open", reasonId: "zaicode.goalReason.stillOpen" });
   assert.equal(zaicodeGoalLiveIntent("p1", "s1")?.intentId, second.intent.intentId, "supervision follows the new run");
 
   // The live contract is untouched: while the new goal is open, a re-presentation

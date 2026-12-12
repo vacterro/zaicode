@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import { openZaicodeHelp } from "./zaicodeActions.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { zaicodeDevicePx } from "./zaicodePixelSnap.js";
 import {
   zaicodeAnchorBox,
@@ -21,52 +22,74 @@ export interface ZaicodeTourStep {
   target: string;
   title: string;
   body: string;
+  titleId: string;
+  bodyId: string;
   /** What to do when the target is hidden right now. */
   hiddenHint?: string;
+  hiddenHintId?: string;
 }
 
 export const ZAICODE_TOUR_STEPS: readonly ZaicodeTourStep[] = [
   {
     target: "[data-zaicode-tour='agents']",
     title: "1 · Agents: who does the work",
+    titleId: "zaicode.tour.step1.title",
+    bodyId: "zaicode.tour.step1.body",
     body: "An agent is a saved role (builder, reviewer, tester…) with its model pool. “Teams” adds a ready-made set in one click; click an agent to edit it on the right.",
   },
   {
     target: "[data-zaicode-tour='queue']",
     title: "2 · Tasks: what to do",
+    titleId: "zaicode.tour.step2.title",
+    bodyId: "zaicode.tour.step2.body",
     body: "Write a task, pick an agent, add it. With Autopilot on it starts at once, as many at a time as the Parallel number allows. Each row has one main button: Run, Stop, Retry or Resume.",
   },
   {
     target: "[data-zaicode-tour='inspector']",
     title: "3 · Inspector: the details",
+    titleId: "zaicode.tour.step3.title",
+    bodyId: "zaicode.tour.step3.body",
     body: "The selected agent or task: its configured pool, what the runtime actually used, the result, and “Open session” to read the whole conversation.",
   },
   {
     target: "[data-zaicode-engine-bar]",
     title: "4 · Engines: your subscriptions",
+    titleId: "zaicode.tour.step4.title",
+    bodyId: "zaicode.tour.step4.body",
     body: "Top row: the in-app model pools (SAIFREN free, SAIOPP deep). Second row: your Claude / Codex / Antigravity / ZCode logins, each filled by the quota it has left. Double-click a tile to start that CLI as a worker in this project.",
     hiddenHint: "Show the sidebar (the logo button, top left) to see the tiles.",
+    hiddenHintId: "zaicode.tour.step4.hiddenHint",
   },
   {
     target: "[data-zaicode-workers-panel], [data-zaicode-sidebar-workers]",
     title: "5 · WORKERS: the CLIs at work",
+    titleId: "zaicode.tour.step5.title",
+    bodyId: "zaicode.tour.step5.body",
     body: "Started subscriptions run as terminals in the WORKERS panel under the chat — split side by side or as tabs. Any worker can pop out into its own snappable window, or minimize to a chip named after its project.",
     hiddenHint: "No worker yet: double-click an engine tile, then come back here.",
+    hiddenHintId: "zaicode.tour.step5.hiddenHint",
   },
   {
     target: "[data-zaicode-limit-meter]",
     title: "6 · Limits at a glance",
+    titleId: "zaicode.tour.step6.title",
+    bodyId: "zaicode.tour.step6.body",
     body: "The title bar meter shows every subscription's quota. Hover for the full breakdown, right-click to choose which engines show. When a window resets, the card names it and the tile glows for a while.",
   },
   {
     target: "[data-zaicode-clock]",
     title: "7 · Clock and timers",
+    titleId: "zaicode.tour.step7.title",
+    bodyId: "zaicode.tour.step7.body",
     body: "Alarms, repeating reminders, a quick Temp Timer and work / break phases. Click the clock to open them; the nearest one counts down here.",
     hiddenHint: "The clock is off: Settings → Timers → Title-bar clock.",
+    hiddenHintId: "zaicode.tour.step7.hiddenHint",
   },
   {
     target: "[data-zaicode-tour='help']",
     title: "That's it",
+    titleId: "zaicode.tour.step8.title",
+    bodyId: "zaicode.tour.step8.body",
     body: "Help (F1) explains every control in one line each. Almost everything can be right-clicked for its own settings.",
   },
 ];
@@ -80,6 +103,8 @@ function findTarget(selector: string): HTMLElement | null {
 }
 
 export function ZaicodeTour({ onClose }: { onClose: () => void }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const [index, setIndex] = useState(0);
   // SRC-161:REQ-003: a target that is present but has no box (an empty inline
   // node keeps client rects while measuring 0x0) is treated as no target at
@@ -142,21 +167,21 @@ export function ZaicodeTour({ onClose }: { onClose: () => void }) {
       ) : null}
       <div
         role="dialog"
-        aria-label={step.title}
+        aria-label={fmt(step.titleId)}
         className="absolute flex flex-col gap-2 border border-[var(--zaicode-highlight,var(--color-border-hover))] bg-card p-3 text-ui-xs text-foreground"
         style={cardStyle}
       >
         <div className="flex items-start justify-between gap-2">
-          <strong className="text-ui-sm font-normal">{step.title}</strong>
-          <button type="button" aria-label="Close the tour" className="flex size-5 items-center justify-center hover:bg-hover" onClick={onClose}>
+          <strong className="text-ui-sm font-normal">{fmt(step.titleId)}</strong>
+          <button type="button" aria-label={fmt("zaicode.tour.closeLabel")} className="flex size-5 items-center justify-center hover:bg-hover" onClick={onClose}>
             <X className="size-3.5" />
           </button>
         </div>
-        <p className="text-foreground-subtle">{step.body}</p>
-        {!rect && step.hiddenHint ? <p className="text-[var(--zaicode-highlight,#f0c040)]">{step.hiddenHint}</p> : null}
+        <p className="text-foreground-subtle">{fmt(step.bodyId)}</p>
+        {!rect && step.hiddenHintId ? <p className="text-[var(--zaicode-highlight,#f0c040)]">{fmt(step.hiddenHintId)}</p> : null}
         <div className="flex items-center gap-2">
           <span className="text-foreground-subtlest">
-            {index + 1} / {ZAICODE_TOUR_STEPS.length} · ← → Esc
+            {fmt("zaicode.tour.esc", { index: index + 1, count: ZAICODE_TOUR_STEPS.length })}
           </span>
           <span className="flex-1" />
           <button
@@ -166,7 +191,7 @@ export function ZaicodeTour({ onClose }: { onClose: () => void }) {
             onClick={() => setIndex(index - 1)}
           >
             <ChevronLeft className="size-3.5" />
-            Back
+            {fmt("zaicode.tour.backWord")}
           </button>
           {last ? (
             <button
@@ -177,7 +202,7 @@ export function ZaicodeTour({ onClose }: { onClose: () => void }) {
                 void openZaicodeHelp();
               }}
             >
-              Open Help
+              {fmt("zaicode.tour.openHelpWord")}
             </button>
           ) : (
             <button
@@ -185,7 +210,7 @@ export function ZaicodeTour({ onClose }: { onClose: () => void }) {
               className="flex items-center border border-[var(--zaicode-highlight,var(--color-border-hover))] px-1.5 hover:bg-hover"
               onClick={() => setIndex(index + 1)}
             >
-              Next
+              {fmt("zaicode.tour.nextWord")}
               <ChevronRight className="size-3.5" />
             </button>
           )}

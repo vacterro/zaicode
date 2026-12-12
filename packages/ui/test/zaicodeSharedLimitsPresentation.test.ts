@@ -85,16 +85,16 @@ test("the plan is shown only when the provider stated one", () => {
 test("typed statuses keep their own words and a carried reading keeps its numbers", () => {
   assert.equal(sharedLimitStatusWord(account({})), "");
   const limited = account({ status: "RATE_LIMITED", ok: false });
-  assert.equal(sharedLimitStatusWord(limited), "Rate limited");
-  assert.equal(sharedLimitRefreshNote(limited), "latest refresh: rate limited");
+  assert.equal(sharedLimitStatusWord(limited), "zaicode.sharedLimits.status.rateLimited");
+  assert.equal(sharedLimitRefreshNote(limited), "zaicode.sharedLimits.refresh.rateLimited");
   const carried = account({ status: "RATE_LIMITED", carried: true, windows: commandCode.windows });
-  assert.equal(sharedLimitStatusWord(carried), "Stale");
-  assert.equal(sharedLimitRefreshNote(carried), "latest refresh: rate limited");
+  assert.equal(sharedLimitStatusWord(carried), "zaicode.sharedLimits.status.stale");
+  assert.equal(sharedLimitRefreshNote(carried), "zaicode.sharedLimits.refresh.rateLimited");
   assert.match(formatSharedLimitCompactLine(carried), /5h 89%/);
-  assert.equal(sharedLimitStatusWord(account({ status: "UNSUPPORTED", ok: false })), "Unsupported");
-  assert.equal(sharedLimitStatusWord(account({ status: "ERROR", ok: false })), "Error");
-  assert.equal(sharedLimitStatusWord(account({ status: "AUTH_REQUIRED", ok: false })), "Sign-in required");
-  assert.equal(sharedLimitStatusWord(account({ status: "", ok: false, error: "CONTEXT_OFFLINE" })), "Offline");
+  assert.equal(sharedLimitStatusWord(account({ status: "UNSUPPORTED", ok: false })), "zaicode.sharedLimits.status.unsupported");
+  assert.equal(sharedLimitStatusWord(account({ status: "ERROR", ok: false })), "zaicode.sharedLimits.status.error");
+  assert.equal(sharedLimitStatusWord(account({ status: "AUTH_REQUIRED", ok: false })), "zaicode.sharedLimits.status.signInRequired");
+  assert.equal(sharedLimitStatusWord(account({ status: "", ok: false, error: "CONTEXT_OFFLINE" })), "zaicode.sharedLimits.status.offline");
 });
 
 test("expanded details name identity, freshness, resets and typed errors", () => {
@@ -103,7 +103,7 @@ test("expanded details name identity, freshness, resets and typed errors", () =>
   assert.equal(byLabel.get("Plan"), "GOAT");
   assert.equal(byLabel.get("Identity"), "verified by provider");
   assert.equal(byLabel.get("Freshness"), "updated just now");
-  assert.equal(byLabel.get("5h"), "89% left · resets 3h");
+  assert.equal(byLabel.get("5h"), "89% left · zaicode.sharedLimits.resetsHours");
   assert.equal(byLabel.get("Month"), "N/A");
   const unverified = sharedLimitDetailRows(openCode, NOW, "updated 4m ago");
   assert.equal(new Map(unverified.map((row) => [row.label, row.value])).get("Identity"), "not verified");
@@ -113,21 +113,21 @@ test("expanded details name identity, freshness, resets and typed errors", () =>
     "updated 2h ago",
   );
   const failedMap = new Map(failed.map((row) => [row.label, row.value]));
-  assert.equal(failedMap.get("Status"), "Rate limited");
-  assert.equal(failedMap.get("Refresh"), "latest refresh: rate limited");
+  assert.equal(failedMap.get("Status"), "zaicode.sharedLimits.status.rateLimited");
+  assert.equal(failedMap.get("Refresh"), "zaicode.sharedLimits.refresh.rateLimited");
   assert.equal(failedMap.get("Detail"), "429");
   assert.equal(failedMap.get("Last good"), "last good 10:00");
 });
 
 test("freshness and reset countdowns never invent a zero", () => {
-  assert.equal(formatSharedLimitFreshness(null, NOW), "update time unknown");
-  assert.equal(formatSharedLimitFreshness(NOW - 10, NOW), "updated just now");
-  assert.equal(formatSharedLimitFreshness(NOW - 300, NOW), "updated 5m ago");
-  assert.equal(formatSharedLimitFreshness(NOW - 7200, NOW), "updated 2h ago");
+  assert.equal(formatSharedLimitFreshness(null, NOW), "zaicode.sharedLimits.freshnessUnknown");
+  assert.equal(formatSharedLimitFreshness(NOW - 10, NOW), "zaicode.sharedLimits.updatedJustNow");
+  assert.equal(formatSharedLimitFreshness(NOW - 300, NOW), "zaicode.sharedLimits.updatedMinutesAgo");
+  assert.equal(formatSharedLimitFreshness(NOW - 7200, NOW), "zaicode.sharedLimits.updatedHoursAgo");
   assert.equal(formatSharedLimitReset(null, NOW), "");
-  assert.equal(formatSharedLimitReset(NOW + 30, NOW), "resets <1m");
-  assert.equal(formatSharedLimitReset(NOW + 12 * 60, NOW), "resets 12m");
-  assert.equal(formatSharedLimitReset(NOW - 60, NOW), "reset due");
+  assert.equal(formatSharedLimitReset(NOW + 30, NOW), "zaicode.sharedLimits.resetsUnder1m");
+  assert.equal(formatSharedLimitReset(NOW + 12 * 60, NOW), "zaicode.sharedLimits.resetsMinutes");
+  assert.equal(formatSharedLimitReset(NOW - 60, NOW), "zaicode.sharedLimits.resetDue");
 });
 
 test("only CommandCode and OpenCode Go reach this indicator", () => {

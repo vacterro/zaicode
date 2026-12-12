@@ -112,6 +112,7 @@ import { inferCodeLanguage, type CodeViewerSource } from "@/lib/codeViewer.js";
 import {
   dispatchZaicodeAttachmentAction,
   ZAICODE_ATTACHMENT_ACTION_LABELS,
+  ZAICODE_ATTACHMENT_ACTION_LABEL_IDS,
   zaicodeAttachmentActions,
   zaicodeAttachmentLocalPath,
   type ZaicodeAttachmentActionId,
@@ -731,7 +732,7 @@ const UserInputAttachmentList = memo(function UserInputAttachmentList({
               purpose: action === "saveAs" ? "export" : "preview",
             });
             if ("url" in read)
-              throw new Error("This attachment streams from the Host and has no bytes to save");
+              throw new Error("zaicode.attachmentAction.streamsNoBytes");
             return read;
           },
           openPreview: ({ fileName, content, truncated }) => {
@@ -762,9 +763,10 @@ const UserInputAttachmentList = memo(function UserInputAttachmentList({
             : undefined,
           notify: (message, variant) => toast(message, { variant }),
         },
+        (id, values) => intl.formatMessage({ id }, values),
       );
     },
-    [onOpenCodeViewer, platform, readAttachment, sessionId, workspaceIdentity, workspacePath],
+    [intl, onOpenCodeViewer, platform, readAttachment, sessionId, workspaceIdentity, workspacePath],
   );
   const items = visibleAttachments.map(({ attachment, index }) => {
     const ref = attachment.previewRef ?? attachment.ref;
@@ -851,7 +853,7 @@ const UserInputAttachmentList = memo(function UserInputAttachmentList({
               : isPdf
                 ? previewPdfOpenLabel
                 : canPreviewSentFile
-                  ? ZAICODE_ATTACHMENT_ACTION_LABELS.preview
+                  ? intl.formatMessage({ id: ZAICODE_ATTACHMENT_ACTION_LABEL_IDS.preview })
                   : isTextAttachment
                     ? intl.formatMessage({ id: "chat.attachments.pastedText.edit" })
                     : previewOpenLabel
@@ -946,7 +948,7 @@ const UserInputAttachmentList = memo(function UserInputAttachmentList({
                 void runZaicodeAttachmentAction(action, attachment);
               }}
             >
-              {ZAICODE_ATTACHMENT_ACTION_LABELS[action]}
+              {intl.formatMessage({ id: ZAICODE_ATTACHMENT_ACTION_LABEL_IDS[action] })}
             </ContextMenuItem>
           ))}
         </ContextMenuContent>

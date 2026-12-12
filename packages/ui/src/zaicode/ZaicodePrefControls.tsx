@@ -4,6 +4,7 @@ import { Checkbox } from "@/components/ui/checkbox.js";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover.js";
 import { isZaicodeComboClick, nextZaicodeCombo } from "./zaicodeCombo.js";
 import { type ZaicodeRightClickPrefKey } from "./zaicodeUiPrefs.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 /**
  * Small, dense controls shared by the ZAICODE right-click settings panels
@@ -43,6 +44,8 @@ export function ZaicodeRightClickSettings({
   /** Which registered control this is (ZAICODE_RIGHT_CLICK_CONTROLS). */
   preferenceKey?: ZaicodeRightClickPrefKey;
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const [open, setOpen] = useState(false);
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -70,7 +73,7 @@ export function ZaicodeRightClickSettings({
       >
         <div className="flex items-baseline justify-between gap-2 border-b border-border pb-1">
           <strong className="text-ui-sm font-normal text-foreground">{title}</strong>
-          <span className="text-foreground-subtlest">right-click opens this</span>
+          <span className="text-foreground-subtlest">{fmt("zaicode.prefControls.rightClickOpens")}</span>
         </div>
         {hint ? <p className="text-foreground-subtle">{hint}</p> : null}
         <div className="flex max-h-[70vh] flex-col gap-1.5 overflow-y-auto">{panel}</div>
@@ -175,13 +178,15 @@ export function ZaicodePrefCombo<T extends string>({
   max?: number;
   disabled?: boolean;
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const mixed = values.length > 1;
   return (
     <div className={cn("flex flex-col gap-0.5", disabled && "opacity-50")} data-zaicode-pref-combo>
       <span className="text-foreground-subtle">
         {label}
         <span className="text-foreground-subtlest">
-          {mixed ? ` · mix of ${values.length}` : ""} · Shift+click mixes
+          {fmt("zaicode.prefControls.shiftClickMixes", { count: mixed ? fmt("zaicode.prefControls.mixSuffix", { count: values.length }) : "" })}
         </span>
       </span>
       <div className="flex flex-wrap gap-px" role="group">
@@ -194,7 +199,7 @@ export function ZaicodePrefCombo<T extends string>({
               role="checkbox"
               aria-checked={on}
               disabled={disabled}
-              title={[option.hint, "Shift+click: add to the mix / take out"].filter(Boolean).join("\n")}
+              title={[option.hint, fmt("zaicode.prefControls.shiftClickMix")].filter(Boolean).join("\n")}
               className={cn(
                 "border px-1.5 py-px leading-4",
                 on

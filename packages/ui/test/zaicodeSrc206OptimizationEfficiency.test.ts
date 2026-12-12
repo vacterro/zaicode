@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { ZCodeIntlProvider } from "../src/i18n/IntlProvider.js";
 import type {
   ZaicodeOptimizationFindingDto,
   ZaicodeOptimizationSummaryDto,
@@ -58,7 +59,7 @@ function makeFinding(partial: Partial<ZaicodeOptimizationFindingDto> = {}): Zaic
 
 test("SRC-206: the efficiency panel shows the read-only summary split between billed spend and subscription value", () => {
   const html = renderToStaticMarkup(
-    createElement(ZaicodeUsageEfficiency, { summary: makeSummary(), findings: [], loading: false }),
+    createElement(ZCodeIntlProvider, { initialLocale: "en-US" }, createElement(ZaicodeUsageEfficiency, { summary: makeSummary(), findings: [], loading: false })),
   );
   assert.ok(html.includes('data-testid="zaicode-optimization-efficiency"'), "panel is addressable");
   assert.ok(html.includes("Cache Hit Rate"));
@@ -75,11 +76,11 @@ test("SRC-206: the efficiency panel shows the read-only summary split between bi
 
 test("SRC-206: a finding renders its rule, evidence kind and recommended action", () => {
   const html = renderToStaticMarkup(
-    createElement(ZaicodeUsageEfficiency, {
+    createElement(ZCodeIntlProvider, { initialLocale: "en-US" }, createElement(ZaicodeUsageEfficiency, {
       summary: makeSummary({ findingsCount: 1 }),
       findings: [makeFinding(), makeFinding({ rule: "cold-cache-repeat", evidenceKind: "estimated" })],
       loading: false,
-    }),
+    })),
   );
   assert.equal((html.match(/data-optimization-finding=/g) ?? []).length, 2);
   assert.ok(html.includes('data-optimization-finding="context-growth"'));
@@ -93,28 +94,28 @@ test("SRC-206: a finding renders its rule, evidence kind and recommended action"
 
 test("SRC-206: unpriced calls are named on the billed-spend card instead of reading as zero money", () => {
   const html = renderToStaticMarkup(
-    createElement(ZaicodeUsageEfficiency, {
+    createElement(ZCodeIntlProvider, { initialLocale: "en-US" }, createElement(ZaicodeUsageEfficiency, {
       summary: makeSummary({ unpricedCalls: 7 }),
       findings: [],
       loading: false,
-    }),
+    })),
   );
   assert.ok(html.includes("7 calls unpriced"), "unknown money is visible, not implied to be $0");
   const priced = renderToStaticMarkup(
-    createElement(ZaicodeUsageEfficiency, { summary: makeSummary(), findings: [], loading: false }),
+    createElement(ZCodeIntlProvider, { initialLocale: "en-US" }, createElement(ZaicodeUsageEfficiency, { summary: makeSummary(), findings: [], loading: false })),
   );
   assert.ok(priced.includes("Direct provider invoices"));
 });
 
 test("SRC-206: an absent or failing host service degrades to not-measured instead of a wrong number", () => {
   const html = renderToStaticMarkup(
-    createElement(ZaicodeUsageEfficiency, { summary: null, findings: [], loading: false }),
+    createElement(ZCodeIntlProvider, { initialLocale: "en-US" }, createElement(ZaicodeUsageEfficiency, { summary: null, findings: [], loading: false })),
   );
   assert.equal((html.match(/>—</g) ?? []).length, 4, "every metric reads as not measured");
   assert.ok(html.includes("No efficiency waste detected."));
   assert.equal((html.match(/data-optimization-finding=/g) ?? []).length, 0);
   const loading = renderToStaticMarkup(
-    createElement(ZaicodeUsageEfficiency, { summary: null, findings: [], loading: true }),
+    createElement(ZCodeIntlProvider, { initialLocale: "en-US" }, createElement(ZaicodeUsageEfficiency, { summary: null, findings: [], loading: true })),
   );
   assert.ok(loading.includes("Evaluating usage with optimAIzr analytics…"));
 });

@@ -1,6 +1,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { create } from "zustand";
 import { logger } from "@/logger.js";
+import { zaicodeActiveText } from "@/i18n/activeText.js";
 import { matchZaicodeHotkey } from "./zaicodeHotkeys.js";
 import { playZaicodeSound } from "./zaicodeSoundBus.js";
 
@@ -61,6 +62,8 @@ interface ZaicodeArchiveUndoState {
   entries: StoredEntry[];
   /** Last outcome, shown briefly by the listener host (e.g. "Restored 3 sessions"). */
   notice: string | null;
+  noticeId?: string;
+  noticeValues?: Record<string, string | number>;
   /** True while the notice offers an Undo button (i.e. it announces an archive). */
   noticeUndoable: boolean;
   push: (entry: ZaicodeArchiveUndoEntry) => void;
@@ -79,6 +82,8 @@ export const useZaicodeArchiveUndo = create<ZaicodeArchiveUndoState>((set, get) 
     set((state) => ({
       entries: [...state.entries, { ...entry, at: Date.now() }].slice(-MAX_ENTRIES),
       notice: `Archived ${entry.label} — Ctrl+Z restores`,
+      noticeId: "zaicode.archiveUndo.archivedToast",
+      noticeValues: { label: entry.label },
       noticeUndoable: true,
     }));
   },
@@ -86,24 +91,26 @@ export const useZaicodeArchiveUndo = create<ZaicodeArchiveUndoState>((set, get) 
     const entries = get().entries;
     const last = entries.at(-1);
     if (!last) return false;
-    set({ entries: entries.slice(0, -1), notice: `Restoring ${last.label}…`, noticeUndoable: false });
+    set({ entries: entries.slice(0, -1), notice: `Restoring ${last.label}…`, noticeId: "zaicode.archiveUndo.restoringToast", noticeValues: { label: last.label }, noticeUndoable: false });
     try {
       await last.restore();
       playZaicodeSound("session.restore");
-      set({ notice: `Restored ${last.label}` });
+      set({ notice: `Restored ${last.label}`, noticeId: "zaicode.archiveUndo.restoredToast", noticeValues: { label: last.label } });
       return true;
     } catch (error) {
       logger.error("[zaicode-archive-undo] restore failed", { error });
-      set({ notice: `Restore failed: ${error instanceof Error ? error.message : String(error)}` });
+      set({ notice: `Restore failed: ${error instanceof Error ? error.message : String(error)}`, noticeId: "zaicode.archiveUndo.restoreFailedToast", noticeValues: { error: error instanceof Error ? error.message : String(error) } });
       return false;
     }
   },
   fail: (error) =>
     set({
       notice: `Archive failed: ${error instanceof Error ? error.message : String(error)}`,
+      noticeId: "zaicode.archiveUndo.archiveFailedToast",
+      noticeValues: { error: error instanceof Error ? error.message : String(error) },
       noticeUndoable: false,
     }),
-  clearNotice: () => set({ notice: null, noticeUndoable: false }),
+  clearNotice: () => set({ notice: null, noticeId: undefined, noticeValues: undefined, noticeUndoable: false }),
 }));
 
 /**
@@ -194,7 +201,7 @@ export async function archiveZaicodeSessions(byProject: ReadonlyMap<string, read
   if (total > 0) {
     pushZaicodeArchiveBatch({
       count: total,
-      label: `${total} finished session${total === 1 ? "" : "s"}`,
+      label: zaicodeActiveText(total === 1 ? "zaicode.archiveUndo.finishedSessions" : "zaicode.archiveUndo.finishedSessionsPlural", { count: total }),
       restore: async () => {
         for (const batch of batches) await batch.restore();
       },
@@ -242,7 +249,7 @@ export async function archiveAllZaicodeSessionsEverywhere(): Promise<number> {
   }
   const total = batches.reduce((sum, batch) => sum + batch.count, 0);
   if (total === 0) {
-    useZaicodeArchiveUndo.setState({ notice: "Nothing to archive: no idle sessions", noticeUndoable: false });
+    useZaicodeArchiveUndo.setState({ notice: "Nothing to archive: no idle sessions", noticeId: "zaicode.archiveUndo.nothingToArchive", noticeValues: undefined, noticeUndoable: false });
     return 0;
   }
   pushZaicodeArchiveBatch({

@@ -3,6 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import test from "node:test";
 import { TooltipProvider } from "../src/components/ui/tooltip.js";
+import { ZCodeIntlProvider } from "../src/i18n/IntlProvider.js";
 import {
   ZaicodeAutoRetryButton,
   ZaicodeAutoRetryPanel,
@@ -23,7 +24,7 @@ import { ZAICODE_UI_DEFAULT_PREFS } from "../src/zaicode/zaicodeUiPrefs.js";
 // changed what the operator read.
 
 const render = (node: Parameters<typeof renderToStaticMarkup>[0]) =>
-  renderToStaticMarkup(createElement(TooltipProvider, null, node));
+  renderToStaticMarkup(createElement(ZCodeIntlProvider, { initialLocale: "en-US", children: createElement(TooltipProvider, null, node) }));
 
 const buttonHtml = () => render(createElement(ZaicodeAutoRetryButton, { projectKey: "p1" }));
 

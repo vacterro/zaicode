@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { ZaicodeAuditAutopilotCampaign, ZaicodeAuditCampaign } from "@zcode/shared";
 import { Button } from "@/components/ui/button.js";
 import { aiDirectorStrings } from "../../i18n/aiDirectorStrings.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { zaicodeAuditAutopilotIsLive } from "../zaicodeAuditAutopilotView.js";
 import type { CampaignAction } from "./directorConfig.js";
 
@@ -20,7 +21,7 @@ interface DirectorDashboardProps {
   onArchiveFinished?: () => void;
 }
 
-function formatBudgetLine(campaign: ZaicodeAuditAutopilotCampaign, strings: DirectorStrings): string {
+function formatBudgetLine(campaign: ZaicodeAuditAutopilotCampaign, strings: DirectorStrings, fmt: (id: string, values?: Record<string, string | number>) => string): string {
   const budget = campaign.directorBudget;
   if (!budget) return strings.unknownCost;
   const reserved = budget.modelDispatchesReserved ?? 0;
@@ -30,11 +31,11 @@ function formatBudgetLine(campaign: ZaicodeAuditAutopilotCampaign, strings: Dire
   const costText = budget.costKnown && (budget.costActual ?? budget.cost) !== null
     ? `$${Number(budget.costActual ?? budget.cost).toFixed(4)}${ceiling !== null ? ` / $${ceiling}` : ""}`
     : ceiling !== null
-      ? `${strings.unknownCost} (ceiling $${ceiling} pending telemetry)`
+      ? fmt("zaicode.director.dashboard.costCeilingPending", { unknown: strings.unknownCost, ceiling })
       : strings.unknownCost;
-  const tokensText = budget.tokensUsed !== null && budget.tokensUsed !== undefined ? `${budget.tokensUsed} tok` : "tokens unknown";
+  const tokensText = budget.tokensUsed !== null && budget.tokensUsed !== undefined ? `${budget.tokensUsed} tok` : fmt("zaicode.director.dashboard.tokensUnknown");
   const limitLabel = budget.unlimitedModelCalls ? "∞" : String(budget.modelCallLimit);
-  return `${strings.budget}: ${budget.modelCallsUsed}/${limitLabel} calls (${completed} done, ${reserved} reserved) · ${iterations} iter · ${tokensText} · ${costText}`;
+  return fmt("zaicode.director.dashboard.budgetLine", { budget: strings.budget, used: budget.modelCallsUsed, limit: limitLabel, completed, reserved, iterations, tokens: tokensText, cost: costText });
 }
 
 export function ZaicodeAIDirectorDashboard({
@@ -48,6 +49,8 @@ export function ZaicodeAIDirectorDashboard({
   onControl,
   onArchiveFinished,
 }: DirectorDashboardProps) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const [hideFinished, setHideFinished] = useState(false);
   const [hideHistory, setHideHistory] = useState(false);
 
@@ -70,8 +73,8 @@ export function ZaicodeAIDirectorDashboard({
         </div>
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <p className="text-ui-base">
-            {activeCampaigns.length} active campaigns · {timeline.length} persisted iterations
-            {finishedCount > 0 && hideFinished ? ` (${finishedCount} finished hidden)` : ""}
+            {fmt("zaicode.director.dashboard.summaryLine", { active: activeCampaigns.length, iterations: timeline.length })}
+            {finishedCount > 0 && hideFinished ? fmt("zaicode.director.dashboard.finishedHidden", { count: finishedCount }) : ""}
           </p>
           <div className="flex flex-wrap gap-1">
             {finishedCount > 0 ? (
@@ -123,10 +126,10 @@ export function ZaicodeAIDirectorDashboard({
                   <p className="mt-1 break-words text-ui-sm text-foreground-subtlest">
                     {campaign.mode === "BOUNDED" ? `${strings.bounded}: ${campaign.maxIterations}` : strings.untilClean}
                     {campaign.directorConfig?.modelId ? ` · ${campaign.directorConfig.modelId}` : ""}
-                    {campaign.directorEventsTotal !== undefined ? ` · ${campaign.directorEventsTotal} events` : ""}
+                    {campaign.directorEventsTotal !== undefined ? fmt("zaicode.director.dashboard.eventsSuffix", { count: campaign.directorEventsTotal }) : ""}
                   </p>
                   <p className="mt-1 break-words text-ui-xs text-foreground-subtlest" data-testid="ai-director-budget">
-                    {formatBudgetLine(campaign, strings)}
+                    {formatBudgetLine(campaign, strings, fmt)}
                   </p>
                   {campaign.stop?.reason || campaign.directorStopReason ? (
                     <p className="mt-1 break-words text-ui-sm" data-testid="ai-director-stop-reason">
@@ -150,11 +153,11 @@ export function ZaicodeAIDirectorDashboard({
               {timeline.map(({ campaign, project, iteration }) => {
                 const audit = auditById.get(iteration.campaignId);
                 const model = audit?.effectiveModelIdentity ?? audit?.modelIdentity ?? campaign.directorConfig?.modelPolicy.projectModelIds[project.workspaceKey] ?? campaign.directorConfig?.modelId ?? "unknown";
-                const fingerprint = audit?.directorPrompt?.binding.fingerprint ?? "not recorded";
+                const fingerprint = audit?.directorPrompt?.binding.fingerprint ?? fmt("zaicode.director.dashboard.notRecorded");
                 return (
                   <li key={`${campaign.autopilotId}:${project.workspaceKey}:${iteration.iteration}`} className="min-w-0 overflow-hidden border-l-2 border-border pl-2 text-ui-sm" data-testid="ai-director-event">
-                    <span className="block break-words">{project.projectName} · {strings.iteration} {iteration.iteration} · {iteration.outcome} ({iteration.findingIds.length} findings)</span>
-                    <details className="mt-0.5"><summary className="cursor-pointer text-foreground-subtlest">Technical details</summary><span className="block break-all font-mono text-ui-caption text-foreground-subtlest">{iteration.startedAt} · model {model} · policy {fingerprint}</span></details>
+                    <span className="block break-words">{fmt("zaicode.director.dashboard.findings", { projectName: project.projectName, iteration: strings.iteration, iteration2: iteration.iteration, outcome: iteration.outcome, count: iteration.findingIds.length })}</span>
+                    <details className="mt-0.5"><summary className="cursor-pointer text-foreground-subtlest">{fmt("zaicode.director.dashboard.technicalDetails")}</summary><span className="block break-all font-mono text-ui-caption text-foreground-subtlest">{fmt("zaicode.director.dashboard.modelPolicy", { startedAt: iteration.startedAt, model, fingerprint })}</span></details>
                     {iteration.failure ? <span className="block break-words">{iteration.failure}</span> : null}
                   </li>
                 );
@@ -168,21 +171,26 @@ export function ZaicodeAIDirectorDashboard({
         <h2 className="mb-2 text-ui-lg font-semibold">{strings.report}</h2>
         {latestCampaign ? (
           <div className="grid min-w-0 gap-2">
-            <p className="break-words text-ui-base">{latestCampaign.projects.map((project) => project.projectName).join(", ")} · {latestCampaign.state} · {formatBudgetLine(latestCampaign, strings)}</p>
+            <p className="break-words text-ui-base">{latestCampaign.projects.map((project) => project.projectName).join(", ")} · {latestCampaign.state} · {formatBudgetLine(latestCampaign, strings, fmt)}</p>
             {latestCampaign.projects.map((project) => {
               const clean = project.iterations.filter((iteration) => iteration.outcome === "clean");
               const fixes = project.iterations.filter((iteration) => iteration.remediationApplied);
               const blocked = project.state === "BLOCKED" || project.state === "WAITING_AUTHORIZATION" || project.state === "NO_PROGRESS";
               const findings = project.findings.filter((finding) => !finding.resolved);
               const sourceId = project.sourceIdentity ?? project.iterations.at(-1)?.completedSourceIdentity ?? project.iterations.at(-1)?.sourceIdentity ?? "unknown";
+              const gateWord = (v: boolean | null | undefined, pass: string, fail: string) =>
+                v === true ? fmt(pass) : v === false ? fmt(fail) : fmt("zaicode.director.dashboard.gateUnverified");
               const gateInfo = project.verificationReceipt
-                ? `tests=${project.verificationReceipt.testsPassed === true ? "PASS" : project.verificationReceipt.testsPassed === false ? "FAIL" : "UNVERIFIED"}, build=${project.verificationReceipt.buildMatches === true ? "MATCH" : "UNVERIFIED"}`
-                : "gates: unverified";
+                ? fmt("zaicode.director.dashboard.gatesLine", {
+                    tests: gateWord(project.verificationReceipt.testsPassed, "zaicode.director.dashboard.gatePass", "zaicode.director.dashboard.gateFail"),
+                    build: project.verificationReceipt.buildMatches === true ? fmt("zaicode.director.dashboard.gateMatch") : fmt("zaicode.director.dashboard.gateUnverified"),
+                  })
+                : fmt("zaicode.director.dashboard.gatesUnverified");
               return (
                 <div key={project.workspaceKey} className="min-w-0 overflow-hidden border border-border bg-background p-2">
                   <h3 className="break-words text-ui-base font-semibold">{project.projectName} · {project.directorLifecycle?.stage ?? project.state}{project.directorConclusionStatus ? ` (${project.directorConclusionStatus})` : ""}</h3>
                   <p className="break-words text-ui-sm">{strings.verifiedChecks}: {clean.length} · {strings.fixesApplied}: {fixes.length} · {gateInfo}</p>
-                  <details className="text-ui-sm"><summary className="cursor-pointer text-foreground-subtlest">Technical details (source identity, campaign)</summary><span className="block break-all font-mono text-ui-caption">campaign: {latestCampaign.autopilotId} · source: {sourceId}</span></details>
+                  <details className="text-ui-sm"><summary className="cursor-pointer text-foreground-subtlest">{fmt("zaicode.director.dashboard.technicalDetailsSource")}</summary><span className="block break-all font-mono text-ui-caption">{fmt("zaicode.director.dashboard.campaignSource", { campaign: latestCampaign.autopilotId, source: sourceId })}</span></details>
                   {blocked || project.stop?.reason ? <p className="break-words text-ui-sm">{strings.blocked}: {project.stop?.reason ?? project.directorStopReason ?? project.state}</p> : null}
                   <p className="break-words text-ui-sm">{strings.openFindings}: {findings.length ? findings.map((finding) => finding.ticket).join("; ") : "0"}</p>
                 </div>

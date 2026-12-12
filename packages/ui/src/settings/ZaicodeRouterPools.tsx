@@ -12,6 +12,7 @@ import {
 import { useZaicodeRouter, zaicodeRouterChange } from "@/zaicode/zaicodeRouter.js";
 import { SortableProviderModelList } from "./model-provider-section/SortableProviderModelList.js";
 import { ZaicodeRouterRecovery } from "./ZaicodeRouterRecovery.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 /**
  * Router -> Pools: 9router combos, the pools ZAICODE runs on. Order is the
@@ -21,19 +22,24 @@ import { ZaicodeRouterRecovery } from "./ZaicodeRouterRecovery.js";
 
 const inputClass = "min-w-0 border border-border bg-background px-1 py-0.5 text-foreground";
 
-const STRATEGIES: readonly { value: ZaicodeComboStrategy; label: string; hint: string }[] = [
-  { value: "fallback", label: "Fallback", hint: "Tries models in order; the next one on failure" },
-  { value: "round-robin", label: "Round robin", hint: "Rotates models across requests to spread load" },
-  { value: "fusion", label: "Fusion", hint: "Asks every model, a judge merges one answer (costs N+1 calls)" },
+const STRATEGIES: readonly { value: ZaicodeComboStrategy; labelId: string; hintId: string }[] = [
+  { value: "fallback", labelId: "zaicode.settings.router.strategy.fallback.label", hintId: "zaicode.settings.routerPools.strategyFallbackHint" },
+  { value: "round-robin", labelId: "zaicode.settings.router.strategy.roundRobin.label", hintId: "zaicode.settings.routerPools.strategyRoundRobinHint" },
+  { value: "fusion", labelId: "zaicode.settings.router.strategy.fusion.label", hintId: "zaicode.settings.routerPools.strategyCouncilHint" },
 ];
 
+let poolFmt: ((id: string, values?: Record<string, string | number>) => string) | null = null;
 function saveModels(combo: ZaicodeRouterCombo, models: string[]) {
-  return zaicodeRouterChange("Saving pool", { method: "PUT", path: `/api/combos/${combo.id}`, body: { models } }).then((result) => {
+  const label = poolFmt ? poolFmt("zaicode.settings.router.savingPool") : "Saving pool";
+  return zaicodeRouterChange(label, { method: "PUT", path: `/api/combos/${combo.id}`, body: { models } }).then((result) => {
     if (!result.ok) toast(`${combo.name}: ${result.message}`);
   });
 }
 
 function PoolCard({ combo, modelIds }: { combo: ZaicodeRouterCombo; modelIds: readonly string[] }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
+  poolFmt = fmt;
   const settings = useZaicodeRouter((state) => state.settings);
   const busy = useZaicodeRouter((state) => state.busy);
   const [open, setOpen] = useState(false);
@@ -41,7 +47,7 @@ function PoolCard({ combo, modelIds }: { combo: ZaicodeRouterCombo; modelIds: re
   const [confirmDelete, setConfirmDelete] = useState(false);
   const setStrategy = (strategy: ZaicodeComboStrategy) => {
     const current = (settings?.comboStrategies ?? {}) as Record<string, unknown>;
-    void zaicodeRouterChange("Saving strategy", {
+    void zaicodeRouterChange(fmt("zaicode.settings.router.savingStrategy"), {
       method: "PATCH",
       path: "/api/settings",
       body: { comboStrategies: withZaicodeComboStrategy(current, combo.name, strategy) },
@@ -53,7 +59,7 @@ function PoolCard({ combo, modelIds }: { combo: ZaicodeRouterCombo; modelIds: re
     const model = adding.trim();
     if (!model) return;
     if (combo.models.includes(model)) {
-      toast(`${model} is already in ${combo.name}`);
+      toast(fmt("zaicode.settings.router.alreadyInPool", { model, pool: combo.name }));
       return;
     }
     setAdding("");
@@ -66,15 +72,15 @@ function PoolCard({ combo, modelIds }: { combo: ZaicodeRouterCombo; modelIds: re
         <button type="button" className="font-semibold text-foreground hover:underline" onClick={() => setOpen(!open)}>
           {open ? "▾" : "▸"} {combo.name}
         </button>
-        <span className="text-foreground-subtlest">{combo.models.length} models</span>
-        <span className="flex gap-px" role="radiogroup" aria-label={`${combo.name} strategy`}>
+        <span className="text-foreground-subtlest">{fmt("zaicode.settings.router.pool.modelsCount", { count: combo.models.length })}</span>
+        <span className="flex gap-px" role="radiogroup" aria-label={fmt("zaicode.settings.router.pool.strategyAria", { name: combo.name })}>
           {STRATEGIES.map((option) => (
             <button
               key={option.value}
               type="button"
               role="radio"
               aria-checked={combo.strategy === option.value}
-              title={option.hint}
+              title={fmt(option.hintId)}
               className={cn(
                 "border px-1",
                 combo.strategy === option.value
@@ -83,34 +89,34 @@ function PoolCard({ combo, modelIds }: { combo: ZaicodeRouterCombo; modelIds: re
               )}
               onClick={() => setStrategy(option.value)}
             >
-              {option.label}
+              {fmt(option.labelId)}
             </button>
           ))}
         </span>
         <span className="ml-auto">
           {confirmDelete ? (
             <span className="flex items-center gap-1">
-              <span className="text-destructive">Delete the pool {combo.name}?</span>
+              <span className="text-destructive">{fmt("zaicode.settings.router.pool.deleteConfirm", { name: combo.name })}</span>
               <Button
                 size="sm"
                 variant="secondary"
                 className="h-5 px-1"
                 onClick={() => {
                   setConfirmDelete(false);
-                  void zaicodeRouterChange("Deleting pool", { method: "DELETE", path: `/api/combos/${combo.id}` }).then((result) =>
-                    toast(result.ok ? `${combo.name} deleted` : result.message),
+                  void zaicodeRouterChange(fmt("zaicode.settings.router.deletingPool"), { method: "DELETE", path: `/api/combos/${combo.id}` }).then((result) =>
+                    toast(result.ok ? fmt("zaicode.settings.router.pool.deletedToast", { name: combo.name }) : result.message),
                   );
                 }}
               >
-                Delete
+                {fmt("zaicode.settings.router.pool.delete")}
               </Button>
               <Button size="sm" variant="ghost" className="h-5 px-1" onClick={() => setConfirmDelete(false)}>
-                Keep
+                {fmt("zaicode.settings.router.pool.keep")}
               </Button>
             </span>
           ) : (
             <Button size="sm" variant="ghost" className="h-5 px-1" onClick={() => setConfirmDelete(true)}>
-              Delete…
+              {fmt("zaicode.settings.router.pool.deleteEllipsis")}
             </Button>
           )}
         </span>
@@ -118,21 +124,21 @@ function PoolCard({ combo, modelIds }: { combo: ZaicodeRouterCombo; modelIds: re
       {!open ? (
         <div className="truncate text-foreground-subtle" title={combo.models.join("\n")}>
           {combo.models.slice(0, 4).join(" · ")}
-          {combo.models.length > 4 ? ` · +${combo.models.length - 4} more` : ""}
+          {combo.models.length > 4 ? fmt("zaicode.settings.router.pool.moreSuffix", { count: combo.models.length - 4 }) : ""}
         </div>
       ) : (
         <>
-          <div className="flex max-h-[320px] flex-col overflow-y-auto border border-border" aria-label={`${combo.name} models`}>
+          <div className="flex max-h-[320px] flex-col overflow-y-auto border border-border" aria-label={fmt("zaicode.settings.router.pool.modelsAria", { name: combo.name })}>
             <SortableProviderModelList modelIds={combo.models} onReorder={busy ? undefined : (models) => void saveModels(combo, models)} renderModel={(model, index) => (
               <div className="flex items-center gap-1 px-2 py-1">
                 <span className="w-7 shrink-0 text-right tabular-nums text-foreground-subtlest">{index + 1}.</span>
                 <span className="min-w-0 flex-1 truncate font-mono text-foreground" title={model}>
                   {model}
                 </span>
-                <Button size="sm" variant="ghost" className="h-6 px-2" disabled={!!busy || index === 0} onClick={() => void saveModels(combo, moveZaicodeComboModel(combo.models, model, -index))} title="To the top">
+                <Button size="sm" variant="ghost" className="h-6 px-2" disabled={!!busy || index === 0} onClick={() => void saveModels(combo, moveZaicodeComboModel(combo.models, model, -index))} title={fmt("zaicode.settings.router.pool.toTop")}>
                   ⤒
                 </Button>
-                <Button size="sm" variant="ghost" className="h-6 px-2" disabled={!!busy || index === 0} onClick={() => void saveModels(combo, moveZaicodeComboModel(combo.models, model, -1))} title="Up">
+                <Button size="sm" variant="ghost" className="h-6 px-2" disabled={!!busy || index === 0} onClick={() => void saveModels(combo, moveZaicodeComboModel(combo.models, model, -1))} title={fmt("zaicode.settings.router.pool.up")}>
                   ↑
                 </Button>
                 <Button
@@ -141,23 +147,23 @@ function PoolCard({ combo, modelIds }: { combo: ZaicodeRouterCombo; modelIds: re
                   className="h-6 px-2"
                   disabled={!!busy || index === combo.models.length - 1}
                   onClick={() => void saveModels(combo, moveZaicodeComboModel(combo.models, model, 1))}
-                  title="Down"
+                  title={fmt("zaicode.settings.router.pool.down")}
                 >
                   ↓
                 </Button>
-                <Button size="sm" variant="ghost" className="h-6 px-2" disabled={!!busy} onClick={() => void saveModels(combo, combo.models.filter((item) => item !== model))} title="Remove from this pool">
+                <Button size="sm" variant="ghost" className="h-6 px-2" disabled={!!busy} onClick={() => void saveModels(combo, combo.models.filter((item) => item !== model))} title={fmt("zaicode.settings.router.pool.removeFromPool")}>
                   ✕
                 </Button>
               </div>
             )} />
-            {combo.models.length === 0 ? <div className="px-2 py-1 text-foreground-subtlest">Empty: add a model below.</div> : null}
+            {combo.models.length === 0 ? <div className="px-2 py-1 text-foreground-subtlest">{fmt("zaicode.settings.router.pool.emptyHint")}</div> : null}
           </div>
           <div className="flex items-center gap-1">
             <input
               className={`${inputClass} flex-1 font-mono`}
               list={listId}
               value={adding}
-              placeholder="prefix/model (type to search 9router's models)"
+              placeholder={fmt("zaicode.settings.router.pool.modelPlaceholder")}
               onChange={(event) => setAdding(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key === "Enter") add();
@@ -169,7 +175,7 @@ function PoolCard({ combo, modelIds }: { combo: ZaicodeRouterCombo; modelIds: re
               ))}
             </datalist>
             <Button size="sm" variant="secondary" disabled={!adding.trim()} onClick={add}>
-              Add
+              {fmt("zaicode.settings.router.pool.add")}
             </Button>
           </div>
         </>
@@ -179,6 +185,9 @@ function PoolCard({ combo, modelIds }: { combo: ZaicodeRouterCombo; modelIds: re
 }
 
 export function ZaicodeRouterPools() {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
+  poolFmt = fmt;
   const combos = useZaicodeRouter((state) => state.combos);
   const models = useZaicodeRouter((state) => state.models);
   const [name, setName] = useState("");
@@ -186,11 +195,11 @@ export function ZaicodeRouterPools() {
   const create = () => {
     const trimmed = name.trim();
     if (!isZaicodeComboNameValid(trimmed)) {
-      toast("Pool names: letters, digits, - _ . only");
+      toast(fmt("zaicode.settings.router.poolNameRule"));
       return;
     }
-    void zaicodeRouterChange("Creating pool", { method: "POST", path: "/api/combos", body: { name: trimmed, models: [] } }).then((result) => {
-      toast(result.ok ? `${trimmed} created: add its models` : result.message);
+    void zaicodeRouterChange(fmt("zaicode.settings.router.creatingPool"), { method: "POST", path: "/api/combos", body: { name: trimmed, models: [] } }).then((result) => {
+      toast(result.ok ? fmt("zaicode.settings.router.poolCreated", { name: trimmed }) : result.message);
       if (result.ok) setName("");
     });
   };
@@ -198,10 +207,8 @@ export function ZaicodeRouterPools() {
     <div className="flex flex-col gap-2">
     <section className="flex flex-col gap-2 border border-border bg-card p-3 text-ui-base" data-zaicode-router-pools>
       <div>
-        <h2 className="text-ui-lg text-foreground">Pools</h2>
-        <p className="mt-0.5 max-w-[640px] text-foreground-subtle">
-          A pool is one model name for ZAICODE (SAIRoute / SAIFREN) that 9router serves from a list: first model first, the next one when it fails.
-        </p>
+        <h2 className="text-ui-lg text-foreground">{fmt("zaicode.settings.router.title")}</h2>
+        <p className="mt-0.5 max-w-[640px] text-foreground-subtle">{fmt("zaicode.settings.router.pool.intro")}</p>
       </div>
       {combos.map((combo) => (
         <PoolCard key={combo.id} combo={combo} modelIds={modelIds} />
@@ -209,7 +216,7 @@ export function ZaicodeRouterPools() {
       <div className="flex items-center gap-1">
         <input className={inputClass} value={name} placeholder="NEWPOOL" onChange={(event) => setName(event.target.value)} onKeyDown={(event) => event.key === "Enter" && create()} />
         <Button size="sm" variant="secondary" disabled={!name.trim()} onClick={create}>
-          Create pool
+          {fmt("zaicode.settings.router.pool.createPool")}
         </Button>
       </div>
     </section>

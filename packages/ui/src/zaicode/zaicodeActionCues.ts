@@ -142,8 +142,8 @@ export function admitZaicodeActionCue(
 
 export interface ZaicodeActionCueDef {
   id: ZaicodeActionCueId;
-  label: string;
-  hint: string;
+  labelId: string;
+  hintId: string;
   glyph: string;
   sound: string;
   enabled: boolean;
@@ -156,24 +156,24 @@ export interface ZaicodeActionCueDef {
  * of the catalog, not a second catalog.
  */
 export const ZAICODE_ACTION_CUE_DEFS: readonly ZaicodeActionCueDef[] = [
-  { id: "agent.reasoning.start", label: "Thinking starts", hint: "The model began a reasoning block. The 'thought for' time is derived from this state.", glyph: "brain", sound: "default", enabled: false, gainDb: -6 },
-  { id: "agent.reasoning.end", label: "Thinking ends", hint: "A reasoning block finished", glyph: "check", sound: "default", enabled: false, gainDb: -6 },
-  { id: "agent.read", label: "Reads a file", hint: "The agent opened or read a file", glyph: "doc", sound: "default", enabled: false, gainDb: -8 },
-  { id: "agent.search", label: "Searches", hint: "Grep, glob, a web search or a directory listing", glyph: "search", sound: "default", enabled: false, gainDb: -8 },
-  { id: "agent.edit", label: "Edits a file", hint: "The agent changed a file that already existed", glyph: "pencil", sound: "default", enabled: false, gainDb: -6 },
-  { id: "agent.create", label: "Creates a file", hint: "A file that did not exist before", glyph: "plus", sound: "default", enabled: true, gainDb: 0 },
-  { id: "agent.shell", label: "Runs a command", hint: "Shell, terminal or PowerShell", glyph: "terminal", sound: "default", enabled: false, gainDb: -8 },
-  { id: "agent.tool", label: "Any other tool", hint: "A tool with no more specific cue", glyph: "dot", sound: "default", enabled: false, gainDb: -10 },
-  { id: "agent.plan", label: "Plan or todo update", hint: "The agent wrote or changed its plan", glyph: "list", sound: "default", enabled: false, gainDb: -6 },
-  { id: "agent.response.start", label: "Reply starts", hint: "The first token of an answer", glyph: "arrow", sound: "default", enabled: false, gainDb: -8 },
-  { id: "agent.response.end", label: "Reply ends", hint: "The answer finished", glyph: "check", sound: "default", enabled: true, gainDb: 0 },
-  { id: "agent.attention", label: "Wants you", hint: "The agent asked something or needs permission", glyph: "hand", sound: "default", enabled: true, gainDb: 0 },
-  { id: "agent.retry", label: "Retries", hint: "The runtime is retrying after an error", glyph: "rotate", sound: "default", enabled: false, gainDb: -6 },
-  { id: "agent.failure", label: "Fails", hint: "The turn ended with an error", glyph: "cross", sound: "default", enabled: false, gainDb: 0 },
-  { id: "agent.cancel", label: "Cancelled", hint: "You or the runtime stopped the turn", glyph: "stop", sound: "default", enabled: false, gainDb: -6 },
+  { id: "agent.reasoning.start", labelId: "zaicode.settings.soundEvent.agent.reasoning.start.label", hintId: "zaicode.settings.soundEvent.agent.reasoning.start.hint", glyph: "brain", sound: "default", enabled: false, gainDb: -6 },
+  { id: "agent.reasoning.end", labelId: "zaicode.settings.soundEvent.agent.reasoning.end.label", hintId: "zaicode.settings.soundEvent.agent.reasoning.end.hint", glyph: "check", sound: "default", enabled: false, gainDb: -6 },
+  { id: "agent.read", labelId: "zaicode.settings.soundEvent.agent.read.label", hintId: "zaicode.settings.soundEvent.agent.read.hint", glyph: "doc", sound: "default", enabled: false, gainDb: -8 },
+  { id: "agent.search", labelId: "zaicode.settings.soundEvent.agent.search.label", hintId: "zaicode.settings.soundEvent.agent.search.hint", glyph: "search", sound: "default", enabled: false, gainDb: -8 },
+  { id: "agent.edit", labelId: "zaicode.settings.soundEvent.agent.edit.label", hintId: "zaicode.settings.soundEvent.agent.edit.hint", glyph: "pencil", sound: "default", enabled: false, gainDb: -6 },
+  { id: "agent.create", labelId: "zaicode.settings.soundEvent.agent.create.label", hintId: "zaicode.settings.soundEvent.agent.create.hint", glyph: "plus", sound: "default", enabled: true, gainDb: 0 },
+  { id: "agent.shell", labelId: "zaicode.settings.soundEvent.agent.shell.label", hintId: "zaicode.settings.soundEvent.agent.shell.hint", glyph: "terminal", sound: "default", enabled: false, gainDb: -8 },
+  { id: "agent.tool", labelId: "zaicode.settings.soundEvent.agent.tool.label", hintId: "zaicode.settings.soundEvent.agent.tool.hint", glyph: "dot", sound: "default", enabled: false, gainDb: -10 },
+  { id: "agent.plan", labelId: "zaicode.settings.soundEvent.agent.plan.label", hintId: "zaicode.settings.soundEvent.agent.plan.hint", glyph: "list", sound: "default", enabled: false, gainDb: -6 },
+  { id: "agent.response.start", labelId: "zaicode.settings.soundEvent.agent.response.start.label", hintId: "zaicode.settings.soundEvent.agent.response.start.hint", glyph: "arrow", sound: "default", enabled: false, gainDb: -8 },
+  { id: "agent.response.end", labelId: "zaicode.settings.soundEvent.agent.response.end.label", hintId: "zaicode.settings.soundEvent.agent.response.end.hint", glyph: "check", sound: "default", enabled: true, gainDb: 0 },
+  { id: "agent.attention", labelId: "zaicode.settings.soundEvent.agent.attention.label", hintId: "zaicode.settings.soundEvent.agent.attention.hint", glyph: "hand", sound: "default", enabled: true, gainDb: 0 },
+  { id: "agent.retry", labelId: "zaicode.settings.soundEvent.agent.retry.label", hintId: "zaicode.settings.soundEvent.agent.retry.hint", glyph: "rotate", sound: "default", enabled: false, gainDb: -6 },
+  { id: "agent.failure", labelId: "zaicode.settings.soundEvent.agent.failure.label", hintId: "zaicode.settings.soundEvent.agent.failure.hint", glyph: "cross", sound: "default", enabled: false, gainDb: 0 },
+  { id: "agent.cancel", labelId: "zaicode.settings.soundEvent.agent.cancel.label", hintId: "zaicode.settings.soundEvent.agent.cancel.hint", glyph: "stop", sound: "default", enabled: false, gainDb: -6 },
 ];
 
 /** The catalog rows, in the shape the sound table already stores. */
-export function zaicodeActionCueEvents(): { id: string; group: "Agent"; label: string; hint: string; glyph: string; sound: string; enabled: boolean; gainDb: number }[] {
+export function zaicodeActionCueEvents(): { id: string; group: "Agent"; labelId: string; hintId: string; glyph: string; sound: string; enabled: boolean; gainDb: number }[] {
   return ZAICODE_ACTION_CUE_DEFS.map((cue) => ({ ...cue, group: "Agent" as const }));
 }

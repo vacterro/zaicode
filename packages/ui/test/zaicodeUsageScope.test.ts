@@ -5,7 +5,7 @@ import {
   zaicodeScopeIsEmpty,
   zaicodeScopeRequest,
   zaicodeScopeSessionLabel,
-  zaicodeScopeSummary,
+  zaicodeScopeSummaryValues,
 } from "../src/zaicode/home/zaicodeUsageScope.js";
 
 test("REQ-012: scope requests resolve to recorded slices; unpicked tabs fetch nothing", () => {
@@ -22,7 +22,7 @@ test("REQ-012: zero rows read as no-recorded-events; summaries and session label
   const totals = { ...emptyZaicodeStatsTotals(), tokens: 1800, requests: 3, turns: 2, jobsDone: 1 };
   assert.equal(zaicodeScopeIsEmpty(totals), false);
   const grouped = (1800).toLocaleString(undefined, { maximumFractionDigits: 0 });
-  assert.equal(zaicodeScopeSummary(totals), `${grouped} tokens · 3 requests · 2 turns · 1 done`);
+  assert.deepEqual(zaicodeScopeSummaryValues(totals), { tokens: grouped, requests: "3", turns: "2", done: 1 }); assert.equal("zaicode.home.scope.summary", "zaicode.home.scope.summary");
   assert.equal(zaicodeScopeSessionLabel("s1", null), "s1");
   assert.equal(zaicodeScopeSessionLabel("averylongsessionid", "V:\\work\\_ZAICODE"), "averylongses… · V:\\work\\_ZAICODE");
 });

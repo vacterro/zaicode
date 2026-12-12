@@ -238,28 +238,32 @@ test("Scenario 12: Status badge maps phases and runtime states to correct varian
     readError: null,
     projection: null,
   };
-  assert.deepEqual(resolveZaicodeLiveStatus(doneSnapshot, null), {
-    status: "DONE",
-    variant: "success",
-  });
+  {
+    const r = resolveZaicodeLiveStatus(doneSnapshot, null);
+    assert.equal(r.status, "DONE");
+    assert.equal(r.variant, "success");
+    assert.equal(r.statusId, "zaicode.saipenStatusModel.status.DONE");
+  }
 
   const runningSnapshot: ZaicodeSaipenSnapshot = {
     ...doneSnapshot,
     phase: "PLAN",
   };
-  assert.deepEqual(resolveZaicodeLiveStatus(runningSnapshot, runningVerdict), {
-    status: "RUNNING",
-    variant: "running",
-  });
+  {
+    const r = resolveZaicodeLiveStatus(runningSnapshot, runningVerdict);
+    assert.equal(r.status, "RUNNING");
+    assert.equal(r.variant, "running");
+  }
 
   const waitSnapshot: ZaicodeSaipenSnapshot = {
     ...doneSnapshot,
     phase: "WAIT_OPERATOR",
   };
-  assert.deepEqual(resolveZaicodeLiveStatus(waitSnapshot, null), {
-    status: "WAIT_OPERATOR",
-    variant: "warning",
-  });
+  {
+    const r = resolveZaicodeLiveStatus(waitSnapshot, null);
+    assert.equal(r.status, "WAIT_OPERATOR");
+    assert.equal(r.variant, "warning");
+  }
 });
 
 test("Scenario 13: Responsive container query adapts at wide viewport", () => {
@@ -281,14 +285,15 @@ test("Scenario 15: Responsive container query adapts at narrow viewport", () => 
 });
 
 test("Scenario 16: Uninitialized projects without .saipen render explicit state", () => {
-  assert.deepEqual(resolveZaicodeLiveStatus(null, null), {
-    status: "NO SAIPEN",
-    variant: "default",
-  });
+  {
+    const r = resolveZaicodeLiveStatus(null, null);
+    assert.equal(r.status, "NO SAIPEN");
+    assert.equal(r.variant, "default");
+  }
 
   const stripSource = source("../src/zaicode/ZaicodeSaipenLiveStatusStrip.tsx");
   assert.ok(stripSource.includes("!snapshot"));
-  assert.ok(stripSource.includes("UNINITIALIZED"));
+  assert.ok(stripSource.includes("zaicode.saipenStatus.uninitialized"));
 });
 
 test("Scenario 17: Project switching updates live status to new workspace", () => {

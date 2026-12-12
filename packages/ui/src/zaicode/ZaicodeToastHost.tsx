@@ -8,6 +8,7 @@ import {
   type ZaicodeNotifyPosition,
   type ZaicodeToast,
 } from "./zaicodeNotifications.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 const POSITION_CLASS: Record<ZaicodeNotifyPosition, string> = {
   "bottom-right": "bottom-3 right-3 flex-col-reverse items-end",
@@ -23,6 +24,8 @@ function age(ms: number): string {
 }
 
 function ToastCard({ toast, now }: { toast: ZaicodeToast; now: number }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const dismiss = useZaicodeToasts((state) => state.dismiss);
   const left = toast.expiresAt === null ? null : toast.expiresAt - now;
   return (
@@ -33,14 +36,14 @@ function ToastCard({ toast, now }: { toast: ZaicodeToast; now: number }) {
     >
       <div className="flex items-center gap-1.5 border-b border-border bg-selected px-1.5 py-0.5">
         <span className="size-2 shrink-0" style={{ background: toast.accent }} aria-hidden="true" />
-        <span className="min-w-0 flex-1 truncate text-foreground-subtle">{toast.header}</span>
+        <span className="min-w-0 flex-1 truncate text-foreground-subtle">{toast.headerId ? fmt(toast.headerId) : toast.header}</span>
         <span className="shrink-0 tabular-nums text-foreground-subtlest">
-          {left === null ? "stays" : age(left)}
+          {left === null ? fmt("zaicode.toast.stays") : age(left)}
         </span>
         <button
           type="button"
-          title="Dismiss"
-          aria-label="Dismiss"
+          title={fmt("zaicode.toast.dismiss")}
+          aria-label={fmt("zaicode.toast.dismiss")}
           className="-m-1 flex size-6 items-center justify-center text-foreground-subtle hover:bg-hover hover:text-foreground"
           onClick={() => dismiss(toast.id)}
           data-zaicode-toast-close
@@ -49,15 +52,15 @@ function ToastCard({ toast, now }: { toast: ZaicodeToast; now: number }) {
         </button>
       </div>
       <div className="flex flex-col gap-0.5 px-2 py-1.5">
-        <span className="font-semibold text-foreground">{toast.title}</span>
-        {toast.body ? <span className="whitespace-pre-line text-foreground-subtle">{toast.body}</span> : null}
-        {toast.status ? <span style={{ color: toast.accent }}>{toast.status}</span> : null}
+        <span className="font-semibold text-foreground">{toast.titleId ? fmt(toast.titleId, toast.titleValues) : toast.title}</span>
+        {toast.body ? <span className="whitespace-pre-line text-foreground-subtle">{toast.bodyId ? fmt(toast.bodyId, toast.bodyValues) : toast.body}</span> : null}
+        {toast.status ? <span style={{ color: toast.accent }}>{toast.statusId ? fmt(toast.statusId, toast.statusValues) : toast.status}</span> : null}
       </div>
       {toast.actions.length > 0 ? (
         <div className="flex flex-wrap justify-end gap-1 px-2 pb-1.5">
           {toast.actions.map((action) => (
             <button
-              key={action.label}
+              key={action.labelId ?? action.label}
               type="button"
               className="border border-border bg-background px-1.5 text-foreground hover:bg-hover"
               onClick={() => {
@@ -65,7 +68,7 @@ function ToastCard({ toast, now }: { toast: ZaicodeToast; now: number }) {
                 if (!action.keepOpen) dismiss(toast.id);
               }}
             >
-              {action.label}
+              {action.labelId ? fmt(action.labelId, action.labelValues) : action.label}
             </button>
           ))}
         </div>
@@ -76,6 +79,8 @@ function ToastCard({ toast, now }: { toast: ZaicodeToast; now: number }) {
 
 /** Renders ZAICODE notification cards. Mount once. */
 export function ZaicodeToastHost() {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const toasts = useZaicodeToasts((state) => state.toasts);
   const dismissAll = useZaicodeToasts((state) => state.dismissAll);
   const settings = useZaicodeNotifySettings();
@@ -121,13 +126,13 @@ export function ZaicodeToastHost() {
       ))}
       {hidden > 0 || toasts.length > 1 ? (
         <div className="pointer-events-auto flex gap-1 text-ui-xs">
-          {hidden > 0 ? <span className="bg-card px-1 text-foreground-subtlest">+{hidden} more</span> : null}
+          {hidden > 0 ? <span className="bg-card px-1 text-foreground-subtlest">{fmt("zaicode.toastHost.more", { count: hidden })}</span> : null}
           <button
             type="button"
             className="border border-border bg-card px-1 text-foreground-subtle hover:bg-hover hover:text-foreground"
             onClick={dismissAll}
           >
-            Dismiss all
+            {fmt("zaicode.toastHost.dismissAll")}
           </button>
         </div>
       ) : null}

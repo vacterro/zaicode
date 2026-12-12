@@ -12,6 +12,7 @@ import {
 } from "./zaicodeEngineBarPrefs.js";
 import type { ZaicodeDefaultModel } from "./zaicodeDefaultModel.js";
 import type { ZaicodePoolGroup, ZaicodePoolOption } from "./zaicodeRoutingModel.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 /** Existing model catalog projected into configurable quick choices, with the selected effort. */
 export function ZaicodeEngineModelRow({
@@ -27,6 +28,8 @@ export function ZaicodeEngineModelRow({
   activeEngine: string | null;
   selectModel: (option: ZaicodePoolOption, reasoningLevel?: string) => void;
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const openSettingsTab = useTabStore((state) => state.openSettingsTab);
   const barPrefs = useZaicodeEngineBarPrefs();
   const group = groups[0];
@@ -40,9 +43,9 @@ export function ZaicodeEngineModelRow({
     <>
       {group ? (
         <ZaicodeRightClickSettings
-          title="Which models show here"
+          title={fmt("zaicode.engineModelRow.whichModelsTitle")}
       preferenceKey="engines"
-          hint="Choose up to eight models, including subscriptions. The rest stay in the model picker."
+          hint={fmt("zaicode.engineModelRow.whichModelsHint")}
           className="w-full"
           panel={
             <div
@@ -80,21 +83,21 @@ export function ZaicodeEngineModelRow({
               <ZaicodePrefCheck
                 checked={barPrefs.showSubs}
                 onChange={(showSubs) => barPrefs.update({ showSubs })}
-                label="Subscription tiles (C1, C2, …) below"
+                label={fmt("zaicode.engineModelRow.subscriptionTilesLabel")}
               />
               <button
                 type="button"
                 className="self-start border border-border px-1.5 text-foreground-subtle hover:bg-hover hover:text-foreground"
                 onClick={() => barPrefs.update({ pools: null, modelButtons: null })}
               >
-                Default pools + subscriptions
+                {fmt("zaicode.engineModelRow.defaultPools")}
               </button>
             </div>
           }
         >
           <div
             className="flex w-full min-w-0 items-center gap-1"
-            title={`In-app model pools (${group.providerLabel}). Right-click: which models show here.`}
+            title={fmt("zaicode.engineModelRow.poolsTitle", { provider: group.providerLabel })}
           >
             {/* SRC-061: the provider is a small button that opens its settings, not a truncated label. */}
             <button
@@ -102,10 +105,10 @@ export function ZaicodeEngineModelRow({
               className="flex size-5 shrink-0 items-center justify-center border border-border text-foreground-subtle hover:bg-hover hover:text-foreground"
               title={
                 group.isRouter
-                  ? `${group.providerLabel}: providers, keys, pools and subscriptions — opens Settings → Router`
-                  : `${group.providerLabel}: opens Settings → Engines`
+                  ? fmt("zaicode.engineModelRow.poolsRouterTitle", { provider: group.providerLabel })
+                  : fmt("zaicode.engineModelRow.poolsEnginesTitle", { provider: group.providerLabel })
               }
-              aria-label={`${group.providerLabel} settings`}
+              aria-label={fmt("zaicode.engineModelRow.settingsLabel", { provider: group.providerLabel })}
               data-zaicode-sound="ui.settings"
               onClick={() => {
                 setPendingSettingsSection(group.isRouter ? "zaicodeRouter" : "zaicodeEngines");
@@ -122,7 +125,7 @@ export function ZaicodeEngineModelRow({
             <div
               className="flex min-w-0 flex-1 items-stretch gap-px"
               role="radiogroup"
-              aria-label="In-app model pools"
+              aria-label={fmt("zaicode.engineModelRow.inAppPools")}
             >
               {pools.map((option) => {
                 const active =
@@ -141,7 +144,7 @@ export function ZaicodeEngineModelRow({
                         ? "border-[var(--zaicode-highlight,var(--color-border-hover))] bg-selected text-foreground"
                         : "border-border bg-transparent text-foreground-subtle hover:bg-hover hover:text-foreground",
                     )}
-                    title={`Use ${option.providerLabel} / ${option.modelId} in this chat`}
+                    title={fmt("zaicode.engineModelRow.useInChatTitle", { provider: option.providerLabel, model: option.modelId })}
                     onClick={() => selectModel(option)}
                   >
                     {option.providerId in providerAccount && pools.length > 1 ? `${option.providerLabel} · ` : ""}
@@ -151,9 +154,9 @@ export function ZaicodeEngineModelRow({
               })}
               {selectedOption && selectedOption.reasoningLevels.length > 1 ? (
                 <select
-                  aria-label="Model effort"
+                  aria-label={fmt("zaicode.engineModelRow.effortLabel")}
                   className="min-w-0 max-w-[6.5rem] shrink-0 self-center border border-border bg-background text-ui-xs"
-                  title={`Model effort for ${selectedOption.providerLabel} / ${selectedOption.modelId}`}
+                  title={fmt("zaicode.engineModelRow.effortForTitle", { provider: selectedOption.providerLabel, model: selectedOption.modelId })}
                   value={
                     selectedModel?.reasoningLevel ??
                     (selectedOption.reasoningLevels.includes("medium")

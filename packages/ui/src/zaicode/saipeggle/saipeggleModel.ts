@@ -58,15 +58,29 @@ export interface SpgPeg {
 export const SPG_POWERS = ["guide", "multiball", "pyramid", "blast", "spooky", "fireball", "zen", "lucky"] as const;
 export type SpgPower = (typeof SPG_POWERS)[number];
 
-export const SPG_POWER_INFO: Record<SpgPower, { name: string; short: string; master: string; text: string }> = {
-  guide: { name: "Super Guide", short: "GUIDE", master: "Owl Oskar", text: "The next shots show the whole path, bounces included." },
-  multiball: { name: "Multiball", short: "MULTI", master: "Volt", text: "A second ball splits off the green peg." },
-  pyramid: { name: "Pyramid", short: "PYRAMID", master: "Sphinx Nefa", text: "The bucket grows wide for three turns." },
-  blast: { name: "Space Blast", short: "BLAST", master: "Zorb", text: "Every peg near the green peg lights up at once." },
-  spooky: { name: "Spooky Ball", short: "SPOOKY", master: "Count Batly", text: "The ball falls out of the bottom and drops in again from the top." },
-  fireball: { name: "Fireball", short: "FIRE", master: "Dragon Emberwing", text: "The ball burns through pegs without bouncing for a while." },
-  zen: { name: "Zen Ball", short: "ZEN", master: "Sensei Koi", text: "The shot nudges itself onto the best path it can find." },
-  lucky: { name: "Lucky Spin", short: "LUCKY", master: "Raccoon Fortuna", text: "Spins for one of the other powers." },
+export interface SpgPowerInfo {
+  nameId: string;
+  shortId: string;
+  masterId: string;
+  textId: string;
+}
+
+const powerInfo = (power: SpgPower): SpgPowerInfo => ({
+  nameId: `zaicode.saipeggle.power.${power}.name`,
+  shortId: `zaicode.saipeggle.power.${power}.short`,
+  masterId: `zaicode.saipeggle.power.${power}.master`,
+  textId: `zaicode.saipeggle.power.${power}.text`,
+});
+
+export const SPG_POWER_INFO: Record<SpgPower, SpgPowerInfo> = {
+  guide: powerInfo("guide"),
+  multiball: powerInfo("multiball"),
+  pyramid: powerInfo("pyramid"),
+  blast: powerInfo("blast"),
+  spooky: powerInfo("spooky"),
+  fireball: powerInfo("fireball"),
+  zen: powerInfo("zen"),
+  lucky: powerInfo("lucky"),
 };
 
 export interface SaipeggleSettings {

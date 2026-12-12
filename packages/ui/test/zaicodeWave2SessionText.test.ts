@@ -79,25 +79,25 @@ test("Wave 2 A: a foreign file, a wrong version and a broken file all fail witho
   const prefs = fullPrefs();
   const file = exportZaicodeSessionTextDocument(prefs, []);
 
-  assert.throws(() => parseZaicodeSessionTextDocument("{not json"), /nothing was changed/i);
-  assert.throws(() => parseZaicodeSessionTextDocument("[]"), /not a ZAICODE session-text file/i);
+  assert.throws(() => parseZaicodeSessionTextDocument("{not json"), /zaicode.sessionText.doc.notJson/);
+  assert.throws(() => parseZaicodeSessionTextDocument("[]"), /zaicode.sessionText.doc.notFile/);
   assert.throws(
     () => parseZaicodeSessionTextDocument(JSON.stringify({ kind: "zaicode.session-text", version: 99, prefs: {} })),
-    /Version 99/,
+    /zaicode.sessionText.doc.wrongVersion/,
   );
   assert.throws(
     () => parseZaicodeSessionTextDocument(JSON.stringify({ kind: "zaicode.session-text", version: 1 })),
-    /no settings/i,
+    /zaicode.sessionText.doc.noSettings/,
   );
   assert.throws(
     () => parseZaicodeSessionTextDocument(JSON.stringify({ kind: "zaicode.session-text", version: 1, prefs: {}, presets: {} })),
-    /not a list/i,
+    /zaicode.sessionText.doc.presetsNotList/,
   );
 
   // The preset file is a different kind on purpose: one model, no half of it.
   assert.throws(
     () => parseZaicodeSessionTextDocument(JSON.stringify({ kind: "zaicode-session-text-presets", version: 1, presets: [] })),
-    /not a ZAICODE session-text file/i,
+    /zaicode.sessionText.doc.wrongKind/,
   );
 });
 

@@ -8,6 +8,7 @@ import { ZaicodeRouterPools } from "./ZaicodeRouterPools.js";
 import { ZaicodeRouterQuickStart } from "./ZaicodeRouterQuickStart.js";
 import { ZaicodeRouterProviders } from "./ZaicodeRouterProviders.js";
 import { ZaicodeRouterSubscriptions } from "./ZaicodeRouterSubscriptions.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 /**
  * Settings -> ZAICODE -> Router: the local 9router (SAIRoute) from inside
@@ -18,15 +19,15 @@ import { ZaicodeRouterSubscriptions } from "./ZaicodeRouterSubscriptions.js";
 
 type Tab = "overview" | "subscriptions" | "providers" | "pools";
 
-const STATUS_TEXT: Record<ZaicodeRouterStatus, string> = {
-  idle: "not checked yet",
-  loading: "checking…",
-  up: "running",
-  down: "not reachable",
-  unavailable: "desktop app only",
+const STATUS_TEXT_ID: Record<ZaicodeRouterStatus, string> = {
+  idle: "zaicode.settings.routerSettings.statusIdle",
+  loading: "zaicode.settings.routerSettings.statusLoading",
+  up: "zaicode.settings.routerSettings.statusUp",
+  down: "zaicode.settings.routerSettings.statusDown",
+  unavailable: "zaicode.settings.routerSettings.statusUnavailable",
 };
 
-function fmt(value: number | null): string {
+function fmtNum(value: number | null): string {
   return value === null ? "—" : value.toLocaleString("en-US");
 }
 
@@ -43,6 +44,9 @@ function Block({ title, hint, children }: { title: string; hint?: string; childr
 }
 
 function Overview() {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
+
   const router = useZaicodeRouter();
   const bridge = getZaicodeRouterBridge();
   const [confirmUpdate, setConfirmUpdate] = useState(false);
@@ -53,7 +57,7 @@ function Overview() {
   return (
     <Block
       title="9router"
-      hint="ZAICODE's pools (SAIFREN, SAIOPP, …) are 9router combos. ZAICODE talks to it on this machine with 9router's own CLI credential; nothing is copied, the dashboard and this page show the same data."
+      hint={fmt("zaicode.settings.routerSettings.intro")}
     >
       <div className="flex flex-wrap items-center gap-2">
         <span
@@ -63,34 +67,34 @@ function Overview() {
           )}
           data-zaicode-router-status={router.status}
         >
-          ● {STATUS_TEXT[router.status]}
+          ● {fmt(STATUS_TEXT_ID[router.status])}
         </span>
         {router.version ? <span className="text-foreground">v{router.version}</span> : null}
         {router.version && !router.version.includes("extra") ? (
-          <span className="text-[#e0a040]" title="The 9router_extra provider patches are not in this build">no 9router_extra patches</span>
+          <span className="text-[#e0a040]" title={fmt("zaicode.settings.routerSettings.noExtraPatchesTitle")}>{fmt("zaicode.settings.routerSettings.noExtraPatches")}</span>
         ) : null}
         {router.info ? <span className="text-foreground-subtlest">{router.info.url}</span> : null}
       </div>
       {router.message ? <p className="text-destructive">{router.message}</p> : null}
       {router.info && !router.info.credential ? (
-        <p className="text-[#e0a040]">9router has not created its CLI credential on this machine yet: start it once, then Refresh.</p>
+        <p className="text-[#e0a040]">{fmt("zaicode.settings.routerSettings.noCredential")}</p>
       ) : null}
       <div className="flex flex-wrap gap-1">
         <Button size="sm" variant="secondary" onClick={() => void router.refresh()} disabled={router.status === "loading"}>
-          Refresh
+          {fmt("zaicode.settings.routerSettings.refresh")}
         </Button>
         {router.status === "down" ? (
           <Button size="sm" variant="secondary" onClick={() => void bridge?.startZaicodeRouter?.().then(report).then(() => window.setTimeout(() => void router.refresh(), 6000))}>
-            Start 9router
+            {fmt("zaicode.settings.routerSettings.start9router")}
           </Button>
         ) : null}
         <Button size="sm" variant="ghost" onClick={() => void bridge?.openZaicodeRouterDashboard?.("").then(report)}>
-          Open dashboard
+          {fmt("zaicode.settings.routerSettings.openDashboard")}
         </Button>
         {router.info?.extraUpdateScript ? (
           confirmUpdate ? (
             <span className="flex items-center gap-1 border border-[#e0a040] px-1">
-              <span className="text-foreground">Stops 9router, backs up, installs the patched build, restores, restarts.</span>
+              <span className="text-foreground">{fmt("zaicode.settings.routerSettings.extraUpdateConfirm")}</span>
               <Button
                 size="sm"
                 variant="secondary"
@@ -99,22 +103,22 @@ function Overview() {
                   void bridge?.runZaicodeRouterExtraUpdate?.().then(report);
                 }}
               >
-                Run it
+                {fmt("zaicode.settings.routerSettings.runIt")}
               </Button>
               <Button size="sm" variant="ghost" onClick={() => setConfirmUpdate(false)}>
-                Cancel
+                {fmt("zaicode.settings.routerSettings.cancel")}
               </Button>
             </span>
           ) : (
             <Button size="sm" variant="ghost" onClick={() => setConfirmUpdate(true)} title={router.info.extraUpdateScript}>
-              9router_extra update…
+              {fmt("zaicode.settings.routerSettings.extraUpdateButton")}
             </Button>
           )
         ) : router.info && bridge?.setZaicodeRouterExtraUpdate ? (
           <Button
             size="sm"
             variant="ghost"
-            title="Point ZAICODE at this machine's 9router_extra apply-update.ps1"
+            title={fmt("zaicode.settings.routerSettings.extraScriptTitle")}
             disabled={!platform.selectFile}
             onClick={() => {
               void (async () => {
@@ -126,7 +130,7 @@ function Overview() {
               })();
             }}
           >
-            Choose 9router_extra script…
+            {fmt("zaicode.settings.routerSettings.chooseExtraScript")}
           </Button>
         ) : null}
       </div>
@@ -134,11 +138,11 @@ function Overview() {
         <div className="grid grid-cols-2 gap-1 sm:grid-cols-5">
           {(
             [
-              ["Providers", String(router.connections.length)],
-              ["Pools", String(router.combos.length)],
-              ["Requests today", fmt(router.usage?.requests ?? null)],
-              ["Input tokens today", fmt(router.usage?.inputTokens ?? null)],
-              ["Output tokens today", fmt(router.usage?.outputTokens ?? null)],
+              [fmt("zaicode.settings.routerSettings.providersStat"), String(router.connections.length)],
+              [fmt("zaicode.settings.routerSettings.poolsStat"), String(router.combos.length)],
+              [fmt("zaicode.settings.routerSettings.requestsToday"), fmtNum(router.usage?.requests ?? null)],
+              [fmt("zaicode.settings.routerSettings.inputTokensToday"), fmtNum(router.usage?.inputTokens ?? null)],
+              [fmt("zaicode.settings.routerSettings.outputTokensToday"), fmtNum(router.usage?.outputTokens ?? null)],
             ] as const
           ).map(([label, value]) => (
             <div key={label} className="border border-border px-2 py-1">
@@ -149,16 +153,16 @@ function Overview() {
         </div>
       ) : null}
       {router.status === "up" ? (
-        <p className="text-foreground-subtle">
-          Endpoint for any OpenAI-compatible client: <code className="text-foreground">{router.info?.url ?? ""}/v1</code>. In ZAICODE the
-          pools are models of the SAIRoute provider (Settings → Models).
-        </p>
+        <p className="text-foreground-subtle">{fmt("zaicode.settings.routerSettings.endpointNote", { url: `${router.info?.url ?? ""}/v1` })}</p>
       ) : null}
     </Block>
   );
 }
 
 export function ZaicodeRouterSettings() {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
+
   const refresh = useZaicodeRouter((state) => state.refresh);
   const status = useZaicodeRouter((state) => state.status);
   const [tab, setTab] = useState<Tab>(() => {
@@ -184,10 +188,10 @@ export function ZaicodeRouterSettings() {
     };
   }, [refresh]);
   const tabs: { id: Tab; label: string }[] = [
-    { id: "overview", label: "Overview" },
-    { id: "subscriptions", label: "Subscriptions as models" },
-    { id: "providers", label: "Providers & keys" },
-    { id: "pools", label: "Pools" },
+    { id: "overview", label: fmt("zaicode.settings.routerSettings.tabOverview") },
+    { id: "subscriptions", label: fmt("zaicode.settings.routerSettings.tabSubscriptions") },
+    { id: "providers", label: fmt("zaicode.settings.routerSettings.tabProviders") },
+    { id: "pools", label: fmt("zaicode.settings.routerSettings.tabPools") },
   ];
   return (
     <div className="flex flex-col gap-3" data-zaicode-router-settings>

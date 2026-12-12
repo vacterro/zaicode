@@ -8,6 +8,7 @@ import { ZaicodeSaipeggleSettings } from "./ZaicodeSaipeggleSettings.js";
 import { saipeggleCampaign, saipeggleRandomSpec, type SpgLevelSpec } from "./saipeggleLevels.js";
 import { saipeggleNewSeed } from "./saipeggleRandom.js";
 import { useSaipeggle } from "./saipeggleStore.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 /**
  * SAIPEGGLE (SRC-062) takes over the whole ZAICODE window until you leave it
@@ -27,6 +28,8 @@ export function openZaicodeSaipeggle(screen: SaipeggleScreen = "play"): void {
 type Selection = { index: number } | { spec: SpgLevelSpec };
 
 function ZaicodeSaipeggleView({ initial, onExit }: { initial: SaipeggleScreen; onExit: () => void }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const root = useRef<HTMLDivElement | null>(null);
   const [screen, setScreen] = useState<SaipeggleScreen>(initial);
   const settings = useSaipeggle((state) => state.settings);
@@ -82,10 +85,10 @@ function ZaicodeSaipeggleView({ initial, onExit }: { initial: SaipeggleScreen; o
   }, [screen, onExit]);
 
   const tabs: readonly [SaipeggleScreen, string][] = [
-    ["play", "Play"],
-    ["levels", "Levels"],
-    ["settings", "Settings"],
-    ["help", "How to play"],
+    ["play", fmt("zaicode.saipeggle.view.play")],
+    ["levels", fmt("zaicode.saipeggle.view.levels")],
+    ["settings", fmt("zaicode.saipeggle.view.settings")],
+    ["help", fmt("zaicode.saipeggle.view.howToPlay")],
   ];
 
   return (
@@ -117,14 +120,15 @@ function ZaicodeSaipeggleView({ initial, onExit }: { initial: SaipeggleScreen; o
         </nav>
         <span className="min-w-0 truncate text-foreground-subtle">
           {spec.stage ? `${spec.id} · ` : ""}
-          {spec.name}
+          {spec.name.startsWith("zaicode.saipeggle.") ? fmt(spec.name) : spec.name}
+          {spec.nameSuffixId ? fmt(spec.nameSuffixId) : ""}{spec.nameSuffixText ?? ""}
         </span>
         <span className="ml-auto flex gap-1 [app-region:no-drag]">
-          <button type="button" className="border border-border p-1 hover:bg-hover" title="Fullscreen" aria-label="Fullscreen" onClick={() => void root.current?.requestFullscreen?.().catch(() => undefined)}>
+          <button type="button" className="border border-border p-1 hover:bg-hover" title={fmt("zaicode.saipeggle.view.fullscreen")} aria-label={fmt("zaicode.saipeggle.view.fullscreen")} onClick={() => void root.current?.requestFullscreen?.().catch(() => undefined)}>
             <Maximize2 className="size-3.5" />
           </button>
-          <button type="button" className="flex items-center gap-1 border border-border px-1.5 py-0.5 hover:bg-hover" title="Back to ZAICODE (Esc from the menu)" onClick={onExit} data-zaicode-saipeggle-exit>
-            <X className="size-3.5" /> Exit
+          <button type="button" className="flex items-center gap-1 border border-border px-1.5 py-0.5 hover:bg-hover" title={fmt("zaicode.saipeggle.view.exitTitle")} onClick={onExit} data-zaicode-saipeggle-exit>
+            <X className="size-3.5" /> {fmt("zaicode.saipeggle.view.exit")}
           </button>
         </span>
       </div>
@@ -145,11 +149,11 @@ function ZaicodeSaipeggleView({ initial, onExit }: { initial: SaipeggleScreen; o
         <ZaicodeSaipeggleHelp />
       )}
       <div className="flex shrink-0 flex-wrap justify-center gap-3 border-t border-border px-2 py-0.5 text-ui-xs text-foreground-subtlest">
-        <span>MOUSE AIM · CLICK / SPACE FIRE</span>
-        <span>← → FINE AIM</span>
-        <span>P PAUSE</span>
-        <span>R RETRY</span>
-        <span>ESC MENU / EXIT</span>
+        <span>{fmt("zaicode.saipeggle.view.mouseAim")}</span>
+        <span>{fmt("zaicode.saipeggle.view.fineAim")}</span>
+        <span>{fmt("zaicode.saipeggle.view.pauseKey")}</span>
+        <span>{fmt("zaicode.saipeggle.view.retryKey")}</span>
+        <span>{fmt("zaicode.saipeggle.view.menuKey")}</span>
       </div>
     </div>
   );

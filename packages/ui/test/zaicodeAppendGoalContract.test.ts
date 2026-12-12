@@ -142,7 +142,8 @@ test("APPEND: one tail per target, and no second /goal while a goal is open", as
   };
   assert.deepEqual(tail.zaicodeAutoGoalTailShouldDispatch(base), {
     dispatch: false,
-    reason: "a goal is already open: no second goal",
+    reason: "zaicode.autoGoalTail.reason.goalOpen",
+    reasonId: "zaicode.autoGoalTail.reason.goalOpen",
   });
 
   // Once that goal settles, a tail armed DURING it belongs to the settled goal.
@@ -155,7 +156,8 @@ test("APPEND: one tail per target, and no second /goal while a goal is open", as
     }),
     {
       dispatch: false,
-      reason: "the goal is complete: this tail belongs to the settled goal",
+      reason: "zaicode.autoGoalTail.reason.goalTerminal",
+      reasonId: "zaicode.autoGoalTail.reason.goalTerminal",
     },
     "no extra /goal cc all between ordinary tasks",
   );

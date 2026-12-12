@@ -1,5 +1,6 @@
 import { ZaicodePrefCheck, ZaicodePrefHeading } from "./ZaicodePrefControls.js";
 import { ZAICODE_COMPOSER_PARTS, useZaicodeComposerPrefs } from "./zaicodeComposerPrefs.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 /**
  * Every part of the message box's SAIPEN strip, on / off (SRC-038). The same
@@ -7,35 +8,48 @@ import { ZAICODE_COMPOSER_PARTS, useZaicodeComposerPrefs } from "./zaicodeCompos
  * compact button.
  */
 export function ZaicodeComposerPartsPanel() {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const prefs = useZaicodeComposerPrefs();
-  const full = ZAICODE_COMPOSER_PARTS.filter((part) => !part.compact);
+  const full = ZAICODE_COMPOSER_PARTS.filter((part) => !part.compact && !part.menu);
   const compact = ZAICODE_COMPOSER_PARTS.filter((part) => part.compact);
+  const menu = ZAICODE_COMPOSER_PARTS.filter((part) => part.menu);
   return (
     <div className="flex flex-col gap-1.5 text-ui-xs" data-zaicode-composer-parts>
       <ZaicodePrefCheck
         checked={prefs.compact}
         onChange={(on) => prefs.update({ compact: on })}
-        label="Compact: one quiet status line"
-        hint="START stays; STEP, CLEAR, the modes and the notes tuck behind the ⋯ menu. The full strip is the old detailed band."
+        label={fmt("zaicode.composerParts.compactLabel")}
+        hint={fmt("zaicode.composerParts.compactHint")}
       />
-      <ZaicodePrefHeading>FULL STRIP SHOWS</ZaicodePrefHeading>
+      <ZaicodePrefHeading>{fmt("zaicode.composerParts.fullHeading")}</ZaicodePrefHeading>
       {full.map((part) => (
         <ZaicodePrefCheck
           key={part.key}
           checked={prefs[part.key]}
           onChange={(on) => prefs.update({ [part.key]: on })}
-          label={part.label}
-          hint={part.hint}
+          label={fmt(part.labelId)}
+          hint={fmt(part.hintId)}
         />
       ))}
-      <ZaicodePrefHeading>COMPACT ROW SHOWS</ZaicodePrefHeading>
+      <ZaicodePrefHeading>{fmt("zaicode.composerParts.compactHeading")}</ZaicodePrefHeading>
       {compact.map((part) => (
         <ZaicodePrefCheck
           key={part.key}
           checked={prefs[part.key]}
           onChange={(on) => prefs.update({ [part.key]: on })}
-          label={part.label}
-          hint={part.hint}
+          label={fmt(part.labelId)}
+          hint={fmt(part.hintId)}
+        />
+      ))}
+      <ZaicodePrefHeading>{fmt("zaicode.composerParts.menuHeading")}</ZaicodePrefHeading>
+      {menu.map((part) => (
+        <ZaicodePrefCheck
+          key={part.key}
+          checked={prefs[part.key]}
+          onChange={(on) => prefs.update({ [part.key]: on })}
+          label={fmt(part.labelId)}
+          hint={fmt(part.hintId)}
         />
       ))}
       <button
@@ -43,7 +57,7 @@ export function ZaicodeComposerPartsPanel() {
         className="self-start border border-border px-1.5 py-0.5 text-foreground-subtle hover:bg-hover hover:text-foreground"
         onClick={prefs.reset}
       >
-        Back to defaults
+        {fmt("zaicode.composerParts.defaultsWord")}
       </button>
     </div>
   );

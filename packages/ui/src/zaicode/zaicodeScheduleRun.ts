@@ -28,6 +28,7 @@ import {
 import { readZaicodeKnownProjects, type ZaicodeKnownProject } from "./zaicodeScheduler.js";
 import { zaicodeMarkedSessionsIn } from "./zaicodeSchedulerMarks.js";
 import { readZaicodeWorkers, removeZaicodeWorker, type ZaicodeWorker } from "./zaicodeWorkers.js";
+import { zaicodeActiveText } from "../i18n/activeText.js";
 
 /**
  * What a SCHEDULER run does in its projects (SRC-044 / SRC-046):
@@ -376,9 +377,9 @@ export async function applyZaicodeScheduleStopRules(
     if (stopped.length > 0) forget(job.id, stopped);
     if (stopped.length === 0) continue;
     notifyZaicode("autostart.fire", {
-      header: "Scheduler",
-      title: `Stopped at ${job.stopAt}: ${job.name || "schedule"}`,
-      body: `${stopped.length} run(s) ended by the stop time${pending.length > 0 ? `; ${pending.length} still stopping` : ""}`,
+      header: zaicodeActiveText("zaicode.scheduleRun.scheduler"),
+      title: zaicodeActiveText("zaicode.scheduleRun.stoppedAt", { stopAt: job.stopAt, name: job.name || zaicodeActiveText("zaicode.scheduleRun.schedule") }),
+      body: zaicodeActiveText("zaicode.scheduleRun.runSEndedByThe", { count: stopped.length, count2: pending.length > 0 ? zaicodeActiveText("zaicode.scheduleRun.stillStopping", { count: pending.length }) : "" }),
       key: `autostart-stop:${job.id}`,
     });
   }

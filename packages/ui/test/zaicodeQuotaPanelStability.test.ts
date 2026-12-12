@@ -95,12 +95,13 @@ test("T-582: a quota refresh keeps the same panel node in place", async () => {
   const { SharedLimitsQuotaIndicator } = await import(
     "../src/zaicode/SharedLimitsQuotaIndicator.js"
   );
+  const { ZCodeIntlProvider } = await import("../src/i18n/IntlProvider.js");
   const { useZaicodeSharedLimits } = await import("../src/zaicode/sharedLimits.js");
 
   const host = win.document.createElement("div");
   win.document.body.appendChild(host);
   const root = createRoot(host);
-  root.render(React.createElement(SharedLimitsQuotaIndicator));
+  root.render(React.createElement(ZCodeIntlProvider, { initialLocale: "en-US" }, React.createElement(SharedLimitsQuotaIndicator)));
   await new Promise((resolve) => setTimeout(resolve, 30));
 
   await useZaicodeSharedLimits.getState().load();
@@ -135,11 +136,12 @@ test("T-582: without a LIMISAW-readable snapshot the block renders nothing (no s
   const { SharedLimitsQuotaIndicator } = await import(
     "../src/zaicode/SharedLimitsQuotaIndicator.js"
   );
+  const { ZCodeIntlProvider } = await import("../src/i18n/IntlProvider.js");
 
   const host = win.document.createElement("div");
   win.document.body.appendChild(host);
   const root = createRoot(host);
-  root.render(React.createElement(SharedLimitsQuotaIndicator));
+  root.render(React.createElement(ZCodeIntlProvider, { initialLocale: "en-US" }, React.createElement(SharedLimitsQuotaIndicator)));
   await new Promise((resolve) => setTimeout(resolve, 20));
 
   assert.equal(panel(), undefined, "an unavailable snapshot draws no block at all");

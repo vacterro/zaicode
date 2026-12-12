@@ -118,6 +118,8 @@ export interface ZaicodeLayoutItemDef<T extends string> {
   id: T;
   label: string;
   hint: string;
+  labelId: string;
+  hintId: string;
   visible: boolean;
 }
 
@@ -126,68 +128,88 @@ export const ZAICODE_HEADER_TOOLS: readonly ZaicodeLayoutItemDef<ZaicodeHeaderTo
     id: "usage",
     label: "Usage",
     hint: "9router analytics: all clients. Right-click or Ctrl+Alt+B: sidebar",
+    labelId: "zaicode.layout.tool.usage.label",
+    hintId: "zaicode.layout.tool.usage.hint",
     visible: true,
   },
   {
     id: "home",
     label: "SAIHOME",
     hint: "The operator home: clock, limits, projects, agents, statistics (Alt+H)",
+    labelId: "zaicode.layout.tool.saihome.label",
+    hintId: "zaicode.layout.tool.saihome.hint",
     visible: false,
   },
-  { id: "back", label: "Back", hint: "Previous place in the session history", visible: true },
-  { id: "forward", label: "Forward", hint: "Next place in the session history", visible: true },
+  { id: "back", label: "Back", hint: "Previous place in the session history", labelId: "zaicode.layout.tool.back.label", hintId: "zaicode.layout.tool.back.hint", visible: true },
+  { id: "forward", label: "Forward", hint: "Next place in the session history", labelId: "zaicode.layout.tool.forward.label", hintId: "zaicode.layout.tool.forward.hint", visible: true },
   {
     id: "focusCycle",
     label: "Focus next session",
     hint: "Click: next working / waiting session, round the ring. Right-click: back",
+    labelId: "zaicode.layout.tool.focusCycle.label",
+    hintId: "zaicode.layout.tool.focusCycle.hint",
     visible: true,
   },
   {
     id: "cycleArrows",
     label: "Session arrows ‹ ›",
     hint: "The same ring as two arrow buttons",
+    labelId: "zaicode.layout.tool.cycleArrows.label",
+    hintId: "zaicode.layout.tool.cycleArrows.hint",
     visible: false,
   },
   {
     id: "menu",
     label: "Menu toggle",
     hint: "Shows / hides the sidebar menu block (New task, ZAICODE, …)",
+    labelId: "zaicode.layout.tool.menu.label",
+    hintId: "zaicode.layout.tool.menu.hint",
     visible: true,
   },
   {
     id: "search",
     label: "Search",
     hint: "Command center: find sessions, files and commands (Ctrl+K)",
+    labelId: "zaicode.layout.tool.search.label",
+    hintId: "zaicode.layout.tool.search.hint",
     visible: true,
   },
-  { id: "newTask", label: "New task", hint: "Starts a new session (Ctrl+N)", visible: false },
+  { id: "newTask", label: "New task", hint: "Starts a new session (Ctrl+N)", labelId: "zaicode.layout.tool.newTask.label", hintId: "zaicode.layout.tool.newTask.hint", visible: false },
   {
     id: "timers",
     label: "Timers",
     hint: "Alarms, interval reminders, Temp Timer, productivity, calendar",
+    labelId: "zaicode.layout.tool.timers.label",
+    hintId: "zaicode.layout.tool.timers.hint",
     visible: false,
   },
-  { id: "help", label: "Help", hint: "What every ZAICODE control does (F1)", visible: false },
-  { id: "mute", label: "Mute sounds", hint: "Master mute of every ZAICODE sound", visible: false },
+  { id: "help", label: "Help", hint: "What every ZAICODE control does (F1)", labelId: "zaicode.layout.tool.help.label", hintId: "zaicode.layout.tool.help.hint", visible: false },
+  { id: "mute", label: "Mute sounds", hint: "Master mute of every ZAICODE sound", labelId: "zaicode.layout.tool.mute.label", hintId: "zaicode.layout.tool.mute.hint", visible: false },
   // SRC-051: the palette (theme) menu one click away, not buried in the footer account dropdown.
-  { id: "palette", label: "Theme", hint: "Switch the ZAICODE palette right here", visible: true },
+  { id: "palette", label: "Theme", hint: "Switch the ZAICODE palette right here", labelId: "zaicode.layout.tool.palette.label", hintId: "zaicode.layout.tool.palette.hint", visible: true },
   {
     id: "workers",
     label: "WORKERS",
     hint: "Shows / hides the WORKERS panel (subscription CLIs docked under the chat)",
+    labelId: "zaicode.layout.tool.workers.label",
+    hintId: "zaicode.layout.tool.workers.hint",
     visible: false,
   },
   {
     id: "dispatch",
     label: "Dispatch",
     hint: "Opens a terminal or a vendor CLI in any project, each as its own instance",
+    labelId: "zaicode.layout.tool.dispatch.label",
+    hintId: "zaicode.layout.tool.dispatch.hint",
     visible: true,
   },
-  { id: "settings", label: "Settings", hint: "Opens Settings", visible: false },
+  { id: "settings", label: "Settings", hint: "Opens Settings", labelId: "zaicode.layout.tool.settings.label", hintId: "zaicode.layout.tool.settings.hint", visible: false },
   {
     id: "meter",
     label: "Working meter",
     hint: "How many sessions work now, one readiness cell each; click a cell to open it",
+    labelId: "zaicode.layout.tool.meter.label",
+    hintId: "zaicode.layout.tool.meter.hint",
     visible: true,
   },
 ];
@@ -197,52 +219,68 @@ export const ZAICODE_FOOTER_TOOLS: readonly ZaicodeLayoutItemDef<ZaicodeFooterTo
     id: "problip",
     label: "Problip",
     hint: "Problip on / off and today's count. Right-click: Ambience",
+    labelId: "zaicode.layout.tool.problip.label",
+    hintId: "zaicode.layout.tool.problip.hint",
     visible: true,
   },
   {
     id: "protrail",
     label: "ProTrail",
     hint: "Cursor trail and click effects on / off. Right-click: ProTrail settings",
+    labelId: "zaicode.layout.tool.protrail.label",
+    hintId: "zaicode.layout.tool.protrail.hint",
     visible: true,
   },
   {
     id: "home",
     label: "SAIHOME",
     hint: "The operator home: clock, limits, projects, agents, statistics",
+    labelId: "zaicode.layout.tool.saihome.label",
+    hintId: "zaicode.layout.tool.saihome.hintShort",
     visible: false,
   },
   {
     id: "focusCycle",
     label: "Focus next session",
     hint: "Click: next working / waiting session. Right-click: back",
+    labelId: "zaicode.layout.tool.focusCycle.label",
+    hintId: "zaicode.layout.tool.focusCycle.hintShort",
     visible: false,
   },
   {
     id: "timers",
     label: "Timers",
     hint: "Alarms, interval reminders, Temp Timer, productivity, calendar",
+    labelId: "zaicode.layout.tool.timers.label",
+    hintId: "zaicode.layout.tool.timers.hint",
     visible: false,
   },
-  { id: "help", label: "Help", hint: "What every ZAICODE control does (F1)", visible: false },
-  { id: "mute", label: "Mute sounds", hint: "Master mute of every ZAICODE sound", visible: false },
-  { id: "palette", label: "Theme", hint: "Switch the ZAICODE palette", visible: false },
-  { id: "workers", label: "WORKERS", hint: "Shows / hides the WORKERS panel", visible: false },
+  { id: "help", label: "Help", hint: "What every ZAICODE control does (F1)", labelId: "zaicode.layout.tool.help.label", hintId: "zaicode.layout.tool.help.hint", visible: false },
+  { id: "mute", label: "Mute sounds", hint: "Master mute of every ZAICODE sound", labelId: "zaicode.layout.tool.mute.label", hintId: "zaicode.layout.tool.mute.hint", visible: false },
+  { id: "palette", label: "Theme", hint: "Switch the ZAICODE palette", labelId: "zaicode.layout.tool.palette.label", hintId: "zaicode.layout.tool.palette.hintShort", visible: false },
+  { id: "workers", label: "WORKERS", hint: "Shows / hides the WORKERS panel", labelId: "zaicode.layout.tool.workers.label", hintId: "zaicode.layout.tool.workers.hintShort", visible: false },
   {
     id: "dispatch",
     label: "Dispatch",
     hint: "Opens a terminal or a vendor CLI in any project",
+    labelId: "zaicode.layout.tool.dispatch.label",
+    hintId: "zaicode.layout.tool.dispatch.hintShort",
     visible: false,
   },
   {
     id: "settings",
     label: "Settings",
     hint: "Opens Settings (inside Settings: back to the workspace)",
+    labelId: "zaicode.layout.tool.settings.label",
+    hintId: "zaicode.layout.tool.settings.hintFooter",
     visible: true,
   },
   {
     id: "usage",
     label: "Usage",
     hint: "9router analytics: all clients. Right-click or Ctrl+Alt+B: sidebar",
+    labelId: "zaicode.layout.tool.usage.label",
+    hintId: "zaicode.layout.tool.usage.hint",
     visible: false,
   },
 
@@ -254,13 +292,17 @@ export const ZAICODE_NAV_ITEMS: readonly ZaicodeLayoutItemDef<ZaicodeNavItemId>[
     id: "saihome",
     label: "SAIHOME",
     hint: "The operator home: clock, limits, projects, agents, statistics",
+    labelId: "zaicode.layout.tool.saihome.label",
+    hintId: "zaicode.layout.tool.saihome.hintShort",
     visible: true,
   },
-  { id: "newTask", label: "New task", hint: "Starts a new session in this project", visible: true },
+  { id: "newTask", label: "New task", hint: "Starts a new session in this project", labelId: "zaicode.layout.tool.newTask.label", hintId: "zaicode.layout.tool.newTask.hintShort", visible: true },
   {
     id: "zaicode",
     label: "ZAICODE",
     hint: "Agents, queue and ready-made team presets",
+    labelId: "zaicode.layout.nav.zaicode.label",
+    hintId: "zaicode.layout.nav.zaicode.hint",
     visible: true,
   },
   // SRC-038: SCHEDULER replaces upstream's Automations page (same job -- prompts on a timer --
@@ -269,35 +311,45 @@ export const ZAICODE_NAV_ITEMS: readonly ZaicodeLayoutItemDef<ZaicodeNavItemId>[
     id: "scheduler",
     label: "SCHEDULER",
     hint: "Prompts that start by themselves: times, intervals, quota resets",
+    labelId: "zaicode.layout.nav.scheduler.label",
+    hintId: "zaicode.layout.nav.scheduler.hint",
     visible: true,
   },
   {
     id: "aiDirector",
     label: "AI DIRECTOR",
     hint: "Independent quality auditor and autonomous night-shift supervisor",
+    labelId: "zaicode.layout.nav.aiDirector.label",
+    hintId: "zaicode.layout.nav.aiDirector.hint",
     visible: true,
   },
   {
     id: "search",
     label: "Search",
     hint: "Command center (also an icon in the header)",
+    labelId: "zaicode.layout.tool.search.label",
+    hintId: "zaicode.layout.tool.search.hintShort",
     visible: false,
   },
   {
     id: "plugins",
     label: "Plugin Marketplace",
     hint: "Browse and install plugins",
+    labelId: "zaicode.layout.nav.plugins.label",
+    hintId: "zaicode.layout.nav.plugins.hint",
     visible: false,
   },
   {
     id: "timers",
     label: "Timers",
     hint: "Alarms, reminders, Temp Timer, productivity, calendar",
+    labelId: "zaicode.layout.tool.timers.label",
+    hintId: "zaicode.layout.tool.timers.hintShort",
     visible: false,
   },
-  { id: "help", label: "Help", hint: "What every ZAICODE control does", visible: false },
-  { id: "workers", label: "WORKERS", hint: "Shows / hides the WORKERS panel", visible: false },
-  { id: "settings", label: "Settings", hint: "Opens Settings", visible: false },
+  { id: "help", label: "Help", hint: "What every ZAICODE control does", labelId: "zaicode.layout.tool.help.label", hintId: "zaicode.layout.tool.help.hintShort", visible: false },
+  { id: "workers", label: "WORKERS", hint: "Shows / hides the WORKERS panel", labelId: "zaicode.layout.tool.workers.label", hintId: "zaicode.layout.tool.workers.hintShort", visible: false },
+  { id: "settings", label: "Settings", hint: "Opens Settings", labelId: "zaicode.layout.tool.settings.label", hintId: "zaicode.layout.tool.settings.hint", visible: false },
 ];
 
 /**
@@ -444,6 +496,22 @@ export function useZaicodeNavLabel(id: ZaicodeNavItemId, fallback: string): stri
   return (
     useZaicodeLayout((state) => state.navItems.find((item) => item.id === id)?.label) || fallback
   );
+}
+
+/** Localized built-in label for a layout def (the operator's own name still wins in the editor). */
+export function zaicodeLayoutDefLabel(
+  def: ZaicodeLayoutItemDef<string>,
+  fmt: (id: string, values?: Record<string, string | number>) => string,
+): string {
+  return fmt(def.labelId);
+}
+
+/** Localized hint for a layout def. */
+export function zaicodeLayoutDefHint(
+  def: ZaicodeLayoutItemDef<string>,
+  fmt: (id: string, values?: Record<string, string | number>) => string,
+): string {
+  return fmt(def.hintId);
 }
 
 /** Live preset apply (T-208): take the stored layout without reloading the window. */

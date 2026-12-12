@@ -14,6 +14,7 @@ import { useZaicodeMainSessions } from "./zaicodeMainSession.js";
 import { applyZaicodeMainBulkAssign, type ZaicodeMainBulkProject } from "./zaicodeMainBulkAssign.js";
 import type { WorkspaceTabState } from "@/store/tabStore.js";
 import type { ZCodeTaskMeta } from "@zcode/shared";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 interface SessionGroupLike {
   workspacePath: string;
@@ -41,6 +42,8 @@ export function ZaicodeMainBulkAssignMenu({
   tabs: readonly WorkspaceTabState[];
   sessionGroups: ReadonlyMap<string, SessionGroupLike>;
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const disabledKeys = useZaicodeDisabledProjects((state) => state.keys);
   const [busy, setBusy] = useState(false);
   const disabledSet = useMemo(() => new Set(disabledKeys), [disabledKeys]);
@@ -58,7 +61,7 @@ export function ZaicodeMainBulkAssignMenu({
           // Archived rows live in their own section and are not offered here.
           sessions: items.map((item) => ({
             sessionId: item.taskId,
-            title: item.title || "Untitled session",
+            title: item.title || fmt("zaicode.bulkAssign.untitledSession"),
             updatedAt: item.updatedAt,
             role: resolveSessionRole(item),
           })),
@@ -76,31 +79,31 @@ export function ZaicodeMainBulkAssignMenu({
       const { plan } = result;
       const total = plan.assigned + plan.unchanged + plan.pending + plan.skipped;
       const head = !result.persisted
-        ? "MAIN assignment NOT saved"
+        ? fmt("zaicode.bulkAssign.notSavedToast")
         : plan.assigned === 0 && plan.pending === 0
-          ? "MAIN assignment: nothing to do"
-          : "MAIN assignment complete";
+          ? fmt("zaicode.bulkAssign.nothingToast")
+          : fmt("zaicode.bulkAssign.completeToast");
       const counts =
-        `${total} project(s) checked, ${plan.unchanged} already MAIN, ` +
-        `${plan.assigned} newly assigned, ${plan.pending} pending, ${plan.skipped} switched off`;
+        fmt("zaicode.bulkAssign.headLine", { total, unchanged: plan.unchanged }) +
+        fmt("zaicode.bulkAssign.countsLine", { assigned: plan.assigned, pending: plan.pending, skipped: plan.skipped });
       const pendingNames = plan.outcomes
         .filter((outcome) => outcome.kind === "pending")
         .map((outcome) => outcome.name)
         .join(", ");
       const message = pendingNames
-        ? `${head}\n${counts}\nPending (next session becomes MAIN, this window only): ${pendingNames}`
+        ? `${head}\n${counts}\n${fmt("zaicode.bulkAssign.pendingLine", { names: pendingNames })}`
         : `${head}\n${counts}`;
       onOpenChange(false);
       toast(message, {
         ...(result.persisted ? {} : { variant: "warning" as const }),
         ...(plan.assigned + plan.pending > 0
-          ? { actionLabel: "Undo", onAction: () => result.undo() }
+          ? { actionLabel: fmt("zaicode.bulkAssign.undoToast"), onAction: () => result.undo() }
           : {}),
       });
     } finally {
       setBusy(false);
     }
-  }, [busy, projects, onOpenChange]);
+  }, [busy, fmt, projects, onOpenChange]);
 
   return (
     <DropdownMenu open={open} onOpenChange={onOpenChange}>
@@ -110,28 +113,27 @@ export function ZaicodeMainBulkAssignMenu({
           type="button"
           className="sr-only"
           data-zaicode-main-bulk-trigger=""
-          title="Project = MAIN actions: assign MAIN in every project"
+          title={fmt("zaicode.bulkAssign.menuTitle")}
         >
-          Project = MAIN actions
+          {fmt("zaicode.bulkAssign.triggerWord")}
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="min-w-64">
-        <DropdownMenuLabel>Project = MAIN</DropdownMenuLabel>
+        <DropdownMenuLabel>{fmt("zaicode.bulkAssign.menuWord")}</DropdownMenuLabel>
         <DropdownMenuItem
           disabled={busy || projects.length === 0}
           data-zaicode-main-bulk-assign=""
-          title="Assign an existing eligible session as MAIN for every registered project. A project that already has a valid MAIN keeps it; a project with no eligible session becomes pending."
+          title={fmt("zaicode.bulkAssign.itemTitle")}
           onSelect={run}
         >
           <span className="w-4 text-center text-[var(--zaicode-highlight,var(--color-warning))]">
             ◆
           </span>
-          Make ALL Projects MAIN
+          {fmt("zaicode.bulkAssign.makeAllItem")}
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <div className="px-2 py-1 text-ui-caption text-foreground-subtle">
-          Set all, never toggle: an existing MAIN is never replaced. Nothing is
-          started, stopped or created.
+          {fmt("zaicode.bulkAssign.setAllNote")}
         </div>
       </DropdownMenuContent>
     </DropdownMenu>

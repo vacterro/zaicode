@@ -37,12 +37,24 @@ const GROUP_LABELS: Readonly<Record<string, string>> = {
   profile: "Profiles",
 };
 
+const GROUP_LABEL_IDS: Readonly<Record<string, string>> = {
+  nav: "zaicode.iconGroup.nav",
+  workspace: "zaicode.iconGroup.workspace",
+  todo: "zaicode.iconGroup.todo",
+  roster: "zaicode.iconGroup.roster",
+  pool: "zaicode.iconGroup.pool",
+  footer: "zaicode.iconGroup.footer",
+  profile: "zaicode.iconGroup.profile",
+};
+
 function groupOf(slot: ZaicodeIconSlot): string {
   return slot.split(".")[0] ?? "other";
 }
 
 /** The per-slot badge designer: colours / gradient / initials (SRC-051 worker-icon mini-editor, any slot). */
 function BadgeDesigner({ slot, onClose }: { slot: ZaicodeIconSlot; onClose: () => void }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const [from, setFrom] = useState("#c8a028");
   const [to, setTo] = useState("#8a6a10");
   const [gradient, setGradient] = useState(true);
@@ -52,19 +64,19 @@ function BadgeDesigner({ slot, onClose }: { slot: ZaicodeIconSlot; onClose: () =
     <div className="mt-1 flex flex-wrap items-center gap-2 border border-border bg-background p-2" data-zaicode-badge-designer={slot}>
       <img src={preview} alt="" aria-hidden className="size-4 shrink-0 [image-rendering:pixelated]" />
       <label className="flex items-center gap-1 text-foreground-subtle">
-        Colour
+        {fmt("zaicode.iconEditor.colourLabel")}
         <input type="color" value={from} onChange={(event) => setFrom(event.target.value)} className="size-5 border border-border bg-card" />
       </label>
       <label className="flex items-center gap-1 text-foreground-subtle">
-        to
+        {fmt("zaicode.iconEditor.toWord")}
         <input type="color" value={to} onChange={(event) => setTo(event.target.value)} className="size-5 border border-border bg-card" disabled={!gradient} />
       </label>
       <label className="flex items-center gap-1 text-foreground-subtle cursor-pointer select-none">
         <Checkbox checked={gradient} onCheckedChange={(val) => setGradient(Boolean(val))} />
-        gradient
+        {fmt("zaicode.iconEditor.gradientWord")}
       </label>
       <label className="flex items-center gap-1 text-foreground-subtle">
-        Initials
+        {fmt("zaicode.iconEditor.initialsLabel")}
         <input
           type="text"
           value={glyph}
@@ -74,16 +86,18 @@ function BadgeDesigner({ slot, onClose }: { slot: ZaicodeIconSlot; onClose: () =
         />
       </label>
       <Button size="sm" variant="outline" onClick={() => { setZaicodeIconOverride(slot, preview); onClose(); }}>
-        Apply badge
+        {fmt("zaicode.iconEditor.applyBadge")}
       </Button>
       <Button size="sm" variant="ghost" onClick={onClose}>
-        Cancel
+        {fmt("zaicode.iconEditor.cancelWord")}
       </Button>
     </div>
   );
 }
 
 function SlotRow({ slot }: { slot: ZaicodeIconSlot }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const overrides = useZaicodeIconOverrides();
   const [designing, setDesigning] = useState(false);
   return (
@@ -93,11 +107,11 @@ function SlotRow({ slot }: { slot: ZaicodeIconSlot }) {
         <span className="w-32 shrink-0 truncate text-ui-xs text-foreground-subtle">{slot}</span>
         <Input
           value={overrides[slot] ?? ""}
-          placeholder="image URL, data: URI or short text"
+          placeholder={fmt("zaicode.iconEditor.slotPlaceholder")}
           onChange={(event) => setZaicodeIconOverride(slot, event.target.value)}
         />
         <Button size="sm" variant="ghost" className="shrink-0" aria-expanded={designing} onClick={() => setDesigning((value) => !value)}>
-          Design…
+          {fmt("zaicode.iconEditor.designWord")}
         </Button>
       </label>
       {designing ? <BadgeDesigner slot={slot} onClose={() => setDesigning(false)} /> : null}
@@ -106,6 +120,8 @@ function SlotRow({ slot }: { slot: ZaicodeIconSlot }) {
 }
 
 function ImportExport() {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const overrides = useZaicodeIconOverrides();
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
@@ -122,9 +138,9 @@ function ImportExport() {
   const copyTable = async () => {
     try {
       await navigator.clipboard.writeText(payload);
-      toast("Icon table copied to the clipboard.");
+      toast(fmt("zaicode.iconEditor.copiedToast"));
     } catch {
-      toast("The clipboard refused; use Export file instead.");
+      toast(fmt("zaicode.iconEditor.clipboardRefusedToast"));
     }
   };
   const onFile = (event: ChangeEvent<HTMLInputElement>) => {
@@ -133,7 +149,7 @@ function ImportExport() {
     void file
       .text()
       .then((content) => setText(content))
-      .catch(() => toast("That file could not be read."));
+      .catch(() => toast(fmt("zaicode.iconEditor.fileUnreadableToast")));
     event.target.value = "";
   };
   const importTable = () => {
@@ -146,29 +162,29 @@ function ImportExport() {
           : (record as Record<string, string> | null);
       if (!table || typeof table !== "object") throw new Error("bad shape");
       applyZaicodeIconOverrides(table);
-      toast("Icon table imported.");
+      toast(fmt("zaicode.iconEditor.importedToast"));
       setOpen(false);
     } catch {
-      toast("That is not an icon table (expected the exported JSON).");
+      toast(fmt("zaicode.iconEditor.notIconTableToast"));
     }
   };
   return (
     <div className="flex flex-col gap-1" data-zaicode-icon-io>
       <div className="flex flex-wrap items-center gap-1">
-        <Button size="sm" variant="outline" onClick={exportFile}>Export file</Button>
-        <Button size="sm" variant="outline" onClick={() => void copyTable()}>Copy JSON</Button>
-        <Button size="sm" variant="outline" aria-expanded={open} onClick={() => setOpen((value) => !value)}>Import…</Button>
+        <Button size="sm" variant="outline" onClick={exportFile}>{fmt("zaicode.iconEditor.exportFileWord")}</Button>
+        <Button size="sm" variant="outline" onClick={() => void copyTable()}>{fmt("zaicode.iconEditor.copyJsonWord")}</Button>
+        <Button size="sm" variant="outline" aria-expanded={open} onClick={() => setOpen((value) => !value)}>{fmt("zaicode.iconEditor.importEllipsisWord")}</Button>
       </div>
       {open ? (
         <div className="flex flex-col gap-1 border border-border bg-background p-2">
           <div className="flex items-center gap-2">
             <input ref={fileRef} type="file" accept="application/json,.json" onChange={onFile} className="text-ui-xs text-foreground-subtle" />
-            <Button size="sm" variant="outline" onClick={importTable} disabled={!text.trim()}>Import</Button>
+            <Button size="sm" variant="outline" onClick={importTable} disabled={!text.trim()}>{fmt("zaicode.iconEditor.importWord")}</Button>
           </div>
           <textarea
             value={text}
             onChange={(event) => setText(event.target.value)}
-            placeholder="…or paste an exported icon table here"
+            placeholder={fmt("zaicode.iconEditor.pastePlaceholder")}
             className="h-20 border border-border bg-card px-1 py-0.5 font-mono text-ui-xs text-foreground"
           />
         </div>
@@ -178,6 +194,8 @@ function ImportExport() {
 }
 
 function Profiles() {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const overrides = useZaicodeIconOverrides();
   const [profiles, setProfiles] = useState(readZaicodeIconProfiles);
   const [name, setName] = useState("");
@@ -187,7 +205,7 @@ function Profiles() {
       <div className="flex flex-wrap items-center gap-1">
         <Input
           value={name}
-          placeholder="Profile name"
+          placeholder={fmt("zaicode.iconEditor.profileNamePlaceholder")}
           onChange={(event) => setName(event.target.value)}
           className="w-36"
         />
@@ -200,7 +218,7 @@ function Profiles() {
             refresh();
           }}
         >
-          Save current
+          {fmt("zaicode.iconEditor.saveCurrentWord")}
         </Button>
       </div>
       {profiles.length > 0 ? (
@@ -210,14 +228,14 @@ function Profiles() {
               <button
                 type="button"
                 className="px-1.5 leading-5 text-foreground-subtle hover:bg-hover hover:text-foreground"
-                title={`${Object.keys(profile.overrides).length} icon(s) saved ${profile.savedAt ? new Date(profile.savedAt).toLocaleString() : ""}`}
+                title={fmt("zaicode.iconEditor.profileSavedTitle", { count: Object.keys(profile.overrides).length, when: profile.savedAt ? new Date(profile.savedAt).toLocaleString() : "" })}
                 onClick={() => applyZaicodeIconOverrides(profile.overrides)}
               >
                 {profile.name}
               </button>
               <button
                 type="button"
-                aria-label={`Delete profile ${profile.name}`}
+                aria-label={fmt("zaicode.iconEditor.deleteProfileLabel", { name: profile.name })}
                 className="px-1 leading-5 text-foreground-subtlest hover:bg-hover hover:text-foreground"
                 onClick={() => {
                   deleteZaicodeIconProfile(profile.id);
@@ -236,6 +254,7 @@ function Profiles() {
 
 export function ZaicodeIconEditor({ onClose }: { onClose: () => void }) {
   const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const overrides = useZaicodeIconOverrides();
   const groups = [...new Set(ZAICODE_ICON_SLOT_IDS.map(groupOf))];
   return (
@@ -258,13 +277,13 @@ export function ZaicodeIconEditor({ onClose }: { onClose: () => void }) {
       </p>
       <div className="flex flex-wrap items-start gap-4 border-b border-border px-3 py-2">
         <div className="flex flex-col gap-1" data-zaicode-icon-presets>
-          <span className="text-ui-xs text-foreground-subtle">Presets</span>
+          <span className="text-ui-xs text-foreground-subtle">{fmt("zaicode.iconEditor.presetsWord")}</span>
           <div className="flex flex-wrap gap-1">
             {ZAICODE_ICON_PRESETS.map((preset) => (
               <button
                 key={preset.id}
                 type="button"
-                title={preset.hint}
+                title={fmt(preset.hintId)}
                 className={cn(
                   "border border-border px-1.5 leading-5 text-foreground-subtle hover:bg-hover hover:text-foreground",
                   preset.id !== "reset" &&
@@ -275,7 +294,7 @@ export function ZaicodeIconEditor({ onClose }: { onClose: () => void }) {
                 )}
                 onClick={() => applyZaicodeIconOverrides(preset.overrides)}
               >
-                {preset.label}
+                {fmt(preset.labelId)}
               </button>
             ))}
           </div>
@@ -287,7 +306,7 @@ export function ZaicodeIconEditor({ onClose }: { onClose: () => void }) {
         {groups.map((group) => (
           <div key={group} className="flex flex-col gap-1" data-zaicode-icon-group={group}>
             <span className="text-ui-xs font-medium uppercase tracking-wide text-foreground-subtlest">
-              {GROUP_LABELS[group] ?? group}
+              {GROUP_LABEL_IDS[group] ? fmt(GROUP_LABEL_IDS[group]) : (GROUP_LABELS[group] ?? group)}
             </span>
             {ZAICODE_ICON_SLOT_IDS.filter((slot) => groupOf(slot) === group).map((slot) => (
               <SlotRow key={slot} slot={slot} />

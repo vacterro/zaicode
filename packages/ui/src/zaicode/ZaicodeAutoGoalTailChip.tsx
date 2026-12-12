@@ -1,4 +1,5 @@
 import { zaicodeAutoGoalTailFor, useZaicodeAutoGoalTailVersion } from "@/zaicode/zaicodeAutoGoalTail.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { cn } from "@/components/lib/utils.js";
 
 /**
@@ -17,15 +18,17 @@ export function ZaicodeAutoGoalTailChip({
   projectKey: string;
   sessionId: string | null;
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   useZaicodeAutoGoalTailVersion();
   const tail = zaicodeAutoGoalTailFor(projectKey, sessionId);
   if (!tail) return null;
   const label =
     tail.state === "waiting_operator"
-      ? "goal tail: needs you"
+      ? fmt("zaicode.autoGoalTailChip.needsYou")
       : tail.state === "in_flight"
-        ? "goal tail: sending"
-        : "goal tail: armed";
+        ? fmt("zaicode.autoGoalTailChip.sending")
+        : fmt("zaicode.autoGoalTailChip.armed");
   return (
     <span
       data-zaicode-auto-goal-tail={tail.state}

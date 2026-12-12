@@ -13,29 +13,32 @@ import { projectNameOf } from "./zaicodeEngines.js";
 import { useZaicodeMainSessions, zaicodeMainSessionIdOf, zaicodeMainSessionKey } from "./zaicodeMainSession.js";
 import { startZaicodeInMain } from "./zaicodeScheduleRun.js";
 import { useZaicodeAuditStore } from "./zaicodeAuditStore.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 /** The three pages of the ZAICODE workspace: agents + queue, the SCHEDULER, and AUDITS. */
 export function ZaicodeWorkspaceTabs({ workspacePath }: { workspacePath?: string }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const tab = useZaicodeWorkspaceTab((state) => state.tab);
   const setTab = useZaicodeWorkspaceTab((state) => state.setTab);
   const activeCount = useZaicodeAuditStore((s) =>
     workspacePath ? s.activeCountFor(workspacePath) : 0,
   );
   return (
-    <div className="flex shrink-0 gap-px" role="tablist" aria-label="ZAICODE pages">
+    <div className="flex shrink-0 gap-px" role="tablist" aria-label={fmt("zaicode.workspaceBar.pagesLabel")}>
       {(
         [
-          ["agents", "Agents & tasks", "Agents, their queue and results"],
-          ["scheduler", "Scheduler", "Prompts that start by themselves: times, intervals, quota resets"],
-          ["audits", "Audits", "A3 audit wave queue: generate, review, and dispatch audit campaigns"],
+          ["agents", "zaicode.workspaceBar.agentsTasksLabel", "zaicode.workspaceBar.agentsHint"],
+          ["scheduler", "zaicode.workspaceBar.schedulerLabel", "zaicode.workspaceBar.schedulerHint"],
+          ["audits", "zaicode.workspaceBar.auditsLabel", "zaicode.workspaceBar.auditsHint"],
         ] as const
-      ).map(([id, label, hint]) => (
+      ).map(([id, labelId, hintId]) => (
         <button
           key={id}
           type="button"
           role="tab"
           aria-selected={tab === id}
-          title={hint}
+          title={fmt(hintId)}
           className={cn(
             "relative flex shrink-0 items-center gap-1 whitespace-nowrap border px-1.5 py-0.5 text-ui-xs",
             tab === id
@@ -53,7 +56,7 @@ export function ZaicodeWorkspaceTabs({ workspacePath }: { workspacePath?: string
           ) : (
             <Users className="size-3" />
           )}
-          {label}
+          {fmt(labelId)}
           {id === "audits" && activeCount > 0 && (
             <span className="ml-0.5 flex size-3.5 items-center justify-center rounded-full bg-amber-700 text-[9px] text-amber-100">
               {activeCount}
@@ -80,6 +83,8 @@ export function ZaicodeHitAndGoButton({
   workspace: ZaicodeWorkspaceContext;
   disabled?: boolean;
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const store = useZaicodeStore();
   const [running, setRunning] = useState(false);
   const go = async () => {
@@ -95,7 +100,7 @@ export function ZaicodeHitAndGoButton({
             name: projectNameOf(workspace.workspacePath),
           },
         ], Date.now());
-        toast(`Hit & go: ${outcome.lines.join("; ") || "nothing to do"}`);
+        toast(fmt("zaicode.workspaceBar.hitGoLine", { lines: outcome.lines.join("; ") || fmt("zaicode.workspaceBar.nothingToDo") }));
         return;
       }
       const agent = await ensureZaicodeHitAndGoAgent(services);
@@ -107,9 +112,9 @@ export function ZaicodeHitAndGoButton({
         priority: 0,
       });
       if (created) await store.pumpQueue(services, workspace);
-      toast(`${agent.name}: ${ZAICODE_HIT_AND_GO_PROMPT} queued in this project`);
+      toast(fmt("zaicode.workspaceBar.agentQueuedToast", { agent: agent.name, prompt: ZAICODE_HIT_AND_GO_PROMPT }));
     } catch (error) {
-      toast(`Hit & go failed: ${error instanceof Error ? error.message : String(error)}`);
+      toast(fmt("zaicode.workspaceBar.hitGoFailedToast", { error: error instanceof Error ? error.message : String(error) }));
     } finally {
       setRunning(false);
     }
@@ -119,12 +124,12 @@ export function ZaicodeHitAndGoButton({
       size="sm"
       variant="secondary"
       disabled={disabled || running}
-      title={`Hit & go: ${ZAICODE_HIT_AND_GO_PROMPT} in this project now -- in its MAIN session when it has one, else an Autopilot agent through the queue (made on first use). SAIPEN keeps it safe and calls you when needed.`}
+      title={fmt("zaicode.workspaceBar.hitGoInThisProject", { prompt: ZAICODE_HIT_AND_GO_PROMPT })}
       onClick={() => void go()}
       data-zaicode-hit-and-go
     >
       <Zap className="size-3" />
-      Hit & go
+      {fmt("zaicode.workspaceBar.hitGo2")}
     </Button>
   );
 }

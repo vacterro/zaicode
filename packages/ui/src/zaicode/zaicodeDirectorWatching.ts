@@ -24,7 +24,11 @@ export type ZaicodeDirectorWatchingKind =
 export interface ZaicodeDirectorWatching {
   kind: ZaicodeDirectorWatchingKind;
   label: string;
+  labelId: string;
+  labelValues?: Record<string, string | number>;
   detail: string;
+  detailId?: string;
+  detailValues?: Record<string, string | number>;
   /** Open audit iterations across every watched project on this row. */
   openAudits: number;
 }
@@ -59,7 +63,11 @@ export function zaicodeDirectorWatchingFor(
     return {
       kind: "AUDITING",
       label: `DIRECTOR ${openAudits} AUDIT${openAudits === 1 ? "" : "S"}`,
+      labelId: openAudits === 1 ? "zaicode.directorWatching.auditingLabel" : "zaicode.directorWatching.auditingLabelPlural",
+      labelValues: { count: openAudits },
       detail: `${openAudits} independent Quick3 audit iteration(s) open on current sources.`,
+      detailId: "zaicode.directorWatching.auditingDetail",
+      detailValues: { count: openAudits },
       openAudits,
     };
   }
@@ -67,7 +75,9 @@ export function zaicodeDirectorWatchingFor(
     return {
       kind: "PREPARING_HANDOFF",
       label: "DIRECTOR HANDOFF",
+      labelId: "zaicode.directorWatching.handoffLabel",
       detail: "Synthesizing and persisting verified SAIHANDOFF package.",
+      detailId: "zaicode.directorWatching.handoffDetail",
       openAudits,
     };
   }
@@ -75,7 +85,9 @@ export function zaicodeDirectorWatchingFor(
     return {
       kind: "REVIEWING_REPLY",
       label: "DIRECTOR REVIEW",
+      labelId: "zaicode.directorWatching.reviewLabel",
       detail: "Reviewing executor handback and preparing independent re-audit.",
+      detailId: "zaicode.directorWatching.reviewDetail",
       openAudits,
     };
   }
@@ -88,7 +100,9 @@ export function zaicodeDirectorWatchingFor(
     return {
       kind: "FEEDBACK_QUEUED",
       label: "DIRECTOR QUEUED",
+      labelId: "zaicode.directorWatching.queuedLabel",
       detail: "SAIHANDOFF feedback queued for durable delivery retry to executor session.",
+      detailId: "zaicode.directorWatching.queuedDetail",
       openAudits,
     };
   }
@@ -101,7 +115,9 @@ export function zaicodeDirectorWatchingFor(
     return {
       kind: "EXECUTOR_WORKING",
       label: "EXECUTOR WORKING",
+      labelId: "zaicode.directorWatching.executorWorkingLabel",
       detail: "SAIHANDOFF handed to executor session; Director will re-audit on completion.",
+      detailId: "zaicode.directorWatching.executorWorkingDetail",
       openAudits,
     };
   }
@@ -109,7 +125,9 @@ export function zaicodeDirectorWatchingFor(
     return {
       kind: "WAITING_EXECUTOR",
       label: "DIRECTOR WAITING",
+      labelId: "zaicode.directorWatching.waitingExecutorLabel",
       detail: "Findings were handed to the executor; the Director re-audits when the source moves.",
+      detailId: "zaicode.directorWatching.waitingExecutorDetail",
       openAudits,
     };
   }
@@ -124,7 +142,9 @@ export function zaicodeDirectorWatchingFor(
     return {
       kind: "WAITING_RESOURCE",
       label: "DIRECTOR SLOT WAIT",
+      labelId: "zaicode.directorWatching.slotWaitLabel",
       detail: "Waiting for an audit slot: the configured concurrency limit or a resource budget is binding.",
+      detailId: "zaicode.directorWatching.slotWaitDetail",
       openAudits,
     };
   }
@@ -137,7 +157,9 @@ export function zaicodeDirectorWatchingFor(
     return {
       kind: "WAITING_AUTHORIZATION",
       label: "DIRECTOR AUTH WAIT",
+      labelId: "zaicode.directorWatching.authWaitLabel",
       detail: "Waiting for verified canonical SAIPEN authority before remediation.",
+      detailId: "zaicode.directorWatching.authWaitDetail",
       openAudits,
     };
   }
@@ -152,10 +174,12 @@ export function zaicodeDirectorWatchingFor(
     return {
       kind: "BLOCKED",
       label: "DIRECTOR BLOCKED",
+      labelId: "zaicode.directorWatching.blockedLabel",
       // T-631: name the way out, not just the symptom. BLOCKED only leaves this
       // state through RUNNING or STOPPED, and the embedded Director console owns
       // both. Without this the operator reads the chip as a permanent hang.
       detail: "Blocked or no progress. Open the AI Director console to Resume this campaign or Stop it.",
+      detailId: "zaicode.directorWatching.blockedDetail",
       openAudits,
     };
   }
@@ -165,7 +189,9 @@ export function zaicodeDirectorWatchingFor(
     return {
       kind: "PAUSED",
       label: "DIRECTOR PAUSED",
+      labelId: "zaicode.directorWatching.pausedLabel",
       detail: "Director campaign is paused for this workspace.",
+      detailId: "zaicode.directorWatching.pausedDetail",
       openAudits,
     };
   }
@@ -177,7 +203,9 @@ export function zaicodeDirectorWatchingFor(
     return {
       kind: "CLEAN_VERIFIED",
       label: "DIRECTOR CLEAN",
+      labelId: "zaicode.directorWatching.cleanLabel",
       detail: "Verified clean convergence; watching for next eligible goal or completion.",
+      detailId: "zaicode.directorWatching.cleanDetail",
       openAudits,
     };
   }
@@ -196,6 +224,7 @@ export function zaicodeDirectorWatchingFor(
     return {
       kind: "BLOCKED",
       label: "DIRECTOR MODEL UNAVAILABLE",
+      labelId: "zaicode.directorWatching.modelUnavailableLabel",
       detail: modelUnavailable.detail,
       openAudits,
     };
@@ -205,6 +234,7 @@ export function zaicodeDirectorWatchingFor(
     return {
       kind: "REVIEWING_REPLY",
       label: "DIRECTOR DECIDING",
+      labelId: "zaicode.directorWatching.decidingLabel",
       detail: deciding.detail,
       openAudits,
     };
@@ -214,6 +244,7 @@ export function zaicodeDirectorWatchingFor(
     return {
       kind: checkingSource.blockerCode ? "BLOCKED" : "AUDITING",
       label: checkingSource.blockerCode ? "DIRECTOR SOURCE CHECK FAILED" : "DIRECTOR CHECKING SOURCE",
+      labelId: checkingSource.blockerCode ? "zaicode.directorWatching.sourceCheckFailedLabel" : "zaicode.directorWatching.checkingSourceLabel",
       detail: checkingSource.detail,
       openAudits,
     };
@@ -223,6 +254,7 @@ export function zaicodeDirectorWatchingFor(
     return {
       kind: "EXECUTOR_WORKING",
       label: "DIRECTOR OBSERVING",
+      labelId: "zaicode.directorWatching.observingLabel",
       detail: observing.detail,
       openAudits,
     };
@@ -234,6 +266,7 @@ export function zaicodeDirectorWatchingFor(
     return {
       kind: "WATCHING",
       label: "DIRECTOR INITIALIZING",
+      labelId: "zaicode.directorWatching.initializingLabel",
       detail: initializing.detail,
       openAudits,
     };
@@ -250,14 +283,18 @@ export function zaicodeDirectorWatchingFor(
     return {
       kind: "WATCHING",
       label: "DIRECTOR INITIALIZING",
+      labelId: "zaicode.directorWatching.initializingLabel",
       detail: "Campaign admitted; waiting for initial source verification and Director decision.",
+      detailId: "zaicode.directorWatching.initializingDetailLifecycle",
       openAudits,
     };
   }
   return {
     kind: "WATCHING",
     label: "DIRECTOR WATCHING",
+    labelId: "zaicode.directorWatching.watchingLabel",
     detail: "The Director is watching this project; no audit is currently in flight.",
+    detailId: "zaicode.directorWatching.watchingDetail",
     openAudits,
   };
 }

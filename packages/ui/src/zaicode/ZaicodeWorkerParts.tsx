@@ -43,6 +43,7 @@ import { zaicodeVendorColor } from "./ZaicodeLimitViews.js";
 import { terminalControl, onTerminalControlChange } from "@/terminal/terminalOutputTap.js";
 import { extractZaicodeWorker } from "./zaicodeWorkerExtraction.js";
 import { ZaicodeWorkerQuotaMeters } from "./ZaicodeWorkerQuotaMeters.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 /** Shared pieces of the WORKERS panel, worker windows, the tray and the sidebar list. */
 
@@ -51,9 +52,12 @@ export function zaicodeWorkerTone(worker: Pick<ZaicodeWorker, "exitCode">): stri
   return worker.exitCode === 0 ? "#6d6a5c" : "#c8502a";
 }
 
-export function zaicodeWorkerStatus(worker: ZaicodeWorker, now: number): string {
+export function zaicodeWorkerStatus(worker: ZaicodeWorker, now: number, fmt?: (id: string, values?: Record<string, string | number>) => string): string {
   const age = formatZaicodeDuration(zaicodeWorkerElapsedMs(worker, now));
-  return worker.exitCode === null ? `running ${age}` : `exited ${worker.exitCode} after ${age}`;
+  if (!fmt) return worker.exitCode === null ? `running ${age}` : `exited ${worker.exitCode} after ${age}`;
+  return worker.exitCode === null
+    ? fmt("zaicode.workerParts.statusRunning", { age })
+    : fmt("zaicode.workerParts.statusExited", { code: worker.exitCode, age });
 }
 
 /**
@@ -83,6 +87,8 @@ export function ZaicodeWorkerLabel({
   showAge?: boolean;
   className?: string;
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   return (
     <span className={cn("flex min-w-0 items-center gap-1.5 overflow-hidden", className)}>
       <span
@@ -101,7 +107,7 @@ export function ZaicodeWorkerLabel({
         <span className="min-w-0 shrink truncate text-foreground-subtlest">
           {formatZaicodeDuration(zaicodeWorkerElapsedMs(worker, now))}
           {worker.exitCode !== null
-            ? ` · ${worker.exitCode === 0 ? "done" : `exit ${worker.exitCode}`}`
+            ? ` · ${worker.exitCode === 0 ? fmt("zaicode.workerParts.doneWord") : fmt("zaicode.workerParts.exitWord", { code: worker.exitCode })}`
             : ""}
         </span>
       ) : null}
@@ -110,8 +116,11 @@ export function ZaicodeWorkerLabel({
 }
 
 /** Stops (if running) and closes a worker; a running one asks first when the setting says so. */
-export async function closeZaicodeWorkerWithConfirm(worker: ZaicodeWorker): Promise<void> {
-  const request = zaicodeWorkerCloseRequest(worker, useZaicodeWorkerPrefs.getState().confirmClose);
+export async function closeZaicodeWorkerWithConfirm(
+  worker: ZaicodeWorker,
+  fmt?: (id: string, values?: Record<string, string | number>) => string,
+): Promise<void> {
+  const request = zaicodeWorkerCloseRequest(worker, useZaicodeWorkerPrefs.getState().confirmClose, fmt);
   // The app's own confirmation (T-128): the operating system's dialog froze the whole window and beeped.
   if (request && !(await useConfirmDialogStore.getState().requestConfirmation(request))) return;
   removeZaicodeWorker(worker.id);
@@ -158,9 +167,11 @@ export function ZaicodeWorkerIconButton({
 
 /** 面板收起按钮只发出布局命令；不能复用单个 worker 的最小化或关闭命令。 */
 export function ZaicodeWorkersPanelCollapseButton({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => void }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   return (
     <ZaicodeWorkerIconButton
-      title={collapsed ? "Expand the panel (same workers)" : "Collapse the panel (workers keep running)"}
+      title={fmt(collapsed ? "zaicode.workerParts.expandPanelTitle" : "zaicode.workerParts.collapsePanelTitle")}
       pressed={collapsed}
       onClick={onToggle}
     >
@@ -183,18 +194,20 @@ export function ZaicodeWorkerHeaderButtons({
   maximized?: boolean;
   onMaximize?: () => void;
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   return (
     <span className="flex shrink-0 items-center">
       {worker.placement === "panel" ? (
         <ZaicodeWorkerIconButton
-          title="Own window (snappable; drag it to the bottom edge to dock back)"
+          title={fmt("zaicode.workerParts.ownWindowTitle")}
           onClick={() => floatZaicodeWorker(worker.id)}
         >
           <AppWindow className="size-3.5" />
         </ZaicodeWorkerIconButton>
       ) : (
         <ZaicodeWorkerIconButton
-          title="Dock into the WORKERS panel"
+          title={fmt("zaicode.workerParts.dockTitle")}
           onClick={() => dockZaicodeWorker(worker.id)}
         >
           <PanelBottom className="size-3.5" />
@@ -202,7 +215,7 @@ export function ZaicodeWorkerHeaderButtons({
       )}
       {onSolo ? (
         <ZaicodeWorkerIconButton
-          title={solo ? "Back to the split" : "Fill the panel with this one"}
+          title={fmt(solo ? "zaicode.workerParts.backToSplitTitle" : "zaicode.workerParts.fillPanelTitle")}
           pressed={solo}
           onClick={onSolo}
         >
@@ -210,19 +223,19 @@ export function ZaicodeWorkerHeaderButtons({
         </ZaicodeWorkerIconButton>
       ) : null}
       <ZaicodeWorkerIconButton
-        title="Minimize to a chip (keeps running)"
+        title={fmt("zaicode.workerParts.minimizeTitle")}
         onClick={() => minimizeZaicodeWorker(worker.id)}
       >
         <Minus className="size-3.5" />
       </ZaicodeWorkerIconButton>
       {onMaximize ? (
-        <ZaicodeWorkerIconButton title={maximized ? "Restore" : "Maximize"} onClick={onMaximize}>
+        <ZaicodeWorkerIconButton title={fmt(maximized ? "zaicode.workerParts.restoreWord" : "zaicode.workerParts.maximizeWord")} onClick={onMaximize}>
           {maximized ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
         </ZaicodeWorkerIconButton>
       ) : null}
       <ZaicodeWorkerIconButton
-        title={worker.exitCode === null ? "Stop this worker and close it" : "Close"}
-        onClick={() => void closeZaicodeWorkerWithConfirm(worker)}
+        title={fmt(worker.exitCode === null ? "zaicode.workerParts.stopAndCloseTitle" : "zaicode.workerParts.closeWord")}
+        onClick={() => void closeZaicodeWorkerWithConfirm(worker, fmt)}
       >
         <X className="size-3.5" />
       </ZaicodeWorkerIconButton>
@@ -232,6 +245,8 @@ export function ZaicodeWorkerHeaderButtons({
 
 /** Right-click menu of a worker (tab, pane, window title, chip, sidebar row). */
 export function ZaicodeWorkerMenuItems({ worker }: { worker: ZaicodeWorker }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const control = useSyncExternalStore(
     onTerminalControlChange,
     () => terminalControl(worker.id),
@@ -244,32 +259,32 @@ export function ZaicodeWorkerMenuItems({ worker }: { worker: ZaicodeWorker }) {
       read: () => readZaicodeWorkers().workers,
       remove: removeZaicodeWorker,
     })
-      .then(() => toast("Worker moved to PowerShell"))
+      .then(() => toast(fmt("zaicode.workerParts.movedToPowerShellToast")))
       .catch((error: unknown) =>
-        toast(error instanceof Error ? error.message : "Could not move worker"),
+        toast(error instanceof Error ? error.message : fmt("zaicode.workerParts.couldNotMoveToast")),
       )
       .finally(() => setExtracting(false));
   };
   return (
     <>
       <ContextMenuItem onSelect={() => focusZaicodeWorker(worker.id)}>
-        Show {zaicodeWorkerTitle(worker)}
+        {fmt("zaicode.workerParts.showItem", { title: zaicodeWorkerTitle(worker) })}
       </ContextMenuItem>
       {worker.placement === "panel" ? (
         <ContextMenuItem onSelect={() => floatZaicodeWorker(worker.id)}>
           <AppWindow className="size-4" />
-          Move to its own window
+          {fmt("zaicode.workerParts.moveOwnWindowItem")}
         </ContextMenuItem>
       ) : (
         <ContextMenuItem onSelect={() => dockZaicodeWorker(worker.id)}>
           <PanelBottom className="size-4" />
-          Dock into the WORKERS panel
+          {fmt("zaicode.workerParts.dockItem")}
         </ContextMenuItem>
       )}
       {!worker.minimized ? (
         <ContextMenuItem onSelect={() => minimizeZaicodeWorker(worker.id)}>
           <Minus className="size-4" />
-          Minimize to a chip
+          {fmt("zaicode.workerParts.minimizeItem")}
         </ContextMenuItem>
       ) : null}
       <ContextMenuItem
@@ -277,39 +292,39 @@ export function ZaicodeWorkerMenuItems({ worker }: { worker: ZaicodeWorker }) {
         disabled={worker.exitCode !== null}
       >
         <RefreshCw className="size-4" />
-        Redraw its screen (a garbled picture)
+        {fmt("zaicode.workerParts.redrawItem")}
       </ContextMenuItem>
       <ContextMenuItem onSelect={() => runZaicodeWorkerAgain(worker)}>
         <RotateCcw className="size-4" />
-        Start the same again (new worker)
+        {fmt("zaicode.workerParts.startSameItem")}
       </ContextMenuItem>
       <ContextMenuItem
         disabled={worker.exitCode !== null || !control?.extractToPowerShell || extracting}
         onSelect={moveToPowerShell}
       >
         <TerminalSquare className="size-4" />
-        Move to PowerShell
+        {fmt("zaicode.workerParts.movePowerShellItem")}
       </ContextMenuItem>
       <ContextMenuItem
         disabled={!worker.command}
         onSelect={() =>
           void navigator.clipboard
             ?.writeText(worker.command)
-            .then(() => toast("Command copied"))
-            .catch(() => toast("Could not copy"))
+            .then(() => toast(fmt("zaicode.workerParts.commandCopiedToast")))
+            .catch(() => toast(fmt("zaicode.workerParts.couldNotCopyToast")))
         }
       >
         <Copy className="size-4" />
-        Copy its start command
+        {fmt("zaicode.workerParts.copyCommandItem")}
       </ContextMenuItem>
       <ContextMenuItem onSelect={() => void openZaicodeSettings("zaicodeWorkers")}>
         <Settings2 className="size-4" />
-        Workers settings…
+        {fmt("zaicode.workerParts.workersSettingsItem")}
       </ContextMenuItem>
       <ContextMenuSeparator />
-      <ContextMenuItem onSelect={() => void closeZaicodeWorkerWithConfirm(worker)}>
+      <ContextMenuItem onSelect={() => void closeZaicodeWorkerWithConfirm(worker, fmt)}>
         <X className="size-4" />
-        {worker.exitCode === null ? `Stop ${worker.short} and close` : "Close"}
+        {worker.exitCode === null ? fmt("zaicode.workerParts.stopAndCloseItem", { short: worker.short }) : fmt("zaicode.workerParts.closeWord")}
       </ContextMenuItem>
     </>
   );
@@ -317,13 +332,15 @@ export function ZaicodeWorkerMenuItems({ worker }: { worker: ZaicodeWorker }) {
 
 // 工时是界面元数据，不写入 CLI 输入；退出后继续读取原 worker 的结束时间。
 function ZaicodeWorkerDurationFooter({ worker }: { worker: ZaicodeWorker }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const now = useZaicodeNow(30_000, worker.exitCode === null);
   return (
     <footer
       data-zaicode-worker-duration="end"
       className="shrink-0 truncate border-t border-border px-1 py-0.5 text-ui-xs text-foreground-subtlest"
     >
-      {zaicodeWorkerStatus(worker, now)}
+      {zaicodeWorkerStatus(worker, now, fmt)}
     </footer>
   );
 }

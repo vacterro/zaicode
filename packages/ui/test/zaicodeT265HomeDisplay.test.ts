@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { ZCodeIntlProvider } from "../src/i18n/IntlProvider.js";
 import { afterEach, test } from "node:test";
 import { ZaicodeHomeActivity } from "../src/zaicode/home/ZaicodeHomeStatsCards.js";
 import { ZaicodeAccountLimits } from "../src/zaicode/ZaicodeLimitViews.js";
@@ -9,11 +10,11 @@ import type { ZaicodeEngineAccount, ZaicodeLimitSnapshot } from "@zcode/shared";
 
 test("long Recent elapsed labels keep ago on the same line without clipping", () => {
   const now = Date.now();
-  const html = renderToStaticMarkup(createElement(ZaicodeHomeActivity, {
+  const html = renderToStaticMarkup(createElement(ZCodeIntlProvider, { initialLocale: "en-US" }, createElement(ZaicodeHomeActivity, {
     now,
     lines: [{ key: "old", at: now - 47 * 86400000 - 23 * 3600000,
       text: "Completed", detail: "", duration: null, bad: false }],
-  }));
+  })));
   const label = /<span class="([^"]*)">[^<]* ago<\/span>/.exec(html);
   assert.ok(label, "the actual Recent component renders its elapsed label");
   assert.match(label[1], /whitespace-nowrap/);
@@ -39,7 +40,7 @@ test("simultaneously fresh compact quota rows keep their outlines inside each ro
       assumedFull: false, gatedBy: null,
     })),
   };
-  const html = renderToStaticMarkup(createElement(ZaicodeAccountLimits, { account, snapshot, now, compact: true }));
+  const html = renderToStaticMarkup(createElement(ZCodeIntlProvider, { initialLocale: "en-US" }, createElement(ZaicodeAccountLimits, { account, snapshot, now, compact: true })));
   assert.equal((html.match(/data-zaicode-fresh="true"/g) ?? []).length, 2);
   assert.equal((html.match(/outline-offset:-1px/g) ?? []).length, 2,
     "touching rows must not paint an outline into their neighbor");

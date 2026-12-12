@@ -37,11 +37,13 @@ export function useZaicodeHomeGreeting(timeGreeting: string, now: Date): string 
 }
 
 export function ZaicodeEmptyMarker() {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const show = useZaicodeUiPrefs((prefs) => prefs.showEmptyMarker);
   if (!show) return null;
   return (
     <div aria-hidden="true" data-zaicode-empty-state className="select-none text-2xl text-foreground-subtlest/50">
-      Empty
+      {fmt("zaicode.homeScreen.empty")}
     </div>
   );
 }
@@ -52,24 +54,28 @@ export function ZaicodeEmptyMarker() {
  * for people who do not right-click.
  */
 export function ZaicodeHomeSettingsLink() {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const prefs = useZaicodeUiPrefs();
   if (!prefs.showNewTaskHints) return null;
   return (
     <button
       type="button"
       className="flex items-center gap-1 text-ui-xs text-foreground-subtlest opacity-0 hover:text-foreground focus-visible:opacity-100 group-hover/home:opacity-100"
-      title="Welcome text, its hours, the Empty marker and the SAIMAIL line (right-clicking here opens them too)"
+      title={fmt("zaicode.homeScreen.welcomeTextItsHoursThe")}
       data-zaicode-home-settings-link
       onClick={() => void openZaicodeSettings("zaicodeLayout")}
     >
       <Settings2 className="size-3" />
-      New task screen
+      {fmt("zaicode.homeScreen.newTaskScreen")}
     </button>
   );
 }
 
 /** Settings panel for the greeting + Empty marker (right-click the home screen). */
 export function ZaicodeGreetingSettingsPanel() {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const prefs = useZaicodeUiPrefs();
   const hour = (value: number) => `${String(value).padStart(2, "0")}:00`;
   return (
@@ -77,22 +83,22 @@ export function ZaicodeGreetingSettingsPanel() {
       <ZaicodePrefCheck
         checked={prefs.showGreeting}
         onChange={(showGreeting) => prefs.update({ showGreeting })}
-        label="Show the welcome text"
+        label={fmt("zaicode.homeScreen.showTheWelcomeText")}
       />
       <ZaicodePrefSegment
-        label="Text"
+        label={fmt("zaicode.homeScreen.text")}
         value={prefs.greetingMode}
         disabled={!prefs.showGreeting}
         options={[
-          { value: "time", label: "By time of day", hint: "Good morning / afternoon / evening" },
-          { value: "custom", label: "My own text" },
+          { value: "time", label: fmt("zaicode.homeScreen.byTimeOfDay"), hint: fmt("zaicode.homeScreen.goodMorningAfternoonEvening") },
+          { value: "custom", label: fmt("zaicode.homeScreen.myOwnText") },
         ]}
         onChange={(greetingMode) => prefs.update({ greetingMode })}
       />
       {prefs.greetingMode === "custom" ? (
         <label className="flex flex-col gap-0.5">
           <span className="text-foreground-subtle">
-            Your text — <code>{"{name}"}</code> = profile name, <code>{"{time}"}</code> = time-of-day greeting
+            {fmt("zaicode.homeScreen.yourTextHelp")}
           </span>
           <input
             className="border border-border bg-background px-1 py-0.5 text-foreground"
@@ -105,7 +111,7 @@ export function ZaicodeGreetingSettingsPanel() {
       ) : null}
       <ZaicodePrefHeading>WHEN IT APPEARS</ZaicodePrefHeading>
       <ZaicodePrefStepper
-        label="From"
+        label={fmt("zaicode.homeScreen.from")}
         value={prefs.greetingFromHour}
         min={0}
         max={23}
@@ -114,7 +120,7 @@ export function ZaicodeGreetingSettingsPanel() {
         onChange={(greetingFromHour) => prefs.update({ greetingFromHour })}
       />
       <ZaicodePrefStepper
-        label="Until"
+        label={fmt("zaicode.homeScreen.until")}
         value={prefs.greetingToHour}
         min={1}
         max={24}
@@ -123,43 +129,43 @@ export function ZaicodeGreetingSettingsPanel() {
         onChange={(greetingToHour) => prefs.update({ greetingToHour })}
       />
       <span className="text-foreground-subtlest">
-        00:00–24:00 = always. A window past midnight (e.g. 22:00–06:00) works too.
+        {fmt("zaicode.homeScreen.00002400Always")}
       </span>
       <ZaicodePrefHeading>EMPTY SCREEN</ZaicodePrefHeading>
       <ZaicodePrefCheck
         checked={prefs.showEmptyMarker}
         onChange={(showEmptyMarker) => prefs.update({ showEmptyMarker })}
-        label={'Show the faint "Empty" marker'}
+        label={fmt("zaicode.homeScreen.showTheFaintEmptyMarker")}
       />
       <ZaicodePrefCheck
         checked={prefs.showNewTaskGreeting}
         onChange={(showNewTaskGreeting) =>
           prefs.update({ showNewTaskGreeting, showGreeting: showNewTaskGreeting })
         }
-        label="Show greeting message"
+        label={fmt("zaicode.homeScreen.showGreetingMessage")}
       />
       <ZaicodePrefCheck
         checked={prefs.showNewTaskHints}
         onChange={(showNewTaskHints) => prefs.update({ showNewTaskHints })}
-        label="Show hints and helper links"
+        label={fmt("zaicode.homeScreen.showHintsAndHelperLinks")}
       />
       <ZaicodePrefCheck
         checked={prefs.saimailOnHome}
         onChange={(saimailOnHome) => prefs.update({ saimailOnHome })}
-        label="Show SAIMAIL on this screen"
+        label={fmt("zaicode.homeScreen.showSaimailOnThisScreen")}
       />
       <ZaicodePrefHeading>QUICK ACTIONS</ZaicodePrefHeading>
       <ZaicodePrefCheck
         checked={prefs.showNewHandoffAction}
         onChange={(showNewHandoffAction) => prefs.update({ showNewHandoffAction })}
-        label="Show NEW HANDOFF action button"
-        hint="Pre-fills handoff structure for operator review (does not auto-submit)"
+        label={fmt("zaicode.homeScreen.showNewHandoffActionButton")}
+        hint={fmt("zaicode.homeScreen.preFillsHandoffStructureFor")}
       />
       <ZaicodePrefCheck
         checked={prefs.showGoalCcAllAction}
         onChange={(showGoalCcAllAction) => prefs.update({ showGoalCcAllAction })}
-        label="Show GOAL CC ALL action button"
-        hint="Pre-fills /goal cc all for operator review (does not auto-submit)"
+        label={fmt("zaicode.homeScreen.showGoalCcAllAction")}
+        hint={fmt("zaicode.homeScreen.preFillsGoalCcAll")}
       />
     </>
   );

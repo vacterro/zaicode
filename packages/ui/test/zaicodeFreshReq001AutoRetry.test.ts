@@ -105,11 +105,11 @@ test("fresh REQ-001: button derives every surface from the same effective state 
   assert.doesNotMatch(source, /zaicodeAutoRetryPatch\(prefs, projectKey, !effective\.preference/);
   assert.match(source, /lockRef/);
   assert.match(source, /data-zaicode-auto-retry-pending/);
-  assert.match(source, /Saving auto retry/);
-  assert.match(source, /Auto retry save failed/);
-  assert.match(source, /Inherited: Global/);
+  assert.match(source, /fmt\("zaicode\.autoRetryButton\.saving"\)/);
+  assert.match(source, /fmt\("zaicode\.autoRetryButton\.saveFailedToast"/);
+  assert.match(source, /zaicodeAutoRetryEffectiveLabel\(prefs, projectKey, sessionId\)/);
   assert.match(source, /\{effectiveLabel\}/);
   assert.doesNotMatch(source, /onKeyDown/, "native button activation is the keyboard path; a manual handler would double-fire on Space");
   assert.doesNotMatch(source, /zaicodeAutoRetryScopeNext/, "no editing-scope selector may remain: the toggle writes the effective scope");
-  assert.match(source, /Remove this override and inherit/);
+  assert.match(source, /fmt\("zaicode\.autoRetryButton\.removeOverrideTitle"\)/);
 });

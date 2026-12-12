@@ -101,6 +101,7 @@ export function ZaicodeProfileBadge({ avatarOnly = false }: { avatarOnly?: boole
 
 export function ZaicodeProfileMenuSub() {
   const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const { profiles, activeId, active } = useZaicodeProfiles();
   const [uploadError, setUploadError] = useState<string | null>(null);
   const uploads = useZaicodeAvatarUploads();
@@ -135,9 +136,7 @@ export function ZaicodeProfileMenuSub() {
       </DropdownMenuSubTrigger>
       <DropdownMenuSubContent className="w-64">
         <p className="px-2 py-1 text-ui-xs text-foreground-subtle" data-zaicode-profile-hint>
-          Each profile keeps all its own settings: theme and colours, fonts, sounds, hotkeys, layout,
-          highlights, meters, SAIHOME. Switching saves this one and reloads the window with the other.
-          A new profile starts as a copy of the current one.
+          {fmt("zaicode.footerMenus.eachProfileKeepsAllIts")}
         </p>
         <DropdownMenuRadioGroup value={activeId} onValueChange={selectZaicodeProfile}>
           {profiles.map((profile) => (
@@ -181,7 +180,7 @@ export function ZaicodeProfileMenuSub() {
             </button>
           ))}
         </div>
-        <DropdownMenuLabel>Picture</DropdownMenuLabel>
+        <DropdownMenuLabel>{fmt("zaicode.footerMenus.pictureWord")}</DropdownMenuLabel>
         <div className="grid grid-cols-6 gap-1 px-2 pb-1" data-zaicode-avatar-grid>
           {ZAICODE_DEFAULT_AVATARS.map((avatar) => (
             <button
@@ -203,8 +202,8 @@ export function ZaicodeProfileMenuSub() {
         </div>
         {uploads.length > 0 ? (
           <>
-            <DropdownMenuLabel title="Photos you uploaded. Click: use. Right-click: delete (asks first).">
-              My photos
+            <DropdownMenuLabel title={fmt("zaicode.footerMenus.photosHint")}>
+              {fmt("zaicode.footerMenus.myPhotos")}
             </DropdownMenuLabel>
             <div className="grid grid-cols-6 gap-1 px-2 pb-1" data-zaicode-avatar-uploads>
               {uploads.map((upload) => (
@@ -212,7 +211,7 @@ export function ZaicodeProfileMenuSub() {
                   key={upload.id}
                   type="button"
                   aria-pressed={active.avatar === upload.dataUri}
-                  title="Click: use this photo · Right-click: delete"
+                  title={fmt("zaicode.footerMenus.photoUseTitle")}
                   className={cn(
                     "flex size-7 items-center justify-center overflow-hidden border",
                     pendingDelete === upload.id
@@ -236,8 +235,8 @@ export function ZaicodeProfileMenuSub() {
               ))}
             </div>
             {pendingDelete ? (
-              <div role="alertdialog" aria-label="Delete this photo?" className="flex items-center gap-1 px-2 pb-1 text-ui-xs">
-                <span className="min-w-0 flex-1 text-foreground-subtle">Delete this photo from the list?</span>
+              <div role="alertdialog" aria-label={fmt("zaicode.footerMenus.deletePhotoTitle")} className="flex items-center gap-1 px-2 pb-1 text-ui-xs">
+                <span className="min-w-0 flex-1 text-foreground-subtle">{fmt("zaicode.footerMenus.deletePhotoBody")}</span>
                 <button
                   type="button"
                   className="border border-destructive px-1.5 text-destructive hover:bg-hover"
@@ -246,10 +245,10 @@ export function ZaicodeProfileMenuSub() {
                     setPendingDelete(null);
                   }}
                 >
-                  Delete
+                  {fmt("zaicode.footerMenus.delete")}
                 </button>
                 <button type="button" className="border border-border px-1.5 hover:bg-hover" onClick={() => setPendingDelete(null)}>
-                  Keep
+                  {fmt("zaicode.footerMenus.keep")}
                 </button>
               </div>
             ) : null}
@@ -262,7 +261,7 @@ export function ZaicodeProfileMenuSub() {
           }}
         >
           <ImageUp className="size-4" />
-          Upload my photo…
+          {fmt("zaicode.footerMenus.uploadMyPhoto")}
         </DropdownMenuItem>
         {active.avatar ? (
           <DropdownMenuItem
@@ -272,7 +271,7 @@ export function ZaicodeProfileMenuSub() {
             }}
           >
             <ImageOff className="size-4" />
-            Remove picture (use icon)
+            {fmt("zaicode.footerMenus.removePictureUseIcon")}
           </DropdownMenuItem>
         ) : null}
         {uploadError ? (
@@ -309,36 +308,37 @@ export function ZaicodePaletteMenuSub() {
 /** The palette lines themselves, shared by the footer sub-menu and the header Theme button (SRC-051). */
 export function ZaicodePaletteMenuContent() {
   const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const { palette, bevels, bevelRows, presentation } = useZaicodeAppearance();
   const { customs } = useZaicodeColorStudio();
   return (
     <>
       <ZaicodeScreenMenuItems />
-      <DropdownMenuLabel>Interface style</DropdownMenuLabel>
+      <DropdownMenuLabel>{fmt("zaicode.footerMenus.interfaceStyleLabel")}</DropdownMenuLabel>
       <DropdownMenuRadioGroup value={presentation} onValueChange={(value) => setZaicodePresentation(value as ZaicodePresentation)}>
-        {ZAICODE_PRESENTATIONS.map((preset) => <DropdownMenuRadioItem key={preset.id} value={preset.id} title={preset.hint}>{preset.label}</DropdownMenuRadioItem>)}
+        {ZAICODE_PRESENTATIONS.map((preset) => <DropdownMenuRadioItem key={preset.id} value={preset.id} title={intl.formatMessage({ id: preset.hintId })}>{intl.formatMessage({ id: preset.labelId })}</DropdownMenuRadioItem>)}
       </DropdownMenuRadioGroup>
       <DropdownMenuSeparator />
       <DropdownMenuCheckboxItem
         checked={bevels}
         onCheckedChange={(checked) => setZaicodeBevels(checked === true)}
         onSelect={(event) => event.preventDefault()}
-        title="Wintage FastPrompter look: 2 px raised / sunken edges on buttons, fields, menus and pop-ups"
+        title={fmt("zaicode.footerMenus.wintageHint")}
       >
-        Hard bevels (Wintage)
+        {fmt("zaicode.footerMenus.hardBevelsWintage")}
       </DropdownMenuCheckboxItem>
       <DropdownMenuCheckboxItem
         checked={bevelRows}
         onCheckedChange={(checked) => setZaicodeBevelRows(checked === true)}
         onSelect={(event) => event.preventDefault()}
-        title="Raised sidebar rows; the open row is sunken. Independent of interface style."
+        title={fmt("zaicode.footerMenus.raisedRowsHint")}
       >
-        Bevels on list rows
+        {fmt("zaicode.footerMenus.bevelsOnListRows")}
       </DropdownMenuCheckboxItem>
       <DropdownMenuSeparator />
       <DropdownMenuItem onSelect={() => void openZaicodeSettings("zaicodeColors")}>
         <Palette className="size-4" />
-        Color Studio…
+        {fmt("zaicode.footerMenus.colorStudio")}
       </DropdownMenuItem>
       <DropdownMenuSeparator />
       <DropdownMenuRadioGroup value={palette} onValueChange={setZaicodePalette}>
@@ -373,17 +373,18 @@ export function ZaicodePaletteMenuContent() {
  */
 export function ZaicodeHelpMenuSub({ isDesktop }: { isDesktop: boolean }) {
   const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const platform = usePlatform();
   return (
     <DropdownMenuSub>
       <DropdownMenuSubTrigger>
         <CircleHelpIcon className="size-4" />
-        Help &amp; about
+        {fmt("zaicode.footerMenus.helpAbout")}
       </DropdownMenuSubTrigger>
       <DropdownMenuSubContent className="w-56">
         <DropdownMenuItem onSelect={() => void openZaicodeHelp()}>
           <BookOpenIcon className="size-4" />
-          ZAICODE Help (F1)
+          {fmt("zaicode.footerMenus.zaicodeHelpF1")}
         </DropdownMenuItem>
         {isDesktop ? (
           <>

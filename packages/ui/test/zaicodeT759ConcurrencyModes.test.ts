@@ -50,9 +50,9 @@ test("T-759 XXVI §6/§3: a saved UNTIL_CLEAN configuration restores as unlimite
 });
 
 test("T-759 XXVI §6: unchecking the continuous loop requires an explicit positive cap", () => {
-  assert.match(
-    validateDirectorBudgets(form({ unlimitedModelCalls: false })) ?? "",
-    /Enter a model-call limit/,
+  assert.equal(
+    validateDirectorBudgets(form({ unlimitedModelCalls: false })),
+    "zaicode.director.config.modelCallLimitMissing",
   );
   assert.equal(validateDirectorBudgets(form({ unlimitedModelCalls: false, maxModelCalls: "12" })), null);
   assert.equal(validateDirectorBudgets(form({ unlimitedModelCalls: true })), null);
@@ -61,11 +61,11 @@ test("T-759 XXVI §6: unchecking the continuous loop requires an explicit positi
 test("T-759 XXVI §9: the console shows acknowledged mode, effective limit and queue evidence", () => {
   const panels = source("zaicode/director/ZaicodeDirectorConsolePanels.tsx");
   assert.match(panels, /data-testid="director-admission-evidence"/);
-  assert.match(panels, /effective limit/);
-  assert.match(panels, /eligible queued/);
-  assert.match(panels, /provider-blocked/);
+  assert.match(panels, /zaicode\.director\.console\.effectiveLimit/);
+  assert.match(panels, /zaicode\.director\.console\.eligibleQueued/);
+  assert.match(panels, /zaicode\.director\.console\.providerBlocked/);
   assert.match(panels, /"∞"/, "unlimited is rendered as infinity, not a magic number");
   const chrome = source("zaicode/director/ZaicodeDirectorHistoryPanel.tsx");
   assert.match(chrome, /data-testid="director-admission-summary"/);
-  assert.match(chrome, /effective limit/);
+  assert.match(chrome, /zaicode\.director\.history\.concurrencyLine/);
 });

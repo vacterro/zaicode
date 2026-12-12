@@ -23,6 +23,7 @@ import {
 } from "./zaicodeSaipenDetail.js";
 import { useZaicodeRunningSessions } from "./zaicodeSidebarPrefs.js";
 import { readZaicodeSetting } from "./zaicodeSettingsSnapshot.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 /**
  * SAIPEN live protocol view for the right side pane: STATE, BOARD and LOG of
@@ -73,22 +74,24 @@ const FLASH_CSS = `
 
 const SECTION_META: Record<
   ZaicodeSaipenSection,
-  { label: string; glyph: string; color: string; hint: string }
+  { label: string; glyph: string; color: string; hintId: string; hint: string }
 > = {
   DOING: {
     label: "DOING",
     glyph: "▶",
     color: "var(--zaicode-highlight, var(--color-warning))",
+    hintId: "zaicode.saipenPane.sectionDoingHint",
     hint: "Claimed and being worked on",
   },
-  TODO: { label: "TODO", glyph: "☐", color: "var(--color-foreground-subtle)", hint: "Waiting to be picked up" },
+  TODO: { label: "TODO", glyph: "☐", color: "var(--color-foreground-subtle)", hintId: "zaicode.saipenPane.sectionTodoHint", hint: "Waiting to be picked up" },
   BLOCKED: {
     label: "BLOCKED",
     glyph: "⛔",
     color: "var(--color-destructive)",
+    hintId: "zaicode.saipenPane.sectionBlockedHint",
     hint: "Needs a human or an outside fact",
   },
-  DONE: { label: "DONE", glyph: "☑", color: "var(--color-success)", hint: "Closed with evidence" },
+  DONE: { label: "DONE", glyph: "☑", color: "var(--color-success)", hintId: "zaicode.saipenPane.sectionDoneHint", hint: "Closed with evidence" },
 };
 
 const PRIORITY_COLOR: Record<string, string> = {
@@ -107,15 +110,25 @@ function tagColor(line: ZaicodeSaipenLogLine): string {
   return "var(--color-foreground-subtle)";
 }
 
-function isoAge(iso: string | null, now: number): string | null {
+function isoAge(
+  iso: string | null,
+  now: number,
+  fmt?: (id: string, values?: Record<string, string | number>) => string,
+): string | null {
   if (!iso) return null;
   const at = Date.parse(iso);
   if (!Number.isFinite(at)) return null;
   const seconds = Math.max(0, Math.round((now - at) / 1000));
-  if (seconds < 60) return `${seconds}s ago`;
-  if (seconds < 3600) return `${Math.round(seconds / 60)}m ago`;
-  if (seconds < 86_400) return `${Math.round(seconds / 3600)}h ago`;
-  return `${Math.round(seconds / 86_400)}d ago`;
+  if (!fmt) {
+    if (seconds < 60) return `${seconds}s ago`;
+    if (seconds < 3600) return `${Math.round(seconds / 60)}m ago`;
+    if (seconds < 86_400) return `${Math.round(seconds / 3600)}h ago`;
+    return `${Math.round(seconds / 86_400)}d ago`;
+  }
+  if (seconds < 60) return fmt("zaicode.saipenPane.ageSecondsAgo", { seconds });
+  if (seconds < 3600) return fmt("zaicode.saipenPane.ageMinutesAgo", { minutes: Math.round(seconds / 60) });
+  if (seconds < 86_400) return fmt("zaicode.saipenPane.ageHoursAgo", { hours: Math.round(seconds / 3600) });
+  return fmt("zaicode.saipenPane.ageDaysAgo", { days: Math.round(seconds / 86_400) });
 }
 
 function SectionHeader({
@@ -155,6 +168,8 @@ function TicketRow({
   fresh: boolean;
   working: boolean;
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const [expanded, setExpanded] = useState(false);
   const meta = SECTION_META[ticket.section];
   const detailFields = Object.entries(ticket.fields);
@@ -164,7 +179,7 @@ function TicketRow({
         type="button"
         className="flex w-full min-w-0 items-start gap-1.5 px-2 py-0.5 text-left hover:bg-hover"
         onClick={() => setExpanded((value) => !value)}
-        title={ticket.fields.blocker ? `BLOCKER: ${ticket.fields.blocker}` : meta.hint}
+        title={ticket.fields.blocker ? fmt("zaicode.saipenPane.blockerTitle", { blocker: ticket.fields.blocker }) : fmt(meta.hintId)}
       >
         <span className="flex w-4 shrink-0 justify-center pt-px" style={{ color: meta.color }}>
           {ticket.section === "DOING" && working ? <ZaicodeWorkingIcon className="size-3.5" /> : meta.glyph}
@@ -218,6 +233,8 @@ export function ZaicodeSaipenSidePane({
   workspaceIdentity?: string;
   className?: string;
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const saipen = useZaicodeSaipen(workspacePath, workspaceIdentity);
   const recheck = useZaicodeSaipenRefresh(workspacePath, workspaceIdentity);
   const runtime = useZaicodeProjectRuntime(workspacePath, workspaceIdentity, saipen);
@@ -309,7 +326,7 @@ if (!saipen || saipen.readError) {
             // that was there and could not be read. A pane that says nothing
             // useful is indistinguishable from a pane that is not working.
             <>
-              <span className="text-destructive">.saipen/ exists but cannot be read.</span>
+              <span className="text-destructive">{fmt("zaicode.saipenPane.cannotRead")}</span>
               <span className="max-w-full break-words text-center text-foreground-subtlest">
                 {saipen.readError}
               </span>
@@ -318,13 +335,13 @@ if (!saipen || saipen.readError) {
                 className="border border-border px-2 py-0.5 text-foreground hover:bg-hover"
                 onClick={recheck}
               >
-                Retry
+                {fmt("zaicode.saipenPane.retry")}
               </button>
             </>
           ) : (
             <>
-              <span className="text-foreground-subtlest">No .saipen/ memory in this project yet.</span>
-              <span className="text-foreground-subtlest">INIT SAIPEN in the composer strip creates it.</span>
+              <span className="text-foreground-subtlest">{fmt("zaicode.saipenPane.noMemory")}</span>
+              <span className="text-foreground-subtlest">{fmt("zaicode.saipenPane.initHint")}</span>
             </>
           )}
         </div>
@@ -340,7 +357,7 @@ if (!saipen || saipen.readError) {
   const done = bySection("DONE");
   const log = sortZaicodeLogLines(detail?.log ?? [], logOrder);
   const stateFields = detail?.state ?? [];
-  const ageOfState = isoAge(saipen.updated, now);
+  const ageOfState = isoAge(saipen.updated, now, fmt);
   const live = changedAt !== null && now - changedAt < 15_000;
   const total = saipen.counts.doing + saipen.counts.todo + saipen.counts.done + saipen.counts.blocked;
   const lastEvent = stateFields.find(([key]) => key === "last_event")?.[1];
@@ -357,7 +374,7 @@ if (!saipen || saipen.readError) {
         <span className="min-w-0 truncate text-foreground-subtle" title={workspacePath}>
           {projectName}
         </span>
-        <span className="ml-auto flex shrink-0 items-center gap-1 text-foreground-subtlest" title="Re-read on every SAIPEN checkpoint (STATE.md change), polled every 3 s">
+        <span className="ml-auto flex shrink-0 items-center gap-1 text-foreground-subtlest" title={fmt("zaicode.saipenPane.rereadTitle")}>
           <span
             className={cn("size-2 border border-black", projectWorking && "animate-pulse")}
             style={{
@@ -368,7 +385,7 @@ if (!saipen || saipen.readError) {
                   : "var(--color-foreground-subtlest)",
             }}
           />
-          {projectWorking ? "LIVE" : "idle"}
+          {projectWorking ? fmt("zaicode.saipenPane.liveWord") : fmt("zaicode.saipenPane.idleWord")}
           {ageOfState ? ` · ${ageOfState}` : ""}
         </span>
       </div>
@@ -391,7 +408,7 @@ if (!saipen || saipen.readError) {
           >
             {headline?.phase ?? "IDLE"}
           </span>
-          <span className="shrink-0 text-foreground">{headline?.task && headline.task !== "none" ? headline.task : "no ticket"}</span>
+          <span className="shrink-0 text-foreground">{headline?.task && headline.task !== "none" ? headline.task : fmt("zaicode.saipenPane.noTicket")}</span>
           <span className="min-w-0 flex-1 truncate text-foreground-subtle" title={headline?.nextAction ?? undefined}>
             → {headline?.nextAction ?? "—"}
           </span>
@@ -399,17 +416,17 @@ if (!saipen || saipen.readError) {
         {headline?.blocker ? (
           isZaicodeHumanBlocker(headline.blocker) ? (
             <div className="border px-1" style={{ borderColor: ZAICODE_WAITING_COLOR, color: ZAICODE_WAITING_COLOR }} title={headline.blocker} data-zaicode-human-wait>
-              WAITING FOR YOU: {headline.blocker}
+              {fmt("zaicode.saipenPane.waitingForYou", { blocker: headline.blocker })}
             </div>
           ) : (
             <div className="border border-destructive px-1 text-destructive" title={headline.blocker}>
-              BLOCKER: {headline.blocker}
+              {fmt("zaicode.saipenPane.blockerLine", { blocker: headline.blocker })}
             </div>
           )
         ) : null}
         {shares ? (
           <div className="flex items-center gap-2">
-            <span className="flex h-2 min-w-0 flex-1 border border-border" title="DONE / TODO+DOING / waiting for you / BLOCKED">
+            <span className="flex h-2 min-w-0 flex-1 border border-border" title={fmt("zaicode.saipenPane.sharesTitle")}>
               <span style={{ width: `${shares.done * 100}%`, background: "var(--color-success)" }} />
               <span style={{ width: `${shares.todo * 100}%`, background: "var(--color-warning)" }} />
               <span style={{ width: `${shares.human * 100}%`, background: ZAICODE_WAITING_COLOR }} />
@@ -427,21 +444,21 @@ if (!saipen || saipen.readError) {
         <input
           value={findQuery}
           onChange={(event) => setFindQuery(event.target.value)}
-          placeholder="find T-## / text"
-          aria-label="Find a ticket by id or text"
+          placeholder={fmt("zaicode.saipenPane.findPlaceholder")}
+          aria-label={fmt("zaicode.saipenPane.findLabel")}
           data-zaicode-saipen-find
           className="min-w-0 flex-1 border border-border bg-background px-1 py-px text-ui-xs text-foreground placeholder:text-foreground-subtlest focus:outline-none focus-visible:border-foreground"
         />
         {findQuery ? (
           <>
-            <span className="shrink-0 tabular-nums text-foreground-subtlest" title="Matching tickets">
+            <span className="shrink-0 tabular-nums text-foreground-subtlest" title={fmt("zaicode.saipenPane.matchingTitle")}>
               {tickets.length}/{allTickets.length}
             </span>
             <button
               type="button"
               className="shrink-0 border border-border px-1 text-foreground-subtle hover:text-foreground"
-              title="Clear the find field"
-              aria-label="Clear the find field"
+              title={fmt("zaicode.saipenPane.clearFindTitle")}
+              aria-label={fmt("zaicode.saipenPane.clearFindTitle")}
               onClick={() => setFindQuery("")}
             >
               ×
@@ -451,12 +468,12 @@ if (!saipen || saipen.readError) {
         <button
           type="button"
           className="shrink-0 border border-border px-1 text-foreground-subtle hover:text-foreground"
-          title="Ticket order inside every section: click to flip (by number / BOARD.md file order)"
-          aria-label={ticketOrder === "number" ? "Sorted by ticket number: click for BOARD order" : "BOARD.md order: click to sort by ticket number"}
+          title={fmt("zaicode.saipenPane.ticketOrderTitle")}
+          aria-label={ticketOrder === "number" ? fmt("zaicode.saipenPane.ticketOrderNumberLabel") : fmt("zaicode.saipenPane.ticketOrderBoardLabel")}
           data-zaicode-ticket-order={ticketOrder}
           onClick={flipTicketOrder}
         >
-          {ticketOrder === "number" ? "T-1…9" : "board"}
+          {ticketOrder === "number" ? "T-1…9" : fmt("zaicode.saipenSidePane.board")}
         </button>
       </div>
 
@@ -496,7 +513,8 @@ if (!saipen || saipen.readError) {
               BOARD
               <span className="text-foreground-subtlest">
                 {" "}
-                · {saipen.counts.doing} doing · {saipen.counts.todo} todo · {saipen.counts.blocked} blocked
+                {" "}
+                {fmt("zaicode.saipenPane.boardCountsLine", { doing: saipen.counts.doing, todo: saipen.counts.todo, blocked: saipen.counts.blocked })}
               </span>
             </>
           }
@@ -540,7 +558,7 @@ if (!saipen || saipen.readError) {
               DONE <span className="text-foreground-subtlest">({done.length})</span>
               {!open.done && done[0] ? (
                 <span className="min-w-0 truncate text-foreground-subtlest normal-case">
-                  · last {done[0].id} {done[0].title}
+                  {fmt("zaicode.saipenPane.lastDoneLine", { id: done[0].id, title: done[0].title })}
                 </span>
               ) : null}
             </button>
@@ -565,7 +583,7 @@ if (!saipen || saipen.readError) {
           onToggle={() => toggle("log")}
           title={
             <>
-              LOG <span className="text-foreground-subtlest">· last {log.length} events</span>
+              LOG <span className="text-foreground-subtlest">{fmt("zaicode.saipenPane.logLastLine", { count: log.length })}</span>
             </>
           }
           right={
@@ -574,16 +592,16 @@ if (!saipen || saipen.readError) {
                 <button
                   type="button"
                   className="border border-border px-1 text-foreground-subtle hover:text-foreground"
-                  title="Order by time stamp: click to flip (newest first / oldest first)"
-                  aria-label={logOrder === "newest-first" ? "Newest first: click for oldest first" : "Oldest first: click for newest first"}
+                  title={fmt("zaicode.saipenPane.logOrderTitle")}
+                  aria-label={logOrder === "newest-first" ? fmt("zaicode.saipenPane.logOrderNewestLabel") : fmt("zaicode.saipenPane.logOrderOldestLabel")}
                   data-zaicode-log-order={logOrder}
                   onClick={flipLogOrder}
                 >
-                  {logOrder === "newest-first" ? "newest first" : "oldest first"}
+                  {logOrder === "newest-first" ? fmt("zaicode.saipenPane.newestFirst") : fmt("zaicode.saipenPane.oldestFirst")}
                 </button>
-                <label className="flex shrink-0 items-center gap-1 text-foreground-subtlest cursor-pointer select-none" title="Keep the newest event in view">
+                <label className="flex shrink-0 items-center gap-1 text-foreground-subtlest cursor-pointer select-none" title={fmt("zaicode.saipenPane.followTitle")}>
                   <Checkbox checked={follow} onCheckedChange={(val) => setFollow(Boolean(val))} />
-                  follow
+                  {fmt("zaicode.saipenPane.followLabel")}
                 </label>
               </span>
             ) : null

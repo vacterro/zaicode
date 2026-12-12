@@ -105,10 +105,11 @@ async function mount(projects: readonly unknown[]) {
   const React = await import("react");
   const { createRoot } = await import("react-dom/client");
   const { ZaicodeHomeProjectLoad } = await import("../src/zaicode/home/ZaicodeHomeProjectLoad.js");
+  const { ZCodeIntlProvider } = await import("../src/i18n/IntlProvider.js");
   const host = dom.document.createElement("div");
   dom.document.body.appendChild(host);
   const root = createRoot(host);
-  root.render(React.createElement(ZaicodeHomeProjectLoad, { projects }));
+  root.render(React.createElement(ZCodeIntlProvider, { initialLocale: "en-US" }, React.createElement(ZaicodeHomeProjectLoad, { projects })));
   // React's concurrent render is scheduled, not synchronous; a fixed sleep races
   // under a loaded suite. Poll for the commit with a bound instead.
   const deadline = Date.now() + 2_000;

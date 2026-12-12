@@ -3,6 +3,7 @@ import { ZAICODE_HIT_AND_GO_PROMPT, type ZaicodeAutostartJob, type ZaicodeSchedu
 import { cn } from "@/components/lib/utils.js";
 import { Switch } from "@/components/ui/switch.js";
 import { useZaicodeSchedulerMarks } from "./zaicodeSchedulerMarks.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 /**
  * Two parts of a schedule row (SRC-044 / SRC-046):
@@ -16,6 +17,8 @@ const PROMPT_MIN_ROWS = 2;
 const PROMPT_MAX_HEIGHT = "40vh";
 
 export function ZaicodeSchedulePrompt({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const [draft, setDraft] = useState(value);
   const ref = useRef<HTMLTextAreaElement>(null);
   useEffect(() => setDraft(value), [value]);
@@ -33,7 +36,7 @@ export function ZaicodeSchedulePrompt({ value, onChange }: { value: string; onCh
         rows={PROMPT_MIN_ROWS}
         className="w-full resize-y border border-border bg-background px-1 py-0.5 text-foreground"
         style={{ maxHeight: PROMPT_MAX_HEIGHT }}
-        placeholder={`Prompt — empty = ${ZAICODE_HIT_AND_GO_PROMPT}. Any length: paste a whole audit.`}
+        placeholder={fmt("zaicode.scheduler.conditionsPromptPlaceholder", { prompt: ZAICODE_HIT_AND_GO_PROMPT })}
         value={draft}
         onChange={(event) => setDraft(event.target.value)}
         onBlur={() => {
@@ -42,7 +45,7 @@ export function ZaicodeSchedulePrompt({ value, onChange }: { value: string; onCh
         data-zaicode-schedule-prompt=""
       />
       {draft.length > 500 ? (
-        <span className="text-right text-foreground-subtlest tabular-nums">{draft.length.toLocaleString()} characters</span>
+        <span className="text-right text-foreground-subtlest tabular-nums">{fmt("zaicode.scheduler.conditionsCharacters", { count: draft.length.toLocaleString() })}</span>
       ) : null}
     </div>
   );
@@ -54,16 +57,17 @@ function Choice<T extends string>({
   onChange,
 }: {
   value: T;
-  options: readonly { value: T; label: string; title: string }[];
+  options: readonly { value: T; labelId: string; titleId: string }[];
   onChange: (value: T) => void;
 }) {
+  const { intl } = useZCodeIntl();
   return (
     <div className="flex flex-wrap gap-px">
       {options.map((option) => (
         <button
           key={option.value}
           type="button"
-          title={option.title}
+          title={intl.formatMessage({ id: option.titleId })}
           className={cn(
             "border px-1.5 py-0.5",
             option.value === value
@@ -72,26 +76,22 @@ function Choice<T extends string>({
           )}
           onClick={() => onChange(option.value)}
         >
-          {option.label}
+          {intl.formatMessage({ id: option.labelId })}
         </button>
       ))}
     </div>
   );
 }
 
-const BEFORE: readonly { value: ZaicodeScheduleBeforeRun; label: string; title: string }[] = [
-  { value: "none", label: "nothing", title: "Start next to whatever already runs" },
-  {
-    value: "stopWeaker",
-    label: "stop the stopgap",
-    title: "Stop sessions on the free pool (SAIFREN) and workers of a weaker engine in these projects first -- e.g. before a subscription takes over /goal cc all",
-  },
-  { value: "stopAll", label: "stop everything", title: "Stop every running session and worker in these projects first" },
+const BEFORE: readonly { value: ZaicodeScheduleBeforeRun; labelId: string; titleId: string }[] = [
+  { value: "none", labelId: "zaicode.scheduler.before.none.label", titleId: "zaicode.scheduler.before.none.title" },
+  { value: "stopWeaker", labelId: "zaicode.scheduler.before.stopWeaker.label", titleId: "zaicode.scheduler.before.stopWeaker.title" },
+  { value: "stopAll", labelId: "zaicode.scheduler.before.stopAll.label", titleId: "zaicode.scheduler.before.stopAll.title" },
 ];
 
-const ORDER: readonly { value: ZaicodeScheduleOrder; label: string; title: string }[] = [
-  { value: "problems", label: "most open work first", title: "Projects with the most blocked, then open SAIPEN tickets go first" },
-  { value: "list", label: "sidebar order", title: "In the order the sidebar lists them" },
+const ORDER: readonly { value: ZaicodeScheduleOrder; labelId: string; titleId: string }[] = [
+  { value: "problems", labelId: "zaicode.scheduler.order.problems.label", titleId: "zaicode.scheduler.order.problems.title" },
+  { value: "list", labelId: "zaicode.scheduler.order.list.label", titleId: "zaicode.scheduler.order.list.title" },
 ];
 
 export function ZaicodeScheduleConditions({
@@ -104,28 +104,30 @@ export function ZaicodeScheduleConditions({
   inApp: boolean;
   onChange: (patch: Partial<ZaicodeAutostartJob>) => void;
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const marked = useZaicodeSchedulerMarks((state) => Object.keys(state.marks).length);
   return (
     <div className="flex flex-wrap items-center gap-2 text-foreground-subtle" data-zaicode-schedule-conditions="">
-      <span title="Conditions: what happens in the target projects before this schedule starts">Before</span>
+      <span title={fmt("zaicode.scheduler.beforeTitle")}>{fmt("zaicode.scheduler.beforeLabel")}</span>
       <Choice value={job.beforeRun} options={BEFORE} onChange={(beforeRun) => onChange({ beforeRun })} />
-      <label className="flex items-center gap-1" title="Skip a project where a session or worker still runs (after the step before)">
+      <label className="flex items-center gap-1" title={fmt("zaicode.scheduler.onlyIdleTitle")}>
         <Switch checked={job.onlyWhenIdle} onCheckedChange={(onlyWhenIdle) => onChange({ onlyWhenIdle })} />
-        only when idle
+        {fmt("zaicode.scheduler.onlyIdle")}
       </label>
       {job.targetKind === "section" ? (
         <>
-          <span>Order</span>
+          <span>{fmt("zaicode.scheduler.orderLabel")}</span>
           <Choice value={job.order} options={ORDER} onChange={(order) => onChange({ order })} />
         </>
       ) : null}
       {inApp ? (
         <label
           className="flex items-center gap-1"
-          title="Continue only the sessions you marked (right-click a session → Mark for the SCHEDULER); nothing new is started"
+          title={fmt("zaicode.scheduler.onlyMarkedTitle")}
         >
           <Switch checked={job.onlyMarked} onCheckedChange={(onlyMarked) => onChange({ onlyMarked })} />
-          only marked sessions ({marked})
+          {fmt("zaicode.scheduler.onlyMarked", { count: marked })}
         </label>
       ) : null}
     </div>

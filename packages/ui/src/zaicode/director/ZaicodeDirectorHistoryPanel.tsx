@@ -12,6 +12,7 @@ import {
   type DirectorHistoryFilter,
 } from "./zaicodeDirectorHistory.js";
 import { CopyableId } from "./ZaicodeDirectorConsolePanels.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import type { DirectorLiveLane, DirectorLiveProjection } from "./zaicodeDirectorLiveProjection.js";
 
 export function DirectorConsoleChrome({
@@ -42,11 +43,13 @@ export function DirectorConsoleChrome({
   /** Optional opt-in pop-out button to open the singleton Director Electron window attached to the same Host. */
   onOpenWindow?: (() => void) | null;
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   return (
     <>
       <header className="border border-border bg-surface p-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h1 className="text-ui-lg font-semibold text-[#f0c040]">AI DIRECTOR · LIVE CONSOLE</h1>
+          <h1 className="text-ui-lg font-semibold text-[#f0c040]">{fmt("zaicode.director.history.title")}</h1>
           <div className="flex flex-wrap items-center gap-2 text-ui-sm">
             <span
               className={`border px-2 py-0.5 font-mono ${effectiveLifecycle === "HOST_DISCONNECTED" || effectiveLifecycle === "SNAPSHOT_UNAVAILABLE" ? "border-destructive text-destructive" : "border-[#a06a20] bg-[#2b2111] text-[#f0c040]"}`}
@@ -61,32 +64,32 @@ export function DirectorConsoleChrome({
                 onClick={onOpenWindow}
                 data-testid="director-open-window"
               >
-                Open Window
+                {fmt("zaicode.director.history.openWindow")}
               </button>
             ) : null}
-            <button type="button" className="border border-border bg-background px-2 py-0.5" onClick={onRefreshNow} data-testid="director-live-refresh">Refresh</button>
+            <button type="button" className="border border-border bg-background px-2 py-0.5" onClick={onRefreshNow} data-testid="director-live-refresh">{fmt("zaicode.director.history.refresh")}</button>
           </div>
         </div>
         <p className="mt-1 break-words text-ui-sm text-foreground-subtlest" data-testid="director-host-identity">
-          Host: {hostIdentityText} · Snapshot: {lastRefreshedText} · Last verified progress: {lastProgressText} · Campaigns: {projection.campaignIds.length || "none"} · Models: {projection.modelIds.join(", ") || "unknown"} · Watching: {projection.lanes.length} · Blocked: {projection.blockedProjects}
+          {fmt("zaicode.director.history.hostLine", { host: hostIdentityText, snapshot: lastRefreshedText, progress: lastProgressText, campaigns: projection.campaignIds.length || fmt("zaicode.director.history.noneValue"), models: projection.modelIds.join(", ") || fmt("zaicode.director.history.unknownValue"), watching: projection.lanes.length, blocked: projection.blockedProjects })}
         </p>
         <p className="mt-1 break-words text-ui-sm text-foreground-subtlest" data-testid="director-admission-summary">
-          Concurrency: {projection.concurrencyMode ?? "none"} · effective limit {projection.concurrencyMixed ? "mixed" : projection.concurrencyLimit === null ? "∞" : projection.concurrencyLimit} · enabled projects {projection.enabledProjectCount} · eligible queued {projection.eligibleQueued} · provider-blocked {projection.providerBlocked}
-          {projection.adaptiveUnmeasured ? " · adaptive mode has no local resource telemetry yet, so admission is currently unlimited" : ""}
+          {fmt("zaicode.director.history.concurrencyLine", { mode: projection.concurrencyMode ?? fmt("zaicode.director.history.noneValue"), limit: projection.concurrencyMixed ? "mixed" : projection.concurrencyLimit === null ? "∞" : projection.concurrencyLimit, enabled: projection.enabledProjectCount, queued: projection.eligibleQueued, blocked: projection.providerBlocked })}
+          {projection.adaptiveUnmeasured ? fmt("zaicode.director.history.adaptiveNote") : ""}
         </p>
         <details className="mt-1 border border-border bg-background p-1.5 text-ui-caption" data-testid="director-host-details">
-          <summary className="cursor-pointer">Technical details (campaign IDs, models)</summary>
+          <summary className="cursor-pointer">{fmt("zaicode.director.history.technicalDetails")}</summary>
           <div className="mt-1 grid grid-cols-1 gap-1 md:grid-cols-2">
             {projection.campaignIds.map((campaignId) => (
-              <CopyableId key={campaignId} label="campaign" value={campaignId} />
+              <CopyableId key={campaignId} label={fmt("zaicode.director.console.campaign")} value={campaignId} />
             ))}
             {projection.modelIds.map((modelId) => (
-              <CopyableId key={modelId} label="model" value={modelId} />
+              <CopyableId key={modelId} label={fmt("zaicode.director.console.model")} value={modelId} />
             ))}
           </div>
         </details>
         {error ? <p className="mt-1 break-words text-ui-sm text-destructive" data-testid="director-live-error">{error}</p> : null}
-        {disconnected ? <p className="mt-1 text-ui-sm text-amber-500" data-testid="director-stale-warning">Showing last verified Host snapshot (stale). Active execution claims are paused until Host reconnects.</p> : null}
+        {disconnected ? <p className="mt-1 text-ui-sm text-amber-500" data-testid="director-stale-warning">{fmt("zaicode.director.history.staleWarning")}</p> : null}
       </header>
 
       <nav className="flex flex-wrap gap-1" data-testid="director-live-tabs">
@@ -104,17 +107,17 @@ export function DirectorConsoleChrome({
       </nav>
 
       <section className="grid grid-cols-2 gap-2 md:grid-cols-4 lg:grid-cols-7" data-testid="director-live-counters">
-        {[
-          ["HISTORICAL ITERATIONS", projection.historicalIterations],
-          ["OPEN ITERATIONS", projection.openIterations],
-          ["ACTIVE WORKER JOBS", projection.activeWorkerJobs],
-          ["ACTIVE MODEL REQUESTS", projection.activeModelRequests],
-          ["WAITING AUDITS", projection.waitingAudits],
-          ["WAITING EXECUTORS", projection.waitingExecutors],
-          ["UNCONFIRMED", projection.unconfirmed],
-        ].map(([label, value]) => (
-          <div key={String(label)} className="border border-border bg-surface p-2">
-            <div className="text-ui-caption text-foreground-subtlest">{label}</div>
+        {([
+          ["zaicode.director.history.counterHistorical", projection.historicalIterations],
+          ["zaicode.director.history.counterOpen", projection.openIterations],
+          ["zaicode.director.history.counterWorker", projection.activeWorkerJobs],
+          ["zaicode.director.history.counterModel", projection.activeModelRequests],
+          ["zaicode.director.history.counterWaitingAudits", projection.waitingAudits],
+          ["zaicode.director.history.counterWaitingExecutors", projection.waitingExecutors],
+          ["zaicode.director.history.counterUnconfirmed", projection.unconfirmed],
+        ] as const).map(([labelId, value]) => (
+          <div key={labelId} className="border border-border bg-surface p-2">
+            <div className="text-ui-caption text-foreground-subtlest">{fmt(labelId)}</div>
             <div className="text-ui-lg font-semibold">{value}</div>
           </div>
         ))}
@@ -160,6 +163,8 @@ export function DirectorHistoryPanel({
   onPageChange: (next: number) => void;
   onPageSizeChange: (next: number) => void;
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const view = hostPage
     ? adaptHostDirectorHistoryPage(hostPage)
     : projectDirectorHistory(campaigns, {
@@ -177,8 +182,8 @@ export function DirectorHistoryPanel({
     <section className="border border-border bg-surface p-2" data-testid="director-live-history">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-ui-sm font-medium">
-          DURABLE HISTORY · {view.total} events {hostPage ? "(NDJSON store)" : "(snapshot fallback)"}{" "}
-          {loading ? "(loading…)" : ""}
+          {fmt("zaicode.director.history.titleEvents", { total: view.total })} {hostPage ? fmt("zaicode.director.history.ndjsonStore") : fmt("zaicode.director.history.snapshotFallback")}{" "}
+          {loading ? fmt("zaicode.director.console.loadingSuffix") : ""}
         </h2>
         <div className="flex flex-wrap items-center gap-1 text-ui-xs">
           <select
@@ -187,7 +192,7 @@ export function DirectorHistoryPanel({
             onChange={(event) => onWorkspaceKeyChange(event.target.value)}
             data-testid="director-history-workspace"
           >
-            <option value="">All projects</option>
+            <option value="">{fmt("zaicode.director.console.allProjects")}</option>
             {projectChoices.map(([key, name]) => (
               <option key={key} value={key}>{name}</option>
             ))}
@@ -198,7 +203,7 @@ export function DirectorHistoryPanel({
             onClick={() => onOrderChange(order === "newest" ? "oldest" : "newest")}
             data-testid="director-history-order"
           >
-            Order: {order}
+            {fmt("zaicode.director.history.orderToggle", { order })}
           </button>
           <select
             className="border border-border bg-background px-1 py-0.5"
@@ -206,9 +211,9 @@ export function DirectorHistoryPanel({
             onChange={(event) => onPageSizeChange(Number(event.target.value))}
             data-testid="director-history-pagesize"
           >
-            <option value="20">20 / page</option>
-            <option value="50">50 / page</option>
-            <option value="100">100 / page</option>
+            <option value="20">{fmt("zaicode.director.history.perPage", { size: 20 })}</option>
+            <option value="50">{fmt("zaicode.director.history.perPage", { size: 50 })}</option>
+            <option value="100">{fmt("zaicode.director.history.perPage", { size: 100 })}</option>
           </select>
         </div>
       </div>
@@ -237,8 +242,8 @@ export function DirectorHistoryPanel({
               {entry.modelIdentity ? ` · ${entry.modelIdentity}` : ""}
             </span>
             <span className="block break-all text-foreground-subtlest">
-              {entry.eventId} · {entry.campaignId} · {entry.ticketId ?? "no work item"}
-              {entry.jobId ? ` · job ${entry.jobId}` : ""}
+              {entry.eventId} · {entry.campaignId} · {entry.ticketId ?? fmt("zaicode.director.history.noWorkItem")}
+              {entry.jobId ? fmt("zaicode.director.history.jobSuffix", { job: entry.jobId }) : ""}
             </span>
             {entry.evidence.length > 0 ? (
               <span className="block break-words text-foreground-subtlest">
@@ -249,7 +254,7 @@ export function DirectorHistoryPanel({
         ))}
       </ol>
       {view.total === 0 ? (
-        <p className="text-ui-xs text-foreground-subtlest">No recorded events match this filter.</p>
+        <p className="text-ui-xs text-foreground-subtlest">{fmt("zaicode.director.history.noEventsMatch")}</p>
       ) : null}
 
       <div className="mt-2 flex flex-wrap items-center gap-2 text-ui-xs">
@@ -260,7 +265,7 @@ export function DirectorHistoryPanel({
           onClick={() => onPageChange(1)}
           data-testid="director-history-first"
         >
-          {order === "newest" ? "Newest" : "First"}
+          {order === "newest" ? fmt("zaicode.director.history.newestPage") : fmt("zaicode.director.history.firstPage")}
         </button>
         <button
           type="button"
@@ -269,10 +274,10 @@ export function DirectorHistoryPanel({
           onClick={() => onPageChange(view.page - 1)}
           data-testid="director-history-prev"
         >
-          Previous
+          {fmt("zaicode.director.history.previous")}
         </button>
         <span>
-          Page {view.page} / {view.pageCount}
+          {fmt("zaicode.director.history.pageOf", { page: view.page, pages: view.pageCount })}
         </span>
         <button
           type="button"
@@ -281,7 +286,7 @@ export function DirectorHistoryPanel({
           onClick={() => onPageChange(view.page + 1)}
           data-testid="director-history-next"
         >
-          Next
+          {fmt("zaicode.director.history.next")}
         </button>
         <button
           type="button"
@@ -290,7 +295,7 @@ export function DirectorHistoryPanel({
           onClick={() => onPageChange(view.pageCount)}
           data-testid="director-history-last"
         >
-          {order === "newest" ? "Oldest" : "Last"}
+          {order === "newest" ? fmt("zaicode.director.history.oldestPage") : fmt("zaicode.director.history.lastPage")}
         </button>
       </div>
     </section>

@@ -325,24 +325,25 @@ export interface ZaicodeAutoGoalTailFacts {
 export function zaicodeAutoGoalTailShouldDispatch(facts: ZaicodeAutoGoalTailFacts): {
   dispatch: boolean;
   reason: string;
+  reasonId?: string;
 } {
-  if (!facts.autoGoalOn) return { dispatch: false, reason: "Auto Goal is off for this project" };
-  if (facts.halted) return { dispatch: false, reason: "every automatic send is stopped" };
-  if (facts.projectDisabled) return { dispatch: false, reason: "the project is switched off" };
-  if (facts.waitingOperator) return { dispatch: false, reason: "a refusal parked it for the operator" };
-  if (facts.inFlight) return { dispatch: false, reason: "the tail is already in flight" };
-  if (facts.running) return { dispatch: false, reason: "the user work has not drained: the turn is still running" };
-  if (facts.waiting) return { dispatch: false, reason: "the session waits for your answer" };
-  if (facts.failed) return { dispatch: false, reason: "the last turn failed: the retry watch owns it" };
+  if (!facts.autoGoalOn) return { dispatch: false, reason: "zaicode.autoGoalTail.reason.autoGoalOff", reasonId: "zaicode.autoGoalTail.reason.autoGoalOff" };
+  if (facts.halted) return { dispatch: false, reason: "zaicode.autoGoalTail.reason.halted", reasonId: "zaicode.autoGoalTail.reason.halted" };
+  if (facts.projectDisabled) return { dispatch: false, reason: "zaicode.autoGoalTail.reason.projectOff", reasonId: "zaicode.autoGoalTail.reason.projectOff" };
+  if (facts.waitingOperator) return { dispatch: false, reason: "zaicode.autoGoalTail.reason.waitingOperator", reasonId: "zaicode.autoGoalTail.reason.waitingOperator" };
+  if (facts.inFlight) return { dispatch: false, reason: "zaicode.autoGoalTail.reason.inFlight", reasonId: "zaicode.autoGoalTail.reason.inFlight" };
+  if (facts.running) return { dispatch: false, reason: "zaicode.autoGoalTail.reason.running", reasonId: "zaicode.autoGoalTail.reason.running" };
+  if (facts.waiting) return { dispatch: false, reason: "zaicode.autoGoalTail.reason.waiting", reasonId: "zaicode.autoGoalTail.reason.waiting" };
+  if (facts.failed) return { dispatch: false, reason: "zaicode.autoGoalTail.reason.failed", reasonId: "zaicode.autoGoalTail.reason.failed" };
   // T-524 (P0): a verified terminal goal is closed work. A tail armed before or
   // during that goal belongs to it and may never open a second one; only a tail
   // the operator armed over the finished goal is new authorization.
   if (facts.goalTerminal && !facts.armedOverTerminalGoal) {
-    return { dispatch: false, reason: "the goal is complete: this tail belongs to the settled goal" };
+    return { dispatch: false, reason: "zaicode.autoGoalTail.reason.goalTerminal", reasonId: "zaicode.autoGoalTail.reason.goalTerminal" };
   }
-  if (facts.goalOpen) return { dispatch: false, reason: "a goal is already open: no second goal" };
-  if (!facts.sawTurnEnd) return { dispatch: false, reason: "the submitted work has not run yet" };
-  return { dispatch: true, reason: "the user-work queue is drained and no goal is open" };
+  if (facts.goalOpen) return { dispatch: false, reason: "zaicode.autoGoalTail.reason.goalOpen", reasonId: "zaicode.autoGoalTail.reason.goalOpen" };
+  if (!facts.sawTurnEnd) return { dispatch: false, reason: "zaicode.autoGoalTail.reason.noTurnEnd", reasonId: "zaicode.autoGoalTail.reason.noTurnEnd" };
+  return { dispatch: true, reason: "zaicode.autoGoalTail.reason.drained", reasonId: "zaicode.autoGoalTail.reason.drained" };
 }
 
 /** The typed operation the tail dispatches -- a real goal, never a bare cc. */
@@ -354,14 +355,14 @@ export function zaicodeAutoGoalTailCommand(): { kind: "goal"; objective: string 
 export function claimZaicodeAutoGoalTail(
   projectKey: string,
   sessionId: string | null,
-): { claimed: true; tail: ZaicodeAutoGoalTail } | { claimed: false; reason: string } {
+): { claimed: true; tail: ZaicodeAutoGoalTail } | { claimed: false; reason: string; reasonId?: string } {
   const key = zaicodeAutoGoalTailTarget(projectKey, sessionId);
   const current = tails.find((t) => t.targetKey === key);
-  if (!current) return { claimed: false, reason: "no armed tail" };
-  if (current.state === "in_flight") return { claimed: false, reason: "the tail is already in flight" };
-  if (current.state === "waiting_operator") return { claimed: false, reason: "a refusal parked it for the operator" };
+  if (!current) return { claimed: false, reason: "zaicode.autoGoalTail.reason.noArmedTail", reasonId: "zaicode.autoGoalTail.reason.noArmedTail" };
+  if (current.state === "in_flight") return { claimed: false, reason: "zaicode.autoGoalTail.reason.inFlight", reasonId: "zaicode.autoGoalTail.reason.inFlight" };
+  if (current.state === "waiting_operator") return { claimed: false, reason: "zaicode.autoGoalTail.reason.waitingOperator", reasonId: "zaicode.autoGoalTail.reason.waitingOperator" };
   const next = updateTail(key, { state: "in_flight" });
-  return next ? { claimed: true, tail: next } : { claimed: false, reason: "no armed tail" };
+  return next ? { claimed: true, tail: next } : { claimed: false, reason: "zaicode.autoGoalTail.reason.noArmedTail", reasonId: "zaicode.autoGoalTail.reason.noArmedTail" };
 }
 
 /** The send was admitted: the tail is spent. Exactly-once ends here. */

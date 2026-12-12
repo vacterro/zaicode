@@ -9,6 +9,7 @@ import { openZaicodeSettings } from "./zaicodeActions.js";
 import { isZaicodeCommonTool, useZaicodeCommonTools, ZaicodeTopButton } from "./ZaicodeCommonTools.js";
 import { ZaicodeOverflowRow } from "./ZaicodeOverflowRow.js";
 import { ZaicodeIcon } from "./zaicodeIconSlots.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 /**
  * The sidebar header row in ZAICODE: the operator decides which buttons sit
@@ -34,6 +35,8 @@ export interface ZaicodeHeaderToolbarProps {
 }
 
 export function ZaicodeHeaderToolbar(props: ZaicodeHeaderToolbarProps) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const tools = useZaicodeLayout((state) => state.headerTools);
   const common = useZaicodeCommonTools("bottom");
   // T-134: a button can show only while sessions work, only while idle, or only on hover.
@@ -61,19 +64,19 @@ export function ZaicodeHeaderToolbar(props: ZaicodeHeaderToolbarProps) {
         return <ZaicodeSidebarNavToggle key={id} />;
       case "search":
         return props.onOpenCommandCenter ? (
-          <ZaicodeTopButton key={id} title="Search sessions, files and commands" shortcut="Ctrl+K" onClick={props.onOpenCommandCenter}>
+          <ZaicodeTopButton key={id} title={fmt("zaicode.headerToolbar.searchPlaceholder")} shortcut="Ctrl+K" onClick={props.onOpenCommandCenter}>
             <ZaicodeIcon slot="tool.search" />
           </ZaicodeTopButton>
         ) : null;
       case "newTask":
         return (
-          <ZaicodeTopButton key={id} title={props.newTaskDisabledReason ?? "New task"} shortcut={props.newTaskShortcut} disabled={Boolean(props.newTaskDisabledReason)} onClick={props.onCreateTask}>
+          <ZaicodeTopButton key={id} title={props.newTaskDisabledReason ?? fmt("zaicode.headerToolbar.newTaskLabel")} shortcut={props.newTaskShortcut} disabled={Boolean(props.newTaskDisabledReason)} onClick={props.onCreateTask}>
             <ZaicodeIcon slot="tool.newTask" />
           </ZaicodeTopButton>
         );
       case "settings":
         return (
-          <ZaicodeTopButton key={id} title="Settings" shortcut="Ctrl+," onClick={() => void openZaicodeSettings()}>
+          <ZaicodeTopButton key={id} title={fmt("zaicode.headerToolbar.settings")} shortcut="Ctrl+," onClick={() => void openZaicodeSettings()}>
             <ZaicodeIcon slot="tool.settings" />
           </ZaicodeTopButton>
         );
@@ -85,9 +88,9 @@ export function ZaicodeHeaderToolbar(props: ZaicodeHeaderToolbarProps) {
   return (
     <>
       <ZaicodeRightClickSettings
-        title="Header buttons"
+        title={fmt("zaicode.headerToolbar.buttonsTitle")}
         preferenceKey="header"
-        hint="Pick the buttons for this row and their order. The working meter sits on the right. Buttons that do not fit move into ⋯."
+        hint={fmt("zaicode.headerToolbar.buttonsHint")}
         panel={<ZaicodeHeaderToolsEditor /
 >}
         className="flex min-w-0 flex-1"

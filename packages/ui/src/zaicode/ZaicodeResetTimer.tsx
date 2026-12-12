@@ -18,6 +18,7 @@ import { ZaicodeResetCreditsSection } from "./ZaicodeResetCreditsSection.js";
 import { zaicodeResetCreditRows, zaicodeResetCreditsTotal } from "./zaicodeResetCredits.js";
 import { zaicodeVendorColor } from "./ZaicodeLimitViews.js";
 import { formatZaicodeRemaining } from "./zaicodeTimers.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { useZaicodeTimers } from "./zaicodeTimerStore.js";
 import { useZaicodeUiPrefs } from "./zaicodeUiPrefs.js";
 
@@ -103,22 +104,24 @@ export function zaicodeNextUsefulReset(rows: readonly ZaicodeResetRow[]): Zaicod
 }
 
 function ResetTable({ rows, now, format, hour12 }: { rows: ZaicodeResetRow[]; now: number; format: (seconds: number) => string; hour12: boolean }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   return (
     <div className="min-w-[400px] text-ui-xs text-foreground" data-zaicode-reset-table="">
-      <div className="mb-1 font-semibold">Nearest resets</div>
+      <div className="mb-1 font-semibold">{fmt("zaicode.resetTimer.nearestResets")}</div>
       {rows.length === 0 ? (
-        <div className="text-foreground-subtle">No reset read yet: Engines & limits reads the subscriptions.</div>
+        <div className="text-foreground-subtle">{fmt("zaicode.resetTimer.noResetRead")}</div>
       ) : (
         <table className="w-full border-collapse tabular-nums">
           <thead>
             <tr className="text-foreground-subtlest">
               <th className="pr-2 text-left font-normal">#</th>
-              <th className="pr-2 text-left font-normal">Account</th>
-              <th className="pr-2 text-left font-normal">Pool</th>
-              <th className="pr-2 text-left font-normal">Window</th>
-              <th className="pr-2 text-right font-normal">Left</th>
-              <th className="pr-2 text-right font-normal">At</th>
-              <th className="text-right font-normal">In</th>
+              <th className="pr-2 text-left font-normal">{fmt("zaicode.resetTimer.colAccount")}</th>
+              <th className="pr-2 text-left font-normal">{fmt("zaicode.resetTimer.colPool")}</th>
+              <th className="pr-2 text-left font-normal">{fmt("zaicode.resetTimer.colWindow")}</th>
+              <th className="pr-2 text-right font-normal">{fmt("zaicode.resetTimer.colLeft")}</th>
+              <th className="pr-2 text-right font-normal">{fmt("zaicode.resetTimer.colAt")}</th>
+              <th className="text-right font-normal">{fmt("zaicode.resetTimer.colIn")}</th>
             </tr>
           </thead>
           <tbody>
@@ -145,13 +148,13 @@ function ResetTable({ rows, now, format, hour12 }: { rows: ZaicodeResetRow[]; no
                     className={cn("text-right", waiting ? "text-foreground-subtle" : "font-semibold")}
                     title={
                       row.kind === "idle"
-                        ? `Nobody used this window yet: its ${row.length} start with the first request (the vendor's reset time moves with every read).`
+                        ? fmt("zaicode.resetTimer.idleTitle", { length: row.length })
                         : row.kind === "gated"
-                          ? `Spent ${row.gatedBy} blocks this window: nothing refills before ${row.gatedBy} does.`
+                          ? fmt("zaicode.resetTimer.gatedTitle", { gate: row.gatedBy ?? "" })
                           : undefined
                     }
                   >
-                    {row.kind === "idle" ? `${row.length} on use` : row.kind === "gated" ? `after ${row.gatedBy}` : format((row.at - now) / 1000)}
+                    {row.kind === "idle" ? fmt("zaicode.resetTimer.idleCell", { length: row.length }) : row.kind === "gated" ? fmt("zaicode.resetTimer.afterGateCell", { gate: row.gatedBy ?? "" }) : format((row.at - now) / 1000)}
                   </td>
                 </tr>
               );
@@ -164,6 +167,8 @@ function ResetTable({ rows, now, format, hour12 }: { rows: ZaicodeResetRow[]; no
 }
 
 export function ZaicodeResetTimer({ useWindowsCaptionSpacing = false }: { useWindowsCaptionSpacing?: boolean }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const engines = useZaicodeEngines();
   const clock = useZaicodeTimers((state) => state.clock);
   const noHoverPopups = useZaicodeUiPrefs((state) => state.noHoverPopups);
@@ -205,7 +210,7 @@ export function ZaicodeResetTimer({ useWindowsCaptionSpacing = false }: { useWin
               useWindowsCaptionSpacing && WINDOWS_CAPTION_CONTROL_CLASS,
             )}
             style={next ? { color: zaicodeVendorColor(next.vendor) } : undefined}
-            title={noHoverPopups ? "Click: nearest resets · right-click: Engines & limits" : undefined}
+            title={noHoverPopups ? fmt("zaicode.resetTimer.clickHelpTitle") : undefined}
             onClick={() => setPinned((value) => !value)}
             onContextMenu={(event) => {
               event.preventDefault();
@@ -213,9 +218,9 @@ export function ZaicodeResetTimer({ useWindowsCaptionSpacing = false }: { useWin
             }}
             data-zaicode-reset-timer={next?.vendor ?? ""}
           >
-            {next ? `${next.accountShort} ↺ ${format((next.at - now) / 1000)}` : rows.length > 0 ? "↺ full" : "↺"}
+            {next ? `${next.accountShort} ↺ ${format((next.at - now) / 1000)}` : rows.length > 0 ? `↺ ${fmt("zaicode.resetTimer.fullWord")}` : "↺"}
             {spendable > 0 ? (
-              <span className="text-[var(--zaicode-highlight,var(--color-warning))]" title={`${spendable} reset(s) you can use (Coding Plan, Codex)`} data-zaicode-plan-resets-badge={spendable}>
+              <span className="text-[var(--zaicode-highlight,var(--color-warning))]" title={fmt("zaicode.resetTimer.spendableTitle", { count: spendable })} data-zaicode-plan-resets-badge={spendable}>
                 {" "}
                 ⟲{spendable}
               </span>

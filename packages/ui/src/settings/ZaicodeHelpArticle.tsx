@@ -1,4 +1,5 @@
 import type { HelpArticle } from "./zaicodeHelpWiki.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 /**
  * One encyclopedia article under its Help card (SRC-060): why it exists, how
@@ -6,12 +7,14 @@ import type { HelpArticle } from "./zaicodeHelpWiki.js";
  * something does not behave.
  */
 export function ZaicodeHelpArticle({ article }: { article: HelpArticle }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string) => intl.formatMessage({ id });
   return (
     <div className="mt-1 flex flex-col gap-2 border-t border-border/60 pt-2" data-zaicode-help-article>
       <p className="max-w-[760px] text-foreground">{article.why}</p>
       {article.steps && article.steps.length > 0 ? (
         <div>
-          <h4 className="font-medium text-foreground">How to use it</h4>
+          <h4 className="font-medium text-foreground">{fmt("zaicode.settings.helpArticle.howToUse")}</h4>
           <ol className="flex flex-col gap-0.5 pl-4">
             {article.steps.map((step) => (
               <li key={step} className="list-decimal text-foreground">
@@ -23,7 +26,7 @@ export function ZaicodeHelpArticle({ article }: { article: HelpArticle }) {
       ) : null}
       {article.terms && article.terms.length > 0 ? (
         <div>
-          <h4 className="font-medium text-foreground">Everything on it, one by one</h4>
+          <h4 className="font-medium text-foreground">{fmt("zaicode.settings.helpArticle.everything")}</h4>
           <dl className="grid grid-cols-[minmax(8rem,max-content)_1fr] gap-x-3 gap-y-0.5">
             {article.terms.map(([term, meaning]) => (
               <div key={term} className="contents">
@@ -36,7 +39,7 @@ export function ZaicodeHelpArticle({ article }: { article: HelpArticle }) {
       ) : null}
       {article.problems && article.problems.length > 0 ? (
         <div>
-          <h4 className="font-medium text-foreground">If something looks wrong</h4>
+          <h4 className="font-medium text-foreground">{fmt("zaicode.settings.helpArticle.ifWrong")}</h4>
           <ul className="flex flex-col gap-0.5 pl-4">
             {article.problems.map(([symptom, fix]) => (
               <li key={symptom} className="list-disc text-foreground">

@@ -8,7 +8,8 @@ import {
   useZaicodeProjectFolders,
   type ZaicodeProjectFolder,
 } from "./zaicodeProjectFolders.js";
-import { ZAICODE_PROJECT_DESTRUCTIVE_LABELS, moveTargetsFor } from "./zaicodeProjectOrganization.js";
+import { ZAICODE_PROJECT_DESTRUCTIVE_LABELS, ZAICODE_PROJECT_DESTRUCTIVE_LABEL_IDS, moveTargetsFor } from "./zaicodeProjectOrganization.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 /**
  * The folder and pin controls (Wave 4, parts A, B and D).
@@ -23,6 +24,8 @@ import { ZAICODE_PROJECT_DESTRUCTIVE_LABELS, moveTargetsFor } from "./zaicodePro
  */
 
 export function ZaicodeNewFolderButton({ className }: { className?: string }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const createFolder = useZaicodeProjectFolders((state) => state.createFolder);
   const [open, setOpen] = useState(false);
   return (
@@ -37,19 +40,19 @@ export function ZaicodeNewFolderButton({ className }: { className?: string }) {
             "flex size-6 shrink-0 items-center justify-center border border-border bg-surface text-foreground hover:border-[var(--zaicode-highlight,var(--color-border-hover))] hover:bg-hover",
             className,
           )}
-          aria-label="New folder"
-          title="New folder: group projects into it. Nothing on disk moves."
+          aria-label={fmt("zaicode.folderParts.newFolder")}
+          title={fmt("zaicode.folderParts.newFolderTitle")}
         >
           <FolderPlus className="size-4" />
         </button>
       </PopoverTrigger>
       {/* The name is asked for right here (T-128): window.prompt does not exist in the desktop app, so the old button did nothing. */}
       <PopoverContent align="start" className="w-64 rounded-none p-2" data-zaicode-new-folder-popover>
-        <p className="mb-1 text-ui-xs text-foreground-subtle">Appears above the slots. Project menu → Move to folder adds projects.</p>
+        <p className="mb-1 text-ui-xs text-foreground-subtle">{fmt("zaicode.folderParts.appearsAboveSlots")}</p>
         <ZaicodeNameField
-          initial="New folder"
-          label="Folder name"
-          confirmLabel="Create"
+          initial={fmt("zaicode.folderParts.newFolder")}
+          label={fmt("zaicode.folderParts.folderNameLabel")}
+          confirmLabel={fmt("zaicode.folderParts.createWord")}
           onSubmit={(name) => {
             // A blank name still creates a folder ("New folder"), so the button always does something; the name is editable afterwards.
             createFolder(name);
@@ -67,6 +70,8 @@ export function ZaicodeNewFolderButton({ className }: { className?: string }) {
  * started false and returned nothing, so the menu could never be seen and Rename / Delete folder were unreachable.
  */
 export function ZaicodeFolderMenu({ folder, onClose }: { folder: ZaicodeProjectFolder; onClose: () => void }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const [renaming, setRenaming] = useState(false);
   const renameFolder = useZaicodeProjectFolders((state) => state.renameFolder);
   const deleteFolder = useZaicodeProjectFolders((state) => state.deleteFolder);
@@ -81,8 +86,8 @@ export function ZaicodeFolderMenu({ folder, onClose }: { folder: ZaicodeProjectF
         {renaming ? (
           <ZaicodeNameField
             initial={folder.name}
-            label="Folder name"
-            confirmLabel="Rename"
+            label={fmt("zaicode.folderParts.folderNameLabel")}
+            confirmLabel={fmt("zaicode.folderParts.renameWord")}
             className="p-0.5"
             onSubmit={(name) => {
               renameFolder(folder.id, name);
@@ -93,19 +98,19 @@ export function ZaicodeFolderMenu({ folder, onClose }: { folder: ZaicodeProjectF
         ) : (
           <>
             <button type="button" role="menuitem" className="block w-full px-1.5 py-0.5 text-left hover:bg-hover" onClick={() => setRenaming(true)}>
-              Rename folder
+              {fmt("zaicode.folderParts.renameFolderItem")}
             </button>
             <button
               type="button"
               role="menuitem"
               className="block w-full px-1.5 py-0.5 text-left text-destructive hover:bg-hover"
-              title="The projects inside move to No folder. Nothing is deleted."
+              title={fmt("zaicode.folderParts.deleteNote")}
               onClick={() => {
                 onClose();
                 deleteFolder(folder.id);
               }}
             >
-              {ZAICODE_PROJECT_DESTRUCTIVE_LABELS.deleteFolder}
+              {fmt(ZAICODE_PROJECT_DESTRUCTIVE_LABEL_IDS.deleteFolder)}
             </button>
           </>
         )}
@@ -125,11 +130,13 @@ export function ZaicodeProjectFolderHeader({
   collapsed: boolean;
   className?: string;
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const folders = useZaicodeProjectFolders((state) => state.folders);
   const setCollapsed = useZaicodeProjectFolders((state) => state.setCollapsed);
   const [menuOpen, setMenuOpen] = useState(false);
   const unfiled = folder === null;
-  const label = unfiled ? "No folder" : folder.name;
+  const label = unfiled ? fmt("zaicode.folderParts.noFolder") : folder.name;
   // Unfiled holds whatever is not filed, so folding it away would hide live
   // projects; only real folders can collapse.
   const collapsible = !unfiled;
@@ -144,8 +151,8 @@ export function ZaicodeProjectFolderHeader({
           type="button"
           className="flex size-4 items-center justify-center text-foreground-subtlest hover:text-foreground"
           aria-expanded={!collapsed}
-          aria-label={`${collapsed ? "Expand" : "Collapse"} ${label}`}
-          title={`${collapsed ? "Expand" : "Collapse"} ${label}`}
+          aria-label={fmt(collapsed ? "zaicode.folderParts.expandLabel" : "zaicode.folderParts.collapseLabel", { label })}
+          title={fmt(collapsed ? "zaicode.folderParts.expandLabel" : "zaicode.folderParts.collapseLabel", { label })}
           onClick={() => setCollapsed(folder!.id, !collapsed)}
         >
           {collapsed ? <ChevronRight className="size-3" /> : <ChevronDown className="size-3" />}
@@ -157,26 +164,28 @@ export function ZaicodeProjectFolderHeader({
       <span className="truncate text-ui-sm text-foreground-subtle" title={label}>
         {label}
       </span>
-      {count === 0 ? <span className="text-ui-xs text-foreground-subtlest">Empty</span> : null}
+      {count === 0 ? <span className="text-ui-xs text-foreground-subtlest">{fmt("zaicode.folderParts.emptyWord")}</span> : null}
       <span className="text-ui-sm tabular-nums text-foreground-subtlest">{count}</span>
       {!unfiled ? (
         <button
           type="button"
           className="ml-auto opacity-0 transition-opacity hover:text-foreground focus-visible:opacity-100 group-hover/folder:opacity-100"
-          aria-label={`Folder options for ${folder.name}`}
-          title={`Folder options for ${folder.name}`}
+          aria-label={fmt("zaicode.folderParts.folderOptionsLabel", { name: folder.name })}
+          title={fmt("zaicode.folderParts.folderOptionsLabel", { name: folder.name })}
           onClick={() => setMenuOpen((value) => !value)}
         >
           <MoreHorizontal className="size-3" />
         </button>
       ) : null}
       {menuOpen && folder ? <ZaicodeFolderMenu folder={folder} onClose={() => setMenuOpen(false)} /> : null}
-      {unfiled ? <span className="sr-only">{folders.length} folder(s)</span> : null}
+      {unfiled ? <span className="sr-only">{fmt("zaicode.folderParts.foldersCountSr", { count: folders.length })}</span> : null}
     </div>
   );
 }
 
 export function ZaicodeProjectPinButton({ projectId, pinned }: { projectId: string; pinned: boolean }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const togglePinned = useZaicodeProjectFolders((state) => state.togglePinned);
   return (
     <button
@@ -194,11 +203,11 @@ export function ZaicodeProjectPinButton({ projectId, pinned }: { projectId: stri
           : "text-foreground-subtlest hover:bg-hover hover:text-foreground",
       )}
       aria-pressed={pinned}
-      aria-label={pinned ? ZAICODE_PROJECT_DESTRUCTIVE_LABELS.unpin : `Pin project to the top of the list`}
+      aria-label={fmt(pinned ? ZAICODE_PROJECT_DESTRUCTIVE_LABEL_IDS.unpin : "zaicode.folderParts.pinProjectTitle")}
       title={
         pinned
-          ? ZAICODE_PROJECT_DESTRUCTIVE_LABELS.unpin
-          : "Pin this project to the top of the list. Its folder is not changed."
+          ? fmt(ZAICODE_PROJECT_DESTRUCTIVE_LABEL_IDS.unpin)
+          : fmt("zaicode.folderParts.pinProjectHintTitle")
       }
       onClick={(event) => {
         event.stopPropagation();
@@ -212,6 +221,8 @@ export function ZaicodeProjectPinButton({ projectId, pinned }: { projectId: stri
 
 /** The keyboard-reachable alternative to dragging a project into a folder. */
 export function ZaicodeProjectMoveMenu({ projectId, folderId }: { projectId: string; folderId: string }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const folders = useZaicodeProjectFolders((state) => state.folders);
   const moveProject = useZaicodeProjectFolders((state) => state.moveProject);
   const targets = moveTargetsFor({ folders } as never);
@@ -228,11 +239,11 @@ export function ZaicodeProjectMoveMenu({ projectId, folderId }: { projectId: str
             folderId === target.id && "bg-selected text-foreground",
           )}
           title={
-            target.id === ZAICODE_UNFILED ? ZAICODE_PROJECT_DESTRUCTIVE_LABELS.unfile : `Move into ${target.label}`
+            target.id === ZAICODE_UNFILED ? fmt(ZAICODE_PROJECT_DESTRUCTIVE_LABEL_IDS.unfile) : fmt("zaicode.folderParts.moveIntoLabel", { target: target.label })
           }
           onClick={() => moveProject(projectId, target.id === ZAICODE_UNFILED ? null : target.id)}
         >
-          {target.id === ZAICODE_UNFILED ? ZAICODE_PROJECT_DESTRUCTIVE_LABELS.unfile : `Move into ${target.label}`}
+          {target.id === ZAICODE_UNFILED ? fmt(ZAICODE_PROJECT_DESTRUCTIVE_LABEL_IDS.unfile) : fmt("zaicode.folderParts.moveIntoLabel", { target: target.label })}
         </button>
       ))}
     </div>

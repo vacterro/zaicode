@@ -4,6 +4,7 @@ import { resolveZaicodeAutoPolicy, type ZaicodeAutoPolicy } from "@zcode/shared"
 import { cn } from "@/components/lib/utils.js";
 import { ZaicodePrefCheck, ZaicodePrefSegment, ZaicodeRightClickSettings } from "./ZaicodePrefControls.js";
 import { useZaicodeAuditStore } from "./zaicodeAuditStore.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 /** One persisted audit policy, exposed by both AUTO and the audit centre. */
 export function ZaicodeAutoSettingsPanel({ audits, workspaceKey = "", projectName = "" }: {
@@ -11,6 +12,8 @@ export function ZaicodeAutoSettingsPanel({ audits, workspaceKey = "", projectNam
   workspaceKey?: string;
   projectName?: string;
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const auto = useZaicodeAuditStore();
   const [scope, setScope] = useState<"global" | "project">("global");
   const [saving, setSaving] = useState(false);
@@ -37,38 +40,38 @@ export function ZaicodeAutoSettingsPanel({ audits, workspaceKey = "", projectNam
   return (
     <div className="flex flex-col gap-2" data-zaicode-auto-settings>
       <ZaicodePrefSegment
-        label="Apply AUTO settings to"
+        label={fmt("zaicode.autoSettings.applyTo")}
         value={scope}
-        options={[{ value: "global", label: "Global" }, { value: "project", label: "Current project" }]}
+        options={[{ value: "global", label: fmt("zaicode.autoSettings.globalWord") }, { value: "project", label: fmt("zaicode.autoSettings.currentProject") }]}
         disabled={saving || auto.policySaving}
         onChange={setScope}
       />
       <p data-zaicode-auto-edit-scope={scope} className="text-foreground-subtle">
         {editingProject
-          ? key ? `Editing current project: ${projectName || key}` : "Select a current project to edit its AUTO settings."
-          : "Editing global defaults for all projects. Explicit project overrides are preserved."}
+          ? key ? fmt("zaicode.autoSettings.editingProject", { project: projectName || key }) : fmt("zaicode.autoSettings.selectProjectHint")
+          : fmt("zaicode.autoSettings.editingGlobal")}
       </p>
       {key ? <p data-zaicode-auto-effective className="text-foreground-subtlest">
-        Current project: {effective.smartMode ? "ON" : "OFF"} · {overrides?.smartMode !== undefined ? "Project override" : "Inherited from Global"}
+        {fmt("zaicode.autoSettings.currentLine", { state: effective.smartMode ? fmt("zaicode.automationStatus.onWord") : fmt("zaicode.automationStatus.offWord"), source: overrides?.smartMode !== undefined ? fmt("zaicode.autoSettings.projectOverride") : fmt("zaicode.autoSettings.inheritedGlobal") })}
       </p> : null}
       <ZaicodePrefCheck
-        label="AUTO continue project work"
-        hint={editingProject ? "Applies only to the current project." : "Default for every project without an explicit AUTO override."}
+        label={fmt("zaicode.autoSettings.continueWork")}
+        hint={editingProject ? fmt("zaicode.autoSettings.continueCurrentHint") : fmt("zaicode.autoSettings.continueDefaultHint")}
         checked={values.smartMode}
         disabled={disabled}
         onChange={(smartMode) => update({ smartMode })}
       />
       <ZaicodePrefCheck
-        label="Run A3 audits after project work"
-        hint="Off: AUTO continues existing work without creating audits. Manual audits keep working."
+        label={fmt("zaicode.autoSettings.runAudits")}
+        hint={fmt("zaicode.autoSettings.runAuditsHint")}
         checked={values.autoAudits}
         disabled={disabled}
         onChange={(autoAudits) => update({ autoAudits })}
       />
       <label className="flex flex-wrap items-center gap-2 text-foreground-subtle">
-        Maximum automatic audits per project
+        {fmt("zaicode.autoSettings.maxAudits")}
         <select
-          aria-label="Maximum automatic audits per project"
+          aria-label={fmt("zaicode.autoSettings.maxAudits")}
           className="h-5 border border-border bg-background px-1 text-foreground"
           value={values.maxCycles}
           disabled={disabled || !values.autoAudits}
@@ -81,8 +84,8 @@ export function ZaicodeAutoSettingsPanel({ audits, workspaceKey = "", projectNam
         </select>
       </label>
       <ZaicodePrefCheck
-        label="Auto collect SubSAIPEN packages"
-        hint="Off: nothing collects by itself; the OUTBOX COLLECT button stays available. Needs AUTO to be ON."
+        label={fmt("zaicode.autoSettings.collectPackages")}
+        hint={fmt("zaicode.autoSettings.collectHint")}
         checked={values.autoCollect}
         disabled={disabled}
         onChange={(autoCollect) => update({ autoCollect })}
@@ -92,15 +95,15 @@ export function ZaicodeAutoSettingsPanel({ audits, workspaceKey = "", projectNam
         className="min-h-6 border border-border px-1 text-left text-foreground hover:bg-hover"
         disabled={disabled || !overrides}
         onClick={() => { if (audits) void save(() => auto.setProjectAutoSettings(audits, key, null)); }}
-      >Use global settings for this project</button> : null}
+      >{fmt("zaicode.autoSettings.useGlobal")}</button> : null}
       <div className="mt-2 border-t border-border pt-1.5 text-ui-xs text-foreground-subtle">
-        <p className="font-semibold text-foreground">AUTOMATION SYSTEMS</p>
+        <p className="font-semibold text-foreground">{fmt("zaicode.autoSettings.systemsTitle")}</p>
         <ul className="mt-1 list-disc pl-4 space-y-0.5 text-[11px] leading-tight">
-          <li><strong>AUTO:</strong> SAIPEN project continuation & automatic audits.</li>
-          <li><strong>SCHEDULER AUTOPILOT:</strong> Time-based and quota-reset launches.</li>
-          <li><strong>AUTO RETRY:</strong> Retry failed turns with same model/prompt.</li>
-          <li><strong>AUTO GOAL:</strong> Prepare /goal cc all in new task drafts.</li>
-          <li><strong>CONTINUE ALL:</strong> Explicit operator action across eligible projects.</li>
+          <li><strong>AUTO:</strong> {fmt("zaicode.autoSettings.systemSaipen")}</li>
+          <li><strong>{fmt("zaicode.autoSettings.systemScheduler")}</strong> {fmt("zaicode.autoSettings.systemSchedulerHint")}</li>
+          <li><strong>{fmt("zaicode.autoSettings.systemRetry")}</strong> {fmt("zaicode.autoSettings.systemRetryHint")}</li>
+          <li><strong>{fmt("zaicode.autoSettings.systemGoal")}</strong> {fmt("zaicode.autoSettings.systemGoalHint")}</li>
+          <li><strong>{fmt("zaicode.autoSettings.systemContinueAll")}</strong> {fmt("zaicode.autoSettings.systemContinueHint")}</li>
         </ul>
       </div>
       {auto.error ? <p role="alert" className="text-error">{auto.error}</p> : null}
@@ -114,25 +117,28 @@ export function ZaicodeSidebarAutoButton({ audits, className, workspaceKey = "",
   workspaceKey?: string;
   projectName?: string;
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
+
   const auto = useZaicodeAuditStore();
   const key = workspaceKey.trim();
   const policy = resolveZaicodeAutoPolicy(auto, key);
   const projectMode = key && auto.autoProjects[key]?.smartMode !== undefined;
-  const source = projectMode ? "Project" : "Global";
+  const source = projectMode ? fmt("zaicode.autoSettings.sourceProject") : fmt("zaicode.autoSettings.sourceGlobal");
   const behavior = policy.autoAudits
-    ? `Continue open project work, then run A3 audits after SAIPEN reports DONE. Up to ${policy.maxCycles} audit cycles per project.`
-    : "Continue open project work. Automatic A3 audits are off.";
+    ? fmt("zaicode.autoSettings.behaviorAudits", { count: policy.maxCycles })
+    : fmt("zaicode.autoSettings.behaviorNoAudits");
   return (
-    <ZaicodeRightClickSettings key={key} title="AUTO settings" preferenceKey="sessionActions" panel={<ZaicodeAutoSettingsPanel audits={audits} workspaceKey={key} projectName={projectName} />} className="min-w-0">
+    <ZaicodeRightClickSettings key={key} title={fmt("zaicode.autoSettings.title")} preferenceKey="sessionActions" panel={<ZaicodeAutoSettingsPanel audits={audits} workspaceKey={key} projectName={projectName} />} className="min-w-0">
       <button
         type="button"
         className={cn(className, "w-full flex-col justify-center gap-0.5 py-1 px-1 min-w-0 overflow-hidden leading-tight", policy.smartMode
           ? "border-[var(--zaicode-highlight,var(--color-border-hover))] bg-selected text-foreground"
           : "border-border text-foreground-subtle")}
         aria-pressed={policy.smartMode}
-        aria-label={`Auto ${policy.smartMode ? "ON" : "OFF"} · ${source}`}
+        aria-label={fmt("zaicode.autoSettings.summaryLine", { state: policy.smartMode ? fmt("zaicode.automationStatus.onWord") : fmt("zaicode.automationStatus.offWord"), source })}
         disabled={!audits || auto.policySaving}
-        title={`Auto ${policy.smartMode ? "ON" : "OFF"}: ${source}${key ? ` · ${projectName || key}` : " default"}.\n${behavior}\nRight-click: choose Global or Current project settings.`}
+        title={fmt("zaicode.autoSettings.summaryDetail", { state: policy.smartMode ? fmt("zaicode.automationStatus.onWord") : fmt("zaicode.automationStatus.offWord"), source, suffix: key ? ` · ${projectName || key}` : fmt("zaicode.autoSettings.defaultSuffix"), behavior })}
         onClick={() => {
           if (!audits) return;
           if (projectMode) void auto.setProjectAutoSettings(audits, key, { smartMode: !policy.smartMode });
@@ -141,7 +147,7 @@ export function ZaicodeSidebarAutoButton({ audits, className, workspaceKey = "",
         data-zaicode-auto-scope={source.toLowerCase()}
         data-zaicode-auto-audits={policy.autoAudits ? "on" : "off"}
       >
-        <span className="truncate max-w-full text-center leading-tight">Auto {policy.smartMode ? "ON" : "OFF"}</span>
+        <span className="truncate max-w-full text-center leading-tight">{fmt("zaicode.autoSettings.buttonLabel", { state: policy.smartMode ? "ON" : "OFF" })}</span>
         <span className="truncate max-w-full text-center text-ui-xs font-normal leading-tight opacity-80">{source}</span>
       </button>
     </ZaicodeRightClickSettings>

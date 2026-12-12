@@ -174,10 +174,10 @@ export function ZaicodeQueuePanel({
         </div>
         <div className="hidden items-center gap-1.5 font-mono text-[10px] sm:flex text-foreground-subtle">
           <span className={runningCount > 0 ? "text-blue-400 font-semibold" : ""}>
-            {runningCount} active worker{runningCount === 1 ? "" : "s"}
+            {t("zaicode.queuePanel.activeWorkers", { runningCount })}
           </span>
           <span>·</span>
-          <span>{queuedCount} queued</span>
+          <span>{t("zaicode.queuePanel.queued", { count: queuedCount })}</span>
         </div>
         <Button
           size="sm"
@@ -315,7 +315,7 @@ export function ZaicodeQueuePanel({
           </div>
         ) : (
           <div className="flex flex-col gap-1">
-            <SortableProviderModelList modelIds={visibleJobs.map((job) => job.id)} sortableModelIds={visibleJobs.filter((job) => ["draft", "queued", "ready", "blocked"].includes(job.status)).map((job) => job.id)} onMove={busy ? undefined : onMoveTo} dragLabel="Drag to reorder jobs within the same priority" renderModel={(_id, index) => {
+            <SortableProviderModelList modelIds={visibleJobs.map((job) => job.id)} sortableModelIds={visibleJobs.filter((job) => ["draft", "queued", "ready", "blocked"].includes(job.status)).map((job) => job.id)} onMove={busy ? undefined : onMoveTo} dragLabel={t("zaicode.queuePanel.reorderTitle")} renderModel={(_id, index) => {
               const job = visibleJobs[index]!;
               const agent = agents.find((candidate) => candidate.id === job.agentId);
               const selected = selectedJobId === job.id;
@@ -346,7 +346,7 @@ export function ZaicodeQueuePanel({
                     )}
                     title={t(jobStatusHelpId(job.status))}
                   >
-                    {job.status === "running" ? "● Running" : t(jobStatusLabelId(job.status))}
+                    {job.status === "running" ? t("zaicode.queuePanel.runningWord") : t(jobStatusLabelId(job.status))}
                   </Badge>
                   <div className="flex min-w-0 flex-1 flex-col">
                     <span className="truncate text-ui-base text-foreground">

@@ -22,6 +22,7 @@ import {
   zaicodeSharedLimitsAvailable,
 } from "./sharedLimits.js";
 import { useZaicodeClock } from "./ZaicodeLimitViews.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 /**
  * Hide the quota block without a trip through Settings.
@@ -41,6 +42,8 @@ export function hideSubscriptionQuotas(): void {
  * sidebar looks exactly as it did before LIMISAW existed.
  */
 export function SharedLimitsQuotaIndicator() {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   useZaicodeSharedLimitsBridge();
   const now = useZaicodeClock(30_000) / 1000;
   const result = useZaicodeSharedLimits((state) => state.result);
@@ -53,17 +56,17 @@ export function SharedLimitsQuotaIndicator() {
   if (!result || result.state !== "ok" || error) return null;
   const accounts = visibleSharedLimitAccounts(result);
   if (accounts.length === 0) return null;
-  const freshness = formatSharedLimitFreshness(result.checkedAtEpoch, now);
+  const freshness = formatSharedLimitFreshness(result.checkedAtEpoch, now, fmt);
 
   return (
     <ContextMenu>
       <ContextMenuTrigger asChild>
         <div className="mx-1 mt-1 flex flex-col gap-0.5 rounded-md border border-border/60 bg-surface/60 px-1.5 py-1">
       <div className="flex items-center justify-between px-1 text-[10px] uppercase tracking-wide text-foreground-subtle">
-        <span title="Right-click to hide · Settings → Sidebar → Show Subscription quotas">Subscription quotas</span>
+        <span title={fmt("zaicode.sharedLimits.indicator.titleHint")}>{fmt("zaicode.sharedLimits.indicator.title")}</span>
         <button
           type="button"
-          aria-label="Reload shared quota"
+          aria-label={fmt("zaicode.sharedLimits.indicator.reload")}
           title={freshness}
           onClick={() => void load()}
           className="rounded p-0.5 hover:bg-surface-hover hover:text-foreground"
@@ -73,13 +76,13 @@ export function SharedLimitsQuotaIndicator() {
       </div>
       {accounts.map((account) => {
         const open = expanded === account.stableId;
-        const status = sharedLimitStatusWord(account);
+        const status = sharedLimitStatusWord(account, fmt);
         return (
           <div key={`${account.providerId}|${account.stableId}`}>
             <button
               type="button"
               aria-expanded={open}
-              title={formatSharedLimitCompactLine(account)}
+              title={formatSharedLimitCompactLine(account, fmt)}
               onClick={() => setExpanded(open ? null : account.stableId)}
               className="flex w-full items-start gap-1.5 rounded px-1 py-0.5 text-left hover:bg-surface-hover"
             >
@@ -109,9 +112,9 @@ export function SharedLimitsQuotaIndicator() {
             {open ? (
               <div className="mb-1 ml-7 flex flex-col gap-0.5 border-l border-border/60 pl-2 text-[10px]">
                 {sharedLimitDetailRows(account, now, freshness).map((row) => (
-                  <div key={`${row.label}|${row.value}`} className="flex justify-between gap-2">
-                    <span className="shrink-0 text-foreground-subtle">{row.label}</span>
-                    <span className="min-w-0 truncate text-foreground">{row.value}</span>
+                  <div key={`${row.labelId}|${row.label}|${row.value}`} className="flex justify-between gap-2">
+                    <span className="shrink-0 text-foreground-subtle">{row.labelId === "zaicode.sharedLimits.detail.window" ? row.label : fmt(row.labelId)}</span>
+                    <span className="min-w-0 truncate text-foreground">{row.valueId ? (row.valueValues ? fmt(row.valueId, row.valueValues) : fmt(row.valueId)) : (row.valueText ?? row.value)}</span>
                   </div>
                 ))}
               </div>
@@ -122,9 +125,9 @@ export function SharedLimitsQuotaIndicator() {
         </div>
       </ContextMenuTrigger>
       <ContextMenuContent className="w-60">
-        <ContextMenuItem onSelect={hideSubscriptionQuotas}>Hide Subscription quotas</ContextMenuItem>
+        <ContextMenuItem onSelect={hideSubscriptionQuotas}>{fmt("zaicode.sharedLimits.indicator.hide")}</ContextMenuItem>
         <ContextMenuSeparator />
-        <ContextMenuItem disabled>Re-enable in Settings → Sidebar</ContextMenuItem>
+        <ContextMenuItem disabled>{fmt("zaicode.sharedLimits.indicator.reenable")}</ContextMenuItem>
       </ContextMenuContent>
     </ContextMenu>
   );

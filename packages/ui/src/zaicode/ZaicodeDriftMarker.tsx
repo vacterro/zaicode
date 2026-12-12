@@ -9,6 +9,7 @@ import {
   type DriftCaptureMarker,
 } from "./zaicodeDriftCaptureStore.js";
 import { driftReceiptRetirement } from "./zaicodeDriftCaptureContract.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 // SAIHANDOFF: a compact per-session marker for the drift evidence vault.
 // It never shows a green state for evidence that was not re-hashed on disk,
@@ -17,6 +18,7 @@ import { driftReceiptRetirement } from "./zaicodeDriftCaptureContract.js";
 
 interface MarkerMeta {
   label: string;
+  labelId: string;
   tone: string;
   Icon: typeof ShieldCheck;
 }
@@ -24,33 +26,39 @@ interface MarkerMeta {
 const MARKER_META: Record<DriftCaptureMarker, MarkerMeta> = {
   NOT_CAPTURED: {
     label: "No drift evidence captured yet",
+    labelId: "zaicode.driftMarker.meta.NOT_CAPTURED",
     tone: "text-foreground-subtlest",
     Icon: ShieldOff,
   },
-  CAPTURING: { label: "Capturing drift evidence", tone: "text-info", Icon: LoaderCircle },
+  CAPTURING: { label: "Capturing drift evidence", labelId: "zaicode.driftMarker.meta.CAPTURING", tone: "text-info", Icon: LoaderCircle },
   SAVED_VERIFIED: {
     label: "Drift evidence saved and verified",
+    labelId: "zaicode.driftMarker.meta.SAVED_VERIFIED",
     tone: "text-success",
     Icon: ShieldCheck,
   },
   SAVED_WITH_NEW_ACTIVITY: {
     label: "Session changed after the last capture",
+    labelId: "zaicode.driftMarker.meta.SAVED_WITH_NEW_ACTIVITY",
     tone: "text-warning",
     Icon: Archive,
   },
   FILE_MISSING: {
     label: "Saved evidence file is missing",
+    labelId: "zaicode.driftMarker.meta.FILE_MISSING",
     tone: "text-danger",
     Icon: ArchiveX,
   },
   INTEGRITY_FAILED: {
     label: "Saved evidence failed its digest check",
+    labelId: "zaicode.driftMarker.meta.INTEGRITY_FAILED",
     tone: "text-danger",
     Icon: CircleAlert,
   },
-  CAPTURE_FAILED: { label: "Drift capture failed", tone: "text-danger", Icon: CircleAlert },
+  CAPTURE_FAILED: { label: "Drift capture failed", labelId: "zaicode.driftMarker.meta.CAPTURE_FAILED", tone: "text-danger", Icon: CircleAlert },
   UNVERIFIED: {
     label: "Drift evidence was never verified against the file system",
+    labelId: "zaicode.driftMarker.meta.UNVERIFIED",
     tone: "text-foreground-subtle",
     Icon: ShieldOff,
   },
@@ -81,6 +89,8 @@ export function ZaicodeDriftMarker({
   workspaceIdentity?: string;
   sessionUpdatedAt?: number;
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const marker = useDriftCaptureStore((state) =>
     state.markerFor(sessionId, workspacePath, workspaceIdentity, sessionUpdatedAt),
   );
@@ -90,9 +100,10 @@ export function ZaicodeDriftMarker({
   const platform = usePlatform();
   if (marker === "NOT_CAPTURED") return null;
   const meta = MARKER_META[marker];
+  const metaLabel = fmt(meta.labelId);
   const title = receipt?.capturedAt
-    ? `${meta.label} — captured ${receipt.capturedAt}`
-    : meta.label;
+    ? fmt("zaicode.driftMarker.capturedTitle", { label: metaLabel, at: receipt.capturedAt })
+    : metaLabel;
   return (
     <span className="inline-flex shrink-0 items-center" data-zaicode-drift-marker={marker}>
       <button
@@ -104,7 +115,7 @@ export function ZaicodeDriftMarker({
           event.preventDefault();
           event.stopPropagation();
           if (!receipt?.outputPath) {
-            toast("No evidence file on disk for this session", { variant: "warning" });
+            toast(fmt("zaicode.driftMarker.noFileOnDisk"), { variant: "warning" });
             return;
           }
           void platform.openInFileManager(parentDirectory(receipt.outputPath));
@@ -123,6 +134,8 @@ export function ZaicodeDriftProjectTotals({
   workspacePath: string;
   workspaceIdentity?: string;
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const receipts = useDriftCaptureStore((state) => state.receipts);
   const removeReceipt = useDriftCaptureStore((state) => state.removeReceipt);
   const platform = usePlatform();
@@ -148,7 +161,7 @@ export function ZaicodeDriftProjectTotals({
   const deleteEvidence = async () => {
     const fileService = baseServices?.fileService;
     if (!fileService) {
-      toast("Host services unavailable", { variant: "warning" });
+      toast(fmt("zaicode.driftMarker.hostUnavailable"), { variant: "warning" });
       return;
     }
     const key = (workspaceIdentity ?? workspacePath).toLowerCase();
@@ -165,7 +178,7 @@ export function ZaicodeDriftProjectTotals({
     }));
     const paths = receiptPaths.flatMap((entry) => entry.paths);
     if (paths.length === 0) {
-      toast("No archived evidence files to delete", { variant: "info" });
+      toast(fmt("zaicode.driftMarker.nothingToDelete"), { variant: "info" });
       return;
     }
     setDeleting(true);
@@ -180,9 +193,9 @@ export function ZaicodeDriftProjectTotals({
         removeReceipt(entry.receipt.sessionId, entry.receipt.workspacePath, entry.receipt.workspaceIdentity);
       });
       toast(
-        `Deleted ${result.deleted.length} evidence file(s)${
-          result.failed.length ? `, ${result.failed.length} failed` : ""
-        }${retirement.keptCount ? `, ${retirement.keptCount} archive marker(s) kept` : ""}`,
+        `${fmt("zaicode.driftMarker.deletedToast", { deleted: result.deleted.length })}${
+          result.failed.length ? fmt("zaicode.driftMarker.deletedFailedSuffix", { count: result.failed.length }) : ""
+        }${retirement.keptCount ? fmt("zaicode.driftMarker.deletedKeptSuffix", { count: retirement.keptCount }) : ""}`,
         { variant: result.failed.length || retirement.keptCount ? "warning" : "info" },
       );
     } catch (error) {
@@ -197,18 +210,18 @@ export function ZaicodeDriftProjectTotals({
       <span
         className="text-ui-xs tabular-nums text-foreground-subtle"
         data-zaicode-drift-totals=""
-        title={`${totals.verified} verified, ${totals.changed} changed, ${totals.failed} failed of ${totals.sessions} captured`}
+        title={fmt("zaicode.driftMarker.totalsTitle", { verified: totals.verified, changed: totals.changed, failed: totals.failed, sessions: totals.sessions })}
       >
         {totals.verified}/{totals.sessions}
-        {totals.changed > 0 ? ` · ${totals.changed} changed` : ""}
-        {totals.failed > 0 ? ` · ${totals.failed} failed` : ""}
+        {totals.changed > 0 ? fmt("zaicode.driftMarker.changedSuffix", { count: totals.changed }) : ""}
+        {totals.failed > 0 ? fmt("zaicode.driftMarker.failedSuffix", { count: totals.failed }) : ""}
       </span>
       {archiveDir ? (
         <button
           type="button"
           className="inline-flex items-center text-foreground-subtlest hover:text-foreground"
-          title="Open the drift evidence archive folder"
-          aria-label="Open the drift evidence archive folder"
+          title={fmt("zaicode.driftMarker.openFolderTitle")}
+          aria-label={fmt("zaicode.driftMarker.openFolderTitle")}
           onClick={(event) => {
             event.preventDefault();
             event.stopPropagation();
@@ -221,8 +234,8 @@ export function ZaicodeDriftProjectTotals({
       <button
         type="button"
         className="inline-flex items-center text-foreground-subtlest hover:text-danger"
-        title="Delete the archived drift evidence of this project"
-        aria-label="Delete the archived drift evidence of this project"
+        title={fmt("zaicode.driftMarker.deleteTitle")}
+        aria-label={fmt("zaicode.driftMarker.deleteTitle")}
         disabled={deleting}
         onClick={(event) => {
           event.preventDefault();

@@ -86,18 +86,6 @@ export function zaicodeWasCutOff(task: ZCodeTaskMeta): boolean {
   return goal === "active" || goal === "paused";
 }
 
-export const ZAICODE_SESSION_STATE_LABEL: Record<ZaicodeSessionState, string> = {
-  running: "RUNNING",
-  waiting: "WAITING",
-  failed: "FAILED",
-  interrupted: "INTERRUPTED",
-  done: "DONE",
-  idle: "IDLE",
-};
-
-export const ZAICODE_INTERRUPTED_HINT =
-  "INTERRUPTED: cut off mid-turn (crash, restart or Stop), not finished. ▶ continues it where it stopped.";
-
 export type { ZaicodeSessionHealthState } from "@zcode/shared";
 export { useZaicodeSessionHealthStore } from "./zaicodeSessionHealthStore.js";
 

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { zaicodeSessionTextDefaults } from "@/zaicode/zaicodeSessionTextModel.js";
+import { zaicodeSessionTextDocErrorText } from "@/zaicode/zaicodeSessionTextDocument.js";
 
 /**
  * Wave 2, part A, the live half: what is stored and what is being edited are
@@ -171,7 +172,7 @@ test("Wave 2 A: export writes the draft on screen; import replaces everything at
   const before = JSON.stringify(useZaicodeSessionText.getState().prefs);
   const rejected = useZaicodeSessionText.getState().importDocument('{"kind":"something.else"}');
   assert.equal(rejected.ok, false);
-  assert.match(rejected.error, /nothing was changed/i);
+  assert.match(zaicodeSessionTextDocErrorText(rejected.error), /nothing was changed/i, "the rejection says nothing was changed (doc id rendered by the English mirror)");
   assert.equal(JSON.stringify(useZaicodeSessionText.getState().prefs), before);
 
   // A good file lands whole, and the unsaved draft is gone with it.

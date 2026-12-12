@@ -410,23 +410,43 @@ function clock(epoch: number): string {
 }
 
 /** Plain words for rows and tooltips: what it is and when it lands. */
-export function describeZaicodeTimer(timer: ZaicodeTimer, now: number): string {
+export function describeZaicodeTimer(
+  timer: ZaicodeTimer,
+  now: number,
+  fmt?: (id: string, values?: Record<string, string | number>) => string,
+): string {
   const rem = zaicodeTimerRemaining(timer, now);
-  let when = "now";
+  const whenValues: Record<string, string | number> = {};
+  let whenId = "zaicode.timers.describeWhenNow";
   if (rem > 0) {
     const mins = Math.floor(rem / 60);
-    if (mins < 60) when = `in ${mins}m`;
-    else {
+    if (mins < 60) {
+      whenId = "zaicode.timers.describeWhenInMinutes";
+      whenValues.minutes = mins;
+    } else {
       const hours = Math.floor(mins / 60);
       const rest = mins % 60;
-      when = rest ? `in ${hours}h ${String(rest).padStart(2, "0")}m` : `in ${hours}h`;
+      if (rest) {
+        whenId = "zaicode.timers.describeWhenInHoursMinutes";
+        whenValues.hours = hours;
+        whenValues.minutes = String(rest).padStart(2, "0");
+      } else {
+        whenId = "zaicode.timers.describeWhenInHours";
+        whenValues.hours = hours;
+      }
     }
   }
-  const bits = [`${timer.name} - ${when} (at ${clock(timer.target)})`];
+  const when = fmt ? fmt(whenId, whenValues) : whenId === "zaicode.timers.describeWhenNow" ? "now" : whenId === "zaicode.timers.describeWhenInMinutes" ? `in ${String(whenValues.minutes)}m` : whenId === "zaicode.timers.describeWhenInHoursMinutes" ? `in ${String(whenValues.hours)}h ${String(whenValues.minutes)}m` : `in ${String(whenValues.hours)}h`;
+  const atClock = fmt ? fmt("zaicode.timers.describeAtClock", { clock: clock(timer.target) }) : ` (at ${clock(timer.target)})`;
+  const bits = [`${timer.name} - ${when}${atClock}`];
   if (timer.repeat === "interval") {
-    bits.push(timer.intervalMinutes % 60 === 0 ? `every ${timer.intervalMinutes / 60}h` : `every ${timer.intervalMinutes}m`);
+    bits.push(
+      timer.intervalMinutes % 60 === 0
+        ? (fmt ? fmt("zaicode.timers.describeEveryHours", { hours: timer.intervalMinutes / 60 }) : `every ${timer.intervalMinutes / 60}h`)
+        : (fmt ? fmt("zaicode.timers.describeEveryMinutes", { minutes: timer.intervalMinutes }) : `every ${timer.intervalMinutes}m`),
+    );
   } else if (timer.repeat !== "once") bits.push(timer.repeat);
-  if (!timer.enabled) bits.push("paused");
+  if (!timer.enabled) bits.push(fmt ? fmt("zaicode.timers.describePausedBit") : "paused");
   return bits.join(" - ");
 }
 

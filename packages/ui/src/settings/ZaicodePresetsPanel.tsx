@@ -31,6 +31,7 @@ import {
 } from "@/zaicode/zaicodePresetStore.js";
 import { ZaicodePresetFolderList } from "./ZaicodePresetFolderList.js";
 import { ZaicodePresetImportPreview } from "./ZaicodePresetImportPreview.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 /**
  * Presets for one Settings page (T-125), the panel inside the menu: save what the page is set to now under a
@@ -83,6 +84,8 @@ function PresetRow({
   onDelete: () => void;
   onRename: (name: string) => void;
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const [draft, setDraft] = useState<string | null>(null);
   // Escape leaves through a real blur (deterministic while the input is still there); this says "do not rename".
   const cancelled = useRef(false);
@@ -96,7 +99,7 @@ function PresetRow({
             autoFocus
             value={draft}
             maxLength={60}
-            aria-label="Preset name"
+            aria-label={fmt("zaicode.settings.preset.presetName")}
             className="w-full border border-border bg-background px-1 text-foreground"
             onChange={(event) => setDraft(event.target.value)}
             onBlur={() => {
@@ -115,7 +118,7 @@ function PresetRow({
           <button
             type="button"
             className="block w-full truncate text-left text-foreground hover:underline"
-            title="Click to rename"
+            title={fmt("zaicode.settings.preset.clickRename")}
             onClick={() => {
               cancelled.current = false;
               setDraft(preset.name);
@@ -126,31 +129,31 @@ function PresetRow({
         )}
         <div className="truncate text-foreground-subtlest">{presetMeta(preset)}</div>
       </div>
-      <button type="button" className={button} disabled={busy} title="Put this preset in place" onClick={onApply}>
-        Apply
+      <button type="button" className={button} disabled={busy} title={fmt("zaicode.settings.preset.putInPlace")} onClick={onApply}>
+        {fmt("zaicode.settings.preset.apply")}
       </button>
       <button
         type="button"
         className={armed === updateKey ? armedButton : button}
         disabled={busy}
-        aria-label={`Replace ${preset.name} with the current settings`}
-        title="Replace this preset with what the page is set to now"
+        aria-label={fmt("zaicode.settings.preset.replaceLabel", { name: preset.name })}
+        title={fmt("zaicode.settings.preset.replaceHint")}
         onClick={() => (armed === updateKey ? (onArm(null), onUpdate()) : onArm(updateKey))}
       >
-        {armed === updateKey ? "Replace?" : <RefreshCw className="size-3" />}
+        {armed === updateKey ? fmt("zaicode.settings.preset.replaceQ") : <RefreshCw className="size-3" />}
       </button>
-      <button type="button" className={button} disabled={busy} aria-label={`Export ${preset.name} as a file`} title="Save this preset as a file to share" onClick={onExport}>
+      <button type="button" className={button} disabled={busy} aria-label={fmt("zaicode.settings.preset.exportLabel", { name: preset.name })} title={fmt("zaicode.settings.preset.saveAsFile")} onClick={onExport}>
         <Download className="size-3" />
       </button>
       <button
         type="button"
         className={armed === deleteKey ? armedButton : button}
         disabled={busy}
-        aria-label={`Delete ${preset.name}`}
-        title="Delete this preset"
+        aria-label={fmt("zaicode.settings.preset.deleteLabel", { name: preset.name })}
+        title={fmt("zaicode.settings.preset.deleteTitle")}
         onClick={() => (armed === deleteKey ? (onArm(null), onDelete()) : onArm(deleteKey))}
       >
-        {armed === deleteKey ? "Delete?" : <Trash2 className="size-3" />}
+        {armed === deleteKey ? fmt("zaicode.settings.preset.deleteQ") : <Trash2 className="size-3" />}
       </button>
     </div>
   );
@@ -172,7 +175,10 @@ export function ZaicodePresetsPanel({
   /** The customization folder's presets folder (desktop only): exports land there, imports can read from it. */
   folder?: PresetFolder | null;
 }) {
-  const title = zaicodePresetSection(section)?.title ?? section;
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
+  const titleRaw = zaicodePresetSection(section)?.title ?? section;
+  const title = titleRaw;
   const all = useZaicodePresets((state) => state.presets);
   const undo = useZaicodePresets((state) => state.undos[section] ?? null);
   const presets = useMemo(() => presetsOfSection(all, section), [all, section]);
@@ -184,7 +190,7 @@ export function ZaicodePresetsPanel({
   const [previewName, setPreviewName] = useState("");
 
   const say = (tone: Say["tone"], text: string, file?: string) => setMessage(file ? { tone, text, file } : { tone, text });
-  const full = () => say("warn", `${title} already has ${ZAICODE_PRESETS_MAX_PER_SECTION} presets: delete one first.`);
+  const full = () => say("warn", fmt("zaicode.settings.preset.atMost", { title, max: ZAICODE_PRESETS_MAX_PER_SECTION }));
   const saidOutcome = (done: string, outcome: ApplyOutcome) => {
     // Presets update the existing window; report the outcome beside the control that applied it.
     if (outcome.live) say(outcome.missing.length > 0 ? "warn" : "ok", describeOutcome(done, outcome));
@@ -195,7 +201,7 @@ export function ZaicodePresetsPanel({
     try {
       await work();
     } catch (error) {
-      say("warn", `That did not work: ${error instanceof Error ? error.message : String(error)}`);
+      say("warn", fmt("zaicode.settings.preset.didNotWork", { error: error instanceof Error ? error.message : String(error) }));
     } finally {
       // Sounds that no preset and no undo record needs any more (a cancelled save, a deleted preset) go now,
       // while the buttons are still off: a save that starts during the clean-up could lose its own sound.
@@ -212,18 +218,18 @@ export function ZaicodePresetsPanel({
       setName("");
       say(
         added.stored && missing.length === 0 ? "ok" : "warn",
-        `Saved “${added.preset.name}”.${missingSoundsNote(missing, "saved")}${added.stored ? "" : " Storage is full, so it lasts only until this window closes."}`,
+        `${fmt("zaicode.settings.preset.savedQuote", { name: added.preset.name })}${missingSoundsNote(missing, "saved")}${added.stored ? "" : fmt("zaicode.settings.preset.sessionOnlyNote")}`,
       );
     });
 
   const apply = (preset: ZaicodePreset) =>
-    run(async () => saidOutcome(`Applied “${preset.name}”`, await applyPreset(env, preset)));
+    run(async () => saidOutcome(fmt("zaicode.settings.preset.appliedQuote", { name: preset.name }), await applyPreset(env, preset)));
 
   const update = (preset: ZaicodePreset) =>
     run(async () => {
       const { preset: next, missing } = await refreshPreset(env, preset);
       replaceZaicodePreset(next);
-      say(missing.length > 0 ? "warn" : "ok", `“${preset.name}” now holds what ${title} is set to.${missingSoundsNote(missing, "saved")}`);
+      say(missing.length > 0 ? "warn" : "ok", `${fmt("zaicode.settings.preset.holdsWhat", { name: preset.name, title })}${missingSoundsNote(missing, "saved")}`);
     });
 
   const exportOne = (preset: ZaicodePreset) =>
@@ -232,15 +238,15 @@ export function ZaicodePresetsPanel({
       const placed = await placeExportedPreset(folder, fileName, text, downloadZaicodeTextFile);
       const tone = missing.length > 0 ? "warn" : "ok";
       const notes = missingSoundsNote(missing, "exported");
-      if (placed.where === "folder") return say(tone, `Saved “${preset.name}” in the presets folder as ${placed.name}.${notes}`, placed.name);
-      const why = placed.fallback ? " The presets folder could not be written, so it was downloaded instead." : "";
-      say(placed.fallback ? "warn" : tone, `Saved “${preset.name}” as ${fileName}.${why}${notes}`);
+      if (placed.where === "folder") return say(tone, fmt("zaicode.settings.preset.savedInFolder", { name: preset.name, file: placed.name }) + notes, placed.name);
+      const why = placed.fallback ? fmt("zaicode.settings.preset.downloadedInstead") : "";
+      say(placed.fallback ? "warn" : tone, `${fmt("zaicode.settings.preset.savedAs", { name: preset.name, file: fileName })}${why}${notes}`);
     });
 
   const remove = (preset: ZaicodePreset) =>
     run(async () => {
       removeZaicodePreset(preset.id);
-      say("ok", `Deleted “${preset.name}”.`);
+      say("ok", fmt("zaicode.settings.preset.deletedQuote", { name: preset.name }));
     });
 
   const showText = (text: string) => {
@@ -249,7 +255,7 @@ export function ZaicodePresetsPanel({
     const target = read.preview.file.section;
     if (target !== section) {
       const other = zaicodePresetSection(target)?.title ?? target;
-      return say("warn", `This preset is for ${other}. Open Settings → ${other} and import it there.`);
+      return say("warn", fmt("zaicode.settings.preset.wrongPage", { other }));
     }
     setMessage(null);
     setPreviewName(read.preview.file.name);
@@ -261,7 +267,7 @@ export function ZaicodePresetsPanel({
   const pickFromFolder = (name: string) =>
     run(async () => {
       const text = await folder?.read(name);
-      if (text === null || text === undefined) return say("warn", `Could not read ${name}.`);
+      if (text === null || text === undefined) return say("warn", fmt("zaicode.settings.preset.couldNotRead", { name }));
       showText(text);
     });
 
@@ -273,25 +279,25 @@ export function ZaicodePresetsPanel({
       if (!added) return full();
       setPreview(null);
       const problems = notes.length > 0 ? ` ${notes.join(" ")}` : "";
-      if (!thenApply) return say(notes.length > 0 ? "warn" : "ok", `Added “${added.preset.name}” to the list.${problems}`);
-      saidOutcome(`Added and applied “${added.preset.name}”`, await applyPreset(env, added.preset));
+      if (!thenApply) return say(notes.length > 0 ? "warn" : "ok", `${fmt("zaicode.settings.preset.addedToList", { name: added.preset.name })}${problems}`);
+      saidOutcome(fmt("zaicode.settings.preset.addedApplied", { name: added.preset.name }), await applyPreset(env, added.preset));
     });
 
-  const reset = () => run(async () => saidOutcome(`${title} reset to the release defaults`, await resetSection(env, section)));
+  const reset = () => run(async () => saidOutcome(fmt("zaicode.settings.preset.resetDefaultsDone", { title }), await resetSection(env, section)));
 
   const takeBack = () =>
     run(async () => {
       const outcome = await undoLastApply(env, section);
-      if (outcome) saidOutcome(`Undid “${undo?.label ?? "the last change"}”`, outcome);
+      if (outcome) saidOutcome(fmt("zaicode.settings.preset.undid", { label: undo?.label ?? fmt("zaicode.settings.preset.lastChange") }), outcome);
     });
 
   return (
     <div className="flex flex-col gap-2 text-ui-xs" data-zaicode-presets-panel={section}>
       <div>
-        <div className="text-ui-base text-foreground">Presets · {title}</div>
+        <div className="text-ui-base text-foreground">{fmt("zaicode.settings.preset.panelTitle", { title })}</div>
         <p className="mt-0.5 text-foreground-subtle">
-          Save what this page is set to now, switch with one click, or share a preset as a file.
-          {section === "zaicodeSounds" ? " Your own sound files travel inside it." : ""}
+          {fmt("zaicode.settings.preset.panelIntro")}
+          {section === "zaicodeSounds" ? fmt("zaicode.settings.preset.soundsTravel") : ""}
         </p>
       </div>
       {preview ? (
@@ -317,13 +323,13 @@ export function ZaicodePresetsPanel({
             <input
               value={name}
               maxLength={60}
-              aria-label="Name for the new preset"
-              placeholder="Name, e.g. Night shift"
+              aria-label={fmt("zaicode.settings.preset.newNameLabel")}
+              placeholder={fmt("zaicode.settings.preset.newNamePlaceholder")}
               className="min-w-0 flex-1 border border-border bg-background px-1 py-px text-foreground"
               onChange={(event) => setName(event.target.value)}
             />
-            <button type="submit" className={button} disabled={busy} title="Save what this page is set to now as a new preset">
-              Save current
+            <button type="submit" className={button} disabled={busy} title={fmt("zaicode.settings.preset.saveCurrent")}>
+              {fmt("zaicode.settings.preset.saveCurrentButton")}
             </button>
           </form>
           {message ? (
@@ -331,14 +337,14 @@ export function ZaicodePresetsPanel({
               {message.text}
               {message.file && folder ? (
                 <button type="button" className={cn(button, "mt-1")} onClick={() => folder.show(message.file!)}>
-                  Show in folder
+                  {fmt("zaicode.settings.preset.showInFolder")}
                 </button>
               ) : null}
             </div>
           ) : null}
           <div role="list" className="flex max-h-72 flex-col overflow-y-auto border-y border-border/50">
             {presets.length === 0 ? (
-              <div className="py-2 text-foreground-subtlest">No presets yet. Save the current settings above, or import a file.</div>
+              <div className="py-2 text-foreground-subtlest">{fmt("zaicode.settings.preset.noPresetsYet")}</div>
             ) : (
               presets.map((preset) => (
                 <PresetRow
@@ -360,21 +366,21 @@ export function ZaicodePresetsPanel({
           <div className="flex flex-wrap items-center gap-1">
             <button type="button" className={button} disabled={busy} onClick={pick}>
               <Upload className="size-3" />
-              Import file…
+              {fmt("zaicode.settings.preset.importFile")}
             </button>
             <button
               type="button"
               className={armed === "reset" ? armedButton : button}
               disabled={busy}
-              title={`Every ${title} setting back to the release default; Undo brings the current ones back`}
+              title={fmt("zaicode.settings.preset.resetAllTitle", { title })}
               onClick={() => (armed === "reset" ? (setArmed(null), void reset()) : setArmed("reset"))}
             >
-              {armed === "reset" ? "Click again to reset" : "Reset to defaults"}
+              {armed === "reset" ? fmt("zaicode.settings.preset.clickAgainReset") : fmt("zaicode.settings.preset.resetDefaults")}
             </button>
             {undo ? (
-              <button type="button" className={cn(button, "ml-auto max-w-[14rem]")} disabled={busy} title="Put back what the last apply replaced" onClick={() => void takeBack()}>
+              <button type="button" className={cn(button, "ml-auto max-w-[14rem]")} disabled={busy} title={fmt("zaicode.settings.preset.putBackTitle")} onClick={() => void takeBack()}>
                 <Undo2 className="size-3 shrink-0" />
-                <span className="truncate">Undo “{undo.label}”</span>
+                <span className="truncate">{fmt("zaicode.settings.preset.undoLabel", { label: undo.label })}</span>
               </button>
             ) : null}
           </div>

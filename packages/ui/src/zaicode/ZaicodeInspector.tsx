@@ -87,6 +87,7 @@ export function ZaicodeInspector({
   onOpenSession,
 }: ZaicodeInspectorProps) {
   const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const { groups: poolGroups, loading: poolsLoading } = useZaicodePoolGroups();
   // A pool the agent names but this machine does not have (a fresh machine whose
   // router is not set up yet) is not "selected": its tasks would fail at dispatch.
@@ -204,7 +205,7 @@ export function ZaicodeInspector({
             <Button
               size="icon-sm"
               variant="ghost"
-              title="duplicate"
+              title={fmt("zaicode.inspector.duplicate")}
               disabled={busy}
               onClick={() => onDuplicate(selectedAgent.id)}
             >
@@ -213,7 +214,7 @@ export function ZaicodeInspector({
             <Button
               size="icon-sm"
               variant="ghost"
-              title="delete"
+              title={fmt("zaicode.inspector.delete")}
               disabled={busy}
               onClick={() => onRemoveAgent(selectedAgent.id)}
             >

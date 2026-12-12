@@ -1,6 +1,7 @@
 import type { ZaicodeScreenMode } from "@zcode/shared";
 import { DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem } from "@/components/ui/dropdown-menu.js";
 import { setZaicodeScreen, setZaicodeSize, useZaicodeAppearance, type ZaicodeSizeMode } from "./zaicodeAppearance.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 /**
  * SRC-062: how ZAICODE draws for the screen it is on. Pixel mode is made for a
@@ -10,15 +11,15 @@ import { setZaicodeScreen, setZaicodeSize, useZaicodeAppearance, type ZaicodeSiz
  * window moves to another monitor.
  */
 
-const SCREEN_CHOICES: readonly { value: ZaicodeScreenMode; label: string; hint: string }[] = [
-  { value: "auto", label: "Screen: auto", hint: "Pixels on a Full HD screen, smooth on a 2K-4K screen scaled 150 % and up" },
-  { value: "pixel", label: "Screen: pixels", hint: "Always pixel mode: 1:1 device pixels, bitmap fonts, no antialiasing" },
-  { value: "smooth", label: "Screen: smooth", hint: "Windows scaling, smooth icons and images" },
+const SCREEN_CHOICES: readonly { value: ZaicodeScreenMode; label: string; hint: string; labelId: string; hintId: string }[] = [
+  { value: "auto", label: "Screen: auto", hint: "Pixels on a Full HD screen, smooth on a 2K-4K screen scaled 150 % and up", labelId: "zaicode.screenMenu.autoLabel", hintId: "zaicode.screenMenu.autoHint" },
+  { value: "pixel", label: "Screen: pixels", hint: "Always pixel mode: 1:1 device pixels, bitmap fonts, no antialiasing", labelId: "zaicode.screenMenu.pixelsLabel", hintId: "zaicode.screenMenu.pixelsHint" },
+  { value: "smooth", label: "Screen: smooth", hint: "Windows scaling, smooth icons and images", labelId: "zaicode.screenMenu.smoothLabel", hintId: "zaicode.screenMenu.smoothHint" },
 ];
-const SIZE_CHOICES: readonly { value: ZaicodeSizeMode; label: string; hint: string }[] = [
-  { value: "auto", label: "Size: auto", hint: "Compact on a small screen (a 1366x768 laptop, Full HD at 150 %)" },
-  { value: "normal", label: "Size: normal", hint: "The normal text sizes" },
-  { value: "compact", label: "Size: compact", hint: "Every interface text one pixel smaller" },
+const SIZE_CHOICES: readonly { value: ZaicodeSizeMode; label: string; hint: string; labelId: string; hintId: string }[] = [
+  { value: "auto", label: "Size: auto", hint: "Compact on a small screen (a 1366x768 laptop, Full HD at 150 %)", labelId: "zaicode.screenMenu.sizeAutoLabel", hintId: "zaicode.screenMenu.sizeAutoHint" },
+  { value: "normal", label: "Size: normal", hint: "The normal text sizes", labelId: "zaicode.screenMenu.sizeNormalLabel", hintId: "zaicode.screenMenu.sizeNormalHint" },
+  { value: "compact", label: "Size: compact", hint: "Every interface text one pixel smaller", labelId: "zaicode.screenMenu.sizeCompactLabel", hintId: "zaicode.screenMenu.sizeCompactHint" },
 ];
 
 /** Screen mode: the window's look at once; the 1:1 text scale of pixel mode on the next start. */
@@ -29,23 +30,28 @@ function chooseScreen(mode: ZaicodeScreenMode): void {
 }
 
 export function ZaicodeScreenMenuItems() {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const { screen, crisp, size, compact } = useZaicodeAppearance();
   return (
     <>
       <DropdownMenuLabel className="text-foreground-subtle" data-zaicode-screen-state={crisp ? "pixel" : "smooth"}>
-        Now: {crisp ? "pixels" : "smooth"}, {compact ? "compact" : "normal"} size
+        {fmt("zaicode.screenMenu.nowLine", {
+          mode: fmt(crisp ? "zaicode.screenMenu.nowPixels" : "zaicode.screenMenu.nowSmooth"),
+          size: fmt(compact ? "zaicode.screenMenu.nowCompact" : "zaicode.screenMenu.nowNormal"),
+        })}
       </DropdownMenuLabel>
       <DropdownMenuRadioGroup value={screen} onValueChange={(value) => chooseScreen(value as ZaicodeScreenMode)}>
         {SCREEN_CHOICES.map((choice) => (
-          <DropdownMenuRadioItem key={choice.value} value={choice.value} title={choice.hint} onSelect={(event) => event.preventDefault()}>
-            {choice.label}
+          <DropdownMenuRadioItem key={choice.value} value={choice.value} title={fmt(choice.hintId)} onSelect={(event) => event.preventDefault()}>
+            {fmt(choice.labelId)}
           </DropdownMenuRadioItem>
         ))}
       </DropdownMenuRadioGroup>
       <DropdownMenuRadioGroup value={size} onValueChange={(value) => setZaicodeSize(value as ZaicodeSizeMode)}>
         {SIZE_CHOICES.map((choice) => (
-          <DropdownMenuRadioItem key={choice.value} value={choice.value} title={choice.hint} onSelect={(event) => event.preventDefault()}>
-            {choice.label}
+          <DropdownMenuRadioItem key={choice.value} value={choice.value} title={fmt(choice.hintId)} onSelect={(event) => event.preventDefault()}>
+            {fmt(choice.labelId)}
           </DropdownMenuRadioItem>
         ))}
       </DropdownMenuRadioGroup>

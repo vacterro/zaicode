@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { cn } from "@/components/lib/utils.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 /**
  * Asking for a name inside the window (T-128). `window.prompt` does not exist in the desktop app -- it throws
@@ -38,6 +39,8 @@ export function ZaicodeNameField({
   onSubmit: (name: string) => void;
   onCancel: () => void;
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const [draft, setDraft] = useState(initial);
   // A blur that comes from pressing Escape must not count as an accept; Enter and the button both go through submit().
   const done = useRef(false);
@@ -82,7 +85,7 @@ export function ZaicodeNameField({
       />
       <div className="flex items-center justify-end gap-1">
         <button type="button" className={buttonClass} onClick={cancel}>
-          Cancel
+          {fmt("zaicode.settings.engines.cancel")}
         </button>
         <button type="submit" className={cn(buttonClass, "border-[var(--zaicode-highlight,var(--color-border-hover))] text-foreground")}>
           {confirmLabel}

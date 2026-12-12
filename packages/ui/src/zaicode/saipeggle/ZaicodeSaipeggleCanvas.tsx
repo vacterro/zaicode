@@ -11,7 +11,8 @@ import {
   type SpgGame,
 } from "./saipeggleGame.js";
 import type { SpgLevelSpec } from "./saipeggleLevels.js";
-import { SPG_CANNON, SPG_H, SPG_W, type SaipeggleSettings } from "./saipeggleModel.js";
+import { SPG_CANNON, SPG_H, SPG_POWER_INFO, SPG_W, type SaipeggleSettings } from "./saipeggleModel.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { playSaipeggleCues, playSaipeggleFeverMusic, stopSaipeggleMusic } from "./saipeggleSound.js";
 
 /**
@@ -70,6 +71,14 @@ function useColors(mode: SaipeggleSettings["colors"]): React.MutableRefObject<Sp
 }
 
 export function ZaicodeSaipeggleCanvas({ spec, settings, best, onWin, onNext, onMenu }: SaipeggleCanvasProps) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
+  const powerInfo = SPG_POWER_INFO[spec.power];
+  const levelNameOf = (sp: SpgLevelSpec) => {
+    const base = sp.name.startsWith("zaicode.saipeggle.") ? fmt(sp.name) : sp.name;
+    const suffix = sp.nameSuffixId ? fmt(sp.nameSuffixId) : "";
+    return `${base}${suffix}${sp.nameSuffixText ?? ""}`;
+  };
   const host = useRef<HTMLDivElement | null>(null);
   const canvas = useRef<HTMLCanvasElement | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -86,8 +95,8 @@ export function ZaicodeSaipeggleCanvas({ spec, settings, best, onWin, onNext, on
   const { scale, dpr } = useScale(host, settings.scale);
   const colors = useColors(settings.colors);
   const game = useRef<SpgGame | null>(null);
-  const handlers = useRef({ onWin, onNext, onMenu, best });
-  handlers.current = { onWin, onNext, onMenu, best };
+  const handlers = useRef({ onWin, onNext, onMenu, best, fmt, powerInfo, spec });
+  handlers.current = { onWin, onNext, onMenu, best, fmt, powerInfo, spec };
 
   useEffect(() => {
     game.current = createSaipeggleGame(spec, settings, attempt);
@@ -165,7 +174,11 @@ export function ZaicodeSaipeggleCanvas({ spec, settings, best, onWin, onNext, on
           guideKey = key;
           guide = saipeggleGuide(g);
         }
-        drawSaipeggle(ctx, g, colors.current, { guide, paused: pausedRef.current, time: now / 1000, best: handlers.current.best });
+        const hfmt = handlers.current.fmt;
+        const hInfo = handlers.current.powerInfo;
+        const hSpec = handlers.current.spec;
+        const hLevel = hSpec.name.startsWith("zaicode.saipeggle.") ? hfmt(hSpec.name) : hSpec.name;
+        drawSaipeggle(ctx, g, colors.current, { guide, paused: pausedRef.current, time: now / 1000, best: handlers.current.best, fmt: hfmt, levelName: `${hLevel}${hSpec.nameSuffixId ? hfmt(hSpec.nameSuffixId) : ""}${hSpec.nameSuffixText ?? ""}`, powerName: hfmt(hInfo.nameId), powerMaster: hfmt(hInfo.masterId), powerShort: hfmt(hInfo.shortId) });
         if (g.cues.length > 0) {
           if (g.settings.feverMusic && g.cues.some((cue) => cue.id === "saipeggle.fever")) playSaipeggleFeverMusic();
           playSaipeggleCues(g.cues);
@@ -201,7 +214,7 @@ export function ZaicodeSaipeggleCanvas({ spec, settings, best, onWin, onNext, on
         height={SPG_H}
         tabIndex={0}
         style={{ ...cssSize, imageRendering: "pixelated", cursor: "crosshair", outline: "none" }}
-        aria-label="SAIPEGGLE: aim with the mouse, click or Space to fire, P to pause, R to retry, Esc for the menu"
+        aria-label={fmt("zaicode.saipeggle.canvas.ariaLabel")}
         onPointerMove={(event) => {
           const g = game.current;
           if (!g || pausedRef.current || (g.phase !== "aim" && g.phase !== "intro")) return;

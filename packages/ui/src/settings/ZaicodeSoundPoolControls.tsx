@@ -4,6 +4,7 @@ import { playZaicodeSoundFile } from "@/zaicode/zaicodeSoundEvents.js";
 import { setZaicodeSoundSelectionMode, toggleZaicodePoolMember } from "@/zaicode/zaicodeSoundPoolActions.js";
 import type { ZaicodeSoundEventDef, ZaicodeSoundEventSetting } from "@/zaicode/zaicodeSoundSettingsModel.js";
 import { ZaicodePoolMembers } from "./ZaicodePoolMembers.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 export { ZaicodePoolSummary } from "./ZaicodePoolMembers.js";
 
@@ -16,14 +17,16 @@ export { ZaicodePoolSummary } from "./ZaicodePoolMembers.js";
  * back to single, the heaviest member becomes the sound, and the pool is kept for the next switch.
  */
 export function ZaicodePoolModeButton({ event, row }: { event: ZaicodeSoundEventDef; row: ZaicodeSoundEventSetting }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string) => intl.formatMessage({ id });
   const pool = row.soundMode === "pool";
   return (
     <button
       type="button"
       data-zaicode-pool-mode={pool ? "pool" : "single"}
       aria-pressed={pool}
-      aria-label={pool ? "Sound mode: pool (click for a single sound)" : "Sound mode: single (click for a pool)"}
-      title={pool ? "Pool: several sounds chosen by weight. Click: one sound for this event (the heaviest member)." : "Single: one sound for this event. Click: a pool of sounds chosen by weight, starting with this one."}
+      aria-label={pool ? fmt("zaicode.settings.soundPool.modePool") : fmt("zaicode.settings.soundPool.modeSingle")}
+      title={pool ? fmt("zaicode.settings.soundPool.poolTitle") : fmt("zaicode.settings.soundPool.singleTitle")}
       className={cn(
         "flex size-5 items-center justify-center border text-[10px] leading-none",
         pool
@@ -44,6 +47,7 @@ const PREVIEW_CHANNEL = "pool-member";
  * sounds (T-127), the members are listed under it (ZaicodePoolMembers).
  */
 export function ZaicodePoolControls({ event, row }: { event: ZaicodeSoundEventDef; row: ZaicodeSoundEventSetting }) {
+  const { intl } = useZCodeIntl();
   if (row.soundMode !== "pool") return null;
   return (
     <ZaicodePoolMembers
@@ -56,7 +60,7 @@ export function ZaicodePoolControls({ event, row }: { event: ZaicodeSoundEventDe
           value=""
           onChange={() => undefined}
           previewGainDb={row.gainDb}
-          multi={{ members: row.pool.map((entry) => entry.id), label: "Add sounds to the pool…", onToggle: (sound) => toggleZaicodePoolMember(event.id, sound) }}
+          multi={{ members: row.pool.map((entry) => entry.id), label: intl.formatMessage({ id: "zaicode.settings.soundPool.addSounds" }), onToggle: (sound) => toggleZaicodePoolMember(event.id, sound) }}
         />
       }
     />

@@ -37,7 +37,7 @@ function formatBytes(bytes: number): string {
 }
 
 // T-748 / MODE2-37 §7: retention is opt-in; the default keeps history forever.
-const RETENTION_OPTIONS: readonly { value: number; label: string }[] = [
+const RETENTION_OPTIONS: readonly { value: number; label: string; labelId?: string }[] = [
   { value: 5, label: "5m" },
   { value: 15, label: "15m" },
   { value: 30, label: "30m" },
@@ -47,11 +47,12 @@ const RETENTION_OPTIONS: readonly { value: number; label: string }[] = [
   { value: 1440, label: "24h" },
   { value: 10080, label: "7d" },
   { value: 43200, label: "30d" },
-  { value: 0, label: "Never (Default)" },
+  { value: 0, label: "Never (Default)", labelId: "zaicode.storageSettingsSection.neverDefault" },
 ];
 
 export function ZaicodeStorageSettingsSection() {
   const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const baseServices = useBaseWorkspaceServices();
   const agentService = baseServices?.zcodeAgentService;
 
@@ -429,9 +430,7 @@ export function ZaicodeStorageSettingsSection() {
             {storage ? formatBytes(storage.dbSizeBytes) : "—"}
           </span>
           <span className="text-ui-xs text-foreground-subtle">
-            WAL: {storage ? formatBytes(storage.walSizeBytes) : "—"} | SHM:{" "}
-            {storage ? formatBytes(storage.shmSizeBytes) : "—"} | Total:{" "}
-            {storage ? formatBytes(storage.totalSizeBytes) : "—"}
+            {fmt("zaicode.storageSettingsSection.walShmTotal", { wal: storage ? formatBytes(storage.walSizeBytes) : "—", shm: storage ? formatBytes(storage.shmSizeBytes) : "—", total: storage ? formatBytes(storage.totalSizeBytes) : "—" })}
           </span>
         </div>
 
@@ -447,8 +446,7 @@ export function ZaicodeStorageSettingsSection() {
             {storage ? formatBytes(storage.reclaimableBytes) : "—"}
           </span>
           <span className="text-ui-xs text-foreground-subtle">
-            Freelist: {storage ? storage.freelistCount.toLocaleString() : "—"} pages (
-            {storage ? formatBytes(storage.freelistCount * storage.pageSize) : "—"})
+            {fmt("zaicode.storageSettingsSection.freelistPages", { pages: storage ? storage.freelistCount.toLocaleString() : "—", size: storage ? formatBytes(storage.freelistCount * storage.pageSize) : "—" })}
           </span>
         </div>
 
@@ -464,7 +462,7 @@ export function ZaicodeStorageSettingsSection() {
             {storage ? storage.totalSessions.toLocaleString() : "—"}
           </span>
           <span className="text-ui-xs text-foreground-subtle">
-            Indexed SQLite session records
+            {fmt("zaicode.storageSettingsSection.indexedSqliteSessionRecords")}
           </span>
         </div>
 
@@ -482,9 +480,9 @@ export function ZaicodeStorageSettingsSection() {
               : intl.formatMessage({ id: "settings.zaicodeStorage.unknown", defaultMessage: "Unknown" })}
           </span>
           <span className="text-ui-xs text-foreground-subtle">
-            Protected/active: {storage?.eligibleSessionsKnown === true
+            {fmt("zaicode.storageSettingsSection.protectedActive", { count: storage?.eligibleSessionsKnown === true
               ? storage.activeOrProtectedSessions.toLocaleString()
-              : intl.formatMessage({ id: "settings.zaicodeStorage.unknown", defaultMessage: "Unknown" })}
+              : intl.formatMessage({ id: "settings.zaicodeStorage.unknown", defaultMessage: "Unknown" }) })}
           </span>
         </div>
       </div>
@@ -538,7 +536,7 @@ export function ZaicodeStorageSettingsSection() {
               })}
             </span>
             <span className="text-foreground-subtle">
-              (Current: {config?.retentionMinutes === 0 ? "Unlimited" : `${config?.retentionMinutes} minutes`})
+              {fmt("zaicode.storageSettingsSection.current", { minutes: config?.retentionMinutes === 0 ? fmt("zaicode.storageSettingsSection.unlimited") : fmt("zaicode.storageSettingsSection.minutes", { minutes: config?.retentionMinutes ?? "—" }) })}
             </span>
           </div>
 
@@ -557,7 +555,7 @@ export function ZaicodeStorageSettingsSection() {
                   )}
                   onClick={() => void handleSelectRetention(option.value)}
                 >
-                  {option.label}
+                  {option.labelId ? fmt(option.labelId) : option.label}
                 </button>
               );
             })}

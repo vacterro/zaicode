@@ -19,6 +19,7 @@ import {
 import { useZaicodeAutoContinue } from "./zaicodeAutoContinue.js";
 import { ZaicodeRightClickSettings } from "./ZaicodePrefControls.js";
 import { openZaicodeSettings } from "./zaicodeActions.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 /**
  * Fresh REQ-001: one predictable interaction contract (was SRC-135/T-201/T-217).
@@ -35,13 +36,17 @@ import { openZaicodeSettings } from "./zaicodeActions.js";
  * so every surface that prints "what Auto retry is doing now" can be checked against it instead of
  * re-deriving its own string (SRC-161:REQ-002).
  */
-export function zaicodeAutoRetryTitle(effective: ReturnType<typeof zaicodeEffectiveAutoRetry>): string {
+export function zaicodeAutoRetryTitle(effective: ReturnType<typeof zaicodeEffectiveAutoRetry>, fmt?: (id: string, values?: Record<string, string | number>) => string): string {
+  if (fmt) return effective.enabled ? fmt("zaicode.autoRetryButton.onTitle") : fmt("zaicode.autoRetryButton.offTitle", { reason: effective.reason ?? "" });
   return effective.enabled
     ? "Auto retry on — a failed turn is sent again by itself"
-    : `Auto retry off · ${effective.reason}`;
+    : `Auto retry off · ${effective.reason ?? ""}`;
 }
 
 export function ZaicodeAutoRetryButton({ projectKey, sessionId }: { projectKey: string; sessionId?: string | null }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
+
   const prefs = useZaicodeUiPrefs();
   const update = useZaicodeUiPrefs((state) => state.update);
   const sessionMode = useZaicodeAutoContinue((state) => sessionId ? state.modes[sessionId] : undefined);
@@ -54,9 +59,9 @@ export function ZaicodeAutoRetryButton({ projectKey, sessionId }: { projectKey: 
   const [failed, setFailed] = useState(false);
   const lockRef = useRef(false);
   const failTimer = useRef<number | null>(null);
-  const baseTitle = zaicodeAutoRetryTitle(effective);
-  const title = pending ? "Saving auto retry…" : failed ? `Auto retry save failed — restored ${effective.preference ? "ON" : "OFF"} · ${effectiveLabel}` : baseTitle;
-  const scopeTitle = `Effective: ${effectiveLabel} (${effective.preference ? "ON" : "OFF"}). The switch always edits the scope that owns this answer; Inherit clears the override.`;
+  const baseTitle = zaicodeAutoRetryTitle(effective, fmt);
+  const title = pending ? fmt("zaicode.autoRetryButton.saving") : failed ? fmt("zaicode.autoRetryButton.saveFailedToast", { state: effective.preference ? fmt("zaicode.automationStatus.onWord") : fmt("zaicode.automationStatus.offWord"), label: effectiveLabel }) : baseTitle;
+  const scopeTitle = fmt("zaicode.autoRetryButton.effectiveLine", { label: effectiveLabel, state: effective.preference ? fmt("zaicode.automationStatus.onWord") : fmt("zaicode.automationStatus.offWord") });
   const toggleEffective = () => {
     if (lockRef.current) return;
     lockRef.current = true;
@@ -106,9 +111,9 @@ export function ZaicodeAutoRetryButton({ projectKey, sessionId }: { projectKey: 
       data-composer-collapse-priority="4"
     >
       <ZaicodeRightClickSettings
-        title="Auto retry"
+        title={fmt("zaicode.autoRetryButton.title")}
         preferenceKey="retry"
-        hint="Left-click turns Auto retry on or off here; the label beside it says which scope owns the answer. Right-click opens this panel."
+        hint={fmt("zaicode.autoRetryButton.hint")}
         panel={<ZaicodeAutoRetryPanel effectiveLabel={effectiveLabel} preference={effective.preference} />}
         side="top"
       >
@@ -141,10 +146,10 @@ export function ZaicodeAutoRetryButton({ projectKey, sessionId }: { projectKey: 
           {effectiveLabel}
         </span>
       </ControlHintTooltip>
-      {effectiveScope !== "global" ? <Button type="button" variant="ghost" size="sm" className="px-1 text-ui-xs group-data-[composer-compact=true]/retry:hidden" title="Remove this override and inherit" onClick={() => {
+      {effectiveScope !== "global" ? <Button type="button" variant="ghost" size="sm" className="px-1 text-ui-xs group-data-[composer-compact=true]/retry:hidden" title={fmt("zaicode.autoRetryButton.removeOverrideTitle")} onClick={() => {
         if (effectiveScope === "session" && sessionId) { const next = { ...prefs.autoRetrySessions }; delete next[sessionId]; update({ autoRetrySessions: next }); }
         else if (effectiveScope === "project") { const next = { ...prefs.autoRetryProjects }; delete next[projectKey]; update({ autoRetryProjects: next }); }
-      }}>Inherit</Button> : null}
+      }}>{fmt("zaicode.autoRetryButton.inherit")}</Button> : null}
     </div>
   );
 }
@@ -157,13 +162,13 @@ export function ZaicodeAutoRetryPanel({
   effectiveLabel: string;
   preference: boolean;
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   return (
     <div className="flex max-w-[260px] flex-col items-start gap-1 text-ui-sm">
-      <span>
-        Effective now: {effectiveLabel} ({preference ? "ON" : "OFF"}). Inherit clears the override.
-      </span>
+      <span>{fmt("zaicode.autoRetryButton.panelLine", { label: effectiveLabel, state: preference ? fmt("zaicode.automationStatus.onWord") : fmt("zaicode.automationStatus.offWord") })}</span>
       <Button type="button" variant="ghost" size="sm" className="px-1 text-ui-xs" onClick={() => openZaicodeSettings("zaicodeWorkers")}>
-        Open retry settings
+        {fmt("zaicode.autoRetryButton.openSettings")}
       </Button>
     </div>
   );

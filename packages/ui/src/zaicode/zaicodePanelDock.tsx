@@ -5,6 +5,7 @@ import { create } from "zustand";
 import { terminalControl } from "@/terminal/terminalOutputTap.js";
 import { zaicodeDockForPoint, type ZaicodeDockEdge } from "./zaicodeWorkerLayout.js";
 import { useZaicodeWorkerPrefs } from "./zaicodeWorkerPrefs.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 /**
  * Docking the WORKERS panel to an edge of the workspace body (SRC-046): the
@@ -28,6 +29,13 @@ export const ZAICODE_DOCK_LABEL: Record<ZaicodeDockEdge, string> = {
   left: "Left side (vertical)",
   top: "Top",
 };
+
+export const ZAICODE_DOCK_LABEL_IDS: Record<ZaicodeDockEdge, string> = {
+  bottom: "zaicode.dockLabel.bottom",
+  right: "zaicode.dockLabel.right",
+  left: "zaicode.dockLabel.left",
+  top: "zaicode.dockLabel.top",
+};
 export const ZAICODE_DOCK_BORDER: Record<ZaicodeDockEdge, string> = { bottom: "border-t", top: "border-b", left: "border-r", right: "border-l" };
 export const ZAICODE_DOCK_HANDLE: Record<ZaicodeDockEdge, string> = {
   bottom: "inset-x-0 -top-1 h-2 cursor-ns-resize",
@@ -50,12 +58,13 @@ export function ZaicodeWorkersPanelResizeHandle({ dock, collapsed, onResize, onM
   onResize: (event: React.PointerEvent) => void;
   onMaximize: () => void;
 }) {
+  const { intl } = useZCodeIntl();
   if (collapsed) return null;
   return <div
     role="separator"
     aria-orientation={dock === "left" || dock === "right" ? "vertical" : "horizontal"}
-    aria-label="Resize the WORKERS panel (double-click: maximize)"
-    title="Drag to resize · double-click: maximize / restore"
+    aria-label={intl.formatMessage({ id: "zaicode.dockResize.ariaLabel" })}
+    title={intl.formatMessage({ id: "zaicode.dockResize.title" })}
     className={cn("absolute z-10 hover:bg-[var(--zaicode-highlight,var(--color-border-hover))]/40", ZAICODE_DOCK_HANDLE[dock])}
     onPointerDown={onResize}
     onDoubleClick={onMaximize}
@@ -73,6 +82,7 @@ export function redrawZaicodeWorkers(ids: readonly string[]): void {
 }
 
 export function ZaicodeWorkersDockMenuItems() {
+  const { intl } = useZCodeIntl();
   return (
     <>
       {(Object.keys(ZAICODE_DOCK_LABEL) as ZaicodeDockEdge[]).map((edge) => {
@@ -80,7 +90,7 @@ export function ZaicodeWorkersDockMenuItems() {
         return (
           <ContextMenuItem key={edge} onSelect={() => setZaicodeWorkersDock(edge)}>
             <Icon className="size-4" />
-            Dock: {ZAICODE_DOCK_LABEL[edge]}
+            {intl.formatMessage({ id: "zaicode.dockMenu.itemLabel" }, { label: intl.formatMessage({ id: ZAICODE_DOCK_LABEL_IDS[edge] }) })}
           </ContextMenuItem>
         );
       })}
