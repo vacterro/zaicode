@@ -96,4 +96,5 @@ test("T813-M5: the agent service syncs before every send, and the host wires REV
   assert.match(send.slice(0, 400), /await syncQualityMirror\(client, params\);/);
   const node = readFileSync(new URL("../src/node.ts", import.meta.url), "utf8");
   assert.match(node, /zaicodeAuditService\.reviewerPolicy\(workspaceKey\)\.mode !== "off"/);
+  assert.match(node, /setReviewerPolicyListener\(\(\) => void zcodeAgentService\.syncIndependentReview\(\)\)/);
 });

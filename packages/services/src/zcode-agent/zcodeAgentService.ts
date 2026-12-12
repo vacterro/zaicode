@@ -1102,7 +1102,11 @@ function resolveOffPeakToolSelection(
 }
 export function createZCodeAgentService(
   options?: CreateZCodeAgentServiceOptions,
-): IZCodeAgentService & { disposeAllAndWait(): Promise<void> } {
+): IZCodeAgentService & {
+  disposeAllAndWait(): Promise<void>;
+  /** T-813: the REV switch changed; every running CLI learns it now, mid-turn included. */
+  syncIndependentReview(): Promise<void>;
+} {
   const processManager = new ZCodeAgentProcessManager(options);
   // Windows indicator 与 macOS producer lifecycle client 共用已校验、去重的 sideband facts。
   const cuaOperationTurnTracker =
@@ -3684,6 +3688,11 @@ export function createZCodeAgentService(
       );
     },
 
+    async syncIndependentReview(): Promise<void> {
+      const running = [...activeClientsByWorkspaceKey.values()].filter((entry) => !entry.client.isDisposed);
+      await Promise.all(running.map((entry) => syncQualityMirror(entry.client, entry.workspace)));
+    },
+
     async getWorkspaceRuntimeIdentity(params: ZCodeAgentWorkspaceTarget) {
       // 查询 runtime identity 只能观察现有进程，不能把 dormant workspace 变成活动进程。
       await getReadOnlyClient(params, "existing-only");
@@ -5306,6 +5315,9 @@ export function createZCodeAgentService(
 
     async sendConversationCommandV4(params: ZCodeAgentConversationCommandParams) {
       const client = await getClient(params);
+      // T-813: the composer sends here, not through sendPrompt. Another window may have
+      // switched REV since; Stop alone never waits for it.
+      if (params.envelope.type !== "stop") await syncQualityMirror(client, params);
       const planPayload = params.envelope.payload as {
         planEnabled?: boolean;
         config?: { planEnabled?: boolean };

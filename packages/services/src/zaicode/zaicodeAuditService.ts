@@ -249,6 +249,7 @@ export class ZaicodeAuditService implements IZaicodeAuditService {
   private readonly reviewerDisabledListeners = new Set<
     (workspaceKey: string | null) => Promise<void> | void
   >();
+  private reviewerPolicyListener: (() => void) | null = null;
   private auditLoopDispatchFilter: ((job: ZaicodeJob) => Promise<boolean> | boolean) | null = null;
 
   constructor(private readonly deps: ZaicodeAuditServiceDeps) {
@@ -257,6 +258,20 @@ export class ZaicodeAuditService implements IZaicodeAuditService {
       const batch = this.findBatchDirect(batchId);
       return batch?.workerCapacity ?? null;
     });
+  }
+
+  /**
+   * T-813: told after each write that can change a REV decision, in either
+   * direction, so running agents learn it without waiting for their next start.
+   */
+  setReviewerPolicyListener(listener: () => void): void {
+    this.reviewerPolicyListener = listener;
+  }
+
+  /** Writes settings that carry the REV decision, then announces them. */
+  private writeReviewerSettings(settings: SmartSettings): void {
+    ZaicodeAuditService.writeJsonAtomic(this.settingsPath(), settings);
+    this.reviewerPolicyListener?.();
   }
 
   /**
@@ -2217,7 +2232,7 @@ export class ZaicodeAuditService implements IZaicodeAuditService {
 
   async setAutoAudits(enabled: boolean): Promise<{ autoAudits: boolean }> {
     // AUTO 的项目续跑与 A3 审计准入必须分开，关闭审计不能关闭已有工作。
-    ZaicodeAuditService.writeJsonAtomic(this.settingsPath(), { ...this.readSmartSettings(), autoAudits: enabled });
+    this.writeReviewerSettings({ ...this.readSmartSettings(), autoAudits: enabled });
     if (!enabled) await this.enforceReviewerOff(null);
     return { autoAudits: enabled };
   }
@@ -2258,7 +2273,7 @@ export class ZaicodeAuditService implements IZaicodeAuditService {
     const next = { ...current, autoProjects };
     // 项目单独启用不能重置其他项目的审计配额，也不能把全局 OFF 改成 ON。
     if (!next.runId && resolveZaicodeAutoPolicy(next, key).smartMode) next.runId = randomUUID();
-    ZaicodeAuditService.writeJsonAtomic(this.settingsPath(), next);
+    this.writeReviewerSettings(next);
     if (resolveZaicodeReviewerPolicy(next, key).mode === "off") {
       await this.enforceReviewerOff(key);
     }
@@ -2305,7 +2320,7 @@ export class ZaicodeAuditService implements IZaicodeAuditService {
       if (Object.values(project).some((value) => value !== undefined)) autoProjects[key] = project;
       else delete autoProjects[key];
       const updated = { ...current, autoProjects };
-      ZaicodeAuditService.writeJsonAtomic(this.settingsPath(), updated);
+      this.writeReviewerSettings(updated);
       if (resolveZaicodeReviewerPolicy(updated, key).mode === "off") {
         await this.enforceReviewerOff(key);
       }
@@ -2327,7 +2342,7 @@ export class ZaicodeAuditService implements IZaicodeAuditService {
       next.reviewerLastEnabledMode = normalized;
       next.autoAudits = true;
     }
-    ZaicodeAuditService.writeJsonAtomic(this.settingsPath(), next);
+    this.writeReviewerSettings(next);
     if (normalized === "off" || normalized === null) {
       await this.enforceReviewerOff(null);
     }

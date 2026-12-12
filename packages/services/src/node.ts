@@ -2677,6 +2677,8 @@ export function createLocalServices(options: {
   });
   resolveIndependentReviewForWorkspace = async (workspaceKey) =>
     zaicodeAuditService.reviewerPolicy(workspaceKey).mode !== "off";
+  // A settings click must not wait for (or fail on) an agent; the next send retries.
+  zaicodeAuditService.setReviewerPolicyListener(() => void zcodeAgentService.syncIndependentReview());
   zaicodeAuditService.setAuditLoopDispatchFilter((job) =>
     zaicodeAuditLoopService.canDispatchJob(job),
   );
