@@ -52,10 +52,12 @@ export function ZaicodeOverflowRow({
     const outer = outerRef.current;
     const row = rowRef.current;
     if (!outer || !row) return;
-    const record = (element: Element): boolean => {
+    const record = (element: Element, box?: readonly ResizeObserverSize[]): boolean => {
       const key = (element as HTMLElement).dataset.overflowKey;
       if (!key) return false;
-      const size = (element as HTMLElement).offsetWidth;
+      // The observer hands over the border box; reading offsetWidth there
+      // forced a fresh layout whenever another observer had changed the page.
+      const size = box?.[0] ? Math.round(box[0].inlineSize) : (element as HTMLElement).offsetWidth;
       if (widths.current.get(key) === size) return false;
       widths.current.set(key, size);
       return true;
@@ -68,7 +70,7 @@ export function ZaicodeOverflowRow({
       let changed = false;
       for (const entry of entries) {
         if (entry.target === outer) setWidth(outer.clientWidth);
-        else if (record(entry.target)) changed = true;
+        else if (record(entry.target, entry.borderBoxSize)) changed = true;
       }
       if (changed) setMeasuredVersion((version) => version + 1);
     });

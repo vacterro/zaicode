@@ -1829,8 +1829,24 @@ function ConversationStatusPanelImpl({
     onVariantChange?.("mini");
   }, [onVariantChange]);
 
+  // T-810: `model` changes on every event of a running turn. The observer
+  // already follows the mini capsule's size, so it is rebuilt (with a forced
+  // layout read) only when the capsule element itself is a different one.
+  const miniObserved = useRef<{ element: HTMLElement; observer: ResizeObserver } | null>(null);
+  useEffect(
+    () => () => {
+      miniObserved.current?.observer.disconnect();
+      miniObserved.current = null;
+    },
+    [],
+  );
   useEffect(() => {
     const element = miniMeasureRef.current;
+    if (miniObserved.current?.element === element) {
+      return;
+    }
+    miniObserved.current?.observer.disconnect();
+    miniObserved.current = null;
     if (!element) {
       return;
     }
@@ -1847,11 +1863,12 @@ function ConversationStatusPanelImpl({
     updateMiniWidth();
 
     if (typeof ResizeObserver === "undefined") {
+      // No observer to follow the size: measure again on every model change, as before.
       return;
     }
     const observer = new ResizeObserver(updateMiniWidth);
     observer.observe(element);
-    return () => observer.disconnect();
+    miniObserved.current = { element, observer };
   }, [model]);
   // ZAICODE: the dock sits at the transcript row's height and tells the row how much of
   // its right end to leave free, so the row's controls never run under the gauge.
