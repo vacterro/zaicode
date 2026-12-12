@@ -22,6 +22,7 @@ export const TOOL_LATENCY_STAGES = [
   "context_compaction",
   "output_to_tool_admission",
   "tool_execution",
+  "tool_batch_wait",
   "tool_result_serialization",
   "tool_result_persistence",
   "result_delivery_wait",
@@ -40,6 +41,8 @@ export type ToolLatencyMark =
   | { kind: "tool_queued"; at: number; toolId: string }
   | { kind: "tool_started"; at: number; toolId: string; mutation?: boolean }
   | { kind: "tool_ended"; at: number; toolId: string }
+  /** The runtime took this result up after the rest of its batch settled. */
+  | { kind: "tool_result_collected"; at: number; toolId: string }
   | { kind: "tool_result_serialized"; at: number; toolId: string }
   | { kind: "tool_result_persisted"; at: number; toolId: string }
   | { kind: "tool_result_delivered"; at: number; toolId: string }

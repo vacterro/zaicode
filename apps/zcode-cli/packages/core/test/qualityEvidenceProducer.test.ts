@@ -106,6 +106,7 @@ async function captureSource(
     runtime,
     entries.map(([toolCallId]) => toolCallId),
     map,
+    {} as never,
   );
 }
 
@@ -400,8 +401,49 @@ test("T823: ordinary commands never wait for the source walk, verification share
       ["b", { input: { script: "pytest" } }],
       ["c", { input: { command: "echo ok" } }],
     ]),
+    {} as never,
+    async (ids) => {
+      assert.deepEqual(ids, ["a", "b"]);
+      assert.equal(walks, 0, "the wait is announced before the walk");
+    },
   );
   assert.equal(walks, 1);
+});
+
+test("T823: a verification command walks nothing when no goal or policy can use the receipt", async () => {
+  let walks = 0;
+  const fingerprint = () => {
+    walks++;
+    return SOURCE_FINGERPRINT;
+  };
+  const command = "node --test test/app.test.ts";
+  const noPolicy = runtimeFor("", [], { fingerprint });
+  const noGoal = runtimeFor("", [], { qualityPolicy: QUALITY_MAX, fingerprint });
+  for (const target of [null, { ...activeGoal(), status: "paused" }]) {
+    noGoal.readSessionTargetForContext = async () => target as never;
+    await captureSource(noGoal, [["call", command]]);
+  }
+  await captureSource(noPolicy, [["call", command]]);
+  assert.equal(walks, 0);
+
+  // The goal appears while the command runs: nothing was captured, nothing is certified.
+  const root = workspaceWithTest();
+  try {
+    const saved: Array<{ type: string; data: unknown }> = [];
+    const late = runtimeFor(root, saved, { qualityPolicy: QUALITY_MAX });
+    late.readSessionTargetForContext = async () => null;
+    await captureSource(late, [["late", command]]);
+    late.readSessionTargetForContext = async () => activeGoal() as never;
+    await recordQualityEvidenceFromToolResult(
+      late,
+      toolResult({ toolName: "Bash", toolCallId: "late", performance: commandPerformance(0) }),
+      {} as never,
+      { command },
+    );
+    assert.equal(saved.length, 0);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test("T823: an ordinary command cannot borrow a sibling's generation", async () => {

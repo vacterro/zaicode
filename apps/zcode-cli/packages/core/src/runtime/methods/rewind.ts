@@ -156,6 +156,7 @@ export async function executeRewindCommand(
       const coreError = createTurnFailureError(error, abortSignal, "Rewind failed");
       await appendTurnOutcomeEvent(this, {
         coreError,
+        abortSignal,
         events,
         durationMs: Date.now() - startedAt,
         turnPhase: "rewind",

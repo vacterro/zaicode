@@ -242,6 +242,8 @@ export type {
   QueryId,
   TokenUsageInfo,
   TraceContext,
+  TurnCancellationInitiator,
+  TurnCancellationRecord,
   TraceId,
   TurnFileChangeSummary,
   TurnSteerInput,

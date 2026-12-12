@@ -11,7 +11,7 @@ import type { ModelSelection } from "@zcode/shared";
 import { createModelExecutionContext } from "../../../zcode-protocol/model-execution.js";
 import type { SteerTurnOptions } from "../../../app/types.js";
 import { parseProviderQualifiedModelSelection } from "../../../app/provider-registry-selection.js";
-import type { TurnAttachment } from "@zcode/core";
+import { createTurnStopError, type TurnAttachment } from "@zcode/core";
 import { mapAttachmentRefsToTurnAttachments } from "../attachment-refs.js";
 import { admitRecognizedContinueFromSendText, isRecognizedContinueCommand, isSessionBusyForContinue } from "../continue-command.js";
 import { inputIntentMetadata } from "../input-intent.js";
@@ -427,7 +427,7 @@ async function stop(
   if (runtimeStop?.kind === "stopped") {
     // 先打断 runtime-owned verifier/continuation，再等待 goal pause；否则 verifier 可能在
     // pause RPC 完成前通过并接入下一次 continuation。
-    record.activeAbortController?.abort(new Error("v4 session stopped"));
+    record.activeAbortController?.abort(createTurnStopError("operator", "v4 session stopped"));
     await holdQueueAndPauseGoal(host, record);
     return undefined;
   }
@@ -437,7 +437,7 @@ async function stop(
   if (!activePrompt) return undefined;
   // 先提交暂停请求，再立即取消计算；目标库延迟只影响命令确认。
   const settleStop = holdQueueAndPauseGoal(host, record);
-  activePrompt.abort(new Error("v4 session stopped"));
+  activePrompt.abort(createTurnStopError("operator", "v4 session stopped"));
   await settleStop;
   return undefined;
 }
@@ -566,6 +566,7 @@ export async function preemptActiveTurnAndWait(
   // 忽略这点会误判 idle，随后把被提升的 queue item steer 回旧 notification turn。
   const runtimeStop = record.app.runtime?.stopActiveForegroundExecution?.({
     preserveQueueAutoDrainOnCancel: options.preserveQueueAutoDrainOnCancel === true,
+    preemption: true,
     reason: options.abortMessage,
   });
   if (bootstrapAbortController || runtimeStop?.kind === "stopped") {
@@ -579,7 +580,7 @@ export async function preemptActiveTurnAndWait(
         await host.afterLegacyStateMutation?.(record, options.operatorGoalPause.mutationReason);
       }
     }
-    bootstrapAbortController?.abort(new Error(options.abortMessage));
+    bootstrapAbortController?.abort(createTurnStopError("preemption", options.abortMessage));
   }
   await waitForSessionIdle(record);
   return runtimeStop?.kind === "stopped";

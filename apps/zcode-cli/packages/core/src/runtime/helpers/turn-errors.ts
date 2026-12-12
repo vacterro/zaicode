@@ -6,7 +6,12 @@ import {
   isCoreError,
   traceContextToLogContext,
 } from "../deps.js";
-import type { SessionEvent, TraceContext } from "../deps.js";
+import type {
+  SessionEvent,
+  TraceContext,
+  TurnCancellationInitiator,
+  TurnCancellationRecord,
+} from "../deps.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import {
   ErrorPayloadRole,
@@ -56,6 +61,28 @@ function findExternalTurnFault(error: unknown): ExternalTurnFaultError | null {
     current = record.cause;
   }
   return null;
+}
+
+interface TurnStopError extends Error {
+  zcodeTurnStop: TurnCancellationRecord;
+}
+
+/** The abort reason every deliberate stop must use, so the turn can record who asked for it. */
+export function createTurnStopError(initiator: TurnCancellationInitiator, reason: string): Error {
+  return Object.assign(new Error(reason), {
+    zcodeTurnStop: { initiator, reason, requestedAt: Date.now() },
+  }) satisfies TurnStopError;
+}
+
+/** An unlabelled abort is recorded as the host's, never attributed to the operator. */
+export function turnCancellationRecord(abortReason: unknown): TurnCancellationRecord {
+  if (!(abortReason instanceof Error)) return { initiator: "host", reason: "unlabelled abort" };
+  return (
+    (abortReason as Partial<TurnStopError>).zcodeTurnStop ?? {
+      initiator: "host",
+      reason: abortReason.message.slice(0, 200) || abortReason.name,
+    }
+  );
 }
 
 export function createTurnAbortScope(parentSignal?: AbortSignal): TurnAbortScope {
@@ -146,6 +173,8 @@ export async function appendTurnOutcomeEvent(
   runtime: AgentRuntimeInternal,
   params: {
     coreError: ReturnType<typeof createTurnFailureError>;
+    /** Source of the cancellation record; its reason survives the released execution. */
+    abortSignal?: AbortSignal;
     events: SessionEvent[];
     durationMs: number;
     turnPhase: string;
@@ -162,6 +191,9 @@ export async function appendTurnOutcomeEvent(
 ): Promise<void> {
   const { coreError, events, traceContext, turnPhase, inputId } = params;
   const cancelled = coreError.type === CoreErrorType.TurnCancelled;
+  const cancellation = cancelled
+    ? turnCancellationRecord(params.abortSignal?.reason ?? coreError.cause)
+    : undefined;
   const externalFault = findExternalTurnFault(coreError);
   // T-501: the turn's own events are the only place the core's committed-effect facts
   // are recorded -- a committed tool result a LATER model step never consumed is
@@ -183,6 +215,7 @@ export async function appendTurnOutcomeEvent(
           duration: params.durationMs,
           resultType: "cancelled",
           inputId,
+          cancellation,
           // The queue is held after this cancellation; carry the stable reason
           // so the pause banner and recovery classifier are not left generic.
           pauseReasonCode: coreError.type,
@@ -227,6 +260,14 @@ export async function appendTurnOutcomeEvent(
     module: "core.runtime",
     status: cancelled ? "cancelled" : "failed",
     turnPhase,
+    ...(cancellation
+      ? {
+          cancelInitiator: cancellation.initiator,
+          cancelReason: cancellation.reason,
+          cancelRequestedAt: cancellation.requestedAt,
+          queueContinues: params.preserveQueueAutoDrainOnCancel === true,
+        }
+      : {}),
   });
 }
 

@@ -4,7 +4,12 @@ import { existsSync, statSync } from "node:fs";
 import { readdir, stat } from "node:fs/promises";
 import { join, relative, resolve } from "node:path";
 import { promisify } from "node:util";
-import { hashSourceFile, workspaceSourceIdentityDigestCacheStats, type SourceHashWork } from "./workspaceSourceDigestCache.js";
+import {
+  hashSourceFile,
+  MAX_CACHED_SOURCE_DIGESTS,
+  workspaceSourceIdentityDigestCacheStats,
+  type SourceHashWork,
+} from "./workspaceSourceDigestCache.js";
 import {
   isExcludedFallbackDirectory,
   isExcludedTrackedSourcePath,
@@ -72,6 +77,12 @@ export interface WorkspaceSourceIdentityOptions {
   maxFiles?: number;
   maxFileBytes?: number;
   maxWalkDepth?: number;
+  /**
+   * Stop at the first limitation and return no identity. For callers that can
+   * only use an authoritative one, hashing a workspace already known to be
+   * incomplete reads gigabytes for an answer they must discard.
+   */
+  authoritativeOnly?: boolean;
   work?: WorkspaceSourceScanWork;
 }
 
@@ -80,7 +91,7 @@ export interface WorkspaceSourceScanWork extends SourceHashWork {
 }
 
 const DEFAULT_GIT_TIMEOUT_MS = 15_000;
-const DEFAULT_MAX_FILES = 100_000;
+const DEFAULT_MAX_FILES = MAX_CACHED_SOURCE_DIGESTS;
 const DEFAULT_MAX_WALK_DEPTH = 12;
 const GIT_MAX_BUFFER = 64 * 1024 * 1024;
 
@@ -233,6 +244,7 @@ async function hashRepository(
   maxFiles: number,
   fresh: boolean,
   withDirty: boolean,
+  authoritativeOnly: boolean,
   signal?: AbortSignal,
   work?: WorkspaceSourceScanWork,
 ): Promise<{ repo: RepoIdentity | null; limitations: string[] }> {
@@ -288,6 +300,7 @@ async function hashRepository(
     limitations.push(`file-cap-reached:${toPosix(repositoryRoot)}:${names.length}`);
     names = names.slice(0, maxFiles);
   }
+  if (authoritativeOnly && limitations.length > 0) return { repo: null, limitations };
   const statusOutput = withDirty
     ? ((await git(repositoryRoot, ["status", "--porcelain=v1", "--untracked-files=normal"], timeoutMs, signal)) ?? "")
     : "";
@@ -354,7 +367,7 @@ interface WalkedFile {
 async function walkSourceFiles(
   root: string,
   options: Required<Pick<WorkspaceSourceIdentityOptions, "fresh" | "maxFiles" | "maxFileBytes" | "maxWalkDepth">> &
-    { namesOnly?: boolean; work?: WorkspaceSourceScanWork },
+    { namesOnly?: boolean; stopAtLimitation?: boolean; work?: WorkspaceSourceScanWork },
   signal?: AbortSignal,
 ): Promise<{ files: WalkedFile[]; limitations: string[] }> {
   const files: WalkedFile[] = [];
@@ -375,6 +388,7 @@ async function walkSourceFiles(
     entries.sort((left, right) => left.name.localeCompare(right.name));
     for (const entry of entries) {
       signal?.throwIfAborted();
+      if (options.stopAtLimitation && limitations.length > 0) return;
       if (files.length >= options.maxFiles) {
         limitations.push("file-cap-reached");
         return;
@@ -396,6 +410,10 @@ async function walkSourceFiles(
       }
       if (!entry.isFile()) continue;
       const absolute = join(directory, entry.name);
+      if (options.namesOnly && options.maxFileBytes === Infinity) {
+        files.push({ name: toPosix(relative(root, absolute)), digest: "" });
+        continue;
+      }
       const work = options.work;
       try {
         if (work) {
@@ -449,17 +467,29 @@ export async function collectWorkspaceSourceIdentity(
   const maxFiles = options.maxFiles ?? DEFAULT_MAX_FILES;
   const maxFileBytes = options.maxFileBytes ?? Infinity;
   const maxWalkDepth = options.maxWalkDepth ?? DEFAULT_MAX_WALK_DEPTH;
+  const authoritativeOnly = options.authoritativeOnly ?? false;
 
   const discovery = await discoverGitRepositoryRoots(root, maxWalkDepth, gitTimeoutMs, signal, work);
   const repositories: RepoIdentity[] = [];
   const limitations: string[] = [...discovery.limitations];
   for (const repositoryRoot of discovery.roots) {
-    const result = await hashRepository(repositoryRoot, gitTimeoutMs, maxFileBytes, maxFiles, fresh, withDirty, signal, work);
+    if (authoritativeOnly && limitations.length > 0) return emptyIdentity(limitations);
+    const result = await hashRepository(
+      repositoryRoot, gitTimeoutMs, maxFileBytes, maxFiles, fresh, withDirty, authoritativeOnly, signal, work,
+    );
     limitations.push(...result.limitations);
     if (result.repo) repositories.push(result.repo);
   }
 
+  if (authoritativeOnly && limitations.length > 0) return emptyIdentity(limitations);
+
   if (repositories.length === 0) {
+    if (authoritativeOnly) {
+      const names = await walkSourceFiles(
+        root, { fresh, maxFiles, maxFileBytes, maxWalkDepth, namesOnly: true, stopAtLimitation: true, work }, signal,
+      );
+      if (names.limitations.length > 0) return emptyIdentity(names.limitations);
+    }
     const walked = await walkSourceFiles(root, { fresh, maxFiles, maxFileBytes, maxWalkDepth, work }, signal);
     signal?.throwIfAborted();
     const hash = createHash("sha256").update(`scope:${WORKSPACE_SOURCE_SCOPE_VERSION}\0`);
@@ -495,4 +525,21 @@ export async function collectWorkspaceSourceIdentity(
     limitations: uniqueLimitations,
     authoritative: uniqueLimitations.length === 0,
   };
+}
+
+/**
+ * The identity a completion gate may rely on, or nothing. Returns undefined as
+ * soon as the scan cannot be complete; gates then fail closed.
+ */
+export async function authoritativeWorkspaceSourceIdentity(
+  workspaceRoot: string | undefined,
+): Promise<string | undefined> {
+  const root = workspaceRoot?.trim();
+  if (!root) return undefined;
+  try {
+    const identity = await collectWorkspaceSourceIdentity(root, { authoritativeOnly: true, withDirty: false });
+    return identity.authoritative && identity.identity ? identity.identity : undefined;
+  } catch {
+    return undefined;
+  }
 }

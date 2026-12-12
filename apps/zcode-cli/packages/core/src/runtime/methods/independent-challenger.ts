@@ -1,6 +1,5 @@
-import { existsSync } from "node:fs";
 import type { ZaicodeQualityEvidenceReceipt } from "@zcode/shared";
-import { collectWorkspaceSourceIdentity } from "@zcode/shared/node";
+import { authoritativeWorkspaceSourceIdentity } from "@zcode/shared/node";
 import { createSubagentIndependentChallenger } from "./subagent-independent-challenger.js";
 
 export {
@@ -165,14 +164,7 @@ export type QualityEvidenceResolverPort = (
 export async function resolveWorkspaceSourceFingerprint(
   workspaceRoot?: string,
 ): Promise<string | undefined> {
-  const root = workspaceRoot?.trim();
-  if (!root || !existsSync(root)) return undefined;
-  try {
-    const identity = await collectWorkspaceSourceIdentity(root);
-    return identity.authoritative && identity.identity ? identity.identity : undefined;
-  } catch {
-    return undefined;
-  }
+  return authoritativeWorkspaceSourceIdentity(workspaceRoot);
 }
 
 function independentProducerId(reviewerId: string): string {

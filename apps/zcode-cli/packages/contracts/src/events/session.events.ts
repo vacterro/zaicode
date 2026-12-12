@@ -615,6 +615,8 @@ export interface TurnCompletePayload {
   workflowResultConsumed?: boolean;
   /** 内部抢占（如 sendQueuedNow）只终止当前 turn，不等价于用户手动 Stop 队列。 */
   preserveQueueAutoDrainOnCancel?: boolean;
+  /** T-823: who stopped a cancelled turn, why and when. Absent on other results. */
+  cancellation?: TurnCancellationRecord;
   /**
    * A cancelled turn's stable terminal reason (`turn_cancelled`). The queue is
    * held after cancellation; without this the pause banner had no reason code.
@@ -630,6 +632,19 @@ export interface TurnErrorPayload {
   backgroundSubagentResultConsumed?: boolean;
   /** 当前 turn 是否消费过来源为 workflow（dynamic-workflow run）的后台通知。 */
   workflowResultConsumed?: boolean;
+}
+
+/**
+ * `operator`: an explicit Stop or goal pause. `preemption`: another admitted
+ * input took the turn's place. `host`: shutdown or an abort no caller labelled.
+ */
+export type TurnCancellationInitiator = "operator" | "preemption" | "host";
+
+export interface TurnCancellationRecord {
+  initiator: TurnCancellationInitiator;
+  reason: string;
+  /** Epoch ms of the request; the event's own time minus this is the stop latency. */
+  requestedAt?: number;
 }
 
 export type TurnResultType =

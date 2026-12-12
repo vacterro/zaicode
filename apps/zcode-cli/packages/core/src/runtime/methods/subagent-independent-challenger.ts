@@ -7,7 +7,7 @@ import {
   ZAICODE_AUDIT_LOOP_REVIEW_TERMINAL_LINE,
   normalizeZaicodeAuditReview,
 } from "@zcode/shared";
-import { collectWorkspaceSourceIdentity } from "@zcode/shared/node";
+import { authoritativeWorkspaceSourceIdentity } from "@zcode/shared/node";
 import {
   runCommandWithShell,
   verifyClaimedChecks,
@@ -52,18 +52,6 @@ export interface SubagentChallengerOptions {
    * default is the production shared identity; tests inject a deterministic one.
    */
   readSourceFingerprint?: (workspaceRoot: string) => Promise<string | undefined>;
-}
-
-/** Authoritative content identity of the reviewed generation, or undefined. */
-async function readWorkspaceSourceFingerprint(
-  workspaceRoot: string,
-): Promise<string | undefined> {
-  try {
-    const identity = await collectWorkspaceSourceIdentity(workspaceRoot);
-    return identity.authoritative && identity.identity ? identity.identity : undefined;
-  } catch {
-    return undefined;
-  }
 }
 
 function buildChallengerReviewPrompt(request: IndependentChallengerRequest): string {
@@ -159,7 +147,7 @@ export function createSubagentIndependentChallenger(
     if (existing) return existing;
   }
   const runner = options.runCommand ?? runCommandWithShell;
-  const readSource = options.readSourceFingerprint ?? readWorkspaceSourceFingerprint;
+  const readSource = options.readSourceFingerprint ?? authoritativeWorkspaceSourceIdentity;
   const inFlight = new Map<string, Promise<IndependentChallengerReceipt>>();
   const challenger: IndependentChallengerPort = {
     runIndependentChallenge(request) {

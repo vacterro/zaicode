@@ -6829,6 +6829,7 @@ export function SessionPane({
                     {isZaicodeProductMode() && sessionId && timelineSnapshot && !importedShare ? (
                       <ConversationTimingBreakdown
                         key={timelineScrollMemoryKey}
+                        running={timelineSnapshot.control.phase === "running"}
                         service={zcodeSessionService}
                         target={{
                           workspacePath,

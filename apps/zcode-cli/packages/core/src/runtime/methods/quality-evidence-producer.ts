@@ -131,16 +131,34 @@ async function resolveCurrentSourceIdentity(
   }
 }
 
+/** The goal and policy a receipt would be written for, or nothing to certify. */
+async function activeQualityPolicy(runtime: AgentRuntimeInternal, traceContext: TraceContext) {
+  if (!runtime.sessionStore?.saveSessionEntry) return undefined;
+  const target = await runtime.readSessionTargetForContext(traceContext);
+  if (!target || target.status !== "active") return undefined;
+  const policy =
+    runtime.config?.resolveQualityPolicyForObjective?.(target.objective) ??
+    runtime.config?.qualityPolicy;
+  return policy ? { target, policy } : undefined;
+}
+
 /**
  * Capture the pre-execution generation for one tool batch.
  *
  * Only verification candidates can consume a source identity. Ordinary shell
- * commands must not block admission on a full workspace walk.
+ * commands must not block admission on a full workspace walk, and neither must
+ * a verification command no goal and quality policy will ever certify: the
+ * receipt is written only for an active goal, so a goal that appears while the
+ * command runs finds no generation and withholds the receipt.
+ *
+ * `onWait` runs before the walk with the calls that wait for it.
  */
 export async function captureBatchSourceGenerationBeforeExecution(
   runtime: AgentRuntimeInternal,
   toolCallIds: readonly string[],
   toolCalls: ReadonlyMap<string, { input?: unknown }> | undefined,
+  traceContext: TraceContext,
+  onWait?: (toolCallIds: readonly string[]) => Promise<void>,
 ): Promise<void> {
   if (toolCallIds.length === 0) return;
   const candidates = toolCallIds.filter((toolCallId) => {
@@ -149,6 +167,8 @@ export async function captureBatchSourceGenerationBeforeExecution(
     return command !== undefined && mayProduceVerificationReceipt(command);
   });
   if (candidates.length === 0) return;
+  if (!(await activeQualityPolicy(runtime, traceContext))) return;
+  await onWait?.(candidates);
   const fingerprint = await resolveCurrentSourceIdentity(runtime);
   const map = preExecutionSourceIdentities.get(runtime) ?? new Map<string, string | undefined>();
   for (const toolCallId of candidates) map.set(toolCallId, fingerprint);
@@ -190,12 +210,9 @@ export async function recordQualityEvidenceFromToolResult(
 ): Promise<void> {
   try {
     const before = takePreExecutionSourceIdentity(runtime, result.toolCallId);
-    const target = await runtime.readSessionTargetForContext(traceContext);
-    if (!target || target.status !== "active") return;
-    const policy =
-      runtime.config?.resolveQualityPolicyForObjective?.(target.objective) ??
-      runtime.config?.qualityPolicy;
-    if (!policy || !runtime.sessionStore?.saveSessionEntry) return;
+    const quality = await activeQualityPolicy(runtime, traceContext);
+    if (!quality) return;
+    const { target, policy } = quality;
 
     const workspaceRoot = runtime.workspaceRoot || runtime.workingDirectory || "";
     const completedAt = result.completedAt instanceof Date ? result.completedAt : new Date();

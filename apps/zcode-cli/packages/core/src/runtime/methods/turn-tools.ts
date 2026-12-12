@@ -39,6 +39,7 @@ import {
 } from "./turn-loop-state.js";
 import { recordToolUsageFromResult } from "./turn-tool-usage.js";
 import { captureBatchSourceGenerationBeforeExecution, recordQualityEvidenceFromToolResult } from "./quality-evidence-producer.js";
+import { ToolAdmissionClock } from "./tool-admission-clock.js";
 import { recordBrowserTurnToolResult } from "../../repl/browser-turn-state.js";
 import { createRuntimeToolResultEntry } from "../../agent/message-history.js";
 import { commitTurnRequestEntries } from "./turn-output-token-continuation.js";
@@ -77,6 +78,7 @@ export async function executeToolCallsForModelStep(
       input: Record<string, unknown>;
       startedAt: number;
       initializedAt?: number;
+      admissionClock?: ToolAdmissionClock;
     }
   >();
   for (const [declarationIndex, toolCall] of coreToolCalls.entries()) {
@@ -87,6 +89,7 @@ export async function executeToolCallsForModelStep(
         partID: streamed.partID,
         input: streamed.input,
         startedAt: streamed.result.startedAt.getTime(),
+        admissionClock: streamed.admissionClock,
         initializedAt: streamed.initializedAt,
       });
       if (streamed.ledgerRecorded === false) {
@@ -94,6 +97,7 @@ export async function executeToolCallsForModelStep(
           assistantMessageId: options.assistantMessageId,
           declarationIndex,
           input: streamed.input,
+          initializedAt: streamed.initializedAt,
           partID: streamed.partID,
           toolCall,
           traceContext: options.modelTraceContext,
@@ -119,16 +123,19 @@ export async function executeToolCallsForModelStep(
     const partID = createPartId();
     const normalizedInput = toRecordInput(toolCall.input);
     const initializedAt = Date.now();
+    const admissionClock = new ToolAdmissionClock();
     toolParts.set(toolCall.id, {
       declarationIndex,
       partID,
       input: normalizedInput,
       startedAt: initializedAt,
+      admissionClock,
       initializedAt,
     });
     await persistPendingToolPart(this, {
       assistantMessageId: options.assistantMessageId,
       declarationIndex,
+      initializedAt,
       input: normalizedInput,
       partID,
       toolCall,
@@ -136,6 +143,7 @@ export async function executeToolCallsForModelStep(
       model,
       metadata: mcpToolPartMetadata(this.registry.getMetadata(toolCall.name)?.mcpPresentation),
     });
+    admissionClock.mark("pendingPersisted");
     await emitStreamingToolLedgerUpdate(this, state.events, options.modelTraceContext, {
       assistantMessageId: options.assistantMessageId,
       toolCall,
@@ -169,6 +177,7 @@ export async function executeToolCallsForModelStep(
     );
     state.events.push(...scheduledEvents);
     for (const toolCall of pendingToolCalls) {
+      toolParts.get(toolCall.id)?.admissionClock?.mark("queued");
       await emitStreamingToolLedgerUpdate(this, state.events, options.modelTraceContext, {
         assistantMessageId: options.assistantMessageId,
         toolCall,
@@ -190,8 +199,35 @@ export async function executeToolCallsForModelStep(
       subagentModelOverride: state.subagentModelOverride,
       model: state.model,
       ...(state.toolDisallowlist ? { toolDisallowlist: state.toolDisallowlist } : {}),
+      onWorkerAcquired: (id) => toolParts.get(id)?.admissionClock?.mark("workerAcquired"),
       onBatchStart: async (toolCallIds) => {
-        await captureBatchSourceGenerationBeforeExecution(this, toolCallIds, toolCallById);
+        for (const id of toolCallIds) toolParts.get(id)?.admissionClock?.mark("batchSelected");
+        await captureBatchSourceGenerationBeforeExecution(
+          this,
+          toolCallIds,
+          toolCallById,
+          options.modelTraceContext,
+          async (waiting) => {
+            // A first scan of a large workspace takes minutes. The stored part
+            // names that wait, so the timing panel does not show a bare queue.
+            for (const id of waiting) {
+              const part = toolParts.get(id);
+              const toolCall = toolCallById.get(id as ToolCallId);
+              if (!part || !toolCall) continue;
+              await persistPendingToolPart(this, {
+                ...part,
+                assistantMessageId: options.assistantMessageId,
+                initializedAt: part.initializedAt,
+                toolCall,
+                traceContext: options.modelTraceContext,
+                model,
+                metadata: mcpToolPartMetadata(this.registry.getMetadata(toolCall.name)?.mcpPresentation),
+                waitingFor: "source_check",
+              });
+            }
+          },
+        );
+        for (const id of toolCallIds) toolParts.get(id)?.admissionClock?.mark("sourceChecked");
         // 已取消的 batch 仍由 executor 返回 cancelled results，但不能把从未进入
         // handler 的 tool parts 误标记为 running。
         if (state.turnAbortSignal?.aborted) return;
@@ -234,6 +270,7 @@ export async function executeToolCallsForModelStep(
             startedAt: new Date(persisted.startedAt),
           });
         }
+        for (const id of toolCallIds) toolParts.get(id)?.admissionClock?.mark("workerRequested");
       },
     });
     pendingExecutionResults = execution.results;
@@ -288,11 +325,13 @@ export async function executeToolCallsForModelStep(
   let deferredCheckpointCancellation: unknown;
   for (const result of results) {
     await recordToolUsageFromResult(this, result, options.modelTraceContext);
+    const persisted = toolParts.get(result.toolCallId);
+    persisted?.admissionClock?.mark("serializationStarted");
     const content = stringifyToolResultOutput(result);
+    persisted?.admissionClock?.mark("serialized");
     const serializedAt = Date.now();
     const isError = isErrorForToolResult(result);
     const projectedResultToolName = projectToolNameForNonEmptyBoundary(result.toolName);
-    const persisted = toolParts.get(result.toolCallId);
     let persistedAt: number | undefined;
     if (persisted) {
       persistedAt = await persistTerminalToolPart(this, {

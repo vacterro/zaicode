@@ -164,6 +164,7 @@ export async function executeManualCompact(
       }
       await appendTurnOutcomeEvent(this, {
         coreError,
+        abortSignal,
         events,
         durationMs: Date.now() - startedAt,
         turnPhase: "compact",

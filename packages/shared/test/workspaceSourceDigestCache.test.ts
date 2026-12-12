@@ -52,6 +52,27 @@ test("stable file reuses its digest and validates the observation on a hit", asy
   assert.equal(after.hits - before.hits, 1);
 });
 
+test("T823: a second scan of more than 20000 files reads no bytes again", async (t) => {
+  const dir = workspace(t);
+  const path = join(dir, "large-workspace.txt");
+  writeFileSync(path, "scanned once");
+  await waitUntilNotRacy(path);
+  const info = await stat(path);
+  // One real file under many spellings: the exact spelling is the cache key.
+  const names = Array.from({ length: 20_500 }, (_, index) =>
+    `${dir}/${Array.from({ length: 15 }, (__, bit) => ((index >> bit) & 1 ? "./" : "/")).join("")}large-workspace.txt`);
+  const scan = async () => {
+    const before = workspaceSourceIdentityDigestCacheStats();
+    for (let at = 0; at < names.length; at += 64) {
+      await Promise.all(names.slice(at, at + 64).map((name) => hashSourceFile(name, info)));
+    }
+    const after = workspaceSourceIdentityDigestCacheStats();
+    return { misses: after.misses - before.misses, hits: after.hits - before.hits };
+  };
+  assert.deepEqual(await scan(), { misses: names.length, hits: 0 });
+  assert.deepEqual(await scan(), { misses: 0, hits: names.length });
+});
+
 test("fresh verification ignores a cached digest", async (t) => {
   const dir = workspace(t);
   const path = join(dir, "fresh.txt");

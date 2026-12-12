@@ -184,6 +184,7 @@ export interface ToolExecuteOptions {
 }
 
 export interface ToolBatchExecuteOptions extends ToolExecuteOptions {
+  onWorkerAcquired?: (toolCallId: string) => void;
   maxConcurrency?: number;
 }
 

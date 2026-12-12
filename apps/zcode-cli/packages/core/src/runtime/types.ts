@@ -564,6 +564,8 @@ export interface StopActiveForegroundExecutionOptions {
    * with a system_error fact.
    */
   operatorStop?: boolean;
+  /** Another admitted input takes the turn's place; recorded as the cancellation initiator. */
+  preemption?: boolean;
   reason?: string;
 }
 
@@ -783,6 +785,7 @@ export interface ExecuteToolsOptions {
   model?: Model;
   /** 本 turn provider 面已隐藏的工具；执行边界据此再拒一次直接点名调用。 */
   toolDisallowlist?: readonly string[];
+  onWorkerAcquired?: (toolCallId: string) => void;
   onBatchStart?: (toolCallIds: string[]) => Promise<void>;
 }
 
@@ -891,6 +894,7 @@ export interface RuntimeModelStreamSnapshot {
 }
 
 export interface StreamedToolExecutionResult {
+  admissionClock?: import('./methods/tool-admission-clock.js').ToolAdmissionClock;
   initializedAt?: number;
   input: Record<string, unknown>;
   ledgerRecorded?: boolean;

@@ -247,3 +247,37 @@ test("T-734: slowest recorded events rank by measured span and keep open calls e
   assert.equal(ranked[2]?.durationMs, null);
   assert.deepEqual(rankToolLatencyEvents(turns, 2).map((event) => event.name), ["slow", "fast"]);
 });
+
+test("T823: latest response separates a queue wait from execution without extending replay", async () => {
+  const { latestToolLatencySnapshot } = await import("../src/zaicodeToolLatencySession.js");
+  const messages = [user("u", 1), response("a", "u", 10, undefined, [
+    { type: "tool", tool: "Bash", callId: "q", metadata: { toolInitializedAt: 12 }, state: { status: "pending" } },
+    { type: "tool", tool: "Read", callId: "r", state: { status: "running", startedAt: 27 } },
+    { type: "tool", tool: "Legacy", callId: "l", state: { status: "pending" } },
+    { type: "tool", tool: "Future", callId: "f", state: { status: "running", startedAt: 120 } },
+  ])];
+  const replay = toolLatencySessionBreakdown(messages);
+  assert.deepEqual(latestToolLatencySnapshot(messages, 100), [
+    { id: "a/q", name: "Bash", status: "pending", elapsedMs: 88, waitingFor: { kind: "running_tools", tools: ["Read", "Future"] } },
+    { id: "a/r", name: "Read", status: "running", elapsedMs: 73 },
+    { id: "a/l", name: "Legacy", status: "pending", elapsedMs: null, waitingFor: { kind: "running_tools", tools: ["Read", "Future"] } },
+    { id: "a/f", name: "Future", status: "running", elapsedMs: null },
+  ]);
+  assert.deepEqual(replay.summary.violations, []);
+  assert.deepEqual(toolLatencySessionBreakdown(messages), replay);
+  assert.deepEqual(latestToolLatencySnapshot([...messages, user("next", 125)], 140), []);
+  assert.deepEqual(latestToolLatencySnapshot([...messages, response("b", "u", 125, 130)], 140), []);
+  assert.equal(latestToolLatencySnapshot([...messages, user("guide", 121, { synthetic: true })], 140).length, 4);
+});
+
+test("T823: timing export scrubs untrusted IDs and names without modifying local events", () => {
+  const secret = "sk-abcdefghijklmnopqrst";
+  const messages = [user("token=privateValue", 1), response("a", "token=privateValue", 10, 90, [
+    { type: "tool", tool: "Bearer rawValue", callId: secret, state: { status: "completed", startedAt: 27, completedAt: 50 } },
+  ])];
+  const breakdown = toolLatencySessionBreakdown(messages);
+  const text = formatToolLatencyBreakdown(breakdown, { includeToolEvents: true });
+  assert.doesNotMatch(text, /privateValue|rawValue|abcdefghijklmnopqrst/);
+  assert.match(text, /execution 23 ms/);
+  assert.equal(breakdown.turns[0]?.toolEvents[0]?.id, "a/" + secret);
+});

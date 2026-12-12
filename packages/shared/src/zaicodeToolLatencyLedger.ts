@@ -26,6 +26,7 @@ interface ToolTrace {
   queueAt?: number;
   startAt?: number;
   endedAt?: number;
+  collectedAt?: number;
   serializedAt?: number;
   persistedAt?: number;
   deliveredAt?: number;
@@ -154,6 +155,12 @@ export function buildToolLatencyLedger(
         spans.push({ stage: "tool_execution", start: trace.startAt, end: mark.at, toolId: mark.toolId });
         break;
       }
+      case "tool_result_collected": {
+        if (trace?.endedAt === undefined || trace.collectedAt !== undefined) break;
+        traces.set(mark.toolId, { ...trace, collectedAt: mark.at });
+        spans.push({ stage: "tool_batch_wait", start: trace.endedAt, end: mark.at, toolId: mark.toolId });
+        break;
+      }
       case "tool_result_serialized": {
         if (trace?.endedAt === undefined) {
           violations.push({
@@ -168,7 +175,7 @@ export function buildToolLatencyLedger(
         traces.set(mark.toolId, { ...trace, serializedAt: mark.at });
         spans.push({
           stage: "tool_result_serialization",
-          start: trace.endedAt,
+          start: trace.collectedAt ?? trace.endedAt,
           end: mark.at,
           toolId: mark.toolId,
         });
@@ -247,15 +254,14 @@ export function buildToolLatencyLedger(
   for (const [toolId, trace] of traces) {
     if (trace.startAt !== undefined && trace.endedAt === undefined) {
       spans.push({ stage: "tool_execution", start: trace.startAt, end, toolId });
+      if (!turnEnd) continue;
       violations.push({
-        code: turnEnd ? "TURN_ENDED_WITH_OPEN_TOOL" : "TOOL_RESULT_UNDELIVERED",
+        code: "TURN_ENDED_WITH_OPEN_TOOL",
         at: end,
         toolId,
-        detail: turnEnd
-          ? "turn ended while the tool never reported a terminal state"
-          : "tool has no terminal state in the observed marks",
+        detail: "turn ended while the tool never reported a terminal state",
       });
-    } else if (trace.endedAt !== undefined && trace.deliveredAt === undefined && !trace.backgroundReturnAt) {
+    } else if (turnEnd && trace.endedAt !== undefined && trace.deliveredAt === undefined && trace.backgroundReturnAt === undefined) {
       if (!deliveryObservable) {
         undeliveredWithoutObservation += 1;
         continue;

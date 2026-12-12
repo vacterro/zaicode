@@ -8,7 +8,7 @@ import {
 } from "./background-notifications.js";
 import { persistSubagentMessageCommand } from "./subagent-messages.js";
 import { runControlOnlyTurnCommand } from "./control-only-turn.js";
-import { createTurnCancelledError } from "../helpers/index.js";
+import { createTurnCancelledError, createTurnStopError } from "../helpers/index.js";
 import { executeTargetContinuationCommand } from "./target.js";
 import { runActiveTargetContinuationLoop } from "./target-continuation-loop.js";
 import { isStaleBranchRuntimeCommand } from "./runtime-command-generation.js";
@@ -500,7 +500,12 @@ export function stopActiveForegroundExecution(
   // A later internal preemption must not erase an operator Stop that already
   // wrote its own durable pause fact.
   if (options.operatorStop === true) active.operatorStopped = true;
-  active.controller.abort(new Error(options.reason ?? "foreground execution stopped"));
+  active.controller.abort(
+    createTurnStopError(
+      options.operatorStop === true ? "operator" : options.preemption === true ? "preemption" : "host",
+      options.reason ?? "foreground execution stopped",
+    ),
+  );
   return {
     kind: "stopped",
     foregroundExecutionId: active.foregroundExecutionId,

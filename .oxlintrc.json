@@ -254,6 +254,13 @@
       }
     },
     {
+      // T-823: measured cap. The authoritative-only scan that stops at its first limitation.
+      "files": ["packages/shared/src/node/workspaceSourceIdentity.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 433, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
       // Measured cap (campaign XXVIII): the file carries the persistent-goal and
       // cancellation-attribution work, so the guard tracks its real size.
       "files": ["apps/zcode-cli/packages/core/src/runtime/methods/compact.ts"],

@@ -22,6 +22,7 @@ export {
   type NodeSelfResourceSamplerOptions,
 } from "./node/nodeSelfResourceTelemetry.js";
 export {
+  authoritativeWorkspaceSourceIdentity,
   collectWorkspaceSourceIdentity,
   workspaceSourceIdentityDigestCacheStats,
   WORKSPACE_SOURCE_ROOTS,

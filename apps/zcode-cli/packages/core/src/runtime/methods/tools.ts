@@ -80,6 +80,7 @@ export async function executeTools(
   });
 
   const generator = this.executor.executeSchedule(executableCalls, schedule, {
+    onWorkerAcquired: options?.onWorkerAcquired,
     automationTurn: options?.automationTurn,
     offPeakTurn: options?.offPeakTurn,
     signal: options?.signal,

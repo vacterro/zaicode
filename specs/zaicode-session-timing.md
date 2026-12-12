@@ -44,3 +44,55 @@ the same row fields. The renderer subscribes to one clock only while a mounted
 row is active and the document is visible. Terminal rows render their stored
 duration, and older records without a terminal timestamp display the available
 initialization time. Expanding event details exposes the complete timestamps.
+
+## Incomplete observations
+
+An open snapshot cannot establish a lost result. Retain the measured execution
+interval and expose pending, running and awaiting-delivery observations. Only
+an explicit turn end can establish an open call at turn close or an absent
+delivery in an observable source. An older transcript without delivery stamps
+must still report the recording gap when closed.
+
+The timing panel shows the latest open response at read time. Refresh reads the
+existing session only. It must not start a runtime, expose arguments or infer a
+queue timestamp from message creation. Pending parts carry the initialization
+time in metadata. Snapshot age is separate from replayable interval totals.
+
+## Admission attribution
+
+A call may wait during pending-part persistence, schedule preparation, a prior
+batch, source verification or a concurrency slot. Measure these boundaries
+using one process-local monotonic clock per call. Store offsets in tool part
+metadata next to the existing call ID. The worker boundary is entry to the
+executor for that call, before permission checks. Record actual authorization
+wait separately when reported. Never count the period between completion and
+result encoding as serialization CPU time. Keep the original initialization,
+execution, persistence and history timestamps for compatibility and wall time.
+Missing milestones stay unknown, including calls cancelled before dispatch.
+
+Admission stages are pending record, schedule, earlier batch, source check,
+start record, worker slot, permission and result encoding. The panel and the
+text export list them summed over calls with count, P95 and maximum. Calls can
+wait at the same time, so a sum can exceed wall time. A call that has not
+started names its current wait: the source check or the tools still running.
+
+## Source check cost
+
+A source identity certifies a verification command for an active goal with a
+quality policy. No other command may walk the workspace before it starts. The
+check asks only for an authoritative identity, so it stops at the first
+limitation that makes the result unusable and reads file names before any
+content. The digest cache must hold one complete scan. Scans visit files in a
+fixed order, so a smaller cache evicts each entry before its next use.
+
+A workspace above the file cap has no authoritative identity. A goal with a
+quality policy stays uncertified there instead of accepting a partial scan.
+
+## Cancellation record
+
+A cancelled turn stores the initiator, the reason and the request time in its
+terminal event. The initiator is the operator for Stop and goal pause, a
+preemption when another admitted input takes the turn's place, and the host
+for shutdown or an abort without a label. An unlabelled abort is never
+attributed to the operator. The log line adds whether the queue continues.
+The difference between the event time and the request time is stop latency.

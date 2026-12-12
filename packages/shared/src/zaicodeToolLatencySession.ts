@@ -4,8 +4,16 @@ import {
   type ToolLatencySessionSummary,
   type ToolLatencyTurnLedger,
 } from "./zaicodeToolLatencyLedger.js";
+import {
+  summarizeToolAdmission,
+  toolAdmissionSpans,
+  type ToolAdmissionSpan,
+  type ToolAdmissionStageSummary,
+  type ToolWaitReason,
+} from "./zaicodeToolAdmission.js";
 import type { ToolLatencyMark } from "./zaicodeToolLatencyMarks.js";
 import type { ZCodeMessageInfo } from "./zcode-protocol-legacy-types.js";
+import { redactTelemetryText } from "./telemetryRedaction.js";
 
 /** Structural subset of a stored session message; a `ZCodeMessage` satisfies it. */
 export interface ToolLatencySessionMessage {
@@ -22,6 +30,7 @@ export interface ToolLatencySessionMessage {
   parts: readonly {
     type: string;
     callId?: string;
+    metadata?: Record<string, unknown>;
     tool?: string;
     anchorMessageId?: string;
     timelineType?: string;
@@ -49,9 +58,54 @@ interface ToolLatencySessionToolEvent {
   startedAt?: number;
   completedAt?: number;
   status?: string;
+  admission: readonly ToolAdmissionSpan[];
 }
 
 const finite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
+
+export interface ToolLatencySnapshot {
+  id: string;
+  name: string;
+  status: "pending" | "running";
+  elapsedMs: number | null;
+  /** Set only for a pending call whose record or siblings name the cause. */
+  waitingFor?: ToolWaitReason;
+}
+
+/** Snapshot only. Never count the time since a historical, interrupted turn as current work. */
+export function latestToolLatencySnapshot(
+  messages: readonly ToolLatencySessionMessage[],
+  observedAt: number,
+): ToolLatencySnapshot[] {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const message = messages[i]!;
+    const { role, messageId, semantics, time, metadata, synthetic } = message.info;
+    if (role === "user" && (synthetic || metadata?.steerDelivery === "guide")) continue;
+    if (semantics?.kind === "timeline_event" || semantics?.kind === "compact_summary") continue;
+    if (role !== "assistant" || finite(time.completed)) return [];
+    const snapshots: ToolLatencySnapshot[] = [];
+    const running = message.parts.flatMap((part) =>
+      part.type === "tool" && part.callId && part.state?.status === "running" ? [part.tool ?? part.callId] : []);
+    for (const part of message.parts) {
+      const status = part.state?.status;
+      if (part.type !== "tool" || !part.callId || (status !== "pending" && status !== "running")) continue;
+      const since = status === "running" ? part.state?.startedAt : part.metadata?.toolInitializedAt;
+      const waitingFor: ToolWaitReason | undefined = status !== "pending" ? undefined
+        : part.metadata?.toolWait === "source_check" ? { kind: "source_check" }
+          : running.length > 0 ? { kind: "running_tools", tools: running } : undefined;
+      snapshots.push({
+        id: `${messageId}/${part.callId}`,
+        name: part.tool ?? part.callId,
+        status,
+        elapsedMs: finite(since) && since >= time.created && finite(observedAt) && observedAt >= since
+          ? observedAt - since : null,
+        ...(waitingFor ? { waitingFor } : {}),
+      });
+    }
+    return snapshots;
+  }
+  return [];
+}
 
 interface TurnEvidence {
   marks: ToolLatencyMark[];
@@ -85,8 +139,10 @@ function recordResponse(evidence: TurnEvidence, response: ToolLatencySessionMess
     const { startedAt, completedAt } = part.state ?? {};
     const delivery = deliveries.get(part.callId);
     evidence.toolEvents.push({
-      id: toolId, name: part.tool ?? part.callId, initializedAt: delivery?.initializedAt,
+      id: toolId, name: part.tool ?? part.callId, initializedAt: delivery?.initializedAt ??
+        (finite(part.metadata?.toolInitializedAt) ? part.metadata.toolInitializedAt : undefined),
       startedAt, completedAt, status: part.state?.status,
+      admission: toolAdmissionSpans(part.metadata),
     });
     if (finite(delivery?.initializedAt) && finite(startedAt) && delivery.initializedAt <= startedAt) {
       marks.push({ kind: "tool_queued", at: delivery.initializedAt, toolId });
@@ -96,6 +152,10 @@ function recordResponse(evidence: TurnEvidence, response: ToolLatencySessionMess
       marks.push({ kind: "tool_ended", at: completedAt, toolId });
       if (delivery && completedAt <= delivery.serializedAt && delivery.serializedAt <= delivery.persistedAt &&
           delivery.persistedAt <= delivery.availableToHistoryAt) {
+        const encodeMs = evidence.toolEvents.at(-1)?.admission.find(({ stage }) => stage === "encode_result")?.ms;
+        if (encodeMs !== undefined && delivery.serializedAt - encodeMs >= completedAt) {
+          marks.push({ kind: "tool_result_collected", at: delivery.serializedAt - encodeMs, toolId });
+        }
         marks.push(
           { kind: "tool_result_serialized", at: delivery.serializedAt, toolId },
           { kind: "tool_result_persisted", at: delivery.persistedAt, toolId },
@@ -194,6 +254,8 @@ export function toolLatencyTurnsFromSession(
 
 export interface ToolLatencySessionBreakdown {
   summary: ToolLatencySessionSummary;
+  /** Recorded waits around tool execution, largest total first. */
+  admission: readonly ToolAdmissionStageSummary[];
   turns: readonly ToolLatencySessionTurn[];
 }
 
@@ -202,7 +264,11 @@ export function toolLatencySessionBreakdown(
   messages: readonly ToolLatencySessionMessage[],
 ): ToolLatencySessionBreakdown {
   const turns = toolLatencyTurnsFromSession(messages);
-  return { summary: summarizeToolLatencySession(turns.map((turn) => turn.ledger)), turns };
+  return {
+    summary: summarizeToolLatencySession(turns.map((turn) => turn.ledger)),
+    admission: summarizeToolAdmission(turns.flatMap((turn) => turn.toolEvents.map((event) => event.admission))),
+    turns,
+  };
 }
 
 export interface RankedToolLatencyEvent {
@@ -264,7 +330,7 @@ export function formatToolLatencyBreakdown(
 ): string {
   const minShare = options.minShare ?? 0.005;
   const maxTurns = options.maxTurns ?? 8;
-  const { summary, turns } = breakdown;
+  const { summary, admission, turns } = breakdown;
   const lines = [
     `# Turn latency breakdown — ${summary.turns} turn(s), wall ${humanMs(summary.elapsedMs)}`,
     `tool wall time ${humanMs(summary.toolExecutionMs)}, cumulative tool duration ${humanMs(summary.cumulativeToolExecutionMs)}, ` +
@@ -277,6 +343,12 @@ export function formatToolLatencyBreakdown(
         .slice(0, 6)
         .map((total) => `${total.stage} ${(total.share * 100).toFixed(1)}%`)
         .join(", "),
+    ...(admission.length > 0 ? [
+      "tool waits (summed over calls): " + admission
+        .map(({ stage, totalMs, count, p95, max }) =>
+          `${stage} ${humanMs(totalMs)} p95 ${humanMs(p95)} max ${humanMs(max)} (n=${count})`)
+        .join(", "),
+    ] : []),
   ];
   for (const turn of turns.slice(0, maxTurns)) {
     const elapsed = turn.ledger.end - turn.ledger.start;
@@ -285,7 +357,7 @@ export function formatToolLatencyBreakdown(
       .map((total) => `${total.stage} ${humanMs(total.ms)}`)
       .join(", ");
     lines.push(
-      `- ${turn.turnId}: ${humanMs(elapsed)}, coverage ${(turn.ledger.coverage * 100).toFixed(2)}%${stages ? ` — ${stages}` : ""}`,
+      `- ${diagnosticLabel(turn.turnId)}: ${humanMs(elapsed)}, coverage ${(turn.ledger.coverage * 100).toFixed(2)}%${stages ? ` — ${stages}` : ""}`,
     );
     const codes = [...new Set(turn.ledger.violations.map((violation) => violation.code))];
     if (codes.length > 0) lines.push(`  lifecycle: ${codes.join(", ")}`);
@@ -301,9 +373,14 @@ export function formatToolLatencyBreakdown(
         const { initializedAt, startedAt, completedAt } = event;
         const duration = finite(startedAt) && finite(completedAt) && completedAt >= startedAt
           ? humanMs(completedAt - startedAt) : "unrecorded";
-        lines.push(`- ${event.name} (${event.id}) ${event.status ?? "unknown"} · initialized ${utc(initializedAt)} · started ${utc(startedAt)} · execution ${duration} · ended ${utc(completedAt)}`);
+        const waits = event.admission.filter(({ ms }) => ms >= 1).map(({ stage, ms }) => `${stage} ${humanMs(ms)}`).join(", ");
+        lines.push(`- ${diagnosticLabel(event.name)} (${diagnosticLabel(event.id)}) ${diagnosticLabel(event.status ?? "unknown")} · initialized ${utc(initializedAt)} · started ${utc(startedAt)} · execution ${duration} · ended ${utc(completedAt)}${waits ? ` · ${waits}` : ""}`);
       }
     }
   }
   return lines.join("\n");
+}
+
+function diagnosticLabel(text: string): string {
+  return redactTelemetryText(text).replace(/[\r\n`]/g, " ");
 }

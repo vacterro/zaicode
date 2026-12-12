@@ -383,6 +383,7 @@ export * from "./zaicodeSessionHealth.js";
 export * from "./zaicodeToolLatencyLedger.js";
 export * from "./zaicodeToolLatencyWatchdog.js";
 export * from "./zaicodeToolLatencySession.js";
+export * from "./zaicodeToolAdmission.js";
 
 export * from "./zaicode-project-resources.js";
 export * from "./zaicode-project-resource-history.js";

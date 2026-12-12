@@ -13,7 +13,11 @@ import {
 } from "../zcode-protocol-v4/commands/goal-generation-fence.js";
 import { createModelExecutionContext } from "./model-execution.js";
 import type { SendInputOptions } from "../app/types.js";
-import { repairPersistedRemoteSessionPaths, type TurnAttachment } from "@zcode/core";
+import {
+  createTurnStopError,
+  repairPersistedRemoteSessionPaths,
+  type TurnAttachment,
+} from "@zcode/core";
 import {
   CoreErrorType,
   SESSION_ENTRY_TARGET_COMPLETION_VERIFICATION,
@@ -2393,7 +2397,7 @@ export async function goalSession(context: ZCodeProtocolAgentServerContext, rawP
         targetId: target.targetID,
         workspacePath: record.workspace.workspacePath,
       });
-      activeAbortController.abort(new Error("ZCode Protocol goal paused"));
+      activeAbortController.abort(createTurnStopError("operator", "ZCode Protocol goal paused"));
     }
     const snapshotAfterGoal = await afterStateMutation(context, record, "goal_paused");
     return {
@@ -2886,7 +2890,9 @@ export async function stopSession(context: ZCodeProtocolAgentServerContext, rawP
       sessionId: params.sessionId,
     });
   }
-  record.activeAbortController?.abort(new Error("ZCode Protocol session stopped"));
+  record.activeAbortController?.abort(
+    createTurnStopError("operator", "ZCode Protocol session stopped"),
+  );
   if (pausedTarget) {
     await afterStateMutationSettingsOnly(context, record, "session_stop_goal_paused");
   }

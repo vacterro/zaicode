@@ -146,7 +146,7 @@ export type {
 } from "./runtime/methods/independent-challenger.js";
 export { resolveAndValidateQualityEvidence } from "./runtime/methods/completion-quality-evidence.js";
 export { mergeSaipenAndModelVerification } from "./runtime/methods/completion-quality.js";
-export { createExternalTurnFaultError } from "./runtime/helpers/turn-errors.js";
+export { createExternalTurnFaultError, createTurnStopError } from "./runtime/helpers/turn-errors.js";
 export { repairPersistedRemoteSessionPaths } from "./runtime/helpers/persisted-remote-session-path-repair.js";
 // 「按值把一段转录复制进另一个会话」的克隆器。fork 之外的第二个消费者是 dwf 的 amend-resume
 // 转录截断（bootstrap 的 workflow-actor-transcript.ts）：同一个动作——新会话用本地 id 续写，

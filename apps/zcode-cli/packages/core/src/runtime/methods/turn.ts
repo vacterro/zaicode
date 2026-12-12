@@ -204,6 +204,7 @@ export async function executeTurnCommand(
         const coreError = createTurnFailureError(error, turnAbortSignal, "Model creation failed");
         await appendTurnOutcomeEvent(this, {
           coreError,
+          abortSignal: turnAbortSignal,
           events,
           durationMs: Date.now() - turnStartedAtMs,
           turnPhase: "model_creation",
@@ -816,6 +817,7 @@ export async function executeTurnCommand(
           options?.workflowResultConsumed === true || loopState?.workflowResultConsumed === true;
         await appendTurnOutcomeEvent(this, {
           coreError,
+          abortSignal: turnAbortSignal,
           events,
           durationMs: Date.now() - turnMachine.state.startedAt.getTime(),
           turnPhase: turnMachine.state.phase,

@@ -224,3 +224,37 @@ test("T-727/07: quantiles are nearest-rank and an empty sample is zero, not NaN"
   assert.deepEqual(totals.map((total) => total.stage), ["unattributed", "tool_execution"]);
   assert.equal(totals[0]?.share, 0.7);
 });
+
+test("T823: an open snapshot distinguishes active execution from a missing terminal result", () => {
+  const marks = [
+    { kind: "tool_started", at: 5, toolId: "t1" },
+    { kind: "transcript_boundary", at: 25 },
+  ] as const;
+  const active = buildToolLatencyLedger(marks);
+  assert.deepEqual(active.violations, []);
+  assert.equal(active.toolExecutionMs, 20);
+  assert.equal(active.toolExecutions.length, 0);
+  const closed = buildToolLatencyLedger([...marks, { kind: "turn_end", at: 30 }]);
+  assert.deepEqual(closed.violations.map(v => v.code), ["TURN_ENDED_WITH_OPEN_TOOL"]);
+});
+
+test("T823: result delivery can still arrive after an incomplete observation", () => {
+  const marks = [
+    { kind: "tool_started", at: 5, toolId: "t1" },
+    { kind: "tool_ended", at: 20, toolId: "t1" },
+    { kind: "tool_result_serialized", at: 25, toolId: "t1" },
+  ] as const;
+  for (const resultDeliveryObservable of [true, false]) {
+    const active = buildToolLatencyLedger(marks, { resultDeliveryObservable });
+    assert.deepEqual(active.violations, []);
+    const closed = buildToolLatencyLedger([...marks, { kind: "turn_end", at: 30 }], { resultDeliveryObservable });
+    assert.deepEqual(closed.violations.map(v => v.code), [
+      resultDeliveryObservable ? "TOOL_RESULT_UNDELIVERED" : "DELIVERY_NOT_RECORDED",
+    ]);
+  }
+  assert.deepEqual(buildToolLatencyLedger([
+    ...marks,
+    { kind: "tool_result_delivered", at: 28, toolId: "t1" },
+    { kind: "turn_end", at: 30 },
+  ]).violations, []);
+});

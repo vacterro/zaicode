@@ -29,8 +29,12 @@ export async function executeToolBatch(
 ): Promise<ToolExecutionResult[]> {
   const maxConcurrency = options?.maxConcurrency ?? deps.maxConcurrency;
 
+  const start = (tc: ExecutableToolCall, executionOptions?: ToolExecuteOptions) => {
+    options?.onWorkerAcquired?.(tc.id);
+    return executeOne(tc, executionOptions);
+  };
   if (toolCalls.length <= maxConcurrency) {
-    return Promise.all(toolCalls.map((tc) => executeOne(tc, options)));
+    return Promise.all(toolCalls.map((tc) => start(tc, options)));
   }
 
   const results: ToolExecutionResult[] = [];
@@ -38,7 +42,7 @@ export async function executeToolBatch(
     const batch = toolCalls.slice(i, i + maxConcurrency);
     const batchResults = await Promise.all(
       batch.map((tc) =>
-        executeOne(tc, {
+        start(tc, {
           automationTurn: options?.automationTurn,
           offPeakTurn: options?.offPeakTurn,
           signal: options?.signal,
@@ -79,6 +83,7 @@ export async function* executeToolSchedule(
     yield { type: "batch_start", parallelGroupIndex: groupIndex, toolCallIds: group };
 
     const groupResults = await executeBatch(groupTools, {
+      onWorkerAcquired: options?.onWorkerAcquired,
       automationTurn: options?.automationTurn,
       offPeakTurn: options?.offPeakTurn,
       signal: options?.signal,

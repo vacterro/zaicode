@@ -12,6 +12,7 @@ import type {
   CommandPayloadMap,
   CommandResult,
 } from "@zcode/shared/zcode-protocol-v4";
+import { createTurnStopError } from "@zcode/core";
 import type { SteerTurnOptions } from "../../../app/types.js";
 import { runWithSessionResidencyFinalization } from "../../../zcode-protocol/session-residency.js";
 import { inputIntentMetadata } from "../input-intent.js";
@@ -474,7 +475,7 @@ async function pauseGoal(
   const paused = await record.app.updateTargetStatus("paused", "operator");
   if (!paused) return undefined;
 
-  activeController?.abort(new Error("v4 goal paused"));
+  activeController?.abort(createTurnStopError("operator", "v4 goal paused"));
   await host.afterLegacyStateMutation?.(record, "goal_paused");
   return undefined;
 }

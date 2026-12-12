@@ -332,3 +332,33 @@ test("a non-Git workspace falls back to a bounded content walk", async () => {
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("T823: a workspace that cannot be authoritative is refused before any byte is hashed", async () => {
+  const plain = mkdtempSync(join(tmpdir(), "zcode-source-cap-"));
+  const tracked = repo();
+  try {
+    for (const root of [plain, tracked]) {
+      for (let i = 0; i < 12; i++) writeFileSync(join(root, `f${i}.ts`), `export const v = ${i};\n`, "utf8");
+      const scan = async (maxFiles: number, authoritativeOnly: boolean) => {
+        const work = { filesEnumerated: 0, statOperations: 0, bytesHashed: 0, bytesReused: 0 };
+        const identity = await collectWorkspaceSourceIdentity(root, { maxFiles, authoritativeOnly, fresh: true, work });
+        return { identity, bytes: work.bytesHashed };
+      };
+      const partial = await scan(5, false);
+      assert.ok(partial.bytes > 0);
+      assert.equal(partial.identity.authoritative, false);
+      const refused = await scan(5, true);
+      assert.equal(refused.bytes, 0);
+      assert.equal(refused.identity.identity, "");
+      assert.equal(refused.identity.authoritative, false);
+      assert.match(refused.identity.limitations.join(), /file-cap-reached/);
+      // Within the limits the early exit changes nothing about the answer.
+      const [full, gated] = [await scan(100, false), await scan(100, true)];
+      assert.equal(full.identity.authoritative, true);
+      assert.equal(gated.identity.identity, full.identity.identity);
+    }
+  } finally {
+    rmSync(plain, { recursive: true, force: true });
+    rmSync(tracked, { recursive: true, force: true });
+  }
+});

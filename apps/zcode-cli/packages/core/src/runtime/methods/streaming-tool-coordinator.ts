@@ -26,6 +26,7 @@ import {
 import { executeToolCallsForModelStep } from "./turn-tools.js";
 import { mcpToolPartMetadata } from "./tool-part-metadata.js";
 import { persistPendingToolPart } from "./tool-part-persistence.js";
+import { ToolAdmissionClock } from "./tool-admission-clock.js";
 import {
   isAutomationMutationRestrictedTurn,
   isOffPeakCreateRestrictedTurn,
@@ -245,6 +246,7 @@ async function executeDuringStream(
   };
   const partID = createPartId();
   const initializedAt = Date.now();
+  const admissionClock = new ToolAdmissionClock();
   const input = toRecordInput(toolCall.input);
   const metadata = mcpToolPartMetadata(
     runtime.registry.getMetadata(toolCall.name)?.mcpPresentation,
@@ -254,6 +256,7 @@ async function executeDuringStream(
   await persistPendingToolPart(runtime, {
     assistantMessageId: options.assistantMessageId,
     declarationIndex: options.declarationIndex,
+    initializedAt,
     input,
     metadata,
     model: options.model,
@@ -261,6 +264,7 @@ async function executeDuringStream(
     toolCall,
     traceContext: options.traceContext,
   });
+  admissionClock.mark("pendingPersisted");
   await emitStreamingToolLedgerUpdate(runtime, state.events, options.traceContext, {
     assistantMessageId: options.assistantMessageId,
     toolCall,
@@ -277,6 +281,7 @@ async function executeDuringStream(
     options.traceContext,
   );
   state.events.push(...scheduledEvents);
+  admissionClock.mark("queued");
   await emitStreamingToolLedgerUpdate(runtime, state.events, options.traceContext, {
     assistantMessageId: options.assistantMessageId,
     toolCall,
@@ -293,7 +298,9 @@ async function executeDuringStream(
     offPeakTurn: isOffPeakCreateRestrictedTurn(state),
     signal: options.abortSignal,
     traceContext: options.traceContext,
+    onWorkerAcquired: () => admissionClock.mark("workerAcquired"),
     onBatchStart: async () => {
+      admissionClock.mark("batchSelected");
       const startedAt = Date.now();
       await runtime.persistPart(
         {
@@ -324,6 +331,7 @@ async function executeDuringStream(
         input,
         startedAt: new Date(startedAt),
       });
+      admissionClock.mark("workerRequested");
     },
   });
   state.events.push(...execution.events);
@@ -332,6 +340,7 @@ async function executeDuringStream(
   return {
     input,
     initializedAt,
+    admissionClock,
     ledgerRecorded: true,
     partID,
     result,

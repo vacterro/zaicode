@@ -9,6 +9,7 @@ import type {
   TurnId,
 } from "../deps.js";
 import type { AgentRuntimeInternal } from "../internal.js";
+import type { ToolAdmissionClock } from "./tool-admission-clock.js";
 import { modelContentForToolResult, requireRuntimeToolCallName } from "../helpers/index.js";
 import { persistToolResultMediaAttachments } from "../helpers/tool-result-media-persistence.js";
 import { completedToolPartMetadata, mcpToolPartMetadata } from "./tool-part-metadata.js";
@@ -37,11 +38,14 @@ export async function persistPendingToolPart(
     assistantMessageId: MessageId;
     declarationIndex: number;
     input: Record<string, unknown>;
+    initializedAt: number | undefined;
     partID: PartId;
     toolCall: ToolCall;
     traceContext: TraceContext;
     metadata?: CompletedToolPartMetadata;
     model: Model;
+    /** Why the call has not started yet, for the timing panel. */
+    waitingFor?: "source_check";
   },
 ): Promise<void> {
   const projected =
@@ -67,6 +71,8 @@ export async function persistPendingToolPart(
       metadata: {
         ...projected.metadata,
         ...options.metadata,
+        ...(options.initializedAt !== undefined ? { toolInitializedAt: options.initializedAt } : {}),
+        ...(options.waitingFor ? { toolWait: options.waitingFor } : {}),
       },
       state: {
         status: "pending",
@@ -84,6 +90,7 @@ export async function persistPendingToolPart(
 export async function persistTerminalToolPart(
   runtime: AgentRuntimeInternal,
   options: {
+    admissionClock?: ToolAdmissionClock;
     assistantMessageId: MessageId;
     content: string;
     declarationIndex: number;
@@ -120,7 +127,9 @@ export async function persistTerminalToolPart(
     callID: result.toolCallId,
     declarationIndex,
     tool: toolName,
-    metadata,
+    metadata: options.admissionClock
+      ? { ...metadata, toolTiming: options.admissionClock.snapshot(result.performance?.permissionWaitMs) }
+      : metadata,
     state: result.success
       ? {
           status: "completed",
