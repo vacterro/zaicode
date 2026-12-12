@@ -78,7 +78,12 @@ import type {
 import { PersistentCommandIndex } from "../zcode-protocol-v4/persistent-command-index.js";
 import { queueItemIdForCommand } from "../zcode-protocol-v4/command-inbox.js";
 import { resolveStableForkTargetFromTranscript } from "../zcode-protocol-v4/stable-fork-target.js";
-import { shouldAutoDrainV4QueueHead, zaicodeQueueDrainsPastGoal } from "../zcode-protocol-v4/queue-auto-drain.js";
+import {
+  decideAutoDrainFailure,
+  type AutoDrainReservedConflicts,
+  shouldAutoDrainV4QueueHead,
+  zaicodeQueueDrainsPastGoal,
+} from "../zcode-protocol-v4/queue-auto-drain.js";
 import { persistAssistantFeedback } from "../zcode-protocol-v4/assistant-feedback-persistence.js";
 import {
   TASK_LIST_SESSION_TYPES,
@@ -624,6 +629,8 @@ export function createConversationV4Gateway(
   let nativeExecutor: V4CommandExecutor;
   let lifecycle: ReturnType<typeof createV4SessionLifecycle>;
   const autoDrainRetryTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  // T-804: consecutive "head owned by another dispatch" passes, per session and head.
+  const autoDrainReservedConflicts: AutoDrainReservedConflicts = new Map();
   const autoDrainV4QueueIfReady = async (record: ZCodeProtocolSessionRecord): Promise<void> => {
     if (!lifecycle.canAutoDrain(record)) return;
     let head = context.v4Gateway?.getQueueHead(record.app.sessionId) ?? null;
@@ -721,6 +728,7 @@ export function createConversationV4Gateway(
         undefined,
         { autoDrainPromotion: true },
       );
+      autoDrainReservedConflicts.delete(record.app.sessionId);
     } catch (error) {
       if (error instanceof V4QueuePromotionLeaseUnavailableError) {
         // precheck 与 handler 之间可能新入队 notification；idle-only 是最终原子判据。
@@ -736,6 +744,25 @@ export function createConversationV4Gateway(
             : error instanceof Error
               ? (error.name && error.name !== "Error" ? error.name : "promotion_failed")
               : "promotion_failed";
+      // T-804 (SRC-611): the head is owned by another dispatch -- a Ctrl+Enter /
+      // startNow admission still in flight, a Suuna click, an edit. That owner
+      // settles it; re-evaluate instead of pausing the queue as a failed response.
+      const failure = decideAutoDrainFailure(autoDrainReservedConflicts, {
+        sessionId: record.app.sessionId,
+        queueItemId: head.queueItemId,
+        reasonCode,
+      });
+      if (failure.action === "retry") {
+        if (failure.consecutiveReservedConflicts === 1) {
+          context.logger?.info("v4 auto-drain deferred: the queue head is owned by another dispatch", {
+            event: "zcode_protocol.v4.auto_drain_head_reserved",
+            sessionId: record.app.sessionId,
+            queueItemId: head.queueItemId,
+          });
+        }
+        scheduleAutoDrainRetry(record);
+        return;
+      }
       await record.app.setQueueAutoDrain(false, {
         pauseReason: "error",
         pauseOrigin: "system",

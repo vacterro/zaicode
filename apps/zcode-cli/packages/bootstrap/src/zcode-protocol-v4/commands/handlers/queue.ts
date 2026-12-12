@@ -74,6 +74,15 @@ class V4QueueItemReservedError extends Error {
   }
 }
 
+/** T-804: the projection no longer holds the promoted item (its own start consumed it). */
+function promotedItemLeftQueue(
+  host: V4CommandCoreHost,
+  sessionId: string,
+  queueItemId: string,
+): boolean {
+  return host.getQueueItem !== undefined && host.getQueueItem(sessionId, queueItemId) === null;
+}
+
 class V4QueuePromotionCommitError extends Error {
   readonly reasonCode = "fault.command.queuePromotionCommitFailed";
   constructor(queueItemId: string) {
@@ -549,7 +558,13 @@ async function sendQueuedNow(
       reservationId,
       ...traceOptions,
     });
-    if (!removed) throw new V4QueuePromotionCommitError(payload.queueItemId);
+    // T-804 (SRC-611): the started turn promotes its own input (SessionInputPromoted)
+    // and that can land before this removal, which then finds nothing to remove.
+    // An item that already left the queue is a committed promotion, not a fault:
+    // pausing the queue for it stopped every later message behind a turn that ran.
+    if (!removed && !promotedItemLeftQueue(host, record.app.sessionId, payload.queueItemId)) {
+      throw new V4QueuePromotionCommitError(payload.queueItemId);
+    }
     if (queueItem.kind === "compact") {
       // no-op compact 可能在 promoting 项删除前就完成；它的 ready hook 此时看见的
       // 仍是 dispatch=promoting，无法继续消费下一条 typed intent。删除后再过一次 mutation

@@ -30,3 +30,41 @@ export function shouldAutoDrainV4QueueHead(input: {
     (input.drainPastGoal === true || input.targetStatus === null || input.targetStatus === "complete")
   );
 }
+
+/**
+ * T-804 (SRC-611): how many times in a row the auto-drain may find the same head
+ * owned by another dispatch before it reports it. At the 100 ms re-evaluation
+ * cadence that is about ten seconds of not-busy passes; a busy session does not
+ * count, it waits through the existing busy re-evaluation instead.
+ */
+export const AUTO_DRAIN_RESERVED_RETRY_LIMIT = 100;
+
+/** T-804: consecutive "head owned by another dispatch" passes, per session. */
+export type AutoDrainReservedConflicts = Map<string, { queueItemId: string; count: number }>;
+
+/**
+ * T-804 (SRC-611): an auto-drain promotion that finds the head reserved has not
+ * failed a response. Another owner holds that item: the Ctrl+Enter / startNow
+ * admission still in flight (seeded from the ledger before its own turn started),
+ * a Suuna click, or an edit. Its settlement removes or releases the item, so the
+ * drain re-evaluates ("retry") instead of pausing the whole queue with "the
+ * response failed". Every other failure, and a reservation that stays stuck past
+ * AUTO_DRAIN_RESERVED_RETRY_LIMIT passes on the same head, still pauses.
+ */
+export function decideAutoDrainFailure(
+  conflicts: AutoDrainReservedConflicts,
+  input: { sessionId: string; queueItemId: string; reasonCode: string },
+): { action: "retry" | "pause"; consecutiveReservedConflicts: number } {
+  if (input.reasonCode !== "guard.queueItemReserved") {
+    conflicts.delete(input.sessionId);
+    return { action: "pause", consecutiveReservedConflicts: 0 };
+  }
+  const prior = conflicts.get(input.sessionId);
+  const count = (prior?.queueItemId === input.queueItemId ? prior.count : 0) + 1;
+  if (count > AUTO_DRAIN_RESERVED_RETRY_LIMIT) {
+    conflicts.delete(input.sessionId);
+    return { action: "pause", consecutiveReservedConflicts: count };
+  }
+  conflicts.set(input.sessionId, { queueItemId: input.queueItemId, count });
+  return { action: "retry", consecutiveReservedConflicts: count };
+}
