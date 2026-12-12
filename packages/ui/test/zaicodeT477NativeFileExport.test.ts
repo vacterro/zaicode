@@ -168,6 +168,25 @@ test("T-477: one session exports the complete transcript as a real .md file", as
   assert.deepEqual(dropped, [[result.path]]);
 });
 
+test("T-823: a saved session file carries no credential, and its digest is that of the file", async () => {
+  const files = new ArchiveFiles();
+  const source = JSON.parse(
+    JSON.stringify(snapshot()).replaceAll("BODY-A-1", "API_KEY=hunter2-value BODY-A-1"),
+  ) as ZCodeSessionStateSnapshot;
+  const result = await exportSessionDriftMarkdown({
+    fileService: files,
+    target,
+    sessionService: sessionServiceFor(source),
+    archiveRoot: "C:\\vault\\archive",
+    isCurrent: () => true,
+    now: () => stamp,
+  });
+  const text = files.files.get(result.path)!;
+  assert.doesNotMatch(text, /hunter2-value/);
+  assert.match(text, /API_KEY=\[REDACTED\] BODY-A-1/);
+  assert.equal(createHash("sha256").update(Buffer.from(text, "utf8")).digest("hex"), result.sha256);
+});
+
 test("T-477: an explicit archive root is honoured and the file name is path-safe", () => {
   assert.equal(
     driftArchiveFileName({ sessionId: "a/b:c", workspacePath: "C:\\work\\proj*ect" }),

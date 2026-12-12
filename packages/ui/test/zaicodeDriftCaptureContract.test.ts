@@ -187,6 +187,21 @@ test("exported copies never carry raw credentials", () => {
   assert.match(cleaned, /\[REDACTED/);
 });
 
+test("T-823: credentials in JSON, escaped JSON and environment names are replaced, the rest is kept", () => {
+  const secret = "hunter2-value";
+  const redacted: Array<[string, string]> = [
+    [`{"password": "${secret}", "user": "vac"}`, '{"password": "[REDACTED]", "user": "vac"}'],
+    [`{\\"token\\":\\"${secret}\\",\\"n\\":1}`, '{\\"token\\":\\"[REDACTED]\\",\\"n\\":1}'],
+    [`ACCESS_TOKEN=${secret} node run.js`, "ACCESS_TOKEN=[REDACTED] node run.js"],
+    [`AWS_SECRET_ACCESS_KEY=${secret}`, "AWS_SECRET_ACCESS_KEY=[REDACTED]"],
+    [`gho_${"a".repeat(36)}`, "[REDACTED_TOKEN]"],
+    [`AIza${"b".repeat(35)}`, "[REDACTED_TOKEN]"],
+  ];
+  for (const [input, expected] of redacted) assert.equal(redactSecrets(input), expected);
+  for (const kept of ["input tokens: 123456", "tokenizer = fast-bpe", "the secret is out"])
+    assert.equal(redactSecrets(kept), kept);
+});
+
 test("host unavailability is detected from the error text", () => {
   assert.equal(isHostUnavailableError(new Error("Host unavailable")), true);
   assert.equal(isHostUnavailableError(new Error("rpc disconnected")), true);

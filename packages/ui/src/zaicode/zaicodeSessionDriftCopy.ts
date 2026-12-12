@@ -4,6 +4,7 @@ import {
   type SessionDriftDocument,
   type SessionDriftEvidence,
 } from "./zaicodeSessionDriftFormat.js";
+import { redactSecrets } from "./zaicodeDriftCaptureContract.js";
 import { parseSaipenStateFields } from "./zaicodeSaipenDetail.js";
 
 type Files = Pick<IFileService, "stat" | "readFileRange">;
@@ -111,7 +112,7 @@ export interface SessionDriftCopyResult {
 }
 
 export interface SessionDriftEvidenceBuild extends SessionDriftCopyResult {
-  /** The complete Markdown forensic document, never truncated. */
+  /** The complete Markdown forensic document, never truncated, credentials replaced. */
   text: string;
 }
 
@@ -169,7 +170,8 @@ export async function buildSessionDriftEvidence(
     context,
     app: request.app,
   };
-  const text = formatSessionDriftEvidence(evidence);
+  // T-823: this document leaves the app by clipboard or as a file to hand over.
+  const text = redactSecrets(formatSessionDriftEvidence(evidence));
   if (!request.isCurrent())
     throw new Error("Session changed or copy cancelled; nothing was written");
   return { messages: snapshot.messages.length, characters: text.length, text };

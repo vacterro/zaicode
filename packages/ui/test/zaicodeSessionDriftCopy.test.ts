@@ -213,6 +213,16 @@ async function copyWith(
   return { text, result };
 }
 
+test("T-823: a copied session carries no credential out of the app", async () => {
+  const { text, result } = await copyWith(
+    twoTaskSession('{"access_token": "hunter2-value"}\nDB_PASSWORD=hunter2-value\n42 passed'),
+  );
+  assert.doesNotMatch(text, /hunter2-value/);
+  assert.match(text, /DB_PASSWORD=\[REDACTED\]/);
+  assert.match(text, /42 passed/);
+  assert.equal(result.characters, text.length);
+});
+
 function files(contents: Record<string, string>, changing = false) {
   const reads: string[] = [];
   const stats = new Map<string, number>();

@@ -294,13 +294,15 @@ const SECRET_PATTERNS: ReadonlyArray<[RegExp, string]> = [
     "[REDACTED_PRIVATE_KEY]",
   ],
   [
-    /\b(?:sk-[A-Za-z0-9_-]{16,}|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,})\b/g,
+    /\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,})\b/g,
     "[REDACTED_TOKEN]",
   ],
   [/\b(Bearer)\s+[A-Za-z0-9._~+/=-]{10,}/g, "$1 [REDACTED]"],
   [
-    /\b(api[_-]?key|secret|token|password|passwd|authorization)(\s*[:=]\s*)(["']?)[^\s"',}]{6,}\3/gi,
-    "$1$2$3[REDACTED]$3",
+    // No word boundary in front: ACCESS_TOKEN names a credential too. Inside a
+    // tool input the quotes around the name and the value may themselves be escaped.
+    /((?:api[_-]?key|secret(?:[_-]?(?:access[_-]?)?key)?|token|password|passwd|authorization)(?:\\*["'])?\s*[:=]\s*(?:\\*["'])?)[^\s"',}\\]{6,}/gi,
+    "$1[REDACTED]",
   ],
 ];
 
