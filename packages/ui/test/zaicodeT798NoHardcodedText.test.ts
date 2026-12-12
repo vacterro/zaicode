@@ -31,7 +31,6 @@ const NOT_TRANSLATED: readonly { file: string; text: RegExp; why: string }[] = [
   { file: "zaicode/ZaicodeMemoryExplainer.tsx", text: /^~\/\.zcode\//, why: "path" },
   { file: "zaicode/director/ZaicodeDirectorConsolePanels.tsx", text: /^\w+=$/, why: "log-style id row" },
   { file: "zaicode/director/ZaicodeDirectorInteractPanel.tsx", text: /^(· cmd=\$\{\}|OPERATOR_INGRESS · sendText)$/, why: "protocol ids" },
-  { file: "zaicode/ZaicodeUsageEfficiency.tsx", text: /^(optimAIzr Engine|v0\.10\.2 · MIT)$/, why: "third-party product name and version" },
   { file: "zaicode/saiasui/", text: /\{ .*\}/, why: "stylesheet" },
   { file: "components/ai-elements/", text: /./, why: "vendored kit: only the parts without text are mounted (tool.tsx is translated)" },
   { file: "ConfirmDialog.tsx", text: /^esc$/, why: "key name" },

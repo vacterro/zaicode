@@ -305,9 +305,6 @@ export { ZaicodeAgentService } from "./zaicode/zaicodeAgentService.js";
 export { ZaicodeJobService } from "./zaicode/zaicodeJobService.js";
 export { IZaicodeStatsService } from "./zaicode/zaicodeStats.js";
 export { ZaicodeStatsService } from "./zaicode/zaicodeStatsService.js";
-export { IZaicodeOptimizationService } from "./zaicode/zaicodeOptimization.js";
-export { ZaicodeOptimizationService } from "./zaicode/zaicodeOptimizationService.js";
-export { adaptStatsEventsToOptimizationDataset } from "./zaicode/zaicodeOptimizationAdapter.js";
 export { IZaicodeAuditService } from "./zaicode/zaicodeAudits.js";
 export { ZaicodeAuditService } from "./zaicode/zaicodeAuditService.js";
 // SAIHANDOFF-14 §6 (T-686): the mirror conversation's per-round context fence.
@@ -527,8 +524,6 @@ import { ZaicodeJobService } from "./zaicode/zaicodeJobService.js";
 import { IZaicodeStatsService } from "./zaicode/zaicodeStats.js";
 import { ZaicodeStatsRepo } from "./zaicode/zaicodeStatsRepo.js";
 import { ZaicodeStatsService } from "./zaicode/zaicodeStatsService.js";
-import { IZaicodeOptimizationService } from "./zaicode/zaicodeOptimization.js";
-import { ZaicodeOptimizationService } from "./zaicode/zaicodeOptimizationService.js";
 import {
   createZaicodeSaipenSwitchFileReader,
   setZaicodeSaipenSwitchReader,
@@ -2611,13 +2606,6 @@ export function createLocalServices(options: {
     repo: zaicodeStatsRepo,
     logger: { warn: (message, error) => zaicodeLogger.warn(message, error) },
   });
-  const zaicodeOptimizationService = new ZaicodeOptimizationService({
-    repo: zaicodeStatsRepo,
-    logger: {
-      warn: (message, error) => zaicodeLogger.warn(message, error),
-      info: (message) => zaicodeLogger.info(message),
-    },
-  });
   // A3 audit campaigns (T-66): AUDAPACK's machine on the ZAICODE queue.
   const zaicodeAuditAutopilotRoot = () => join(resolveAppConfigDir(), "zaicode-audit-autopilots");
   const zaicodeDirectorStore = createZaicodeAuditAutopilotStore({ rootDir: zaicodeAuditAutopilotRoot });
@@ -3277,7 +3265,6 @@ export function createLocalServices(options: {
     .register(IZaicodeAgentService, zaicodeAgentService)
     .register(IZaicodeJobService, zaicodeJobService)
     .register(IZaicodeStatsService, zaicodeStatsService)
-    .register(IZaicodeOptimizationService, zaicodeOptimizationService)
     .register(IZaicodeAuditService, zaicodeAuditService)
     .register(IZaicodeAuditLoopService, zaicodeAuditLoopService)
     .register(IZaicodeAuditAutopilotService, zaicodeAuditAutopilotService)

@@ -722,7 +722,6 @@
     "packages/ui/src/components/ai-elements",
     ".agents/skills",
     "packages/formal-proof",
-    "packages/services/src/zaicode/optimaizr",
     "apps/zcode-cli",
     "docs/electron",
     // T-597: a harness whose import specifier is substituted at run time; it is

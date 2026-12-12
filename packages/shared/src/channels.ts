@@ -195,8 +195,6 @@ export const ServiceChannels = {
    * interaction was already answered, and the panel shows it as event history.
    */
   ZaicodeAuditInteractions: "zaicode-audit-interactions",
-  /** ZAICODE Optimization subsystem (SRC-206): local-first efficiency & analytics. */
-  ZaicodeOptimization: "zaicode-optimization",
 } as const;
 
 export type ServiceChannelName = (typeof ServiceChannels)[keyof typeof ServiceChannels];

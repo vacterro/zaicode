@@ -17,7 +17,7 @@ test("complete collected catalogs match all 32 languages and the DED voice", () 
   assert.deepEqual([...CLI_LOCALES], EXPECTED);
   assert.deepEqual(Object.keys(MESSAGES).sort(), [...EXPECTED].sort());
   const source = MESSAGES["en-US"];
-  assert.equal(Object.keys(source).length, 12098, "12071 through T-798 wave 3, plus 27 timing-panel labels (T-823)");
+  assert.equal(Object.keys(source).length, 12073, "12071 through T-798 wave 3, plus 27 timing-panel labels (T-823), less 25 of the removed Efficiency tab (T-802)");
   for (const locale of SUPPORTED_LOCALES) {
     assert.deepEqual(Object.keys(MESSAGES[locale]).sort(), Object.keys(source).sort(), locale);
     for (const [key, value] of Object.entries(source)) {

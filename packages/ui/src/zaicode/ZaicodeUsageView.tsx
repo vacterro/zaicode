@@ -4,8 +4,6 @@ import { ArrowDown, ArrowUp, Database } from "lucide-react";
 import {
   normalizeZaicodeRouterConnections,
   normalizeZaicodeRouterNodes,
-  type ZaicodeOptimizationFindingDto,
-  type ZaicodeOptimizationSummaryDto,
 } from "@zcode/shared";
 import { Button } from "@/components/ui/button.js";
 import { Checkbox } from "@/components/ui/checkbox.js";
@@ -44,7 +42,6 @@ import {
   type UsageCount,
   type ZaicodeUsageRefreshSeconds,
 } from "./zaicodeUsage.js";
-import { ZaicodeUsageEfficiency } from "./ZaicodeUsageEfficiency.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 function UsageChoice({
@@ -107,15 +104,7 @@ export function ZaicodeUsageView({ sidebar = false }: { sidebar?: boolean }) {
   const [data, setData] = useState<ReturnType<typeof normalizeZaicodeUsage> | null>(null);
   const [chart, setChart] = useState<ReturnType<typeof normalizeZaicodeUsageChart>>([]);
   const [metric, setMetric] = useState<"tokens" | "cost">("tokens");
-  const [tab, setTab] = useState<
-    "recent" | "models" | "providers" | "accounts" | "efficiency"
-  >("recent");
-  const [optimizationSummary, setOptimizationSummary] =
-    useState<ZaicodeOptimizationSummaryDto | null>(null);
-  const [optimizationFindings, setOptimizationFindings] = useState<
-    ZaicodeOptimizationFindingDto[]
-  >([]);
-  const [optimizationLoading, setOptimizationLoading] = useState(false);
+  const [tab, setTab] = useState<"recent" | "models" | "providers" | "accounts">("recent");
   const [labels, setLabels] = useState(() => {
     const router = useZaicodeRouter.getState();
     return buildZaicodeUsageLabels(router.nodes, router.connections);
@@ -130,8 +119,6 @@ export function ZaicodeUsageView({ sidebar = false }: { sidebar?: boolean }) {
     setFailures(0);
     setFirstLoad(true);
     setRefreshing(false);
-    setOptimizationSummary(null);
-    setOptimizationFindings([]);
     if (scope !== "global") setMetric("tokens");
   }, [scope, projectPath, sessionId]);
 
@@ -174,36 +161,6 @@ export function ZaicodeUsageView({ sidebar = false }: { sidebar?: boolean }) {
     let disposed = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let inFlight = false;
-    const readOptimization = async () => {
-      // Only the efficiency tab shows these, and a read walks the whole event
-      // table: an operator who never opens the tab never pays for it.
-      if (tab !== "efficiency") return;
-      if (!services?.zaicodeOptimizationService) return;
-      setOptimizationLoading(true);
-      try {
-        const days = period === "today" ? 1 : period === "7d" ? 7 : period === "30d" ? 30 : 60;
-        const filter = {
-          project: scope === "global" ? null : projectPath,
-          sessionId: scope === "session" ? sessionId : null,
-          days,
-        };
-        const [summary, findings] = await Promise.all([
-          services.zaicodeOptimizationService.getSummary(filter),
-          services.zaicodeOptimizationService.getFindings({
-            project: filter.project,
-            sessionId: filter.sessionId,
-          }),
-        ]);
-        if (!disposed) {
-          setOptimizationSummary(summary);
-          setOptimizationFindings(findings);
-        }
-      } catch {
-        // Optimization errors never break usage reading
-      } finally {
-        if (!disposed) setOptimizationLoading(false);
-      }
-    };
     const read = async () => {
       if (disposed || inFlight || document.visibilityState === "hidden") return;
       clearTimeout(timer);
@@ -211,7 +168,6 @@ export function ZaicodeUsageView({ sidebar = false }: { sidebar?: boolean }) {
       if (hasSnapshot.current) setRefreshing(true);
       else setFirstLoad(true);
       setNow(Date.now());
-      void readOptimization();
       try {
         if (scope !== "global") {
           if (!projectPath || (scope === "session" && !sessionId)) throw new Error(scope === "session" ? fmt("zaicode.usage.openSessionUsage") : fmt("zaicode.usage.openProjectUsage"));
@@ -323,9 +279,7 @@ export function ZaicodeUsageView({ sidebar = false }: { sidebar?: boolean }) {
   const rows: UsageCount[] = data
     ? tab === "recent"
       ? data.recent
-      : tab === "efficiency"
-        ? []
-        : displayZaicodeUsageBreakdown(data[tab], tab, labels)
+      : displayZaicodeUsageBreakdown(data[tab], tab, labels)
     : [];
 
   return (
@@ -574,7 +528,7 @@ export function ZaicodeUsageView({ sidebar = false }: { sidebar?: boolean }) {
           </div>
         </div>
         <div className="mb-1 flex flex-wrap items-center gap-1" role="tablist" aria-label={fmt("zaicode.usage.breakdownAria")}>
-          {(["recent", "models", "providers", "accounts", "efficiency"] as const).map((value) => (
+          {(["recent", "models", "providers", "accounts"] as const).map((value) => (
             <UsageChoice
               key={value}
               role="tab"
@@ -584,13 +538,11 @@ export function ZaicodeUsageView({ sidebar = false }: { sidebar?: boolean }) {
             >
               {value === "recent"
                 ? fmt("zaicode.usage.tabRecent")
-                : value === "efficiency"
-                  ? fmt("zaicode.usage.tabEfficiency")
-                  : value === "models"
-                    ? fmt("zaicode.usage.tabModels")
-                    : value === "providers"
-                      ? fmt("zaicode.usage.tabProviders")
-                      : fmt("zaicode.usage.tabAccounts")}
+                : value === "models"
+                  ? fmt("zaicode.usage.tabModels")
+                  : value === "providers"
+                    ? fmt("zaicode.usage.tabProviders")
+                    : fmt("zaicode.usage.tabAccounts")}
             </UsageChoice>
           ))}
           {tab === "recent" ? (
@@ -603,251 +555,243 @@ export function ZaicodeUsageView({ sidebar = false }: { sidebar?: boolean }) {
             </label>
           ) : null}
         </div>
-        {tab === "efficiency" ? (
-          <ZaicodeUsageEfficiency
-            summary={optimizationSummary}
-            findings={optimizationFindings}
-            loading={optimizationLoading}
-          />
-        ) : (
-          <div className="max-w-full overflow-x-auto border border-border" role="tabpanel">
-            <table ref={tableRef} className="w-full min-w-[384px] table-fixed text-left text-ui-base tabular-nums">
-            <thead className="bg-surface text-foreground-subtle text-ui-caption">
-              <tr>
-                <th
-                  className="relative px-2 py-1 font-normal"
-                  style={{ width: `${nameColumnPercent}%` }}
-                >
-                  {tab === "recent" ? fmt("zaicode.usage.colModel") : fmt("zaicode.usage.colName")}
-                  {/* The name column is the one a long model ID hides in, so it is the one
-                      the user drags. Pointer capture keeps the drag on this handle. */}
-                  <span
-                    role="separator"
-                    aria-orientation="vertical"
-                    aria-label={fmt("zaicode.usage.resizeColumnAria")}
-                    data-zaicode-usage-column-resize
-                    className="absolute inset-y-0 right-0 w-1.5 cursor-col-resize touch-none select-none hover:bg-[var(--color-brand)]"
-                    onPointerDown={(event) => {
-                      event.preventDefault();
-                      event.currentTarget.setPointerCapture(event.pointerId);
-                    }}
-                    onPointerMove={(event) => {
-                      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-                        resizeNameColumn(event.clientX);
-                      }
-                    }}
-                  />
-                </th>
-                <th
-                  className={cn("px-1 py-1 text-right font-normal", tab === "recent" && "w-[24%]")}
-                >
-                  {tab === "recent" ? (
-                    <span className="inline-flex items-center justify-end gap-1">
-                      <button
-                        type="button"
-                        className={cn(
-                          "cursor-pointer px-1 py-0.5 rounded text-ui-caption transition-colors",
-                          recentTimeFormat === "time"
-                            ? "font-semibold text-foreground underline decoration-1 underline-offset-2"
-                            : "text-foreground-subtle hover:text-foreground",
-                        )}
-                        title={fmt("zaicode.usage.timeTitle")}
-                        aria-pressed={recentTimeFormat === "time"}
-                        onClick={() => setRecentTimeFormat("time")}
-                      >
-                        {fmt("zaicode.usage.timeWord")}
-                      </button>
-                      <span className="text-foreground-subtle/40 select-none">/</span>
-                      <button
-                        type="button"
-                        className={cn(
-                          "cursor-pointer px-1 py-0.5 rounded text-ui-caption transition-colors",
-                          recentTimeFormat === "ago"
-                            ? "font-semibold text-foreground underline decoration-1 underline-offset-2"
-                            : "text-foreground-subtle hover:text-foreground",
-                        )}
-                        title={fmt("zaicode.usage.agoTitle")}
-                        aria-pressed={recentTimeFormat === "ago"}
-                        onClick={() => setRecentTimeFormat("ago")}
-                      >
-                        {fmt("zaicode.usage.agoWord")}
-                      </button>
-                    </span>
-                  ) : (
-                    <span title={fmt("zaicode.usage.reqColTitle")}>{fmt("zaicode.usage.reqWord")}</span>
-                  )}
-                </th>
-                <th className="px-1 py-1 text-right font-normal" title={fmt("zaicode.usage.inputColTitle")}>
-                  <span className="inline-flex items-center justify-end gap-0.5">
-                    <ArrowDown className="size-2.5 text-sky-500 shrink-0" aria-label={fmt("zaicode.usage.inputWord")} />
-                    <span>{fmt("zaicode.usage.inputColShort")}</span>
+        <div className="max-w-full overflow-x-auto border border-border" role="tabpanel">
+          <table ref={tableRef} className="w-full min-w-[384px] table-fixed text-left text-ui-base tabular-nums">
+          <thead className="bg-surface text-foreground-subtle text-ui-caption">
+            <tr>
+              <th
+                className="relative px-2 py-1 font-normal"
+                style={{ width: `${nameColumnPercent}%` }}
+              >
+                {tab === "recent" ? fmt("zaicode.usage.colModel") : fmt("zaicode.usage.colName")}
+                {/* The name column is the one a long model ID hides in, so it is the one
+                    the user drags. Pointer capture keeps the drag on this handle. */}
+                <span
+                  role="separator"
+                  aria-orientation="vertical"
+                  aria-label={fmt("zaicode.usage.resizeColumnAria")}
+                  data-zaicode-usage-column-resize
+                  className="absolute inset-y-0 right-0 w-1.5 cursor-col-resize touch-none select-none hover:bg-[var(--color-brand)]"
+                  onPointerDown={(event) => {
+                    event.preventDefault();
+                    event.currentTarget.setPointerCapture(event.pointerId);
+                  }}
+                  onPointerMove={(event) => {
+                    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+                      resizeNameColumn(event.clientX);
+                    }
+                  }}
+                />
+              </th>
+              <th
+                className={cn("px-1 py-1 text-right font-normal", tab === "recent" && "w-[24%]")}
+              >
+                {tab === "recent" ? (
+                  <span className="inline-flex items-center justify-end gap-1">
+                    <button
+                      type="button"
+                      className={cn(
+                        "cursor-pointer px-1 py-0.5 rounded text-ui-caption transition-colors",
+                        recentTimeFormat === "time"
+                          ? "font-semibold text-foreground underline decoration-1 underline-offset-2"
+                          : "text-foreground-subtle hover:text-foreground",
+                      )}
+                      title={fmt("zaicode.usage.timeTitle")}
+                      aria-pressed={recentTimeFormat === "time"}
+                      onClick={() => setRecentTimeFormat("time")}
+                    >
+                      {fmt("zaicode.usage.timeWord")}
+                    </button>
+                    <span className="text-foreground-subtle/40 select-none">/</span>
+                    <button
+                      type="button"
+                      className={cn(
+                        "cursor-pointer px-1 py-0.5 rounded text-ui-caption transition-colors",
+                        recentTimeFormat === "ago"
+                          ? "font-semibold text-foreground underline decoration-1 underline-offset-2"
+                          : "text-foreground-subtle hover:text-foreground",
+                      )}
+                      title={fmt("zaicode.usage.agoTitle")}
+                      aria-pressed={recentTimeFormat === "ago"}
+                      onClick={() => setRecentTimeFormat("ago")}
+                    >
+                      {fmt("zaicode.usage.agoWord")}
+                    </button>
                   </span>
-                </th>
-                <th className="px-1 py-1 text-right font-normal" title={fmt("zaicode.usage.outputColTitle")}>
-                  <span className="inline-flex items-center justify-end gap-0.5">
-                    <ArrowUp className="size-2.5 text-emerald-500 shrink-0" aria-label={fmt("zaicode.usage.outputWord")} />
-                    <span>{fmt("zaicode.usage.outputColShort")}</span>
-                  </span>
-                </th>
-                <th className="px-1 py-1 text-right font-normal" title={fmt("zaicode.usage.cachedColTitle")}>
-                  <span className="inline-flex items-center justify-end gap-0.5">
-                    <Database className="size-2.5 text-amber-500 shrink-0" aria-label={fmt("zaicode.usage.cachedWord")} />
-                    <span>{fmt("zaicode.usage.cachedColShort")}</span>
-                  </span>
-                </th>
-                {tab !== "recent" ? (
-                  <th className="px-1 py-1 text-right font-normal">{fmt("zaicode.usage.costCol")}</th>
-                ) : null}
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row, index) => {
-                // Compact default: one line per request. Upstream IDs, fallback
-                // receipts and correlation IDs live in the expandable detail
-                // (or the diagnostics toggle), never as routine row noise.
-                // Unknown upstream attribution is metadata, not a warning.
-                const status =
-                  tab === "recent" && data
-                    ? zaicodeUsageStatus(data.recent[index]?.status ?? "")
-                    : "";
-                const recentItem = tab === "recent" && data ? data.recent[index] : null;
-                const rowKey = `${row.name}:${index}`;
-                const expanded = expandedRow === rowKey;
-                const showDetail = detailedDiagnostics || expanded;
-                const needsWarning = recentItem ? zaicodeUsageRowNeedsWarning(recentItem) : false;
-                return (
-                <tr key={rowKey} className="border-t border-border">
-                  <td className="px-2 py-1" style={{ width: `${nameColumnPercent}%` }}>
-                    {tab === "recent" && recentItem ? (
-                      <button
-                        type="button"
-                        className="block w-full cursor-pointer truncate text-left font-medium hover:underline"
-                        title={fmt("zaicode.usage.requestedTitle", { combo: recentItem.comboId ?? row.name, upstream: `${recentItem.upstreamProvider ? `${recentItem.upstreamProvider}/` : ""}${recentItem.upstreamModel ?? fmt("zaicode.usage.unknownModel")}` })}
-                        aria-expanded={expanded}
-                        onClick={() => setExpandedRow(expanded ? null : rowKey)}
-                      >
-                        {tab === "recent"
-                          ? zaicodeUsageDisplayName(row.name, "models", labels)
-                          : row.name}
-                      </button>
-                    ) : (
-                    <span
-                      className="block truncate font-medium"
-                      title={
-                        tab === "recent"
-                          ? zaicodeUsageDisplayName(row.name, "models", labels)
-                          : row.name
-                      }
+                ) : (
+                  <span title={fmt("zaicode.usage.reqColTitle")}>{fmt("zaicode.usage.reqWord")}</span>
+                )}
+              </th>
+              <th className="px-1 py-1 text-right font-normal" title={fmt("zaicode.usage.inputColTitle")}>
+                <span className="inline-flex items-center justify-end gap-0.5">
+                  <ArrowDown className="size-2.5 text-sky-500 shrink-0" aria-label={fmt("zaicode.usage.inputWord")} />
+                  <span>{fmt("zaicode.usage.inputColShort")}</span>
+                </span>
+              </th>
+              <th className="px-1 py-1 text-right font-normal" title={fmt("zaicode.usage.outputColTitle")}>
+                <span className="inline-flex items-center justify-end gap-0.5">
+                  <ArrowUp className="size-2.5 text-emerald-500 shrink-0" aria-label={fmt("zaicode.usage.outputWord")} />
+                  <span>{fmt("zaicode.usage.outputColShort")}</span>
+                </span>
+              </th>
+              <th className="px-1 py-1 text-right font-normal" title={fmt("zaicode.usage.cachedColTitle")}>
+                <span className="inline-flex items-center justify-end gap-0.5">
+                  <Database className="size-2.5 text-amber-500 shrink-0" aria-label={fmt("zaicode.usage.cachedWord")} />
+                  <span>{fmt("zaicode.usage.cachedColShort")}</span>
+                </span>
+              </th>
+              {tab !== "recent" ? (
+                <th className="px-1 py-1 text-right font-normal">{fmt("zaicode.usage.costCol")}</th>
+              ) : null}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row, index) => {
+              // Compact default: one line per request. Upstream IDs, fallback
+              // receipts and correlation IDs live in the expandable detail
+              // (or the diagnostics toggle), never as routine row noise.
+              // Unknown upstream attribution is metadata, not a warning.
+              const status =
+                tab === "recent" && data
+                  ? zaicodeUsageStatus(data.recent[index]?.status ?? "")
+                  : "";
+              const recentItem = tab === "recent" && data ? data.recent[index] : null;
+              const rowKey = `${row.name}:${index}`;
+              const expanded = expandedRow === rowKey;
+              const showDetail = detailedDiagnostics || expanded;
+              const needsWarning = recentItem ? zaicodeUsageRowNeedsWarning(recentItem) : false;
+              return (
+              <tr key={rowKey} className="border-t border-border">
+                <td className="px-2 py-1" style={{ width: `${nameColumnPercent}%` }}>
+                  {tab === "recent" && recentItem ? (
+                    <button
+                      type="button"
+                      className="block w-full cursor-pointer truncate text-left font-medium hover:underline"
+                      title={fmt("zaicode.usage.requestedTitle", { combo: recentItem.comboId ?? row.name, upstream: `${recentItem.upstreamProvider ? `${recentItem.upstreamProvider}/` : ""}${recentItem.upstreamModel ?? fmt("zaicode.usage.unknownModel")}` })}
+                      aria-expanded={expanded}
+                      onClick={() => setExpandedRow(expanded ? null : rowKey)}
                     >
                       {tab === "recent"
                         ? zaicodeUsageDisplayName(row.name, "models", labels)
                         : row.name}
-                    </span>
-                    )}
-                    {needsWarning ? (
-                      <span className="block truncate text-destructive text-ui-caption" title={recentItem?.failure ?? recentItem?.fallbackReason ?? status}>
-                        ⚠ {recentItem?.failure || status || fmt("zaicode.usageView.failed")}
-                      </span>
-                    ) : status ? (
-                      <span className="block text-foreground-subtle">{status}</span>
-                    ) : null}
-                    {tab === "recent" && recentItem && showDetail ? (
-                      <div className="flex flex-col gap-0.5 mt-0.5 text-foreground-subtle text-ui-caption">
-                        <span
-                          className="truncate"
-                          title={
-                            recentItem.upstreamModel
-                              ? `${fmt("zaicode.usage.upstreamWord")} ${recentItem.upstreamProvider ? `${recentItem.upstreamProvider}/` : ""}${recentItem.upstreamModel}`
-                              : fmt("zaicode.usage.noUpstreamHeader")
-                          }
-                        >
-                          {recentItem.upstreamModel ? (
-                            <>
-                              <span className="opacity-70">{fmt("zaicode.usage.upstreamWord")} </span>
-                              <span className="text-foreground">{recentItem.upstreamModel}</span>
-                            </>
-                          ) : (
-                            <span className="opacity-70">{fmt("zaicode.usage.upstreamUnknown")}</span>
-                          )}
-                        </span>
-                        <span className="truncate opacity-70" title={fmt("zaicode.usage.requestedComboTitle", { combo: recentItem.comboId ?? row.name })}>
-                          {fmt("zaicode.usage.comboLine", { combo: recentItem.comboId ?? row.name })}
-                        </span>
-                        {recentItem.fallbackReason ? (
-                          <span
-                            className="text-amber-400 truncate"
-                            title={fmt("zaicode.usage.fallbackReceiptTitle", { reason: recentItem.fallbackReason })}
-                          >
-                            {fmt("zaicode.usage.fallbackLine", { reason: recentItem.fallbackReason })}
-                          </span>
-                        ) : null}
-                        {recentItem.routerRequestId || recentItem.id ? (
-                          <span
-                            className="opacity-50 text-[10px] font-mono truncate"
-                            title={fmt("zaicode.usage.correlationTitle", { id: recentItem.routerRequestId || recentItem.id || "—" })}
-                          >
-                            {fmt("zaicode.usageView.req", { id: recentItem.routerRequestId || recentItem.id || "—" })}
-                          </span>
-                        ) : null}
-                      </div>
-                    ) : null}
-                  </td>
-                  <td
-                    className="whitespace-nowrap px-1 py-1 text-right text-ui-caption"
-                    title={recentItem ? new Date(recentItem.timestamp).toISOString() : exactNumber(row.requests)}
+                    </button>
+                  ) : (
+                  <span
+                    className="block truncate font-medium"
+                    title={
+                      tab === "recent"
+                        ? zaicodeUsageDisplayName(row.name, "models", labels)
+                        : row.name
+                    }
                   >
-                    {recentItem
-                      ? recentTimeFormat === "time"
-                        ? formatRecentTime(recentItem.timestamp)
-                        : formatRecentAgo(recentItem.timestamp)
-                      : number(row.requests)}
-                  </td>
-                  <td className="whitespace-nowrap px-1 py-1 text-right text-ui-caption" title={exactNumber(row.input)}>{number(row.input)}</td>
-                  <td className="whitespace-nowrap px-1 py-1 text-right text-ui-caption" title={exactNumber(row.output)}>{number(row.output)}</td>
-                  <td className="whitespace-nowrap px-1 py-1 text-right text-ui-caption" title={exactNumber(row.cached)}>{number(row.cached)}</td>
-                  {tab !== "recent" ? (
-                    <td className="whitespace-nowrap px-1 py-1 text-right text-ui-caption" title={!scoped && row.cost > 0 ? fmt("zaicode.usage.costExactTitle", { cost: row.cost }) : undefined}>{scoped ? "—" : cost(row.cost)}</td>
+                    {tab === "recent"
+                      ? zaicodeUsageDisplayName(row.name, "models", labels)
+                      : row.name}
+                  </span>
+                  )}
+                  {needsWarning ? (
+                    <span className="block truncate text-destructive text-ui-caption" title={recentItem?.failure ?? recentItem?.fallbackReason ?? status}>
+                      ⚠ {recentItem?.failure || status || fmt("zaicode.usageView.failed")}
+                    </span>
+                  ) : status ? (
+                    <span className="block text-foreground-subtle">{status}</span>
                   ) : null}
-                </tr>
-                );
-              })}
-              {!rows.length ? (
-                <tr>
-                  <td className="p-3 text-center" colSpan={6}>
-                    {firstLoad ? (
-                      <span className="text-foreground-subtle">{fmt("zaicode.usage.readingUsage")}</span>
-                    ) : data ? (
-                      <div className="flex flex-col items-center justify-center gap-1.5 py-3 text-ui-caption">
-                        <p className="font-semibold text-foreground">{fmt("zaicode.usage.noRequestsPeriod")}</p>
-                        {scoped ? (
-                          <div className="max-w-md text-foreground-subtle space-y-1 text-center">
-                            <p>{fmt("zaicode.usage.scopedBypassNote")}</p>
-                            <p>{fmt("zaicode.usage.scopedGlobalNote")}</p>
-                            <div className="pt-1.5">
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                className="text-ui-caption h-7 px-2.5"
-                                onClick={() => useZaicodeUsage.setState({ scope: "global" })}
-                              >
-                                {fmt("zaicode.usage.inspectGlobal")}
-                              </Button>
-                            </div>
-                          </div>
+                  {tab === "recent" && recentItem && showDetail ? (
+                    <div className="flex flex-col gap-0.5 mt-0.5 text-foreground-subtle text-ui-caption">
+                      <span
+                        className="truncate"
+                        title={
+                          recentItem.upstreamModel
+                            ? `${fmt("zaicode.usage.upstreamWord")} ${recentItem.upstreamProvider ? `${recentItem.upstreamProvider}/` : ""}${recentItem.upstreamModel}`
+                            : fmt("zaicode.usage.noUpstreamHeader")
+                        }
+                      >
+                        {recentItem.upstreamModel ? (
+                          <>
+                            <span className="opacity-70">{fmt("zaicode.usage.upstreamWord")} </span>
+                            <span className="text-foreground">{recentItem.upstreamModel}</span>
+                          </>
                         ) : (
-                          <p className="text-foreground-subtle">{fmt("zaicode.usage.noTrafficPeriod")}</p>
+                          <span className="opacity-70">{fmt("zaicode.usage.upstreamUnknown")}</span>
                         )}
-                      </div>
-                    ) : (
-                      <span className="text-foreground-subtle">{fmt("zaicode.usage.notLoaded")}</span>
-                    )}
-                  </td>
-                </tr>
-              ) : null}
-            </tbody>
-          </table>
+                      </span>
+                      <span className="truncate opacity-70" title={fmt("zaicode.usage.requestedComboTitle", { combo: recentItem.comboId ?? row.name })}>
+                        {fmt("zaicode.usage.comboLine", { combo: recentItem.comboId ?? row.name })}
+                      </span>
+                      {recentItem.fallbackReason ? (
+                        <span
+                          className="text-amber-400 truncate"
+                          title={fmt("zaicode.usage.fallbackReceiptTitle", { reason: recentItem.fallbackReason })}
+                        >
+                          {fmt("zaicode.usage.fallbackLine", { reason: recentItem.fallbackReason })}
+                        </span>
+                      ) : null}
+                      {recentItem.routerRequestId || recentItem.id ? (
+                        <span
+                          className="opacity-50 text-[10px] font-mono truncate"
+                          title={fmt("zaicode.usage.correlationTitle", { id: recentItem.routerRequestId || recentItem.id || "—" })}
+                        >
+                          {fmt("zaicode.usageView.req", { id: recentItem.routerRequestId || recentItem.id || "—" })}
+                        </span>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </td>
+                <td
+                  className="whitespace-nowrap px-1 py-1 text-right text-ui-caption"
+                  title={recentItem ? new Date(recentItem.timestamp).toISOString() : exactNumber(row.requests)}
+                >
+                  {recentItem
+                    ? recentTimeFormat === "time"
+                      ? formatRecentTime(recentItem.timestamp)
+                      : formatRecentAgo(recentItem.timestamp)
+                    : number(row.requests)}
+                </td>
+                <td className="whitespace-nowrap px-1 py-1 text-right text-ui-caption" title={exactNumber(row.input)}>{number(row.input)}</td>
+                <td className="whitespace-nowrap px-1 py-1 text-right text-ui-caption" title={exactNumber(row.output)}>{number(row.output)}</td>
+                <td className="whitespace-nowrap px-1 py-1 text-right text-ui-caption" title={exactNumber(row.cached)}>{number(row.cached)}</td>
+                {tab !== "recent" ? (
+                  <td className="whitespace-nowrap px-1 py-1 text-right text-ui-caption" title={!scoped && row.cost > 0 ? fmt("zaicode.usage.costExactTitle", { cost: row.cost }) : undefined}>{scoped ? "—" : cost(row.cost)}</td>
+                ) : null}
+              </tr>
+              );
+            })}
+            {!rows.length ? (
+              <tr>
+                <td className="p-3 text-center" colSpan={6}>
+                  {firstLoad ? (
+                    <span className="text-foreground-subtle">{fmt("zaicode.usage.readingUsage")}</span>
+                  ) : data ? (
+                    <div className="flex flex-col items-center justify-center gap-1.5 py-3 text-ui-caption">
+                      <p className="font-semibold text-foreground">{fmt("zaicode.usage.noRequestsPeriod")}</p>
+                      {scoped ? (
+                        <div className="max-w-md text-foreground-subtle space-y-1 text-center">
+                          <p>{fmt("zaicode.usage.scopedBypassNote")}</p>
+                          <p>{fmt("zaicode.usage.scopedGlobalNote")}</p>
+                          <div className="pt-1.5">
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className="text-ui-caption h-7 px-2.5"
+                              onClick={() => useZaicodeUsage.setState({ scope: "global" })}
+                            >
+                              {fmt("zaicode.usage.inspectGlobal")}
+                            </Button>
+                          </div>
+                        </div>
+                      ) : (
+                        <p className="text-foreground-subtle">{fmt("zaicode.usage.noTrafficPeriod")}</p>
+                      )}
+                    </div>
+                  ) : (
+                    <span className="text-foreground-subtle">{fmt("zaicode.usage.notLoaded")}</span>
+                  )}
+                </td>
+              </tr>
+            ) : null}
+          </tbody>
+        </table>
         </div>
-        )}
         <Button
           className="mt-2"
           size="sm"

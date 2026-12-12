@@ -376,7 +376,6 @@ export { redactFeedbackText } from "./feedbackPrivacy.js";
 
 export { SUPPORTED_LOCALES, LOCALE_NATIVE_NAMES, isLocale, resolveSupportedLocale, localeDirection } from "./locales.js";
 export { getLocalizedAuxiliaryMessage } from "./auxiliaryLocaleMessages.js";
-export * from "./zaicode-optimization.js";
 export * from "./execution-liveness.js";
 export * from "./zaicode-router-circuit-breaker.js";
 export * from "./zaicodeSessionHealth.js";

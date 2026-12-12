@@ -42,7 +42,6 @@ import {
   IZaicodeAgentService,
   IZaicodeJobService,
   IZaicodeStatsService,
-  IZaicodeOptimizationService,
   IZaicodeAuditService,
   IZaicodeAuditAutopilotService,
   IZaicodeAuditInteractionJournal,
@@ -101,7 +100,6 @@ export class RemoteServiceAccess implements IServiceAccessor {
   readonly zaicodeAgentService?: IZaicodeAgentService;
   readonly zaicodeJobService?: IZaicodeJobService;
   readonly zaicodeStatsService?: IZaicodeStatsService;
-  readonly zaicodeOptimizationService?: IZaicodeOptimizationService;
   readonly zaicodeAuditService?: IZaicodeAuditService;
   readonly zaicodeAuditAutopilotService?: IZaicodeAuditAutopilotService;
   readonly zaicodeAuditInteractionJournal?: IZaicodeAuditInteractionJournal;
@@ -237,9 +235,6 @@ export class RemoteServiceAccess implements IServiceAccessor {
     );
     this.zaicodeStatsService = ProxyChannel.toService<IZaicodeStatsService>(
       channelClient.getChannel(IZaicodeStatsService.channelName),
-    );
-    this.zaicodeOptimizationService = ProxyChannel.toService<IZaicodeOptimizationService>(
-      channelClient.getChannel(IZaicodeOptimizationService.channelName),
     );
     this.zaicodeAuditService = ProxyChannel.toService<IZaicodeAuditService>(
       channelClient.getChannel(IZaicodeAuditService.channelName),
