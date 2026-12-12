@@ -36,11 +36,10 @@ import { isZaicodeCleanupInProgress } from "./zaicodeCleanupFence.js";
  * the session's own mode, stop-all and the project/session/global retry
  * preference): one nominal interval per resume, at most ZAICODE_AUTO_RETRY_HARD_CAP resumes in a row, never
  * after a usage-limit wall, visible in the sidebar ledger, and one click there stops it.
- * A queue the operator paused by pressing Stop is not resumed when its head is
- * automation the Stop must stop. T-776: when the head is the operator's own
- * queued prompt, Stop only cancelled the response it was waiting behind, so it
- * resumes; the operator who turned retry off for this project or session is
- * still never resumed behind their back.
+ * A queue the operator paused by pressing Stop is never resumed by itself,
+ * whoever authored its head: T-805 (SRC-612) "Stop must pause the queue, not
+ * send the next queued message" replaces T-776's own-prompt resume. Only the
+ * operator's "Jätka" lifts that hold.
  *
  * T-360: Retry episodes are tracked explicitly per (sessionId, queueHeadId).
  * setAutoDrain(true) is only permission to drain, not proof that promotion succeeded;
@@ -238,8 +237,6 @@ export interface ZaicodeQueueResumeFacts {
   pauseReasonCode?: string | null;
   queueItemId?: string | null;
   originatingCommand?: string | null;
-  /** T-776: the queued head was authored by the operator, not by automation. */
-  operatorAuthoredHead?: boolean;
   phase: SessionPhase | null;
   /** The last error is a usage-limit wall. */
   quotaWall: boolean;
@@ -317,16 +314,9 @@ export function isQueuePauseRecoverable(facts: {
   pauseOrigin?: "user" | "system" | string | null;
   pauseReasonCode?: string | null;
   quotaWall?: boolean;
-  /** T-776: a paused stop whose head is the operator's own prompt only stopped the response. */
-  operatorAuthoredHead?: boolean;
 }): boolean {
-  if (
-    facts.operatorAuthoredHead === true &&
-    facts.pauseReasonCode === "operator_stopped" &&
-    facts.pauseReason !== "manual"
-  ) {
-    return true;
-  }
+  // T-805 (SRC-612): an operator Stop holds the queue until the operator lifts
+  // it, whoever authored the queued head (T-776's own-prompt resume is gone).
   if (facts.pauseReason !== "error" && facts.pauseReason !== "system_error") {
     if (facts.pauseReason === "stopped" || facts.pauseReason === "manual") {
       return false;
@@ -380,8 +370,6 @@ export function useZaicodeQueueAutoResume(params: {
   pauseReasonCode?: string | null;
   queueItemId?: string | null;
   originatingCommand?: string | null;
-  /** T-776: the queued head is the operator's own prompt (real_user/operator_ingress). */
-  operatorAuthoredHead?: boolean;
   phase: SessionPhase | null;
   quotaWall: boolean;
   resume: () => Promise<unknown> | void;
@@ -397,7 +385,6 @@ export function useZaicodeQueueAutoResume(params: {
     pauseReasonCode,
     queueItemId,
     originatingCommand,
-    operatorAuthoredHead,
     phase,
     quotaWall,
     resume,
@@ -451,7 +438,6 @@ export function useZaicodeQueueAutoResume(params: {
     pauseReasonCode,
     queueItemId,
     originatingCommand,
-    operatorAuthoredHead,
     phase,
     quotaWall,
     mayAutoSend:
@@ -470,10 +456,7 @@ export function useZaicodeQueueAutoResume(params: {
 
   useEffect(() => {
     if (!allowed || !sessionId) return undefined;
-    // T-776: an operator-authored head only lost the response it was waiting
-    // behind; resume its queue immediately instead of adding the retry delay.
-    const operatorResume = operatorAuthoredHead === true && pauseReasonCode === "operator_stopped";
-    const delay = operatorResume ? 0 : zaicodeRetryDelayMs(Math.min(intervalSec, 20));
+    const delay = zaicodeRetryDelayMs(Math.min(intervalSec, 20));
     const at = Date.now() + delay;
     useZaicodeRetryLedger.getState().set({
       sessionId,
@@ -529,7 +512,6 @@ export function useZaicodeQueueAutoResume(params: {
     attempts,
     enabled,
     intervalSec,
-    operatorAuthoredHead,
     originatingCommand,
     pauseOrigin,
     pauseReasonCode,

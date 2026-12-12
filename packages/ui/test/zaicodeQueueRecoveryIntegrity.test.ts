@@ -735,30 +735,26 @@ test("T-361-04: Refusal classification taxonomy audit for unknown exceptions and
   );
 });
 
-test("T-776-01: an operator-authored queue head may auto-resume after an operator_stopped pause", () => {
+test("T-805: an operator_stopped queue never auto-resumes, the operator's own queued prompt included", () => {
   const stoppedUser = {
     pauseReason: "stopped" as const,
     pauseOrigin: "user" as const,
     pauseReasonCode: "operator_stopped",
-    operatorAuthoredHead: true,
   };
-  // The classifier stays honest: this is still an operator stop in general.
   assert.equal(classifyQueuePause(stoppedUser), "permanent");
-  assert.equal(isQueuePauseRecoverable(stoppedUser), true);
+  assert.equal(isQueuePauseRecoverable(stoppedUser), false);
   assert.equal(
     zaicodeQueueMayAutoResume(
       baseFacts({ ...stoppedUser, phase: "completedInterrupted", mayAutoSend: true }),
     ),
-    true,
-    "the operator's own queued prompt resumes after the cancelled response",
-  );
-  assert.equal(
-    zaicodeQueueMayAutoResume(baseFacts({ ...stoppedUser, phase: "running" })),
     false,
-    "never resume while a turn is still running",
+    "Stop pauses the queue; only the operator's Jatka sends the next queued message",
   );
-  // Automation or unknown heads keep the old permanent hold.
-  assert.equal(isQueuePauseRecoverable({ ...stoppedUser, operatorAuthoredHead: false }), false);
+  // A caller still passing the retired T-776 head flag cannot reopen the hold.
+  assert.equal(
+    isQueuePauseRecoverable({ ...stoppedUser, operatorAuthoredHead: true } as typeof stoppedUser),
+    false,
+  );
   assert.equal(
     isQueuePauseRecoverable({ pauseReason: "stopped", pauseReasonCode: "operator_stopped" }),
     false,

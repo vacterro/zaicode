@@ -383,14 +383,13 @@ async function stop(
 ): Promise<CommandResult | undefined> {
   const record = requireRecord(host, envelope.sessionId);
   const payload = envelope.payload as CommandPayloadMap["stop"];
-  // T-776: when the next queued turn is the operator's own prompt, the Stop
-  // cancels only the current response. The core must carry the same fact into
-  // TurnComplete(cancelled), or the projection holds the queue anyway.
-  const operatorAuthoredQueueHead = queueHeadIsOperatorAuthored(host, record.app.sessionId);
+  // T-805 (SRC-612, supersedes T-776): Stop pauses the queue whoever authored
+  // its head. The operator's own queued prompt waits behind the "Jätka" hold
+  // instead of being sent the moment the response is cancelled.
   const runtimeStop = record.app.runtime?.stopActiveForegroundExecution?.({
     expectedForegroundExecutionId: payload.expectedForegroundExecutionId,
     operatorStop: true,
-    preserveQueueAutoDrainOnCancel: operatorAuthoredQueueHead,
+    preserveQueueAutoDrainOnCancel: false,
     reason: "v4 session stopped",
   });
   host.logger?.info?.("v4 stop foreground execution inspected", {
@@ -441,11 +440,9 @@ async function stop(
  * The part of Stop that outlives the racing execution identity (T-710): a held
  * queue and a paused goal are what make the operator's gesture stick.
  *
- * T-776: a queue whose head is an operator-authored message is NOT held. The
- * operator stopped the CURRENT response; the prompt they queued before pressing
- * Stop is their own next turn and must proceed. Only automation-class heads
- * (goal continuation, retry, background automation) keep the queue gate closed.
- * The durable goal is still paused by the same gesture.
+ * T-805 (SRC-612): every queue is held, an operator-authored head included --
+ * the operator asked that Stop pause what is queued rather than send it next
+ * (this reverses T-776). The durable goal is paused by the same gesture.
  *
  * Written BEFORE the abort is fully observable elsewhere, so a later
  * TurnComplete(cancelled) finds the queue already proven operator-paused
@@ -456,7 +453,7 @@ async function holdQueueAndPauseGoal(
   record: V4SessionRecordView,
 ): Promise<void> {
   const queueLength = host.getQueueLength?.(record.app.sessionId) ?? 0;
-  if (queueLength > 0 && !queueHeadIsOperatorAuthored(host, record.app.sessionId)) {
+  if (queueLength > 0) {
     try {
       // verifier 已越过普通 turn catch，不能依赖 TurnComplete(cancelled)
       // 翻转 runtime queue gate；显式写入 false，确保 future queue 原位 held。
@@ -479,24 +476,6 @@ async function holdQueueAndPauseGoal(
   if (pausedGoal) {
     await host.afterLegacyStateMutation?.(record, "session_stop_goal_paused");
   }
-}
-
-/**
- * Whether the next queued turn was authored by the operator.
- *
- * Unknown provenance keeps the old safety behavior (hold the queue): only a
- * positive `real_user` / `operator_ingress` fact proves the head is the
- * operator's own queued prompt rather than automation the Stop must stop.
- */
-function queueHeadIsOperatorAuthored(host: V4CommandCoreHost, sessionId: string): boolean {
-  const head = host.listQueueItems?.(sessionId)?.[0];
-  if (!head) return false;
-  const provenance = head.provenance;
-  return (
-    provenance?.origin === "real_user" ||
-    provenance?.humanAuthored === true ||
-    provenance?.source === "operator_ingress"
-  );
 }
 
 /**

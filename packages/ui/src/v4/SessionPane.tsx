@@ -5662,10 +5662,6 @@ export function SessionPane({
     pauseReasonCode: snapshot?.queue.pauseReasonCode ?? null,
     queueItemId: snapshot?.queue.items[0]?.queueItemId ?? null,
     originatingCommand: snapshot?.queue.items[0]?.kind ?? null,
-    operatorAuthoredHead:
-      snapshot?.queue.items[0]?.provenance?.origin === "real_user" ||
-      snapshot?.queue.items[0]?.provenance?.humanAuthored === true ||
-      snapshot?.queue.items[0]?.provenance?.source === "operator_ingress",
     phase: snapshot?.control.phase ?? null,
     quotaWall: Boolean(
       controlLastError &&

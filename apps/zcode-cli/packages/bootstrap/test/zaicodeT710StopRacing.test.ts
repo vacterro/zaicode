@@ -110,7 +110,7 @@ test("legacy Stop aborts before slow goal storage completes", async () => {
   }
 });
 
-test("T-776 S1: Stop cancels the response but does not hold the operator's own queued prompt", async () => {
+test("T-805 S1: Stop holds the operator's own queued prompt instead of sending it next", async () => {
   const queueFacts: QueueFact[] = [];
   const targetWrites: Array<{ status: string; origin?: string }> = [];
   const host = racingStopFixture(queueFacts, targetWrites, {
@@ -119,16 +119,19 @@ test("T-776 S1: Stop cancels the response but does not hold the operator's own q
     provenance: { origin: "real_user", source: "operator_ingress", humanAuthored: true },
   });
   await NATIVE_HANDLERS.stop(host, stopEnvelope());
-  assert.equal(queueFacts.length, 0, "the operator's queued prompt must keep auto-draining");
+  assert.equal(queueFacts.length, 1, "Stop pauses the queue, the operator's own prompt included");
   assert.equal(
     host.runtimeStopCalls[0]?.preserveQueueAutoDrainOnCancel,
-    true,
-    "TurnComplete(cancelled) must preserve the queue gate for the operator's own prompt",
+    false,
+    "TurnComplete(cancelled) must not keep the queue draining after Stop",
   );
+  assert.equal(queueFacts[0]!.autoDrain, false);
+  assert.equal(queueFacts[0]!.options?.pauseReason, "stopped");
+  assert.equal(queueFacts[0]!.options?.pauseReasonCode, "operator_stopped");
   assert.deepEqual(targetWrites, [{ status: "paused", origin: "operator" }]);
 });
 
-test("T-776 S2: Stop still holds an automation-class queue head", async () => {
+test("T-776 S2 / T-805: Stop still holds an automation-class queue head", async () => {
   const queueFacts: QueueFact[] = [];
   const targetWrites: Array<{ status: string; origin?: string }> = [];
   const host = racingStopFixture(queueFacts, targetWrites, {
