@@ -1,6 +1,8 @@
 import { FolderOpen, Loader2, RotateCcw } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { isDataBaseDirForbiddenWindowsInstallDirError } from "@zcode/shared";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
+import { zaicodeActiveText } from "@/i18n/activeText.js";
 import { Button } from "@/components/ui/button.js";
 import { Input } from "@/components/ui/input.js";
 import { useBaseWorkspaceServices } from "@/hooks/useWorkspaceServices.js";
@@ -16,6 +18,8 @@ interface SessionsStorageDirControlProps {
  * for storing ZAICODE's SQLite sessions database (db.sqlite, -wal, -shm).
  */
 export function SessionsStorageDirControl({ activeDbPath }: SessionsStorageDirControlProps) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const baseServices = useBaseWorkspaceServices();
   const settingService = baseServices?.settingService;
   const platform = useOptionalPlatform();
@@ -80,17 +84,17 @@ export function SessionsStorageDirControl({ activeDbPath }: SessionsStorageDirCo
         setSavedDir(nextDir);
         setDraftDir(nextDir);
         const detail = result.reusedExisting
-          ? `Existing db.sqlite found at ${result.targetDbPath} (kept intact).`
+          ? zaicodeActiveText("zaicode.sessionsDir.reused", { path: result.targetDbPath })
           : result.copied
-            ? `Copied existing sessions to ${result.targetDbPath}.`
-            : `Target set to ${result.targetDbPath}.`;
+            ? zaicodeActiveText("zaicode.sessionsDir.copied", { path: result.targetDbPath })
+            : zaicodeActiveText("zaicode.sessionsDir.target", { path: result.targetDbPath });
         setStatus({
           kind: "saved",
-          text: `${detail} Restart ZAICODE to switch active sessions to the new location.`,
+          text: `${detail} ${zaicodeActiveText("zaicode.sessionsDir.restart")}`,
         });
       } catch (error) {
         const message = isDataBaseDirForbiddenWindowsInstallDirError(error)
-          ? "Sessions folder cannot be inside the Windows ZAICODE installation directory."
+          ? zaicodeActiveText("zaicode.sessionsDir.forbidden")
           : error instanceof Error
             ? error.message
             : String(error);
@@ -111,16 +115,16 @@ export function SessionsStorageDirControl({ activeDbPath }: SessionsStorageDirCo
     >
       <div className="flex flex-col gap-0.5">
         <span className="font-semibold text-foreground">
-          Sessions Database Directory (custom drive / path)
+          {fmt("zaicode.sessionsDir.title")}
         </span>
         <span className="text-foreground-subtle">
-          Store db.sqlite, WAL, and SHM files in any custom folder or drive to free system drive space.
+          {fmt("zaicode.sessionsDir.hint")}
         </span>
       </div>
 
       {activeDbPath ? (
         <div className="break-all font-mono text-ui-xs text-foreground-subtle">
-          Active DB: {activeDbPath}
+          {fmt("zaicode.sessionsDir.active", { path: activeDbPath })}
         </div>
       ) : null}
 
@@ -135,7 +139,7 @@ export function SessionsStorageDirControl({ activeDbPath }: SessionsStorageDirCo
             if (status) setStatus(null);
           }}
           disabled={loading || saving || picking}
-          placeholder="Default: ~/.zcode/cli/db — enter or browse any folder"
+          placeholder={fmt("zaicode.folderControl.placeholder", { dir: "~/.zcode/cli/db" })}
           className="min-w-[220px] flex-1 font-mono"
         />
         {platform?.selectDirectory ? (
@@ -147,7 +151,7 @@ export function SessionsStorageDirControl({ activeDbPath }: SessionsStorageDirCo
             disabled={loading || saving || picking}
             onClick={() => void handleBrowse()}
           >
-            Browse…
+            {fmt("zaicode.saimail.settings.browse")}
           </Button>
         ) : null}
         <Button
@@ -157,7 +161,7 @@ export function SessionsStorageDirControl({ activeDbPath }: SessionsStorageDirCo
           disabled={loading || saving || picking || !isDirty}
           onClick={() => void applyDirectory(trimmedDraft)}
         >
-          {saving ? <Loader2 className="size-4 animate-spin" /> : "Save"}
+          {saving ? <Loader2 className="size-4 animate-spin" /> : fmt("common.save")}
         </Button>
         {savedDir ? (
           <Button
@@ -170,7 +174,7 @@ export function SessionsStorageDirControl({ activeDbPath }: SessionsStorageDirCo
             className="gap-1"
           >
             <RotateCcw className="size-3.5" />
-            Reset default
+            {fmt("zaicode.folderControl.reset")}
           </Button>
         ) : null}
       </div>
@@ -184,7 +188,7 @@ export function SessionsStorageDirControl({ activeDbPath }: SessionsStorageDirCo
           data-testid="settings-sessions-storage-dir-copy"
         />
         <span>
-          Copy existing sessions database to the new folder if no <code>db.sqlite</code> exists there yet
+          {fmt("zaicode.sessionsDir.copy")}
         </span>
       </label>
 

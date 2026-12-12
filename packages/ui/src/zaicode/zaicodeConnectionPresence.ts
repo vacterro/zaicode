@@ -157,7 +157,7 @@ export function zaicodePresenceIndicator(
 ): ZaicodePresenceIndicator {
   switch (presence.kind) {
     case "reconnecting": {
-      const attempts = /attempt (\d+)\/(\d+)/.exec(presence.label ?? "");
+      const attempts = /(\d+)\s*\/\s*(\d+)/.exec(presence.label ?? "");
       return { glyph: "refresh", short: attempts ? `${attempts[1]}/${attempts[2]}` : "" };
     }
     case "fallback-active":

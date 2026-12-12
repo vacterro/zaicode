@@ -707,7 +707,7 @@ export function AnimatedSidePanePanel({
         {isZaicodeProductMode() && onOpenSaipenTab ? (
           <DropdownMenuItem data-side-pane-add-item="saipen" onSelect={onOpenSaipenTab}>
             <ListChecksIcon className="size-4" />
-            <span>SAIPEN · board / log / state</span>
+            <span>{intl.formatMessage({ id: "zaicode.sidePane.saipenItem" })}</span>
           </DropdownMenuItem>
         ) : null}
         {canOpenSelectionSideConversation ? (
@@ -852,12 +852,12 @@ export function AnimatedSidePanePanel({
             <button
               type="button"
               className="border border-[var(--zaicode-highlight,var(--color-border-hover))] px-1.5 text-foreground hover:bg-hover"
-              title="Pin SAIPEN as a tab so it stays next to Terminal / Browser / Review"
+              title={intl.formatMessage({ id: "zaicode.sidePane.pinHint" })}
               onClick={onOpenSaipenTab}
             >
-              Pin as tab
+              {intl.formatMessage({ id: "zaicode.sidePane.pin" })}
             </button>
-            <span className="text-foreground-subtlest">Open:</span>
+            <span className="text-foreground-subtlest">{intl.formatMessage({ id: "zaicode.sidePane.open" })}</span>
             {openTabLauncherItems.map((item) => {
               const Icon = item.icon;
               return (

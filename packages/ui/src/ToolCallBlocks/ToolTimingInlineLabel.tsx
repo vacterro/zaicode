@@ -12,6 +12,7 @@
  */
 
 import { createContext, useContext } from "react";
+import { zaicodeActiveText } from "@/i18n/activeText.js";
 import { useZaicodeEventNow } from "@/v4/ConversationEventTiming.js";
 import { useZaicodeSidebarPrefs } from "@/zaicode/zaicodeSidebarPrefs.js";
 import type { ToolTimingInlineInput } from "@/ToolCallBlocks/toolTimingInline.js";
@@ -48,7 +49,12 @@ export function ToolTimingInlineLabel({ className }: { className?: string }) {
         className ??
         "shrink-0 whitespace-nowrap font-mono text-ui-xs tabular-nums text-foreground-subtlest"
       }
-      title={timingText.elapsed ? `started ${timingText.start} · elapsed ${timingText.elapsed}` : `started ${timingText.start}`}
+      title={[
+        zaicodeActiveText("zaicode.eventTiming.started", { time: timingText.start }),
+        ...(timingText.elapsed
+          ? [zaicodeActiveText("zaicode.eventTiming.elapsed", { time: timingText.elapsed })]
+          : []),
+      ].join(" · ")}
     >
       {shown}
     </span>

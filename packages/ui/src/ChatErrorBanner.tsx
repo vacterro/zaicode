@@ -253,11 +253,11 @@ export function ChatErrorBanner({
 
         {routerReceipt ? (
           <div className="w-full text-xs text-foreground-subtle flex flex-wrap gap-x-4 gap-y-1 mt-1 border-t border-border/50 pt-1">
-            <span><strong>Combo:</strong> {routerReceipt.combo.name || routerReceipt.combo.id}</span>
-            <span><strong>Failed upstream:</strong> {routerReceipt.attemptedRoute.modelId}</span>
-            <span><strong>Failure:</strong> {routerReceipt.failure.code} ({routerReceipt.failure.classification})</span>
-            <span><strong>Decision:</strong> {routerReceipt.decision.decisionText}</span>
-            <span><strong>Next action:</strong> {routerReceipt.decision.action}</span>
+            <span><strong>{intl.formatMessage({ id: "zaicode.routerReceipt.combo" })}</strong> {routerReceipt.combo.name || routerReceipt.combo.id}</span>
+            <span><strong>{intl.formatMessage({ id: "zaicode.routerReceipt.upstream" })}</strong> {routerReceipt.attemptedRoute.modelId}</span>
+            <span><strong>{intl.formatMessage({ id: "zaicode.routerReceipt.failure" })}</strong> {routerReceipt.failure.code} ({routerReceipt.failure.classification})</span>
+            <span><strong>{intl.formatMessage({ id: "zaicode.routerReceipt.decision" })}</strong> {routerReceipt.decision.decisionText}</span>
+            <span><strong>{intl.formatMessage({ id: "zaicode.routerReceipt.next" })}</strong> {routerReceipt.decision.action}</span>
           </div>
         ) : null}
 

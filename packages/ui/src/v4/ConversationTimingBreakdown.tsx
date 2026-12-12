@@ -5,6 +5,7 @@ import {
   type RankedToolLatencyEvent,
   type ToolLatencySessionSummary,
 } from "@zcode/shared";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import type { IZCodeSessionService, ZCodeTaskTarget } from "@zcode/services";
 
 const duration = (ms: number) => ms >= 60_000
@@ -15,6 +16,8 @@ export function ConversationTimingBreakdown({ service, target }: {
   service: Pick<IZCodeSessionService, "readSession">;
   target: ZCodeTaskTarget;
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const [summary, setSummary] = useState<ToolLatencySessionSummary>();
   const [slowest, setSlowest] = useState<readonly RankedToolLatencyEvent[]>([]);
   const [loading, setLoading] = useState(false);
@@ -50,17 +53,17 @@ export function ConversationTimingBreakdown({ service, target }: {
         if (event.target === event.currentTarget && event.currentTarget.open) void load();
       }}
     >
-      <summary className="cursor-pointer">TIME BREAKDOWN</summary>
-      {loading ? <p role="status">Reading recorded timing…</p> : null}
-      {failed ? <p role="status">Timing is unavailable for this session.</p> : null}
+      <summary className="cursor-pointer">{fmt("zaicode.timeBreakdown.title")}</summary>
+      {loading ? <p role="status">{fmt("zaicode.timeBreakdown.reading")}</p> : null}
+      {failed ? <p role="status">{fmt("zaicode.timeBreakdown.unavailable")}</p> : null}
       {summary ? (
         <div className="space-y-1 py-1">
-          <div>Observed turn wall time {duration(summary.elapsedMs)}</div>
-          <div>Tool wall time {duration(summary.toolExecutionMs)}</div>
-          <div>Cumulative tool duration {duration(summary.cumulativeToolExecutionMs)}</div>
-          <div>Unattributed {duration(summary.unattributedMs)} · {(summary.coverage * 100).toFixed(1)}% measured</div>
+          <div>{fmt("zaicode.timeBreakdown.turnWall", { time: duration(summary.elapsedMs) })}</div>
+          <div>{fmt("zaicode.timeBreakdown.toolWall", { time: duration(summary.toolExecutionMs) })}</div>
+          <div>{fmt("zaicode.timeBreakdown.toolTotal", { time: duration(summary.cumulativeToolExecutionMs) })}</div>
+          <div>{fmt("zaicode.timeBreakdown.unattributed", { time: duration(summary.unattributedMs), percent: (summary.coverage * 100).toFixed(1) })}</div>
           <details>
-            <summary className="cursor-pointer">TOP BOTTLENECKS</summary>
+            <summary className="cursor-pointer">{fmt("zaicode.timeBreakdown.bottlenecks")}</summary>
             <ul className="space-y-1">
               {summary.stageTotals.filter(({ stage }) => stage !== "unattributed").slice(0, 5).map(({ stage, ms }) => (
                 <li key={stage} className="flex justify-between gap-2">
@@ -71,7 +74,7 @@ export function ConversationTimingBreakdown({ service, target }: {
             </ul>
             {slowest.length > 0 ? (
               <div data-testid="timing-slowest-events" className="mt-1">
-                <div className="text-foreground-subtlest">Slowest events</div>
+                <div className="text-foreground-subtlest">{fmt("zaicode.timeBreakdown.slowest")}</div>
                 <ul className="space-y-1">
                   {slowest.map((event) => (
                     <li key={event.id} className="flex justify-between gap-2">
@@ -79,7 +82,7 @@ export function ConversationTimingBreakdown({ service, target }: {
                         {event.name}
                         {event.status && event.status !== "completed" ? ` · ${event.status}` : ""}
                       </span>
-                      <span>{event.durationMs === null ? "open" : duration(event.durationMs)}</span>
+                      <span>{event.durationMs === null ? fmt("zaicode.timeBreakdown.open") : duration(event.durationMs)}</span>
                     </li>
                   ))}
                 </ul>

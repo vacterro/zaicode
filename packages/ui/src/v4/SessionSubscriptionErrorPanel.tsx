@@ -265,7 +265,7 @@ export function SessionSubscriptionErrorPanel({
               defaultMessage: "Surviving local metadata (read-only)",
             })}
           </p>
-          {survivingMetadata.title ? <p>Session: {survivingMetadata.title}</p> : null}
+          {survivingMetadata.title ? <p>{intl.formatMessage({ id: "zaicode.sessionError.session" }, { title: survivingMetadata.title })}</p> : null}
           {survivingMetadata.saipenTicket || survivingMetadata.saipenPhase ? (
             <p>
               SAIPEN: {survivingMetadata.saipenTicket ?? "—"}
@@ -273,7 +273,7 @@ export function SessionSubscriptionErrorPanel({
             </p>
           ) : null}
           {survivingMetadata.updatedAt ? (
-            <p>Last seen: {new Date(survivingMetadata.updatedAt).toISOString()}</p>
+            <p>{intl.formatMessage({ id: "zaicode.sessionError.lastSeen" }, { time: new Date(survivingMetadata.updatedAt).toISOString() })}</p>
           ) : null}
           <p className="mt-1">
             {intl.formatMessage({

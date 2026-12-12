@@ -634,7 +634,7 @@ function FileBox({
   return (
     <button
       type="button"
-      title={`${node.path} · +${node.added}/-${node.removed} · ${node.views} views`}
+      title={`${node.path} · +${node.added}/-${node.removed} · ${node.views} ${formatMessage("zaicode.treemap.views")}`}
       aria-pressed={selected}
       data-selected={selected ? "true" : undefined}
       style={style}
@@ -686,7 +686,7 @@ function FileBox({
             {diffCount > 0 ? (
               <DiffCount added={node.added} removed={node.removed} />
             ) : (
-              <span className="font-mono">{node.views} views</span>
+              <span className="font-mono">{node.views} {formatMessage("zaicode.treemap.views")}</span>
             )}
           </span>
         </span>

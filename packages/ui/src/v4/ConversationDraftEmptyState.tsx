@@ -5,6 +5,7 @@
  * 手机远控复用同一组件，但继续保留 20px 紧凑标题；桌面草稿首页才按标题自身宽度适配。
  */
 import { type CSSProperties, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { zaicodeActiveText } from "@/i18n/activeText.js";
 import darkEmptyStateLogoUrl from "@/assets/Z.svg";
 import { cn } from "@/components/lib/utils.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
@@ -232,9 +233,9 @@ export function ConversationDraftEmptyState({
         </>
       ) : (
         <ZaicodeRightClickSettings
-          title="New task screen"
+          title={zaicodeActiveText("zaicode.draftScreen.title")}
           preferenceKey="greeting"
-          hint="Greeting, hours, empty marker and SAIMAIL line"
+          hint={zaicodeActiveText("zaicode.draftScreen.hint")}
           panel={<ZaicodeGreetingSettingsPanel />}
           className="group/home min-h-6 w-full flex-col items-center gap-6"
         >

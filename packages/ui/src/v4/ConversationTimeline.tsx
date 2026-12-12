@@ -1785,7 +1785,7 @@ function ConversationTimelineImpl({
               type="button"
               // 历史入口必须能与窄屏模式选择器及两枚跳转芯片一起收缩；只省略可见文字，不裁掉按钮。
               className="min-w-6 max-w-[25%] shrink border border-border px-2 py-1 text-foreground-subtle hover:bg-hover hover:text-foreground disabled:opacity-50"
-              title="Load earlier messages from this conversation"
+              title={intl.formatMessage({ id: "zaicode.conversation.loadEarlierHint" })}
               disabled={loadingOlder}
               onClick={() => {
                 commitFollowing(false);
@@ -1793,7 +1793,7 @@ function ConversationTimelineImpl({
               }}
             >
               <span className="block truncate">
-                {loadingOlder ? "Loading earlier messages…" : "Load earlier messages"}
+                {intl.formatMessage({ id: loadingOlder ? "zaicode.conversation.loadingEarlier" : "zaicode.conversation.loadEarlier" })}
               </span>
             </button>
           ) : null}
@@ -1813,7 +1813,7 @@ function ConversationTimelineImpl({
       ) : null}
       {failedToolNames.length > 0 ? (
         <div role="alert" className="shrink-0 px-3 py-1 text-ui-xs text-destructive">
-          Tool failed: {failedToolNames.join(", ")}. Select Full for details.
+          {intl.formatMessage({ id: "zaicode.conversation.toolFailed" }, { tools: failedToolNames.join(", ") })}
         </div>
       ) : null}
       {selectionActions ? (

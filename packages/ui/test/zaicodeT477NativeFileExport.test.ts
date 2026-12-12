@@ -3,8 +3,9 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
-import { createElement } from "react";
+import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { ZCodeIntlProvider } from "../src/i18n/IntlProvider.js";
 import ts from "typescript";
 import type { ZCodeSessionStateSnapshot } from "@zcode/shared";
 import { ConversationSessionCopyButton } from "../src/v4/ConversationSessionCopyButton.js";
@@ -359,8 +360,11 @@ test("T-477 Save All: an empty receipt set offers nothing and drops nothing", as
   assert.equal(dropped.length, 0);
 });
 
+/** The control takes its words from the active locale; the server render starts on the English fallback. */
+const markup = (element: ReactElement) => renderToStaticMarkup(createElement(ZCodeIntlProvider, null, element));
+
 test("T-477: the copy button exposes a second, distinctly labelled save action", () => {
-  const html = renderToStaticMarkup(
+  const html = markup(
     createElement(ConversationSessionCopyButton, {
       action: {
         enabled: true,
@@ -380,7 +384,7 @@ test("T-477: the copy button exposes a second, distinctly labelled save action",
 });
 
 test("T-477: the save action is absent when the host cannot save files", () => {
-  const html = renderToStaticMarkup(
+  const html = markup(
     createElement(ConversationSessionCopyButton, {
       action: {
         enabled: true,

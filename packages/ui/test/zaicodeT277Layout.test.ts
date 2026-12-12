@@ -19,10 +19,10 @@ test("T-277: one transcript row carries the view choice, older messages and both
   const row = timeline.indexOf('data-zaicode-transcript-row="true"');
   const end = timeline.indexOf("</div>", timeline.indexOf("<ConversationTurnNavStrip", row));
   const body = timeline.slice(row, end);
-  for (const part of ["<ConversationTranscriptControl", "Load earlier messages", "<ConversationTurnNavStrip"]) {
+  for (const part of ["<ConversationTranscriptControl", "zaicode.conversation.loadEarlier", "<ConversationTurnNavStrip"]) {
     assert.ok(body.includes(part), `${part} lives in the transcript row`);
   }
-  assert.equal(timeline.match(/Load earlier messages"/g)?.length, 1, "no second row for older messages");
+  assert.equal(timeline.match(/zaicode\.conversation\.loadEarlier"/g)?.length, 1, "no second row for older messages");
   assert.match(body, /justify-evenly/);
   assert.match(body, /paddingRight: "calc\(var\(--zaicode-status-lane, 0px\) \+ 0\.75rem\)"/, "the dock's room stays free");
   const control = source("v4/ConversationTranscriptControl.tsx");

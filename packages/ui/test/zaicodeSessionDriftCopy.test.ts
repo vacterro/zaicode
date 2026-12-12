@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import test from "node:test";
-import { createElement } from "react";
+import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { ZCodeIntlProvider } from "../src/i18n/IntlProvider.js";
 import { ConversationTranscriptControl } from "../src/v4/ConversationTranscriptControl.js";
 import type { IFileService } from "@zcode/services";
 import type { ZCodeSessionStateSnapshot } from "@zcode/shared";
@@ -504,9 +505,12 @@ test("clipboard rejection is returned, never converted into successful copying",
 
 // ── Control surface ──────────────────────────────────────────────────────────────────────
 
+/** The control takes its words from the active locale; the server render starts on the English fallback. */
+const markup = (element: ReactElement) => renderToStaticMarkup(createElement(ZCodeIntlProvider, null, element));
+
 test("the mounted transcript row carries the copy control with honest states and both width variants", () => {
   const render = (state: { status: "idle" | "reading" | "copied" | "error"; detail?: string }) =>
-    renderToStaticMarkup(
+    markup(
       createElement(ConversationTranscriptControl, {
         view: "compact",
         onChange: () => {},
@@ -528,14 +532,14 @@ test("the mounted transcript row carries the copy control with honest states and
   assert.match(reading, /Reading session.../);
   assert.match(render({ status: "copied" }), /Copied/);
   assert.match(render({ status: "error", detail: "clipboard denied" }), /Copy failed/);
-  const without = renderToStaticMarkup(
+  const without = markup(
     createElement(ConversationTranscriptControl, { view: "full", onChange: () => {} }),
   );
   assert.doesNotMatch(without, /data-session-copy/);
 });
 
 test("the single forensic copy control is keyboard reachable and exposes no alternate scope", () => {
-  const html = renderToStaticMarkup(
+  const html = markup(
     createElement(ConversationTranscriptControl, {
       view: "compact",
       onChange: () => {},
@@ -552,7 +556,7 @@ test("the single forensic copy control is keyboard reachable and exposes no alte
 });
 
 test("an unreachable clipboard platform disables the control instead of reporting success", () => {
-  const html = renderToStaticMarkup(
+  const html = markup(
     createElement(ConversationTranscriptControl, {
       view: "compact",
       onChange: () => {},

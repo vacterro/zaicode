@@ -185,7 +185,7 @@ test("settings are clamped; the font draws every letter the game writes; palette
 test("wired in: the button above Support Developer with its own settings gear, the host, the sounds, no Pebble Drop", () => {
   const page = src("SettingsPage.tsx");
   const game = page.indexOf('label="SAIPEGGLE"');
-  assert.ok(game > 0 && game < page.indexOf('label="Support Developer"'), "SAIPEGGLE sits above Support Developer");
+  assert.ok(game > 0 && game < page.indexOf('"zaicode.settingsLinks.support"'), "SAIPEGGLE sits above Support Developer");
   assert.match(page, /openZaicodeSaipeggle\("settings"\)/);
   assert.match(src("zaicode/ZaicodeAppRuntime.tsx"), /<ZaicodeSaipeggleHost \/>/);
   const sounds = src("zaicode/zaicodeSoundSettingsModel.ts");

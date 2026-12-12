@@ -1,3 +1,4 @@
+import { zaicodeActiveText } from "@/i18n/activeText.js";
 import { resolveSelectionSideInheritedModel } from "@/lib/selectionSideInheritedModel.js";
 import { useZaicodeActionCues } from "@/zaicode/zaicodeActionCueRuntime.js";
 import { useStartPlanRecommendation } from "@/hooks/useStartPlanRecommendation.js";
@@ -4587,7 +4588,7 @@ export function SessionPane({
       handleDraftSelectModel(resolvedProvider, model);
       // ZAICODE: the model picked here is what START runs next (no hidden engine binding).
       if (isZaicodeProductMode() && adoptZaicodeComposerModel(resolvedProvider, model)) {
-        toast(`START now runs ${model} in the app (the sidebar subscription engine was released).`);
+        toast(zaicodeActiveText("zaicode.modelSwitch.startRuns", { model }));
       }
       if (sessionId && !readOnly) {
         // T-396: a model switch supersedes any outstanding Effort request -- the level
@@ -4650,7 +4651,7 @@ export function SessionPane({
               }));
               // Brief confirmation only; the inline strip collapses to nothing
               // once requestedModel clears below. No banner space is reserved.
-              toast(`Model switched to ${model}`, { durationMs: 2500 });
+              toast(zaicodeActiveText("zaicode.modelSwitch.switched", { model }), { durationMs: 2500 });
               setTimeout(() => {
                 setLiveHotSwitchState((prev) =>
                   prev.status === "applied"
@@ -6441,8 +6442,7 @@ export function SessionPane({
             // Full route detail lives in the model selector tooltip (title below).
             if (isApplied && !liveHotSwitchState.requestedModel) return null;
             const detailTitle =
-              `Requested: ${requested}\nCurrent request: ${currentRequest}\n` +
-              `Next eligible request: ${nextEligible}\nEffective runtime selection: ${effectiveRuntime}`;
+              intl.formatMessage({ id: "zaicode.modelSwitch.detail" }, { requested, current: currentRequest, next: nextEligible, effective: effectiveRuntime });
             if (liveHotSwitchState.status === "failed") {
               return (
                 <div
@@ -6450,11 +6450,11 @@ export function SessionPane({
                   title={detailTitle}
                   className="mx-2 mb-1.5 px-2 py-1 text-ui-caption border border-destructive/50 bg-destructive/10 select-text"
                 >
-                  <span className="font-semibold text-destructive">Model switch failed — </span>
+                  <span className="font-semibold text-destructive">{intl.formatMessage({ id: "zaicode.modelSwitch.failed" })} </span>
                   <span className="text-foreground">
-                    {liveHotSwitchState.error ?? "rejected"}.{" "}
+                    {liveHotSwitchState.error ?? intl.formatMessage({ id: "zaicode.modelSwitch.rejected" })}.{" "}
                   </span>
-                  <span className="text-foreground-subtle">Still on {effectiveRuntime}.</span>
+                  <span className="text-foreground-subtle">{intl.formatMessage({ id: "zaicode.modelSwitch.stillOn" }, { model: effectiveRuntime })}</span>
                 </div>
               );
             }
@@ -6464,8 +6464,8 @@ export function SessionPane({
                   data-zaicode-live-hotswitch="switching"
                   title={
                     isExecuting
-                      ? `${detailTitle}\nNew model applies to the next eligible request; in-flight request keeps ${currentRequest}.`
-                      : `${detailTitle}\nSwitching… new model applies to the next request.`
+                      ? `${detailTitle}\n${intl.formatMessage({ id: "zaicode.modelSwitch.deferredHint" }, { model: currentRequest })}`
+                      : `${detailTitle}\n${intl.formatMessage({ id: "zaicode.modelSwitch.switchingHint" })}`
                   }
                   className="mx-2 mb-1.5 px-2 py-0.5 text-ui-caption text-foreground-subtle select-text"
                   aria-live="polite"
@@ -6475,11 +6475,10 @@ export function SessionPane({
                   </span>
                   {isExecuting ? (
                     <span>
-                      Switch to {requested} deferred — next request, in-flight keeps{" "}
-                      {currentRequest}
+                      {intl.formatMessage({ id: "zaicode.modelSwitch.deferred" }, { model: requested, current: currentRequest })}
                     </span>
                   ) : (
-                    <span>Switching to {requested}…</span>
+                    <span>{intl.formatMessage({ id: "zaicode.modelSwitch.switching" }, { model: requested })}</span>
                   )}
                 </div>
               );
@@ -6494,7 +6493,7 @@ export function SessionPane({
                   title={detailTitle}
                   className="mx-2 mb-1 px-2 py-0.5 text-ui-caption text-foreground-subtle select-text"
                 >
-                  <span data-zaicode-hotswitch-applied>Model: {effectiveRuntime}</span>
+                  <span data-zaicode-hotswitch-applied>{intl.formatMessage({ id: "zaicode.modelSwitch.model" }, { model: effectiveRuntime })}</span>
                   <span data-zaicode-hotswitch-requested className="hidden">
                     {requested}
                   </span>

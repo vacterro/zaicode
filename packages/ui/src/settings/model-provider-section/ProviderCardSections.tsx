@@ -543,7 +543,8 @@ export function ProviderModelsSection({
       </div>
       <div className="mb-2 rounded border border-border/70 bg-surface/30 p-2 text-ui-caption text-foreground-subtle">
         <p>
-          <strong className="text-foreground">Personal Selection Scope:</strong> Disabling a model here removes it from future ZAICODE composer options. It does not alter upstream 9router combo membership or affect external clients.
+          <strong className="text-foreground">{intl.formatMessage({ id: "zaicode.modelProvider.scopeTitle" })}</strong>{" "}
+          {intl.formatMessage({ id: "zaicode.modelProvider.scopeBody" })}
         </p>
       </div>
       {bulkError ? <p role="alert" className="mb-2 text-ui-sm text-destructive">{bulkError}</p> : null}

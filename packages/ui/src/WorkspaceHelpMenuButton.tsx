@@ -102,23 +102,23 @@ export function WorkspaceHelpMenuButton({
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={helpMenuActions.openGitHubIssue}>
           <MessageSquareIcon className="size-4" />
-          Report a problem on GitHub
+          {intl.formatMessage({ id: "zaicode.helpMenu.problem" })}
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={helpMenuActions.openGitHubFeature}>
           <LightbulbIcon className="size-4" />
-          Ask for a feature on GitHub
+          {intl.formatMessage({ id: "zaicode.helpMenu.feature" })}
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={helpMenuActions.openIssueReport}>
           <BugIcon className="size-4" />
-          Report in ZAICODE instead
+          {intl.formatMessage({ id: "zaicode.helpMenu.report" })}
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={helpMenuActions.openRepository}>
           <CodeIcon className="size-4" />
-          Source on GitHub
+          {intl.formatMessage({ id: "zaicode.helpMenu.source" })}
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={helpMenuActions.exportLogs}>
           <DownloadIcon className="size-4" />
-          Export logs
+          {intl.formatMessage({ id: "zaicode.helpMenu.logs" })}
         </DropdownMenuItem>
         {/* Windows/Linux 没有原生菜单栏，自绘标题栏箭头菜单也已下线，
             资源管理器只能从这里进；Web 端没有该窗口，不渲染。 */}

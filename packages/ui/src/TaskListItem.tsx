@@ -632,7 +632,7 @@ export const MemoTaskItem = memo(function TaskListItem({
           <TaskRowActionButton
             label={
               onOpenArchiveContextMenu
-                ? `${archiveLabel} (Ctrl+Z restores · right-click: archive all)`
+                ? `${archiveLabel} (${intl.formatMessage({ id: "zaicode.taskRow.archiveHint" })})`
                 : archiveLabel
             }
             onClick={handleArchive}
@@ -678,7 +678,7 @@ export const MemoTaskItem = memo(function TaskListItem({
     canContinue && shouldMountWorkspaceTaskActions ? (
       <span className="inline-flex shrink-0" data-zaicode-continue-button="">
         <TaskRowActionButton
-          label={hasPendingInteraction ? "Open: it waits for your answer" : "Continue here without opening (Alt+Click the row)"}
+          label={intl.formatMessage({ id: hasPendingInteraction ? "zaicode.taskRow.openWaiting" : "zaicode.taskRow.continueHere" })}
           onClick={(event) => {
             event.preventDefault();
             event.stopPropagation();
@@ -1007,13 +1007,13 @@ export const MemoTaskItem = memo(function TaskListItem({
               {isMainSession ? (
                 <span
                   className="flex shrink-0 items-center"
-                  title="MAIN session of this project (the iron slot)"
+                  title={intl.formatMessage({ id: "zaicode.taskRow.main" })}
                   data-zaicode-main-session=""
                 >
                   <ZaicodeRoleGlyph
                     role="MAIN"
                     {...(zaicodeDiamondColor ? { color: zaicodeDiamondColor } : {})}
-                    title={`MAIN session of this project (the iron slot)${zaicodeDiamondModel}`}
+                    title={`${intl.formatMessage({ id: "zaicode.taskRow.main" })}${zaicodeDiamondModel}`}
                   />
                 </span>
               ) : isZaicodeProductMode() ? (
@@ -1027,8 +1027,8 @@ export const MemoTaskItem = memo(function TaskListItem({
                     {...(!sessionRole && zaicodeDiamondColor ? { color: zaicodeDiamondColor } : {})}
                     title={
                       sessionRole
-                        ? `${ZAICODE_ROLE_META[sessionRole].title} — sub-worker`
-                        : `Side session / sub-worker${zaicodeDiamondModel}`
+                        ? intl.formatMessage({ id: "zaicode.taskRow.subWorker" }, { role: ZAICODE_ROLE_META[sessionRole].title })
+                        : `${intl.formatMessage({ id: "zaicode.taskRow.side" })}${zaicodeDiamondModel}`
                     }
                   />
                 </span>
@@ -1036,7 +1036,7 @@ export const MemoTaskItem = memo(function TaskListItem({
               {zaicodeMode && zaicodeSchedulerMarked ? (
                 <span
                   className="shrink-0 text-[10px] leading-none text-[var(--zaicode-highlight,var(--color-warning))]"
-                  title="Marked for the SCHEDULER: only-marked schedules continue this session"
+                  title={intl.formatMessage({ id: "zaicode.taskRow.schedulerMark" })}
                   data-zaicode-scheduler-marked=""
                 >
                   ⚑

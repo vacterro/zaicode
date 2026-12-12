@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
-import { createElement } from "react";
+import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { ZCodeIntlProvider } from "../src/i18n/IntlProvider.js";
 import ts from "typescript";
 import type { ZCodeSessionStateSnapshot } from "@zcode/shared";
 import { ConversationSessionCopyButton } from "../src/v4/ConversationSessionCopyButton.js";
@@ -142,9 +143,12 @@ test("T-333: deleted/read-failed/stale selections and clipboard failure never su
   }
 });
 
+/** The control takes its words from the active locale; the server render starts on the English fallback. */
+const markup = (element: ReactElement) => renderToStaticMarkup(createElement(ZCodeIntlProvider, null, element));
+
 test("T-333: one accessible Copy forensic button has honest final/loading/error feedback", () => {
   for (const [status, label] of [["idle", "Copy forensic"], ["reading", "Reading session"], ["copied", "Copied forensic"], ["error", "Copy failed"]] as const) {
-    const html = renderToStaticMarkup(createElement(ConversationSessionCopyButton, { action: { enabled: true, onCopy: async () => {}, state: { status, detail: status === "copied" ? "2011 messages copied (100000 characters)" : undefined } } }));
+    const html = markup(createElement(ConversationSessionCopyButton, { action: { enabled: true, onCopy: async () => {}, state: { status, detail: status === "copied" ? "2011 messages copied (100000 characters)" : undefined } } }));
     assert.equal((html.match(/<button\b/g) ?? []).length, 1);
     assert.ok(html.includes(label));
     assert.match(html, /aria-label="Copy forensic session"/);
@@ -155,7 +159,10 @@ test("T-333: one accessible Copy forensic button has honest final/loading/error 
 
 test("T-333: ordinary copy click carries no obsolete scope argument", async () => {
   const calls: unknown[][] = [];
-  const element = ConversationSessionCopyButton({ action: { enabled: true, onCopy: async (...args: unknown[]) => { calls.push(args); }, state: { status: "idle" } } });
+  // Capture the element the component returns while it renders inside the locale provider.
+  let element: unknown;
+  const Capture = () => (element = ConversationSessionCopyButton({ action: { enabled: true, onCopy: async (...args: unknown[]) => { calls.push(args); }, state: { status: "idle" } } }));
+  markup(createElement(Capture));
   const find = (node: any): any => !node || typeof node !== "object" ? undefined : node.type === "button" ? node : [node.props?.children].flat().map(find).find(Boolean);
   const button = find(element);
   assert.ok(button); button.props.onClick(); await Promise.resolve();

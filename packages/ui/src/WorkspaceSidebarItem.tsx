@@ -139,6 +139,7 @@ import {
 } from "@/components/ui/tooltip.js";
 import { ControlHintTooltip } from "@/ControlHintTooltip.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
+import { zaicodeActiveText } from "@/i18n/activeText.js";
 import {
   buildWorkspaceSessionKey,
   formatRemoteWorkspaceDisplayLabel,
@@ -245,7 +246,7 @@ function ZaicodeRowPresenceIndicator({ presence }: { presence: ZaicodePresence }
   return (
     <span
       role="img"
-      aria-label={presence.label ?? "Connection state"}
+      aria-label={presence.label ?? zaicodeActiveText("zaicode.projectRow.connectionState")}
       className="flex items-center gap-0.5"
       data-zaicode-presence-indicator={presence.kind}
     >
@@ -287,6 +288,14 @@ function getSshWorkspaceTooltipDetails(tab: WorkspaceTabState): SshWorkspaceTool
 // positioning and was never wired. The row already signals dragging through
 // `bg-selected shadow-xl`; no sticky/floating behaviour is implemented. Revisit
 // only if a concrete drag-affordance defect is reported.
+/** T-798: a decision names its reason in the window's language; the raw text is the fallback. */
+const whyText = (decision: {
+  why: string;
+  whyId?: string;
+  whyValues?: Record<string, string | number>;
+}): string =>
+  decision.whyId ? zaicodeActiveText(decision.whyId, decision.whyValues) : decision.why;
+
 export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
   tab,
   activateTab,
@@ -347,6 +356,7 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
   isDragging?: boolean;
 }) {
   const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   // SRC-610:R005: the row reads only the active task. Subscribing to the whole
   // workspace state object re-rendered every row on every workspace write.
   const activeTaskId = useZCodeSessionStore(
@@ -593,7 +603,7 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
     } catch (error) {
       logger.warn("[WorkspaceSidebarItem] START could not load project sessions", { error });
       toast(
-        `START: could not load project sessions: ${error instanceof Error ? error.message : String(error)}`,
+        zaicodeActiveText("zaicode.projectRow.startLoadFailed", { reason: error instanceof Error ? error.message : String(error) }),
         { variant: "warning" },
       );
       startSaipenPending.current = false;
@@ -614,7 +624,7 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
     if (decision.action === "open") {
       recordSessionClick(decision.sessionId);
       onSelectTask(tab.workspacePath, decision.sessionId, tab.workspaceIdentity);
-      toast(`START: ${decision.why}.`);
+      toast(`START: ${whyText(decision)}.`);
       startSaipenPending.current = false;
       return;
     }
@@ -633,12 +643,12 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
       .then(() => {
         if (decision.makeMain)
           useZaicodeMainSessions.getState().setMain(zaicodeMainKey, decision.sessionId);
-        toast(`START: ${decision.why} → ${describeZaicodeContinueCommand(decision.command)}`);
+        toast(`START: ${whyText(decision)} → ${describeZaicodeContinueCommand(decision.command)}`);
       })
       .catch((error: unknown) => {
         logger.warn("[WorkspaceSidebarItem] START continue failed", { error });
         toast(
-          `START: could not continue MAIN: ${error instanceof Error ? error.message : String(error)}`,
+          zaicodeActiveText("zaicode.projectRow.startContinueFailed", { reason: error instanceof Error ? error.message : String(error) }),
           { variant: "warning" },
         );
       })
@@ -1008,19 +1018,19 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
       activeTaskId: isActiveWorkspace ? (activeTaskId ?? null) : null,
     });
     const store = useZaicodeMainSessions.getState();
-    const titleOf = (id: string) => taskItems.find((task) => task.taskId === id)?.title || "the session";
+    const titleOf = (id: string) => taskItems.find((task) => task.taskId === id)?.title || fmt("zaicode.projectRow.theSession");
     playZaicodeSound("ui.toggle");
     if (decision.action === "unset") {
       store.clearMain(zaicodeMainKey);
-      toast(`◇ ${workspaceSidebarLabel}: "${titleOf(decision.sessionId)}" is an ordinary session again`);
+      toast(fmt("zaicode.projectRow.mainUnset", { project: workspaceSidebarLabel, title: titleOf(decision.sessionId) }));
       return;
     }
     if (decision.action === "set") {
       store.setMain(zaicodeMainKey, decision.sessionId);
       toast(
         zaicodeProjectIsMain
-          ? `◆ ${workspaceSidebarLabel} is now "${titleOf(decision.sessionId)}": the row opens it, the other sessions are its children`
-          : `◆ "${titleOf(decision.sessionId)}" is MAIN of ${workspaceSidebarLabel}`,
+          ? fmt("zaicode.projectRow.mainSetRow", { project: workspaceSidebarLabel, title: titleOf(decision.sessionId) })
+          : fmt("zaicode.projectRow.mainSet", { project: workspaceSidebarLabel, title: titleOf(decision.sessionId) }),
       );
       return;
     }
@@ -1028,7 +1038,7 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
     // No session at all: the next one started here becomes the row.
     armZaicodeMain(zaicodeMainKey);
     onStartDraftInWorkspace(tab.workspacePath, tab.workspaceIdentity);
-    toast(`◆ ${workspaceSidebarLabel}: the session you start now becomes this row`);
+    toast(fmt("zaicode.projectRow.mainArmed", { project: workspaceSidebarLabel }));
   };
   /** SRC-049: middle click on a "project = MAIN" row empties MAIN in place (CLEAR) without opening it. */
   const clearZaicodeMainSession = () => {
@@ -1043,11 +1053,11 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
       agentService: services.zcodeAgentService,
     })
       .clear(sessionId)
-      .then(() => toast(`CLEAR: MAIN of ${workspaceSidebarLabel} is empty`))
+      .then(() => toast(fmt("zaicode.projectRow.mainCleared", { project: workspaceSidebarLabel })))
       .catch((error: unknown) => {
         logger.error("[WorkspaceSidebarItem] MAIN clear failed", { sessionId, error });
         toast(
-          `Could not clear MAIN of ${workspaceSidebarLabel}: ${error instanceof Error ? error.message : String(error)}`,
+          fmt("zaicode.projectRow.mainClearFailed", { project: workspaceSidebarLabel, reason: error instanceof Error ? error.message : String(error) }),
           {
             variant: "warning",
           },
@@ -1601,7 +1611,7 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
       }
       const title = task.title || taskId;
       if (decision.action === "none") {
-        toast(`"${title}" is ${decision.why}.`);
+        toast(`${title}: ${whyText(decision)}`);
         return;
       }
       playZaicodeSound("ui.toggle");
@@ -1615,11 +1625,11 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
       const sent = describeZaicodeContinueCommand(decision.command);
       void handle
         .send(taskId, decision.command)
-        .then(() => toast(`Continued "${title}" → ${sent}`))
+        .then(() => toast(zaicodeActiveText("zaicode.projectRow.continued", { title, command: sent })))
         .catch((error: unknown) => {
           logger.error("[WorkspaceSidebarItem] continue failed", { taskId, error });
           toast(
-            `Could not continue "${title}": ${error instanceof Error ? error.message : String(error)}`,
+            zaicodeActiveText("zaicode.projectRow.continueFailed", { title, reason: error instanceof Error ? error.message : String(error) }),
             {
               variant: "warning",
             },
@@ -1650,6 +1660,13 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
   const readinessTint = zaicodeRuntime && zaicodeSaipen ? buildReadinessTint(zaicodeRuntime) : null;
   // Idle face of the ZAICODE row zone: working / waiting / switched off. Hover swaps it for
   // the actions in the same 60px, so nothing to the left ever moves.
+  // T-798: both row densities show the same three tooltips.
+  const zaicodeWorkingTitle =
+    zaicodeWorkingSince > 0
+      ? fmt("zaicode.projectRow.workingFor", { count: zaicodeRunningCount, time: formatZaicodeDuration(Date.now() - zaicodeWorkingSince) })
+      : fmt("zaicode.projectRow.working", { count: zaicodeRunningCount });
+  const zaicodeStalledTitle = fmt("zaicode.projectRow.stalled", { count: zaicodeStalledTasks.length, time: formatZaicodeDuration(Date.now() - zaicodeStalledSince) });
+  const zaicodeBackgroundTitle = `${fmt("zaicode.projectRow.background", { count: zaicodeBackgroundCount })}${zaicodeBackgroundStaleCount > 0 ? ` ${fmt("zaicode.projectRow.backgroundStale", { count: zaicodeBackgroundStaleCount })}` : ""}`;
   const zaicodeRowStatus = (
     <span className="flex min-w-0 items-center gap-1 text-ui-xs tabular-nums text-foreground-subtle">
       {/* Loading lives in this fixed-height row zone, never inside the expanded
@@ -1671,7 +1688,7 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
       {zaicodeProjectOff ? (
         <span
           className="border border-border px-0.5 text-[10px] leading-3 text-foreground-subtlest"
-          title="Switched off (Shift+click): no automatic agent or schedule works here"
+          title={fmt("zaicode.projectRow.offHint")}
           data-zaicode-project-off-badge
         >
           OFF
@@ -1690,7 +1707,7 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
       {zaicodeLiveIndicator && zaicodeRunningCount > 0 ? (
         <span
           className="flex items-center gap-0.5"
-          title={zaicodePresenceOverridesWorking(zaicodePresence) && zaicodePresence.label ? `${zaicodeRunningCount} session(s) ${zaicodePresence.label} — ${zaicodePresence.detail ?? "connection state"}` : `${zaicodeRunningCount} session(s) working${zaicodeWorkingSince > 0 ? ` for ${formatZaicodeDuration(Date.now() - zaicodeWorkingSince)}` : ""}`}
+          title={zaicodePresenceOverridesWorking(zaicodePresence) && zaicodePresence.label ? fmt("zaicode.projectRow.presence", { count: zaicodeRunningCount, state: [zaicodePresence.label, zaicodePresence.detail].filter(Boolean).join(" — ") }) : zaicodeWorkingTitle}
           data-zaicode-project-working={zaicodeRunningCount}
           data-zaicode-presence={zaicodePresence.kind}
         >
@@ -1706,7 +1723,7 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
       {zaicodeLiveIndicator && zaicodeStalledTasks.length > 0 ? (
         <span
           className="shrink-0 border border-[var(--color-warning)] px-0.5 text-[10px] leading-3 text-[var(--color-warning)]"
-          title={`${zaicodeStalledTasks.length} session(s) still say "running" but nothing has happened for ${formatZaicodeDuration(Date.now() - zaicodeStalledSince)}. Not counted as working: open it, or press Stop.`}
+          title={zaicodeStalledTitle}
           data-zaicode-project-stalled={zaicodeStalledTasks.length}
         >
           STALL {formatZaicodeDuration(Date.now() - zaicodeStalledSince)}
@@ -1715,18 +1732,18 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
       {zaicodeLiveIndicator && zaicodeBackgroundCount > 0 ? (
         <span
           className="shrink-0 border border-border px-0.5 text-[10px] leading-3 text-foreground-subtle"
-          title={`${zaicodeBackgroundCount} session(s) report background work (tool / subagent / build). Background work is separate from the agent's own turn and is not counted as WORKING when it goes quiet.${zaicodeBackgroundStaleCount > 0 ? ` ${zaicodeBackgroundStaleCount} of them have gone quiet (stale).` : ""}`}
+          title={zaicodeBackgroundTitle}
           data-zaicode-project-background={zaicodeBackgroundCount}
           data-zaicode-project-background-stale={zaicodeBackgroundStaleCount}
         >
           BG {zaicodeBackgroundCount}
-          {zaicodeBackgroundStaleCount > 0 ? ` (${zaicodeBackgroundStaleCount} stale)` : ""}
+          {zaicodeBackgroundStaleCount > 0 ? ` (${fmt("zaicode.projectRow.staleCount", { count: zaicodeBackgroundStaleCount })})` : ""}
         </span>
       ) : null}
       {zaicodeLiveIndicator && zaicodeWaitingCount > 0 ? (
         <span
           className="border border-[var(--color-warning)] px-0.5 text-[10px] leading-3 text-[var(--color-warning)]"
-          title={`${zaicodeWaitingCount} session(s) waiting for you (question / permission)`}
+          title={fmt("zaicode.projectRow.waiting", { count: zaicodeWaitingCount })}
         >
           ?{zaicodeWaitingCount > 1 ? zaicodeWaitingCount : ""}
         </span>
@@ -1749,7 +1766,7 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
         <span
           className="size-1.5 shrink-0"
           style={{ background: zaicodeFreshnessColor }}
-          title={`Last activity ${zaicodeFreshnessBucket(zaicodeProjectLastActivity, Date.now())} (freshness dot: Settings > Sidebar)`}
+          title={fmt(`zaicode.projectRow.lastActivity.${zaicodeFreshnessBucket(zaicodeProjectLastActivity, Date.now())}`)}
           data-zaicode-freshness={zaicodeFreshnessBucket(zaicodeProjectLastActivity, Date.now())}
         />
       ) : null}
@@ -1793,7 +1810,7 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
       {isZaicodeProductMode() && projectFolderId !== "unfiled" ? (
         <span className="max-w-12 shrink-0 truncate border border-border px-0.5 text-ui-xs text-foreground-subtle"
           data-zaicode-project-folder={projectFolderId}
-          title={`Folder: ${zaicodeFolders.folders.find((folder) => folder.id === projectFolderId)?.name ?? ""}`}>
+          title={fmt("zaicode.projectRow.folder", { name: zaicodeFolders.folders.find((folder) => folder.id === projectFolderId)?.name ?? "" })}>
           {zaicodeFolders.folders.find((folder) => folder.id === projectFolderId)?.name}
         </span>
       ) : null}
@@ -1809,7 +1826,7 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
       zaicodeRunningCount > 0 ? (
         <span
           className="flex shrink-0 items-center gap-0.5 text-ui-xs tabular-nums text-foreground-subtle"
-          title={`${zaicodeRunningCount} session(s) working${zaicodeWorkingSince > 0 ? ` for ${formatZaicodeDuration(Date.now() - zaicodeWorkingSince)}` : ""}`}
+          title={zaicodeWorkingTitle}
           data-zaicode-project-working={zaicodeRunningCount}
         >
           {!zaicodeMainGlyphWorking ? <ZaicodeWorkingIcon model={zaicodeWorkingModel} className="size-3.5" /> : null}
@@ -1822,7 +1839,7 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
           {zaicodeLiveIndicator && zaicodeStalledTasks.length > 0 ? (
             <span
               className="shrink-0 border border-[var(--color-warning)] px-0.5 text-[10px] leading-3 text-[var(--color-warning)]"
-              title={`${zaicodeStalledTasks.length} session(s) still say "running" but nothing has happened for ${formatZaicodeDuration(Date.now() - zaicodeStalledSince)}. Not counted as working: open it, or press Stop.`}
+              title={zaicodeStalledTitle}
               data-zaicode-project-stalled={zaicodeStalledTasks.length}
             >
               STALL {formatZaicodeDuration(Date.now() - zaicodeStalledSince)}
@@ -1836,12 +1853,12 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
       zaicodeBackgroundCount > 0 ? (
         <span
           className="shrink-0 border border-border px-0.5 text-[10px] leading-3 text-foreground-subtle"
-          title={`${zaicodeBackgroundCount} session(s) report background work (tool / subagent / build). Background work is separate from the agent's own turn and is not counted as WORKING when it goes quiet.${zaicodeBackgroundStaleCount > 0 ? ` ${zaicodeBackgroundStaleCount} of them have gone quiet (stale).` : ""}`}
+          title={zaicodeBackgroundTitle}
           data-zaicode-project-background={zaicodeBackgroundCount}
           data-zaicode-project-background-stale={zaicodeBackgroundStaleCount}
         >
           BG {zaicodeBackgroundCount}
-          {zaicodeBackgroundStaleCount > 0 ? ` (${zaicodeBackgroundStaleCount} stale)` : ""}
+          {zaicodeBackgroundStaleCount > 0 ? ` (${fmt("zaicode.projectRow.staleCount", { count: zaicodeBackgroundStaleCount })})` : ""}
         </span>
       ) : null}
       {!zaicodeCompactRow &&
@@ -1850,7 +1867,7 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
       zaicodeWaitingCount > 0 ? (
         <span
           className="shrink-0 border border-[var(--color-warning)] px-0.5 text-[10px] leading-3 text-[var(--color-warning)]"
-          title={`${zaicodeWaitingCount} session(s) waiting for you (question / permission)`}
+          title={fmt("zaicode.projectRow.waiting", { count: zaicodeWaitingCount })}
         >
           ?{zaicodeWaitingCount > 1 ? zaicodeWaitingCount : ""}
         </span>
@@ -1935,7 +1952,7 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
               <button
                 type="button"
                 className="flex size-5 shrink-0 items-center justify-center text-foreground-subtle hover:bg-surface-hover hover:text-foreground"
-                aria-label={`${isExpanded ? "Collapse" : "Expand"} sessions of ${workspaceSidebarLabel}`}
+                aria-label={fmt(isExpanded ? "zaicode.projectRow.collapseSessions" : "zaicode.projectRow.expandSessions", { project: workspaceSidebarLabel })}
                 aria-expanded={isExpanded}
                 disabled={isDisconnectedRemoteWorkspace}
                 data-zaicode-project-fold=""
@@ -2165,14 +2182,14 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
                                 onSelect={() => toggleProjectPin()}
                               >
                                 <Pin className="h-3.5 w-3.5" />
-                                {projectPinned ? "Unpin project" : "Pin project to the top"}
+                                {fmt(projectPinned ? "zaicode.projectRow.unpin" : "zaicode.projectRow.pin")}
                               </DropdownMenuItem>
                               <DropdownMenuSub>
                                 <DropdownMenuSubTrigger
-                                  title="Move into a folder, or out to No folder. Nothing on disk moves."
+                                  title={fmt("zaicode.projectRow.moveToFolderHint")}
                                 >
                                   <FolderInput className="h-3.5 w-3.5" />
-                                  Move to folder
+                                  {fmt("zaicode.projectRow.moveToFolder")}
                                 </DropdownMenuSubTrigger>
                                 <DropdownMenuSubContent>
                                   <ZaicodeProjectMoveMenu
@@ -2197,7 +2214,7 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
                                 }}
                               >
                                 <MessageCirclePlus className="h-3.5 w-3.5" />
-                                New session
+                                {fmt("zaicode.projectRail.newSession")}
                               </DropdownMenuItem>
                               {showFileTreeAction ? (
                                 <DropdownMenuItem
@@ -2212,22 +2229,22 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
                                   }
                                 >
                                   <ListTree className="h-3.5 w-3.5" />
-                                  Files
+                                  {fmt("sidePane.openFile.category")}
                                 </DropdownMenuItem>
                               ) : null}
                               <DropdownMenuItem
                                 onSelect={() => void toggleZaicodeProjectDisabled(zaicodeSlotKey)}
-                                title="Shift+click on the project does the same"
+                                title={fmt("zaicode.projectRow.switchHint")}
                               >
                                 <Power className="h-3.5 w-3.5" />
-                                {zaicodeProjectOff ? "Switch project on" : "Switch project off"}
+                                {fmt(zaicodeProjectOff ? "zaicode.projectRow.switchOn" : "zaicode.projectRow.switchOff")}
                               </DropdownMenuItem>
                               <DropdownMenuItem
                                 onSelect={openZaicodeAuditsHere}
-                                title="Opens the audit centre on this project: plan or start an A3 audit wave (nothing runs by itself)"
+                                title={fmt("zaicode.projectRow.auditHint")}
                               >
                                 <ListChecks className="h-3.5 w-3.5" />
-                                A3 audit…
+                                {fmt("zaicode.projectRow.audit")}
                               </DropdownMenuItem>
                               <DropdownMenuSeparator />
                             </>
@@ -2248,9 +2265,9 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
                             <>
                               <DropdownMenuLabel
                                 className="text-ui-xs text-foreground-subtle"
-                                title={`Ctrl+click on the project sends it to ${zaicodeCtrlClickSlot}`}
+                                title={fmt("zaicode.projectRow.slotHint", { slot: zaicodeCtrlClickSlot })}
                               >
-                                Move to slot · now {zaicodeSlotGroup}
+                                {fmt("zaicode.projectRow.slot", { slot: zaicodeSlotGroup })}
                               </DropdownMenuLabel>
                               <DropdownMenuRadioGroup
                                 value={zaicodeSlotGroup}
@@ -2280,10 +2297,10 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
                                 event.stopPropagation();
                               }}
                               onSelect={() => void handleArchiveAllTasks()}
-                              title="Archive every idle session of this project (running ones stay). Ctrl+Z restores."
+                              title={fmt("zaicode.projectRow.archiveAllHint")}
                             >
                               <Archive className="h-3.5 w-3.5" />
-                              Archive all sessions
+                              {fmt("zaicode.projectRow.archiveAll")}
                             </DropdownMenuItem>
                           ) : null}
                           <DropdownMenuItem
@@ -2473,8 +2490,8 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
                       <ControlHintTooltip
                         title={
                           zaicodeMainListed
-                            ? `◆ on: this row IS the session "${zaicodeMainListed.title || "MAIN"}" (click the row to open it). Click ◆ to turn it off: the row becomes a folder and the session is listed with the others.`
-                            : "◇ off: the row is a folder. Click ◆ to make a session this row -- the open one, else the one worked on last (a new one when there is none); the other sessions become its children."
+                            ? fmt("zaicode.projectRow.mainOnHint", { title: zaicodeMainListed.title || "MAIN" })
+                            : fmt("zaicode.projectRow.mainOffHint")
                         }
                       >
                         <Button
@@ -2492,7 +2509,7 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
                           onClick={handleZaicodeMainClick}
                           aria-pressed={Boolean(zaicodeMainListed)}
                           aria-label={
-                            zaicodeMainListed ? "Row is the MAIN session: turn off" : "Make a session this row (MAIN)"
+                            fmt(zaicodeMainListed ? "zaicode.projectRow.mainOnAria" : "zaicode.projectRow.mainOffAria")
                           }
                           data-zaicode-main-button={zaicodeMainListed ? "on" : "off"}
                         >
@@ -2502,7 +2519,7 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
                     ) : null}
                     {mountRowActions && isZaicodeProductMode() && !readOnlyReason ? (
                       <ControlHintTooltip
-                        title={`START ${ZAICODE_SAIPEN_START_COMMAND} — continues MAIN (or the session that was cut off); a fresh MAIN only when there is nothing to continue`}
+                        title={fmt("zaicode.projectRow.startHint", { command: ZAICODE_SAIPEN_START_COMMAND })}
                       >
                         <Button
                           type="button"
@@ -2514,7 +2531,7 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
                           )}
                           onMouseDown={handleActionMouseDown}
                           onClick={handleStartSaipenClick}
-                          aria-label={`START: continue MAIN with ${ZAICODE_SAIPEN_START_COMMAND}`}
+                          aria-label={fmt("zaicode.projectRow.startAria", { command: ZAICODE_SAIPEN_START_COMMAND })}
                         >
                           <Play className="h-3.5 w-3.5" />
                         </Button>

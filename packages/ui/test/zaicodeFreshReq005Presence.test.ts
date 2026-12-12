@@ -184,12 +184,20 @@ test("T-298: every exceptional presence maps to a compact glyph and at most a ve
   }
 });
 
+test("T-798: the reconnect counter survives translation", () => {
+  // The readout was cut out of the label by the English word "attempt", so it was empty in every other language.
+  for (const label of ["Переподключение · попытка 3/10", "再接続中 · 3 / 10 回目", "إعادة الاتصال · المحاولة 3/10"]) {
+    assert.deepEqual(zaicodePresenceIndicator({ kind: "reconnecting", label, detail: null }), { glyph: "refresh", short: "3/10" }, label);
+  }
+  assert.equal(zaicodePresenceIndicator({ kind: "reconnecting", label: "Reconnecting", detail: null }).short, "");
+});
+
 test("T-298: the sidebar row draws the compact indicator, never the raw label", () => {
   const sidebar = readFileSync(new URL("../src/WorkspaceSidebarItem.tsx", import.meta.url), "utf8");
   assert.match(sidebar, /zaicodePresenceIndicator\(presence\)/);
   assert.match(sidebar, /<ZaicodeRowPresenceIndicator presence=\{zaicodePresence\} \/>/);
   // The full label stays available for hover and accessible names.
-  assert.match(sidebar, /aria-label=\{presence\.label \?\? "Connection state"\}/);
+  assert.match(sidebar, /aria-label=\{presence\.label \?\? zaicodeActiveText\("zaicode\.projectRow\.connectionState"\)\}/);
   assert.match(sidebar, /data-zaicode-presence-indicator=\{presence\.kind\}/);
   // Negative control: the row status zone must not render the label as text.
   assert.doesNotMatch(sidebar, /\? zaicodePresence\.label :/);

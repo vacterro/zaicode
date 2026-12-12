@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { zaicodeActiveText } from "@/i18n/activeText.js";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog.js";
 import { Button } from "@/components/ui/button.js";
 import { pastedTextMetadata } from "@/lib/chatAttachments.js";
@@ -93,7 +94,7 @@ export function ComposerPastedTextEditor({
                 data-composer-pasted-text-remove="true"
                 onClick={onRemove}
               >
-                {removeLabel ?? "Remove"}
+                {removeLabel ?? zaicodeActiveText("zaicode.action.remove")}
               </Button>
             ) : null}
             {onRestore ? (
@@ -104,7 +105,7 @@ export function ComposerPastedTextEditor({
                 data-composer-pasted-text-restore
                 onClick={() => onRestore(draft)}
               >
-                Restore to composer
+                {zaicodeActiveText("zaicode.pastedText.restore")}
               </Button>
             ) : null}
           </div>
@@ -117,7 +118,7 @@ export function ComposerPastedTextEditor({
                 data-composer-pasted-text-collapse="true"
                 onClick={() => onCollapse(draft)}
               >
-                {collapseLabel ?? "Collapse"}
+                {collapseLabel ?? zaicodeActiveText("chat.message.collapse")}
               </Button>
             ) : null}
             <Button

@@ -7,6 +7,7 @@
 import { createRoot } from "react-dom/client";
 import { useEffect, useState } from "react";
 import { Info, TriangleAlert, X } from "lucide-react";
+import { zaicodeActiveText } from "@/i18n/activeText.js";
 import { cn } from "@/components/lib/utils.js";
 import { isZaicodeProductMode } from "@zcode/shared";
 import { playZaicodeSound } from "@/zaicode/zaicodeSoundBus.js";
@@ -390,7 +391,7 @@ export function ToastMessageView({
             <button
               type="button"
               onClick={onDismiss}
-              aria-label={item.dismissLabel ?? "Close"}
+              aria-label={item.dismissLabel ?? zaicodeActiveText("common.close")}
               className="flex size-6 shrink-0 items-center justify-center rounded-md text-foreground-subtle hover:bg-hover hover:text-foreground"
             >
               <X className="size-3.5" aria-hidden="true" />

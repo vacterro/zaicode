@@ -1670,7 +1670,7 @@ export function SettingsPage({
                   <>
                     <SettingsSidebarButton
                       icon={Star}
-                      label="ZAICODE on GitHub"
+                      label={intl.formatMessage({ id: "zaicode.settingsLinks.github" })}
                       title={ZAICODE_REPO_URL}
                       className="mt-4 border border-dashed border-border hover:border-border-hover"
                       onClick={() => platform.openExternal(ZAICODE_REPO_URL)}
@@ -1681,7 +1681,7 @@ export function SettingsPage({
                       <SettingsSidebarButton
                         icon={Gamepad2}
                         label="SAIPEGGLE"
-                        title="SAIPEGGLE: the pixel game (Peggle-style)"
+                        title={intl.formatMessage({ id: "zaicode.settingsLinks.saipeggleHint" })}
                         className="min-w-0 flex-1 border border-dashed border-border hover:border-border-hover"
                         onClick={() => openZaicodeSaipeggle("play")}
                         data-zaicode-saipeggle-link=""
@@ -1689,8 +1689,8 @@ export function SettingsPage({
                       <button
                         type="button"
                         className="flex size-8 shrink-0 items-center justify-center rounded-xl border border-dashed border-border text-foreground-subtle hover:border-border-hover hover:text-foreground max-lg:hidden"
-                        title="SAIPEGGLE settings"
-                        aria-label="SAIPEGGLE settings"
+                        title={intl.formatMessage({ id: "zaicode.settingsLinks.saipeggleSettings" })}
+                        aria-label={intl.formatMessage({ id: "zaicode.settingsLinks.saipeggleSettings" })}
                         onClick={() => openZaicodeSaipeggle("settings")}
                         data-zaicode-saipeggle-settings-link=""
                       >
@@ -1699,7 +1699,7 @@ export function SettingsPage({
                     </div>
                     <SettingsSidebarButton
                       icon={HeartHandshake}
-                      label="Support Developer"
+                      label={intl.formatMessage({ id: "zaicode.settingsLinks.support" })}
                       title={ZAICODE_SUPPORT_URL}
                       className="mt-1 border border-dashed border-border hover:border-border-hover"
                       onClick={() => platform.openExternal(ZAICODE_SUPPORT_URL)}

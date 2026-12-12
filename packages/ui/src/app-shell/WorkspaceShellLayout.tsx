@@ -9,6 +9,7 @@ import type {
 import { TID_APP_HEADER } from "@zcode/shared";
 // 保活：workspace tab 真正关闭时，按 workspaceKey 回收 side pane terminal 的常驻 PTY/xterm。
 // 对称下侧 Terminal.tsx 的 openWorkspaceKeys 回收。
+import { zaicodeActiveText } from "@/i18n/activeText.js";
 import { sidePaneTerminalSessionRegistry } from "@/terminal/sidePaneTerminalSessionRegistry.js";
 
 import { V4WorkspaceChatArea } from "@/v4/V4WorkspaceChatArea.js";
@@ -2329,7 +2330,7 @@ export const WorkspaceShellLayout = memo(function WorkspaceShellLayoutComponent(
             }
             aria-valuenow={Math.round(workspaceSidebarPanelWidthPx)}
             data-testid="resizable-handle"
-            title="Double-click to reset sidebar width"
+            title={zaicodeActiveText("zaicode.shell.sidebarResetHint")}
             onDoubleClick={() =>
               applyWorkspaceSidebarWidth(WORKSPACE_SIDEBAR_DEFAULT_WIDTH_PX, { persist: true })
             }
@@ -2375,7 +2376,7 @@ export const WorkspaceShellLayout = memo(function WorkspaceShellLayoutComponent(
                     切换时卸载 Guest；截图请求期间由上层临时展开真实面板承载可合成的 WebContents。 */}
               </ResizablePanelGroup>
               {usageSurface === "sidebar" ? (
-                <ZaicodeResizableInspector label="9router Usage sidebar">
+                <ZaicodeResizableInspector label={zaicodeActiveText("zaicode.shell.usageSidebar")}>
                   <ScopedErrorBoundary
                     scope="zaicode-usage-sidebar"
                     resetKeys={workspaceOnlyResetKeys}

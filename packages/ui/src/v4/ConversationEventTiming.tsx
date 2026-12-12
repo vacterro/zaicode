@@ -1,6 +1,7 @@
 import { memo, useState } from "react";
 import type { ToolCallRow } from "@zcode/shared/zcode-protocol-v4";
 import { isZaicodeProductMode } from "@zcode/shared";
+import { zaicodeActiveText } from "@/i18n/activeText.js";
 import { useZaicodeSidebarPrefs } from "@/zaicode/zaicodeSidebarPrefs.js";
 import { useZaicodeSharedClock } from "@/zaicode/zaicodeSecondClock.js";
 
@@ -81,9 +82,9 @@ export const ConversationEventTiming = memo(function ConversationEventTiming({
   const showDate = displayMode === "detailed" || initial.toDateString() !== new Date().toDateString();
   const inlineDate = displayMode === "detailed" ? dateWithYear.format(initial) : date.format(initial);
   const details = [
-    `Initialized ${full.format(initial)}`,
-    ...(started !== undefined && started !== initializedAt ? [`Started ${full.format(started)}`] : []),
-    ...(ended !== undefined ? [`Ended ${full.format(ended)}`] : []),
+    zaicodeActiveText("zaicode.eventTiming.initialized", { time: full.format(initial) }),
+    ...(started !== undefined && started !== initializedAt ? [zaicodeActiveText("zaicode.eventTiming.started", { time: full.format(started) })] : []),
+    ...(ended !== undefined ? [zaicodeActiveText("zaicode.eventTiming.ended", { time: full.format(ended) })] : []),
     ...(status ? [status] : []),
   ].join("\n");
   return (
@@ -92,7 +93,7 @@ export const ConversationEventTiming = memo(function ConversationEventTiming({
       data-timing-display={displayMode}
       className="inline-grid shrink-0 grid-cols-[14ch_8ch] items-baseline gap-2 whitespace-nowrap text-right text-ui-xs tabular-nums text-[var(--color-foreground-subtle)]"
       data-zaicode-pixel-snap
-      aria-label={duration ? `${details}\nElapsed ${duration}` : details}
+      aria-label={duration ? `${details}\n${zaicodeActiveText("zaicode.eventTiming.elapsed", { time: duration })}` : details}
       title={details}
     >
       {showStart ? (
@@ -123,7 +124,7 @@ export function ConversationGroupedToolTiming({ rows }: { rows: readonly ToolCal
   return (
     <details className="text-ui-xs text-[var(--color-foreground-subtle)]"
       onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary className="cursor-pointer">Tool event timing</summary>
+      <summary className="cursor-pointer">{zaicodeActiveText("zaicode.eventTiming.toolSummary")}</summary>
       {open ? rows.map((row) => (
         <div key={row.rowId} className="flex items-baseline justify-between gap-2">
           <span className="min-w-0 truncate">{row.toolName}</span>

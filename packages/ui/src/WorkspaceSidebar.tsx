@@ -1699,7 +1699,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
                       primaryTaskTabTriggerRefs.current.main = node;
                     }}
                     value="main"
-                    title="Project = MAIN: the project row is its MAIN session, the sessions under it are helpers. Right-click assigns MAIN in every project."
+                    title={intl.formatMessage({ id: "zaicode.sidebarProjects.mainHint" })}
                     className="relative z-10 h-6 flex-none gap-1 rounded-full border-transparent bg-transparent py-0 pl-1.5 pr-2 text-ui-sm font-medium text-foreground-subtle transition-colors data-active:border-transparent data-active:bg-transparent data-active:text-foreground data-active:shadow-none dark:data-active:border-transparent dark:data-active:bg-transparent"
                     data-zaicode-view-main=""
                     onContextMenu={(event) => {
@@ -1822,10 +1822,10 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
           // SRC-083: one compact line. The "No folder" row is gone; its count sits next to the
           // icon-only New folder button, where the operator pointed.
           <div className="flex items-center gap-1 px-1 pb-0.5">
-            <span className="text-ui-sm text-foreground-subtlest">Projects</span>
+            <span className="text-ui-sm text-foreground-subtlest">{intl.formatMessage({ id: "workspaceSidebar.projectsSection" })}</span>
             <span
               className="ml-auto text-ui-sm tabular-nums text-foreground-subtlest"
-              title="Projects not in a folder"
+              title={intl.formatMessage({ id: "zaicode.sidebarProjects.unfiled" })}
               data-zaicode-unfiled-count={zaicodeUnfiledCount}
             >
               {zaicodeUnfiledCount}
@@ -1839,7 +1839,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
               <ZaicodeProjectFolderHeader key={view.folder!.id} folder={view.folder} count={view.count} collapsed={view.collapsed} />
             ))}
             {zaicodeFolders.folders.length > 0 ? (
-              <span className="px-1 text-ui-xs text-foreground-subtlest">Project menu → Move to folder</span>
+              <span className="px-1 text-ui-xs text-foreground-subtlest">{intl.formatMessage({ id: "zaicode.sidebarProjects.moveHint" })}</span>
             ) : null}
           </div>
         ) : null}

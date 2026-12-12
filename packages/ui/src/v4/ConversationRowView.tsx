@@ -1,4 +1,5 @@
 /* oxlint-disable eslint(max-lines) -- v4 逐行 row 渲染分发集中收口（每种 row 一个 memo 叶子 + timelineMarker 分隔线），拆分会打散行类型对照。 */
+import { zaicodeActiveText } from "@/i18n/activeText.js";
 import { useIsOfficeMode } from "@/hooks/useInterfaceMode.js";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -182,7 +183,7 @@ const ArtifactRowView = memo(function ArtifactRowView({ row }: { row: ArtifactRo
         <div className="min-w-0 flex-1">
           <p className="truncate text-ui-base text-foreground">{row.displayName}</p>
           <p className="text-ui-sm text-foreground-subtle">
-            {row.artifactType.toUpperCase()} · {row.sizeBytes} bytes
+            {row.artifactType.toUpperCase()} · {row.sizeBytes} {zaicodeActiveText("zaicode.conversation.bytes")}
           </p>
         </div>
       </div>
@@ -1607,7 +1608,7 @@ const UserInputRowView = memo(function UserInputRowView({
             <span
               data-zaicode-automated-sender={row.originMeta.senderLabel}
               className="self-start text-ui-xs font-medium text-[#f0c040]"
-              title="Automated supervisor message; not written by the operator"
+              title={zaicodeActiveText("zaicode.conversation.automatedSender")}
             >
               {row.originMeta.senderLabel}
             </span>
@@ -1626,7 +1627,7 @@ const UserInputRowView = memo(function UserInputRowView({
             <span
               data-zaicode-auto-goal-chip="true"
               className="self-end text-ui-xs text-foreground-subtlest"
-              title="Auto-Goal: /goal cc all was sent with this prompt"
+              title={zaicodeActiveText("zaicode.conversation.autoGoalSent")}
             >
               goal cc all
             </span>

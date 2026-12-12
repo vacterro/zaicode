@@ -1,5 +1,7 @@
 import { FolderOpen, Loader2, RotateCcw } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
+import { zaicodeActiveText } from "@/i18n/activeText.js";
 import { Button } from "@/components/ui/button.js";
 import { Input } from "@/components/ui/input.js";
 import { useBaseWorkspaceServices } from "@/hooks/useWorkspaceServices.js";
@@ -15,6 +17,8 @@ import { isDataBaseDirForbiddenWindowsInstallDirError } from "@zcode/shared";
  * everything in it is throw-away.
  */
 export function InkwellDirControl() {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const baseServices = useBaseWorkspaceServices();
   const settingService = baseServices?.settingService;
   const platform = useOptionalPlatform();
@@ -78,12 +82,12 @@ export function InkwellDirControl() {
         setStatus({
           kind: "saved",
           text: nextDir
-            ? `Inkwell set to ${result.dir}. New agent processes write their temp work there; restart ZAICODE to apply it everywhere.`
-            : `Inkwell reset to the default folder (${result.dir}). New agent processes use it after a restart.`,
+            ? zaicodeActiveText("zaicode.inkwellDir.saved", { dir: result.dir })
+            : zaicodeActiveText("zaicode.inkwellDir.reset", { dir: result.dir }),
         });
       } catch (error) {
         const message = isDataBaseDirForbiddenWindowsInstallDirError(error)
-          ? "The inkwell cannot be inside the Windows ZAICODE installation directory."
+          ? zaicodeActiveText("zaicode.inkwellDir.forbidden")
           : error instanceof Error
             ? error.message
             : String(error);
@@ -103,11 +107,9 @@ export function InkwellDirControl() {
       data-testid="settings-inkwell-dir"
     >
       <div className="flex flex-col gap-0.5">
-        <span className="font-semibold text-foreground">Agent Inkwell (scratch / temp folder)</span>
+        <span className="font-semibold text-foreground">{fmt("zaicode.inkwellDir.title")}</span>
         <span className="text-foreground-subtle">
-          One folder for throw-away agent work. Default is a folder in the system temp directory on
-          the system drive; pick another drive here and agents put their temp files there instead.
-          Nothing in the inkwell is precious, and it is separate from the sessions database folder.
+          {fmt("zaicode.inkwellDir.hint")}
         </span>
       </div>
 
@@ -122,7 +124,7 @@ export function InkwellDirControl() {
             if (status) setStatus(null);
           }}
           disabled={loading || saving || picking}
-          placeholder="Default: <system temp>/zcode-inkwell — enter or browse any folder"
+          placeholder={fmt("zaicode.folderControl.placeholder", { dir: "%TEMP%/zcode-inkwell" })}
           className="min-w-[220px] flex-1 font-mono"
         />
         {platform?.selectDirectory ? (
@@ -134,7 +136,7 @@ export function InkwellDirControl() {
             disabled={loading || saving || picking}
             onClick={() => void handleBrowse()}
           >
-            Browse…
+            {fmt("zaicode.saimail.settings.browse")}
           </Button>
         ) : null}
         <Button
@@ -144,7 +146,7 @@ export function InkwellDirControl() {
           disabled={loading || saving || picking || !isDirty}
           onClick={() => void applyDirectory(trimmedDraft)}
         >
-          {saving ? <Loader2 className="size-4 animate-spin" /> : "Save"}
+          {saving ? <Loader2 className="size-4 animate-spin" /> : fmt("common.save")}
         </Button>
         {savedDir ? (
           <Button
@@ -157,14 +159,13 @@ export function InkwellDirControl() {
             className="gap-1"
           >
             <RotateCcw className="size-3.5" />
-            Reset default
+            {fmt("zaicode.folderControl.reset")}
           </Button>
         ) : null}
       </div>
 
       <p className="text-foreground-subtle">
-        When a custom folder is set, agent processes also get their TMP/TEMP pointed here. The
-        sessions database stays in its own folder above.
+        {fmt("zaicode.inkwellDir.note")}
       </p>
 
       {status ? (

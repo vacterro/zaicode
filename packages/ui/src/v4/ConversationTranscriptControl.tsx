@@ -152,7 +152,7 @@ export function ConversationTranscriptControl({
   return (
     <div
       role="group"
-      aria-label="Transcript view"
+      aria-label={text(intl, "title", "Transcript view")}
       data-transcript-control="true"
       className="flex min-w-14 flex-1 items-center gap-1 text-ui-xs"
     >

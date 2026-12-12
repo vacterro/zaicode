@@ -1,5 +1,6 @@
 import { CheckIcon, CopyIcon, AlertCircleIcon, DownloadIcon } from "lucide-react";
 import { cn } from "@/components/lib/utils.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import type { SessionCopyState } from "@/zaicode/useZaicodeSessionDriftCopy.js";
 
 export interface ConversationSessionCopyAction {
@@ -32,6 +33,8 @@ export function ConversationSessionCopyButton({
 }: {
   action: ConversationSessionCopyAction;
 }) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const { state } = action;
   const save = action.saveState;
   const reading = state.status === "reading";
@@ -39,15 +42,15 @@ export function ConversationSessionCopyButton({
   const hint =
     state.detail ??
     (reading
-      ? "Reading session..."
-      : "Copy every surviving recorded event of this selected session, with complete tool evidence and the captured snapshot watermark");
+      ? fmt("zaicode.forensic.reading")
+      : fmt("zaicode.forensic.copyHint"));
   const Icon =
     state.status === "copied" ? CheckIcon : state.status === "error" ? AlertCircleIcon : CopyIcon;
   const saveHint =
     save?.detail ??
     (saving
-      ? "Saving session file..."
-      : "Save this session as a real .md file in the drift archive, then put that file on the clipboard as a native file drop");
+      ? fmt("zaicode.forensic.savingHint")
+      : fmt("zaicode.forensic.saveHint"));
   const saveIcon =
     save?.status === "copied"
       ? CheckIcon
@@ -59,7 +62,7 @@ export function ConversationSessionCopyButton({
     <span className="flex min-w-6 shrink-0 items-stretch gap-1">
       <button
         type="button"
-        aria-label="Copy forensic session"
+        aria-label={fmt("zaicode.forensic.copyAria")}
         title={hint}
         data-session-copy={state.status}
         disabled={!action.enabled || reading || saving}
@@ -71,12 +74,12 @@ export function ConversationSessionCopyButton({
         <Icon className="size-3 shrink-0" />
         <span className="w-28 @max-[1000px]/transcript:hidden">
           {reading
-            ? "Reading session..."
+            ? fmt("zaicode.forensic.reading")
             : state.status === "copied"
-              ? "Copied forensic"
+              ? fmt("zaicode.forensic.copied")
               : state.status === "error"
-                ? "Copy failed"
-                : "Copy forensic"}
+                ? fmt("zaicode.forensic.copyFailed")
+                : fmt("zaicode.forensic.copy")}
         </span>
         <span className="sr-only" role="status" aria-live="polite">
           {state.status === "idle" ? "" : hint}
@@ -85,7 +88,7 @@ export function ConversationSessionCopyButton({
       {action.canSaveFile && action.onSaveFile ? (
         <button
           type="button"
-          aria-label="Save forensic session as a file"
+          aria-label={fmt("zaicode.forensic.saveAria")}
           title={saveHint}
           data-session-save={save?.status ?? "idle"}
           disabled={!action.enabled || reading || saving}
@@ -97,12 +100,12 @@ export function ConversationSessionCopyButton({
           <SaveIcon className="size-3 shrink-0" />
           <span className="w-24 @max-[1000px]/transcript:hidden">
             {saving
-              ? "Saving file..."
+              ? fmt("zaicode.forensic.saving")
               : save?.status === "copied"
-                ? "Saved file"
+                ? fmt("zaicode.forensic.saved")
                 : save?.status === "error"
-                  ? "Save failed"
-                  : "Save file"}
+                  ? fmt("zaicode.forensic.saveFailed")
+                  : fmt("zaicode.forensic.save")}
           </span>
           <span className="sr-only" role="status" aria-live="polite">
             {!save || save.status === "idle" ? "" : saveHint}
