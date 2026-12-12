@@ -22,3 +22,20 @@ export function resolveZaicodeTaskRowMiddleClick(input: {
   if (input.actionsDisabled || input.hasPendingInteraction || input.isRenaming) return "ignore";
   return input.canDelete ? "delete" : "archive";
 }
+
+/**
+ * T-813: what a row delete names. The Host resolves a list mutation by task id,
+ * path AND workspace identity; a delete without the row's identity matched no
+ * row ("列表 mutation 无法解析唯一 source ... matches=0") and the task stayed.
+ */
+export function zaicodeTaskRowDeleteTarget(input: {
+  taskId: string;
+  workspacePath: string;
+  workspaceIdentity?: string | null;
+}): { taskId: string; workspacePath: string; workspaceIdentity?: string } {
+  return {
+    taskId: input.taskId,
+    workspacePath: input.workspacePath,
+    ...(input.workspaceIdentity?.trim() ? { workspaceIdentity: input.workspaceIdentity } : {}),
+  };
+}

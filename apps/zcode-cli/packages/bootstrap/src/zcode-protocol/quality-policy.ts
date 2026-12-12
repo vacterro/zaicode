@@ -16,6 +16,13 @@ export async function updateQualityPolicy(
 ) {
   const params = parseParams(zcodeWorkspaceUpdateQualityPolicyParamsSchema, rawParams);
   context.appRuntimePreferences.qualityPolicy = params.policy;
+  if (params.independentReview !== undefined) {
+    // T-813: the session lookup below matches by path or by key, so both name it.
+    const byWorkspace = { ...context.appRuntimePreferences.independentReviewByWorkspace };
+    byWorkspace[params.workspace.workspaceKey] = params.independentReview;
+    byWorkspace[params.workspace.workspacePath] = params.independentReview;
+    context.appRuntimePreferences.independentReviewByWorkspace = byWorkspace;
+  }
   // Q25: propagate live policy changes onto already-resident sessions so active
   // sessions obey the updated policy immediately without waiting for restart.
   for (const record of context.sessions?.values() ?? []) {
@@ -31,8 +38,9 @@ export async function updateQualityPolicy(
   context.logger?.info("quality policy mirrored from the host", {
     event: "zcode_protocol.quality_policy_synced",
     module: "bootstrap.zcode_protocol",
-    level: params.policy.global.level,
-    budgetHours: params.policy.global.budgetHours ?? null,
+    level: params.policy?.global.level ?? null,
+    budgetHours: params.policy?.global.budgetHours ?? null,
+    independentReview: params.independentReview ?? null,
   });
   return { workspace: params.workspace, version: 1 as const };
 }
@@ -57,11 +65,19 @@ export function resolveQualityPolicyForSession(
     input.workspacePath ??
     input.projectID ??
     null;
-  return resolveZaicodeQualityPolicy({
+  const resolved = resolveZaicodeQualityPolicy({
     policy,
     projectKey: matchedProjectKey,
     sessionId: input.sessionID ?? null,
     taskKey: input.taskKey ?? input.sessionID ?? null,
     ...(input.objective !== undefined ? { objective: input.objective } : {}),
   });
+  // T-813: REV OFF for this workspace drops the independent reviewer.
+  const reviewers = context.appRuntimePreferences.independentReviewByWorkspace ?? {};
+  const reviewerKey = [input.workspacePath, input.projectID].find(
+    (key): key is string => typeof key === "string" && Object.hasOwn(reviewers, key),
+  );
+  return reviewerKey !== undefined && reviewers[reviewerKey] === false
+    ? { ...resolved, independentReview: false }
+    : resolved;
 }

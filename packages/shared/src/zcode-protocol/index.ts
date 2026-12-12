@@ -2337,7 +2337,10 @@ export type ZCodeWorkspaceUpdateAutoRetryPolicyResult = z.infer<
 export const zcodeWorkspaceUpdateQualityPolicyParamsSchema = z
   .object({
     workspace: zcodeWorkspaceRefSchema,
-    policy: zaicodeQualityPolicySnapshotSchema,
+    /** null: no durable policy (the per-task-kind default). */
+    policy: zaicodeQualityPolicySnapshotSchema.nullable(),
+    /** T-813: this workspace's independent Reviewer (REV); false = OFF. Omitted = unchanged. */
+    independentReview: z.boolean().optional(),
   })
   .strict();
 export type ZCodeWorkspaceUpdateQualityPolicyParams = z.infer<

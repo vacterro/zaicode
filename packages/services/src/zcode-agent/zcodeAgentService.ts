@@ -8,6 +8,7 @@ import {
 /* oxlint-disable eslint(max-lines) -- ZCode Protocol transport、通知 wiring 和 app-facing session 方法必须共享同一个 client/emitter 上下文。 */
 import { randomUUID } from "node:crypto";
 import { ensureIndependentPlanSupport } from "./independentPlanSupport.js";
+import { createZaicodeQualityMirror } from "./zaicodeQualityMirror.js";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { Emitter } from "@zcode/rpc";
@@ -930,6 +931,12 @@ interface CreateZCodeAgentServiceOptions extends Omit<
    * ceiling and completion semantics.
    */
   resolveQualityPolicySnapshot?: () => Promise<ZaicodeQualityPolicySnapshot | null | undefined>;
+  /**
+   * T-813: this workspace's independent Reviewer (REV): false = OFF. Mirrored
+   * with the quality policy so the CLI quality gate spawns no reviewer the
+   * operator switched off. undefined = unknown (the CLI keeps what it has).
+   */
+  resolveIndependentReview?: (workspaceKey: string) => Promise<boolean | undefined>;
   resolveOffPeakTaskService?: () =>
     | Pick<IOffPeakTaskService, "createTask" | "list" | "getCodingPlanSupport">
     | undefined;
@@ -1221,6 +1228,31 @@ export function createZCodeAgentService(
   >();
   const activeClientsByWorkspaceKey = new Map<string, ActiveWorkspaceClient>();
   const interactionPreferenceSyncByWorkspaceKey = new Map<string, Promise<void>>();
+  // T-650 / T-813: the quality policy and the workspace's REV switch, mirrored into its CLI.
+  const qualityMirror = createZaicodeQualityMirror({
+    resolvePolicy: options?.resolveQualityPolicySnapshot,
+    resolveIndependentReview: options?.resolveIndependentReview,
+    onReadError: (workspaceKey, error) =>
+      logger.warn(undefined, "Quality policy 读取失败，CLI 维持内建缺省", {
+        workspaceKey,
+        errorMessage: error instanceof Error ? error.message : String(error),
+      }),
+    onPushError: (workspaceKey, error) => {
+      if (isProtocolMethodNotFoundError(error)) return;
+      logger.warn(undefined, "Quality policy 同步失败，CLI 维持内建缺省", {
+        workspaceKey,
+        errorMessage: error instanceof Error ? error.message : String(error),
+      });
+    },
+  });
+  const syncQualityMirror = (client: ZCodeProtocolClient, workspace: ZCodeAgentWorkspaceTarget) =>
+    qualityMirror.sync(resolveWorkspaceKey(workspace), (payload) =>
+      client.request(
+        zcodeProtocolMethods.workspaceUpdateQualityPolicy,
+        { workspace: buildWorkspaceRef(workspace), ...payload },
+        zcodeWorkspaceUpdateQualityPolicyResultSchema,
+      ),
+    );
   let latestAppRuntimePreferences: ZCodeAgentAppRuntimePreferences | undefined;
   /** 动态工作流灰度门的进程内单次判定；见 resolveDynamicWorkflowGate 的注释。 */
   let dynamicWorkflowGate: Promise<boolean> | undefined;
@@ -3089,35 +3121,8 @@ export function createZCodeAgentService(
     })();
     // T-650: mirror the durable quality policy before session work, exactly like
     // Auto Retry. No resolver = no push; the CLI keeps the legacy ceiling.
-    const qualityPolicyReady = (async () => {
-      const resolve = options?.resolveQualityPolicySnapshot;
-      if (!resolve) return;
-      let policy: ZaicodeQualityPolicySnapshot | null | undefined;
-      try {
-        policy = await resolve();
-      } catch (error) {
-        logger.warn(undefined, "Quality policy 读取失败，CLI 维持内建缺省", {
-          workspaceKey,
-          errorMessage: error instanceof Error ? error.message : String(error),
-        });
-        return;
-      }
-      if (!policy || policy.version !== 1) return;
-      try {
-        await client.request(
-          zcodeProtocolMethods.workspaceUpdateQualityPolicy,
-          { workspace: buildWorkspaceRef(params), policy },
-          zcodeWorkspaceUpdateQualityPolicyResultSchema,
-        );
-      } catch (error) {
-        if (!isProtocolMethodNotFoundError(error)) {
-          logger.warn(undefined, "Quality policy 同步失败，CLI 维持内建缺省", {
-            workspaceKey,
-            errorMessage: error instanceof Error ? error.message : String(error),
-          });
-        }
-      }
-    })();
+    qualityMirror.forget(workspaceKey);
+    const qualityPolicyReady = syncQualityMirror(client, params);
     entry.interactionPreferencesReady = Promise.all([
       interactionPreferencesReady,
       offPeakToolPolicyReady,
@@ -4689,6 +4694,8 @@ export function createZCodeAgentService(
     async sendPrompt(params: ZCodeAgentSendPromptParams) {
       const startedAt = Date.now();
       const client = await getClient(params);
+      // T-813: REV (and the quality policy) may have changed since the runtime started.
+      await syncQualityMirror(client, params);
       const sessionTraceId = params.sessionTraceId?.trim() || getSessionTraceId(params);
       const logTraceId = sessionTraceId ?? params.inputId;
       const browserAmbientContext =

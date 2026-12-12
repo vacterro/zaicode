@@ -59,6 +59,7 @@ import {
   type ZaicodeAutoProjects,
   type ZaicodeReviewerEnabledMode,
   type ZaicodeReviewerMode,
+  type ZaicodeReviewerPolicy,
   type ZaicodeJob,
 } from "@zcode/shared";
 import { collectWorkspaceSourceIdentity } from "@zcode/shared/node";
@@ -2394,6 +2395,14 @@ export class ZaicodeAuditService implements IZaicodeAuditService {
 
   async publishProjects(projects: SmartProject[]): Promise<void> {
     this.smartProjects = Array.isArray(projects) ? projects.slice(0, 200) : [];
+  }
+
+  /**
+   * T-813: the project's REV decision from the settings file alone; cheap
+   * enough for every prompt send, unlike getState(), which reconciles campaigns.
+   */
+  reviewerPolicy(workspaceKey: string): ZaicodeReviewerPolicy {
+    return resolveZaicodeReviewerPolicy(this.readSmartSettings(), workspaceKey);
   }
 
   /** SRC-049: empty board + nothing running -> the project audits itself. */

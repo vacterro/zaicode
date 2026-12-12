@@ -133,6 +133,11 @@ export interface ZCodeProtocolAppRuntimePreferences {
   autoRetryPolicy: ZCodeAutoRetryPolicySnapshot | null;
   /** T-650: durable quality policy; null = legacy ceiling and completion. */
   qualityPolicy: ZaicodeQualityPolicySnapshot | null;
+  /**
+   * T-813: the Host's independent Reviewer (REV) per workspace, keyed by both
+   * workspaceKey and workspacePath; false = OFF. A missing key means on.
+   */
+  independentReviewByWorkspace?: Record<string, boolean>;
 }
 
 /** The fail-closed initial projection; the Host may replace it through its methods. */
@@ -144,6 +149,7 @@ export function createDefaultAppRuntimePreferences(): ZCodeProtocolAppRuntimePre
     dynamicWorkflowEnabled: false,
     autoRetryPolicy: null,
     qualityPolicy: null,
+    independentReviewByWorkspace: {},
   };
 }
 

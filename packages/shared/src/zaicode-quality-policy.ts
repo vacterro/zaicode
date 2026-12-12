@@ -105,10 +105,25 @@ const OBLIGATIONS_BY_LEVEL: Record<ZaicodeQualityLevel, readonly ZaicodeQualityO
   QUALITY_MAX: ZAICODE_QUALITY_OBLIGATIONS,
 };
 
+/** The obligations only an independent reviewer can satisfy. */
+export const ZAICODE_QUALITY_INDEPENDENT_OBLIGATIONS: ReadonlySet<ZaicodeQualityObligation> = new Set([
+  "independent_challenge",
+  "independent_final_acceptance",
+]);
+
+/**
+ * T-813: `independentReview: false` is the operator's REV OFF for the project.
+ * Without it an "off" reviewer was still spawned, because every QUALITY_FIRST /
+ * QUALITY_MAX completion owed an independent challenge.
+ */
 export function requiredZaicodeQualityObligations(
   level: ZaicodeQualityLevel,
+  options: { independentReview?: boolean } = {},
 ): readonly ZaicodeQualityObligation[] {
-  return OBLIGATIONS_BY_LEVEL[level];
+  const all = OBLIGATIONS_BY_LEVEL[level];
+  return options.independentReview === false
+    ? all.filter((obligation) => !ZAICODE_QUALITY_INDEPENDENT_OBLIGATIONS.has(obligation))
+    : all;
 }
 
 export interface ZaicodeQualityCompletionVerdict {
@@ -126,8 +141,11 @@ export interface ZaicodeQualityCompletionVerdict {
 export function evaluateZaicodeQualityCompletion(input: {
   level: ZaicodeQualityLevel;
   completed: readonly ZaicodeQualityObligation[];
+  independentReview?: boolean;
 }): ZaicodeQualityCompletionVerdict {
-  const required = requiredZaicodeQualityObligations(input.level);
+  const required = requiredZaicodeQualityObligations(input.level, {
+    independentReview: input.independentReview,
+  });
   const done = new Set(input.completed);
   const missing = required.filter((obligation) => !done.has(obligation));
   return { complete: missing.length === 0, required, missing };
@@ -320,6 +338,12 @@ export interface ResolvedZaicodeQualityPolicy {
   source: "task" | "session" | "project" | "global" | "default";
   /** Effective policy identity: a verdict can name the policy it was judged by. */
   policyVersion: number;
+  /**
+   * T-813: false when the operator turned the project's independent Reviewer
+   * (REV) OFF: no challenger runs and the independent obligations are not owed.
+   * Absent means on.
+   */
+  independentReview?: boolean;
 }
 
 /**

@@ -21,7 +21,9 @@ export function qualityPromptFor(
   if (!policy) return undefined;
   return {
     level: policy.level,
-    obligations: requiredZaicodeQualityObligations(policy.level),
+    obligations: requiredZaicodeQualityObligations(policy.level, {
+      independentReview: policy.independentReview,
+    }),
   };
 }
 

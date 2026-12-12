@@ -54,7 +54,9 @@ export async function resolveAndValidateQualityEvidence(input: {
   challengerReceipt?: IndependentChallengerReceipt | null;
 }): Promise<QualityEvidenceValidationResult> {
   const { runtime, target, policy, verification, challengerReceipt } = input;
-  const required = requiredZaicodeQualityObligations(policy.level);
+  const required = requiredZaicodeQualityObligations(policy.level, {
+    independentReview: policy.independentReview,
+  });
   const workspaceRoot = runtime.workspaceRoot || runtime.workingDirectory || undefined;
   const executorId =
     runtime.config?.executorIdentity?.trim() || String(runtime.sessionId ?? "executor");

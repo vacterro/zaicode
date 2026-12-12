@@ -90,7 +90,9 @@ export async function applyGoalCompletionVerdict(
 
       // Q18: when independent_review strategy is selected, dispatch the
       // configured Reviewer or the runtime's own production subagent reviewer.
-      const challenger = resolveIndependentChallenger(this);
+      // T-813: the operator's REV OFF for this project dispatches no reviewer.
+      const challenger =
+        policy.independentReview === false ? undefined : resolveIndependentChallenger(this);
       if (escalationPlan.step === "independent_review" && !challengerReceipt && challenger) {
         try {
           challengerReceipt = await challenger.runIndependentChallenge({

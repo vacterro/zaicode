@@ -50,7 +50,7 @@ import { useFeedbackStore } from "@/feedback/feedbackStore.js";
 import { useModelTrajectoryStore } from "@/store/modelTrajectoryStore.js";
 import { buildTaskFeedbackDescription } from "@/lib/taskFeedbackDraft.js";
 import { toast } from "@/components/ui/toast.js";
-import { resolveZaicodeTaskRowMiddleClick } from "@/zaicode/zaicodeTaskRowMiddleClick.js";
+import { resolveZaicodeTaskRowMiddleClick, zaicodeTaskRowDeleteTarget } from "@/zaicode/zaicodeTaskRowMiddleClick.js";
 import { useBaseWorkspaceServices } from "@/hooks/useWorkspaceServices.js";
 import { invalidateSessionAcrossWorkspaceConnections } from "@/v4/workspaceConnectionRegistry.js";
 import { buildTaskWorkspaceKey } from "@/lib/taskQueryCache.js";
@@ -461,14 +461,20 @@ export const MemoTaskItem = memo(function TaskListItem({
       if (intent === "ignore" || !taskService?.deleteTask) return;
       const label = task.title || task.taskId;
       try {
-        await taskService.deleteTask({ workspacePath, taskId: task.taskId });
+        await taskService.deleteTask(
+          zaicodeTaskRowDeleteTarget({
+            workspacePath,
+            taskId: task.taskId,
+            workspaceIdentity: task.workspaceIdentity,
+          }),
+        );
         invalidateSessionAcrossWorkspaceConnections(task.taskId);
         toast(`Deleted ${label}`);
       } catch (error) {
         toast(`Could not delete ${label}: ${error instanceof Error ? error.message : String(error)}`);
       }
     },
-    [baseServices, handleArchive, task.taskId, task.title, workspaceActionsDisabled, workspacePath],
+    [baseServices, handleArchive, task.taskId, task.title, task.workspaceIdentity, workspaceActionsDisabled, workspacePath],
   );
   const handleTogglePin = useCallback(
     (event: React.MouseEvent) => {

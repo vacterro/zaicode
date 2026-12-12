@@ -233,8 +233,12 @@ export async function runVerificationIndependentChallenger(
   const policy =
     runtime.config.resolveQualityPolicyForObjective?.(target.objective) ??
     runtime.config.qualityPolicy;
+  // T-813: the operator's REV OFF for this project dispatches no reviewer.
+  if (!policy || policy.independentReview === false) {
+    return { verification, challengerReceipt: null };
+  }
   const challenger = resolveIndependentChallenger(runtime);
-  if (!policy || !challenger) {
+  if (!challenger) {
     return { verification, challengerReceipt: null };
   }
   const workspaceRoot = runtime.workspaceRoot || runtime.workingDirectory || "";

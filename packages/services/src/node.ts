@@ -2214,6 +2214,11 @@ export function createLocalServices(options: {
           resolveOffPeakClientConfig: () => codingPlanSubscriptionService.getOffPeakClientConfig(),
           resolveOffPeakTaskService: () => offPeakTaskServiceForAgent,
         };
+  // T-813: the agent's quality gate asks the audit layer's REV switch; that
+  // service is built further down, so the lookup binds once it exists.
+  let resolveIndependentReviewForWorkspace:
+    | ((workspaceKey: string) => Promise<boolean | undefined>)
+    | undefined;
   const zcodeAgentService = createZCodeAgentService({
     ...(agentAccountProviderConfigSource
       ? { accountProviderConfigSource: agentAccountProviderConfigSource }
@@ -2233,6 +2238,8 @@ export function createLocalServices(options: {
     ...(options?.resolveQualityPolicySnapshot
       ? { resolveQualityPolicySnapshot: options.resolveQualityPolicySnapshot }
       : {}),
+    resolveIndependentReview: async (workspaceKey) =>
+      resolveIndependentReviewForWorkspace ? await resolveIndependentReviewForWorkspace(workspaceKey) : undefined,
     commandResolver: options?.zcodeAgentCommandResolver,
     presentationSurface: resolveZCodeAgentPresentationSurface({
       runtimeSurface: options?.agentRuntimeContext?.runtimeSurface,
@@ -2668,6 +2675,8 @@ export function createLocalServices(options: {
   zaicodeAuditService.setReviewerDisabledListener(async (workspaceKey) => {
     await zaicodeAuditLoopService.cancelAutomaticRuns(workspaceKey);
   });
+  resolveIndependentReviewForWorkspace = async (workspaceKey) =>
+    zaicodeAuditService.reviewerPolicy(workspaceKey).mode !== "off";
   zaicodeAuditService.setAuditLoopDispatchFilter((job) =>
     zaicodeAuditLoopService.canDispatchJob(job),
   );
