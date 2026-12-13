@@ -97,6 +97,7 @@ import {
 } from "../zcode-protocol-v4/persistent-command-facts.js";
 import {
   ConversationV4Gateway,
+  V4CommandNoopError,
   V4CommandNotImplementedError,
 } from "../zcode-protocol-v4/v4-gateway.js";
 import {
@@ -637,7 +638,16 @@ export function createConversationV4Gateway(
     if (!lifecycle.canAutoDrain(record)) return;
     let head = context.v4Gateway?.getQueueHead(record.app.sessionId) ?? null;
     const drainCheck = { allowMissing: record.persistence === "deferred" };
-    if (head && (await sessionArchivedAtDrainBoundary(context, record.app.sessionId, drainCheck)))
+    const isBusy = (): boolean =>
+      record.activeAbortController !== undefined ||
+      record.app.runtime.getActiveForegroundExecutionId() !== undefined;
+    // Behind a running turn this pass comes back ten times a second until the turn ends,
+    // and that is when the stored session is read: not six hundred times a minute before.
+    if (
+      head &&
+      !isBusy() &&
+      (await sessionArchivedAtDrainBoundary(context, record.app.sessionId, drainCheck))
+    )
       return;
     if (!head) {
       // T-649: queue events are memory-only, so a session resumed in a new Host
@@ -653,8 +663,11 @@ export function createConversationV4Gateway(
         sessionArchivedAtDrainBoundary(context, record.app.sessionId, drainCheck),
       ]);
       if (archived) return;
-      if (pending && pending.length > 0) {
-        if (seedColdQueueFromLedger(context, record.app.sessionId, pending) > 0) {
+      // A running turn may be this very startNow row, its promotion not committed yet when
+      // the ledger was read: seeded now, it would stay in the queue after it already ran.
+      const cold = isBusy() ? pending?.filter((row) => row.delivery !== "startNow") : pending;
+      if (cold && cold.length > 0) {
+        if (seedColdQueueFromLedger(context, record.app.sessionId, cold) > 0) {
           head = context.v4Gateway?.getQueueHead(record.app.sessionId) ?? null;
         }
       }
@@ -664,12 +677,7 @@ export function createConversationV4Gateway(
       record.app.completeExternalQueueDrain();
       return;
     }
-    const coreForegroundBusy = record.app.runtime.getActiveForegroundExecutionId() !== undefined;
-    if (
-      head.autoDrain &&
-      head.dispatchState === "queued" &&
-      (record.activeAbortController !== undefined || coreForegroundBusy)
-    ) {
+    if (head.autoDrain && head.dispatchState === "queued" && isBusy()) {
       // Bootstrap controller 不覆盖 model-only notification；旧 auto-drain
       // 只看外层锁，因而把“空闲后消费”错误执行成抢占。busy 时不碰 reservation。
       scheduleAutoDrainRetry(record);
@@ -708,7 +716,7 @@ export function createConversationV4Gateway(
       !shouldAutoDrainV4QueueHead({
         autoDrain: head.autoDrain,
         dispatchState: head.dispatchState,
-        sessionBusy: Boolean(record.activeAbortController) || coreForegroundBusy,
+        sessionBusy: Boolean(record.activeAbortController),
         targetStatus,
         drainPastGoal: zaicodeQueueDrainsPastGoal(),
       })
@@ -735,6 +743,14 @@ export function createConversationV4Gateway(
     } catch (error) {
       if (error instanceof V4QueuePromotionLeaseUnavailableError) {
         // precheck 与 handler 之间可能新入队 notification；idle-only 是最终原子判据。
+        scheduleAutoDrainRetry(record);
+        return;
+      }
+      if (
+        error instanceof V4CommandNoopError &&
+        !context.v4Gateway?.getQueueItem(record.app.sessionId, head.queueItemId)
+      ) {
+        // The head was already delivered or cancelled and has left the queue: nothing failed.
         scheduleAutoDrainRetry(record);
         return;
       }
@@ -1261,6 +1277,8 @@ export function createConversationV4Gateway(
         return "missing";
       }
     },
+    dropSettledQueueItem: (sessionId, queueItemId, promoted) =>
+      context.v4Gateway?.dropSettledQueueItem(sessionId, queueItemId, promoted),
     // rowId→messageId 翻译面（fork/edit/retry 的定位决策，数据源 = v4 投影）：
     // 惰性走 gateway 的投影查表。
     getMessageIdForRow: (sessionId, rowId) =>

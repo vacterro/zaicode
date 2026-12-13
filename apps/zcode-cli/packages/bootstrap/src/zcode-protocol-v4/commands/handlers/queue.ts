@@ -56,8 +56,9 @@ async function buildAuthoritativeQueueItemNoop(
   }
   const disposition =
     (await host.getSessionInputDisposition?.(sessionId, queueItemId)) ?? "missing";
-  const entry =
-    disposition !== "missing" ? QUEUE_LEDGER_DISPOSITION_NOOP[disposition] : undefined;
+  const entry = disposition !== "missing" ? QUEUE_LEDGER_DISPOSITION_NOOP[disposition] : undefined;
+  if (entry && disposition !== "admitted")
+    host.dropSettledQueueItem?.(sessionId, queueItemId, disposition === "promoted");
   return entry
     ? new V4CommandNoopError(entry[0], entry[1])
     : new V4CommandNoopError(
@@ -211,9 +212,15 @@ async function deleteQueueItem(
   );
   if (cancellation.removed) {
     if (!cancellation.revocation?.admissionAuthoritative) {
-      host.logger?.warn?.("v4 deleteQueueItem local cancellation without authoritative revocation", {
-        queueItemId: payload.queueItemId, sessionId: record.app.sessionId, revocationStatus: cancellation.revocation?.status ?? null, obligationPath: cancellation.revocation?.obligationPath ?? null,
-      });
+      host.logger?.warn?.(
+        "v4 deleteQueueItem local cancellation without authoritative revocation",
+        {
+          queueItemId: payload.queueItemId,
+          sessionId: record.app.sessionId,
+          revocationStatus: cancellation.revocation?.status ?? null,
+          obligationPath: cancellation.revocation?.obligationPath ?? null,
+        },
+      );
     }
     return undefined;
   }
@@ -276,7 +283,10 @@ async function editQueueItem(
             const refs = await materializeAttachmentRefsForQueue(record.app, payload.attachments);
             // core requires one mapping per ref; an empty set maps to undefined,
             // so normalise it back to [] rather than dropping the instruction.
-            return { refs, attachments: (await mapAttachmentRefsToTurnAttachments(record.app, refs)) ?? [] };
+            return {
+              refs,
+              attachments: (await mapAttachmentRefsToTurnAttachments(record.app, refs)) ?? [],
+            };
           })();
     // core reducer 同 id 原地更新（保位）；Core 拒绝 = 权威没改，必须如实上报。
     const edited = await record.app.editQueueItem(payload.queueItemId, payload.newText);
@@ -467,7 +477,17 @@ async function sendQueuedNow(
     };
     if (autoDrainPromotion) acquirePromotionLease("idle-only");
     if (!(await record.app.reserveQueueItem(payload.queueItemId, reservationId, traceOptions))) {
-      throw new V4QueueItemReservedError(payload.queueItemId);
+      // Refused is not always "owned by another dispatch": a message that already ran
+      // has nothing left to reserve, and would be refused for ever.
+      const noop = await buildAuthoritativeQueueItemNoop(
+        host,
+        record.app.sessionId,
+        payload.queueItemId,
+        null,
+      );
+      throw noop.reasonCode === "queue.dispositionUnknown"
+        ? new V4QueueItemReservedError(payload.queueItemId)
+        : noop;
     }
     queueItemReserved = true;
     const objective =

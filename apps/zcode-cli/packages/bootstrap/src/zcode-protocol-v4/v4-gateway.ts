@@ -122,13 +122,16 @@ import {
   ConversationTopicPublisher,
   ProjectionPayloadTooLargeError,
 } from "./conversation-topic-publisher.js";
-import { planPersistedQueueSeed } from "./persisted-queue-seed.js";
+import { planPersistedQueueSeed, settledQueueItemEvent } from "./persisted-queue-seed.js";
 import type { SessionUsageSeed } from "./product-projection.js";
 import type { ConversationRowTargetAction } from "./product-projection.js";
 import { SessionsIndexPublisher } from "./sessions-index-publisher.js";
 import { SessionsIndexPublisherRegistry } from "./sessions-index-publisher-registry.js";
 import { EXECUTION_LIVENESS_INTERVAL_MS } from "@zcode/shared";
-import { createExecutionLivenessIndexOwner, type ExecutionLivenessIndexOwner } from "./execution-liveness-index.js";
+import {
+  createExecutionLivenessIndexOwner,
+  type ExecutionLivenessIndexOwner,
+} from "./execution-liveness-index.js";
 import { WorkspaceConfigPublisher } from "./workspace-config-publisher.js";
 import type { TopicFrameReservation } from "./topic-frame-reservation.js";
 import { ConversationTelemetryFactNormalizer } from "./conversation-telemetry-facts.js";
@@ -319,8 +322,7 @@ export function resolvePreviewAttachmentInWindow(
   for (const row of rows) {
     if (row.kind === "userInput") {
       for (const attachment of row.attachments ?? []) {
-        if (requirePreviewableMime && !isZcodePreviewableAttachmentMime(attachment.mime))
-          continue;
+        if (requirePreviewableMime && !isZcodePreviewableAttachmentMime(attachment.mime)) continue;
         if ((attachment.previewRef ?? attachment.ref) === ref) return attachment;
       }
     }
@@ -363,7 +365,6 @@ function toShareStatFault(error: unknown): unknown {
   return error;
 }
 
-
 export class ConversationV4Gateway {
   private readonly publishers = new Map<string, ConversationTopicPublisher>();
   /** sessions-index：workspaceId → 列表 publisher（与 conversation 并列，独立 seq/logEpoch）。 */
@@ -379,10 +380,7 @@ export class ConversationV4Gateway {
   /** cold activation 到 hydration 的 READY 水位；只阻塞本次恢复期间的 command/query。 */
   private readonly readyFlights = new Map<string, Promise<ConversationTopicPublisher>>();
   /** 两相打开：首屏 VIEW_READY 只喂 bounded 尾部（线性会话），不阻塞 AGENT_READY。 */
-  private readonly viewFlights = new Map<
-    string,
-    Promise<ConversationTopicPublisher | undefined>
-  >();
+  private readonly viewFlights = new Map<string, Promise<ConversationTopicPublisher | undefined>>();
   /** load await 窗口内的 raw accepted events；重建后按 cursor/eventId 补回。 */
   private readonly hydrationBuffers = new Map<string, HydrationBuffer>();
   /** transcript 合成序列与 runtime raw 序列之间的 per-session 单调映射。 */
@@ -480,7 +478,12 @@ export class ConversationV4Gateway {
     options: ConversationV4GatewayOptions = {},
   ) {
     this.now = options.now ?? Date.now;
-    this.executionLiveness = createExecutionLivenessIndexOwner(this.host, this.publishers, (id) => this.publishCurrentSummaryToIndex(id), this.now);
+    this.executionLiveness = createExecutionLivenessIndexOwner(
+      this.host,
+      this.publishers,
+      (id) => this.publishCurrentSummaryToIndex(id),
+      this.now,
+    );
     this.createLogEpoch = options.createLogEpoch ?? defaultLogEpoch;
     this.coldResume = new ColdSessionResumeCoordinator(host);
     this.inbox = new CommandInbox({
@@ -1231,10 +1234,7 @@ export class ConversationV4Gateway {
       this.ensureColdReadyPublisher(sessionId, params.resumeThoughtLevel, params.workspace);
       const viewFlight = this.viewFlights.get(sessionId);
       const readyFlight = this.readyFlights.get(sessionId);
-      publisher = viewFlight
-        ? ((await viewFlight) ?? (await readyFlight!))
-        : await readyFlight!;
-
+      publisher = viewFlight ? ((await viewFlight) ?? (await readyFlight!)) : await readyFlight!;
     }
     const cliSessionRestoreMs = !isLiveConversation
       ? Math.max(0, Math.round(performance.now() - restoreStartedAt))
@@ -1475,7 +1475,10 @@ export class ConversationV4Gateway {
       throw new V4CapabilityUnsupportedError("listDynamicWorkflowRuns", params.sessionId);
     }
     await this.ensureHostRecordForJournalRead(params.sessionId);
-    const runs = await this.host.listDynamicWorkflowRuns(params.sessionId, (params.limit === undefined ? {} : { limit: params.limit }));
+    const runs = await this.host.listDynamicWorkflowRuns(
+      params.sessionId,
+      params.limit === undefined ? {} : { limit: params.limit },
+    );
     return v4ConversationWorkflowRunsResultSchema.parse({ runs });
   }
 
@@ -2440,7 +2443,10 @@ export class ConversationV4Gateway {
    *  - seeding is incremental: items already in the projection are not
    *    re-emitted, and a partial projection is reordered to the durable FIFO
    *    order (queuePosition when the operator reordered, admission otherwise);
-   *  - a row without a readable intent is skipped rather than invented.
+   *  - a row without a readable intent is skipped rather than invented;
+   *  - a row whose own command is still being admitted by this Host is not cold:
+   *    that command starts or settles it (a `cc` waiting for its SAIPEN ingress
+   *    was seeded, refused to itself for 10 s and paused the queue).
    */
   seedPersistedQueue(
     sessionId: string,
@@ -2450,12 +2456,18 @@ export class ConversationV4Gateway {
     if (!snapshot) return { seeded: 0, unresolvedInputIds: [] };
     const { events, seeded, unresolved } = planPersistedQueueSeed({
       sessionId,
-      inputs,
+      inputs: inputs.filter((input) => !this.inbox.isAdmittingInput(sessionId, input.id)),
       projectedItemIds: snapshot.queue.items.map((item) => item.queueItemId),
       projectedQueueLength: snapshot.queue.items.length,
     });
     for (const event of events) this.ingest(sessionId, event);
     return { seeded, unresolvedInputIds: unresolved };
+  }
+
+  /** The ledger says this item is over, the projection still shows it: the ledger wins. */
+  dropSettledQueueItem(sessionId: string, queueItemId: string, promoted: boolean): void {
+    if (!this.getQueueItem(sessionId, queueItemId)) return;
+    this.ingest(sessionId, settledQueueItemEvent(sessionId, queueItemId, promoted));
   }
 
   getQueueHead(sessionId: string): {
@@ -2624,7 +2636,8 @@ export class ConversationV4Gateway {
     if (options.notifyIndexRemoved) {
       // 先取 workspaceId（会话 record 还在时），把 session.removed 推给列表订阅者。
       try {
-        const workspaceId = options.workspaceId ?? this.host.getSessionWorkspaceId?.(sessionId) ?? null;
+        const workspaceId =
+          options.workspaceId ?? this.host.getSessionWorkspaceId?.(sessionId) ?? null;
         if (workspaceId !== null) {
           const indexPublisher = this.indexPublishers.get(workspaceId);
           // 无订阅者时也必须先更新 projection，避免已有 publisher 在下次
@@ -2849,7 +2862,10 @@ export class ConversationV4Gateway {
         // bounded hydrate 建出尾部投影（fast）；不 forceRebuild，避免覆盖已完成的完整 hydrate。
         return await this.hydratePublisher(sessionId, bounded);
       } catch (error) {
-        this.host.onError?.("v4.viewReady", error, { phase: "readPersistedSessionTail", sessionId });
+        this.host.onError?.("v4.viewReady", error, {
+          phase: "readPersistedSessionTail",
+          sessionId,
+        });
         return undefined;
       }
     })();

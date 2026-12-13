@@ -139,9 +139,7 @@ export interface V4CommandCoreHost {
    * admission treats unreadable as an operator hold (fail-closed): an unattended
    * sender must never start work where the operator's pause may be deliberate.
    */
-  getQueueAutoDrainFact?(
-    sessionId: string,
-  ): Promise<{
+  getQueueAutoDrainFact?(sessionId: string): Promise<{
     autoDrain: boolean;
     pauseReason?: string;
     pauseOrigin?: string;
@@ -156,6 +154,11 @@ export interface V4CommandCoreHost {
     sessionId: string,
     queueItemId: string,
   ): Promise<QueueItemLedgerDisposition>;
+  /**
+   * T-826: takes a message the ledger already settled out of the projected queue.
+   * Left there it could neither be sent nor removed, and held every message behind it.
+   */
+  dropSettledQueueItem?(sessionId: string, queueItemId: string, promoted: boolean): void;
   /** runtime event notification 后，等待目标 event 真正完成 reorder drain + projection apply。 */
   waitForProjectionEventCommit?(
     sessionId: string,
@@ -297,9 +300,9 @@ export interface V4CommandCoreHost {
    * false/未知/close 失败须抛出；closed runtime 不得继续作为可用 record 发布。
    * alreadyAbsent 只表示已确认无 DB 记录（含未落库 draft），不是删除行数。
    */
-  deleteSessionRecord?(sessionId: string): Promise<
-    Extract<CommandResult, { type: "deleteSession" }>["outcome"]
-  >;
+  deleteSessionRecord?(
+    sessionId: string,
+  ): Promise<Extract<CommandResult, { type: "deleteSession" }>["outcome"]>;
   isSessionExecuting?(sessionId: string): boolean;
   /**
    * 会话记录创建（createSession 的执行面：record 建立/事件接线/模型 catalog 同步/

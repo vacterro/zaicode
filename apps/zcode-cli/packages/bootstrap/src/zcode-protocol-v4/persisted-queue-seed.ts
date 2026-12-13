@@ -51,6 +51,24 @@ function persistedQueueByteLength(value: string): number {
   return new TextEncoder().encode(value).byteLength;
 }
 
+/** The projection's way to let go of an item whose ledger row is already settled. */
+export function settledQueueItemEvent(
+  sessionId: string,
+  queueItemId: string,
+  promoted: boolean,
+): SessionEvent {
+  return createSessionEvent(
+    SessionEventType.TurnSteerDiscarded,
+    sessionId as never,
+    {
+      pendingInputIds: [queueItemId],
+      reason: promoted ? "promoted" : "user_removed",
+      targetTurnId: DEFERRED_RECOVERY_TURN_ID,
+    },
+    { turnId: DEFERRED_RECOVERY_TURN_ID },
+  );
+}
+
 /**
  * T-649 §7: the pure part of the durable queue seed. It answers two questions
  * a test must be able to pin: what execution intent is reconstructed from each
@@ -121,10 +139,7 @@ export function planPersistedQueueSeed(input: {
           },
           delivery: "queue",
           targetTurnId: DEFERRED_RECOVERY_TURN_ID,
-          queueLength: Math.max(
-            (input.projectedQueueLength ?? 0) + 1,
-            orderedIds.length,
-          ),
+          queueLength: Math.max((input.projectedQueueLength ?? 0) + 1, orderedIds.length),
         },
         { sequenceNumber: sequence.value++, turnId: DEFERRED_RECOVERY_TURN_ID },
       ),

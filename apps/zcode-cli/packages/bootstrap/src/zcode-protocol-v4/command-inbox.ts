@@ -246,6 +246,14 @@ export class CommandInbox {
     }
   }
 
+  /** Is this queue item's own command still being admitted here? Then that command settles it. */
+  isAdmittingInput(sessionId: string, queueItemId: string): boolean {
+    const commands = this.inFlight.get(this.bucketKey(sessionId))?.keys() ?? [];
+    for (const commandId of commands)
+      if (queueItemIdForCommand(commandId) === queueItemId) return true;
+    return false;
+  }
+
   hasPinnedSessionState(sessionId: string): boolean {
     const bucketKey = this.bucketKey(sessionId);
     return (
@@ -308,11 +316,15 @@ export class CommandInbox {
   private decide(
     envelope: CommandEnvelope,
   ): { kind: "execute"; ack: CommandAck } | { kind: "ack"; ack: CommandAck; remember: boolean } {
-    const observedRevision = envelope.sessionId === null ? 0 : this.host.getRevision(envelope.sessionId);
+    const observedRevision =
+      envelope.sessionId === null ? 0 : this.host.getRevision(envelope.sessionId);
     // 显式删除历史/已不存在的会话无需激活 runtime；只豁免无 CAS 条件的 delete，
     // guard、持久化查重及 session key 隔离仍走原路径，不能伪造 cold revision 满足条件。
-    const coldDelete = envelope.type === "deleteSession" && envelope.sessionId !== null &&
-      envelope.baseRevision === undefined && envelope.baseLogEpoch === undefined;
+    const coldDelete =
+      envelope.type === "deleteSession" &&
+      envelope.sessionId !== null &&
+      envelope.baseRevision === undefined &&
+      envelope.baseLogEpoch === undefined;
     const revision = observedRevision ?? (coldDelete ? 0 : null);
     if (revision === null || (envelope.type !== "createSession" && envelope.sessionId === null)) {
       return {
