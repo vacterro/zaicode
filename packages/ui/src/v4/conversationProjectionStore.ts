@@ -70,7 +70,7 @@ const ACCEPTED_INPUT_COMMAND_TYPES = new Set(["sendText"]);
 const INITIAL_FRAME_SILENCE_TIMEOUT_MS = 10_000;
 
 /** 退避耗尽时展示给用户的 lastError（无底层 error 对象可引用的换代路径）。 */
-const RUNTIME_RECYCLED_ERROR = "ZCode agent runtime 已被回收，重连未成功";
+const RUNTIME_RECYCLED_ERROR = "ZAICODE agent runtime was recycled and could not reconnect";
 
 /**
  * T-561 S3：一帧是否携带「投影进展」——即它是否足以证明会话可用。

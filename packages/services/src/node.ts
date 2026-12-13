@@ -111,6 +111,10 @@ export {
   ZCODE_WINDOWS_APP_INSTALL_DIR_ENV,
   ZCODE_SESSIONS_STORAGE_DIR_ENV,
   ZCODE_SESSION_DB_PATH_ENV,
+  migrateLegacyZcodeStorage,
+  resolveZaicodeSessionsDbPath,
+  resolveZaicodeSettingsFile,
+  ZAICODE_MIGRATION_MARKER,
 } from "./paths.js";
 export { createGitService } from "./git/gitService.js";
 export { GitCommitMessageGenerator } from "./git/gitCommitMessageGenerator.js";

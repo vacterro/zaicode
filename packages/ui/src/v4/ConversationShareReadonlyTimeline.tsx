@@ -1119,7 +1119,7 @@ export function ConversationShareReadonlyTimeline({
           artifactPreview: "Download file",
           markerCompact: "Context compacted",
           markerModelChange: "Model switched",
-          unsupportedRows: "Some content requires a newer version of ZCode",
+          unsupportedRows: "Some content requires a newer version of ZAICODE",
         };
   const artifactOpenContext = useMemo<ArtifactOpenContextValue | null>(() => {
     if (

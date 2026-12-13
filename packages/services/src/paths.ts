@@ -9,6 +9,15 @@ import {
   DATA_BASE_DIR_FORBIDDEN_WINDOWS_INSTALL_DIR_ERROR_CODE,
   isZaicodeProductMode,
 } from "@zcode/shared";
+import { resolveZaicodeSessionsDbPath } from "./zaicode/zaicodeStorageMigration.js";
+export {
+  migrateLegacyZcodeStorage,
+  resolveZaicodeSessionsDbPath,
+  resolveZaicodeSettingsFile,
+  ZAICODE_MIGRATION_MARKER,
+  type ZaicodeStorageMigrationResult,
+  type ZaicodeStorageMigrationStatus,
+} from "./zaicode/zaicodeStorageMigration.js";
 
 let _dataBaseDir: string | null = null;
 let _sessionsStorageDir: string | null = null;
@@ -93,7 +102,7 @@ export function resolveSessionsDbPath(
   if (explicitPath) return explicitPath;
   const envDir = env[ZCODE_SESSIONS_STORAGE_DIR_ENV]?.trim();
   if (envDir) return join(envDir, "db.sqlite");
-  return join(homedir(), ".zcode", "cli", "db", "db.sqlite");
+  return resolveZaicodeSessionsDbPath(homedir(), isZaicodeProductMode());
 }
 
 /** Get the current base directory. Priority: setDataBaseDir() > env ZCODE_DATA_BASE_DIR > homedir(). */

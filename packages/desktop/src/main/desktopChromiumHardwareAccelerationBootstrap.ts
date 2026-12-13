@@ -7,6 +7,8 @@ interface ChromiumHardwareAccelerationApp {
 }
 
 function resolveChromiumHardwareAccelerationSettingsFile(homePath: string = homedir()): string {
+  const zaicodeFile = join(homePath, ".zaicode", "v2", "setting.json");
+  if (existsSync(zaicodeFile)) return zaicodeFile;
   return join(homePath, ".zcode", "v2", "setting.json");
 }
 

@@ -1,10 +1,16 @@
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
-import { setDataBaseDir, setInkwellDir, setSessionsStorageDir } from "@zcode/services/node";
+import { isZaicodeProductMode } from "@zcode/shared";
+import {
+  migrateLegacyZcodeStorage,
+  resolveZaicodeSettingsFile,
+  setDataBaseDir,
+  setInkwellDir,
+  setSessionsStorageDir,
+} from "@zcode/services/node";
 
 function resolveBootstrapSettingsFile(homePath: string = homedir()): string {
-  return join(homePath, ".zcode", "v2", "setting.json");
+  return resolveZaicodeSettingsFile(homePath, isZaicodeProductMode());
 }
 
 function extractTrimmedStringField(
@@ -44,19 +50,17 @@ function readBootstrapSettingsFromDisk(
 }
 
 export function applyEarlyDataBaseDirBootstrap(): string | null {
+  if (isZaicodeProductMode()) {
+    migrateLegacyZcodeStorage(process.env.ZCODE_DATA_BASE_DIR?.trim() || homedir());
+  }
   const { dataBaseDir, sessionsStorageDir, inkwellDir } = readBootstrapSettingsFromDisk();
   if (dataBaseDir) {
-    // 启动早期就把 dataBaseDir 注入进来，避免 logger / crashReporter 先按默认 HOME 建目录，
-    // 导致后续再切换到自定义目录时，日志和 crash dump 落在两套路径里。
     setDataBaseDir(dataBaseDir);
   }
   if (sessionsStorageDir) {
-    // 会话 SQLite 存储路径同样在 Host 启动前注入，确保 startup 迁移与 Agent CLI 共用同一路径。
     setSessionsStorageDir(sessionsStorageDir);
   }
   if (inkwellDir) {
-    // Agent scratch/temp root (T-675): injected before the Host starts so the
-    // very first agent process already writes off the system drive.
     setInkwellDir(inkwellDir);
   }
   return dataBaseDir;
