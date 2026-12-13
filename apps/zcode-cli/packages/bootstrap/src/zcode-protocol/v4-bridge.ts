@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   readSessionExecutionLiveness,
   normalizeStoredTitleSource,
@@ -6,6 +7,7 @@ import {
 import { readBackgroundBashOutputFromOwner } from "./background-work-owner.js";
 import { createV4SessionLifecycle } from "./v4-session-lifecycle.js";
 import { createHostQueueRecoverySweep } from "../zcode-protocol-v4/host-queue-recovery.js";
+import { createParkedGoalWatch } from "../zcode-protocol-v4/parked-goal-watch.js";
 import {
   createHostPausedSessionLister,
   createHostQueueEligibilityProbe,
@@ -29,7 +31,7 @@ import {
   ZCODE_ATTACHMENT_FAULT_CODES,
   ZCodeAttachmentFaultError,
 } from "@zcode/shared/zcode-protocol-v4";
-import { createExternalTurnFaultError } from "@zcode/core";
+import { createExternalTurnFaultError, saipenProgressStamp } from "@zcode/core";
 import {
   PROTOCOL_V4_LIMITS,
   V4_NOTIFICATIONS,
@@ -1730,6 +1732,7 @@ export function createConversationV4Gateway(
     cliVersion: context.deps.version,
     ...lifecycle.gateway,
     onDebug: (message) => log?.debug(message),
+    onTargetChanged: (sessionId, target) => gateway.parkedGoals?.noteTarget(sessionId, target),
     onTargetCompleted: (sessionId) => {
       const record = context.sessions.get(sessionId);
       if (!record) return;
@@ -2222,6 +2225,65 @@ export function createConversationV4Gateway(
         scope,
       }),
   });
+  // T-825: the park of a goal is not its end. The ordinary resume command decides again
+  // whether the goal may run: an active turn, Plan mode and a finished goal refuse it.
+  const isEligibleSession = createHostQueueEligibilityProbe(context);
+  const isSessionBusy = (sessionId: string): boolean => {
+    const record = context.sessions.get(sessionId);
+    if (!record) return false;
+    return (
+      record.activeAbortController !== undefined ||
+      record.app.runtime.getActiveForegroundExecutionId() !== undefined
+    );
+  };
+  gateway.parkedGoals = createParkedGoalWatch({
+    folderOf: (sessionId) => {
+      const record = context.sessions.get(sessionId);
+      return record && record.app.runtime?.getSaipenEnabled?.() !== false
+        ? record.workspace.workspacePath
+        : undefined;
+    },
+    readStamp: saipenProgressStamp,
+    isBusy: isSessionBusy,
+    resume: async (sessionId, targetId) => {
+      if (!(await isEligibleSession(sessionId))) return false;
+      if (!(await gateway.activateForHostRecovery(sessionId))) return false;
+      const record = context.sessions.get(sessionId);
+      const target = await record?.app.readTarget();
+      if (
+        isSessionBusy(sessionId) ||
+        record?.app.runtime?.getSaipenEnabled?.() === false ||
+        target?.targetID !== targetId ||
+        target.status !== "paused" ||
+        target.pauseOrigin !== "system"
+      ) {
+        return false;
+      }
+      try {
+        await nativeExecutor.execute({
+          clientId: "v4-parked-goal",
+          commandId: `parked-goal-${randomUUID()}`,
+          issuedAt: Date.now(),
+          payload: {},
+          sessionId,
+          type: "resumeGoal",
+        });
+      } catch (error) {
+        // No model to run it with, for one. An active goal that nothing runs would look alive.
+        const left = await record?.app.readTarget();
+        if (left?.targetID === targetId && left.status === "active" && !isSessionBusy(sessionId))
+          await record?.app.updateTargetStatus("paused", "system");
+        throw error;
+      }
+      return true;
+    },
+    log: (message, detail) =>
+      context.logger?.info(message, {
+        ...detail,
+        event: "zcode_protocol.v4.parked_goal",
+        module: "bootstrap.zcode_protocol",
+      }),
+  });
   // T-647 (§11): Host-owned recovery. The renderer hooks are no longer the only
   // authority that can lift an error-held queue: this sweep reads the durable
   // pause facts, re-reads them atomically before clearing, and drives the same
@@ -2230,16 +2292,9 @@ export function createConversationV4Gateway(
     listPausedSessions: createHostPausedSessionLister(context),
     listQueuedSessions: createHostQueuedSessionLister(context),
     resolvePolicy: (session) => resolveHostRecoveryPolicy(context, session),
-    isEligible: createHostQueueEligibilityProbe(context),
+    isEligible: isEligibleSession,
     isLive: (sessionId) => context.sessions.has(sessionId),
-    isBusy: (sessionId) => {
-      const record = context.sessions.get(sessionId);
-      if (!record) return false;
-      return (
-        record.activeAbortController !== undefined ||
-        record.app.runtime.getActiveForegroundExecutionId() !== undefined
-      );
-    },
+    isBusy: isSessionBusy,
     resume: (sessionId, options) => gateway.activateForHostRecovery(sessionId, options),
     clearPause: async (sessionId, expected) => {
       const store = context.deps.sessionStore;

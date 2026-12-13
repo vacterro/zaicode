@@ -8,6 +8,7 @@ import type {
   DynamicWorkflowRunSessionSummary,
   MessageWithParts,
   SessionEvent,
+  TargetChangedPayload,
   TurnId,
 } from "@zcode/contracts";
 import type { ZCodeWorkspaceRef } from "@zcode/shared";
@@ -176,6 +177,8 @@ export interface V4GatewayHost {
   invalidatePersistentCommandFacts?(sessionId: string): void;
   /** canonical goal complete 已进入 projection；宿主副作用必须 detached，禁止阻塞 ingest。 */
   onTargetCompleted?(sessionId: string, event: SessionEvent): void;
+  /** T-825: every change of the goal, after it reached the projection. Must not block. */
+  onTargetChanged?(sessionId: string, target: TargetChangedPayload["target"]): void;
   /** 完整 chunk transaction commit 后一次性写 session artifact。 */
   putSessionAttachment?(
     sessionId: string,

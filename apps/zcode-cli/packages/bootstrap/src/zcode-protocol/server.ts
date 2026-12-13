@@ -366,6 +366,7 @@ export class ZCodeProtocolAgentServer {
   /** app drain 有界结束后释放投影；即使某个 app.close 挂起也必须执行。 */
   disposeProjections(): void {
     this.context.v4Gateway?.hostQueueRecovery?.stop();
+    this.context.v4Gateway?.parkedGoals?.stop();
     this.context.v4Gateway?.dispose();
     this.context.sessions.clear();
   }

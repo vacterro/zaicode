@@ -145,6 +145,7 @@ export type {
   QualityEvidenceResolverPort,
 } from "./runtime/methods/independent-challenger.js";
 export { resolveAndValidateQualityEvidence } from "./runtime/methods/completion-quality-evidence.js";
+export { saipenProgressStamp } from "./runtime/methods/goal-stall-saipen.js";
 export { mergeSaipenAndModelVerification } from "./runtime/methods/completion-quality.js";
 export { createExternalTurnFaultError, createTurnStopError } from "./runtime/helpers/turn-errors.js";
 export { repairPersistedRemoteSessionPaths } from "./runtime/helpers/persisted-remote-session-path-repair.js";

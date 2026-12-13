@@ -134,6 +134,7 @@ import type { TopicFrameReservation } from "./topic-frame-reservation.js";
 import { ConversationTelemetryFactNormalizer } from "./conversation-telemetry-facts.js";
 import { CuaPermissionObservationNormalizer } from "./cua-permission-observation.js";
 import { V4CapabilityUnsupportedError } from "./commands/handlers/interaction-background.js";
+import type { ParkedGoalWatch } from "./parked-goal-watch.js";
 import type { PersistedEventsLoadResult, V4GatewayHost } from "./v4-gateway-host.js";
 
 export type { PersistedEventsLoadResult, V4GatewayHost } from "./v4-gateway-host.js";
@@ -427,6 +428,8 @@ export class ConversationV4Gateway {
       if (parsed.success) this.host.emitLocalTtftFacts?.(parsed.data);
     },
   );
+  /** T-825: takes up goals the runtime parked; bound and stopped like the sweep below. */
+  parkedGoals?: ParkedGoalWatch;
   /**
    * T-647: Host-owned queue recovery, bound by the protocol bridge. The sweep
    * runs without any client subscription; absent in embeddings/tests that do
@@ -788,14 +791,13 @@ export class ConversationV4Gateway {
       return;
     }
     this.resolveProjectionEventCommit(sessionId, String(event.id));
-    if (
-      event.type === SessionEventType.TargetChanged &&
-      (event.payload as TargetChangedPayload).target?.status === "complete"
-    ) {
+    if (event.type === SessionEventType.TargetChanged) {
+      const { target } = event.payload as TargetChangedPayload;
       try {
-        this.host.onTargetCompleted?.(sessionId, event);
+        this.host.onTargetChanged?.(sessionId, target);
+        if (target?.status === "complete") this.host.onTargetCompleted?.(sessionId, event);
       } catch (error) {
-        this.host.onError?.("v4.projection.targetCompleted", error);
+        this.host.onError?.("v4.projection.targetChanged", error);
       }
     }
     if (event.type === SessionEventType.TurnComplete || event.type === SessionEventType.TurnError) {
