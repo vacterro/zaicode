@@ -85,8 +85,7 @@ import {
 } from "@/components/ui/dropdown-menu.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { ZaicodeIcon } from "@/zaicode/zaicodeIconSlots.js";
-import { ZaicodeEngineBar } from "@/zaicode/ZaicodeEngineBar.js";
-import { SharedLimitsQuotaIndicator } from "@/zaicode/SharedLimitsQuotaIndicator.js";
+import { ZaicodeEngineBlock, ZaicodeProjectViewMenu } from "@/zaicode/ZaicodeSidebarBlocks.js";
 import {
   ZAICODE_LIVE_RUN_RECONCILE_MS,
   reconcileZaicodeLiveRuns,
@@ -484,6 +483,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
   // Project = MAIN: right-click bulk assignment. Left-click on the tab itself stays
   // a plain view switch; this only carries the menu state and the keyboard path.
   const [zaicodeMainBulkMenuOpen, setZaicodeMainBulkMenuOpen] = useState(false);
+  const [zaicodeViewMenuOpen, setZaicodeViewMenuOpen] = useState(false);
   const [activeWorkspaceDragWidth, setActiveWorkspaceDragWidth] = useState<number | null>(null);
   const [groupedTaskGroupIds, setGroupedTaskGroupIds] = useState<string[]>([]);
   const [groupedTaskGroupIdsHydrated, setGroupedTaskGroupIdsHydrated] = useState(false);
@@ -536,7 +536,8 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
       return next;
     });
   }, []);
-  const primaryTaskTabsListRef = useRef<HTMLDivElement | null>(null);
+  // T-802: state, not a ref: in the View menu the tabs mount when the menu opens, and the indicator is measured then.
+  const [primaryTaskTabsList, setPrimaryTaskTabsList] = useState<HTMLDivElement | null>(null);
   const primaryTaskTabTriggerRefs = useRef<Record<PrimaryTaskMode, HTMLButtonElement | null>>({
     workspace: null,
     grouped: null,
@@ -725,6 +726,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
   // ZAICODE：运行中会话（全局计数 + 就绪度）、优先级分组（MAIN0..SIDE2）与“运行中置顶”排序。
   const zaicodeMode = isZaicodeProductMode();
   const zaicodePrefs = useZaicodeSidebarPrefs();
+  const zaicodeProjectToolsView = zaicodePrefs.projectToolsView;
   useZaicodeProjectResourceConsumer(
     isZaicodeProductMode() && _isSidebarVisible && zaicodePrefs.resourceIndicators !== "off",
     ZAICODE_RESOURCE_REFRESH_MS[zaicodePrefs.resourcePreset].sidebar,
@@ -1366,7 +1368,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
   }, [toggleAllTaskGroupsPresentation, toggleAllTaskGroupsTransitionPending]);
 
   useLayoutEffect(() => {
-    const listNode = primaryTaskTabsListRef.current;
+    const listNode = primaryTaskTabsList;
     if (!listNode) {
       return;
     }
@@ -1420,7 +1422,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
       resizeObserver?.disconnect();
       window.removeEventListener("resize", scheduleUpdate);
     };
-  }, [activePrimaryTaskMode]);
+  }, [activePrimaryTaskMode, primaryTaskTabsList]);
 
   const archivedTasksActionLabel = intl.formatMessage({
     // 归档视图打开后按钮图标会切换为 X，之前 tooltip 仍固定显示“归档”，
@@ -1473,6 +1475,11 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
   // 性能修复：workspaceTaskToolbar 会随 chat streaming 被重复创建并传给远控任务索引。
   // 这里把 render prop 稳定在真正影响工具栏展示的状态上，避免消息流更新污染侧栏任务区。
   const workspaceTaskToolbar = useCallback(() => {
+    const zaicodeViewMenu = isZaicodeProductMode() && zaicodeProjectToolsView === "menu";
+    // The View menu has the room for the words a narrow sidebar row drops.
+    const tabWordClass = cn(
+      isZaicodeProductMode() && !zaicodeViewMenu && "hidden @min-[440px]/zsbtools:inline",
+    );
     const newGroupButton =
       taskViewMode === "grouped" ? (
         <ControlHintTooltip
@@ -1617,10 +1624,181 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
         { key: "live", keep: 2, node: <span className="flex text-ui-xs"><ZaicodeLiveToggle /></span> },
       );
       if (activePrimaryTaskMode === "main") zaicodeItems.push({ key: "clear-sessions", keep: 1, node: <ZaicodeClearAllSessionsButton /> });
+      // T-829: New folder stands beside "add project". The line of its own it had under this
+      // row ("Projects … 31") said nothing else the list does not show.
+      zaicodeItems.push({ key: "new-folder", keep: 8, node: <ZaicodeNewFolderButton toolbar unfiledCount={zaicodeUnfiledCount} /> });
       zaicodeItems.push({ key: "add-project", keep: 9, node: projectAddMenu });
     }
     if (newGroupButton) zaicodeItems.push({ key: "new-group", keep: 9, node: newGroupButton });
     if (filterMenu) zaicodeItems.push({ key: "filter", keep: 0, node: filterMenu });
+    const toggleAllButton = toggleAllTaskGroupsPresentation ? (
+      <ControlHintTooltip
+        title={intl.formatMessage({
+          id: toggleAllTaskGroupsPresentation.messageId,
+        })}
+      >
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          className="shrink-0 text-foreground-subtle hover:text-foreground"
+          aria-label={intl.formatMessage({
+            id: toggleAllTaskGroupsPresentation.messageId,
+          })}
+          disabled={!toggleAllTaskGroupsPresentation.canToggle}
+          onClick={handleToggleAllTaskGroups}
+        >
+          {toggleAllTaskGroupsPresentation.areAllExpanded ? (
+            <Minimize2 className="size-3.5" />
+          ) : (
+            <Maximize2 className="size-3.5" />
+          )}
+        </Button>
+      </ControlHintTooltip>
+    ) : null;
+    const viewTabs = (
+      <div className="flex min-w-0 shrink-0 items-center gap-1">
+        <Tabs
+          value={activePrimaryTaskMode}
+          onValueChange={handlePrimaryTaskModeChange}
+          className="w-fit shrink-0"
+          aria-label={intl.formatMessage({
+            id: "workspaceSidebar.organize",
+          })}
+        >
+          {/* TabsList 默认横向态是 h-8；这里同步覆盖 variant，避免实际 Radix 横向态把外壳撑高。 */}
+          <TabsList
+            ref={setPrimaryTaskTabsList}
+            className="relative h-7 w-fit overflow-hidden rounded-full bg-surface p-0.5 group-data-horizontal/tabs:h-7"
+          >
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-0.5 left-0 rounded-full bg-background transition-[opacity,transform,width] duration-200 ease-out"
+              style={primaryTaskIndicatorStyle}
+            />
+            <TabsTrigger
+              ref={(node) => {
+                primaryTaskTabTriggerRefs.current.grouped = node;
+              }}
+              value="grouped"
+              // T-133: a narrow ZAICODE sidebar hides the word; the icon alone had no hint and no accessible name.
+              {...(isZaicodeProductMode()
+                ? {
+                    title: intl.formatMessage({ id: "workspaceSidebar.organizeGrouped" }),
+                    "aria-label": intl.formatMessage({ id: "workspaceSidebar.organizeGrouped" }),
+                  }
+                : {})}
+              className="relative z-10 h-6 flex-none gap-1 rounded-full border-transparent bg-transparent py-0 pl-1.5 pr-2 text-ui-sm font-medium text-foreground-subtle transition-colors data-active:border-transparent data-active:bg-transparent data-active:text-foreground data-active:shadow-none dark:data-active:border-transparent dark:data-active:bg-transparent"
+            >
+              <Hash aria-hidden="true" className="size-3 shrink-0" />
+              <span className={tabWordClass}>
+                {intl.formatMessage({
+                  id: "workspaceSidebar.organizeGrouped",
+                })}
+              </span>
+            </TabsTrigger>
+            <TabsTrigger
+              ref={(node) => {
+                primaryTaskTabTriggerRefs.current.workspace = node;
+              }}
+              value="workspace"
+              {...(isZaicodeProductMode()
+                ? {
+                    title: intl.formatMessage({ id: "workspaceSidebar.organizeByProject" }),
+                    "aria-label": intl.formatMessage({ id: "workspaceSidebar.organizeByProject" }),
+                  }
+                : {})}
+              className="relative z-10 h-6 flex-none gap-1 rounded-full border-transparent bg-transparent py-0 pl-1.5 pr-2 text-ui-sm font-medium text-foreground-subtle transition-colors data-active:border-transparent data-active:bg-transparent data-active:text-foreground data-active:shadow-none dark:data-active:border-transparent dark:data-active:bg-transparent"
+            >
+              <Folder aria-hidden="true" className="size-3 shrink-0" />
+              <span className={tabWordClass}>
+                {intl.formatMessage({
+                  id: "workspaceSidebar.organizeByProject",
+                })}
+              </span>
+            </TabsTrigger>
+            {isZaicodeProductMode() ? (
+              <TabsTrigger
+                ref={(node) => {
+                  primaryTaskTabTriggerRefs.current.main = node;
+                }}
+                value="main"
+                title={intl.formatMessage({ id: "zaicode.sidebarProjects.mainHint" })}
+                className="relative z-10 h-6 flex-none gap-1 rounded-full border-transparent bg-transparent py-0 pl-1.5 pr-2 text-ui-sm font-medium text-foreground-subtle transition-colors data-active:border-transparent data-active:bg-transparent data-active:text-foreground data-active:shadow-none dark:data-active:border-transparent dark:data-active:bg-transparent"
+                data-zaicode-view-main=""
+                onContextMenu={(event) => {
+                  // The tab's own left-click stays a view switch; the menu is a second path.
+                  event.preventDefault();
+                  setZaicodeMainBulkMenuOpen(true);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
+                  event.preventDefault();
+                  setZaicodeMainBulkMenuOpen(true);
+                }}
+              >
+                <span aria-hidden="true" className="text-[10px] leading-none text-[var(--zaicode-highlight,var(--color-warning))]">◆</span>
+                <span className={tabWordClass}>MAIN</span>
+              </TabsTrigger>
+            ) : null}
+          </TabsList>
+        </Tabs>
+        <ZaicodeMainBulkAssignMenu
+          open={zaicodeMainBulkMenuOpen}
+          onOpenChange={setZaicodeMainBulkMenuOpen}
+          tabs={projectWorkspaceTabs}
+          sessionGroups={workspaceTaskGroupByKey}
+        />
+        {zaicodeViewMenu ? null : toggleAllButton}
+      </div>
+    );
+    if (zaicodeViewMenu) {
+      // T-802: the same controls, each with its name, behind one button. The way out of the archive and the
+      // add button stay on the row: a state that hides the list must show its own exit.
+      const word = (id: string) => intl.formatMessage({ id });
+      const rowLabels: Record<string, string> = {
+        slots: word("zaicode.sidebarBlock.viewRow.slots"),
+        live: word("zaicode.sidebarBlock.viewRow.live"),
+        "clear-sessions": word("zaicode.sidebarBlock.viewRow.clearSessions"),
+        "new-group": word("taskGroup.newGroup"),
+        "new-folder": word("zaicode.folderParts.newFolder"),
+        filter: word("workspaceSidebar.taskViewOptions"),
+      };
+      const outside = new Set(["add-project"]);
+      return (
+        <div className="flex min-w-0 items-center justify-between gap-1 pl-1 pr-3">
+          <ZaicodeProjectViewMenu
+            open={zaicodeViewMenuOpen}
+            onOpenChange={setZaicodeViewMenuOpen}
+            current={
+              activePrimaryTaskMode === "main"
+                ? "MAIN"
+                : word(
+                    activePrimaryTaskMode === "grouped"
+                      ? "workspaceSidebar.organizeGrouped"
+                      : "workspaceSidebar.organizeByProject",
+                  )
+            }
+            lead={viewTabs}
+            rows={[
+              ...zaicodeItems
+                .filter((item) => !outside.has(item.key))
+                .map((item) => ({ key: item.key, label: rowLabels[item.key] ?? "", control: item.node })),
+              ...(toggleAllButton && toggleAllTaskGroupsPresentation
+                ? [{ key: "toggle-all", label: word(toggleAllTaskGroupsPresentation.messageId), control: toggleAllButton }]
+                : []),
+              ...(showArchivedTasks
+                ? []
+                : [{ key: "archived", label: archivedTasksActionLabel, control: archivedToggle }]),
+            ]}
+          />
+          <div className="flex shrink-0 items-center gap-1">
+            {showArchivedTasks ? archivedToggle : null}
+            {zaicodeItems.filter((item) => outside.has(item.key)).map((item) => <span key={item.key} className="flex">{item.node}</span>)}
+          </div>
+        </div>
+      );
+    }
     return (
       <div className={cn("pl-2.5 pr-3", isZaicodeProductMode() && "@container/zsbtools")}>
         {/* ZAICODE (SRC-035 → SRC-038): one row, never a half-empty second line; a narrow
@@ -1633,124 +1811,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
             isZaicodeProductMode() ? "flex-nowrap" : "flex-wrap",
           )}
         >
-          <div className="flex min-w-0 shrink-0 items-center gap-1">
-            <Tabs
-              value={activePrimaryTaskMode}
-              onValueChange={handlePrimaryTaskModeChange}
-              className="w-fit shrink-0"
-              aria-label={intl.formatMessage({
-                id: "workspaceSidebar.organize",
-              })}
-            >
-              {/* TabsList 默认横向态是 h-8；这里同步覆盖 variant，避免实际 Radix 横向态把外壳撑高。 */}
-              <TabsList
-                ref={primaryTaskTabsListRef}
-                className="relative h-7 w-fit overflow-hidden rounded-full bg-surface p-0.5 group-data-horizontal/tabs:h-7"
-              >
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-y-0.5 left-0 rounded-full bg-background transition-[opacity,transform,width] duration-200 ease-out"
-                  style={primaryTaskIndicatorStyle}
-                />
-                <TabsTrigger
-                  ref={(node) => {
-                    primaryTaskTabTriggerRefs.current.grouped = node;
-                  }}
-                  value="grouped"
-                  // T-133: a narrow ZAICODE sidebar hides the word; the icon alone had no hint and no accessible name.
-                  {...(isZaicodeProductMode()
-                    ? {
-                        title: intl.formatMessage({ id: "workspaceSidebar.organizeGrouped" }),
-                        "aria-label": intl.formatMessage({ id: "workspaceSidebar.organizeGrouped" }),
-                      }
-                    : {})}
-                  className="relative z-10 h-6 flex-none gap-1 rounded-full border-transparent bg-transparent py-0 pl-1.5 pr-2 text-ui-sm font-medium text-foreground-subtle transition-colors data-active:border-transparent data-active:bg-transparent data-active:text-foreground data-active:shadow-none dark:data-active:border-transparent dark:data-active:bg-transparent"
-                >
-                  <Hash aria-hidden="true" className="size-3 shrink-0" />
-                  <span className={cn(isZaicodeProductMode() && "hidden @min-[440px]/zsbtools:inline")}>
-                    {intl.formatMessage({
-                      id: "workspaceSidebar.organizeGrouped",
-                    })}
-                  </span>
-                </TabsTrigger>
-                <TabsTrigger
-                  ref={(node) => {
-                    primaryTaskTabTriggerRefs.current.workspace = node;
-                  }}
-                  value="workspace"
-                  {...(isZaicodeProductMode()
-                    ? {
-                        title: intl.formatMessage({ id: "workspaceSidebar.organizeByProject" }),
-                        "aria-label": intl.formatMessage({ id: "workspaceSidebar.organizeByProject" }),
-                      }
-                    : {})}
-                  className="relative z-10 h-6 flex-none gap-1 rounded-full border-transparent bg-transparent py-0 pl-1.5 pr-2 text-ui-sm font-medium text-foreground-subtle transition-colors data-active:border-transparent data-active:bg-transparent data-active:text-foreground data-active:shadow-none dark:data-active:border-transparent dark:data-active:bg-transparent"
-                >
-                  <Folder aria-hidden="true" className="size-3 shrink-0" />
-                  <span className={cn(isZaicodeProductMode() && "hidden @min-[440px]/zsbtools:inline")}>
-                    {intl.formatMessage({
-                      id: "workspaceSidebar.organizeByProject",
-                    })}
-                  </span>
-                </TabsTrigger>
-                {isZaicodeProductMode() ? (
-                  <TabsTrigger
-                    ref={(node) => {
-                      primaryTaskTabTriggerRefs.current.main = node;
-                    }}
-                    value="main"
-                    title={intl.formatMessage({ id: "zaicode.sidebarProjects.mainHint" })}
-                    className="relative z-10 h-6 flex-none gap-1 rounded-full border-transparent bg-transparent py-0 pl-1.5 pr-2 text-ui-sm font-medium text-foreground-subtle transition-colors data-active:border-transparent data-active:bg-transparent data-active:text-foreground data-active:shadow-none dark:data-active:border-transparent dark:data-active:bg-transparent"
-                    data-zaicode-view-main=""
-                    onContextMenu={(event) => {
-                      // The tab's own left-click stays a view switch; the menu is a second path.
-                      event.preventDefault();
-                      setZaicodeMainBulkMenuOpen(true);
-                    }}
-                    onKeyDown={(event) => {
-                      if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
-                      event.preventDefault();
-                      setZaicodeMainBulkMenuOpen(true);
-                    }}
-                  >
-                    <span aria-hidden="true" className="text-[10px] leading-none text-[var(--zaicode-highlight,var(--color-warning))]">◆</span>
-                    <span className="hidden @min-[440px]/zsbtools:inline">MAIN</span>
-                  </TabsTrigger>
-                ) : null}
-              </TabsList>
-            </Tabs>
-            <ZaicodeMainBulkAssignMenu
-              open={zaicodeMainBulkMenuOpen}
-              onOpenChange={setZaicodeMainBulkMenuOpen}
-              tabs={projectWorkspaceTabs}
-              sessionGroups={workspaceTaskGroupByKey}
-            />
-            {toggleAllTaskGroupsPresentation ? (
-              <ControlHintTooltip
-                title={intl.formatMessage({
-                  id: toggleAllTaskGroupsPresentation.messageId,
-                })}
-              >
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  className="shrink-0 text-foreground-subtle hover:text-foreground"
-                  aria-label={intl.formatMessage({
-                    id: toggleAllTaskGroupsPresentation.messageId,
-                  })}
-                  disabled={!toggleAllTaskGroupsPresentation.canToggle}
-                  onClick={handleToggleAllTaskGroups}
-                >
-                  {toggleAllTaskGroupsPresentation.areAllExpanded ? (
-                    <Minimize2 className="size-3.5" />
-                  ) : (
-                    <Maximize2 className="size-3.5" />
-                  )}
-                </Button>
-              </ControlHintTooltip>
-            ) : null}
-          </div>
+          {viewTabs}
           {isZaicodeProductMode() ? (
             <div className="ml-auto flex min-w-0 flex-1 items-center justify-end gap-1">
               <ZaicodeOverflowRow className="min-w-0 flex-1 justify-end" items={zaicodeItems} />
@@ -1786,6 +1847,9 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
     workspaceReadOnly,
     workspaceReadOnlyReason,
     workspaceTaskViewValue,
+    zaicodeProjectToolsView,
+    zaicodeUnfiledCount,
+    zaicodeViewMenuOpen,
   ]);
 
   // ZAICODE (SRC-043): the project list is the sidebar root, not a movable "Projects"
@@ -1817,21 +1881,6 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
               zaicodePrefs.defaultSlot,
             )}
           />
-        ) : null}
-        {zaicodeMode ? (
-          // SRC-083: one compact line. The "No folder" row is gone; its count sits next to the
-          // icon-only New folder button, where the operator pointed.
-          <div className="flex items-center gap-1 px-1 pb-0.5">
-            <span className="text-ui-sm text-foreground-subtlest">{intl.formatMessage({ id: "workspaceSidebar.projectsSection" })}</span>
-            <span
-              className="ml-auto text-ui-sm tabular-nums text-foreground-subtlest"
-              title={intl.formatMessage({ id: "zaicode.sidebarProjects.unfiled" })}
-              data-zaicode-unfiled-count={zaicodeUnfiledCount}
-            >
-              {zaicodeUnfiledCount}
-            </span>
-            <ZaicodeNewFolderButton />
-          </div>
         ) : null}
         {zaicodeMode && zaicodeFolderPlan ? (
           <div className="flex flex-col gap-px pb-1" data-zaicode-folder-strip>
@@ -2076,8 +2125,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
           </div>
           )}
           {zaicodeMode ? <ZaicodeSessionActionStrip workspaceKey={workspacePath ? resolveWorkspaceKey({ workspacePath, workspaceIdentity }) : ""} /> : null}
-          {zaicodeMode ? <ZaicodeEngineBar /> : null}
-          {zaicodeMode && zaicodePrefs.showSubscriptionQuotas ? <SharedLimitsQuotaIndicator /> : null}
+          {zaicodeMode ? <ZaicodeEngineBlock /> : null}
           {zaicodeMode ? <ZaicodeSidebarWorkers /> : null}
 
           <div className="relative flex min-h-0 flex-1 flex-col">

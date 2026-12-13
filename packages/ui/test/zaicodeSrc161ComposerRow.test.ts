@@ -95,7 +95,7 @@ test("SRC-161:REQ-008 a leading cluster holding only the attachment + cannot str
   // just may not wrap into a full-width strip.
   assert.match(
     editor,
-    /flex min-w-0 flex-wrap items-center gap-1" data-composer-leading-content/,
+    /flex min-w-0 flex-wrap items-center gap-1"\s+data-composer-leading-content/,
     "the leading content keeps its own wrap (T-225)",
   );
 });

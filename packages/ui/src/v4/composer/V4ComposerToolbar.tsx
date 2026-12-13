@@ -59,6 +59,8 @@ import {
   type ChatStartPlanBalanceConfig,
 } from "@/chat-input-toolbar/StartPlanContextBalance.js";
 import { ThoughtLevelCycleControl } from "@/chat-input-toolbar/ThoughtLevelCycleControl.js";
+import { thoughtLevelMenuEntry } from "@/chat-input-toolbar/thoughtLevelMenuEntry.js";
+import { useZaicodeComposerMenuEntry } from "@/prompt-editor/zaicodeComposerMenuEntries.js";
 import { getNextThoughtLevelValue } from "@/chat-input-toolbar/thoughtLevelOptions.js";
 import type { V4ComposerConfigPicker } from "@/v4/composer/configPickerState.js";
 import { useToolbarShortcutBindings } from "@/v4/composer/toolbarShortcuts.js";
@@ -990,6 +992,23 @@ function V4ComposerModelControlsImpl({
   // T-136: a few models -> one button each; the dropdown shrinks to a menu button (Manage models, Ctrl+M).
   const composerModelButtonPrefs = useZaicodeComposerModelButtonsPrefs();
   const showContextSize = useZaicodeComposerPrefs((state) => state.showContextSize);
+  // T-802: off = the level is a line of the ⋯ menu; Ctrl+T works either way.
+  const showThinkingLevel = useZaicodeComposerPrefs((state) => state.showThinkingLevel);
+  const thoughtDisabled = Boolean(disabled || recoveryPending);
+  const thoughtEntry = useMemo(
+    () =>
+      thoughtOption
+        ? thoughtLevelMenuEntry({
+            intl,
+            provider: displayProvider,
+            option: thoughtOption,
+            disabled: thoughtDisabled,
+            onSelect: handleThoughtValueChange,
+          })
+        : null,
+    [displayProvider, handleThoughtValueChange, intl, thoughtDisabled, thoughtOption],
+  );
+  const thoughtInMenu = useZaicodeComposerMenuEntry("thinking", thoughtEntry, !showThinkingLevel);
   const liveModelButtons = useMemo(
     () => zaicodeToolbarModelButtons(modelSelectGroups),
     [modelSelectGroups],
@@ -1143,7 +1162,7 @@ function V4ComposerModelControlsImpl({
         />
         </>
       ) : null}
-      {thoughtOption ? (
+      {thoughtOption && !thoughtInMenu ? (
         <ThoughtLevelCycleControl
           indicatorClassName="hidden @xl/composer:block"
           triggerClassName="@max-sm/composer:size-7 @max-sm/composer:justify-center @max-sm/composer:p-0"

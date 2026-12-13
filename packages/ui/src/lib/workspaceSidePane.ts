@@ -2,6 +2,7 @@
 import { createUuid, type BrowserTabResidencyState } from "@zcode/shared";
 import { inferMediaPreview, isPptxPreviewPath, type CodeViewerSource } from "@/lib/codeViewer.js";
 import { normalizeCodeViewerSource } from "@/lib/codeViewerSource.js";
+import { sidePaneOwnerKey } from "@/lib/sidePaneOwner.js";
 
 export interface BrowserSidePaneTab {
   id: string;
@@ -1064,10 +1065,7 @@ export function getActiveSidePaneTab(
   return current.tabs.find((tab) => tab.id === current.activeTabId) ?? null;
 }
 
-/** 把草稿态的 null/undefined 归一，供侧栏按对话隔离。 */
-export function sidePaneOwnerKey(taskId: string | null | undefined): string {
-  return taskId ?? "__draft__";
-}
+export { sidePaneOwnerKey };
 
 const WORKSPACE_GLOBAL_SIDE_PANE_TAB_TYPES = new Set<WorkspaceSidePaneTab["type"]>([
   "git",

@@ -8,7 +8,7 @@ import {
 } from "@/components/ui/dropdown-menu.js";
 import { ControlHintTooltip } from "@/ControlHintTooltip.js";
 import { ZaicodeDispatchButton } from "./ZaicodeDispatchPanel.js";
-import { ZaicodePaletteMenuContent } from "./ZaicodeFooterMenus.js";
+import { ZaicodePaletteMenuContent } from "./ZaicodeAppearanceMenu.js";
 import { openZaicodeHelp, openZaicodeHomeView } from "./zaicodeActions.js";
 import { useZaicodeHotkeySettings, zaicodeHotkeyLabel } from "./zaicodeHotkeys.js";
 import { cycleZaicodeSession } from "./zaicodeSessionNav.js";
@@ -110,7 +110,8 @@ export function useZaicodeCommonTools(
   side: "top" | "bottom",
 ): (id: ZaicodeCommonToolId) => ReactNode {
   const { intl } = useZCodeIntl();
-  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
+  const fmt = (id: string, values?: Record<string, string | number>) =>
+    intl.formatMessage({ id }, values);
   const hotkeys = useZaicodeHotkeySettings();
   const sound = useZaicodeSoundSettings();
   const workers = useZaicodeWorkers();
@@ -220,7 +221,11 @@ export function useZaicodeCommonTools(
           <ZaicodeTopButton
             key={id}
             side={side}
-            title={sound.muted ? fmt("zaicode.commonTools.mutedTitle") : fmt("zaicode.commonTools.muteTitle")}
+            title={
+              sound.muted
+                ? fmt("zaicode.commonTools.mutedTitle")
+                : fmt("zaicode.commonTools.muteTitle")
+            }
             shortcut={hint("sounds.mute")}
             pressed={sound.muted}
             onClick={() => setZaicodeSoundSettings({ muted: !sound.muted })}

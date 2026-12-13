@@ -2,8 +2,9 @@
 import { openZaicodeSaipenView } from "@/zaicode/zaicodeActions.js";
 import { Button } from "@/components/ui/button.js";
 import { toast } from "@/components/ui/toast.js";
-import { ChevronDown, Eraser, Play } from "lucide-react";
+import { ChevronDown, Eraser, Moon, Play } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import {
   ZAICODE_SAIPEN_START_COMMAND,
   isZaicodeClearInFlight,
@@ -14,7 +15,10 @@ import {
   useZaicodeOpenSession,
   useZaicodeSaipen,
 } from "@/zaicode/zaicodeSaipen.js";
-import { ZaicodeSaipenSwitchMenuItems, useZaicodeSaipenTurnOn } from "@/zaicode/ZaicodeSaipenSwitchMenu.js";
+import {
+  ZaicodeSaipenSwitchMenuItems,
+  useZaicodeSaipenTurnOn,
+} from "@/zaicode/ZaicodeSaipenSwitchMenu.js";
 import { useZaicodeSaipenOn } from "@/zaicode/zaicodeSaipenSwitch.js";
 import {
   useZaicodeProjectRuntime,
@@ -36,16 +40,25 @@ import { useZaicodeComposerPrefs } from "@/zaicode/zaicodeComposerPrefs.js";
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu.js";
 import { resolveWorkspaceKey } from "@zcode/shared";
 import { ZaicodeAutoGoalButton } from "@/zaicode/ZaicodeAutoGoalButton.js";
 import { ZaicodeAutoRetryButton } from "@/zaicode/ZaicodeAutoRetryButton.js";
 import { ZaicodeComposerMoreMenuBody } from "./ZaicodeComposerMoreMenu.js";
+import { useZaicodeComposerMenuPresence } from "./zaicodeComposerMenuEntries.js";
 import { ZaicodeSaipenLine, ZaicodeSaipenSlotBadge } from "./ZaicodeSaipenCompact.js";
 import { useZaicodeModeCommands } from "./useZaicodeModeCommands.js";
 import { planZaicodeStart, zaicodeStartCopy } from "./zaicodeStartPlan.js";
+import { ZAICODE_NIGHT_HUNT_COMMAND } from "@/zaicode/zaicodeNightHunt.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
+
+/** T-826: the strip is one item of the composer band row; it sizes to its own content. */
+const STRIP_CLASS = "flex min-w-0 max-w-full flex-col gap-1 text-ui-xs";
+/** Text lines keep a full-width line of their own, above the controls row. */
+const NOTES_BAND_CLASS = "order-first flex min-w-0 basis-full flex-col gap-0.5 text-ui-xs";
 
 /**
  * ZAICODE SAIPEN strip above the composer toolbar.
@@ -70,6 +83,7 @@ export function ZaicodeSaipenControls({
   onDirectCommand,
   queueCount,
   endActions,
+  quietMenuSlot,
 }: {
   workspacePath: string;
   workspaceIdentity?: string;
@@ -79,9 +93,13 @@ export function ZaicodeSaipenControls({
   onDirectCommand?: (command: string) => Promise<boolean | void> | boolean | void;
   queueCount?: number;
   endActions?: ReactNode;
+  /** T-802: the toolbar's place for the ⋯ menu when a project without SAIPEN shows no strip. */
+  quietMenuSlot?: HTMLElement | null;
 }) {
   const { intl } = useZCodeIntl();
-  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
+  useZaicodeComposerMenuPresence();
+  const fmt = (id: string, values?: Record<string, string | number>) =>
+    intl.formatMessage({ id }, values);
   const saipen = useZaicodeSaipen(workspacePath, workspaceIdentity, sessionId);
   const saipenOn = useZaicodeSaipenOn(workspacePath, workspaceIdentity, sessionId);
   const turnSaipenOn = useZaicodeSaipenTurnOn({ workspacePath, workspaceIdentity, sessionId });
@@ -144,9 +162,12 @@ export function ZaicodeSaipenControls({
     const result = onCommand(command);
     if (result instanceof Promise) {
       void result.catch((error: unknown) => {
-        toast(error instanceof Error ? error.message : fmt("zaicode.saipenControls.commandRefused"), {
-          variant: "warning",
-        });
+        toast(
+          error instanceof Error ? error.message : fmt("zaicode.saipenControls.commandRefused"),
+          {
+            variant: "warning",
+          },
+        );
       });
     }
   };
@@ -205,7 +226,12 @@ export function ZaicodeSaipenControls({
     if (!clearOperation || clearOperation.phase !== "failed") return;
     if (announcedClearRef.current === clearOperation.operationId) return;
     announcedClearRef.current = clearOperation.operationId;
-    toast(fmt("zaicode.saipenControls.clearFailedToast", { reason: zaicodeClearFailureCopy(clearOperation) }), { variant: "warning" });
+    toast(
+      fmt("zaicode.saipenControls.clearFailedToast", {
+        reason: zaicodeClearFailureCopy(clearOperation),
+      }),
+      { variant: "warning" },
+    );
   }, [clearOperation]);
   const clearTitle =
     clearMode === "new"
@@ -232,7 +258,11 @@ export function ZaicodeSaipenControls({
       title={clearInFlight ? fmt("zaicode.saipenControls.clearingTitle") : clearTitle}
       className={buttonClass}
     >
-      <span data-zaicode-action-word>{clearInFlight ? fmt("zaicode.saipenControls.clearingWord") : fmt("zaicode.saipenControls.clearWord")}</span>
+      <span data-zaicode-action-word>
+        {clearInFlight
+          ? fmt("zaicode.saipenControls.clearingWord")
+          : fmt("zaicode.saipenControls.clearWord")}
+      </span>
       <Eraser data-zaicode-action-short className="size-3.5" />
     </Button>
   );
@@ -243,7 +273,8 @@ export function ZaicodeSaipenControls({
   const [focusTick, setFocusTick] = useState(0);
   useEffect(() => {
     const onFocusIn = (event: FocusEvent) => {
-      const host = stripRef.current?.parentElement;
+      // The form, not the parent: the strip shares its row with the toolbar (T-826).
+      const host = stripRef.current?.closest("form");
       if (host && event.target instanceof Node && host.contains(event.target))
         setFocusTick((tick) => tick + 1);
     };
@@ -251,8 +282,11 @@ export function ZaicodeSaipenControls({
     return () => document.removeEventListener("focusin", onFocusIn);
   }, []);
   const canStep = Boolean(saipen) && !disabled;
-  const hotkeyActions = useRef({ start, step: () => sendWork("cc"), clear, canStep });
-  hotkeyActions.current = { start, step: () => sendWork("cc"), clear, canStep };
+  const nightHunt = () => {
+    if (!disabled) sendWork(ZAICODE_NIGHT_HUNT_COMMAND);
+  };
+  const hotkeyActions = useRef({ start, step: () => sendWork("cc"), clear, canStep, nightHunt });
+  hotkeyActions.current = { start, step: () => sendWork("cc"), clear, canStep, nightHunt };
   useEffect(() => {
     const unregister = [
       registerZaicodeHotkeyHandler("saipen.start", () => hotkeyActions.current.start()),
@@ -260,14 +294,19 @@ export function ZaicodeSaipenControls({
         if (hotkeyActions.current.canStep) hotkeyActions.current.step();
       }),
       registerZaicodeHotkeyHandler("saipen.clear", () => hotkeyActions.current.clear()),
+      registerZaicodeHotkeyHandler("composer.nightHunt", () => hotkeyActions.current.nightHunt()),
     ];
     return () => unregister.forEach((dispose) => dispose());
   }, [focusTick]);
 
-  const slotBadge = <ZaicodeSaipenSlotBadge
-    isMain={isMain} isSideSlot={isSideSlot} mainWorking={mainWorking}
-    onOpenMain={() => mainId && openSession(workspacePath, workspaceIdentity, mainId)}
-  />;
+  const slotBadge = (
+    <ZaicodeSaipenSlotBadge
+      isMain={isMain}
+      isSideSlot={isSideSlot}
+      mainWorking={mainWorking}
+      onOpenMain={() => mainId && openSession(workspacePath, workspaceIdentity, mainId)}
+    />
+  );
 
   const orderedModes = ZAICODE_SAIPEN_MODES;
 
@@ -277,7 +316,33 @@ export function ZaicodeSaipenControls({
   // The menu renders those exact components (same handlers, same testids) —
   // opening nothing keeps them out of the tree exactly as before.
   const [moreOpen, setMoreOpen] = useState(false);
+  // A project without SAIPEN: one action, as a button of the strip or as the ⋯ menu's first line.
+  const offerWord = saipenOn ? "INIT SAIPEN" : fmt("zaicode.saipenSwitch.turnOn");
+  const offerHint = fmt(
+    saipenOn ? "zaicode.saipenControls.initTitle" : "zaicode.saipenSwitch.turnOnHint",
+  );
+  const acceptOffer = () => (saipenOn ? void sendWork("saipen set") : void turnSaipenOn());
+  const offerInMenu = !saipen && !composer.showSaipenOffer;
   const composerKey = resolveWorkspaceKey({ workspacePath, workspaceIdentity });
+  const nightHuntHint = fmt("zaicode.nightHunt.hint");
+  const nightHuntButton = composer.showNightHunt ? (
+    <Button
+      type="button"
+      size="sm"
+      variant="secondary"
+      disabled={disabled}
+      onClick={nightHunt}
+      data-zaicode-sound="saipen.start"
+      data-composer-saipen-action
+      data-zaicode-night-hunt=""
+      aria-label={`NIGHTHUNT. ${nightHuntHint}`}
+      title={nightHuntHint}
+      className={buttonClass}
+    >
+      <span data-zaicode-action-word>NIGHTHUNT</span>
+      <Moon data-zaicode-action-short className="size-3.5" aria-hidden="true" />
+    </Button>
+  ) : null;
   const moreMenu = (
     <DropdownMenu open={moreOpen} onOpenChange={setMoreOpen}>
       <DropdownMenuTrigger asChild>
@@ -297,8 +362,37 @@ export function ZaicodeSaipenControls({
       </DropdownMenuTrigger>
       <DropdownMenuContent side="top" align="end" className="w-72 max-w-[90vw]">
         <ZaicodeComposerMoreMenuBody
+          hasSaipen={Boolean(saipen)}
+          lead={
+            offerInMenu ? (
+              <>
+                <DropdownMenuItem
+                  className="text-ui-xs"
+                  disabled={disabled}
+                  title={offerHint}
+                  onSelect={acceptOffer}
+                  data-zaicode-saipen-offer=""
+                >
+                  {offerWord}
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+              </>
+            ) : null
+          }
           disabled={Boolean(disabled)}
           onStep={() => sendWork("cc")}
+          nightHunt={
+            <DropdownMenuItem
+              className="gap-2 text-ui-xs"
+              disabled={disabled}
+              title={nightHuntHint}
+              onSelect={nightHunt}
+              data-zaicode-night-hunt-item=""
+            >
+              <Moon className="size-3.5" aria-hidden="true" />
+              NIGHTHUNT
+            </DropdownMenuItem>
+          }
           clearButton={clearButton}
           autoGoal={<ZaicodeAutoGoalButton workspaceKey={composerKey} sessionId={sessionId} />}
           autoRetry={<ZaicodeAutoRetryButton projectKey={composerKey} sessionId={sessionId} />}
@@ -325,33 +419,44 @@ export function ZaicodeSaipenControls({
     </DropdownMenu>
   );
 
-  if (!saipen) {
+  if (offerInMenu && !nightHuntButton) {
+    // The hidden mark keeps the strip's place in this composer for the focus-bound hotkeys.
     return (
-      <div
-        ref={stripRef}
-        className="flex min-w-0 flex-col gap-1 border-t border-border pt-2 text-ui-xs"
-      >
+      <>
+        <div ref={stripRef} hidden />
+        {quietMenuSlot ? createPortal(moreMenu, quietMenuSlot) : null}
+      </>
+    );
+  }
+
+  if (!saipen) {
+    const offerNote = fmt(
+      saipenOn ? "zaicode.saipenControls.noSaipenNote" : "zaicode.saipenSwitch.offNote",
+    );
+    return (
+      <div ref={stripRef} className={STRIP_CLASS}>
         <div className="flex min-w-0 flex-wrap items-center gap-1">
           {slotBadge}
-          <Button
-            type="button"
-            size="sm"
-            variant="secondary"
-            disabled={disabled}
-            onClick={() =>
-              saipenOn
-                ? void sendWork("saipen set")
-                : void turnSaipenOn()
-            }
-            title={fmt(
-              saipenOn ? "zaicode.saipenControls.initTitle" : "zaicode.saipenSwitch.turnOnHint",
-            )}
-            className={buttonClass}
-          >
-            {saipenOn ? "INIT SAIPEN" : fmt("zaicode.saipenSwitch.turnOn")}
-          </Button>
+          {offerInMenu ? null : (
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              disabled={disabled}
+              onClick={acceptOffer}
+              title={offerHint}
+              className={buttonClass}
+            >
+              {offerWord}
+            </Button>
+          )}
+          {nightHuntButton}
           {moreMenu}
-          <span className="min-w-0 flex-1 truncate text-foreground-subtlest">{fmt(saipenOn ? "zaicode.saipenControls.noSaipenNote" : "zaicode.saipenSwitch.offNote")}</span>
+          {offerInMenu ? null : (
+            <span className="min-w-0 max-w-56 truncate text-foreground-subtlest" title={offerNote}>
+              {offerNote}
+            </span>
+          )}
         </div>
       </div>
     );
@@ -370,12 +475,25 @@ export function ZaicodeSaipenControls({
       }
     : undefined;
 
-  const nextLine = <ZaicodeSaipenLine label={fmt("zaicode.saipenLine.next")} text={headline.nextAction ?? "—"} strong />;
+  const nextLine = (
+    <ZaicodeSaipenLine
+      label={fmt("zaicode.saipenLine.next")}
+      text={headline.nextAction ?? "—"}
+      strong
+    />
+  );
   const chipTitle = [
     runtime ? `${runtime.verdict.label}: ${runtime.verdict.reason}` : null,
     fmt("zaicode.saipenLine.clipboardNext", { action: headline.nextAction ?? "—" }),
-    headline.nextTicket ? fmt("zaicode.saipenLine.clipboardThen", { id: headline.nextTicket.id, title: headline.nextTicket.title }) : null,
-    saipen.lastAction ? fmt("zaicode.saipenLine.clipboardLast", { action: saipen.lastAction }) : null,
+    headline.nextTicket
+      ? fmt("zaicode.saipenLine.clipboardThen", {
+          id: headline.nextTicket.id,
+          title: headline.nextTicket.title,
+        })
+      : null,
+    saipen.lastAction
+      ? fmt("zaicode.saipenLine.clipboardLast", { action: saipen.lastAction })
+      : null,
   ]
     .filter(Boolean)
     .join("\n");
@@ -387,13 +505,85 @@ export function ZaicodeSaipenControls({
     // squares and NEXT line prefs no longer gate a second row — they still
     // exist in stored prefs for the full strip.
     return (
-      <div
-        ref={stripRef}
-        className="flex min-w-0 flex-col gap-1 border-t border-border pt-1.5 text-ui-xs"
-        data-zaicode-saipen-strip
-        data-zaicode-compact
-      >
-        <div className="flex min-w-0 flex-wrap items-center gap-1">
+      <>
+        {composer.compactNext ? (
+          <div className={NOTES_BAND_CLASS} data-zaicode-saipen-notes-band>
+            {nextLine}
+          </div>
+        ) : null}
+        <div ref={stripRef} className={STRIP_CLASS} data-zaicode-saipen-strip data-zaicode-compact>
+          <div className="flex min-w-0 flex-wrap items-center gap-1">
+            {composer.showSlot ? slotBadge : null}
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              disabled={sessionId ? false : disabled}
+              onClick={start}
+              data-zaicode-sound="saipen.start"
+              data-composer-saipen-action
+              aria-label={fmt(startCopy.ariaId, startCopy.ariaValues)}
+              title={fmt(startCopy.titleId, startCopy.titleValues)}
+              className={buttonClass}
+            >
+              <span data-zaicode-action-word>
+                START
+                {engineAccount ? (
+                  <span className="ml-1 text-[var(--zaicode-highlight,var(--color-warning))]">
+                    ▸{engineAccount.short}
+                  </span>
+                ) : null}
+              </span>
+              <Play data-zaicode-action-short className="size-3.5" />
+            </Button>
+            {composer.compactPhase ? (
+              <button
+                type="button"
+                onClick={() => openZaicodeSaipenView(workspacePath, workspaceIdentity)}
+                aria-label={fmt("zaicode.saipenCompact.openStateAria")}
+                className="min-w-0 truncate border border-border px-1.5 tabular-nums text-foreground"
+                style={chipStyle}
+                data-zaicode-readiness={runtime?.verdict.state}
+                title={chipTitle}
+              >
+                <span data-zaicode-phase-word>{headline.phase}</span>
+                {headline.task ? <span data-zaicode-phase-task> · {headline.task}</span> : null}
+                {ticketTotal > 0 ? (
+                  <span className="ml-1 text-foreground-subtlest">
+                    {saipen.counts.done}/{ticketTotal}
+                  </span>
+                ) : null}
+              </button>
+            ) : null}
+            {headline.blocker ? (
+              // Capped: an uncapped sentence would claim the whole row for itself.
+              <span className="min-w-0 max-w-48 truncate text-destructive" title={headline.blocker}>
+                {fmt("zaicode.saipenControls.blockerPrefix", { blocker: headline.blocker })}
+              </span>
+            ) : null}
+            <span className="ml-auto flex shrink-0 items-center gap-1">
+              {nightHuntButton}
+              {moreMenu}
+            </span>
+          </div>
+        </div>
+      </>
+    );
+  }
+
+  // Calm operator pass: the full strip is now the SAME quiet status line as
+  // compact (START primary, phase + board as readable text, blocker/engine
+  // route one short line, NEXT/THEN/LAST one quiet notes line). STEP / CLEAR
+  // / modes / Director / OUTBOX / compact-toggle live behind ⋯ More — same
+  // components and handlers, one click away. The parts prefs still gate
+  // which lines show; they no longer add button rows.
+  const showsEngineRoute = composer.showEngineRoute && Boolean(engineAccount) && !sessionId;
+  const blocker = composer.showBlocker ? headline.blocker : null;
+  const showsNotes = composer.showNext || composer.showThen || composer.showLast;
+  return (
+    <>
+      <div ref={stripRef} className={STRIP_CLASS} data-zaicode-saipen-strip>
+        <div className="flex min-w-0 flex-wrap items-center gap-1" data-zaicode-saipen-band>
           {composer.showSlot ? slotBadge : null}
           <Button
             type="button"
@@ -417,7 +607,7 @@ export function ZaicodeSaipenControls({
             </span>
             <Play data-zaicode-action-short className="size-3.5" />
           </Button>
-          {composer.compactPhase ? (
+          {composer.showPhase ? (
             <button
               type="button"
               onClick={() => openZaicodeSaipenView(workspacePath, workspaceIdentity)}
@@ -425,139 +615,87 @@ export function ZaicodeSaipenControls({
               className="min-w-0 truncate border border-border px-1.5 tabular-nums text-foreground"
               style={chipStyle}
               data-zaicode-readiness={runtime?.verdict.state}
-              title={chipTitle}
+              title={[
+                runtime ? `${runtime.verdict.label}: ${runtime.verdict.reason}` : null,
+                runtime?.snapshot.protocol?.source === "files"
+                  ? fmt("zaicode.saipenControls.projectionUnavailable")
+                  : null,
+                saipen.updated
+                  ? fmt("zaicode.saipenControls.stateUpdated", { when: saipen.updated })
+                  : null,
+              ]
+                .filter(Boolean)
+                .join(" — ")}
             >
               <span data-zaicode-phase-word>{headline.phase}</span>
               {headline.task ? <span data-zaicode-phase-task> · {headline.task}</span> : null}
-              {ticketTotal > 0 ? (
-                <span className="ml-1 text-foreground-subtlest">
-                  {saipen.counts.done}/{ticketTotal}
-                </span>
-              ) : null}
             </button>
           ) : null}
-          {headline.blocker ? (
-            <span className="min-w-0 truncate text-destructive" title={headline.blocker}>
-              {fmt("zaicode.saipenControls.blockerPrefix", { blocker: headline.blocker })}
+          {composer.showBoard && ticketTotal > 0 ? (
+            <span
+              className="shrink-0 tabular-nums text-foreground-subtlest"
+              title={fmt("zaicode.saipenControls.boardTitle", {
+                done: saipen.counts.done,
+                doing: saipen.counts.doing,
+                todo: saipen.counts.todo,
+                blocked: saipen.counts.blocked,
+              })}
+            >
+              {saipen.counts.done}/{ticketTotal}
             </span>
           ) : null}
           <span className="ml-auto flex shrink-0 items-center gap-1">
+            {nightHuntButton}
             {moreMenu}
           </span>
         </div>
-        {composer.compactNext ? nextLine : null}
       </div>
-    );
-  }
-
-  // Calm operator pass: the full strip is now the SAME quiet status line as
-  // compact (START primary, phase + board as readable text, blocker/engine
-  // route one short line, NEXT/THEN/LAST one quiet notes line). STEP / CLEAR
-  // / modes / Director / OUTBOX / compact-toggle live behind ⋯ More — same
-  // components and handlers, one click away. The parts prefs still gate
-  // which lines show; they no longer add button rows.
-  return (
-    <div
-      ref={stripRef}
-      className="flex min-w-0 flex-col gap-1 border-t border-border pt-2 text-ui-xs"
-      data-zaicode-saipen-strip
-    >
-      <div className="flex min-w-0 flex-wrap items-center gap-1" data-zaicode-saipen-band>
-        {composer.showSlot ? slotBadge : null}
-        <Button
-          type="button"
-          size="sm"
-          variant="secondary"
-          disabled={sessionId ? false : disabled}
-          onClick={start}
-          data-zaicode-sound="saipen.start"
-          data-composer-saipen-action
-          aria-label={fmt(startCopy.ariaId, startCopy.ariaValues)}
-          title={fmt(startCopy.titleId, startCopy.titleValues)}
-          className={buttonClass}
-        >
-          <span data-zaicode-action-word>
-            START
-            {engineAccount ? (
-              <span className="ml-1 text-[var(--zaicode-highlight,var(--color-warning))]">
-                ▸{engineAccount.short}
-              </span>
-            ) : null}
-          </span>
-          <Play data-zaicode-action-short className="size-3.5" />
-        </Button>
-        {composer.showPhase ? (
-          <button
-            type="button"
-            onClick={() => openZaicodeSaipenView(workspacePath, workspaceIdentity)}
-            aria-label={fmt("zaicode.saipenCompact.openStateAria")}
-            className="min-w-0 truncate border border-border px-1.5 tabular-nums text-foreground"
-            style={chipStyle}
-            data-zaicode-readiness={runtime?.verdict.state}
-            title={[
-              runtime ? `${runtime.verdict.label}: ${runtime.verdict.reason}` : null,
-              runtime?.snapshot.protocol?.source === "files"
-                ? fmt("zaicode.saipenControls.projectionUnavailable")
-                : null,
-              saipen.updated ? fmt("zaicode.saipenControls.stateUpdated", { when: saipen.updated }) : null,
-            ]
-              .filter(Boolean)
-              .join(" — ")}
-          >
-            <span data-zaicode-phase-word>{headline.phase}</span>
-            {headline.task ? (
-              <span data-zaicode-phase-task> · {headline.task}</span>
-            ) : null}
-          </button>
-        ) : null}
-        {composer.showBoard && ticketTotal > 0 ? (
-          <span
-            className="shrink-0 tabular-nums text-foreground-subtlest"
-            title={fmt("zaicode.saipenControls.boardTitle", { done: saipen.counts.done, doing: saipen.counts.doing, todo: saipen.counts.todo, blocked: saipen.counts.blocked })}
-          >
-            {saipen.counts.done}/{ticketTotal}
-          </span>
-        ) : null}
-        <span className="ml-auto flex shrink-0 items-center gap-1">
-          {moreMenu}
-        </span>
-      </div>
-
-      {composer.showEngineRoute && engineAccount && !sessionId ? (
-        <span
-          className="min-w-0 truncate text-[var(--zaicode-highlight,var(--color-warning))]"
-          data-zaicode-engine-route
-        >
-          {fmt("zaicode.saipenControls.engineRouteLine", { short: engineAccount.short, label: engineAccount.label })}
-        </span>
-      ) : null}
-      {composer.showBlocker && headline.blocker ? (
-        <span className="min-w-0 truncate text-destructive" title={headline.blocker}>
-          {fmt("zaicode.saipenControls.blockerPrefix", { blocker: headline.blocker })}
-        </span>
-      ) : null}
-
-      {composer.showNext || composer.showThen || composer.showLast ? (
-        <div
-          className="flex min-w-0 flex-col gap-0.5 border-t border-border/40 pt-1 text-foreground-subtlest"
-          data-zaicode-saipen-notes
-        >
-          {composer.showNext ? nextLine : null}
-          {composer.showThen && headline.nextTicket ? (
-            <ZaicodeSaipenLine
-              label={fmt("zaicode.saipenLine.then")}
-              tag={headline.nextTicket.id}
-              text={headline.nextTicket.title}
-            />
+      {showsEngineRoute || blocker || showsNotes ? (
+        <div className={NOTES_BAND_CLASS} data-zaicode-saipen-notes-band>
+          {showsEngineRoute && engineAccount ? (
+            <span
+              className="min-w-0 truncate text-[var(--zaicode-highlight,var(--color-warning))]"
+              data-zaicode-engine-route
+            >
+              {fmt("zaicode.saipenControls.engineRouteLine", {
+                short: engineAccount.short,
+                label: engineAccount.label,
+              })}
+            </span>
           ) : null}
-          {composer.showLast ? (
-            <ZaicodeSaipenLine
-              label={saipen.lastActionTime ? fmt("zaicode.saipenLine.lastWithTime", { time: saipen.lastActionTime }) : fmt("zaicode.saipenLine.last")}
-              text={saipen.lastAction ?? "—"}
-            />
+          {blocker ? (
+            <span className="min-w-0 truncate text-destructive" title={blocker}>
+              {fmt("zaicode.saipenControls.blockerPrefix", { blocker })}
+            </span>
+          ) : null}
+
+          {showsNotes ? (
+            <div
+              className="flex min-w-0 flex-col gap-0.5 text-foreground-subtlest"
+              data-zaicode-saipen-notes
+            >
+              {composer.showNext ? nextLine : null}
+              {composer.showThen && headline.nextTicket ? (
+                <ZaicodeSaipenLine
+                  label={fmt("zaicode.saipenLine.then")}
+                  tag={headline.nextTicket.id}
+                  text={headline.nextTicket.title}
+                />
+              ) : null}
+              {composer.showLast ? (
+                <ZaicodeSaipenLine
+                  label={
+                    saipen.lastActionTime
+                      ? fmt("zaicode.saipenLine.lastWithTime", { time: saipen.lastActionTime })
+                      : fmt("zaicode.saipenLine.last")
+                  }
+                  text={saipen.lastAction ?? "—"}
+                />
+              ) : null}
+            </div>
           ) : null}
         </div>
       ) : null}
-    </div>
+    </>
   );
 }

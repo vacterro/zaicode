@@ -25,7 +25,8 @@ import type {
   ZaicodeSaimailPostAction,
   ZaicodeSaimailPostResult,
   ZaicodeSaimailPostStatus,
-} from "./zaicode-saimail-post.js";import type {
+} from "./zaicode-saimail-post.js";
+import type {
   ZaicodeSaimailLetterState,
   ZaicodeSaimailOpenedLetter,
   ZaicodeSaimailReadLetterList,
@@ -612,6 +613,9 @@ export interface IPlatformService {
   /** Copy user-requested text to the viewer's clipboard; rejection must remain observable. */
   writeClipboardText?(text: string): Promise<void>;
 
+  /** T-826: what Ctrl+V does, into the focused field: text, pictures and files alike. */
+  pasteIntoFocused?(): Promise<void>;
+
   /** 当前平台的文件选择框是否能返回 agent 可访问的本地绝对路径 */
   canSelectFilePath?: boolean;
 
@@ -1048,23 +1052,40 @@ export interface IPlatformService {
   }): Promise<ZaicodeSaimailOpenedLetter>;
   /** ZAICODE：像素级清晰渲染（100% 缩放、位图字体、无亚像素定位）；下次启动生效。 */
   getZaicodePixelExact?(): Promise<{ pixelExact: boolean; screen: ZaicodeScreenMode }>;
-  setZaicodePixelExact?(mode: boolean | ZaicodeScreenMode): Promise<{ pixelExact: boolean; screen: ZaicodeScreenMode }>;
+  setZaicodePixelExact?(
+    mode: boolean | ZaicodeScreenMode,
+  ): Promise<{ pixelExact: boolean; screen: ZaicodeScreenMode }>;
   /** ZAICODE：启动画面偏好（SRC-049）：是否显示画面，是否用自选图片（imagePath 为选择器返回的路径，null 还原默认）。 */
   getZaicodeSplashPrefs?(): Promise<ZaicodeSplashPrefsState>;
   setZaicodeSplashPrefs?(input: ZaicodeSplashPrefsInput): Promise<ZaicodeSplashPrefsState>;
   /** ZAICODE：完整退出（SRC-049 快捷键）：走主进程优雅退出，不进托盘。 */
   zaicodeQuitApp?(): Promise<{ ok: boolean }>;
   /** ZAICODE dev：把界面设置快照写成随包默认值（源码树 zaicodeSettingsDefaults.json）并在 userData 备份。 */
-  saveZaicodeSettingsSnapshot?(json: string): Promise<{ ok: boolean; message: string; sourcePath: string | null; backupPath: string | null }>;
+  saveZaicodeSettingsSnapshot?(
+    json: string,
+  ): Promise<{
+    ok: boolean;
+    message: string;
+    sourcePath: string | null;
+    backupPath: string | null;
+  }>;
   /** ZAICODE (T-126): the customization folder next to the app: live sound list, preset files, open in the file manager. */
-  getZaicodeCustomizationInfo?(): Promise<import("./zaicode-customization.js").ZaicodeCustomizationInfo>;
+  getZaicodeCustomizationInfo?(): Promise<
+    import("./zaicode-customization.js").ZaicodeCustomizationInfo
+  >;
   listZaicodeCustomSounds?(): Promise<import("./zaicode-customization.js").ZaicodeCustomSoundList>;
-  readZaicodeCustomSound?(path: string): Promise<import("./zaicode-customization.js").ZaicodeCustomSoundReadResult>;
+  readZaicodeCustomSound?(
+    path: string,
+  ): Promise<import("./zaicode-customization.js").ZaicodeCustomSoundReadResult>;
   writeZaicodeCustomSound?(
     request: import("./zaicode-customization.js").ZaicodeCustomSoundWriteRequest,
   ): Promise<import("./zaicode-customization.js").ZaicodeCustomWriteResult>;
-  listZaicodeCustomPresets?(): Promise<import("./zaicode-customization.js").ZaicodeCustomPresetEntry[]>;
-  readZaicodeCustomPreset?(name: string): Promise<import("./zaicode-customization.js").ZaicodeCustomPresetReadResult>;
+  listZaicodeCustomPresets?(): Promise<
+    import("./zaicode-customization.js").ZaicodeCustomPresetEntry[]
+  >;
+  readZaicodeCustomPreset?(
+    name: string,
+  ): Promise<import("./zaicode-customization.js").ZaicodeCustomPresetReadResult>;
   writeZaicodeCustomPreset?(
     request: import("./zaicode-customization.js").ZaicodeCustomPresetWriteRequest,
   ): Promise<import("./zaicode-customization.js").ZaicodeCustomWriteResult>;
@@ -1093,14 +1114,28 @@ export interface IPlatformService {
   /** ZAICODE：相对位移移动窗口 (用于右键拖拽) */
   moveWindowBy?(delta: { dx: number; dy: number }): Promise<{ success: boolean }>;
   /** ZAICODE：停靠窗口至分屏区域 (FancyZones) */
-  snapWindowZone?(zone: { fx: number; fy: number; fw: number; fh: number; state?: "normal" | "maximized" }): Promise<{ success: boolean }>;
+  snapWindowZone?(zone: {
+    fx: number;
+    fy: number;
+    fw: number;
+    fh: number;
+    state?: "normal" | "maximized";
+  }): Promise<{ success: boolean }>;
   /** ZAICODE：当前窗口在其显示器工作区内的比例矩形 (FancyZones 预设) */
-  getWindowZone?(): Promise<{ fx: number; fy: number; fw: number; fh: number; state: "normal" | "maximized" } | null>;
+  getWindowZone?(): Promise<{
+    fx: number;
+    fy: number;
+    fw: number;
+    fh: number;
+    state: "normal" | "maximized";
+  } | null>;
   /** ZAICODE：右键拖动窗口（start/move/end），主进程按光标位置移动窗口 */
   zaicodeWindowDrag?(phase: "start" | "move" | "end"): void;
   /** ZAICODE：engines (subscriptions as workers) + live quota. */
   getZaicodeEngines?(): Promise<import("./zaicode-engines.js").ZaicodeEnginesState>;
-  refreshZaicodeEngines?(accountId?: string): Promise<import("./zaicode-engines.js").ZaicodeEnginesState>;
+  refreshZaicodeEngines?(
+    accountId?: string,
+  ): Promise<import("./zaicode-engines.js").ZaicodeEnginesState>;
   setZaicodeEnginesConfig?(
     patch: Partial<import("./zaicode-engines.js").ZaicodeEnginesConfig>,
   ): Promise<import("./zaicode-engines.js").ZaicodeEnginesState>;
@@ -1112,12 +1147,18 @@ export interface IPlatformService {
   onZaicodeEnginesChanged?(
     callback: (state: import("./zaicode-engines.js").ZaicodeEnginesState) => void,
   ): () => void;
-  launchZaicodeExternalWorker?(params: { cwd: string; command: string; title: string }): Promise<{ ok: boolean; message: string }>;
+  launchZaicodeExternalWorker?(params: {
+    cwd: string;
+    command: string;
+    title: string;
+  }): Promise<{ ok: boolean; message: string }>;
   /** ZAICODE (SRC-046): a prompt too long for a CLI command line, written to a file the worker reads. */
   writeZaicodePromptFile?(text: string): Promise<{ ok: boolean; path: string; message: string }>;
   /** ZAICODE: the font families installed on this machine, for every font picker. */
   listZaicodeSystemFonts?(): Promise<string[]>;
-  prepareZaicodeEngineAccountHome?(vendor: string): Promise<{ ok: boolean; home: string; message: string }>;
+  prepareZaicodeEngineAccountHome?(
+    vendor: string,
+  ): Promise<{ ok: boolean; home: string; message: string }>;
   getZaicodeStartWithWindows?(): Promise<{ enabled: boolean; command: string }>;
   setZaicodeStartWithWindows?(enabled: boolean): Promise<{ enabled: boolean; command: string }>;
 
@@ -1149,7 +1190,9 @@ export interface IPlatformService {
     request: import("./zaicode-host-execution-lease.js").ZaicodeHostExecutionLeaseMutationRequest,
   ): Promise<import("./zaicode-host-execution-lease.js").ZaicodeHostExecutionLeaseResult>;
   onHostExecutionLeaseChanged?(
-    callback: (lease: import("./zaicode-host-execution-lease.js").ZaicodeHostExecutionLease) => void,
+    callback: (
+      lease: import("./zaicode-host-execution-lease.js").ZaicodeHostExecutionLease,
+    ) => void,
   ): () => void;
   /** SRC-372/T-520 P0-D: Host-owned durable retry episodes. */
   reportHostRetryFailure?(

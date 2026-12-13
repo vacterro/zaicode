@@ -4,6 +4,7 @@ import { useZaicodeSaipen } from "./zaicodeSaipen.js";
 import { useZaicodeSaipenOn } from "./zaicodeSaipenSwitch.js";
 import { useZaicodeProjectRuntime } from "./zaicodeProjectRuntime.js";
 import { useZaicodeUiPrefs } from "./zaicodeUiPrefs.js";
+import { useZaicodeComposerPrefs } from "./zaicodeComposerPrefs.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { openZaicodeSaipenView } from "./zaicodeActions.js";
 import { ZaicodeSaipenStatusShell } from "./ZaicodeSaipenStatusSettings.js";
@@ -43,6 +44,7 @@ export function ZaicodeSaipenLiveStatusStrip({
   const { intl } = useZCodeIntl();
   const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const prefs = useZaicodeUiPrefs();
+  const showOffer = useZaicodeComposerPrefs((state) => state.showSaipenOffer);
   const snapshot = useZaicodeSaipen(workspacePath ?? "", workspaceIdentity, sessionId);
   const saipenOn = useZaicodeSaipenOn(workspacePath ?? "", workspaceIdentity, sessionId);
   const runtime = useZaicodeProjectRuntime(workspacePath ?? "", workspaceIdentity, snapshot);
@@ -83,6 +85,8 @@ export function ZaicodeSaipenLiveStatusStrip({
 
   // If project has no .saipen/ at all and no read error, do not fabricate protocol data
   if (!snapshot) {
+    // T-802: with the offer moved into the ⋯ menu, a project without SAIPEN says nothing here.
+    if (!showOffer) return null;
     return (
       <ZaicodeSaipenStatusShell>
         <div
@@ -127,7 +131,7 @@ export function ZaicodeSaipenLiveStatusStrip({
               onClick={toggleView}
               aria-expanded={false}
               title={fmt("zaicode.saipenStatus.expandTitle")}
-              className="flex items-center gap-1 text-foreground-subtlest hover:text-foreground"
+              className="flex items-center gap-1 px-1 text-foreground-subtlest hover:text-foreground"
             >
               <ChevronRight className="size-3" />
               <span className="font-mono text-[0.9em] tracking-wider uppercase text-foreground-subtle">
@@ -150,23 +154,25 @@ export function ZaicodeSaipenLiveStatusStrip({
               </span>
             ) : null}
           </div>
-          <button
-            type="button"
-            onClick={() => setView("compact")}
-            className="text-[0.9em] text-foreground-subtlest hover:text-foreground"
-            title={fmt("zaicode.saipenStatus.restoreTitle")}
-          >
-            {fmt("zaicode.saipenStatus.showWord")}
-          </button>
-          <button
-            type="button"
-            onClick={hideView}
-            className="text-foreground-subtlest hover:text-foreground"
-            title={fmt("zaicode.saipenStatus.hideTitle")}
-            aria-label={fmt("zaicode.saipenStatus.hideLabel")}
-          >
-            <EyeOff className="size-3" />
-          </button>
+          <div className="flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setView("compact")}
+              className="px-1.5 text-[0.9em] text-foreground-subtlest hover:text-foreground"
+              title={fmt("zaicode.saipenStatus.restoreTitle")}
+            >
+              {fmt("zaicode.saipenStatus.showWord")}
+            </button>
+            <button
+              type="button"
+              onClick={hideView}
+              className="p-0.5 text-foreground-subtlest hover:text-foreground"
+              title={fmt("zaicode.saipenStatus.hideTitle")}
+              aria-label={fmt("zaicode.saipenStatus.hideLabel")}
+            >
+              <EyeOff className="size-3" />
+            </button>
+          </div>
         </div>
       </ZaicodeSaipenStatusShell>
     );
@@ -209,7 +215,7 @@ export function ZaicodeSaipenLiveStatusStrip({
             onClick={toggleView}
             aria-expanded={false}
             title={fmt("zaicode.saipenStatus.expandDetailsTitle")}
-            className="flex shrink-0 items-center text-foreground-subtlest hover:text-foreground"
+            className="flex shrink-0 items-center p-0.5 text-foreground-subtlest hover:text-foreground"
           >
             <ChevronRight className="size-3" />
           </button>
@@ -295,7 +301,7 @@ export function ZaicodeSaipenLiveStatusStrip({
           <button
             type="button"
             onClick={() => openZaicodeSaipenView(workspacePath, workspaceIdentity)}
-            className="hidden @[380px]/status-strip:flex items-center gap-1 text-[0.9em] text-foreground-subtle hover:text-foreground"
+            className="hidden @[380px]/status-strip:flex items-center gap-1 px-1.5 text-[0.9em] text-foreground-subtle hover:text-foreground"
             title={fmt("zaicode.saipenStatus.inspectorTitle")}
           >
             <span>{fmt("zaicode.saipenStatus.detailsWord")}</span>
@@ -305,14 +311,14 @@ export function ZaicodeSaipenLiveStatusStrip({
             onClick={() => setView("expanded")}
             aria-label={fmt("zaicode.saipenStatus.expandTitle")}
             title={fmt("zaicode.saipenStatus.expandDetailsShortTitle")}
-            className="text-foreground-subtlest hover:text-foreground"
+            className="p-0.5 text-foreground-subtlest hover:text-foreground"
           >
             <ChevronDown className="size-3" />
           </button>
           <button
             type="button"
             onClick={hideView}
-            className="hidden @[380px]/status-strip:flex text-foreground-subtlest hover:text-foreground"
+            className="hidden @[380px]/status-strip:flex p-0.5 text-foreground-subtlest hover:text-foreground"
             title={fmt("zaicode.saipenStatus.hideTitle")}
             aria-label={fmt("zaicode.saipenStatus.hideLabel")}
           >

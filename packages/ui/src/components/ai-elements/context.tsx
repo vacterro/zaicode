@@ -89,9 +89,10 @@ const ContextIcon = () => {
         cx={ICON_CENTER}
         cy={ICON_CENTER}
         fill="none"
-        opacity="0.25"
         r={ICON_RADIUS}
-        stroke="currentColor"
+        // T-826: opaque on purpose. The pixel look drops every pixel below half opacity, and at
+        // 25 % the empty ring was gone: an unused context showed a blank button.
+        stroke="color-mix(in srgb, currentColor 40%, var(--color-background))"
         strokeWidth={ICON_STROKE_WIDTH}
       />
       <circle
@@ -118,7 +119,12 @@ export type ContextTriggerProps = ComponentProps<typeof Button> & {
   label?: string;
 };
 
-export const ContextTrigger = ({ children, loading = false, label, ...props }: ContextTriggerProps) => {
+export const ContextTrigger = ({
+  children,
+  loading = false,
+  label,
+  ...props
+}: ContextTriggerProps) => {
   return (
     <HoverCardTrigger asChild>
       {children ?? (
@@ -127,7 +133,10 @@ export const ContextTrigger = ({ children, loading = false, label, ...props }: C
           variant="ghost"
           size={label ? "sm" : "icon-md"}
           {...props}
-          className={cn(label && "h-7 shrink-0 gap-1 px-1.5 font-mono text-ui-xs tabular-nums", props.className)}
+          className={cn(
+            label && "h-7 shrink-0 gap-1 px-1.5 font-mono text-ui-xs tabular-nums",
+            props.className,
+          )}
         >
           {loading ? (
             <Loader2

@@ -23,7 +23,15 @@ import { useZCodeIntl } from "@/i18n/IntlProvider.js";
  * the reachable one.
  */
 
-export function ZaicodeNewFolderButton({ className }: { className?: string }) {
+export function ZaicodeNewFolderButton({
+  toolbar = false,
+  unfiledCount,
+}: {
+  /** Among the frameless icons of the project toolbar (T-829): their size, no frame of its own. */
+  toolbar?: boolean;
+  /** Projects in no folder; told in the tooltip. */
+  unfiledCount?: number;
+}) {
   const { intl } = useZCodeIntl();
   const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const createFolder = useZaicodeProjectFolders((state) => state.createFolder);
@@ -34,16 +42,22 @@ export function ZaicodeNewFolderButton({ className }: { className?: string }) {
         <button
           type="button"
           data-zaicode-new-folder
+          data-zaicode-unfiled-count={unfiledCount}
           className={cn(
             // Icon only (SRC-083): a square that reads as a button (a frame, the plus on the folder,
             // the highlight colour on hover) and takes a third of the room the word did.
             "flex size-6 shrink-0 items-center justify-center border border-border bg-surface text-foreground hover:border-[var(--zaicode-highlight,var(--color-border-hover))] hover:bg-hover",
-            className,
+            toolbar && "border-transparent bg-transparent text-foreground-subtle hover:text-foreground",
           )}
           aria-label={fmt("zaicode.folderParts.newFolder")}
-          title={fmt("zaicode.folderParts.newFolderTitle")}
+          title={[
+            fmt("zaicode.folderParts.newFolderTitle"),
+            unfiledCount === undefined ? null : `${fmt("zaicode.sidebarProjects.unfiled")}: ${unfiledCount}`,
+          ]
+            .filter(Boolean)
+            .join("\n")}
         >
-          <FolderPlus className="size-4" />
+          <FolderPlus className={toolbar ? "size-3.5" : "size-4"} />
         </button>
       </PopoverTrigger>
       {/* The name is asked for right here (T-128): window.prompt does not exist in the desktop app, so the old button did nothing. */}

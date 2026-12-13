@@ -24,7 +24,9 @@
  * scope's remembered values, so everywhere -> perOwner -> everywhere is lossless.
  */
 
-import { sidePaneOwnerKey } from "@/lib/workspaceSidePane.js";
+// Not from workspaceSidePane: that module carries the code viewer, and every preference
+// store would then need a DOM (T-802).
+import { sidePaneOwnerKey } from "@/lib/sidePaneOwner.js";
 
 export type ZaicodeSidePaneVisibilityMode = "everywhere" | "perOwner";
 
@@ -118,9 +120,7 @@ export function pruneZaicodeSidePaneVisibility(
 }
 
 /** Stored preferences are user-writable, so anything else falls back. */
-export function normalizeZaicodeSidePaneVisibility(
-  raw: unknown,
-): ZaicodeSidePaneVisibilityPrefs {
+export function normalizeZaicodeSidePaneVisibility(raw: unknown): ZaicodeSidePaneVisibilityPrefs {
   const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   return {
     mode: r.mode === "perOwner" ? "perOwner" : "everywhere",
@@ -225,7 +225,9 @@ export function zaicodeSidePaneVisibilityScopeLabel(
   ownerKey: string,
 ): string {
   if (prefs.mode === "everywhere") return "Everywhere";
-  return prefs.byOwner[ownerKey] === undefined ? "Not set for this one yet" : "This project/session";
+  return prefs.byOwner[ownerKey] === undefined
+    ? "Not set for this one yet"
+    : "This project/session";
 }
 
 /** Forgets every remembered answer, on every owner, keeping the mode. */

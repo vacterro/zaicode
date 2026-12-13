@@ -1,3 +1,4 @@
+import { seedZaicodeInterfaceLevel } from "./zaicodeInterfaceLevels.js";
 import bundled from "./zaicodeSettingsDefaults.json" with { type: "json" };
 
 /** Only durable ZAICODE preferences belong in a release snapshot.
@@ -29,6 +30,8 @@ export const ZAICODE_SAVE_ALL_SETTING_KEYS = [
   "zaicode-meter-prefs-v1",
   "zaicode-workers-prefs-v1",
   "zaicode-layout-v1",
+  // T-802: the chosen interface level and the one step back from it.
+  "zaicode-interface-level-v1",
   "zaicode-hotkeys-v1",
   "zaicode-notifications-v1",
   "zaicode-notification-sound",
@@ -151,7 +154,15 @@ export function hasPrivateZaicodeSettings(): boolean {
 
 // Read the private document as soon as this module loads: readers are used during
 // module initialisation (appearance, sounds), not only inside React effects.
-if (typeof window !== "undefined") hydrateZaicodePrivateSettings();
+if (typeof window !== "undefined") {
+  hydrateZaicodePrivateSettings();
+  // T-802: only a brand-new installation starts with the Simple interface; an existing one keeps its own.
+  try {
+    if (!privateSettings) seedZaicodeInterfaceLevel(localStorage, defaults.settings);
+  } catch {
+    // Storage disabled: the bundled defaults serve this session.
+  }
+}
 
 export function readBundledZaicodeCueAudio(event: string): string | null {
   return defaults.cueAudio[event] ?? null;

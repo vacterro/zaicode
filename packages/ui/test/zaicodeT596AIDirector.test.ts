@@ -7,7 +7,7 @@ const source = (relative: string) =>
   readFileSync(join(import.meta.dirname, "../src", relative), "utf8");
 
 test("T-596 R007: AI DIRECTOR is a sidebar line and its own main view", () => {
-  const nav = source("zaicode/zaicodeLayoutPrefs.ts");
+  const nav = source("zaicode/zaicodeLayoutDefs.ts");
   assert.match(nav, /"aiDirector"/, "nav id exists");
   assert.match(nav, /label: "AI DIRECTOR"/, "compact sidebar label exists");
   const shell = source("app-shell/WorkspaceShellLayout.tsx");

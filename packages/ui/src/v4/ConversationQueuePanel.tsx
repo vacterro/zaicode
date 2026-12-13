@@ -1,5 +1,12 @@
 /* oxlint-disable eslint(max-lines) -- queue 面板同时持有行内编辑草稿、拖拽排序和提升按钮的准入状态，拆分会把同一条队列行的状态机拆到两个文件。 */
-import { closestCenter, DndContext, PointerSensor, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
+import {
+  closestCenter,
+  DndContext,
+  PointerSensor,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+} from "@dnd-kit/core";
 import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
@@ -12,15 +19,21 @@ import {
   TID_V4_QUEUE_ITEM_EDIT_INPUT,
   TID_V4_QUEUE_ITEM_EDIT_SAVE,
   TID_V4_QUEUE_ITEM_SEND_NOW,
-  TID_V4_QUEUE_PAUSED_BANNER,
-  TID_V4_QUEUE_RESUME,
-  TID_V4_SESSION_PAUSED_NOTE,
   testId,
 } from "@zcode/shared";
 import type { AttachmentRef, QueueState } from "@zcode/shared/zcode-protocol-v4";
 import { isZaicodeProductMode } from "@zcode/shared";
-import { ArrowUpFromLine, GripVertical, PaperclipIcon, PencilIcon, Trash2Icon } from "lucide-react";
+import {
+  ArrowUpFromLine,
+  ChevronDown,
+  ChevronUp,
+  GripVertical,
+  PaperclipIcon,
+  PencilIcon,
+  Trash2Icon,
+} from "lucide-react";
 import { splitZaicodeAutoGoal, withZaicodeAutoGoal } from "@/zaicode/zaicodeAutoGoal.js";
+import { useZaicodeUiPrefs } from "@/zaicode/zaicodeUiPrefs.js";
 import { ControlHintTooltip } from "@/ControlHintTooltip.js";
 import { Button } from "@/components/ui/button.js";
 import { cn } from "@/components/lib/utils.js";
@@ -32,11 +45,15 @@ import {
   isDurableQueueAttachment,
 } from "./queueAttachmentDurability.js";
 import { zaicodeQueuePauseBannerMode } from "@zcode/shared/zaicode-queue-failure";
+import { ConversationQueuePauseBanner } from "./ConversationQueuePauseBanner.js";
+import { useZaicodeClearQueueHotkey } from "./useZaicodeClearQueueHotkey.js";
 
 interface ConversationQueuePanelProps {
   queue: QueueState;
   /** 删除队列项（deleteQueueItem command）。 */
   onDeleteItem?: (queueItemId: string) => void;
+  /** T-827: takes every waiting message out of the queue. */
+  onClearQueue?: () => void;
   /** 打开该排队项的行内编辑器（就地改文本；composer 不动）。 */
   onEditItem?: (queueItemId: string) => void;
   /** 保存行内编辑（editQueueItem command）。 */
@@ -84,14 +101,13 @@ interface ConversationQueuePanelProps {
 
 type QueueItem = QueueState["items"][number];
 
-
-
 interface QueueRowProps {
   item: QueueItem;
   index: number;
   intl: ReturnType<typeof useZCodeIntl>["intl"];
   sortable: boolean;
   onDeleteItem?: (queueItemId: string) => void;
+  onClearQueue?: () => void;
   onEditItem?: (queueItemId: string) => void;
   onSaveEdit?: (queueItemId: string, newText: string) => Promise<void> | void;
   onCancelEdit?: (queueItemId: string) => void;
@@ -156,12 +172,58 @@ export function QueueAttachmentBadge({
   );
 }
 
+/**
+ * T-802: "Queued: 3 · Queued for next turn · <first message> · More" in place of the list.
+ * It only folds what is drawn: the queue, its order and its delivery belong to the Host.
+ * While a row is being edited the list stays open, or the typed draft would go with it.
+ */
+function QueueSummaryLine({
+  queue,
+  open,
+  locked,
+  stateLabel,
+  onToggle,
+}: {
+  queue: QueueState;
+  open: boolean;
+  locked: boolean;
+  stateLabel: string | null;
+  onToggle: () => void;
+}) {
+  const { intl } = useZCodeIntl();
+  const first = queue.items[0];
+  const Arrow = open ? ChevronUp : ChevronDown;
+  return (
+    <button
+      type="button"
+      data-testid="zaicode-queue-summary"
+      aria-expanded={open}
+      disabled={locked}
+      onClick={onToggle}
+      className="flex min-h-7 w-full min-w-0 items-center gap-2 px-2 text-left text-ui-sm text-foreground hover:bg-hover disabled:hover:bg-transparent"
+    >
+      <span className="shrink-0 tabular-nums">
+        {intl.formatMessage({ id: "chat.queue.summary.count" }, { count: queue.items.length })}
+      </span>
+      {stateLabel ? <span className="shrink-0 text-foreground-subtle">· {stateLabel}</span> : null}
+      <span className="min-w-0 flex-1 truncate text-foreground-subtlest">
+        {open || !first ? "" : splitZaicodeAutoGoal(first.text).body}
+      </span>
+      <span className="flex shrink-0 items-center gap-1 text-foreground-subtle">
+        {intl.formatMessage({ id: open ? "chat.queue.summary.less" : "chat.queue.summary.more" })}
+        <Arrow className="size-3.5" aria-hidden="true" />
+      </span>
+    </button>
+  );
+}
+
 const QueueRow = memo(function QueueRow({
   item,
   index,
   intl,
   sortable,
   onDeleteItem,
+  onClearQueue,
   onEditItem,
   onSendNow,
   onPromoteToGuide,
@@ -178,11 +240,21 @@ const QueueRow = memo(function QueueRow({
   const deleteHint = dispatchLocked
     ? intl.formatMessage(
         { id: "chat.queue.removeWhileDispatching" },
-        { defaultMessage: "The active turn is already delivering this message; Interrupt it, then remove the row." },
+        {
+          defaultMessage:
+            "The active turn is already delivering this message; Interrupt it, then remove the row.",
+        },
       )
-    : intl.formatMessage({ id: "chat.queue.remove" });
+    : [
+        intl.formatMessage({ id: "chat.queue.remove" }),
+        onClearQueue ? intl.formatMessage({ id: "chat.queue.clearAllHint" }) : null,
+      ]
+        .filter(Boolean)
+        .join("\n");
   const queueAction = isCompact ? onSendNow : (onPromoteToGuide ?? onSendNow);
-  const queueActionLabel = intl.formatMessage({ id: isCompact ? "chat.queue.runNow" : "chat.queue.sendNow" });
+  const queueActionLabel = intl.formatMessage({
+    id: isCompact ? "chat.queue.runNow" : "chat.queue.sendNow",
+  });
   const queueActionHint = isCompact
     ? queueActionLabel
     : intl.formatMessage({
@@ -350,9 +422,14 @@ const QueueRow = memo(function QueueRow({
         )}
         title={item.text}
       >
-        <span className="truncate">{isCompact ? "/compact" : queueGoal.body || (queueGoal.goal ? "" : item.text)}</span>
+        <span className="truncate">
+          {isCompact ? "/compact" : queueGoal.body || (queueGoal.goal ? "" : item.text)}
+        </span>
         {queueGoal.goal ? (
-          <span data-zaicode-auto-goal-chip="true" className="shrink-0 text-ui-xs text-foreground-subtlest">
+          <span
+            data-zaicode-auto-goal-chip="true"
+            className="shrink-0 text-ui-xs text-foreground-subtlest"
+          >
             goal cc all
           </span>
         ) : null}
@@ -372,9 +449,14 @@ const QueueRow = memo(function QueueRow({
       </span>
       {queueAction ? (
         <ControlHintTooltip
-          title={sendNowBlockedReason
-            ? intl.formatMessage({ id: "chat.queue.actionBlocked" }, { action: queueActionLabel, reason: sendNowBlockedReason })
-            : queueActionHint}
+          title={
+            sendNowBlockedReason
+              ? intl.formatMessage(
+                  { id: "chat.queue.actionBlocked" },
+                  { action: queueActionLabel, reason: sendNowBlockedReason },
+                )
+              : queueActionHint
+          }
         >
           <Button
             type="button"
@@ -482,7 +564,9 @@ const QueueRow = memo(function QueueRow({
             aria-disabled={rowLocked ? "true" : undefined}
             title={deleteHint}
             disabled={rowLocked}
-            onClick={() => onDeleteItem(item.queueItemId)}
+            onClick={(event) =>
+              event.shiftKey && onClearQueue ? onClearQueue() : onDeleteItem(item.queueItemId)
+            }
           >
             <Trash2Icon className="size-4" />
           </Button>
@@ -499,6 +583,7 @@ const QueueRow = memo(function QueueRow({
 function ConversationQueuePanelImpl({
   queue,
   onDeleteItem,
+  onClearQueue,
   onEditItem,
   onSaveEditItem,
   onCancelEditItem,
@@ -516,6 +601,9 @@ function ConversationQueuePanelImpl({
 }: ConversationQueuePanelProps) {
   const { intl } = useZCodeIntl();
   const [resumePending, setResumePending] = useState(false);
+  const folds =
+    useZaicodeUiPrefs((state) => state.queueView) === "summary" && isZaicodeProductMode();
+  const [unfolded, setUnfolded] = useState(false);
   const sensors = useSensors(
     useSensor(PointerSensor, {
       activationConstraint: { distance: 6 },
@@ -550,15 +638,28 @@ function ConversationQueuePanelImpl({
       setResumePending(false);
     }
   }, [onResume, resumePending]);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  useZaicodeClearQueueHotkey(panelRef, queue.items.length > 0 ? onClearQueue : undefined);
 
   if (queue.items.length === 0) return null;
   const pauseBanner = zaicodeQueuePauseBannerMode({
     autoDrain: queue.autoDrain,
     autoResumeScheduled: Boolean(autoResumeScheduled),
   });
+  const editingHere = queue.items.some((item) => item.queueItemId === editingQueueItemId);
+  const listOpen = !folds || unfolded || editingHere;
+  const summaryState =
+    pauseBanner !== "hidden"
+      ? null
+      : queue.items.some((item) => item.dispatch.state !== "queued")
+        ? "chat.queue.summary.delivering"
+        : queue.autoDrain
+          ? "chat.queue.queuedForNextTurn"
+          : "chat.queue.paused.generic";
   // 补回 v4 视觉迁移时漏掉的旧队列面板 blur 层，让列表保持贴合 composer 的磨砂背景。
   return (
     <div
+      ref={panelRef}
       data-testid={TID_V4_QUEUE}
       data-queue-count={queue.items.length}
       data-queue-auto-drain={queue.autoDrain ? "true" : "false"}
@@ -582,94 +683,57 @@ function ConversationQueuePanelImpl({
           </span>
         </div>
       ) : null}
-      {pauseBanner === "manual" ? (
-        // T-677: the raw pause identity stays available for support (data attribute
-        // and tooltip); it is no longer glued onto the localized operator sentence.
-        <div
-          data-testid={TID_V4_QUEUE_PAUSED_BANNER}
-          data-pause-reason={queue.pauseReason}
-          data-pause-origin={queue.pauseOrigin}
-          data-pause-reason-code={queue.pauseReasonCode}
-          title={queue.pauseReasonCode ?? undefined}
-          className="mb-1 flex min-h-10 items-center gap-3 rounded-xl border border-border/70 bg-surface-raised px-3 py-2 text-ui-base text-foreground"
+      <ConversationQueuePauseBanner
+        queue={queue}
+        paused={pauseBanner === "manual"}
+        sessionPaused={sessionPaused}
+        sessionPausedKind={sessionPausedKind}
+        resumePending={resumePending}
+        onResume={onResume ? () => void handleResume() : undefined}
+        onClear={onClearQueue}
+      />
+      {folds ? (
+        <QueueSummaryLine
+          queue={queue}
+          open={listOpen}
+          locked={editingHere}
+          stateLabel={summaryState ? intl.formatMessage({ id: summaryState }) : null}
+          onToggle={() => setUnfolded((value) => !value)}
+        />
+      ) : null}
+      {listOpen ? (
+        <DndContext
+          sensors={sensors}
+          collisionDetection={closestCenter}
+          modifiers={[restrictQueueDragToPanel]}
+          onDragEnd={handleDragEnd}
         >
-          <span className="min-w-0 flex-1">
-            {intl.formatMessage({
-              // T-559: 先歸因，再看原因。投影默認的 pauseOrigin=user 只應來自
-              // 真正的操作者手勢；system 暫停不能借操作者的口吻說「你停掉了」。
-              id:
-                queue.pauseOrigin === "system" ||
-                queue.pauseReason === "error" ||
-                queue.pauseReason === "system_error"
-                  ? "chat.queue.paused.error"
-                  : queue.pauseReason === "stopped"
-                    ? "chat.queue.paused.stopped"
-                    : "chat.queue.paused.generic",
-            })}
-          </span>
-          {queue.pauseReasonCode ? (
-            <span className="shrink-0 font-mono text-ui-caption text-foreground-subtle" data-testid="zaicode-queue-pause-code">
-              {queue.pauseReasonCode}
-            </span>
-          ) : null}
-          {onResume ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              data-testid={TID_V4_QUEUE_RESUME}
-              aria-label={intl.formatMessage({ id: "chat.queue.resume.description" })}
-              disabled={resumePending}
-              className="shrink-0 text-foreground-subtle hover:text-foreground"
-              onClick={() => void handleResume()}
-            >
-              {intl.formatMessage({ id: "chat.queue.resume" })}
-            </Button>
-          ) : null}
-        </div>
+          <SortableContext items={itemIds} strategy={verticalListSortingStrategy}>
+            <ul className="space-y-0.5">
+              {queue.items.map((item, index) => (
+                <QueueRow
+                  key={item.queueItemId}
+                  item={item}
+                  index={index}
+                  intl={intl}
+                  sortable={Boolean(onMoveItem)}
+                  onDeleteItem={onDeleteItem}
+                  onClearQueue={onClearQueue}
+                  onEditItem={onEditItem}
+                  onSaveEdit={onSaveEditItem}
+                  onCancelEdit={onCancelEditItem}
+                  editing={editingQueueItemId === item.queueItemId}
+                  onSendNow={onSendNow}
+                  onPromoteToGuide={onPromoteToGuide}
+                  sendNowBlockedReason={sendNowBlockedReason}
+                  sendNowPending={sendNowPendingQueueItemId === item.queueItemId}
+                  editPending={pendingEditQueueItemId === item.queueItemId}
+                />
+              ))}
+            </ul>
+          </SortableContext>
+        </DndContext>
       ) : null}
-      {sessionPaused ? (
-        <div data-testid={TID_V4_SESSION_PAUSED_NOTE} data-session-paused-kind={sessionPausedKind ?? "unknown"} className="mb-1 rounded-xl border border-border/70 bg-surface-raised px-3 py-2 text-ui-sm text-foreground-subtle">
-          {intl.formatMessage({
-            id:
-              sessionPausedKind === "operator"
-                ? "chat.queue.sessionPausedNote.operator"
-                : sessionPausedKind === "system"
-                  ? "chat.queue.sessionPausedNote.system"
-                  : "chat.queue.sessionPausedNote",
-          })}
-        </div>
-      ) : null}
-      <DndContext
-        sensors={sensors}
-        collisionDetection={closestCenter}
-        modifiers={[restrictQueueDragToPanel]}
-        onDragEnd={handleDragEnd}
-      >
-        <SortableContext items={itemIds} strategy={verticalListSortingStrategy}>
-          <ul className="space-y-0.5">
-            {queue.items.map((item, index) => (
-              <QueueRow
-                key={item.queueItemId}
-                item={item}
-                index={index}
-                intl={intl}
-                sortable={Boolean(onMoveItem)}
-                onDeleteItem={onDeleteItem}
-                onEditItem={onEditItem}
-                onSaveEdit={onSaveEditItem}
-                onCancelEdit={onCancelEditItem}
-                editing={editingQueueItemId === item.queueItemId}
-                onSendNow={onSendNow}
-                onPromoteToGuide={onPromoteToGuide}
-                sendNowBlockedReason={sendNowBlockedReason}
-                sendNowPending={sendNowPendingQueueItemId === item.queueItemId}
-                editPending={pendingEditQueueItemId === item.queueItemId}
-              />
-            ))}
-          </ul>
-        </SortableContext>
-      </DndContext>
     </div>
   );
 }

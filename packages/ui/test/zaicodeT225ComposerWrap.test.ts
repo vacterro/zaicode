@@ -22,7 +22,7 @@ const src = (path: string) =>
 const editor = src("prompt-editor/ChatPromptEditor.tsx");
 
 function toolbarRootClass(): string {
-  const match = /className=\{cn\("group\/toolbar ([^"]*)"/.exec(editor);
+  const match = /className=\{cn\(\s*"group\/toolbar ([^"]*)"/.exec(editor);
   assert.ok(match, "toolbar root row (group/toolbar) must exist");
   return match[1];
 }
@@ -47,7 +47,7 @@ test("T-225: the wrapped trailing cluster stays right-aligned", () => {
 test("T-225: the leading cluster keeps its own wrap", () => {
   assert.match(
     editor,
-    /flex min-w-0 flex-wrap items-center gap-1" data-composer-leading-content/,
+    /flex min-w-0 flex-wrap items-center gap-1"\s+data-composer-leading-content/,
     "leading content wraps when the ladder is exhausted",
   );
 });

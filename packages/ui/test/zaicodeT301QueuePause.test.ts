@@ -34,7 +34,7 @@ const source = (path: string): string =>
   readFileSync(join(srcRoot, path), "utf8").replace(/\r\n/g, "\n");
 
 const pane = source("v4/SessionPane.tsx");
-const panel = source("v4/ConversationQueuePanel.tsx");
+const panel = source("v4/ConversationQueuePanel.tsx") + source("v4/ConversationQueuePauseBanner.tsx");
 
 test("A: a paused QUEUE with a live session is runnable -- resume is a real dispatch", () => {
   const kinds = queuePauseKinds({ autoDrain: false, goalStatus: "active" });

@@ -47,6 +47,8 @@ export interface QuickPickCommand {
   shortcut?: string;
   keywords: string[];
   disabled?: boolean;
+  /** Answers a search; the list that opens without one leaves it out. */
+  searchOnly?: boolean;
   run: () => void | Promise<void>;
 }
 

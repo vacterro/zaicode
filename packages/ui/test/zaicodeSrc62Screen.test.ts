@@ -47,5 +47,8 @@ test("wired: the start reads Windows scaling before the app is ready; compact is
   const appearance = src("ui/src/zaicode/zaicodeAppearance.ts");
   assert.match(appearance, /matchMedia\(`\(resolution: \$\{scale\}dppx\)`\)/, "auto re-decides when the window moves to another monitor");
   for (const line of appearance.match(/--text-ui-[a-z]+: calc\(var\(--ui-font-size\) [+-] \d+px\);/g) ?? []) assert.match(line, /\d+px/);
-  assert.match(src("ui/src/zaicode/ZaicodeFooterMenus.tsx"), /<ZaicodeScreenMenuItems \/>/);
+  // T-802: the footer's palette menu opens into submenus; Screen and Size are two of them.
+  const appearanceMenu = src("ui/src/zaicode/ZaicodeAppearanceMenu.tsx");
+  assert.match(appearanceMenu, /<ZaicodeScreenMenuItems \/>/);
+  assert.match(appearanceMenu, /<ZaicodeSizeMenuItems \/>/);
 });

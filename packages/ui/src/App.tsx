@@ -49,6 +49,8 @@ import {
   navigateTaskFindSelection,
 } from "@/quickpick/taskFindNavigationState.js";
 import { createQuickPickCommands } from "@/quickpick/quickPickCommands.js";
+import { zaicodeQuickPickCommands } from "@/zaicode/zaicodeQuickPickCommands.js";
+import { useZaicodeHotkeySettings } from "@/zaicode/zaicodeHotkeys.js";
 import { CommandCenterDialog } from "@/command-center/CommandCenterDialog.js";
 import { FeedbackHost } from "@/feedback/FeedbackHost.js";
 import { useFeedbackStore } from "@/feedback/feedbackStore.js";
@@ -1093,9 +1095,11 @@ export function App({
     };
   }, [locale, platform]);
 
+  // The ZAICODE commands carry their hotkeys: a rebinding rebuilds the list.
+  const zaicodeHotkeys = useZaicodeHotkeySettings();
   const quickPickCommands = useMemo(
-    () =>
-      createQuickPickCommands({
+    () => [
+      ...createQuickPickCommands({
         supportsTerminal: !isOfficeMode,
         supportsReview: !isOfficeMode,
         allowOpenWorkspace,
@@ -1138,7 +1142,10 @@ export function App({
           openReviewTab: () => runVisibleWorkspaceCommand(handleOpenGitIfWritable),
         },
       }),
+      ...zaicodeQuickPickCommands(),
+    ],
     [
+      zaicodeHotkeys,
       allowOpenWorkspace,
       isOfficeMode,
       canOpenCommunityFromQuickPick,

@@ -22,7 +22,8 @@ const srcRoot = join(here, "..", "src");
 const source = (path: string): string =>
   readFileSync(join(srcRoot, path), "utf8").replace(/\r\n/g, "\n");
 
-const panel = source("v4/ConversationQueuePanel.tsx");
+const panel =
+  source("v4/ConversationQueuePanel.tsx") + source("v4/ConversationQueuePauseBanner.tsx");
 const outcome = source("v4/queueActionOutcome.ts");
 const pane = source("v4/SessionPane.tsx");
 
@@ -82,7 +83,11 @@ test("C: an unlabelled pause claims nothing -- it does not default to an operato
 
 test("D: the kind is null whenever the session is not paused", () => {
   for (const status of ["active", "verifying", "complete", "failed", "budget_limited"]) {
-    const kinds = queuePauseKinds({ autoDrain: true, goalStatus: status, goalPauseOrigin: "operator" });
+    const kinds = queuePauseKinds({
+      autoDrain: true,
+      goalStatus: status,
+      goalPauseOrigin: "operator",
+    });
     assert.equal(kinds.sessionPaused, false, status);
     assert.equal(kinds.sessionPausedKind, null, status);
   }

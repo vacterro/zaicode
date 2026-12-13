@@ -231,6 +231,12 @@ export function registerPlatformIpcHandlers(options: {
     // 完整 session 读取是异步操作，浏览器的瞬时 user activation 可能已失效；原生写入由 Main 收口。
     clipboard.writeText(text);
   });
+  // T-826: a paste, not a clipboard read: the page gets its ordinary paste event and no
+  // new way to look at the clipboard. Only an application window may ask.
+  ipcMain.handle(PlatformChannels.PasteIntoFocused, (event) => {
+    if (!BrowserWindow.fromWebContents(event.sender)) throw new Error("Invalid paste request");
+    event.sender.paste();
+  });
   registerDesktopPrintToPdfIpcHandler(options.logger);
   registerDesktopClipboardFileDropIpcHandler();
   // SRC-358/T-510: Host-owned atomic execution admission, not renderer localStorage.

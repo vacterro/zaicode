@@ -1,7 +1,11 @@
 import { cn } from "@/components/lib/utils.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { ZaicodeFooterEditor } from "@/zaicode/ZaicodeFooterTools.js";
-import { ZaicodeHeaderToolsEditor, ZaicodeNavItemsEditor } from "@/zaicode/ZaicodeLayoutListEditor.js";
+import { ZaicodeHeaderToolsEditor, ZaicodeNavItemsEditor, ZaicodeTitleToolsEditor } from "@/zaicode/ZaicodeLayoutListEditor.js";
+import {
+  ZaicodeProjectToolsViewSegment,
+  ZaicodeSidebarBlockViewSegment,
+} from "@/zaicode/ZaicodeSidebarBlocks.js";
 import { ZaicodePrefCheck } from "@/zaicode/ZaicodePrefControls.js";
 import { ColorField } from "./ZaicodeColorParts.js";
 import { ZaicodeTitleAlignPicker } from "./ZaicodeLayoutSettings.js";
@@ -210,6 +214,14 @@ export function ZaicodeSidebarSettings() {
       </Block>
 
       <Block
+        title={intl.formatMessage({ id: "zaicode.layout.titleBar.title" })}
+        hint={intl.formatMessage({ id: "zaicode.layout.titleBar.hint" })}
+        testId="title-tools"
+      >
+        <ZaicodeTitleToolsEditor />
+      </Block>
+
+      <Block
         title={intl.formatMessage({ id: "zaicode.sidebar.block.footer.title" })}
         hint={intl.formatMessage({ id: "zaicode.sidebar.block.footer.hint" })}
         testId="footer"
@@ -229,6 +241,18 @@ export function ZaicodeSidebarSettings() {
             onChange={(navOpen) => prefs.update({ navOpen })}
             label={intl.formatMessage({ id: "zaicode.sidebar.navOpen" })}
           />
+        </div>
+      </Block>
+
+      <Block
+        title={intl.formatMessage({ id: "zaicode.sidebarBlock.title" })}
+        hint={intl.formatMessage({ id: "zaicode.sidebarBlock.hint" })}
+        testId="blocks"
+      >
+        <div className="flex flex-wrap gap-4">
+          <ZaicodeSidebarBlockViewSegment block="automationView" />
+          <ZaicodeSidebarBlockViewSegment block="engineView" />
+          <ZaicodeProjectToolsViewSegment />
         </div>
       </Block>
 

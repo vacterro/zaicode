@@ -36,6 +36,7 @@ export const ZAICODE_PROFILE_KEYS: readonly string[] = [
   "zaicode-meter-prefs-v1",
   "zaicode-workers-prefs-v1",
   "zaicode-layout-v1",
+  "zaicode-interface-level-v1",
   "zaicode-hotkeys-v1",
   "zaicode-notifications-v1",
   "zaicode-timer-prefs-v1",
@@ -87,7 +88,10 @@ export function captureZaicodeProfileBundle(storage: ReadStorage): ZaicodeProfil
 }
 
 /** Puts a bundle's values in place; keys it does not know are left alone. */
-export function applyZaicodeProfileBundle(storage: WriteStorage, bundle: ZaicodeProfileBundle): void {
+export function applyZaicodeProfileBundle(
+  storage: WriteStorage,
+  bundle: ZaicodeProfileBundle,
+): void {
   for (const key of ZAICODE_PROFILE_KEYS) {
     if (!Object.prototype.hasOwnProperty.call(bundle.values, key)) continue;
     const value = bundle.values[key];

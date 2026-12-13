@@ -107,7 +107,9 @@ test("T-760: an armed auto-resume replaces the meaningless pause error with a ne
   const panel = readFileSync(join(import.meta.dirname, "../src/v4/ConversationQueuePanel.tsx"), "utf8");
   assert.match(panel, /data-testid="zaicode-queue-auto-resume-notice"/);
   assert.match(panel, /zaicodeQueuePauseBannerMode\(/);
-  assert.match(panel, /data-testid="zaicode-queue-pause-code"/, "a manual hold names its real reason code");
+  assert.match(panel, /<ConversationQueuePauseBanner\s+queue=\{queue\}\s+paused=\{pauseBanner === "manual"\}/);
+  const banner = readFileSync(join(import.meta.dirname, "../src/v4/ConversationQueuePauseBanner.tsx"), "utf8");
+  assert.match(banner, /data-testid="zaicode-queue-pause-code"/, "a manual hold names its real reason code");
 
   const pane = readFileSync(join(import.meta.dirname, "../src/v4/SessionPane.tsx"), "utf8");
   assert.match(pane, /const queueAutoResume = useZaicodeQueueAutoResume/);

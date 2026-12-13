@@ -25,6 +25,7 @@ import {
 } from "./zaicodeSaipenDetail.js";
 import { useZaicodeRunningSessions } from "./zaicodeSidebarPrefs.js";
 import { readZaicodeSetting } from "./zaicodeSettingsSnapshot.js";
+import { ZAICODE_SAIPEN_PANEL_LEVELS, useZaicodeUiPrefs } from "./zaicodeUiPrefs.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 /**
@@ -32,6 +33,10 @@ import { useZCodeIntl } from "@/i18n/IntlProvider.js";
  * the active project, re-read whenever STATE.md moves (every SAIPEN
  * checkpoint), so the protocol can be watched as it lives. Read-only: agents
  * own `.saipen/` through the SAIPEN launcher.
+ *
+ * T-802: how much of it shows is the operator's choice. Summary: phase, task,
+ * progress, blocker and the last event. Operational: plus the open tickets and
+ * the recent events. Technical: STATE, BOARD and LOG in full, with the search.
  */
 
 const OPEN_KEY = "zaicode-saipen-pane-open-v1";
@@ -45,6 +50,9 @@ function readOpen(): Record<PaneSection, boolean> {
     return { ...DEFAULT_OPEN };
   }
 }
+
+/** How many events the operational view lists. */
+const RECENT_EVENTS = 12;
 
 const LOG_ORDER_KEY = "zaicode-saipen-log-order-v1";
 
@@ -253,6 +261,9 @@ export function ZaicodeSaipenSidePane({
   const [logOrder, setLogOrder] = useState<ZaicodeLogOrder>(readLogOrder);
   const [ticketOrder, setTicketOrder] = useState<ZaicodeTicketOrder>(readTicketOrder);
   const [findQuery, setFindQuery] = useState("");
+  const level = useZaicodeUiPrefs((state) => state.saipenPanelLevel);
+  const updateUiPrefs = useZaicodeUiPrefs((state) => state.update);
+  const technical = level === "technical";
   // SRC-610:R001: the window's one shared, visibility-aware clock.
   const now = useZaicodeSecondNow(true);
   const [changedAt, setChangedAt] = useState<number | null>(null);
@@ -368,10 +379,12 @@ if (!saipen || saipen.readError) {
   const chipColor = runtime?.color ?? null;
   // SRC-049: find a ticket by id/text, sections sorted by the ticket number by default.
   const allTickets = detail?.tickets ?? [];
-  const tickets = sortZaicodeSaipenTickets(filterZaicodeSaipenTickets(allTickets, findQuery), ticketOrder);
+  const tickets = sortZaicodeSaipenTickets(filterZaicodeSaipenTickets(allTickets, technical ? findQuery : ""), ticketOrder);
   const bySection = (section: ZaicodeSaipenSection) => tickets.filter((ticket) => ticket.section === section);
   const done = bySection("DONE");
-  const log = sortZaicodeLogLines(detail?.log ?? [], logOrder);
+  const log = technical
+    ? sortZaicodeLogLines(detail?.log ?? [], logOrder)
+    : sortZaicodeLogLines(detail?.log ?? [], "newest-first").slice(0, level === "summary" ? 1 : RECENT_EVENTS);
   const stateFields = detail?.state ?? [];
   const ageOfState = isoAge(saipen.updated, now, fmt);
   const live = changedAt !== null && now - changedAt < 15_000;
@@ -453,10 +466,36 @@ if (!saipen || saipen.readError) {
             </span>
           </div>
         ) : null}
+        <div className="flex items-center gap-1">
+          <span className="min-w-0 flex-1 truncate text-foreground-subtlest">
+            {fmt("zaicode.saipenPane.boardCountsLine", { doing: saipen.counts.doing, todo: saipen.counts.todo, blocked: saipen.counts.blocked }).replace(/^·\s*/, "")}
+          </span>
+          <span className="flex shrink-0 gap-px" role="radiogroup" aria-label={fmt("zaicode.saipenPane.level")}>
+            {ZAICODE_SAIPEN_PANEL_LEVELS.map((value) => (
+              <button
+                key={value}
+                type="button"
+                role="radio"
+                aria-checked={level === value}
+                title={fmt(`zaicode.saipenPane.level.${value}Hint`)}
+                data-zaicode-saipen-level={value}
+                className={cn(
+                  "border px-1 leading-4",
+                  level === value
+                    ? "border-[var(--zaicode-highlight,var(--color-border-hover))] bg-selected text-foreground"
+                    : "border-border text-foreground-subtle hover:bg-hover hover:text-foreground",
+                )}
+                onClick={() => updateUiPrefs({ saipenPanelLevel: value })}
+              >
+                {fmt(`zaicode.saipenPane.level.${value}`)}
+              </button>
+            ))}
+          </span>
+        </div>
       </div>
 
       {/* Find: tickets by id or text (SRC-049), plus the section sort order */}
-      <div className="flex shrink-0 items-center gap-1 border-b border-border px-2 py-1">
+      {technical ? <div className="flex shrink-0 items-center gap-1 border-b border-border px-2 py-1">
         <input
           value={findQuery}
           onChange={(event) => setFindQuery(event.target.value)}
@@ -491,16 +530,16 @@ if (!saipen || saipen.readError) {
         >
           {ticketOrder === "number" ? "T-1…9" : fmt("zaicode.saipenSidePane.board")}
         </button>
-      </div>
+      </div> : null}
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         {/* STATE */}
-        <SectionHeader
+        {technical ? <SectionHeader
           open={open.state}
           onToggle={() => toggle("state")}
           title={<>STATE{lastEvent ? <span className="text-foreground-subtlest"> · {lastEvent}</span> : null}</>}
-        />
-        {open.state ? (
+        /> : null}
+        {technical && open.state ? (
           <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 px-2 py-1 text-[11px]">
             {stateFields.map(([key, value]) => (
               <div key={key} className="contents">
@@ -521,7 +560,7 @@ if (!saipen || saipen.readError) {
         ) : null}
 
         {/* BOARD */}
-        <SectionHeader
+        {level === "summary" ? null : <SectionHeader
           open={open.board}
           onToggle={() => toggle("board")}
           title={
@@ -534,12 +573,14 @@ if (!saipen || saipen.readError) {
               </span>
             </>
           }
-        />
-        {open.board ? (
+        />}
+        {level !== "summary" && open.board ? (
           <div className="py-0.5">
             {(["DOING", "TODO", "BLOCKED"] as const).map((section) => {
               const rows = bySection(section);
               const meta = SECTION_META[section];
+              // Outside the technical view an empty section says nothing the counts above do not.
+              if (!technical && rows.length === 0) return null;
               return (
                 <div key={section}>
                   <div className="flex items-center gap-1 px-2 pt-1 text-[10px] tracking-wide" style={{ color: meta.color }}>
@@ -563,7 +604,7 @@ if (!saipen || saipen.readError) {
                 </div>
               );
             })}
-            <button
+            {technical ? <button
               type="button"
               className="flex w-full items-center gap-1 px-2 pt-1 text-left text-[10px] tracking-wide hover:text-foreground"
               style={{ color: SECTION_META.DONE.color }}
@@ -577,8 +618,8 @@ if (!saipen || saipen.readError) {
                   {fmt("zaicode.saipenPane.lastDoneLine", { id: done[0].id, title: done[0].title })}
                 </span>
               ) : null}
-            </button>
-            {open.done ? (
+            </button> : null}
+            {technical && open.done ? (
               <ul>
                 {done.map((ticket) => (
                   <TicketRow
@@ -594,16 +635,17 @@ if (!saipen || saipen.readError) {
         ) : null}
 
         {/* LOG */}
-        <SectionHeader
+        {level === "summary" ? null : <SectionHeader
           open={open.log}
           onToggle={() => toggle("log")}
           title={
             <>
-              LOG <span className="text-foreground-subtlest">{fmt("zaicode.saipenPane.logLastLine", { count: log.length })}</span>
+              {technical ? "LOG" : fmt("zaicode.saipenPane.recentEvents")}{" "}
+              <span className="text-foreground-subtlest">{fmt("zaicode.saipenPane.logLastLine", { count: log.length })}</span>
             </>
           }
           right={
-            open.log ? (
+            open.log && technical ? (
               <span className="flex shrink-0 items-center gap-2">
                 <button
                   type="button"
@@ -622,9 +664,9 @@ if (!saipen || saipen.readError) {
               </span>
             ) : null
           }
-        />
-        {open.log ? (
-          <ol ref={logRef} className="max-h-[50vh] overflow-y-auto py-0.5 font-mono text-[11px] leading-4">
+        />}
+        {level === "summary" || open.log ? (
+          <ol ref={technical ? logRef : undefined} className="max-h-[50vh] overflow-y-auto py-0.5 font-mono text-[11px] leading-4">
             {log.map((line) => (
               <li
                 key={line.key}

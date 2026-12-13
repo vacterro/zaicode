@@ -174,7 +174,10 @@ test("SRC-112: auto-continuation reuses the sidebar Auto switch, off by default"
   // Auto-collect moved to background supervisor (T-505): composer no longer owns the effect.
   // The chip only provides the manual Collect button; background supervisor handles auto.
   assert.equal(chip.includes("useEffect"), false);
-  assert.equal(/zaicodeOutboxCollectGuard\.collect\(workspaceKey, outbox\.packages/.test(chip), false);
+  assert.equal(
+    /zaicodeOutboxCollectGuard\.collect\(workspaceKey, outbox\.packages/.test(chip),
+    false,
+  );
 });
 
 test("SRC-113: Full shows a ticked entry whatever its own condition says", () => {
@@ -211,21 +214,32 @@ test("SRC-113: the preference survives a stored value from an older build", () =
 });
 
 test("SRC-113: every call site passes the preference, so the switch reaches the screen", () => {
+  // T-802: the bars share one hook, which reads the preference once for all of them.
   for (const file of [
     "../src/zaicode/ZaicodeFooterTools.tsx",
     "../src/zaicode/ZaicodeHeaderToolbar.tsx",
     "../src/zaicode/ZaicodeSidebarNavBlock.tsx",
-    "../src/zaicode/ZaicodeSidebarHeaderTools.tsx",
+    "../src/zaicode/ZaicodeTitleTools.tsx",
   ]) {
     const source = sourceOf(file);
-    assert.match(source, /actionView/, `${file} must read the preference`);
-    assert.match(source, /view: actionView/, `${file} must pass it into the rule`);
-    assert.equal(
-      (source.match(/isZaicodeLayoutEntryShown\(/g) ?? []).length,
-      1,
-      `${file} has one call site; all of them must be covered`,
+    assert.match(
+      source,
+      /= useZaicodeLayoutBar</,
+      `${file} must draw its buttons through the shared bar`,
     );
+    assert.doesNotMatch(source, /isZaicodeLayoutEntryShown/, `${file} must not decide on its own`);
   }
+  const bar = sourceOf("../src/zaicode/ZaicodeLayoutBar.tsx");
+  assert.match(bar, /useZaicodeUiPrefs\(\(state\) => state\.actionView\)/);
+  assert.equal(
+    (bar.match(/zaicodeLayoutRows\(list, \{ working, hover, view, relevant \}\)/g) ?? []).length,
+    1,
+  );
+  const single = sourceOf("../src/zaicode/ZaicodeSidebarHeaderTools.tsx");
+  assert.match(
+    single,
+    /isZaicodeLayoutEntryShown\(entry, \{ working: sessions\.length, hover: true, view: actionView \}\)/,
+  );
 });
 
 test("T-630: the inert Compact/Full toggle is gone from the header", () => {

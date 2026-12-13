@@ -1,25 +1,38 @@
-import { useState } from "react";
-import { ChevronDown, ChevronUp, GripVertical, Pencil } from "lucide-react";
+import { useRef, useState } from "react";
+import { ChevronDown, ChevronUp, Ellipsis, GripVertical, Pencil } from "lucide-react";
 import { cn } from "@/components/lib/utils.js";
 import { Checkbox } from "@/components/ui/checkbox.js";
 import { ZaicodeIcon, setZaicodeIconOverride, useZaicodeIconOverrides, type ZaicodeIconSlot } from "./zaicodeIconSlots.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu.js";
+import { ZaicodeLayoutElementMenuItems } from "./ZaicodeLayoutElementMenu.js";
 import {
+  ZAICODE_LAYOUT_BARS,
+  ZAICODE_LAYOUT_GROUPS_MAX,
   ZAICODE_LAYOUT_LABEL_MAX,
+  ZAICODE_LAYOUT_RELEVANT_IDS,
   ZAICODE_LAYOUT_WHENS,
+  createZaicodeLayoutGroup,
+  dropZaicodeLayoutEntry,
+  isZaicodeLayoutGroupRef,
   normalizeZaicodeLayoutWhen,
-  type ZaicodeLayoutWhen,
-  moveZaicodeLayoutEntry,
-  placeZaicodeLayoutEntry,
+  patchZaicodeLayoutEntry,
+  shiftZaicodeLayoutEntry,
   useZaicodeLayout,
-  ZAICODE_HEADER_TOOLS,
-  ZAICODE_NAV_ITEMS,
+  zaicodeLayoutEditorRows,
+  zaicodeLayoutGroupIcon,
+  zaicodeLayoutGroupLabel,
+  zaicodeLayoutGroupRef,
+  type ZaicodeLayoutBarId,
   type ZaicodeLayoutEntry,
+  type ZaicodeLayoutGroupRef,
   type ZaicodeLayoutItemDef,
+  type ZaicodeLayoutList,
 } from "./zaicodeLayoutPrefs.js";
 
 /** T-134: which icon slot each button / line draws (a button looks the same in the header and the footer). */
 const TOOL_ICON_SLOTS: Readonly<Record<string, ZaicodeIconSlot>> = {
+  usage: "tool.usage",
   home: "tool.home",
   back: "tool.back",
   forward: "tool.forward",
@@ -51,11 +64,12 @@ const NAV_ICON_SLOTS: Readonly<Record<string, ZaicodeIconSlot>> = {
   settings: "nav.settings",
 };
 
-const WHEN_LABELS: Record<ZaicodeLayoutWhen, { label: string; hint: string; labelId: string; hintId: string }> = {
-  always: { label: "always", hint: "Always on screen", labelId: "zaicode.layout.when.always.label", hintId: "zaicode.layout.when.always.hint" },
-  working: { label: "working", hint: "Only while at least one session works", labelId: "zaicode.layout.when.working.label", hintId: "zaicode.layout.when.working.hint" },
-  idle: { label: "idle", hint: "Only while nothing works", labelId: "zaicode.layout.when.idle.label", hintId: "zaicode.layout.when.idle.hint" },
-  hover: { label: "hover", hint: "Only while the pointer is over this row: a clean sidebar, every button one move away", labelId: "zaicode.layout.when.hover.label", hintId: "zaicode.layout.when.hover.hint" },
+/** Which icon slots the rows of each bar can give away. The title bar's widgets draw their own faces. */
+const BAR_ICON_SLOTS: Readonly<Record<ZaicodeLayoutBarId, Readonly<Record<string, ZaicodeIconSlot>>>> = {
+  header: TOOL_ICON_SLOTS,
+  nav: NAV_ICON_SLOTS,
+  footer: FOOTER_ICON_SLOTS,
+  title: {},
 };
 
 /** The icon cell of a row: shows the element's icon; a click opens the inline field below. */
@@ -103,182 +117,218 @@ function IconField({ slot, label }: { slot: ZaicodeIconSlot; label: string }) {
   );
 }
 
+const ROW_BUTTON = "flex size-4 items-center justify-center text-foreground-subtle hover:bg-hover disabled:opacity-30";
+
 /**
- * Edits one ordered list of buttons / menu lines: tick to show, drag the grip
- * (or ▲▼) to move, the icon to give it your own, "when" for the moments it
- * shows (T-134). Used in the right-click panels and in Settings -> Layout.
+ * Edits one bar: tick to show, drag the grip (or ▲▼) to move, drop a tool on a
+ * group to put it inside, the icon to give it your own, "when" for the moments
+ * it shows (T-134), and ⋯ for everything else the element's own right-click
+ * menu does (T-802) -- so the whole layout can be arranged from the keyboard.
+ * Used in the right-click panels and in Settings -> Layout.
  */
-export function ZaicodeLayoutListEditor<T extends string>({
-  list,
-  defs,
-  onChange,
-  onReset,
-  renamable = false,
-  iconSlots,
-}: {
-  list: readonly ZaicodeLayoutEntry<T>[];
-  defs: readonly ZaicodeLayoutItemDef<T>[];
-  onChange: (next: ZaicodeLayoutEntry<T>[]) => void;
-  onReset: () => void;
-  /** SRC-044: lines can carry the operator's own names (double-click or ✎). */
-  renamable?: boolean;
-  /** T-134: id -> icon slot, for the rows that draw one. */
-  iconSlots?: Readonly<Record<string, ZaicodeIconSlot>>;
-}) {
+export function ZaicodeLayoutBarEditor({ bar, renameId = null }: { bar: ZaicodeLayoutBarId; renameId?: string | null }) {
   const { intl } = useZCodeIntl();
   const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
-  const [dragging, setDragging] = useState<T | null>(null);
-  const [iconOpen, setIconOpen] = useState<T | null>(null);
-  const [renaming, setRenaming] = useState<T | null>(null);
-  const rename = (id: T, text: string) => {
+  const { key, defs } = ZAICODE_LAYOUT_BARS[bar];
+  const list = useZaicodeLayout((state) => state[key]) as ZaicodeLayoutList<string>;
+  const setBar = useZaicodeLayout((state) => state.setBar);
+  const resetBar = useZaicodeLayout((state) => state.resetBar);
+  const undo = useZaicodeLayout((state) => state.undo);
+  const canUndo = useZaicodeLayout((state) => state.undoStack.length > 0);
+  const [dragging, setDragging] = useState<string | null>(null);
+  const [over, setOver] = useState<string | null>(null);
+  const [iconOpen, setIconOpen] = useState<string | null>(null);
+  const [renaming, setRenaming] = useState<string | null>(renameId);
+  // A name being typed keeps the focus when the ⋯ menu that asked for it closes.
+  const renameAsked = useRef(false);
+  const write = (next: ZaicodeLayoutList<string>) => setBar(bar, next);
+  const builtinName = (entry: ZaicodeLayoutEntry<string>): string => {
+    if (isZaicodeLayoutGroupRef(entry.id)) return zaicodeLayoutGroupLabel({ id: entry.id }, fmt);
+    const def = (defs as readonly ZaicodeLayoutItemDef<string>[]).find((item) => item.id === entry.id);
+    return def ? fmt(def.labelId) : entry.id;
+  };
+  const hintOf = (entry: ZaicodeLayoutEntry<string>): string => {
+    const def = (defs as readonly ZaicodeLayoutItemDef<string>[]).find((item) => item.id === entry.id);
+    return def ? fmt(def.hintId) : fmt("zaicode.layout.editor.groupHint");
+  };
+  const rename = (entry: ZaicodeLayoutEntry<string>, text: string) => {
     const label = text.trim().slice(0, ZAICODE_LAYOUT_LABEL_MAX);
-    onChange(
-      list.map((item) => {
-        if (item.id !== id) return item;
-        const { label: _old, ...rest } = item;
-        const def = defOf(id);
-        const baseline = def ? fmt(def.labelId) : "";
-        return label && label !== baseline && label !== def?.label ? { ...rest, label } : rest;
-      }),
-    );
+    const next = label && label !== builtinName(entry) ? label : undefined;
+    if (next !== entry.label) write(patchZaicodeLayoutEntry(list, entry.id, { label: next }));
     setRenaming(null);
   };
-  const [over, setOver] = useState<number | null>(null);
-  const defOf = (id: T) => defs.find((def) => def.id === id);
+  const addGroup = () => {
+    const made = createZaicodeLayoutGroup(list, { label: "" });
+    if (!made) return;
+    write(made.list);
+    setRenaming(zaicodeLayoutGroupRef(made.groupId));
+  };
+  const groups = list.filter((entry) => isZaicodeLayoutGroupRef(entry.id)).length;
   return (
-    <div className="flex flex-col gap-px text-ui-xs">
-      {list.map((entry, index) => {
-        const def = defOf(entry.id);
-        if (!def) return null;
-        const slot = iconSlots?.[entry.id] ?? null;
+    <div className="flex flex-col gap-px text-ui-xs" data-zaicode-layout-editor={bar}>
+      {zaicodeLayoutEditorRows(list).map(({ entry, depth }) => {
+        const group = isZaicodeLayoutGroupRef(entry.id);
+        const slot = group ? null : (BAR_ICON_SLOTS[bar][entry.id] ?? null);
+        const name = builtinName(entry);
         const when = normalizeZaicodeLayoutWhen(entry.when);
         return (
-          <div key={entry.id} className="flex flex-col">
-          <div
-            draggable
-            onDragStart={(event) => {
-              setDragging(entry.id);
-              event.dataTransfer.effectAllowed = "move";
-            }}
-            onDragOver={(event) => {
-              if (dragging === null) return;
-              event.preventDefault();
-              setOver(index);
-            }}
-            onDrop={(event) => {
-              event.preventDefault();
-              if (dragging !== null) onChange(placeZaicodeLayoutEntry(list, dragging, index));
-              setDragging(null);
-              setOver(null);
-            }}
-            onDragEnd={() => {
-              setDragging(null);
-              setOver(null);
-            }}
-            className={cn(
-              "flex items-center gap-1 border px-1 py-px",
-              over === index && dragging !== null ? "border-[var(--zaicode-highlight,var(--color-border-hover))]" : "border-transparent",
-              dragging === entry.id && "opacity-50",
-            )}
-            title={fmt(def.hintId)}
-          >
-            <GripVertical className="size-3 shrink-0 cursor-grab text-foreground-subtlest" />
-            <Checkbox
-              checked={entry.visible}
-              aria-label={fmt("zaicode.layout.editor.showLabel", { label: fmt(def.labelId) })}
-              onCheckedChange={(val) =>
-                onChange(list.map((item) => (item.id === entry.id ? { ...item, visible: Boolean(val) } : item)))
-              }
-            />
-            {slot ? (
-              <IconCell slot={slot} label={fmt(def.labelId)} open={iconOpen === entry.id} onToggle={() => setIconOpen(iconOpen === entry.id ? null : entry.id)} />
-            ) : (
-              <span className="size-5 shrink-0" />
-            )}
-            {renaming === entry.id ? (
-              <input
-                autoFocus
-                className="min-w-0 flex-1 border border-border bg-background px-0.5 text-foreground"
-                defaultValue={entry.label ?? fmt(def.labelId)}
-                maxLength={ZAICODE_LAYOUT_LABEL_MAX}
-                aria-label={fmt("zaicode.layout.editor.nameOf", { label: fmt(def.labelId) })}
-                onBlur={(event) => rename(entry.id, event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") rename(entry.id, event.currentTarget.value);
-                  if (event.key === "Escape") setRenaming(null);
-                }}
+          <div key={entry.id} className={cn("flex flex-col", depth === 1 && "pl-4")} data-zaicode-layout-row={entry.id}>
+            <div
+              draggable
+              onDragStart={(event) => {
+                setDragging(entry.id);
+                event.dataTransfer.effectAllowed = "move";
+              }}
+              onDragOver={(event) => {
+                if (dragging === null) return;
+                event.preventDefault();
+                setOver(entry.id);
+              }}
+              onDrop={(event) => {
+                event.preventDefault();
+                if (dragging !== null && dragging !== entry.id) write(dropZaicodeLayoutEntry(list, dragging, entry.id));
+                setDragging(null);
+                setOver(null);
+              }}
+              onDragEnd={() => {
+                setDragging(null);
+                setOver(null);
+              }}
+              className={cn(
+                "flex items-center gap-1 border px-1 py-px",
+                over === entry.id && dragging !== null ? "border-[var(--zaicode-highlight,var(--color-border-hover))]" : "border-transparent",
+                dragging === entry.id && "opacity-50",
+              )}
+              title={hintOf(entry)}
+            >
+              <GripVertical className="size-3 shrink-0 cursor-grab text-foreground-subtlest" />
+              <Checkbox
+                checked={entry.visible}
+                aria-label={fmt("zaicode.layout.editor.showLabel", { label: name })}
+                onCheckedChange={(value) => write(patchZaicodeLayoutEntry(list, entry.id, { visible: Boolean(value) }))}
               />
-            ) : (
-              <span
-                className={cn("min-w-0 flex-1 truncate", entry.visible ? "text-foreground" : "text-foreground-subtlest")}
-                title={entry.label ? fmt("zaicode.layout.editor.builtInNameTitle", { own: entry.label, label: fmt(def.labelId) }) : fmt(def.hintId)}
-                onDoubleClick={renamable ? () => setRenaming(entry.id) : undefined}
-              >
-                {entry.label ?? fmt(def.labelId)}
-              </span>
-            )}
-            {renamable && renaming !== entry.id ? (
+              {slot ? (
+                <IconCell slot={slot} label={name} open={iconOpen === entry.id} onToggle={() => setIconOpen(iconOpen === entry.id ? null : entry.id)} />
+              ) : (
+                <span className="flex size-5 shrink-0 items-center justify-center text-foreground-subtle">
+                  {group ? <ZaicodeIcon slot={zaicodeLayoutGroupIcon(entry as ZaicodeLayoutEntry<ZaicodeLayoutGroupRef>)} className="size-3.5" /> : null}
+                </span>
+              )}
+              {renaming === entry.id ? (
+                <input
+                  autoFocus
+                  className="min-w-0 flex-1 border border-border bg-background px-0.5 text-foreground"
+                  defaultValue={entry.label ?? name}
+                  maxLength={ZAICODE_LAYOUT_LABEL_MAX}
+                  aria-label={fmt("zaicode.layout.editor.nameOf", { label: name })}
+                  onFocus={(event) => event.currentTarget.select()}
+                  onBlur={(event) => rename(entry, event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") rename(entry, event.currentTarget.value);
+                    if (event.key === "Escape") {
+                      event.stopPropagation();
+                      setRenaming(null);
+                    }
+                  }}
+                />
+              ) : (
+                <span
+                  className={cn("min-w-0 flex-1 truncate", entry.visible ? "text-foreground" : "text-foreground-subtlest", group && "font-semibold")}
+                  title={entry.label ? fmt("zaicode.layout.editor.builtInNameTitle", { own: entry.label, label: name }) : hintOf(entry)}
+                  onDoubleClick={() => setRenaming(entry.id)}
+                >
+                  {entry.label ?? name}
+                </span>
+              )}
+              {renaming !== entry.id ? (
+                <button
+                  type="button"
+                  aria-label={fmt("zaicode.layout.editor.renameLabel", { label: name })}
+                  title={fmt("zaicode.layout.editor.renameTitle")}
+                  className={ROW_BUTTON}
+                  onClick={() => setRenaming(entry.id)}
+                >
+                  <Pencil className="size-3" />
+                </button>
+              ) : null}
               <button
                 type="button"
-                aria-label={fmt("zaicode.layout.editor.renameLabel", { label: fmt(def.labelId) })}
-                title={fmt("zaicode.layout.editor.renameTitle")}
-                className="flex size-4 items-center justify-center text-foreground-subtle hover:bg-hover"
-                onClick={() => setRenaming(entry.id)}
+                aria-label={fmt("zaicode.layout.editor.moveUp")}
+                disabled={!canShift(list, entry, -1)}
+                className={ROW_BUTTON}
+                onClick={() => write(shiftZaicodeLayoutEntry(list, entry.id, -1, { hidden: true }))}
               >
-                <Pencil className="size-3" />
+                <ChevronUp className="size-3" />
               </button>
-            ) : null}
-            <button
-              type="button"
-              aria-label={fmt("zaicode.layout.editor.moveUp")}
-              disabled={index === 0}
-              className="flex size-4 items-center justify-center text-foreground-subtle hover:bg-hover disabled:opacity-30"
-              onClick={() => onChange(moveZaicodeLayoutEntry(list, entry.id, -1))}
-            >
-              <ChevronUp className="size-3" />
-            </button>
-            <button
-              type="button"
-              aria-label={fmt("zaicode.layout.editor.moveDown")}
-              disabled={index === list.length - 1}
-              className="flex size-4 items-center justify-center text-foreground-subtle hover:bg-hover disabled:opacity-30"
-              onClick={() => onChange(moveZaicodeLayoutEntry(list, entry.id, 1))}
-            >
-              <ChevronDown className="size-3" />
-            </button>
-            <select
-              className={cn(
-                "shrink-0 border bg-background px-0.5 text-[10px]",
-                when === "always" ? "border-border text-foreground-subtlest" : "border-[var(--zaicode-highlight,var(--color-border-hover))] text-foreground",
-              )}
-              value={when}
-              aria-label={fmt("zaicode.layout.editor.whenShows", { label: fmt(def.labelId) })}
-              title={fmt("zaicode.layout.editor.whenShowsHint", { hint: fmt(WHEN_LABELS[when].hintId) })}
-              onChange={(event) => {
-                const next = normalizeZaicodeLayoutWhen(event.target.value);
-                onChange(
-                  list.map((item) => {
-                    if (item.id !== entry.id) return item;
-                    const { when: _old, ...rest } = item;
-                    return next === "always" ? rest : { ...rest, when: next };
-                  }),
-                );
-              }}
-            >
-              {ZAICODE_LAYOUT_WHENS.map((value) => (
-                <option key={value} value={value} title={fmt(WHEN_LABELS[value].hintId)}>
-                  {fmt(WHEN_LABELS[value].labelId)}
-                </option>
-              ))}
-            </select>
-          </div>
-          {slot && iconOpen === entry.id ? <IconField slot={slot} label={fmt(def.labelId)} /> : null}
+              <button
+                type="button"
+                aria-label={fmt("zaicode.layout.editor.moveDown")}
+                disabled={!canShift(list, entry, 1)}
+                className={ROW_BUTTON}
+                onClick={() => write(shiftZaicodeLayoutEntry(list, entry.id, 1, { hidden: true }))}
+              >
+                <ChevronDown className="size-3" />
+              </button>
+              <select
+                className={cn(
+                  "shrink-0 border bg-background px-0.5 text-[10px]",
+                  when === "always" ? "border-border text-foreground-subtlest" : "border-[var(--zaicode-highlight,var(--color-border-hover))] text-foreground",
+                )}
+                value={when}
+                aria-label={fmt("zaicode.layout.editor.whenShows", { label: name })}
+                title={fmt("zaicode.layout.editor.whenShowsHint", { hint: fmt(`zaicode.layout.when.${when}.hint`) })}
+                onChange={(event) => {
+                  const next = normalizeZaicodeLayoutWhen(event.target.value);
+                  write(patchZaicodeLayoutEntry(list, entry.id, next === "always" ? { when: undefined } : { when: next, pinned: undefined }));
+                }}
+              >
+                {ZAICODE_LAYOUT_WHENS.filter((value) => value !== "relevant" || ZAICODE_LAYOUT_RELEVANT_IDS.has(entry.id)).map((value) => (
+                  <option key={value} value={value} title={fmt(`zaicode.layout.when.${value}.hint`)}>
+                    {fmt(`zaicode.layout.when.${value}.label`)}
+                  </option>
+                ))}
+              </select>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button type="button" aria-label={fmt("zaicode.layout.editor.moreOf", { label: entry.label ?? name })} title={fmt("zaicode.layout.editor.moreTitle")} className={ROW_BUTTON}>
+                    <Ellipsis className="size-3" />
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent
+                  className="w-56"
+                  align="end"
+                  onCloseAutoFocus={(event) => {
+                    if (renameAsked.current) event.preventDefault();
+                    renameAsked.current = false;
+                  }}
+                >
+                  <ZaicodeLayoutElementMenuItems
+                    bar={bar}
+                    id={entry.id}
+                    onRename={(id) => {
+                      renameAsked.current = true;
+                      setRenaming(id);
+                    }}
+                  />
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+            {slot && iconOpen === entry.id ? <IconField slot={slot} label={name} /> : null}
           </div>
         );
       })}
-      <div className="mt-1 flex justify-between gap-2 text-foreground-subtlest">
-        <span>{fmt("zaicode.layout.editor.footerHelp")}{renamable ? fmt("zaicode.layout.editor.renameHelp") : ""}</span>
-        <button type="button" className="border border-border px-1 text-foreground-subtle hover:bg-hover" onClick={onReset}>
+      <div className="mt-1 text-foreground-subtlest">
+        {fmt("zaicode.layout.editor.footerHelp")}
+        {fmt("zaicode.layout.editor.renameHelp")}
+      </div>
+      <div className="mt-1 flex flex-wrap justify-end gap-1">
+        <button type="button" className={FOOT_BUTTON} disabled={groups >= ZAICODE_LAYOUT_GROUPS_MAX} onClick={addGroup}>
+          {fmt("zaicode.layout.menu.newGroupOwn")}
+        </button>
+        <button type="button" className={FOOT_BUTTON} disabled={!canUndo} onClick={undo}>
+          {fmt("zaicode.layout.menu.undo")}
+        </button>
+        <button type="button" className={FOOT_BUTTON} onClick={() => resetBar(bar)}>
           {fmt("zaicode.layout.editor.defaultsWord")}
         </button>
       </div>
@@ -286,31 +336,25 @@ export function ZaicodeLayoutListEditor<T extends string>({
   );
 }
 
+const FOOT_BUTTON = "border border-border px-1 text-foreground-subtle hover:bg-hover disabled:opacity-40";
+
+/** Whether ▲ / ▼ has anywhere to go: past a neighbour on the bar, or inside the same group. */
+function canShift(list: ZaicodeLayoutList<string>, entry: ZaicodeLayoutEntry<string>, direction: -1 | 1): boolean {
+  const peers = list.filter((item) => item.group === entry.group);
+  const at = peers.findIndex((item) => item.id === entry.id) + direction;
+  return at >= 0 && at < peers.length;
+}
+
 export function ZaicodeHeaderToolsEditor() {
-  const layout = useZaicodeLayout();
-  return (
-    <ZaicodeLayoutListEditor
-      list={layout.headerTools}
-      defs={ZAICODE_HEADER_TOOLS}
-      onChange={layout.setHeaderTools}
-      onReset={layout.resetHeaderTools}
-      iconSlots={TOOL_ICON_SLOTS}
-    />
-  );
+  return <ZaicodeLayoutBarEditor bar="header" />;
 }
 
 export function ZaicodeNavItemsEditor() {
-  const layout = useZaicodeLayout();
-  return (
-    <ZaicodeLayoutListEditor
-      list={layout.navItems}
-      defs={ZAICODE_NAV_ITEMS}
-      onChange={layout.setNavItems}
-      onReset={layout.resetNavItems}
-      renamable
-      iconSlots={NAV_ICON_SLOTS}
-    />
-  );
+  return <ZaicodeLayoutBarEditor bar="nav" />;
+}
+
+export function ZaicodeTitleToolsEditor() {
+  return <ZaicodeLayoutBarEditor bar="title" />;
 }
 
 /** The footer list uses the same row editor; its gear draws the footer's own slot. */

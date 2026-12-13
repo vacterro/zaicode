@@ -11,6 +11,7 @@ import { ZaicodeSaimailHeaderButton } from "@/zaicode/ZaicodeSaimailHeaderButton
 import { ZaicodeLimitMeter } from "@/zaicode/ZaicodeLimitMeter.js";
 import { ZaicodeTopbarClock } from "@/zaicode/ZaicodeTopbarClock.js";
 import { ZaicodeResetTimer } from "@/zaicode/ZaicodeResetTimer.js";
+import { ZaicodeTitleTools, useZaicodeSaimailUnreadOnly } from "@/zaicode/ZaicodeTitleTools.js";
 
 export type { WorkspaceHeaderActionSectionProps } from "@/WorkspaceHeaderSections/shared.js";
 
@@ -37,6 +38,7 @@ export function WorkspaceHeaderActionSection({
   // ZAICODE：标题栏首位留给 SAIMAIL 信封（操作员最常看的信号），
   // 「在编辑器/资源管理器中打开」移到终端按钮之后。
   const zaicode = isZaicodeProductMode();
+  const saimailUnreadOnly = useZaicodeSaimailUnreadOnly();
   const editorButtons =
     variant === "task" ? (
       <WorkspaceEditorButtonGroup
@@ -47,6 +49,14 @@ export function WorkspaceHeaderActionSection({
         onSelectedEditorChange={onSelectedEditorChange}
       />
     ) : null;
+  const terminalButton = (
+    <WorkspaceTerminalToggleButton
+      isTerminalOpen={isTerminalOpen}
+      onToggleTerminal={onToggleTerminal}
+      disabledReason={readOnlyReason}
+      useWindowsCaptionSpacing={useWindowsCaptionSpacing}
+    />
+  );
   return (
     <div
       className={cn(
@@ -57,28 +67,30 @@ export function WorkspaceHeaderActionSection({
       )}
     >
       {zaicode ? (
-        <span className="contents @max-[680px]/workspace-header:hidden">
-          <ZaicodeTopbarClock useWindowsCaptionSpacing={useWindowsCaptionSpacing} yieldToTitle={variant === "task"} />
-        </span>
-      ) : null}
-      {zaicode ? (
-        <span className="contents @max-[580px]/workspace-header:hidden">
-          <ZaicodeResetTimer useWindowsCaptionSpacing={useWindowsCaptionSpacing} />
-        </span>
-      ) : null}
-      {zaicode ? (
-        <span className="contents @max-[580px]/workspace-header:hidden">
-          <ZaicodeLimitMeter useWindowsCaptionSpacing={useWindowsCaptionSpacing} />
-        </span>
-      ) : null}
-      {zaicode && workspaceAbsPath ? (
-        <span className="contents @max-[420px]/workspace-header:hidden">
-          <ZaicodeSaimailHeaderButton
-            workspacePath={workspaceAbsPath}
-            workspaceIdentity={workspaceIdentity}
-            useWindowsCaptionSpacing={useWindowsCaptionSpacing}
-          />
-        </span>
+        <ZaicodeTitleTools
+          useWindowsCaptionSpacing={useWindowsCaptionSpacing}
+          tools={{
+            clock: (
+              <ZaicodeTopbarClock
+                useWindowsCaptionSpacing={useWindowsCaptionSpacing}
+                yieldToTitle={variant === "task"}
+              />
+            ),
+            resets: <ZaicodeResetTimer useWindowsCaptionSpacing={useWindowsCaptionSpacing} />,
+            limits: <ZaicodeLimitMeter useWindowsCaptionSpacing={useWindowsCaptionSpacing} />,
+            saimail: workspaceAbsPath ? (
+              <ZaicodeSaimailHeaderButton
+                workspacePath={workspaceAbsPath}
+                workspaceIdentity={workspaceIdentity}
+                useWindowsCaptionSpacing={useWindowsCaptionSpacing}
+                unreadOnly={saimailUnreadOnly}
+              />
+            ) : null,
+            // 远程控制移动端头部空间过窄，终端入口在这里会和核心操作争抢宽度。
+            terminal: simplifyForNarrowRemote ? null : terminalButton,
+            editor: editorButtons,
+          }}
+        />
       ) : null}
       {zaicode ? null : editorButtons}
       {/* 分享发布接口依赖登录态；未登录时隐藏入口，避免用户打开后只能得到鉴权失败。
@@ -89,25 +101,13 @@ export function WorkspaceHeaderActionSection({
           useWindowsCaptionSpacing={useWindowsCaptionSpacing}
         />
       ) : null}
-      {!simplifyForNarrowRemote ? (
+      {/* ZAICODE：帮助菜单移入左下角用户菜单（Help & about），终端与编辑器按钮在 ZaicodeTitleTools 里。 */}
+      {!zaicode && !simplifyForNarrowRemote ? (
         <>
-          {/* ZAICODE：帮助菜单移入左下角用户菜单（Help & about），标题栏这组只留 SAIMAIL 信封。 */}
-          {!hideHelpMenu && !zaicode ? (
-            <WorkspaceHelpMenuButton isDesktop={Boolean(isDesktop)} />
-          ) : null}
+          {!hideHelpMenu ? <WorkspaceHelpMenuButton isDesktop={Boolean(isDesktop)} /> : null}
           {/* 远程控制移动端头部空间过窄，终端入口在这里会和核心操作争抢宽度。*/}
-          <span className={cn(zaicode && "contents @max-[420px]/workspace-header:hidden")}>
-            <WorkspaceTerminalToggleButton
-              isTerminalOpen={isTerminalOpen}
-              onToggleTerminal={onToggleTerminal}
-              disabledReason={readOnlyReason}
-              useWindowsCaptionSpacing={useWindowsCaptionSpacing}
-            />
-          </span>
+          {terminalButton}
         </>
-      ) : null}
-      {zaicode ? (
-        <span className="contents @max-[500px]/workspace-header:hidden">{editorButtons}</span>
       ) : null}
       {/* 远程控制移动端只保留图标，避免 diff 数字把按钮撑宽导致标题拥挤。 */}
       {!isSidePaneOpen ? (

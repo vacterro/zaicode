@@ -195,6 +195,16 @@ function createWebPlatform(): IPlatformService {
       if (!navigator.clipboard?.writeText) throw new Error("Clipboard unavailable in this browser");
       await navigator.clipboard.writeText(text);
     },
+    // T-826: a page may read the clipboard only with the visitor's leave; a refusal leaves the box as it was.
+    pasteIntoFocused: navigator.clipboard?.readText
+      ? async () => {
+          const clipboardData = new DataTransfer();
+          clipboardData.setData("text/plain", await navigator.clipboard.readText());
+          document.activeElement?.dispatchEvent(
+            new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }),
+          );
+        }
+      : undefined,
     canSelectFilePath: false,
     // Web 端无法打开系统目录选择框
     selectDirectory: () => Promise.resolve(null),

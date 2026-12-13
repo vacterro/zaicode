@@ -46,7 +46,9 @@ const FIT_PROBE_ATTRIBUTE = "data-composer-fit-probe";
 function bandsMutated(records: readonly MutationRecord[]): boolean {
   for (const record of records) {
     const target =
-      record.target.nodeType === Node.ELEMENT_NODE ? (record.target as Element) : record.target.parentElement;
+      record.target.nodeType === Node.ELEMENT_NODE
+        ? (record.target as Element)
+        : record.target.parentElement;
     if (!target || target.closest(`[${FIT_PROBE_ATTRIBUTE}]`)) continue;
     if (target.closest(BAND_SELECTOR)) return true;
     if (record.type !== "childList") continue;
@@ -72,6 +74,15 @@ function controlBoxes(shell: HTMLElement): ControlBox[] | null {
   if (bands.length === 0) return null;
   const boxes: ControlBox[] = [];
   for (const band of bands) {
+    // T-826: a toolbar the fit ladder put on one line is one row by construction. Its controls are still
+    // laid out for the previous strip width while this ladder walks the levels, and would read as an
+    // overlap that no level can win.
+    if (band.dataset.composerOneLine === "true") {
+      const box = band.getBoundingClientRect();
+      if (box.width > 0 && box.height > 0)
+        boxes.push({ left: box.left, right: box.right, top: box.top, bottom: box.bottom });
+      continue;
+    }
     for (const element of band.querySelectorAll<HTMLElement>(CONTROL_SELECTOR)) {
       const box = element.getBoundingClientRect();
       if (box.width <= 0 || box.height <= 0) continue;

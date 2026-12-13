@@ -130,9 +130,13 @@ test("L1 a layout entry can wait for a moment: while working, while idle, on hov
 
 test("L2 the header, the footer, the menu and the meter all apply the condition", () => {
   // SRC-113 added `view: actionView`: Compact is the unchanged behaviour, Full drops the condition.
-  assert.match(source("zaicode/ZaicodeHeaderToolbar.tsx"), /isZaicodeLayoutEntryShown\(tool, \{ working, hover, view: actionView \}\)/);
-  assert.match(source("zaicode/ZaicodeFooterTools.tsx"), /isZaicodeLayoutEntryShown\(tool, \{ working, hover, view: actionView \}\)/);
-  assert.match(source("zaicode/ZaicodeSidebarNavBlock.tsx"), /isZaicodeLayoutEntryShown\(item, \{ working, hover, view: actionView \}\)/);
+  // T-802: one bar hook applies it for all of them, so a new bar cannot forget it.
+  for (const file of ["ZaicodeHeaderToolbar", "ZaicodeFooterTools", "ZaicodeSidebarNavBlock", "ZaicodeTitleTools"])
+    assert.match(source(`zaicode/${file}.tsx`), /= useZaicodeLayoutBar</, file);
+  const bar = source("zaicode/ZaicodeLayoutBar.tsx");
+  assert.match(bar, /const view = useZaicodeUiPrefs\(\(state\) => state\.actionView\);/);
+  assert.match(bar, /\{ working, hover, view, relevant[^}]*\}/);
+  assert.match(source("zaicode/zaicodeLayoutModel.ts"), /if \(entry\.group \|\| !isZaicodeLayoutEntryShown\(entry, context\)\) continue;/);
   assert.match(source("zaicode/ZaicodeSidebarHeaderTools.tsx"), /isZaicodeLayoutEntryShown\(entry, \{ working: sessions\.length, hover: true, view: actionView \}\)/);
 });
 

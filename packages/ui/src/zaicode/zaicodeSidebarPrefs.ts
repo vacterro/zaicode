@@ -52,11 +52,19 @@ export type ZaicodeResourceIndicatorMode = (typeof ZAICODE_RESOURCE_INDICATOR_MO
  * operator's recommended default; `detailed` adds the date inline. The choice
  * only decides which recorded fields are painted, never how they are measured.
  */
-export const ZAICODE_TIMING_DISPLAY_MODES = ["off", "start", "elapsed", "start-elapsed", "detailed"] as const;
+export const ZAICODE_TIMING_DISPLAY_MODES = [
+  "off",
+  "start",
+  "elapsed",
+  "start-elapsed",
+  "detailed",
+] as const;
 export type ZaicodeTimingDisplayMode = (typeof ZAICODE_TIMING_DISPLAY_MODES)[number];
 export const ZAICODE_RESOURCE_PRESETS = ["balanced", "performance", "eco"] as const;
 export type ZaicodeResourcePreset = (typeof ZAICODE_RESOURCE_PRESETS)[number];
-export const ZAICODE_RESOURCE_REFRESH_MS: Readonly<Record<ZaicodeResourcePreset, { monitor: number; sidebar: number }>> = {
+export const ZAICODE_RESOURCE_REFRESH_MS: Readonly<
+  Record<ZaicodeResourcePreset, { monitor: number; sidebar: number }>
+> = {
   balanced: { monitor: 10_000, sidebar: 20_000 },
   performance: { monitor: 10_000, sidebar: 15_000 },
   eco: { monitor: 30_000, sidebar: 60_000 },
@@ -184,7 +192,23 @@ export interface ZaicodeSidebarPrefs {
   sessionsCondition: ZaicodeSessionsCondition;
   /** Subscription quotas panel under the engine bar (LIMISAW snapshot). */
   showSubscriptionQuotas: boolean;
+  /** T-802: CONTINUE ALL and the automation status. What they do runs either way. */
+  automationView: ZaicodeSidebarBlockView;
+  /** T-802: the engine and model tiles with the quotas under them. */
+  engineView: ZaicodeSidebarBlockView;
+  /** T-802: the project list's own buttons in a row, or behind one View button. */
+  projectToolsView: ZaicodeProjectToolsView;
 }
+
+/** full: the block as it is. summary: one line that opens it. hidden: Settings -> Sidebar brings it back. */
+export type ZaicodeSidebarBlockView = "full" | "summary" | "hidden";
+export const ZAICODE_SIDEBAR_BLOCK_VIEWS: readonly ZaicodeSidebarBlockView[] = [
+  "full",
+  "summary",
+  "hidden",
+];
+export type ZaicodeProjectToolsView = "row" | "menu";
+export const ZAICODE_PROJECT_TOOLS_VIEWS: readonly ZaicodeProjectToolsView[] = ["row", "menu"];
 
 export type ZaicodeSidebarTextSize = 11 | 12 | 13 | 14;
 export type ZaicodeSidebarIconSize = "small" | "normal" | "large";
@@ -254,6 +278,9 @@ export const ZAICODE_SIDEBAR_DEFAULT_PREFS: ZaicodeSidebarPrefs = {
   slotColors: {},
   sessionsCondition: "always",
   showSubscriptionQuotas: true,
+  automationView: "full",
+  engineView: "full",
+  projectToolsView: "row",
 };
 
 export function isZaicodeSlotGroup(value: unknown): value is ZaicodeSlotGroup {
@@ -307,13 +334,21 @@ export function normalizeZaicodeSidebarPrefs(raw: unknown): ZaicodeSidebarPrefs 
       : d.liveHoldMs,
     liveRemainInPosition: flag(r.liveRemainInPosition, d.liveRemainInPosition),
     projectFreshness: pick(r.projectFreshness, ZAICODE_PROJECT_FRESHNESS, d.projectFreshness),
-    resourceIndicators: pick(r.resourceIndicators, ZAICODE_RESOURCE_INDICATOR_MODES, d.resourceIndicators),
+    resourceIndicators: pick(
+      r.resourceIndicators,
+      ZAICODE_RESOURCE_INDICATOR_MODES,
+      d.resourceIndicators,
+    ),
     timingDisplay: pick(r.timingDisplay, ZAICODE_TIMING_DISPLAY_MODES, d.timingDisplay),
     resourcePreset: pick(r.resourcePreset, ZAICODE_RESOURCE_PRESETS, d.resourcePreset),
-    resourceIdleCpuThreshold: typeof r.resourceIdleCpuThreshold === "number" && Number.isFinite(r.resourceIdleCpuThreshold)
-      ? Math.min(100, Math.max(1, r.resourceIdleCpuThreshold)) : d.resourceIdleCpuThreshold,
-    resourceIdleSeconds: typeof r.resourceIdleSeconds === "number" && Number.isFinite(r.resourceIdleSeconds)
-      ? Math.min(3600, Math.max(30, r.resourceIdleSeconds)) : d.resourceIdleSeconds,
+    resourceIdleCpuThreshold:
+      typeof r.resourceIdleCpuThreshold === "number" && Number.isFinite(r.resourceIdleCpuThreshold)
+        ? Math.min(100, Math.max(1, r.resourceIdleCpuThreshold))
+        : d.resourceIdleCpuThreshold,
+    resourceIdleSeconds:
+      typeof r.resourceIdleSeconds === "number" && Number.isFinite(r.resourceIdleSeconds)
+        ? Math.min(3600, Math.max(30, r.resourceIdleSeconds))
+        : d.resourceIdleSeconds,
     showAuditMarks: flag(r.showAuditMarks, d.showAuditMarks),
     projectTitleAlign: pick(
       r.projectTitleAlign,
@@ -360,6 +395,9 @@ export function normalizeZaicodeSidebarPrefs(raw: unknown): ZaicodeSidebarPrefs 
         : {},
     sessionsCondition: pick(r.sessionsCondition, ZAICODE_SESSIONS_CONDITIONS, d.sessionsCondition),
     showSubscriptionQuotas: flag(r.showSubscriptionQuotas, d.showSubscriptionQuotas),
+    automationView: pick(r.automationView, ZAICODE_SIDEBAR_BLOCK_VIEWS, d.automationView),
+    engineView: pick(r.engineView, ZAICODE_SIDEBAR_BLOCK_VIEWS, d.engineView),
+    projectToolsView: pick(r.projectToolsView, ZAICODE_PROJECT_TOOLS_VIEWS, d.projectToolsView),
   };
 }
 
@@ -731,7 +769,7 @@ export function selectReconcileRows(
       now,
     ),
   );
-};
+}
 
 /** Running sessions of one project's task list, read from the live sessions-index activity. */
 export function runningSessionsOf(

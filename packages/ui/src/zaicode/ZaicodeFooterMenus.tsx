@@ -15,7 +15,6 @@ import { cn } from "@/components/lib/utils.js";
 import { DesktopCommandIds } from "@zcode/shared";
 import { usePlatform } from "@/hooks/usePlatform.js";
 import {
-  DropdownMenuCheckboxItem,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
@@ -28,18 +27,8 @@ import {
 import { Input } from "@/components/ui/input.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { ZAICODE_PROFILE_ICON_SLOTS, ZaicodeIcon } from "./zaicodeIconSlots.js";
-import { ZAICODE_PALETTES, ZAICODE_PALETTE_NONE } from "./zaicodePalettes.js";
-import { ZAICODE_PRESENTATIONS, type ZaicodePresentation } from "./zaicodePresentation.js";
-import { useZaicodeColorStudio } from "./zaicodeColorStudio.js";
-import { openZaicodeHelp, openZaicodeSettings } from "./zaicodeActions.js";
-import {
-  setZaicodeBevelRows,
-  setZaicodeBevels,
-  setZaicodePresentation,
-  setZaicodePalette,
-  useZaicodeAppearance,
-} from "./zaicodeAppearance.js";
-import { ZaicodeScreenMenuItems } from "./ZaicodeScreenMenuItems.js";
+import { openZaicodeHelp } from "./zaicodeActions.js";
+import { ZaicodePaletteMenuContent } from "./ZaicodeAppearanceMenu.js";
 import {
   ZAICODE_DEFAULT_AVATARS,
   addZaicodeAvatarUpload,
@@ -302,66 +291,6 @@ export function ZaicodePaletteMenuSub() {
         <ZaicodePaletteMenuContent />
       </DropdownMenuSubContent>
     </DropdownMenuSub>
-  );
-}
-
-/** The palette lines themselves, shared by the footer sub-menu and the header Theme button (SRC-051). */
-export function ZaicodePaletteMenuContent() {
-  const { intl } = useZCodeIntl();
-  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
-  const { palette, bevels, bevelRows, presentation } = useZaicodeAppearance();
-  const { customs } = useZaicodeColorStudio();
-  return (
-    <>
-      <ZaicodeScreenMenuItems />
-      <DropdownMenuLabel>{fmt("zaicode.footerMenus.interfaceStyleLabel")}</DropdownMenuLabel>
-      <DropdownMenuRadioGroup value={presentation} onValueChange={(value) => setZaicodePresentation(value as ZaicodePresentation)}>
-        {ZAICODE_PRESENTATIONS.map((preset) => <DropdownMenuRadioItem key={preset.id} value={preset.id} title={intl.formatMessage({ id: preset.hintId })}>{intl.formatMessage({ id: preset.labelId })}</DropdownMenuRadioItem>)}
-      </DropdownMenuRadioGroup>
-      <DropdownMenuSeparator />
-      <DropdownMenuCheckboxItem
-        checked={bevels}
-        onCheckedChange={(checked) => setZaicodeBevels(checked === true)}
-        onSelect={(event) => event.preventDefault()}
-        title={fmt("zaicode.footerMenus.wintageHint")}
-      >
-        {fmt("zaicode.footerMenus.hardBevelsWintage")}
-      </DropdownMenuCheckboxItem>
-      <DropdownMenuCheckboxItem
-        checked={bevelRows}
-        onCheckedChange={(checked) => setZaicodeBevelRows(checked === true)}
-        onSelect={(event) => event.preventDefault()}
-        title={fmt("zaicode.footerMenus.raisedRowsHint")}
-      >
-        {fmt("zaicode.footerMenus.bevelsOnListRows")}
-      </DropdownMenuCheckboxItem>
-      <DropdownMenuSeparator />
-      <DropdownMenuItem onSelect={() => void openZaicodeSettings("zaicodeColors")}>
-        <Palette className="size-4" />
-        {fmt("zaicode.footerMenus.colorStudio")}
-      </DropdownMenuItem>
-      <DropdownMenuSeparator />
-      <DropdownMenuRadioGroup value={palette} onValueChange={setZaicodePalette}>
-        {[...customs, ...ZAICODE_PALETTES].map((candidate) => (
-          <DropdownMenuRadioItem key={candidate.slug} value={candidate.slug}>
-            <span
-              aria-hidden
-              className="size-3 shrink-0 border border-border"
-              style={{ background: candidate.tokens.background }}
-            />
-            <span
-              aria-hidden
-              className="size-3 shrink-0 border border-border"
-              style={{ background: candidate.tokens.textPrimary }}
-            />
-            {candidate.label}
-          </DropdownMenuRadioItem>
-        ))}
-        <DropdownMenuRadioItem value={ZAICODE_PALETTE_NONE}>
-          {intl.formatMessage({ id: "zaicode.palette.none" })}
-        </DropdownMenuRadioItem>
-      </DropdownMenuRadioGroup>
-    </>
   );
 }
 

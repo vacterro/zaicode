@@ -93,6 +93,7 @@ function showTaskNotification(
         actions: [
           {
             label: "Open",
+            labelId: "common.open",
             run: () =>
               void openZaicodeSession(known ?? { sessionId: payload.taskId, title: payload.title }),
           },

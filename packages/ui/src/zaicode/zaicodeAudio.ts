@@ -275,6 +275,13 @@ export function useZaicodeAudio(): ZaicodeAudioSettings {
   return useSyncExternalStore(subscribe, readZaicodeAudio, readZaicodeAudio);
 }
 
+const readProblipRunning = () => readZaicodeAudio().problip.running;
+
+/** T-802: the switch alone. The bars read it, and must not render again at every blip the counters record. */
+export function useZaicodeProblipRunning(): boolean {
+  return useSyncExternalStore(subscribe, readProblipRunning, readProblipRunning);
+}
+
 // ---------------------------------------------------------------------------
 // Problip statistics
 // ---------------------------------------------------------------------------

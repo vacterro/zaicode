@@ -1,10 +1,8 @@
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { ZaicodeSidebarNavToggle } from "./ZaicodeSidebarHeaderTools.js";
-import { ZaicodeHeaderToolsEditor } from "./ZaicodeLayoutListEditor.js";
-import { ZaicodeRightClickSettings } from "./ZaicodePrefControls.js";
-import { useZaicodeUiPrefs } from "./zaicodeUiPrefs.js";
-import { isZaicodeLayoutEntryShown, useZaicodeLayout, type ZaicodeHeaderToolId } from "./zaicodeLayoutPrefs.js";
-import { useZaicodeRunningSessions } from "./zaicodeSidebarPrefs.js";
+import { useZaicodeLayoutBar } from "./ZaicodeLayoutBar.js";
+import { ZaicodeLayoutSurface } from "./ZaicodeLayoutSurface.js";
+import type { ZaicodeHeaderToolId } from "./zaicodeLayoutPrefs.js";
 import { openZaicodeSettings } from "./zaicodeActions.js";
 import { isZaicodeCommonTool, useZaicodeCommonTools, ZaicodeTopButton } from "./ZaicodeCommonTools.js";
 import { ZaicodeOverflowRow } from "./ZaicodeOverflowRow.js";
@@ -37,13 +35,7 @@ export interface ZaicodeHeaderToolbarProps {
 export function ZaicodeHeaderToolbar(props: ZaicodeHeaderToolbarProps) {
   const { intl } = useZCodeIntl();
   const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
-  const tools = useZaicodeLayout((state) => state.headerTools);
   const common = useZaicodeCommonTools("bottom");
-  // T-134: a button can show only while sessions work, only while idle, or only on hover.
-  const working = useZaicodeRunningSessions((state) => state.sessions.length);
-  const [hover, setHover] = useState(false);
-  // SRC-113: Full view draws every ticked header button, not only the ones this moment calls for.
-  const actionView = useZaicodeUiPrefs((state) => state.actionView);
 
   const render = (id: ZaicodeHeaderToolId): ReactNode => {
     if (isZaicodeCommonTool(id)) return common(id);
@@ -85,27 +77,21 @@ export function ZaicodeHeaderToolbar(props: ZaicodeHeaderToolbarProps) {
     }
   };
 
+  // The meter has a place of its own (ZaicodeSidebarHeaderTools), so it draws nothing here.
+  const { items, onPointerEnter, onPointerLeave } = useZaicodeLayoutBar<ZaicodeHeaderToolId>("header", render);
+
   return (
-    <>
-      <ZaicodeRightClickSettings
-        title={fmt("zaicode.headerToolbar.buttonsTitle")}
-        preferenceKey="header"
-        hint={fmt("zaicode.headerToolbar.buttonsHint")}
-        panel={<ZaicodeHeaderToolsEditor /
->}
-        className="flex min-w-0 flex-1"
-      >
-        {/* SRC-035: a narrow sidebar used to cut the last icons off; they now move into ⋯ instead. */}
-        <div className="flex min-w-0 flex-1" onPointerEnter={() => setHover(true)} onPointerLeave={() => setHover(false)}>
-          <ZaicodeOverflowRow
-            className="flex-1"
-            items={tools
-              .filter((tool) => tool.id !== "meter" && isZaicodeLayoutEntryShown(tool, { working, hover, view: actionView }))
-              .map((tool) => ({ key: tool.id, node: render(tool.id) }))
-              .filter((item) => item.node !== null)}
-          />
-        </div>
-      </ZaicodeRightClickSettings>
-    </>
+    <ZaicodeLayoutSurface
+      bar="header"
+      title={fmt("zaicode.headerToolbar.buttonsTitle")}
+      preferenceKey="header"
+      hint={fmt("zaicode.headerToolbar.buttonsHint")}
+      className="flex min-w-0 flex-1"
+    >
+      {/* SRC-035: a narrow sidebar used to cut the last icons off; they now move into ⋯ instead. */}
+      <div className="flex min-w-0 flex-1" onPointerEnter={onPointerEnter} onPointerLeave={onPointerLeave}>
+        <ZaicodeOverflowRow className="flex-1" items={items} />
+      </div>
+    </ZaicodeLayoutSurface>
   );
 }

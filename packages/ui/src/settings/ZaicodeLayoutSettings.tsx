@@ -15,6 +15,7 @@ import {
 } from "@/zaicode/zaicodeSidebarPrefs.js";
 import { ZaicodeFancyZonesSettings } from "./ZaicodeFancyZonesSettings.js";
 import { ZaicodeResourceMonitorSettings } from "./ZaicodeResourceMonitorSettings.js";
+import { ZaicodeInterfaceLevelPanel } from "@/zaicode/ZaicodeInterfaceLevelControls.js";
 import { ZaicodeComposerPartsPanel } from "@/zaicode/ZaicodeComposerPartsPanel.js";
 import { ZaicodeHeaderTitleSettingsPanel } from "@/zaicode/ZaicodeHeaderProjectTitle.js";
 import { ZaicodePrefCheck, ZaicodePrefSegment } from "@/zaicode/ZaicodePrefControls.js";
@@ -22,7 +23,9 @@ import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import {
   isZaicodeCalm,
   useZaicodeUiPrefs,
+  ZAICODE_SAIPEN_PANEL_LEVELS,
   type ZaicodeClearMode,
+  type ZaicodeSaipenPanelLevel,
 } from "@/zaicode/zaicodeUiPrefs.js";
 import { ZaicodeSaipenStatusSettingsPanel } from "@/zaicode/ZaicodeSaipenStatusSettings.js";
 import {
@@ -143,8 +146,18 @@ export function ZaicodeLayoutSettings() {
   const calm = { noMotion, noDim, noHoverPopups };
   const updateUiPrefs = useZaicodeUiPrefs((state) => state.update);
   const sidePaneVisibility = useZaicodeUiPrefs((state) => state.sidePaneVisibility);
+  const saipenPanelLevel = useZaicodeUiPrefs((state) => state.saipenPanelLevel);
+  const queueView = useZaicodeUiPrefs((state) => state.queueView);
+  const transcriptFilterView = useZaicodeUiPrefs((state) => state.transcriptFilterView);
   return (
     <div className="flex flex-col gap-4" data-zaicode-layout-settings>
+      <Block
+        title={fmt("zaicode.interfaceLevel.title")}
+        hint={fmt("zaicode.interfaceLevel.hint")}
+        testId="interface-level"
+      >
+        <ZaicodeInterfaceLevelPanel />
+      </Block>
       <Block
         title="SAIHOME"
         hint={fmt("zaicode.settings.layout.saihomeHint")}
@@ -241,6 +254,36 @@ export function ZaicodeLayoutSettings() {
       >
         <div className="max-w-[480px]">
           <ZaicodeSaipenStatusSettingsPanel />
+        </div>
+      </Block>
+      <Block
+        title={fmt("zaicode.settings.layout.panelsTitle")}
+        hint={fmt("zaicode.settings.layout.panelsHint")}
+        testId="panels"
+      >
+        <div className="flex max-w-[480px] flex-col gap-2">
+          <ZaicodePrefSegment<ZaicodeSaipenPanelLevel>
+            label={fmt("zaicode.saipenPane.level")}
+            value={saipenPanelLevel}
+            onChange={(value) => updateUiPrefs({ saipenPanelLevel: value })}
+            options={ZAICODE_SAIPEN_PANEL_LEVELS.map((value) => ({
+              value,
+              label: fmt(`zaicode.saipenPane.level.${value}`),
+              hint: fmt(`zaicode.saipenPane.level.${value}Hint`),
+            }))}
+          />
+          <ZaicodePrefCheck
+            checked={queueView === "summary"}
+            onChange={(on) => updateUiPrefs({ queueView: on ? "summary" : "list" })}
+            label={fmt("zaicode.settings.layout.queueLine")}
+            hint={fmt("zaicode.settings.layout.queueLineHint")}
+          />
+          <ZaicodePrefCheck
+            checked={transcriptFilterView === "menu"}
+            onChange={(on) => updateUiPrefs({ transcriptFilterView: on ? "menu" : "auto" })}
+            label={fmt("chat.transcript.alwaysMenu")}
+            hint={fmt("chat.transcript.alwaysMenuHint")}
+          />
         </div>
       </Block>
       <Block

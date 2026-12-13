@@ -51,6 +51,8 @@ export const ZAICODE_HOTKEY_ACTIONS: readonly ZaicodeHotkeyAction[] = [
   { id: "saipen.start", group: "Composer", scope: "app", labelId: "zaicode.settings.hotkeyAction.saipen.start.label", hintId: "zaicode.settings.hotkeyAction.saipen.start.hint", defaults: ["", ""] },
   { id: "saipen.step", group: "Composer", scope: "app", labelId: "zaicode.settings.hotkeyAction.saipen.step.label", hintId: "zaicode.settings.hotkeyAction.saipen.step.hint", defaults: ["", ""] },
   { id: "saipen.clear", group: "Composer", scope: "app", labelId: "zaicode.settings.hotkeyAction.saipen.clear.label", hintId: "zaicode.settings.hotkeyAction.saipen.clear.hint", defaults: ["", ""] },
+  { id: "queue.clear", group: "Composer", scope: "app", labelId: "zaicode.settings.hotkeyAction.queue.clear.label", hintId: "zaicode.settings.hotkeyAction.queue.clear.hint", defaults: ["Alt+Delete", ""] },
+  { id: "composer.nightHunt", group: "Composer", scope: "app", labelId: "zaicode.settings.hotkeyAction.composer.nightHunt.label", hintId: "zaicode.settings.hotkeyAction.composer.nightHunt.hint", defaults: ["", ""] },
   // Timers
   { id: "timers.open", group: "Timers", scope: "app", labelId: "zaicode.settings.hotkeyAction.timers.open.label", hintId: "zaicode.settings.hotkeyAction.timers.open.hint", defaults: ["Ctrl+Shift+T", ""] },
   { id: "timers.temp", group: "Timers", scope: "app", labelId: "zaicode.settings.hotkeyAction.timers.temp.label", hintId: "zaicode.settings.hotkeyAction.timers.temp.hint", defaults: ["Alt+T", ""] },

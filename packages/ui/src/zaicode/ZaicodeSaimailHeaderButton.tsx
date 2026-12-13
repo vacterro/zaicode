@@ -30,10 +30,13 @@ export function ZaicodeSaimailHeaderButton({
   workspacePath,
   workspaceIdentity,
   useWindowsCaptionSpacing = false,
+  unreadOnly = false,
 }: {
   workspacePath: string;
   workspaceIdentity?: string;
   useWindowsCaptionSpacing?: boolean;
+  /** T-802, "while relevant": nothing is drawn until mail waits (or while its reader is open). */
+  unreadOnly?: boolean;
 }) {
   const saipen = useZaicodeSaipen(workspacePath, workspaceIdentity);
   const currentTask = saipen?.task ?? null;
@@ -72,6 +75,8 @@ export function ZaicodeSaimailHeaderButton({
     : !desk
       ? intl.formatMessage({ id: "zaicode.saimail.button.notMailboxLabel" })
       : intl.formatMessage({ id: "zaicode.saimail.button.unreadLabel" }, { count: unread });
+
+  if (unreadOnly && !(ready && unread > 0) && !readerEl) return null;
 
   return (
     <>

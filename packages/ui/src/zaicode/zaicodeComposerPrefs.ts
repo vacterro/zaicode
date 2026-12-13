@@ -34,6 +34,14 @@ export interface ZaicodeComposerPrefs {
   menuSessionWork: boolean;
   menuAutoSwitches: boolean;
   menuStateLink: boolean;
+  /** T-802: these three stand in the message box, or (off) as lines of the strip's ⋯ menu. Never gone. */
+  showThinkingLevel: boolean;
+  showModeSwitch: boolean;
+  showSaipenOffer: boolean;
+  /** T-828: the NIGHTHUNT button in the message box; off: the ⋯ menu's line only. */
+  showNightHunt: boolean;
+  /** T-826: a right click in the message box pastes; off (or with Shift): the usual menu. */
+  rightClickPaste: boolean;
 }
 
 export const ZAICODE_COMPOSER_DEFAULT_PREFS: ZaicodeComposerPrefs = {
@@ -56,6 +64,11 @@ export const ZAICODE_COMPOSER_DEFAULT_PREFS: ZaicodeComposerPrefs = {
   menuSessionWork: true,
   menuAutoSwitches: true,
   menuStateLink: true,
+  showThinkingLevel: true,
+  showModeSwitch: true,
+  showSaipenOffer: true,
+  showNightHunt: true,
+  rightClickPaste: true,
 };
 
 /** What each switch is called in Settings and in the right-click panel, in strip order. */
@@ -78,6 +91,11 @@ export const ZAICODE_COMPOSER_PARTS: readonly { key: keyof ZaicodeComposerPrefs;
   { key: "menuSessionWork", label: "STEP / CLEAR", hint: "⋯ menu: one SAIPEN step and emptying this session", labelId: "zaicode.composerPart.menuSessionWork.label", hintId: "zaicode.composerPart.menuSessionWork.hint", menu: true },
   { key: "menuAutoSwitches", label: "Auto-Goal / Auto retry", hint: "⋯ menu: the two automation switches", labelId: "zaicode.composerPart.menuAutoSwitches.label", hintId: "zaicode.composerPart.menuAutoSwitches.hint", menu: true },
   { key: "menuStateLink", label: "STATE / BOARD / LOG link", hint: "⋯ menu: open this project's SAIPEN files", labelId: "zaicode.composerPart.menuStateLink.label", hintId: "zaicode.composerPart.menuStateLink.hint", menu: true },
+  { key: "showThinkingLevel", label: "Thinking level in the message box", hint: "Off: it is a line of the ⋯ menu instead", labelId: "zaicode.composerPart.showThinkingLevel.label", hintId: "zaicode.composerPart.showThinkingLevel.hint", menu: true },
+  { key: "showModeSwitch", label: "Permission and plan mode in the message box", hint: "Off: it is a line of the ⋯ menu instead; an active plan keeps its mark", labelId: "zaicode.composerPart.showModeSwitch.label", hintId: "zaicode.composerPart.showModeSwitch.hint", menu: true },
+  { key: "showSaipenOffer", label: "INIT SAIPEN button", hint: "Off: in a project without SAIPEN the offer is a line of the ⋯ menu", labelId: "zaicode.composerPart.showSaipenOffer.label", hintId: "zaicode.composerPart.showSaipenOffer.hint", menu: true },
+  { key: "showNightHunt", label: "NIGHTHUNT button", hint: "Off: it is a line of the ⋯ menu only", labelId: "zaicode.composerPart.showNightHunt.label", hintId: "zaicode.composerPart.showNightHunt.hint", menu: true },
+  { key: "rightClickPaste", label: "Right click pastes", hint: "In the message box; selected text and Shift+right click still open the menu", labelId: "zaicode.composerPart.rightClickPaste.label", hintId: "zaicode.composerPart.rightClickPaste.hint", menu: true },
 ];
 
 const STORAGE_KEY = "zaicode-composer-prefs-v1";

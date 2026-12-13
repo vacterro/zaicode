@@ -85,7 +85,7 @@ export function ZaicodeRunningMeter() {
       </div>
       <button
         type="button"
-        className={cn("text-ui-sm shrink-0 hover:text-foreground", count > 0 ? "text-foreground" : "text-foreground-subtlest")}
+        className={cn("shrink-0 px-1 text-ui-sm hover:text-foreground", count > 0 ? "text-foreground" : "text-foreground-subtlest")}
         title={count > 0 ? fmt("zaicode.sidebarTools.nextWorkingTitle") : fmt("zaicode.sidebarTools.nothingWorkingShort")}
         disabled={count === 0}
         onClick={() => cycleZaicodeSession(1, sessions)}

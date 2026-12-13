@@ -79,7 +79,9 @@ export function composerRowOverflowPx(args: {
   // HYSTERESIS_PX to spare — a measurement that can never go below 0 makes that
   // question unanswerable, so a collapsed rung stayed collapsed for the rest of
   // the session. Room to spare is a negative overflow and it is the answer.
-  const sideBySide = quantizeFitPx(args.leadingExtent + args.trailingExtent + args.gap - args.width);
+  const sideBySide = quantizeFitPx(
+    args.leadingExtent + args.trailingExtent + args.gap - args.width,
+  );
   if (args.sameRow) return sideBySide;
   // Already wrapped: report the smallest positive overflow, so every rung from here
   // reads "does not fit" and no rung is ever satisfied by the broken row. This
@@ -109,7 +111,10 @@ export function resolveComposerCompactCount(args: {
   // Releasing rungs: only when the full layout fits with room to spare.
   // Otherwise the next pass would measure the same boundary overflow and
   // collapse again — the alternating compact/full loop from the report.
-  const fullOverflow = rungOverflowsPx[0] ?? 0;
-  if (fullOverflow <= -hysteresisPx) return naive;
+  // T-826: released to the first depth that fits WITH that room, not only to the
+  // full layout: a wider row used to keep every label hidden until all fitted.
+  for (let depth = naive; depth < live; depth += 1) {
+    if ((rungOverflowsPx[depth] ?? Number.POSITIVE_INFINITY) <= -hysteresisPx) return depth;
+  }
   return live;
 }

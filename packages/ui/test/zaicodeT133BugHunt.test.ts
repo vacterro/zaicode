@@ -100,7 +100,7 @@ test("B4 in a narrow session header the clock gives up the date and the part of 
   assert.match(text, /<span className=\{timePart \? narrowHidden : undefined\}>\s*\{datePart\}/, "the date hides only when a time is shown");
   assert.match(text, /\{timePart\}\s*\{daypart \?/, "the time itself is never hidden");
   assert.ok(!/head\.join\(" · "\)/.test(text), "not one unbreakable string any more");
-  assert.match(source("WorkspaceHeaderSections/WorkspaceHeaderActionSection.tsx"), /<ZaicodeTopbarClock [^>]*yieldToTitle=\{variant === "task"\}/);
+  assert.match(source("WorkspaceHeaderSections/WorkspaceHeaderActionSection.tsx"), /<ZaicodeTopbarClock\s[^>]*yieldToTitle=\{variant === "task"\}/);
 });
 
 test("B5 a draft with no project picked has no SAIPEN strip (INIT SAIPEN 'in this project' had no project)", () => {

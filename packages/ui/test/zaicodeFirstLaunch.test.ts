@@ -51,7 +51,9 @@ test("the sidebar view row never cuts a button off at the default width", () => 
   assert.match(sidebar, /\{ key: "add-project", keep: 9, node: projectAddMenu \}/, "adding a project is the last to leave the row");
   assert.match(sidebar, /\{ key: "filter", keep: 0, node: filterMenu \}/, "sorting is the first");
   // The words only when the whole row fits next to them.
-  assert.equal(sidebar.match(/hidden @min-\[440px\]\/zsbtools:inline/g)?.length, 3);
+  // One class for the three words (T-802); the View menu, which has the room, drops it.
+  assert.equal(sidebar.match(/hidden @min-\[440px\]\/zsbtools:inline/g)?.length, 1);
+  assert.equal(sidebar.match(/<span className=\{tabWordClass\}>/g)?.length, 3);
   assert.doesNotMatch(sidebar, /@min-\[248px\]\/zsbtools/);
 });
 

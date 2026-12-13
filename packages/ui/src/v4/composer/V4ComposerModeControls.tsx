@@ -31,6 +31,11 @@ import { isCoarseTouchDevice } from "@/lib/pickerFocus.js";
 import { useShortcutCommandLabel } from "@/shortcuts/useShortcutBindings.js";
 import { ControlHintTooltip } from "@/ControlHintTooltip.js";
 import {
+  useZaicodeComposerMenuEntry,
+  type ZaicodeComposerMenuEntry,
+} from "@/prompt-editor/zaicodeComposerMenuEntries.js";
+import { useZaicodeComposerPrefs } from "@/zaicode/zaicodeComposerPrefs.js";
+import {
   getNextConfigSelectValue,
   useToolbarShortcutBindings,
 } from "@/v4/composer/toolbarShortcuts.js";
@@ -104,104 +109,133 @@ function V4ComposerModeSwitchImpl({
     onOpenModelMenu: noop,
     onCycleThoughtLevel: noop,
   });
-  if (!selected) return null;
+  // T-802: off = plan (and the permissions, when there is more than one) are lines of the ⋯ menu.
+  const showModeSwitch = useZaicodeComposerPrefs((state) => state.showModeSwitch);
+  const planEnabled = draftConfig?.planEnabled ?? false;
+  const menuEntry = useMemo<ZaicodeComposerMenuEntry | null>(() => {
+    if (!selected) return null;
+    return {
+      label: intl.formatMessage({ id: "chat.toolbar.mode.label" }),
+      current: planEnabled ? planLabel : label(selected),
+      disabled,
+      value: selected.id,
+      options:
+        permissions.length > 1
+          ? permissions.map((mode) => ({ value: mode.id, label: label(mode) }))
+          : [],
+      onSelect: onSwitchMode,
+      check: {
+        label: planLabel,
+        checked: planEnabled,
+        onChange: (checked) => onSwitchMode(checked ? "plan" : "plan-off"),
+      },
+    };
+    // The mode lists and labels follow the selected mode, the provider and the locale.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected?.id, displayProvider, intl, planEnabled, disabled, onSwitchMode]);
+  const inMenu = useZaicodeComposerMenuEntry("mode", menuEntry, !showModeSwitch);
+  if (!selected || (inMenu && !planEnabled)) return null;
   const Icon = resolveModeOptionIcon(selected.id);
   return (
     <div className="flex min-w-0 items-center gap-1">
-      <DropdownMenu
-        open={activeConfigPicker === "mode"}
-        onOpenChange={(open) => onConfigPickerOpenChange("mode", open)}
-      >
-        <ControlHintTooltip
-          title={intl.formatMessage({ id: "chat.toolbar.mode.label" })}
-          shortcut={modeShortcutLabel}
-          open={activeConfigPicker === "mode" ? false : undefined}
+      {inMenu ? null : (
+        <DropdownMenu
+          open={activeConfigPicker === "mode"}
+          onOpenChange={(open) => onConfigPickerOpenChange("mode", open)}
         >
-          <DropdownMenuTrigger asChild>
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={disabled}
-              data-testid={TID_CHAT_MODE_SELECT_TRIGGER}
-              data-composer-collapse-priority="0"
-              aria-label={intl.formatMessage({ id: "chat.toolbar.mode.label" })}
-              className={cn(
-                "group/mode size-7 gap-1 rounded-lg p-0 text-ui-base @xl/composer:w-auto @xl/composer:px-2 data-[composer-compact=true]:w-7 data-[composer-compact=true]:px-0",
-                selected.id === "yolo" && "text-warning hover:text-warning",
-              )}
-            >
-              <Icon className="size-4" />
-              <span className="hidden @xl/composer:inline group-data-[composer-compact=true]/mode:hidden">
-                {label(selected)}
-              </span>
-              <ChevronDownIcon className="hidden size-3.5 @xl/composer:block group-data-[composer-compact=true]/mode:hidden" />
-            </Button>
-          </DropdownMenuTrigger>
-        </ControlHintTooltip>
-        <DropdownMenuContent
-          side="top"
-          sideOffset={4}
-          className="w-64"
-          onCloseAutoFocus={(event) => {
-            event.preventDefault();
-            if (!isCoarseTouchDevice())
-              document
-                .querySelector<HTMLElement>(`[data-testid="${TID_V4_COMPOSER_INPUT}"]`)
-                ?.focus();
-          }}
-        >
-          <DropdownMenuCheckboxItem
-            checked={draftConfig?.planEnabled ?? false}
-            onCheckedChange={(checked) => onSwitchMode(checked ? "plan" : "plan-off")}
-            data-testid={testId(TID_CHAT_MODE_SELECT_ITEM, "plan")}
-            className="min-h-13 items-start gap-3 py-2"
+          <ControlHintTooltip
+            title={intl.formatMessage({ id: "chat.toolbar.mode.label" })}
+            shortcut={modeShortcutLabel}
+            open={activeConfigPicker === "mode" ? false : undefined}
           >
-            <LightbulbIcon className="mt-0.5 size-4.5 shrink-0" />
-            <span className="flex min-w-0 flex-col gap-0.5">
-              <span>{planLabel}</span>
-              {planDescriptionId && (
-                <span className="text-ui-sm text-foreground-subtle">
-                  {intl.formatMessage({ id: planDescriptionId })}
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={disabled}
+                data-testid={TID_CHAT_MODE_SELECT_TRIGGER}
+                data-composer-collapse-priority="0"
+                aria-label={intl.formatMessage({ id: "chat.toolbar.mode.label" })}
+                className={cn(
+                  "group/mode size-7 gap-1 rounded-lg p-0 text-ui-base @xl/composer:w-auto @xl/composer:px-2 data-[composer-compact=true]:w-7 data-[composer-compact=true]:px-0",
+                  selected.id === "yolo" && "text-warning hover:text-warning",
+                )}
+              >
+                <Icon className="size-4" />
+                <span className="hidden @xl/composer:inline group-data-[composer-compact=true]/mode:hidden">
+                  {label(selected)}
                 </span>
-              )}
-            </span>
-          </DropdownMenuCheckboxItem>
-          <DropdownMenuSeparator />
-          <DropdownMenuRadioGroup value={selected.id} onValueChange={onSwitchMode}>
-            {permissions.map((mode) => {
-              const ModeIcon = resolveModeOptionIcon(mode.id);
-              const descriptionId = getModeOptionDescriptionMessageId(displayProvider, {
-                value: mode.id,
-              });
-              return (
-                <DropdownMenuRadioItem
-                  key={mode.id}
-                  value={mode.id}
-                  data-testid={testId(TID_CHAT_MODE_SELECT_ITEM, mode.id)}
-                  className="min-h-13 items-start gap-3 py-2"
-                >
-                  <ModeIcon className="mt-0.5 size-4.5 shrink-0" />
-                  <span className="flex min-w-0 flex-col gap-0.5">
-                    <span>{label(mode)}</span>
-                    {descriptionId && (
-                      <span className="text-ui-sm text-foreground-subtle">
-                        {intl.formatMessage({ id: descriptionId })}
-                      </span>
-                    )}
+                <ChevronDownIcon className="hidden size-3.5 @xl/composer:block group-data-[composer-compact=true]/mode:hidden" />
+              </Button>
+            </DropdownMenuTrigger>
+          </ControlHintTooltip>
+          <DropdownMenuContent
+            side="top"
+            sideOffset={4}
+            className="w-64"
+            onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              if (!isCoarseTouchDevice())
+                document
+                  .querySelector<HTMLElement>(`[data-testid="${TID_V4_COMPOSER_INPUT}"]`)
+                  ?.focus();
+            }}
+          >
+            <DropdownMenuCheckboxItem
+              checked={draftConfig?.planEnabled ?? false}
+              onCheckedChange={(checked) => onSwitchMode(checked ? "plan" : "plan-off")}
+              data-testid={testId(TID_CHAT_MODE_SELECT_ITEM, "plan")}
+              className="min-h-13 items-start gap-3 py-2"
+            >
+              <LightbulbIcon className="mt-0.5 size-4.5 shrink-0" />
+              <span className="flex min-w-0 flex-col gap-0.5">
+                <span>{planLabel}</span>
+                {planDescriptionId && (
+                  <span className="text-ui-sm text-foreground-subtle">
+                    {intl.formatMessage({ id: planDescriptionId })}
                   </span>
-                </DropdownMenuRadioItem>
-              );
-            })}
-          </DropdownMenuRadioGroup>
-        </DropdownMenuContent>
-      </DropdownMenu>
-      {draftConfig?.planEnabled && (
+                )}
+              </span>
+            </DropdownMenuCheckboxItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuRadioGroup value={selected.id} onValueChange={onSwitchMode}>
+              {permissions.map((mode) => {
+                const ModeIcon = resolveModeOptionIcon(mode.id);
+                const descriptionId = getModeOptionDescriptionMessageId(displayProvider, {
+                  value: mode.id,
+                });
+                return (
+                  <DropdownMenuRadioItem
+                    key={mode.id}
+                    value={mode.id}
+                    data-testid={testId(TID_CHAT_MODE_SELECT_ITEM, mode.id)}
+                    className="min-h-13 items-start gap-3 py-2"
+                  >
+                    <ModeIcon className="mt-0.5 size-4.5 shrink-0" />
+                    <span className="flex min-w-0 flex-col gap-0.5">
+                      <span>{label(mode)}</span>
+                      {descriptionId && (
+                        <span className="text-ui-sm text-foreground-subtle">
+                          {intl.formatMessage({ id: descriptionId })}
+                        </span>
+                      )}
+                    </span>
+                  </DropdownMenuRadioItem>
+                );
+              })}
+            </DropdownMenuRadioGroup>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
+      {planEnabled && (
         <span data-testid="v4-composer-plan-marker" className="flex items-center gap-1">
-          <span
-            role="separator"
-            aria-orientation="vertical"
-            className="h-3 w-px shrink-0 bg-border"
-          />
+          {inMenu ? null : (
+            <span
+              role="separator"
+              aria-orientation="vertical"
+              className="h-3 w-px shrink-0 bg-border"
+            />
+          )}
           <ControlHintTooltip title={intl.formatMessage({ id: "chat.plan.removeMarker" })}>
             <Button
               type="button"

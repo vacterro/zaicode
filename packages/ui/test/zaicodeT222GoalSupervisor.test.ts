@@ -147,7 +147,7 @@ test("T-222: the old text contract is preserved, and no scheduler is introduced"
 });
 test("T-222: the composer registers one intent on submit and stops on STOP", () => {
   const composer = readFileSync(new URL("../src/v4/ConversationComposer.tsx", import.meta.url), "utf8");
-  assert.match(composer, /registerZaicodeGoalIntent\(\{ projectKey: workspaceKey, sessionId: sessionId[^}]*fresh: true/);
+  assert.match(composer, /registerZaicodeGoalIntent\(\{\s*projectKey: workspaceKey,\s*sessionId: sessionId[^}]*fresh: true/);
   assert.match(composer, /zaicodeGoalObjectiveOf\(goalText\)/);
   assert.match(composer, /stopZaicodeGoalIntents\(workspaceKey, sessionId/);
   // Calm pass: the switch moved into the SAIPEN strip's ⋯ More menu.

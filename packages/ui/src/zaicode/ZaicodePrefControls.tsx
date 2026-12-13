@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useState, type MouseEvent, type ReactNode } from "react";
 import { cn } from "@/components/lib/utils.js";
 import { Checkbox } from "@/components/ui/checkbox.js";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover.js";
@@ -31,6 +31,10 @@ export function ZaicodeRightClickSettings({
   align = "start",
   className,
   preferenceKey,
+  open: openProp,
+  onOpenChange,
+  onElementMenu,
+  yieldToInner = false,
 }: {
   title: string;
   hint?: string;
@@ -43,22 +47,50 @@ export function ZaicodeRightClickSettings({
   className?: string;
   /** Which registered control this is (ZAICODE_RIGHT_CLICK_CONTROLS). */
   preferenceKey?: ZaicodeRightClickPrefKey;
+  /** T-802: for an owner that also opens the panel itself (a menu line "Arrange this bar..."). */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  /**
+   * T-802: a panel that holds many elements gives each one its own menu. Asked
+   * first; true = handled, the panel stays shut. With Shift it is asked before
+   * the element's own right-click action, so a button that uses the right
+   * button for work can still be arranged.
+   */
+  onElementMenu?: (event: MouseEvent<HTMLDivElement>) => boolean;
+  /** T-802: for a whole block: a control inside that opened a menu of its own has already answered this click. */
+  yieldToInner?: boolean;
 }) {
   const { intl } = useZCodeIntl();
   const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
-  const [open, setOpen] = useState(false);
+  const [ownOpen, setOwnOpen] = useState(false);
+  const open = openProp ?? ownOpen;
+  const setOpen = (next: boolean) => {
+    setOwnOpen(next);
+    onOpenChange?.(next);
+  };
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverAnchor asChild>
         <div
           className={cn("inline-flex", className)}
           data-zaicode-rightclick={preferenceKey}
+          {...(onElementMenu
+            ? {
+                onContextMenuCapture: (event: MouseEvent<HTMLDivElement>) => {
+                  if (!event.shiftKey || !onElementMenu(event)) return;
+                  event.preventDefault();
+                  event.stopPropagation();
+                },
+              }
+            : {})}
           onContextMenu={(event) => {
             // SRC-162: a right-click on a settings-owning control always opens its panel. The
             // old "opens the app menu" choice pointed at a menu a button does not have in the
             // packaged app, so picking it left the right button dead on that control.
+            if (yieldToInner && event.defaultPrevented) return;
             event.preventDefault();
             event.stopPropagation();
+            if (onElementMenu?.(event)) return;
             setOpen(true);
           }}
         >

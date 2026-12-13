@@ -101,13 +101,13 @@ test("fresh REQ-001: button derives every surface from the same effective state 
   // SRC-162: the click flips the EFFECTIVE answer through the shared toggle rule.
   assert.match(source, /zaicodeAutoRetryToggle\(prefs, projectKey, sessionId, effective\)/);
   assert.match(source, /zaicodeAutoRetryEffectiveScope\(prefs, projectKey, sessionId\)/);
-  assert.match(source, /zaicodeAutoRetryEffectiveLabel\(prefs, projectKey, sessionId\)/);
+  assert.match(source, /zaicodeAutoRetryEffectiveLabelId\(prefs, projectKey, sessionId\)/);
   assert.doesNotMatch(source, /zaicodeAutoRetryPatch\(prefs, projectKey, !effective\.preference/);
   assert.match(source, /lockRef/);
   assert.match(source, /data-zaicode-auto-retry-pending/);
   assert.match(source, /fmt\("zaicode\.autoRetryButton\.saving"\)/);
   assert.match(source, /fmt\("zaicode\.autoRetryButton\.saveFailedToast"/);
-  assert.match(source, /zaicodeAutoRetryEffectiveLabel\(prefs, projectKey, sessionId\)/);
+  assert.match(source, /fmt\(zaicodeAutoRetryEffectiveLabelId\(prefs, projectKey, sessionId\)\)/);
   assert.match(source, /\{effectiveLabel\}/);
   assert.doesNotMatch(source, /onKeyDown/, "native button activation is the keyboard path; a manual handler would double-fire on Space");
   assert.doesNotMatch(source, /zaicodeAutoRetryScopeNext/, "no editing-scope selector may remain: the toggle writes the effective scope");

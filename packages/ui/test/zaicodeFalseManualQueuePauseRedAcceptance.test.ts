@@ -219,10 +219,13 @@ test("RED-8: QueueState schema accepts pauseOrigin and pauseReasonCode", () => {
 });
 
 test("RED-9: UI ConversationQueuePanel and SessionPane wire pauseOrigin and pauseReasonCode", () => {
-  const panel = readFileSync(join(import.meta.dirname, "../src/v4/ConversationQueuePanel.tsx"), "utf8");
-  assert.match(panel, /data-pause-reason=\{queue\.pauseReason\}/);
-  assert.match(panel, /data-pause-origin=\{queue\.pauseOrigin\}/);
-  assert.match(panel, /data-pause-reason-code=\{queue\.pauseReasonCode\}/);
+  const panel = readFileSync(
+    join(import.meta.dirname, "../src/v4/ConversationQueuePauseBanner.tsx"),
+    "utf8",
+  );
+  assert.match(panel, /"data-pause-reason": queue\.pauseReason\b/);
+  assert.match(panel, /"data-pause-origin": queue\.pauseOrigin\b/);
+  assert.match(panel, /"data-pause-reason-code": queue\.pauseReasonCode\b/);
 
   const pane = readFileSync(join(import.meta.dirname, "../src/v4/SessionPane.tsx"), "utf8");
   assert.match(pane, /pauseOrigin:\s*snapshot\?\.queue\.pauseOrigin/);

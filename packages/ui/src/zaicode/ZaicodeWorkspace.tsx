@@ -11,6 +11,7 @@ import { ZaicodeQueuePanel } from "@/zaicode/ZaicodeQueuePanel.js";
 import { ZaicodeWorkingMeter } from "@/zaicode/ZaicodeWorkingMeter.js";
 import { useBaseWorkspaceServices } from "@/hooks/useWorkspaceServices.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
+import { useZaicodeActions } from "@/zaicode/zaicodeActions.js";
 import { ZaicodeIcon } from "@/zaicode/zaicodeIconSlots.js";
 import { ZaicodeIconEditor } from "@/zaicode/ZaicodeIconEditor.js";
 import { ZaicodeTeamPresetsStrip } from "@/zaicode/ZaicodeTeamPresets.js";
@@ -52,13 +53,20 @@ export function ZaicodeWorkspace({
   onOpenSession,
 }: ZaicodeWorkspaceProps) {
   const { intl } = useZCodeIntl();
-  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
+  const fmt = (id: string, values?: Record<string, string | number>) =>
+    intl.formatMessage({ id }, values);
   const accessor = useBaseWorkspaceServices();
   const services = useMemo(() => resolveZaicodeServices(accessor), [accessor]);
   const [editing, setEditing] = useState(false);
   const [initialTemplateId, setInitialTemplateId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [iconsOpen, setIconsOpen] = useState(false);
+  const iconEditorWanted = useZaicodeActions((state) => state.iconEditorWanted);
+  useEffect(() => {
+    if (!iconEditorWanted) return;
+    useZaicodeActions.getState().setIconEditorWanted(false);
+    setIconsOpen(true);
+  }, [iconEditorWanted]);
   const [helpHidden, setHelpHidden] = useState(readHelpHidden);
   const [presetsOpen, setPresetsOpen] = useState<boolean | null>(null);
   const [tourOpen, setTourOpen] = useState(false);

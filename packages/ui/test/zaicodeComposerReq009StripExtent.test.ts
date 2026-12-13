@@ -52,7 +52,7 @@ test("R009: the media/010 control population keeps its collapse handles", () => 
 test("R009: narrowing past the rungs still wraps instead of clipping or overlapping", () => {
   assert.match(
     editor,
-    /flex min-w-0 flex-wrap items-center gap-1" data-composer-leading-content/,
+    /flex min-w-0 flex-wrap items-center gap-1"\s+data-composer-leading-content/,
   );
   assert.match(editor, /flex-wrap items-center justify-end gap-1\.5/);
 });

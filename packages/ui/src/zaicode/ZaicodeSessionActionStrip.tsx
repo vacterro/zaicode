@@ -38,6 +38,8 @@ import { useZaicodeAuditStore } from "./zaicodeAuditStore.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { ZaicodeRetryLedgerChip } from "./ZaicodeRetryLedgerChip.js";
 import { ZaicodeAutomationStatusButton } from "./ZaicodeAutomationStatusButton.js";
+import { ZaicodeSidebarBlock } from "./ZaicodeSidebarBlocks.js";
+import { useZaicodeSidebarPrefs } from "./zaicodeSidebarPrefs.js";
 
 /**
  * One primary sidebar button + one status button (SRC-043, calm pass):
@@ -49,6 +51,10 @@ import { ZaicodeAutomationStatusButton } from "./ZaicodeAutomationStatusButton.j
  *   switches and the DONE inbox (ZaicodeAutomationStatusButton) — DONE
  *   still opens the oldest finished session you have not looked at yet;
  *   opening it marks it seen, so the next press lands on the next one.
+ *
+ * T-802: `automationView` folds both into the status line (CONTINUE ALL moves
+ * into its panel) or hides them. Auto itself, the hotkeys, the project probes
+ * and the retry chip belong to this component and run in every view.
  */
 
 type ZaicodeContinueFmt = (id: string, values?: Record<string, string | number>) => string;
@@ -93,6 +99,7 @@ export function ZaicodeSessionActionStrip({ workspaceKey = "", projectName = "" 
   const rows = useZaicodeHomeProjects((state) => state.rows);
   const sessions = useZaicodeSessionBriefs((state) => state.sessions);
   const activeTaskId = useZaicodeSessionNav((state) => state.activeTaskId);
+  const view = useZaicodeSidebarPrefs((state) => state.automationView);
   const [running, setRunning] = useState(false);
   const autoBusy = useRef(false);
   const autoSignature = useRef("");
@@ -331,50 +338,60 @@ export function ZaicodeSessionActionStrip({ workspaceKey = "", projectName = "" 
     "flex min-h-9 h-auto min-w-0 items-center justify-center gap-1.5 border px-2 py-1 text-ui-sm font-semibold leading-tight disabled:cursor-default disabled:opacity-45";
   const count = (value: number) => <span className="tabular-nums">{value}</span>;
 
+  const continueButton = (
+    <ZaicodeRightClickSettings
+      title={fmt("zaicode.continueAll.settingsTitle")}
+      preferenceKey="sessionActions"
+      panel={<pre className="whitespace-pre-wrap text-foreground">{planTooltip(plan, fmt)}</pre>}
+      className="flex w-full min-w-0"
+    >
+      <button
+        type="button"
+        className={cn(
+          big,
+          "w-full",
+          plan.steps.length > 0
+            ? "border-[var(--zaicode-highlight,var(--color-border-hover))] bg-selected text-foreground hover:bg-hover"
+            : "border-border text-foreground-subtle",
+        )}
+        disabled={running || plan.steps.length === 0}
+        title={`${planTooltip(plan, fmt)}${fmt("zaicode.continueAll.buttonTitleSuffix")}`}
+        onClick={() => void continueAll()}
+        data-zaicode-continue-all={plan.steps.length}
+      >
+        <FastForward className="size-4 shrink-0" />
+        <span className="truncate">{running ? fmt("zaicode.continueAll.continuingWord") : fmt("zaicode.continueAll.buttonWord")}</span>
+        {plan.steps.length > 0 ? count(plan.steps.length) : null}
+      </button>
+    </ZaicodeRightClickSettings>
+  );
+
   return (
     <>
       {/* The verdicts CONTINUE ALL needs (SAIPEN open tickets, MAIN, switched off), shared with SAIHOME. */}
       <ZaicodeHomeProjectProbes projects={projects} />
-      <div
-        className="flex flex-col gap-1 px-2 pb-1.5"
-        data-zaicode-session-actions=""
-        data-zaicode-help="continue"
-      >
-        <ZaicodeRightClickSettings
-          title={fmt("zaicode.continueAll.settingsTitle")}
-          preferenceKey="sessionActions"
-          panel={<pre className="whitespace-pre-wrap text-foreground">{planTooltip(plan, fmt)}</pre>}
-          className="flex w-full min-w-0"
-        >
-          <button
-            type="button"
-            className={cn(
-              big,
-              "w-full",
-              plan.steps.length > 0
-                ? "border-[var(--zaicode-highlight,var(--color-border-hover))] bg-selected text-foreground hover:bg-hover"
-                : "border-border text-foreground-subtle",
-            )}
-            disabled={running || plan.steps.length === 0}
-            title={`${planTooltip(plan, fmt)}${fmt("zaicode.continueAll.buttonTitleSuffix")}`}
-            onClick={() => void continueAll()}
-            data-zaicode-continue-all={plan.steps.length}
+      {view === "hidden" ? null : (
+        <ZaicodeSidebarBlock block="automationView">
+          <div
+            className="flex flex-col gap-1 px-2 pb-1.5"
+            data-zaicode-session-actions=""
+            data-zaicode-automation-view={view}
+            data-zaicode-help="continue"
           >
-            <FastForward className="size-4 shrink-0" />
-            <span className="truncate">{running ? fmt("zaicode.continueAll.continuingWord") : fmt("zaicode.continueAll.buttonWord")}</span>
-            {plan.steps.length > 0 ? count(plan.steps.length) : null}
-          </button>
-        </ZaicodeRightClickSettings>
-        <ZaicodeAutomationStatusButton
-          audits={audits}
-          workspaceKey={workspaceKey}
-          projectName={projects.find((project) => project.key === workspaceKey)?.name ?? projectName}
-          done={done}
-          interrupted={interrupted}
-          sessionLine={sessionLine}
-          onOpenNextDone={openNextDone}
-        />
-      </div>
+            {view === "full" ? continueButton : null}
+            <ZaicodeAutomationStatusButton
+              audits={audits}
+              workspaceKey={workspaceKey}
+              projectName={projects.find((project) => project.key === workspaceKey)?.name ?? projectName}
+              done={done}
+              interrupted={interrupted}
+              sessionLine={sessionLine}
+              onOpenNextDone={openNextDone}
+              {...(view === "summary" ? { lead: continueButton, continuable: plan.steps.length } : {})}
+            />
+          </div>
+        </ZaicodeSidebarBlock>
+      )}
       {/* SRC-082: every automatic retry that is scheduled, and one button that stops them all. */}
       <ZaicodeRetryLedgerChip />
     </>

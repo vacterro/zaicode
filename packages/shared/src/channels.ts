@@ -220,6 +220,8 @@ export const PlatformChannels = {
   /** T-635: Renderer → Main：运行项目规范 collect 并返回机器可读终态 */
   CollectSaipenProducer: "zcode:collect-saipen-producer",
   WriteClipboardText: "zcode:write-clipboard-text",
+  /** T-826: Renderer → Main: the browser's own paste into the focused field of the sender. */
+  PasteIntoFocused: "zcode:paste-into-focused",
   /** Renderer → Main：把宿主上已存在的真实文件放进剪贴板作为原生文件投放 (T-477) */
   WriteClipboardFiles: "zcode:write-clipboard-files",
   /** Renderer → Main：用 Chromium 打印引擎把当前页面 print 媒体版面导出为 PDF */
@@ -911,6 +913,10 @@ export interface PlatformChannelMap {
     request: string;
     response: void;
   };
+  [PlatformChannels.PasteIntoFocused]: {
+    request: void;
+    response: void;
+  };
   [PlatformChannels.WriteClipboardFiles]: {
     request: string[];
     response: WriteClipboardFilesResult;
@@ -1439,7 +1445,10 @@ export interface PlatformChannelMap {
     response: import("./zaicode-updates.js").ZaicodeUpdatesState;
   };
   [PlatformChannels.SetZaicodeUpdateAuto]: {
-    request: { component: import("./zaicode-updates.js").ZaicodeUpdateComponentId; enabled: boolean };
+    request: {
+      component: import("./zaicode-updates.js").ZaicodeUpdateComponentId;
+      enabled: boolean;
+    };
     response: import("./zaicode-updates.js").ZaicodeUpdatesState;
   };
   [PlatformChannels.ZaicodeUpdatesChanged]: {
@@ -1457,7 +1466,12 @@ export interface PlatformChannelMap {
   };
   [PlatformChannels.SaveZaicodeSettingsSnapshot]: {
     request: string;
-    response: { ok: boolean; message: string; sourcePath: string | null; backupPath: string | null };
+    response: {
+      ok: boolean;
+      message: string;
+      sourcePath: string | null;
+      backupPath: string | null;
+    };
   };
   [PlatformChannels.MoveWindowBy]: {
     request: { dx: number; dy: number };

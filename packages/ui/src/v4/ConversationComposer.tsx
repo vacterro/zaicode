@@ -589,8 +589,10 @@ function ConversationComposerImpl({
   );
   const [heldQueueConfirmation, setHeldQueueConfirmation] = useState<{
     queueItemIds: readonly string[];
-    telemetrySeed: ConversationPromptTelemetrySeed;
+    telemetrySeed?: ConversationPromptTelemetrySeed;
     requestedDelivery?: "startNow" | "queue" | "guide";
+    /** T-828: a button's command (START, NIGHTHUNT) that met the held queue; the typed draft is not part of it. */
+    command?: string;
   } | null>(null);
   const [sendTooltipOpen, setSendTooltipOpen] = useState(false);
   // submit 经 ref 读取最新文本/pending，避免回调随每次输入变更引用。
@@ -881,7 +883,6 @@ function ConversationComposerImpl({
     scopeKey: `${workspaceKey}\0${draftScopeId}`,
   });
 
-
   // scope 切换：先落旧 scope 草稿，再恢复新 scope（editorStateJson 优先，退纯文本）。
   useEffect(() => {
     const previousTarget = draftTargetRef.current;
@@ -1061,7 +1062,12 @@ function ConversationComposerImpl({
   useZaicodePublishLiveRun(
     isZaicodeProductMode() && snapshot ? sessionId : null,
     workspacePath,
-    Boolean(snapshot && ((snapshot.control.sessionEnded !== true && ["running", "prewarming"].includes(snapshot.control.phase)) || snapshot.backgroundWorks.some((work) => work.status === "running"))),
+    Boolean(
+      snapshot &&
+      ((snapshot.control.sessionEnded !== true &&
+        ["running", "prewarming"].includes(snapshot.control.phase)) ||
+        snapshot.backgroundWorks.some((work) => work.status === "running")),
+    ),
     snapshot?.revision,
   );
   const modifiedEnterReversesDelivery = modifiedEnterSubmits && canStop;
@@ -1110,16 +1116,15 @@ function ConversationComposerImpl({
     routingAllowsSend &&
     attachmentsReady &&
     !submissionBlocked;
-  const sendReadiness: LexicalSendReadiness =
-    disabled
-      ? "disabled"
-      : pending
-        ? "submitting"
-        : !attachmentsReady
-          ? "attachments_not_ready"
-          : !routingAllowsSend
-            ? "routing_rejected"
-            : !hasDraftToSubmit &&
+  const sendReadiness: LexicalSendReadiness = disabled
+    ? "disabled"
+    : pending
+      ? "submitting"
+      : !attachmentsReady
+        ? "attachments_not_ready"
+        : !routingAllowsSend
+          ? "routing_rejected"
+          : !hasDraftToSubmit &&
               !(
                 hasCodeCommentContexts ||
                 hasAttachments ||
@@ -1127,10 +1132,10 @@ function ConversationComposerImpl({
                 hasPptxElementReferences ||
                 hasConversationSelectionReferences
               )
-              ? "empty"
-              : submissionBlocked
-                ? admission.readiness
-                : "ready";
+            ? "empty"
+            : submissionBlocked
+              ? admission.readiness
+              : "ready";
   // Enter 键位仍表示发送、但提交被挡住时：不插换行、不静默丢弃，报确切原因。
   const handleSubmitBlocked = useCallback((reason: string) => {
     toast(reason, { variant: "warning" as const });
@@ -1189,7 +1194,9 @@ function ConversationComposerImpl({
           !submittedShareContext) ||
         pendingRef.current ||
         submissionBlockedNow ||
-        (createSubmissionFromComposer !== undefined && submission === null && !mechanicalContinue) ||
+        (createSubmissionFromComposer !== undefined &&
+          submission === null &&
+          !mechanicalContinue) ||
         attachmentsApi.hasUnreadyAttachments
       ) {
         return;
@@ -1337,7 +1344,12 @@ function ConversationComposerImpl({
         if (autoGoalOn && classification.eligibleForAutoGoal) {
           const objective = zaicodeGoalObjectiveOf(goalText);
           if (objective) {
-            registerZaicodeGoalIntent({ projectKey: workspaceKey, sessionId: sessionId ?? null, objective, fresh: true });
+            registerZaicodeGoalIntent({
+              projectKey: workspaceKey,
+              sessionId: sessionId ?? null,
+              objective,
+              fresh: true,
+            });
             // Dynamic terminal tail: re-stamped on every eligible submission so it
             // always trails the batch it was armed behind (SRC-345).
             armZaicodeAutoGoalTail({ projectKey: workspaceKey, sessionId: sessionId ?? null });
@@ -1564,25 +1576,71 @@ function ConversationComposerImpl({
     [submit],
   );
 
+  const sendHeldCommand = useCallback(
+    async (
+      command: string,
+      heldQueueDisposition: "clearQueueAndSend" | "keepQueueAndSend",
+      expectedHeldQueueItemIds: readonly string[],
+    ) => {
+      setHeldQueueConfirmation(null);
+      try {
+        const result = await onSendText(command, {
+          heldQueueDisposition,
+          expectedHeldQueueItemIds,
+        });
+        // Another window changed the queue meanwhile: ask again about the queue as it is now.
+        if (result === "confirmationRequired") {
+          setHeldQueueConfirmation({
+            command,
+            queueItemIds: snapshotRef.current?.queue.items.map((item) => item.queueItemId) ?? [],
+          });
+        }
+      } catch (error) {
+        // The pane has shown the refusal with the Host's reason.
+        logger.warn("[ConversationComposer] held command refused", {
+          command,
+          reason: describeCommandRefusal(error),
+        });
+      }
+    },
+    [onSendText],
+  );
+
   const handleClearQueueSend = useCallback(() => {
     if (!heldQueueConfirmation) return;
+    if (heldQueueConfirmation.command) {
+      void sendHeldCommand(
+        heldQueueConfirmation.command,
+        "clearQueueAndSend",
+        heldQueueConfirmation.queueItemIds,
+      );
+      return;
+    }
     void submit(
       "clearQueueAndSend",
       heldQueueConfirmation.queueItemIds,
       heldQueueConfirmation.telemetrySeed,
       heldQueueConfirmation.requestedDelivery,
     );
-  }, [heldQueueConfirmation, submit]);
+  }, [heldQueueConfirmation, sendHeldCommand, submit]);
 
   const handleKeepQueueSend = useCallback(() => {
     if (!heldQueueConfirmation) return;
+    if (heldQueueConfirmation.command) {
+      void sendHeldCommand(
+        heldQueueConfirmation.command,
+        "keepQueueAndSend",
+        heldQueueConfirmation.queueItemIds,
+      );
+      return;
+    }
     void submit(
       "keepQueueAndSend",
       heldQueueConfirmation.queueItemIds,
       heldQueueConfirmation.telemetrySeed,
       heldQueueConfirmation.requestedDelivery,
     );
-  }, [heldQueueConfirmation, submit]);
+  }, [heldQueueConfirmation, sendHeldCommand, submit]);
 
   const handleStopClick = useCallback(() => {
     // T-222: explicit STOP outranks Auto Goal -- no owner resurrects this goal.
@@ -1646,7 +1704,8 @@ function ConversationComposerImpl({
       if (!zaicodeComposerSeedLoopMatches(event.detail, workspacePath, workspaceIdentity)) return;
       const current = inputApiRef.current?.getMarkdown() ?? textRef.current;
       if (current.trim()) return;
-      inputApiRef.current?.setText('/loop 2 "');
+      if (event.detail.seed) inputApiRef.current?.setText(event.detail.seed);
+      else inputApiRef.current?.setText('/loop 2 "');
       inputApiRef.current?.focus();
     };
     window.addEventListener(zaicodeComposerSeedLoopEventName, handleSeedLoop);
@@ -1884,7 +1943,10 @@ function ConversationComposerImpl({
                           ? () => {
                               setPastedTextEdit({
                                 id: attachment.id,
-                                text: pastedDraftsRef.current.get(attachment.id) ?? attachment.text ?? "",
+                                text:
+                                  pastedDraftsRef.current.get(attachment.id) ??
+                                  attachment.text ??
+                                  "",
                                 filename: attachment.filename,
                               });
                             }
@@ -2161,8 +2223,14 @@ function ConversationComposerImpl({
   );
   const submitControlsNode = useMemo(
     () => (
-      <div className="flex min-w-0 flex-wrap items-center gap-1" data-zaicode-submit-controls={isZaicodeProductMode() || undefined}>
-        <span className="flex min-w-0 shrink items-center gap-1 overflow-hidden empty:hidden" data-zaicode-model-controls={isZaicodeProductMode() || undefined}>
+      <div
+        className="flex min-w-0 flex-wrap items-center gap-1"
+        data-zaicode-submit-controls={isZaicodeProductMode() || undefined}
+      >
+        <span
+          className="flex min-w-0 shrink items-center gap-1 overflow-hidden empty:hidden"
+          data-zaicode-model-controls={isZaicodeProductMode() || undefined}
+        >
           <V4ComposerModelControls
             workspacePath={workspacePath}
             workspaceIdentity={workspaceIdentity}
@@ -2191,7 +2259,9 @@ function ConversationComposerImpl({
             beside Send. The goal-tail mark stays here: it is a one-word
             target readout, not a button. */}
         {/* T-482: the armed/dynamic tail mark, isolated to this target. */}
-        {isZaicodeProductMode() ? <ZaicodeAutoGoalTailChip projectKey={workspaceKey} sessionId={sessionId} /> : null}
+        {isZaicodeProductMode() ? (
+          <ZaicodeAutoGoalTailChip projectKey={workspaceKey} sessionId={sessionId} />
+        ) : null}
       </div>
     ),
     [
@@ -2356,6 +2426,13 @@ function ConversationComposerImpl({
       }
       try {
         const sendResult = await onSendText(command);
+        if (sendResult === "confirmationRequired") {
+          // The same question a typed message gets. The button used to do nothing here.
+          setHeldQueueConfirmation({
+            command,
+            queueItemIds: snapshotRef.current?.queue.items.map((item) => item.queueItemId) ?? [],
+          });
+        }
         return sendResult === "sent";
       } catch (error) {
         // The pane already shows the authoritative refusal (host message and
@@ -2518,7 +2595,7 @@ function ConversationComposerImpl({
         open={heldQueueConfirmation !== null}
         onOpenChange={(open) => {
           if (!open && !pendingRef.current) {
-            if (heldQueueConfirmation?.telemetrySeed.localTtft)
+            if (heldQueueConfirmation?.telemetrySeed?.localTtft)
               getLocalTtftObserver()?.exclude(
                 heldQueueConfirmation.telemetrySeed.localTtft,
                 "cancelled",
@@ -2624,15 +2701,19 @@ function ConversationComposerImpl({
         }}
         collapseLabel="Collapse"
         removeLabel={intl.formatMessage({ id: "chat.attachments.remove" })}
-        onRestore={text.trim() ? undefined : (restored) => {
-          const target = pastedTextEdit;
-          const editor = inputApiRef.current;
-          if (!target || !editor) return;
-          pastedDraftsRef.current.delete(target.id);
-          editor.setText(restored);
-          attachmentsApi.removeAttachment(target.id);
-          setPastedTextEdit(null);
-        }}
+        onRestore={
+          text.trim()
+            ? undefined
+            : (restored) => {
+                const target = pastedTextEdit;
+                const editor = inputApiRef.current;
+                if (!target || !editor) return;
+                pastedDraftsRef.current.delete(target.id);
+                editor.setText(restored);
+                attachmentsApi.removeAttachment(target.id);
+                setPastedTextEdit(null);
+              }
+        }
         onSave={(text) => {
           const target = pastedTextEdit;
           if (!target) return;

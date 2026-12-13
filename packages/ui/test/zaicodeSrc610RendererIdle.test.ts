@@ -66,7 +66,7 @@ test("SRC-610:R002 the todo gauge has no 700 ms geometry poll", () => {
 
 test("SRC-610:R004 the session pane builds share render units only while sharing is open", () => {
   const pane = read("v4/SessionPane.tsx");
-  assert.match(pane, /shareActive \? buildConversationTurnRenderUnits\(snapshot\?\.rows\.window \?\? \[\]\) : NO_SHARE_RENDER_UNITS/);
+  assert.match(pane, /shareActive\s+\? buildConversationTurnRenderUnits\(snapshot\?\.rows\.window \?\? \[\]\)\s+: NO_SHARE_RENDER_UNITS/);
 });
 
 test("SRC-610:R005 sidebar rows read only activeTaskId and memoize their task passes", () => {

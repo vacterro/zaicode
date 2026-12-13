@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import type { IZaicodeAuditService } from "@zcode/services";
 import { CheckCheck, ChevronDown } from "lucide-react";
 import { resolveZaicodeAutoPolicy } from "@zcode/shared";
@@ -27,6 +27,8 @@ export function ZaicodeAutomationStatusButton({
   interrupted,
   sessionLine,
   onOpenNextDone,
+  lead,
+  continuable = 0,
 }: {
   audits: IZaicodeAuditService | null;
   workspaceKey?: string;
@@ -35,6 +37,10 @@ export function ZaicodeAutomationStatusButton({
   interrupted: readonly ZaicodeSessionBrief[];
   sessionLine: (session: ZaicodeSessionBrief) => string;
   onOpenNextDone: () => boolean;
+  /** T-802: the folded block: this line stands for CONTINUE ALL too, and its panel starts with that button. */
+  lead?: ReactNode;
+  /** How many stopped runs that button would continue. */
+  continuable?: number;
 }) {
   const { intl } = useZCodeIntl();
   const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
@@ -62,7 +68,8 @@ export function ZaicodeAutomationStatusButton({
         <button
           type="button"
           className={cn(
-            "flex min-h-9 w-full min-w-0 items-center justify-center gap-1.5 border px-2 py-1 text-ui-sm leading-tight hover:bg-hover",
+            "flex w-full min-w-0 items-center justify-center gap-1.5 border px-2 leading-tight hover:bg-hover",
+            lead ? "min-h-7 py-0.5 text-ui-xs" : "min-h-9 py-1 text-ui-sm",
             on || done.length > 0 ? "border-border text-foreground" : "border-border text-foreground-subtle",
           )}
           title={fmt("zaicode.automationStatus.title", { auto: policy.smartMode ? fmt("zaicode.automationStatus.onWord") : fmt("zaicode.automationStatus.offWord"), reviewer: rev.mode === "off" ? fmt("zaicode.automationStatus.offWord") : rev.mode.toUpperCase(), done: done.length, interrupted: interrupted.length > 0 ? fmt("zaicode.automationStatus.interruptedSuffix", { count: interrupted.length }) : "" })}
@@ -84,11 +91,13 @@ export function ZaicodeAutomationStatusButton({
           <span className="truncate">
             {fmt("zaicode.automationStatus.buttonLabel", { auto: policy.smartMode ? fmt("zaicode.automationStatus.onWord") : fmt("zaicode.automationStatus.offWord"), done: done.length })}
             {interrupted.length > 0 ? ` · ‖${interrupted.length}` : ""}
+            {lead && continuable > 0 ? ` · ▶${continuable}` : ""}
           </span>
           <ChevronDown className="size-3.5 shrink-0" aria-hidden="true" />
         </button>
       </PopoverTrigger>
       <PopoverContent align="start" side="bottom" className="w-72 max-w-[90vw] gap-2 p-2">
+        {lead}
         <div className="flex flex-col gap-1" data-zaicode-automation-controls>
           <ZaicodeProjectAutomationControls
             audits={audits}

@@ -20,6 +20,9 @@ interface ZaicodeActionsState {
   /** Opens the ZAICODE workspace view (registered by the shell layout). */
   openZaicodeView: (() => void) | null;
   setOpenZaicodeView: (open: (() => void) | null) => void;
+  /** T-802: "Icons..." in a menu: the workspace view opens with its icon editor; the view clears it. */
+  iconEditorWanted: boolean;
+  setIconEditorWanted: (wanted: boolean) => void;
   /** Opens SAIHOME (registered by the shell layout). */
   openZaicodeHome: (() => void) | null;
   setOpenZaicodeHome: (open: (() => void) | null) => void;
@@ -51,6 +54,8 @@ export const useZaicodeActions = create<ZaicodeActionsState>((set) => ({
   setOpenSettings: (openSettings) => set({ openSettings }),
   openZaicodeView: null,
   setOpenZaicodeView: (openZaicodeView) => set({ openZaicodeView }),
+  iconEditorWanted: false,
+  setIconEditorWanted: (iconEditorWanted) => set({ iconEditorWanted }),
   openZaicodeHome: null,
   setOpenZaicodeHome: (openZaicodeHome) => set({ openZaicodeHome }),
   openAIDirector: null,
@@ -59,7 +64,8 @@ export const useZaicodeActions = create<ZaicodeActionsState>((set) => ({
   setOpenChat: (openChat) => set({ openChat }),
   openSaipen: null,
   // 聊天接管 Board 后必须移除草稿 portal，否则旧项目与当前项目会同时显示。
-  setOpenSaipen: (openSaipen) => set(openSaipen ? { openSaipen, saipenSidebar: null } : { openSaipen }),
+  setOpenSaipen: (openSaipen) =>
+    set(openSaipen ? { openSaipen, saipenSidebar: null } : { openSaipen }),
   saipenSidebar: null,
   setSaipenSidebar: (saipenSidebar) => set({ saipenSidebar }),
   mainView: "chat",
@@ -109,7 +115,11 @@ export function openZaicodeSaipenView(workspacePath?: string, workspaceIdentity?
     return state.openSaipen(target);
   }
   // 只有没有聊天面板的草稿才由全局检查器处理。
-  if (target && state.saipenSidebar && resolveWorkspaceKey(state.saipenSidebar) === resolveWorkspaceKey(target)) {
+  if (
+    target &&
+    state.saipenSidebar &&
+    resolveWorkspaceKey(state.saipenSidebar) === resolveWorkspaceKey(target)
+  ) {
     state.setSaipenSidebar(null);
     return true;
   }
@@ -125,6 +135,12 @@ export function openZaicodeWorkspaceView(): boolean {
   if (!open) return false;
   open();
   return true;
+}
+
+/** Opens the icon editor, which lives beside the ZAICODE workspace. */
+export function openZaicodeIconEditor(): boolean {
+  useZaicodeActions.getState().setIconEditorWanted(true);
+  return openZaicodeWorkspaceView();
 }
 
 export function openZaicodeSettings(section?: SettingsSectionId): boolean {

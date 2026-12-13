@@ -69,10 +69,10 @@ test("T-220: the trailing cluster has collapse rungs of its own", () => {
 
 test("T-220: an exhausted ladder wraps the row instead of overlapping the trailing buttons", () => {
   // shrink-0 让 leading content 撑出容器压到右侧按钮上；可换行是最后一级安全阀。
-  assert.doesNotMatch(editor, /className="flex shrink-0 items-center gap-1" data-composer-leading-content/);
+  assert.doesNotMatch(editor, /className="flex shrink-0 items-center gap-1"\s+data-composer-leading-content/);
   assert.match(
     editor,
-    /flex min-w-0 flex-wrap items-center gap-1" data-composer-leading-content/,
+    /flex min-w-0 flex-wrap items-center gap-1"\s+data-composer-leading-content/,
     "leading content wraps when the ladder is exhausted",
   );
   assert.match(editor, /flex-wrap items-center justify-end gap-1\.5/, "the trailing cluster wraps too");

@@ -500,6 +500,7 @@ export const CommandCenterDialog = memo(function CommandCenterDialogComponent({
   const commandOptions = useMemo(
     () =>
       effectiveCommands
+        .filter((command) => !command.searchOnly || searchQuery.trim() !== "")
         .map((command) => ({
           command,
           title: command.title ?? intl.formatMessage({ id: command.titleId }),

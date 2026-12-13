@@ -355,6 +355,7 @@ contextBridge.exposeInMainWorld("zcode", {
     ipcRenderer.invoke(PlatformChannels.CollectSaipenProducer, request),
   writeClipboardText: (text: string): Promise<void> =>
     ipcRenderer.invoke(PlatformChannels.WriteClipboardText, text),
+  pasteIntoFocused: (): Promise<void> => ipcRenderer.invoke(PlatformChannels.PasteIntoFocused),
   /** T-477: 把宿主上真实存在的文件放进剪贴板作为原生文件投放（Windows CF_HDROP） */
   writeClipboardFiles: (paths: readonly string[]): Promise<WriteClipboardFilesResult> =>
     ipcRenderer.invoke(PlatformChannels.WriteClipboardFiles, [...paths]),

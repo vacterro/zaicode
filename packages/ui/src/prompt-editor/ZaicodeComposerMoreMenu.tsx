@@ -14,6 +14,7 @@ import {
   type ZaicodeStripMode,
 } from "./ZaicodeSaipenCompact.js";
 import { splitZaicodeMenuHeading } from "./zaicodeComposerMoreMenuModel.js";
+import { ZaicodeComposerMenuEntries } from "./zaicodeComposerMenuEntries.js";
 
 /** One label on the left, its control on the right: every control in the menu says what it is. */
 function MenuRow({ label, children }: { label: string; children: ReactNode }) {
@@ -34,8 +35,11 @@ function MenuRow({ label, children }: { label: string; children: ReactNode }) {
  * are the same components with the same handlers and test ids.
  */
 export function ZaicodeComposerMoreMenuBody({
+  lead,
+  hasSaipen,
   disabled,
   onStep,
+  nightHunt,
   clearButton,
   autoGoal,
   autoRetry,
@@ -49,8 +53,13 @@ export function ZaicodeComposerMoreMenuBody({
   onMode,
   onOpenState,
 }: {
+  /** What the menu offers first: SAIPEN for a project that has none. */
+  lead?: ReactNode;
+  hasSaipen: boolean;
   disabled: boolean;
   onStep: () => void;
+  /** T-828: always here, whether or not its button stands in the message box. */
+  nightHunt: ReactNode;
   clearButton: ReactNode;
   /** The Auto-Goal and Auto retry switches, keyed to the project by the strip. */
   autoGoal: ReactNode;
@@ -70,8 +79,9 @@ export function ZaicodeComposerMoreMenuBody({
   // T-812: every section can be switched off (Settings -> Layout & home, or right-click the ⋯ menu's compact button).
   const showSessionWork = useZaicodeComposerPrefs((state) => state.menuSessionWork);
   const showAutoSwitches = useZaicodeComposerPrefs((state) => state.menuAutoSwitches);
-  const showModes = useZaicodeComposerPrefs((state) => state.showModes);
-  const showStateLink = useZaicodeComposerPrefs((state) => state.menuStateLink);
+  // Modes and the STATE link speak about `.saipen/`; a project without one has neither.
+  const showModes = useZaicodeComposerPrefs((state) => state.showModes) && hasSaipen;
+  const showStateLink = useZaicodeComposerPrefs((state) => state.menuStateLink) && hasSaipen;
   const modesLabel = splitZaicodeMenuHeading(
     text("zaicode.saipenControls.modesLabel", "Modes — click: Core · Shift+click: helper"),
   );
@@ -84,6 +94,9 @@ export function ZaicodeComposerMoreMenuBody({
 
   return (
     <div className="flex flex-col gap-1 pb-1" data-zaicode-more-menu>
+      {lead}
+      <ZaicodeComposerMenuEntries />
+      {nightHunt}
       {hasSessionSection ? (
         <DropdownMenuLabel>{text("zaicode.saipenControls.sessionWork", "Session work")}</DropdownMenuLabel>
       ) : null}
@@ -93,7 +106,7 @@ export function ZaicodeComposerMoreMenuBody({
             type="button"
             size="sm"
             variant="secondary"
-            disabled={disabled}
+            disabled={disabled || !hasSaipen}
             onClick={onStep}
             data-zaicode-sound="saipen.step"
             data-composer-saipen-action

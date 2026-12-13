@@ -157,6 +157,12 @@ import { SaiasuiHost } from "@/zaicode/saiasui/SaiasuiHost.js";
 import { ConversationDraftSuggestedPromptsContainer } from "@/v4/ConversationDraftSuggestedPromptsContainer.js";
 import { ConversationHeader, type PaneWorkspaceBadge } from "@/v4/ConversationHeader.js";
 import { ConversationQueuePanel } from "@/v4/ConversationQueuePanel.js";
+import { useZaicodeClearQueue, type ZaicodeQueueCancelResult } from "@/v4/useZaicodeClearQueue.js";
+import {
+  hasZaicodeNightHunt,
+  ZAICODE_NIGHT_HUNT_COMMAND,
+  zaicodeNightHuntTexts,
+} from "@/zaicode/zaicodeNightHunt.js";
 import {
   classifyQueueActionAck,
   describeQueueRefusal,
@@ -831,7 +837,10 @@ export function SessionPane({
   // were rebuilt over the whole row window on every streaming delta while
   // sharing was closed; now they are built only while a partial share is open.
   const shareRenderUnits = useMemo(
-    () => (shareActive ? buildConversationTurnRenderUnits(snapshot?.rows.window ?? []) : NO_SHARE_RENDER_UNITS),
+    () =>
+      shareActive
+        ? buildConversationTurnRenderUnits(snapshot?.rows.window ?? [])
+        : NO_SHARE_RENDER_UNITS,
     [shareActive, snapshot?.rows.window],
   );
   const shareItems = useMemo(
@@ -2387,6 +2396,23 @@ export function SessionPane({
           );
         },
       });
+      // T-828: seeded too, so that a focus can be typed before it goes.
+      commands.push({
+        value: "nighthunt",
+        description: intl.formatMessage({ id: "chat.slash.app.nighthunt.description" }),
+        keywords: ["nighthunt", "night", "hunt", "ночь", "охота"],
+        run: () => {
+          window.dispatchEvent(
+            new CustomEvent("zaicode:composer-seed-loop", {
+              detail: {
+                workspacePath,
+                workspaceIdentity: workspaceIdentity ?? null,
+                seed: `${ZAICODE_NIGHT_HUNT_COMMAND} `,
+              },
+            }),
+          );
+        },
+      });
     }
     const offered = commands.filter((command) => !cliSlashCommandNames.has(command.value));
     return offered.length > 0 ? offered : undefined;
@@ -2834,6 +2860,8 @@ export function SessionPane({
     [dispatchCommand, intl, settleCurrentQueueInputs],
   );
 
+  // Filled below (the queue handlers come after the send path): "Clear the queue".
+  const clearQueueRef = useRef<() => void>(() => undefined);
   const dispatchSendTextAfterConfig = useCallback(
     async (
       text: string,
@@ -2870,8 +2898,19 @@ export function SessionPane({
       const loopTexts =
         slashCommand?.kind === "loop"
           ? expandLoopTexts(slashCommand.count, slashCommand.text)
-          : null;
+          : slashCommand?.kind === "nightHunt"
+            ? zaicodeNightHuntTexts(slashCommand)
+            : null;
       if (loopTexts !== null && loopTexts.length === 0) return "blocked" as const;
+      const isNightHunt = slashCommand?.kind === "nightHunt";
+      // T-828: one night at a time. A second press on a queued night is a slip of the hand.
+      if (
+        isNightHunt &&
+        hasZaicodeNightHunt((snapshotRef.current?.queue.items ?? []).map((item) => item.text))
+      ) {
+        toast(intl.formatMessage({ id: "chat.nightHunt.alreadyQueued" }), { variant: "warning" });
+        return "blocked" as const;
+      }
       if (loopTexts !== null) slashCommand = null;
 
       const isMechanicalContinue = isRecognizedContinueCommand(text, readyAttachments);
@@ -2894,12 +2933,7 @@ export function SessionPane({
           unterminatedQuote: "chat.loop.unterminatedQuote",
           trailingAfterQuote: "chat.loop.trailingAfterQuote",
         };
-        toast(
-          intl.formatMessage(
-            { id: reasonIds[slashCommand.reason] },
-            { max: LOOP_MAX_COUNT },
-          ),
-        );
+        toast(intl.formatMessage({ id: reasonIds[slashCommand.reason] }, { max: LOOP_MAX_COUNT }));
         return "blocked" as const;
       }
 
@@ -3052,7 +3086,8 @@ export function SessionPane({
               undefined,
               options?.telemetrySeed,
             );
-            if (loopAck.status !== "accepted") throw new CommandRejectionError(loopAck, "sendText 被拒绝");
+            if (loopAck.status !== "accepted")
+              throw new CommandRejectionError(loopAck, "sendText 被拒绝");
             admitted += 1;
           } catch (error) {
             logger.warn("[v4-pane] /loop 余量准入失败，停止展开", {
@@ -3069,6 +3104,25 @@ export function SessionPane({
             );
             return;
           }
+        }
+        // Copies admitted behind a held queue would wait for a press nobody makes: whoever
+        // asked for N turns asked for the queue to run.
+        const held = snapshotRef.current;
+        if (held?.sessionId === targetSessionId && !held.queue.autoDrain) {
+          await executeZaicodeQueueManualResume({
+            sessionId: targetSessionId,
+            revision: held.revision,
+            dispatchCommand: (type, payload, resumeSessionId, revision) =>
+              dispatchCommand(type, payload, resumeSessionId, revision),
+          });
+        }
+        if (isNightHunt) {
+          toast(intl.formatMessage({ id: "chat.nightHunt.queued" }, { count: loopTexts.length }), {
+            durationMs: 12_000,
+            dismissible: true,
+            actionLabel: intl.formatMessage({ id: "chat.queue.sendConfirm.clear" }),
+            onAction: () => clearQueueRef.current(),
+          });
         }
       };
       const prewarmTargetBeforeSend =
@@ -3714,102 +3768,106 @@ export function SessionPane({
 
   const pendingDeleteQueueItemIdsRef = useRef<Set<string>>(new Set());
 
-  const handleDeleteQueueItem = useCallback(
-    (queueItemId: string) => {
+  const cancelQueueItem = useCallback(
+    async (queueItemId: string): Promise<ZaicodeQueueCancelResult> => {
       const current = snapshotRef.current;
-      if (!sessionId || current === null) return;
+      if (!sessionId || current === null) return "gone";
       // Rapid repeated clicks must not mint concurrent cancel commands.
-      if (pendingDeleteQueueItemIdsRef.current.has(queueItemId)) return;
+      if (pendingDeleteQueueItemIdsRef.current.has(queueItemId)) return "gone";
       pendingDeleteQueueItemIdsRef.current.add(queueItemId);
       const existingItem = current.queue.items.find((item) => item.queueItemId === queueItemId);
       const sourceCommandId = existingItem?.sourceCommandId;
-      void (async () => {
-        try {
-          let ack = await dispatchCommand(
+      try {
+        let ack = await dispatchCommand(
+          "deleteQueueItem",
+          { queueItemId },
+          sessionId,
+          current.revision,
+        );
+        // Bounded: a turn that streams moves the revision again while the retry travels.
+        for (
+          let retry = 0;
+          retry < 3 &&
+          ack.status === "stale" &&
+          ack.revisionAtDecision !== undefined &&
+          !staleAckIsAuthorityBlocked(ack);
+          retry += 1
+        ) {
+          ack = await dispatchCommand(
             "deleteQueueItem",
             { queueItemId },
             sessionId,
-            current.revision,
+            ack.revisionAtDecision,
           );
-          if (
-            ack.status === "stale" &&
-            ack.revisionAtDecision !== undefined &&
-            !staleAckIsAuthorityBlocked(ack)
-          ) {
-            ack = await dispatchCommand(
-              "deleteQueueItem",
-              { queueItemId },
-              sessionId,
-              ack.revisionAtDecision,
-            );
-          }
-          const disposition = classifyQueueCancelAck(ack);
-          if (disposition === "cancelled" || disposition === "already-cancelled") {
-            // Idempotent cancellation: the second cancel is a silent success.
-            // If an already-cancelled ghost row is still visible, reconcile once.
-            if (sourceCommandId) pendingCommandRegistry.settle(sessionId, sourceCommandId);
-            clearQueueControlsFor(queueItemId);
-            if (disposition === "already-cancelled") reconcileQueueProjection(queueItemId);
-            return;
-          }
-          if (queueCancelNeedsReport(disposition)) {
-            logger.warn("[v4-pane] deleteQueueItem refused by a boundary", {
-              sessionId,
-              queueItemId,
-              status: ack.status,
-              reasonCode: ack.reasonCode ?? null,
-              disposition,
-            });
-            const outcome = classifyQueueActionAck(ack);
-            if (queueActionNeedsReport(outcome)) {
-              toast(
-                intl.formatMessage(
-                  { id: "chat.queue.actionBlocked" },
-                  {
-                    action: intl.formatMessage({ id: "chat.queue.remove" }),
-                    reason: describeQueueRefusal(outcome),
-                  },
-                ),
-              );
-            }
-            return;
-          }
-          // consumed / dispatching / discarded / failed / unknown: expected
-          // lifecycle races, never a popup and never a false "consumed" claim.
-          logger.info("[v4-pane] queue cancel settled by lifecycle disposition", {
-            sessionId,
-            queueItemId,
-            disposition,
-            status: ack.status,
-            reasonCode: ack.reasonCode ?? null,
-          });
+        }
+        const disposition = classifyQueueCancelAck(ack);
+        if (disposition === "cancelled" || disposition === "already-cancelled") {
+          // Idempotent cancellation: the second cancel is a silent success.
+          // If an already-cancelled ghost row is still visible, reconcile once.
           if (sourceCommandId) pendingCommandRegistry.settle(sessionId, sourceCommandId);
           clearQueueControlsFor(queueItemId);
-          showQueueLifecycleNotice(queueCancelInlineNotice(disposition));
-          if (queueCancelNeedsReconcile(disposition)) reconcileQueueProjection(queueItemId);
-        } catch (error) {
-          // T-757: a failed durable cancellation settles as a fault, not as a
-          // silent no-op. Without this the trash button looked dead: the Host
-          // threw (e.g. queue.repository.fenceUnavailable) and nothing was said.
-          logger.warn("[v4-pane] deleteQueueItem failed without a disposition", {
+          if (disposition === "already-cancelled") reconcileQueueProjection(queueItemId);
+          return disposition === "cancelled" ? "cancelled" : "gone";
+        }
+        if (queueCancelNeedsReport(disposition)) {
+          logger.warn("[v4-pane] deleteQueueItem refused by a boundary", {
             sessionId,
             queueItemId,
-            error: error instanceof Error ? error.message : String(error),
+            status: ack.status,
+            reasonCode: ack.reasonCode ?? null,
+            disposition,
           });
-          const reason = error instanceof Error && error.message ? error.message : String(error);
-          toast(
-            intl.formatMessage(
-              {
-                id: "chat.queue.removeFailed",
-                defaultMessage: "Could not remove the queued message: {reason}",
-              },
-              { reason },
-            ),
-          );
-        } finally {
-          pendingDeleteQueueItemIdsRef.current.delete(queueItemId);
+          const outcome = classifyQueueActionAck(ack);
+          if (queueActionNeedsReport(outcome)) {
+            toast(
+              intl.formatMessage(
+                { id: "chat.queue.actionBlocked" },
+                {
+                  action: intl.formatMessage({ id: "chat.queue.remove" }),
+                  reason: describeQueueRefusal(outcome),
+                },
+              ),
+            );
+          }
+          return "refused";
         }
-      })();
+        // consumed / dispatching / discarded / failed / unknown: expected
+        // lifecycle races, never a popup and never a false "consumed" claim.
+        logger.info("[v4-pane] queue cancel settled by lifecycle disposition", {
+          sessionId,
+          queueItemId,
+          disposition,
+          status: ack.status,
+          reasonCode: ack.reasonCode ?? null,
+        });
+        if (sourceCommandId) pendingCommandRegistry.settle(sessionId, sourceCommandId);
+        clearQueueControlsFor(queueItemId);
+        showQueueLifecycleNotice(queueCancelInlineNotice(disposition));
+        if (queueCancelNeedsReconcile(disposition)) reconcileQueueProjection(queueItemId);
+        return "gone";
+      } catch (error) {
+        // T-757: a failed durable cancellation settles as a fault, not as a
+        // silent no-op. Without this the trash button looked dead: the Host
+        // threw (e.g. queue.repository.fenceUnavailable) and nothing was said.
+        logger.warn("[v4-pane] deleteQueueItem failed without a disposition", {
+          sessionId,
+          queueItemId,
+          error: error instanceof Error ? error.message : String(error),
+        });
+        const reason = error instanceof Error && error.message ? error.message : String(error);
+        toast(
+          intl.formatMessage(
+            {
+              id: "chat.queue.removeFailed",
+              defaultMessage: "Could not remove the queued message: {reason}",
+            },
+            { reason },
+          ),
+        );
+        return "refused";
+      } finally {
+        pendingDeleteQueueItemIdsRef.current.delete(queueItemId);
+      }
     },
     [
       clearQueueControlsFor,
@@ -3821,6 +3879,18 @@ export function SessionPane({
       toast,
     ],
   );
+
+  const handleDeleteQueueItem = useCallback(
+    (queueItemId: string) => void cancelQueueItem(queueItemId),
+    [cancelQueueItem],
+  );
+  const handleClearQueue = useZaicodeClearQueue({
+    sessionId,
+    workspaceKey,
+    readQueue: () => snapshotRef.current?.queue ?? null,
+    cancelItem: cancelQueueItem,
+  });
+  clearQueueRef.current = handleClearQueue;
 
   // T-394：队列行内编辑。只改这一条队列消息的文本，composer 完全不动。
   // ACK 只是受理：stale 用新鲜 revision 重发一次；拒绝/noop 一律不报成功。
@@ -4655,7 +4725,9 @@ export function SessionPane({
               }));
               // Brief confirmation only; the inline strip collapses to nothing
               // once requestedModel clears below. No banner space is reserved.
-              toast(zaicodeActiveText("zaicode.modelSwitch.switched", { model }), { durationMs: 2500 });
+              toast(zaicodeActiveText("zaicode.modelSwitch.switched", { model }), {
+                durationMs: 2500,
+              });
               setTimeout(() => {
                 setLiveHotSwitchState((prev) =>
                   prev.status === "applied"
@@ -6385,6 +6457,7 @@ export function SessionPane({
           key="conversation-queue"
           queue={pendingGuideProjection?.visibleQueue ?? snapshot.queue}
           onDeleteItem={handleDeleteQueueItem}
+          onClearQueue={handleClearQueue}
           onEditItem={handleOpenQueueEdit}
           onSaveEditItem={handleSaveQueueEdit}
           onCancelEditItem={handleCancelQueueEdit}
@@ -6445,8 +6518,15 @@ export function SessionPane({
             // is reserved here. Only pending/deferred/failed need inline presence.
             // Full route detail lives in the model selector tooltip (title below).
             if (isApplied && !liveHotSwitchState.requestedModel) return null;
-            const detailTitle =
-              intl.formatMessage({ id: "zaicode.modelSwitch.detail" }, { requested, current: currentRequest, next: nextEligible, effective: effectiveRuntime });
+            const detailTitle = intl.formatMessage(
+              { id: "zaicode.modelSwitch.detail" },
+              {
+                requested,
+                current: currentRequest,
+                next: nextEligible,
+                effective: effectiveRuntime,
+              },
+            );
             if (liveHotSwitchState.status === "failed") {
               return (
                 <div
@@ -6454,11 +6534,20 @@ export function SessionPane({
                   title={detailTitle}
                   className="mx-2 mb-1.5 px-2 py-1 text-ui-caption border border-destructive/50 bg-destructive/10 select-text"
                 >
-                  <span className="font-semibold text-destructive">{intl.formatMessage({ id: "zaicode.modelSwitch.failed" })} </span>
-                  <span className="text-foreground">
-                    {liveHotSwitchState.error ?? intl.formatMessage({ id: "zaicode.modelSwitch.rejected" })}.{" "}
+                  <span className="font-semibold text-destructive">
+                    {intl.formatMessage({ id: "zaicode.modelSwitch.failed" })}{" "}
                   </span>
-                  <span className="text-foreground-subtle">{intl.formatMessage({ id: "zaicode.modelSwitch.stillOn" }, { model: effectiveRuntime })}</span>
+                  <span className="text-foreground">
+                    {liveHotSwitchState.error ??
+                      intl.formatMessage({ id: "zaicode.modelSwitch.rejected" })}
+                    .{" "}
+                  </span>
+                  <span className="text-foreground-subtle">
+                    {intl.formatMessage(
+                      { id: "zaicode.modelSwitch.stillOn" },
+                      { model: effectiveRuntime },
+                    )}
+                  </span>
                 </div>
               );
             }
@@ -6479,10 +6568,18 @@ export function SessionPane({
                   </span>
                   {isExecuting ? (
                     <span>
-                      {intl.formatMessage({ id: "zaicode.modelSwitch.deferred" }, { model: requested, current: currentRequest })}
+                      {intl.formatMessage(
+                        { id: "zaicode.modelSwitch.deferred" },
+                        { model: requested, current: currentRequest },
+                      )}
                     </span>
                   ) : (
-                    <span>{intl.formatMessage({ id: "zaicode.modelSwitch.switching" }, { model: requested })}</span>
+                    <span>
+                      {intl.formatMessage(
+                        { id: "zaicode.modelSwitch.switching" },
+                        { model: requested },
+                      )}
+                    </span>
                   )}
                 </div>
               );
@@ -6497,7 +6594,12 @@ export function SessionPane({
                   title={detailTitle}
                   className="mx-2 mb-1 px-2 py-0.5 text-ui-caption text-foreground-subtle select-text"
                 >
-                  <span data-zaicode-hotswitch-applied>{intl.formatMessage({ id: "zaicode.modelSwitch.model" }, { model: effectiveRuntime })}</span>
+                  <span data-zaicode-hotswitch-applied>
+                    {intl.formatMessage(
+                      { id: "zaicode.modelSwitch.model" },
+                      { model: effectiveRuntime },
+                    )}
+                  </span>
                   <span data-zaicode-hotswitch-requested className="hidden">
                     {requested}
                   </span>

@@ -10,6 +10,7 @@ import { cn } from "@/components/lib/utils.js";
 import { Checkbox } from "@/components/ui/checkbox.js";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover.js";
 import type { IntlInstance } from "@/i18n/IntlProvider.js";
+import { useZaicodeUiPrefs } from "@/zaicode/zaicodeUiPrefs.js";
 import {
   ConversationSessionCopyButton,
   type ConversationSessionCopyAction,
@@ -131,8 +132,12 @@ export function ConversationTranscriptControl({
   const restoreFocus = useRef(true);
   const [fits, setFits] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
-  const inlineVisible = fits && !menuOpen;
+  // T-802: "always one button" keeps the checkboxes out of the header even when they would fit.
+  const menuOnly = useZaicodeUiPrefs((state) => state.transcriptFilterView === "menu");
+  const updateUiPrefs = useZaicodeUiPrefs((state) => state.update);
+  const inlineVisible = fits && !menuOpen && !menuOnly;
   useLayoutEffect(() => {
+    if (menuOnly) return;
     const measure = () => {
       const available = host.current?.clientWidth ?? 0;
       const wanted = inline.current?.scrollWidth ?? 0;
@@ -147,7 +152,7 @@ export function ConversationTranscriptControl({
       observer?.disconnect();
       window.removeEventListener("resize", measure);
     };
-  }, []);
+  }, [menuOnly]);
   const count = TRANSCRIPT_SECTIONS.filter((section) => options.sections[section].visible).length;
   return (
     <div
@@ -165,19 +170,21 @@ export function ConversationTranscriptControl({
         style={{ overflow: inlineVisible ? "visible" : "hidden" }}
       >
         {/* 隐藏的同源行只用于量取真实宽度；inert 防止窄屏留下不可见的键盘控件。 */}
-        <div
-          ref={inline}
-          className="w-max"
-          aria-hidden={!inlineVisible || undefined}
-          inert={!inlineVisible}
-          style={
-            inlineVisible
-              ? undefined
-              : { position: "absolute", visibility: "hidden", pointerEvents: "none" }
-          }
-        >
-          <TranscriptOptions view={options} onChange={onChange} intl={intl} />
-        </div>
+        {menuOnly ? null : (
+          <div
+            ref={inline}
+            className="w-max"
+            aria-hidden={!inlineVisible || undefined}
+            inert={!inlineVisible}
+            style={
+              inlineVisible
+                ? undefined
+                : { position: "absolute", visibility: "hidden", pointerEvents: "none" }
+            }
+          >
+            <TranscriptOptions view={options} onChange={onChange} intl={intl} />
+          </div>
+        )}
         <Popover
           open={menuOpen}
           onOpenChange={(open) => {
@@ -206,7 +213,7 @@ export function ConversationTranscriptControl({
               restoreFocus.current = false;
             }}
             onCloseAutoFocus={(event) => {
-              if (!fits) return;
+              if (!fits || menuOnly) return;
               event.preventDefault();
               if (restoreFocus.current)
                 inline.current?.querySelector<HTMLElement>('[role="checkbox"]')?.focus();
@@ -214,6 +221,24 @@ export function ConversationTranscriptControl({
           >
             <strong>{text(intl, "title", "Transcript")}</strong>
             <TranscriptOptions view={options} onChange={onChange} intl={intl} menu />
+            <label
+              className="inline-flex min-h-6 cursor-pointer items-center gap-1 border-t border-border pt-1"
+              title={text(
+                intl,
+                "alwaysMenuHint",
+                "Keep these options behind the Filter button even when the header has room for them.",
+              )}
+            >
+              <Checkbox
+                aria-label={text(intl, "alwaysMenu", "Always one button")}
+                checked={menuOnly}
+                data-transcript-menu-only
+                onCheckedChange={(checked) =>
+                  updateUiPrefs({ transcriptFilterView: checked === true ? "menu" : "auto" })
+                }
+              />
+              {text(intl, "alwaysMenu", "Always one button")}
+            </label>
           </PopoverContent>
         </Popover>
       </div>

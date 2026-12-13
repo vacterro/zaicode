@@ -6,7 +6,7 @@ import { cn } from "@/components/lib/utils.js";
 import {
   ZAICODE_UI_PREFS_STORAGE_KEY,
   useZaicodeUiPrefs,
-  zaicodeAutoRetryEffectiveLabel,
+  zaicodeAutoRetryEffectiveLabelId,
   zaicodeAutoRetryEffectiveScope,
 } from "./zaicodeUiPrefs.js";
 import { zaicodeAutoRetryEnabled } from "./zaicodeUiPrefs.js";
@@ -54,7 +54,7 @@ export function ZaicodeAutoRetryButton({ projectKey, sessionId }: { projectKey: 
   const effective = zaicodeEffectiveAutoRetry(prefs, projectKey, sessionId, { sessionMode, halted });
   const enabled = effective.enabled;
   const effectiveScope = zaicodeAutoRetryEffectiveScope(prefs, projectKey, sessionId);
-  const effectiveLabel = zaicodeAutoRetryEffectiveLabel(prefs, projectKey, sessionId);
+  const effectiveLabel = fmt(zaicodeAutoRetryEffectiveLabelId(prefs, projectKey, sessionId));
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
   const lockRef = useRef(false);

@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react";
 import { readZaicodeSetting } from "./zaicodeSettingsSnapshot.js";
 import type { LucideIcon } from "lucide-react";
 import {
+  Activity,
   AlarmClock,
   ArrowLeftIcon,
   ArrowRightIcon,
@@ -12,6 +13,13 @@ import {
   Cat,
   ChevronLeft,
   ChevronRight,
+  ClipboardList,
+  Compass,
+  Ellipsis,
+  FastForward,
+  FolderKanban,
+  ListOrdered,
+  Sparkles,
   CircleHelp,
   ChartNoAxesCombined,
   Crosshair,
@@ -123,6 +131,15 @@ export const ZAICODE_ICON_SLOTS = {
   "nav.help": CircleHelp,
   "nav.workers": SquareTerminal,
   "nav.settings": Settings,
+  // T-802: groups of buttons and lines.
+  "group.more": Ellipsis,
+  "group.navigation": Compass,
+  "group.automation": FastForward,
+  "group.saipen": ClipboardList,
+  "group.queue": ListOrdered,
+  "group.workspace": FolderKanban,
+  "group.diagnostics": Activity,
+  "group.effects": Sparkles,
 } as const satisfies Record<string, LucideIcon>;
 
 export type ZaicodeIconSlot = keyof typeof ZAICODE_ICON_SLOTS;

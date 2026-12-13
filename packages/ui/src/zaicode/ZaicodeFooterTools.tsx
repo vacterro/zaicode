@@ -1,15 +1,15 @@
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { cn } from "@/components/lib/utils.js";
 import { ControlHintTooltip } from "@/ControlHintTooltip.js";
 import { ZaicodeProblipButton } from "./ZaicodeAudioPanels.js";
-import { useZaicodeUiPrefs } from "./zaicodeUiPrefs.js";
 import { isZaicodeCommonTool, useZaicodeCommonTools } from "./ZaicodeCommonTools.js";
-import { ZAICODE_FOOTER_ICON_SLOTS, ZaicodeLayoutListEditor } from "./ZaicodeLayoutListEditor.js";
+import { useZaicodeLayoutBar } from "./ZaicodeLayoutBar.js";
+import { ZaicodeLayoutBarEditor } from "./ZaicodeLayoutListEditor.js";
+import { ZaicodeLayoutSurface } from "./ZaicodeLayoutSurface.js";
 import { ZaicodeOverflowRow } from "./ZaicodeOverflowRow.js";
-import { ZaicodePrefSegment, ZaicodeRightClickSettings } from "./ZaicodePrefControls.js";
+import { ZaicodePrefSegment } from "./ZaicodePrefControls.js";
 import { openZaicodeSettings } from "./zaicodeActions.js";
-import { ZAICODE_FOOTER_TOOLS, isZaicodeLayoutEntryShown, useZaicodeLayout, type ZaicodeFooterToolId } from "./zaicodeLayoutPrefs.js";
-import { useZaicodeRunningSessions } from "./zaicodeSidebarPrefs.js";
+import { useZaicodeLayout, type ZaicodeFooterToolId } from "./zaicodeLayoutPrefs.js";
 import { useZaicodeProtrail } from "./protrail/zaicodeProtrailStore.js";
 import { ZaicodeIcon } from "./zaicodeIconSlots.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
@@ -55,28 +55,23 @@ export function ZaicodeProtrailFooterButton() {
   );
 }
 
-export function ZaicodeFooterEditor() {
+export function ZaicodeFooterEditor({ renameId = null }: { renameId?: string | null }) {
   const { intl } = useZCodeIntl();
   const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
-  const layout = useZaicodeLayout();
+  const profile = useZaicodeLayout((state) => state.footerProfile);
+  const setProfile = useZaicodeLayout((state) => state.setFooterProfile);
   return (
     <div className="flex flex-col gap-2">
       <ZaicodePrefSegment
         label={fmt("zaicode.footerEditor.profileLabel")}
-        value={layout.footerProfile}
+        value={profile}
         options={[
           { value: "full", label: fmt("zaicode.footerEditor.avatarAndName") },
           { value: "avatar", label: fmt("zaicode.footerEditor.avatarOnly"), hint: fmt("zaicode.footerEditor.avatarOnlyHint") },
         ]}
-        onChange={layout.setFooterProfile}
+        onChange={setProfile}
       />
-      <ZaicodeLayoutListEditor
-        list={layout.footerTools}
-        defs={ZAICODE_FOOTER_TOOLS}
-        onChange={layout.setFooterTools}
-        onReset={layout.resetFooter}
-        iconSlots={ZAICODE_FOOTER_ICON_SLOTS}
-      />
+      <ZaicodeLayoutBarEditor bar="footer" renameId={renameId} />
     </div>
   );
 }
@@ -89,12 +84,8 @@ export function ZaicodeFooterEditor() {
 export function ZaicodeFooterTools({ settingsButton }: { settingsButton: ReactNode }) {
   const { intl } = useZCodeIntl();
   const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
-  const tools = useZaicodeLayout((state) => state.footerTools);
   const fill = useZaicodeLayout((state) => state.footerProfile === "avatar");
   const common = useZaicodeCommonTools("top");
-  const working = useZaicodeRunningSessions((state) => state.sessions.length);
-  const [hover, setHover] = useState(false);
-  const actionView = useZaicodeUiPrefs((state) => state.actionView);
   const render = (id: ZaicodeFooterToolId): ReactNode => {
     if (isZaicodeCommonTool(id)) return common(id);
     if (id === "problip") return <ZaicodeProblipButton key={id} />;
@@ -102,21 +93,19 @@ export function ZaicodeFooterTools({ settingsButton }: { settingsButton: ReactNo
     if (id === "settings") return <span key={id} className="flex">{settingsButton}</span>;
     return null;
   };
-  const items = tools
-    .filter((tool) => isZaicodeLayoutEntryShown(tool, { working, hover, view: actionView }))
-    .map((tool) => ({ key: tool.id, node: render(tool.id) }))
-    .filter((item) => item.node !== null);
+  const { items, onPointerEnter, onPointerLeave } = useZaicodeLayoutBar<ZaicodeFooterToolId>("footer", render, { side: "top" });
   return (
-    <ZaicodeRightClickSettings
+    <ZaicodeLayoutSurface
+      bar="footer"
       title={fmt("zaicode.footerTools.title")}
       preferenceKey="footer"
       hint={fmt("zaicode.footerTools.hint")}
-      panel={<ZaicodeFooterEditor />}
+      editor={(renameId) => <ZaicodeFooterEditor renameId={renameId} />}
       side="top"
       align="end"
       className={cn("items-center", fill ? "min-w-0 flex-1" : "shrink-0")}
     >
-      <div className={cn("flex items-center", fill && "min-w-0 flex-1")} onPointerEnter={() => setHover(true)} onPointerLeave={() => setHover(false)}>
+      <div className={cn("flex items-center", fill && "min-w-0 flex-1")} onPointerEnter={onPointerEnter} onPointerLeave={onPointerLeave}>
         {fill ? (
           <ZaicodeOverflowRow className="flex-1" items={items} />
         ) : (
@@ -125,6 +114,6 @@ export function ZaicodeFooterTools({ settingsButton }: { settingsButton: ReactNo
           </div>
         )}
       </div>
-    </ZaicodeRightClickSettings>
+    </ZaicodeLayoutSurface>
   );
 }

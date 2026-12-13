@@ -14,6 +14,10 @@ export function createDesktopPlatform(options: {
     isLocalDevelopmentRuntime: options.isLocalDevelopmentRuntime,
     selectDirectory: () => window.zcode.selectDirectory(),
     writeClipboardText: (text) => window.zcode.writeClipboardText(text),
+    // Absent in an older preload: the box keeps its usual right-click menu then.
+    pasteIntoFocused: window.zcode.pasteIntoFocused
+      ? () => window.zcode.pasteIntoFocused!()
+      : undefined,
     writeClipboardFiles: window.zcode.writeClipboardFiles
       ? (paths) => window.zcode.writeClipboardFiles!(paths)
       : undefined,

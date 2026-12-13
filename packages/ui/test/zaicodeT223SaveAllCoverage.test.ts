@@ -23,6 +23,7 @@ import { normalizeProtrailConfig } from "../src/zaicode/protrail/protrailNormali
 
 /** The durable families Save All must carry. Extend deliberately, never silently. */
 const EXPECTED_FAMILIES = [
+  "zaicode-interface-level-v1",
   "zaicode-ui-prefs-v1",
   "zaicode-sidebar-prefs-v1",
   "zaicode-project-folders-v1",
@@ -174,7 +175,10 @@ test("T-223: explicit user choice beats snapshot beats factory", () => {
     // Compare against the shipped value rather than pinning it: this test is about
     // precedence (user > snapshot > factory), and the shipped default is a build
     // input that other waves deliberately change (T-225 moved bevel rows to "0").
-    assert.equal(readZaicodeSetting("zaicode-bevel-rows"), bundledDefaults.settings["zaicode-bevel-rows"]);
+    assert.equal(
+      readZaicodeSetting("zaicode-bevel-rows"),
+      bundledDefaults.settings["zaicode-bevel-rows"],
+    );
   });
   withLocalStorage(
     new Map([["zaicode-protrail-v1", JSON.stringify({ click: { holdWakeEnabled: true } })]]),
@@ -201,9 +205,7 @@ test("T-223: secrets and ephemeral state cannot leak through the snapshot", asyn
       settings: Record<string, string>;
     };
     for (const key of Object.keys(snapshot.settings)) {
-      assert.ok(
-        (ZAICODE_SAVE_ALL_SETTING_KEYS as readonly string[]).includes(key),
-      );
+      assert.ok((ZAICODE_SAVE_ALL_SETTING_KEYS as readonly string[]).includes(key));
     }
     for (const forbidden of [
       "zaicode-main-sessions-v1",

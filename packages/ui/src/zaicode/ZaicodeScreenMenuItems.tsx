@@ -29,10 +29,15 @@ function chooseScreen(mode: ZaicodeScreenMode): void {
   void bridge?.setZaicodePixelExact?.(mode).catch(() => undefined);
 }
 
-export function ZaicodeScreenMenuItems() {
+function useFmt() {
   const { intl } = useZCodeIntl();
-  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
-  const { screen, crisp, size, compact } = useZaicodeAppearance();
+  return (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
+}
+
+/** Pixels or smooth, and what holds on the screen the window is on now. */
+export function ZaicodeScreenMenuItems() {
+  const fmt = useFmt();
+  const { screen, crisp, compact } = useZaicodeAppearance();
   return (
     <>
       <DropdownMenuLabel className="text-foreground-subtle" data-zaicode-screen-state={crisp ? "pixel" : "smooth"}>
@@ -48,13 +53,21 @@ export function ZaicodeScreenMenuItems() {
           </DropdownMenuRadioItem>
         ))}
       </DropdownMenuRadioGroup>
-      <DropdownMenuRadioGroup value={size} onValueChange={(value) => setZaicodeSize(value as ZaicodeSizeMode)}>
-        {SIZE_CHOICES.map((choice) => (
-          <DropdownMenuRadioItem key={choice.value} value={choice.value} title={fmt(choice.hintId)} onSelect={(event) => event.preventDefault()}>
-            {fmt(choice.labelId)}
-          </DropdownMenuRadioItem>
-        ))}
-      </DropdownMenuRadioGroup>
     </>
+  );
+}
+
+/** Interface density: the text sizes, normal or one pixel smaller. */
+export function ZaicodeSizeMenuItems() {
+  const fmt = useFmt();
+  const { size } = useZaicodeAppearance();
+  return (
+    <DropdownMenuRadioGroup value={size} onValueChange={(value) => setZaicodeSize(value as ZaicodeSizeMode)}>
+      {SIZE_CHOICES.map((choice) => (
+        <DropdownMenuRadioItem key={choice.value} value={choice.value} title={fmt(choice.hintId)} onSelect={(event) => event.preventDefault()}>
+          {fmt(choice.labelId)}
+        </DropdownMenuRadioItem>
+      ))}
+    </DropdownMenuRadioGroup>
   );
 }

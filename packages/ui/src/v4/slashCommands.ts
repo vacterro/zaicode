@@ -1,4 +1,13 @@
+import { parseZaicodeNightHunt } from "@/zaicode/zaicodeNightHunt.js";
+
 export type V4VisibleSlashCommand =
+  | {
+      /** T-828: `/nighthunt [stages] [focus]`; the prompts are zaicodeNightHuntTexts(). */
+      kind: "nightHunt";
+      count: number;
+      focus: string;
+      displayText: string;
+    }
   | {
       kind: "compact";
       displayText: string;
@@ -151,6 +160,11 @@ export function parseV4VisibleSlashCommand(
       task: args,
       displayText,
     };
+  }
+
+  // Before the attachment gate: a picture of what is wrong travels with the first stage.
+  if (commandName === "nighthunt") {
+    return { kind: "nightHunt", ...parseZaicodeNightHunt(args), displayText };
   }
 
   if (attachments.length > 0 || (options.contextAttachmentCount ?? 0) > 0) {

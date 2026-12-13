@@ -27,17 +27,19 @@ test("REQ-002: the toolbar root fits and both clusters wrap instead of overlappi
 });
 
 test("REQ-002: SAIPEN strip rows wrap or truncate, full and compact", () => {
-  // Calm pass: full and compact are now the same quiet status line (pt-2 /
-  // pt-1.5); secondary rows live behind ⋯ More. The anti-overlap invariant
-  // is unchanged: every row wraps or truncates.
+  // Calm pass: full and compact are now the same quiet status line; secondary
+  // rows live behind ⋯ More. T-826: the strip is one item of the composer's band
+  // row, so it has no border or padding of its own, whatever the variant. The
+  // anti-overlap invariant is unchanged: every row wraps or truncates.
   const strip = source("prompt-editor/ZaicodeSaipenControls.tsx");
   for (const row of [
     "flex min-w-0 flex-wrap items-center gap-1",
-    "flex min-w-0 flex-col gap-1 border-t border-border pt-2 text-ui-xs",
-    "flex min-w-0 flex-col gap-1 border-t border-border pt-1.5 text-ui-xs",
+    'const STRIP_CLASS = "flex min-w-0 max-w-full flex-col gap-1 text-ui-xs";',
   ]) {
     assert.ok(strip.includes(row), `strip keeps ${row}`);
   }
+  assert.equal(strip.match(/className=\{STRIP_CLASS\}/g)?.length, 3, "offer, compact and full");
+  assert.doesNotMatch(strip, /border-t border-border/);
   const compact = source("prompt-editor/ZaicodeSaipenCompact.tsx");
   assert.match(compact, /flex min-w-0 flex-wrap items-center gap-1/, "compact row wraps");
   assert.match(compact, /min-w-0 flex-1 truncate/, "compact lines truncate instead of pushing");

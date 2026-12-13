@@ -10,7 +10,14 @@ interface ComposerFitPlan {
   providerCompact: boolean;
   modelIcon: boolean;
   modelMaxWidth: string | null;
+  /** Everything fits on one line, so the row may not wrap inside its clusters. */
+  oneLine: boolean;
+  /** Width the fully collapsed row needs on one line; the bands row places the toolbar by it. */
+  rowBasisPx: number;
 }
+
+/** The model name a collapsed row still shows before the row asks for a line of its own. */
+const COLLAPSED_MODEL_PX = 120;
 
 /** 仅拥有 DOM 布局投影；权限、Plan 和 CUA 业务状态仍由原有 hooks 管理。 */
 function fitComposerToolbar(root: HTMLElement, liveCount: number): ComposerFitPlan | null {
@@ -24,12 +31,16 @@ function fitComposerToolbar(root: HTMLElement, liveCount: number): ComposerFitPl
       Number(a.dataset.composerCollapsePriority) - Number(b.dataset.composerCollapsePriority),
   );
   // 每次从完整布局测量，避免各按钮独立 observer 互相抢空间，也覆盖语言与异步入口变化。
+  // T-826: measured on one forced line. A row that had already wrapped inside its clusters reported
+  // the width of its longest line, so labels stayed and every second line was half empty.
+  root.dataset.composerMeasure = "true";
+  delete root.dataset.composerOneLine;
   delete root.dataset.composerModelIcon;
   root.style.removeProperty("--composer-model-max-width");
   delete root.dataset.composerProviderCompact;
   for (const control of controls) delete control.dataset.composerCompact;
   const prefixLine = root.querySelector<HTMLElement>(".composer-provider-prefix")?.parentElement;
-  const providerCompact =
+  let providerCompact =
     Boolean(prefixLine) && prefixLine!.scrollWidth > prefixLine!.clientWidth;
   if (providerCompact) {
     root.dataset.composerProviderCompact = "true";
@@ -97,42 +108,39 @@ function fitComposerToolbar(root: HTMLElement, liveCount: number): ComposerFitPl
     if (index < compactCount) control.dataset.composerCompact = "true";
     else delete control.dataset.composerCompact;
   }
-  if (overflowPx() <= 0) {
-    return {
-      compact: controls.map((_, index) => index < compactCount),
-      providerCompact,
-      modelIcon: false,
-      modelMaxWidth: null,
-    };
-  }
-  // 全部 rung 用尽仍放不下：压模型名。发送键与取消键永不收起，再窄时整行由
+  // 全部 rung 用尽仍放不下：先去掉供应商前缀，再压模型名。发送键与取消键永不收起，再窄时整行由
   // CSS 换行，不静默裁掉按钮（UI.md Predictability #1/#2）。
+  if (overflowPx() > 0 && prefixLine && !providerCompact) {
+    root.dataset.composerProviderCompact = "true";
+    providerCompact = true;
+  }
   const model = root.querySelector<HTMLElement>(".composer-model-trigger");
-  if (!model) {
-    return {
-      compact: controls.map((_, index) => index < compactCount),
-      providerCompact,
-      modelIcon: false,
-      modelMaxWidth: null,
-    };
+  let modelIcon = false;
+  let modelMaxWidth: string | null = null;
+  if (overflowPx() > 0 && model) {
+    const modelWidth = Math.max(28, quantizeFitPx(model.getBoundingClientRect().width) - overflowPx());
+    if (modelWidth < 80) {
+      root.dataset.composerModelIcon = "true";
+      modelIcon = true;
+    } else {
+      modelMaxWidth = `${modelWidth}px`;
+      root.style.setProperty("--composer-model-max-width", modelMaxWidth);
+    }
   }
-  const modelWidth = Math.max(28, quantizeFitPx(model.getBoundingClientRect().width) - overflowPx());
-  if (modelWidth < 80) {
-    root.dataset.composerModelIcon = "true";
-    return {
-      compact: controls.map((_, index) => index < compactCount),
-      providerCompact,
-      modelIcon: true,
-      modelMaxWidth: null,
-    };
-  }
-  const modelMaxWidth = `${modelWidth}px`;
-  root.style.setProperty("--composer-model-max-width", modelMaxWidth);
+  const oneLine = overflowPx() <= 0;
+  // The collapsed width is the same at every row width, so placing the toolbar by it cannot feed back
+  // into the decision above.
+  for (const control of controls) control.dataset.composerCompact = "true";
+  root.dataset.composerProviderCompact = "true";
+  delete root.dataset.composerModelIcon;
+  root.style.setProperty("--composer-model-max-width", `${COLLAPSED_MODEL_PX}px`);
   return {
     compact: controls.map((_, index) => index < compactCount),
     providerCompact,
-    modelIcon: false,
+    modelIcon,
     modelMaxWidth,
+    oneLine,
+    rowBasisPx: Math.ceil(extent(content) + extent(trailing) + gap),
   };
 }
 
@@ -165,6 +173,16 @@ export function useComposerToolbarFit() {
         }
       } else if (root.dataset.composerModelIcon !== undefined) {
         delete root.dataset.composerModelIcon;
+        changed = true;
+      }
+      if ((root.dataset.composerOneLine === "true") !== plan.oneLine) {
+        if (plan.oneLine) root.dataset.composerOneLine = "true";
+        else delete root.dataset.composerOneLine;
+        changed = true;
+      }
+      const rowBasis = `${plan.rowBasisPx}px`;
+      if (root.style.getPropertyValue("--composer-row-basis") !== rowBasis) {
+        root.style.setProperty("--composer-row-basis", rowBasis);
         changed = true;
       }
       const liveMaxWidth = root.style.getPropertyValue("--composer-model-max-width");
@@ -258,6 +276,9 @@ export function useComposerToolbarFit() {
     // 不观察布局属性自身，防止写 data-composer-compact 引起递归测量。
     const mutations = new MutationObserver(observe);
     mutations.observe(root, { childList: true, subtree: true, characterData: true });
+    // The first decision belongs to the first paint: until the basis is published the toolbar asks for
+    // a whole line, and the row would visibly jump up one frame later.
+    update();
     observe();
     return () => {
       if (frame) cancelAnimationFrame(frame);

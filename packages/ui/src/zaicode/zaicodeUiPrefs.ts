@@ -40,6 +40,20 @@ export type ZaicodeActionView = "compact" | "full";
 /** Live status strip shape: one row, the full panel, the slim bar, or nothing at all. */
 export type ZaicodeSaipenStatusView = "off" | "compact" | "expanded" | "collapsed";
 /**
+ * T-802: how much of SAIPEN the side pane shows. summary: the task, its phase, progress and blocker.
+ * operational: plus the open tickets and the latest events. technical: STATE, BOARD and LOG in full.
+ */
+export type ZaicodeSaipenPanelLevel = "summary" | "operational" | "technical";
+export const ZAICODE_SAIPEN_PANEL_LEVELS: readonly ZaicodeSaipenPanelLevel[] = [
+  "summary",
+  "operational",
+  "technical",
+];
+/** T-802: the transcript's section filter: its checkboxes in the header when they fit, or always one button. */
+export type ZaicodeTranscriptFilterView = "auto" | "menu";
+/** T-802: the queued messages: the whole list, or one line that opens it. */
+export type ZaicodeQueueView = "list" | "summary";
+/**
  * SRC-135: who the auto-retry switch governs. `project` = only the project/session the
  * composer it sits in; `global` = every ZAICODE session and project at once.
  */
@@ -123,6 +137,9 @@ export interface ZaicodeUiPrefs {
   actionView: ZaicodeActionView;
   transcriptView: TranscriptView;
   saipenStatusView: ZaicodeSaipenStatusView;
+  saipenPanelLevel: ZaicodeSaipenPanelLevel;
+  transcriptFilterView: ZaicodeTranscriptFilterView;
+  queueView: ZaicodeQueueView;
   /**
    * The live status strip's own font size in px (its classes are all em-based,
    * so this one number scales the whole strip). The app-wide font stays as is.
@@ -202,6 +219,9 @@ export const ZAICODE_UI_DEFAULT_PREFS: ZaicodeUiPrefs = {
   actionView: "compact",
   transcriptView: "compact",
   saipenStatusView: "compact",
+  saipenPanelLevel: "technical",
+  transcriptFilterView: "auto",
+  queueView: "list",
   saipenStatusFontSize: 11,
   rightClickSettings: {},
   sidePaneVisibility: { ...ZAICODE_SIDE_PANE_VISIBILITY_DEFAULT },
@@ -306,6 +326,13 @@ export function normalizeZaicodeUiPrefs(raw: unknown): ZaicodeUiPrefs {
           : r.saipenStatusView === "off"
             ? "off"
             : "compact",
+    saipenPanelLevel: ZAICODE_SAIPEN_PANEL_LEVELS.includes(
+      r.saipenPanelLevel as ZaicodeSaipenPanelLevel,
+    )
+      ? (r.saipenPanelLevel as ZaicodeSaipenPanelLevel)
+      : d.saipenPanelLevel,
+    transcriptFilterView: r.transcriptFilterView === "menu" ? "menu" : "auto",
+    queueView: r.queueView === "summary" ? "summary" : "list",
     saipenStatusFontSize: int(r.saipenStatusFontSize, 8, 20, d.saipenStatusFontSize),
     rightClickSettings: flags(r.rightClickSettings),
     sidePaneVisibility: normalizeZaicodeSidePaneVisibility(r.sidePaneVisibility),
@@ -476,6 +503,21 @@ export function zaicodeAutoRetryEffectiveLabel(
   return prefs.autoRetry ? "Inherited: Global ON" : "Inherited: Global OFF";
 }
 
+/** The catalog entry of the same label. */
+export function zaicodeAutoRetryEffectiveLabelId(
+  prefs: Pick<ZaicodeUiPrefs, "autoRetry" | "autoRetryProjects"> &
+    Partial<Pick<ZaicodeUiPrefs, "autoRetrySessions">>,
+  projectKey: string,
+  sessionId?: string | null,
+): string {
+  const scope = zaicodeAutoRetryEffectiveScope(prefs, projectKey, sessionId);
+  if (scope === "session") return "zaicode.autoRetryButton.scopeSession";
+  if (scope === "project") return "zaicode.autoRetryButton.scopeProject";
+  return prefs.autoRetry
+    ? "zaicode.autoRetryButton.scopeGlobalOn"
+    : "zaicode.autoRetryButton.scopeGlobalOff";
+}
+
 /** The other scope, for the small switch beside the main toggle. */
 export function zaicodeAutoRetryScopeNext(scope: ZaicodeAutoRetryScope): ZaicodeAutoRetryScope {
   return scope === "global" ? "project" : scope === "project" ? "session" : "global";
@@ -498,6 +540,8 @@ export function zaicodeAutoRetryScopeLabel(scope: ZaicodeAutoRetryScope): string
 export const ZAICODE_RIGHT_CLICK_CONTROLS = Object.freeze({
   /** Title bar: back / forward / search / new task / settings. */
   header: "Header buttons",
+  /** Title bar widgets: clock, limits, SAIMAIL, terminal, editor. */
+  titleBar: "Title bar tools",
   /** The message box strip's compact button. */
   composer: "Message box parts",
   /** Title bar limit meters. */

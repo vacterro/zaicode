@@ -32,11 +32,13 @@ import { ChatPromptActionMenu } from "@/prompt-editor/ChatPromptActionMenu.js";
 import { useComposerToolbarFit } from "@/prompt-editor/useComposerToolbarFit.js";
 import { useComposerDensity } from "@/prompt-editor/useComposerDensity.js";
 import { ZaicodeSaipenControls } from "@/prompt-editor/ZaicodeSaipenControls.js";
+import { ZaicodeComposerMenuProvider } from "@/prompt-editor/zaicodeComposerMenuEntries.js";
 import { ZaicodeSubOutboxChip } from "@/zaicode/ZaicodeSubOutboxChip.js";
 import { ZaicodeDirectorComposerChip } from "@/zaicode/ZaicodeDirectorComposerChip.js";
 import { readZaicodeActiveEngine, readZaicodeEnginesState } from "@/zaicode/zaicodeEngines.js";
 import { routeZaicodeSubscriptionPrompt } from "@/zaicode/zaicodeSubscriptionRoute.js";
 import { useZaicodeComposerPrefs } from "@/zaicode/zaicodeComposerPrefs.js";
+import { useZaicodeRightClickPaste } from "@/prompt-editor/useZaicodeRightClickPaste.js";
 
 function runAfterFrame(callback: () => void) {
   if (typeof requestAnimationFrame === "function") {
@@ -414,6 +416,11 @@ export function ChatPromptEditor({
 
   // file tree 拖进编辑框时走的是 mention 插入，不是附件上传。
   // 这里单独使用 workspace file 文案，并从拖拽开始事件就点亮可投放状态，避免必须 over 到输入框才有反馈。
+  const [quietMenuSlot, setQuietMenuSlot] = useState<HTMLElement | null>(null);
+  const onRightClickPaste = useZaicodeRightClickPaste(
+    resolvedInputApiRef,
+    Boolean(showSaipenControls) && !disabled,
+  );
   const isWorkspaceFileDropActive = workspaceFileDragging || internalDragging;
   const isExternalFileDropActive = externalFileDragging || isDraggingOver;
   const draggingOverlayHint = isWorkspaceFileDropActive
@@ -423,187 +430,231 @@ export function ChatPromptEditor({
       : undefined;
 
   return (
-    <form onSubmit={handleSubmit} onKeyDown={handleKeyDown} className={cn("relative", className)}>
-      {triggerPanelContainer ? null : (
-        <div
-          ref={setInternalTriggerPanelContainer}
-          className="absolute inset-x-0 bottom-full z-20"
-        />
-      )}
-      <div
-        ref={densityRef}
-        onDragOver={handleDragOver}
-        onDragLeave={handleDragLeave}
-        onDrop={handleDrop}
-        className={cn(
-          "relative flex flex-col gap-3 overflow-hidden rounded-2xl border border-input-border bg-input p-3 transition-colors hover:border-input-border-hover focus-within:!border-input-border-focused focus-within:bg-input-focused",
-          (isWorkspaceFileDropActive || isExternalFileDropActive) &&
-            "border-brand bg-input-focused ring-1 ring-brand/30",
-          shellClassName,
-          // ZAICODE (SRC-038): the compact message box also takes less padding.
-          zaicodeTightShell && "gap-1.5 p-2",
+    <ZaicodeComposerMenuProvider>
+      <form onSubmit={handleSubmit} onKeyDown={handleKeyDown} className={cn("relative", className)}>
+        {triggerPanelContainer ? null : (
+          <div
+            ref={setInternalTriggerPanelContainer}
+            className="absolute inset-x-0 bottom-full z-20"
+          />
         )}
-      >
-        {draggingOverlayHint ? (
-          <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-2xl bg-accent/55 backdrop-blur-sm">
-            <div className="flex items-center gap-2 rounded-full border border-border bg-accent px-4 py-2 text-ui-base text-foreground shadow-sm">
-              <Hand className="size-4 text-foreground" />
-              <span>{draggingOverlayHint}</span>
-            </div>
-          </div>
-        ) : null}
-
-        {topContent}
-        <LexicalChatInput
-          placeholder={placeholder}
-          disabled={disabled}
-          submitDisabled={submitDisabled}
-          sendReadiness={sendReadiness}
-          allowSubmitWhenEmpty={allowSubmitWhenEmpty}
-          enterSubmits={enterSubmits}
-          onSubmit={handleEditorSubmit}
-          onModifiedSubmit={onModifiedSubmit}
-          onChange={handleTextChange}
-          onFocus={onFocus}
-          triggerPanelContainer={resolvedTriggerPanelContainer}
-          workspacePath={workspacePath}
-          workspaceIdentity={workspaceIdentity}
-          taskId={taskId}
-          skillCatalogSessionId={skillCatalogSessionId}
-          inputTestId={inputTestId}
-          editorApiRef={resolvedInputApiRef}
-          promptHistory={promptHistory}
-          onEmptyArrowUp={onEmptyArrowUp}
-          onSubmitBlocked={onSubmitBlocked}
-          compactPlaceholder={compactPlaceholder}
-          onWhiteboardMentionSelected={onWhiteboardMentionSelected}
-          onPaste={onPaste}
-          excludedSlashCommandNames={excludedSlashCommandNames}
-          appSlashCommands={appSlashCommands}
-          enableMentionPanel={enableMentionPanel}
-        />
-        {/* T-133: the strip speaks about "this project"; a draft with no project picked has none to init or start. */}
-        {showSaipenControls && workspacePath.trim() ? (
-          <>
-            <ZaicodeSaipenControls
-              workspacePath={workspacePath}
-              workspaceIdentity={workspaceIdentity}
-              sessionId={taskId}
-              disabled={disabled || (onDirectCommand ? false : submitDisabled || submitting || hasEditorText)}
-              onCommand={handleProjectCommand}
-              onDirectCommand={onDirectCommand}
-              queueCount={queueCount}
-              // OUTBOX 跟随 SAIPEN 动作排列，不能在发送工具栏中独占一条空白行。
-              endActions={
-                <>
-                  <ZaicodeDirectorComposerChip
-                    workspacePath={workspacePath}
-                    workspaceIdentity={workspaceIdentity}
-                    sessionId={taskId}
-                    disabled={disabled || (onDirectCommand ? false : submitDisabled || submitting || hasEditorText)}
-                  />
-                  <ZaicodeSubOutboxChip
-                    workspacePath={workspacePath}
-                    workspaceIdentity={workspaceIdentity}
-                    disabled={disabled || (onDirectCommand ? false : submitDisabled || submitting || hasEditorText)}
-                    onCommand={handleProjectCommand}
-                  />
-                </>
-              }
-            />
-          </>
-        ) : null}
         <div
-          ref={toolbarRef}
-          // T-632: centered, not bottom-aligned. `items-end` + gap-3 bottom-aligned
-          // every wrapped line and spread the model row and the send apart; the row
-          // still wraps (T-225 last resort) but the lines now read as one block.
-          className={cn("group/toolbar flex flex-wrap items-center gap-2", zaicodeTightShell && "gap-1.5")}
-          data-zaicode-composer-toolbar={showSaipenControls || undefined}
+          ref={densityRef}
+          onDragOver={handleDragOver}
+          onDragLeave={handleDragLeave}
+          onDrop={handleDrop}
+          onContextMenu={onRightClickPaste}
+          className={cn(
+            "relative flex flex-col gap-3 overflow-hidden rounded-2xl border border-input-border bg-input p-3 transition-colors hover:border-input-border-hover focus-within:!border-input-border-focused focus-within:bg-input-focused",
+            (isWorkspaceFileDropActive || isExternalFileDropActive) &&
+              "border-brand bg-input-focused ring-1 ring-brand/30",
+            shellClassName,
+            // ZAICODE (SRC-038): the compact message box also takes less padding.
+            zaicodeTightShell && "gap-1.5 p-2",
+          )}
         >
-          {/* SRC-161:REQ-008 (T-240): no flex-1 here. The leading cluster is the
+          {draggingOverlayHint ? (
+            <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-2xl bg-accent/55 backdrop-blur-sm">
+              <div className="flex items-center gap-2 rounded-full border border-border bg-accent px-4 py-2 text-ui-base text-foreground shadow-sm">
+                <Hand className="size-4 text-foreground" />
+                <span>{draggingOverlayHint}</span>
+              </div>
+            </div>
+          ) : null}
+
+          {topContent}
+          <LexicalChatInput
+            placeholder={placeholder}
+            disabled={disabled}
+            submitDisabled={submitDisabled}
+            sendReadiness={sendReadiness}
+            allowSubmitWhenEmpty={allowSubmitWhenEmpty}
+            enterSubmits={enterSubmits}
+            onSubmit={handleEditorSubmit}
+            onModifiedSubmit={onModifiedSubmit}
+            onChange={handleTextChange}
+            onFocus={onFocus}
+            triggerPanelContainer={resolvedTriggerPanelContainer}
+            workspacePath={workspacePath}
+            workspaceIdentity={workspaceIdentity}
+            taskId={taskId}
+            skillCatalogSessionId={skillCatalogSessionId}
+            inputTestId={inputTestId}
+            editorApiRef={resolvedInputApiRef}
+            promptHistory={promptHistory}
+            onEmptyArrowUp={onEmptyArrowUp}
+            onSubmitBlocked={onSubmitBlocked}
+            compactPlaceholder={compactPlaceholder}
+            onWhiteboardMentionSelected={onWhiteboardMentionSelected}
+            onPaste={onPaste}
+            excludedSlashCommandNames={excludedSlashCommandNames}
+            appSlashCommands={appSlashCommands}
+            enableMentionPanel={enableMentionPanel}
+          />
+          {/* T-826: one wrapping row for the SAIPEN strip and the toolbar. They used to be two
+            stacked bands, so a half-empty strip line sat above a half-empty toolbar line at
+            every width. useComposerToolbarFit publishes the width the toolbar needs on one
+            line (--composer-row-basis); when both fit side by side they share the line. */}
+          <div
+            className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5"
+            data-zaicode-composer-bands
+          >
+            {/* T-133: the strip speaks about "this project"; a draft with no project picked has none to init or start. */}
+            {showSaipenControls && workspacePath.trim() ? (
+              <>
+                <ZaicodeSaipenControls
+                  workspacePath={workspacePath}
+                  workspaceIdentity={workspaceIdentity}
+                  sessionId={taskId}
+                  disabled={
+                    disabled ||
+                    (onDirectCommand ? false : submitDisabled || submitting || hasEditorText)
+                  }
+                  onCommand={handleProjectCommand}
+                  onDirectCommand={onDirectCommand}
+                  queueCount={queueCount}
+                  quietMenuSlot={quietMenuSlot}
+                  // OUTBOX 跟随 SAIPEN 动作排列，不能在发送工具栏中独占一条空白行。
+                  endActions={
+                    <>
+                      <ZaicodeDirectorComposerChip
+                        workspacePath={workspacePath}
+                        workspaceIdentity={workspaceIdentity}
+                        sessionId={taskId}
+                        disabled={
+                          disabled ||
+                          (onDirectCommand ? false : submitDisabled || submitting || hasEditorText)
+                        }
+                      />
+                      <ZaicodeSubOutboxChip
+                        workspacePath={workspacePath}
+                        workspaceIdentity={workspaceIdentity}
+                        disabled={
+                          disabled ||
+                          (onDirectCommand ? false : submitDisabled || submitting || hasEditorText)
+                        }
+                        onCommand={handleProjectCommand}
+                      />
+                    </>
+                  }
+                />
+              </>
+            ) : null}
+            <div
+              ref={toolbarRef}
+              // T-632: centered, not bottom-aligned. `items-end` + gap-3 bottom-aligned
+              // every wrapped line and spread the model row and the send apart; the row
+              // still wraps (T-225 last resort) but the lines now read as one block.
+              className={cn(
+                "group/toolbar flex min-w-0 grow basis-[var(--composer-row-basis,100%)] flex-wrap items-center gap-2",
+                zaicodeTightShell && "gap-1.5",
+              )}
+              data-zaicode-composer-toolbar={showSaipenControls || undefined}
+            >
+              {/* SRC-161:REQ-008 (T-240): no flex-1 here. The leading cluster is the
               first wrap candidate, and when everything inside it has collapsed the
               attachment `+` is all that is left: growing that cluster made the wrap
               a full-width blank strip with the `+` at its left edge. Hugging its
               content keeps the free space where it belongs — the trailing cluster
               already claims it with ml-auto. */}
-          <div className="flex min-w-0 items-center" data-composer-leading-actions>
-            {/* SRC-151:R002 — 内容可换行而不是撑出容器压到右侧按钮上：阶梯用尽仍
+              <div className="flex min-w-0 items-center" data-composer-leading-actions>
+                {/* SRC-151:R002 — 内容可换行而不是撑出容器压到右侧按钮上：阶梯用尽仍
                 放不下时，宁可把控件排到第二行，也不让两组按钮重叠。 */}
-            <div className="flex min-w-0 flex-wrap items-center gap-1" data-composer-leading-content>
-              {hasActionMenu ? (
-                <ChatPromptActionMenu
-                  actionMenuTitle={actionMenuTitle}
-                  excludedSlashCommandNames={excludedSlashCommandNames}
-                  attachmentAction={attachmentAction}
-                  disabled={disabled}
-                  disabledReason={disabledReason}
-                  inputApiRef={resolvedInputApiRef}
-                  workspacePath={workspacePath}
-                  workspaceIdentity={workspaceIdentity}
-                  sessionId={taskId}
-                  container={resolvedTriggerPanelContainer}
-                  showPlugins={enableMentionPanel !== false}
-                />
-              ) : null}
-              {/* 权限/模式选择曾作为 leadingActions 先于动作菜单渲染，导致常驻顺序与产品规范相反。*/}
-              {leadingActions}
-              {onModeSwitchContainerChange ? (
-                <span ref={onModeSwitchContainerChange} className="flex shrink-0 items-center" />
-              ) : null}
-            </div>
-          </div>
-          {/* SRC-162: the trailing cluster takes the rest of the line (flex-1, basis 0) and
+                <div
+                  className="flex min-w-0 flex-wrap items-center gap-1"
+                  data-composer-leading-content
+                >
+                  {hasActionMenu ? (
+                    <ChatPromptActionMenu
+                      actionMenuTitle={actionMenuTitle}
+                      excludedSlashCommandNames={excludedSlashCommandNames}
+                      attachmentAction={attachmentAction}
+                      disabled={disabled}
+                      disabledReason={disabledReason}
+                      inputApiRef={resolvedInputApiRef}
+                      workspacePath={workspacePath}
+                      workspaceIdentity={workspaceIdentity}
+                      sessionId={taskId}
+                      container={resolvedTriggerPanelContainer}
+                      showPlugins={enableMentionPanel !== false}
+                    />
+                  ) : null}
+                  {/* 权限/模式选择曾作为 leadingActions 先于动作菜单渲染，导致常驻顺序与产品规范相反。*/}
+                  {leadingActions}
+                  {showSaipenControls ? (
+                    <span
+                      ref={setQuietMenuSlot}
+                      className="flex shrink-0 items-center empty:hidden"
+                    />
+                  ) : null}
+                  {onModeSwitchContainerChange ? (
+                    <span
+                      ref={onModeSwitchContainerChange}
+                      className="flex shrink-0 items-center"
+                    />
+                  ) : null}
+                </div>
+              </div>
+              {/* SRC-162: the trailing cluster takes the rest of the line (flex-1, basis 0) and
               wraps its own buttons right-aligned. As one shrink-0 block it jumped to a new line
               whole whenever it did not fit, which left the attachment `+` alone on a blank
               full-width row above it. */}
-          <div
-            className="ml-auto flex min-w-0 flex-1 flex-wrap items-center justify-end gap-1.5"
-            data-composer-trailing-actions
-          >
-            {onCancel && cancelLabel ? (
-              <ControlHintTooltip title={cancelLabel} shortcut="Esc">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-lg"
-                  onClick={onCancel}
-                  disabled={submitting}
-                  data-testid={cancelTestId}
-                  aria-label={cancelLabel}
-                >
-                  <XIcon className="size-4" />
-                  <span className="sr-only">{cancelLabel}</span>
-                </Button>
-              </ControlHintTooltip>
-            ) : null}
-            {betweenCancelAndSubmitAction}
-            {submitControl ?? (
-              <ControlHintTooltip title={submitLabel} shortcut={enterSubmits ? "Enter" : undefined}>
-                <Button
-                  type="submit"
-                  size="icon-md"
-                  disabled={submitDisabled}
-                  data-testid={submitTestId ?? TID_CHAT_SEND_BUTTON}
-                  aria-label={submitLabel}
-                  className="gap-1 rounded-lg bg-brand text-ui-base text-foreground-inverse hover:bg-brand/80"
-                >
-                  {submitting ? <Spinner className="size-4" /> : <ArrowUpIcon className="size-4" />}
-                  <span className="sr-only">{submitLabel}</span>
-                </Button>
-              </ControlHintTooltip>
-            )}
-            {primaryAction ? (
-              // T-632: with the model cluster on this row (submitControl), the send
-              // sits right next to it. The old unconditional ml-auto pushed it to the
-              // cluster's far edge and left a dead gap whenever the row had width.
-              <div className={cn("flex shrink-0 items-center", !submitControl && "ml-auto")}>
-                {primaryAction}
+              <div
+                className="ml-auto flex min-w-0 flex-1 flex-wrap items-center justify-end gap-1.5"
+                data-composer-trailing-actions
+              >
+                {onCancel && cancelLabel ? (
+                  <ControlHintTooltip title={cancelLabel} shortcut="Esc">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-lg"
+                      onClick={onCancel}
+                      disabled={submitting}
+                      data-testid={cancelTestId}
+                      aria-label={cancelLabel}
+                    >
+                      <XIcon className="size-4" />
+                      <span className="sr-only">{cancelLabel}</span>
+                    </Button>
+                  </ControlHintTooltip>
+                ) : null}
+                {betweenCancelAndSubmitAction}
+                {submitControl ?? (
+                  <ControlHintTooltip
+                    title={submitLabel}
+                    shortcut={enterSubmits ? "Enter" : undefined}
+                  >
+                    <Button
+                      type="submit"
+                      size="icon-md"
+                      disabled={submitDisabled}
+                      data-testid={submitTestId ?? TID_CHAT_SEND_BUTTON}
+                      aria-label={submitLabel}
+                      className="gap-1 rounded-lg bg-brand text-ui-base text-foreground-inverse hover:bg-brand/80"
+                    >
+                      {submitting ? (
+                        <Spinner className="size-4" />
+                      ) : (
+                        <ArrowUpIcon className="size-4" />
+                      )}
+                      <span className="sr-only">{submitLabel}</span>
+                    </Button>
+                  </ControlHintTooltip>
+                )}
+                {primaryAction ? (
+                  // T-632: with the model cluster on this row (submitControl), the send
+                  // sits right next to it. The old unconditional ml-auto pushed it to the
+                  // cluster's far edge and left a dead gap whenever the row had width.
+                  <div className={cn("flex shrink-0 items-center", !submitControl && "ml-auto")}>
+                    {primaryAction}
+                  </div>
+                ) : null}
               </div>
-            ) : null}
+            </div>
           </div>
         </div>
-      </div>
-    </form>
+      </form>
+    </ZaicodeComposerMenuProvider>
   );
 }

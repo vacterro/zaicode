@@ -1,12 +1,10 @@
-import { cloneElement, isValidElement, useState, type ReactElement, type ReactNode } from "react";
+import { cloneElement, isValidElement, type ReactElement, type ReactNode } from "react";
 import { cn } from "@/components/lib/utils.js";
 import { Button } from "@/components/ui/button.js";
 import { ZaicodeIcon } from "./zaicodeIconSlots.js";
-import { ZaicodeNavItemsEditor } from "./ZaicodeLayoutListEditor.js";
-import { ZaicodeRightClickSettings } from "./ZaicodePrefControls.js";
-import { useZaicodeUiPrefs } from "./zaicodeUiPrefs.js";
-import { isZaicodeLayoutEntryShown, useZaicodeLayout, type ZaicodeNavItemId } from "./zaicodeLayoutPrefs.js";
-import { useZaicodeRunningSessions } from "./zaicodeSidebarPrefs.js";
+import { useZaicodeLayoutBar } from "./ZaicodeLayoutBar.js";
+import { ZaicodeLayoutSurface } from "./ZaicodeLayoutSurface.js";
+import { useZaicodeLayout, type ZaicodeNavItemId } from "./zaicodeLayoutPrefs.js";
 import { ZAICODE_HELP_ATTRIBUTE, isZaicodeHelpTopicId, ZAICODE_NAV_HELP_TOPICS } from "./zaicodeHelpTopics.js";
 import { useZaicodeTimers } from "./zaicodeTimerStore.js";
 import { openAIDirectorView, openZaicodeHelp, openZaicodeHomeView, openZaicodeSettings, useZaicodeActions } from "./zaicodeActions.js";
@@ -54,11 +52,6 @@ export function ZaicodeSidebarNavBlock({
 }) {
   const { intl } = useZCodeIntl();
   const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
-  const items = useZaicodeLayout((state) => state.navItems);
-  const working = useZaicodeRunningSessions((state) => state.sessions.length);
-  // SRC-113: Full view shows every ticked menu line, ignoring the moment-based conditions.
-  const actionView = useZaicodeUiPrefs((state) => state.actionView);
-  const [hover, setHover] = useState(false);
   const openTimers = useZaicodeTimers((state) => state.openDialog);
   // Only the dock flag: the menu must not re-render when a worker window moves (SRC-043).
   const workersOpen = useZaicodeWorkersSelector((state) => state.open);
@@ -88,7 +81,7 @@ export function ZaicodeSidebarNavBlock({
           </Button>
         );
       case "newTask":
-        return <div key={id}>{newTask}</div>;
+        return <div key={id} className="min-w-0 flex-1">{newTask}</div>;
       case "zaicode":
         return (
           <Button key={id} variant="ghost" size="lg" data-icon="inline-start" data-testid="zaicode-sidebar-open" aria-pressed={zaicodeActive} className={line(zaicodeActive)} onClick={() => { useZaicodeWorkspaceTab.getState().setTab("agents"); onOpenZaicode?.(); }}>
@@ -179,30 +172,29 @@ export function ZaicodeSidebarNavBlock({
     });
   };
 
-  const visible = items.filter((item) => isZaicodeLayoutEntryShown(item, { working, hover, view: actionView }));
+  const { items, anyTicked, onPointerEnter, onPointerLeave } = useZaicodeLayoutBar<ZaicodeNavItemId>("nav", render);
   return (
-    <ZaicodeRightClickSettings
+    <ZaicodeLayoutSurface
+      bar="nav"
       title={fmt("zaicode.navBlock.menuLinesTitle")}
       preferenceKey="sidebarNav"
       hint={fmt("zaicode.navBlock.menuLinesHint")}
-      panel={<ZaicodeNavItemsEditor /
->}
       className="flex w-full"
     >
       <div
         className={cn("flex w-full flex-col gap-1", className)}
         data-zaicode-nav-block
-        onPointerEnter={() => setHover(true)}
-        onPointerLeave={() => setHover(false)}
+        onPointerEnter={onPointerEnter}
+        onPointerLeave={onPointerLeave}
       >
-        {visible.length > 0 ? visible.map((item) => render(item.id)) : items.some((item) => item.visible) ? (
+        {items.length > 0 ? items.map((item) => item.node) : anyTicked ? (
           // T-134: every ticked line waits for a moment (hover / working / idle): keep a strip to point at.
           <span className="px-2 text-ui-xs text-foreground-subtlest" title={fmt("zaicode.navBlock.emptyMenuTitle")}>⋯</span>
         ) : (
           <span className="px-2 text-ui-xs text-foreground-subtlest">{fmt("zaicode.navBlock.emptyMenu")}</span>
         )}
       </div>
-    </ZaicodeRightClickSettings>
+    </ZaicodeLayoutSurface>
   );
 }
 

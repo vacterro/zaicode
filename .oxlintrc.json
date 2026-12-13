@@ -347,7 +347,8 @@
       // T-818: re-measured at the current tree.
       "files": ["packages/desktop/src/main/zaicodeOrphanShells.ts"],
       "rules": {
-        "max-lines": ["error", { "max": 495, "skipBlankLines": true, "skipComments": true }]
+        // T-826: + the queue hold, the one-line composer and the owned-process work; re-measured at 538 counted lines.
+        "max-lines": ["error", { "max": 538, "skipBlankLines": true, "skipComments": true }]
       }
     },
     {
@@ -467,7 +468,8 @@
       "rules": {
         // T-649: + condition watchers, settlement stages and the recovery policy.
         // T-760: + the pure pause-banner mode helper (re-measured).
-        "max-lines": ["error", { "max": 572, "skipBlankLines": true, "skipComments": true }]
+        // T-826: + the queue hold, the one-line composer and the owned-process work; re-measured at 644 counted lines.
+        "max-lines": ["error", { "max": 644, "skipBlankLines": true, "skipComments": true }]
       }
     },
     {
@@ -498,7 +500,8 @@
       // T-798: re-measured at the current tree.
       "files": ["packages/ui/src/settings/ZaicodeSidebarSettings.tsx"],
       "rules": {
-        "max-lines": ["error", { "max": 413, "skipBlankLines": true, "skipComments": true }]
+        // T-826: + the queue hold, the one-line composer and the owned-process work; re-measured at 435 counted lines.
+        "max-lines": ["error", { "max": 435, "skipBlankLines": true, "skipComments": true }]
       }
     },
     {
@@ -636,7 +639,8 @@
       // T-798: measured at the current tree; cap equals the counted lines.
       "files": ["packages/ui/src/zaicode/zaicodeNotifications.ts"],
       "rules": {
-        "max-lines": ["error", { "max": 406, "skipBlankLines": true, "skipComments": true }]
+        // T-826: + the queue hold, the one-line composer and the owned-process work; re-measured at 414 counted lines.
+        "max-lines": ["error", { "max": 414, "skipBlankLines": true, "skipComments": true }]
       }
     },
     {
@@ -679,6 +683,28 @@
       "files": ["packages/ui/src/zaicode/zaicodeAuditAutopilotView.ts"],
       "rules": {
         "max-lines": ["error", { "max": 413, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      // T-826: + the queue hold, the one-line composer and the owned-process work; measured, the cap equals the counted lines.
+      "files": ["packages/ui/src/zaicode/ZaicodeWorkspace.tsx"],
+      "rules": {
+        // T-826: + the queue hold, the one-line composer and the owned-process work; re-measured at 402 counted lines.
+        "max-lines": ["error", { "max": 402, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      // T-826: + the queue hold, the one-line composer and the owned-process work; measured, the cap equals the counted lines.
+      "files": ["packages/ui/src/zaicode/zaicodeLayoutDefs.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 497, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      // T-826: + the queue hold, the one-line composer and the owned-process work; measured, the cap equals the counted lines.
+      "files": ["packages/ui/src/zaicode/zaicodeUiPrefs.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 403, "skipBlankLines": true, "skipComments": true }]
       }
     }
   ],

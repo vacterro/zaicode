@@ -72,6 +72,35 @@
 }
 
 /*
+ * T-826: the composer toolbar is one line whenever the fit ladder proved that it fits.
+ * `data-composer-measure` is the hidden copy the ladder measures (useComposerToolbarFit.ts): nothing may
+ * wrap or shrink there, or the measurement describes the wrapped row instead of the one that is wanted.
+ */
+[data-composer-measure],
+[data-composer-one-line],
+:is([data-composer-measure], [data-composer-one-line])
+  :is([data-composer-leading-content], [data-composer-trailing-actions], [data-zaicode-submit-controls]) {
+  flex-wrap: nowrap;
+}
+
+[data-composer-measure]
+  :is(
+    [data-composer-leading-actions],
+    [data-composer-leading-content],
+    [data-composer-trailing-actions],
+    [data-zaicode-submit-controls]
+  ) {
+  flex: 0 0 auto;
+  width: max-content;
+  max-width: none;
+}
+
+[data-composer-one-line] .composer-model-trigger {
+  min-width: 0;
+  flex-shrink: 1;
+}
+
+/*
  * T-414: the composer density policy's projection.
  *
  * useComposerDensity.ts measures how many control rows the surface needs at each

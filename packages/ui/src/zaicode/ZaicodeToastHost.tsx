@@ -54,7 +54,7 @@ function ToastCard({ toast, now }: { toast: ZaicodeToast; now: number }) {
       <div className="flex flex-col gap-0.5 px-2 py-1.5">
         <span className="font-semibold text-foreground">{toast.titleId ? fmt(toast.titleId, toast.titleValues) : toast.title}</span>
         {toast.body ? <span className="whitespace-pre-line text-foreground-subtle">{toast.bodyId ? fmt(toast.bodyId, toast.bodyValues) : toast.body}</span> : null}
-        {toast.status ? <span style={{ color: toast.accent }}>{toast.statusId ? fmt(toast.statusId, toast.statusValues) : toast.status}</span> : null}
+        {toast.statusId || toast.status ? <span style={{ color: toast.accent }}>{toast.statusId ? fmt(toast.statusId, toast.statusValues) : toast.status}</span> : null}
       </div>
       {toast.actions.length > 0 ? (
         <div className="flex flex-wrap justify-end gap-1 px-2 pb-1.5">

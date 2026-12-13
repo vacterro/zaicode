@@ -399,13 +399,22 @@ export function notifyZaicode(scenario: string, input: ZaicodeNotifyInput, now: 
     id: nextToastId++,
     scenario,
     header: input.header ?? def?.group ?? "ZAICODE",
-    ...(input.headerId ? { headerId: input.headerId } : {}),
+    ...(input.headerId
+      ? { headerId: input.headerId }
+      : def && (input.header ?? def.group) === def.group
+        ? { headerId: `zaicode.settings.notifyGroup.${def.group.toLowerCase()}` }
+        : {}),
     title: input.title,
     ...(input.titleId ? { titleId: input.titleId, titleValues: input.titleValues } : {}),
     body: input.body ?? "",
     ...(input.bodyId ? { bodyId: input.bodyId, bodyValues: input.bodyValues } : {}),
-    status: input.status ?? def?.labelId ?? "",
-    ...(input.statusId ? { statusId: input.statusId, statusValues: input.statusValues } : {}),
+    status: input.status ?? "",
+    // Without words of its own a card shows its scenario's name, as a catalog entry and never as a raw key.
+    ...(input.statusId
+      ? { statusId: input.statusId, statusValues: input.statusValues }
+      : input.status === undefined && def
+        ? { statusId: def.labelId }
+        : {}),
     accent: input.accent ?? GROUP_ACCENT[def?.group ?? "Other"],
     createdAt: now,
     expiresAt: seconds > 0 ? now + seconds * 1000 : null,

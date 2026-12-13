@@ -10,6 +10,8 @@ export const zaicodeComposerSeedLoopEventName = "zaicode:composer-seed-loop";
 export interface ZaicodeComposerSeedLoopDetail {
   workspacePath: string;
   workspaceIdentity: string | null;
+  /** What to write instead of the `/loop` template (T-828: `/nighthunt `). */
+  seed?: string;
 }
 
 export function isZaicodeComposerSeedLoopEvent(
