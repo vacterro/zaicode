@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -43,6 +43,11 @@ test("R1 the install root: the launcher's variable first, else found above the a
   assert.equal(resolveZaicodeInstallRoot({ env: {}, execPath: "C:\\Z\\zcode\\packages\\desktop\\dist\\win-unpacked\\ZAICODE.exe", exists }), "C:\\Z");
   assert.equal(resolveZaicodeInstallRoot({ env: { ZAICODE_INSTALL_ROOT: "E:\\gone" }, execPath: "C:\\elsewhere\\app.exe", exists }), null);
   assert.equal(isZaicodeManagedInstall("C:\\Z", exists), true);
+  assert.equal(
+    isZaicodeManagedInstall("C:\\Owned", (path) => path === join("C:\\Owned", "install", "ownership.json")),
+    true,
+    "ownership.json also proves a managed suite install",
+  );
   assert.equal(isZaicodeManagedInstall("D:\\other", exists), false);
   assert.equal(isZaicodeManagedInstall(null, exists), false);
 });
@@ -164,5 +169,27 @@ test("R7 the per-part switches and the last report survive a restart", async () 
     assert.deepEqual(again.state().components.map((entry) => [entry.id, entry.status]), [["saipen", "available"]]);
   } finally {
     cleanup();
+  }
+});
+
+test("T-834: managed installs upgrade legacy all-false auto-update cache to enabled while preserving explicit opt-out", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "zaicode-updates-t834-"));
+  const storePath = join(dir, "zaicode-updates.json");
+  const runner: ZaicodeScriptRunner = async () => ({ code: 0, stdout: report("check", []), stderr: "" });
+  try {
+    // Legacy file saved before install-state.json existed (all false, no autoExplicit).
+    writeFileSync(
+      storePath,
+      JSON.stringify({ auto: { workspace: false, app: false, saipen: false, saimail: false }, components: [] }),
+    );
+    const upgraded = new ZaicodeUpdatesController({ root: ROOT, managed: true, runner, storePath });
+    assert.deepEqual(upgraded.state().auto, { workspace: true, app: true, saipen: true, saimail: true });
+
+    // Explicit user opt-out of every component IS preserved across restarts.
+    for (const id of ["workspace", "app", "saipen", "saimail"] as const) upgraded.setAuto(id, false);
+    const reloaded = new ZaicodeUpdatesController({ root: ROOT, managed: true, runner, storePath });
+    assert.deepEqual(reloaded.state().auto, { workspace: false, app: false, saipen: false, saimail: false });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });

@@ -22,6 +22,7 @@ import {
 
 export const ZAICODE_UPDATE_SCRIPT = join("install", "Update-ZAICODE.ps1");
 const STATE_FILE = join("install", "install-state.json");
+const OWNERSHIP_FILE = join("install", "ownership.json");
 const CHECK_TIMEOUT_MS = 3 * 60 * 1000;
 /** A new app build takes minutes; dependencies may be reinstalled first. */
 const UPDATE_TIMEOUT_MS = 60 * 60 * 1000;
@@ -45,7 +46,7 @@ export function resolveZaicodeInstallRoot(input: { env: NodeJS.ProcessEnv; execP
 }
 
 export function isZaicodeManagedInstall(root: string | null, exists: (path: string) => boolean = existsSync): boolean {
-  return Boolean(root && exists(join(root, STATE_FILE)));
+  return Boolean(root && (exists(join(root, STATE_FILE)) || exists(join(root, OWNERSHIP_FILE))));
 }
 
 export interface ZaicodeScriptResult {
@@ -90,9 +91,45 @@ export const zaicodePowershellRunner: ZaicodeScriptRunner = (script, args, optio
 
 interface StoredUpdates {
   auto?: unknown;
+  autoExplicit?: unknown;
   lastCheckAt?: unknown;
   lastUpdateAt?: unknown;
   components?: unknown;
+}
+
+function parseAutoExplicit(raw: unknown): Partial<Record<ZaicodeUpdateComponentId, boolean>> {
+  const out: Partial<Record<ZaicodeUpdateComponentId, boolean>> = {};
+  if (!raw || typeof raw !== "object") return out;
+  const value = raw as Record<string, unknown>;
+  for (const id of ZAICODE_UPDATE_COMPONENTS) {
+    if (typeof value[id] === "boolean") out[id] = value[id] as boolean;
+  }
+  return out;
+}
+
+function resolveInitialAuto(
+  stored: StoredUpdates,
+  managed: boolean,
+): { auto: ZaicodeUpdatesState["auto"]; autoExplicit: Partial<Record<ZaicodeUpdateComponentId, boolean>> } {
+  const autoExplicit = parseAutoExplicit(stored.autoExplicit);
+  if (stored.autoExplicit && typeof stored.autoExplicit === "object") {
+    return {
+      auto: normalizeZaicodeUpdateAuto(autoExplicit, managed),
+      autoExplicit,
+    };
+  }
+  const normalized = normalizeZaicodeUpdateAuto(stored.auto, managed);
+  // T-834: earlier builds saved the default all-false map into zaicode-updates.json
+  // whenever install-state.json was absent (e.g. installs repaired via Doctor).
+  // Once an install is managed, restore auto-update ON unless an explicit toggle
+  // recorded autoExplicit.
+  if (managed && ZAICODE_UPDATE_COMPONENTS.every((id) => normalized[id] === false)) {
+    return {
+      auto: normalizeZaicodeUpdateAuto(undefined, true),
+      autoExplicit: {},
+    };
+  }
+  return { auto: normalized, autoExplicit: {} };
 }
 
 export interface ZaicodeUpdatesControllerOptions {
@@ -109,6 +146,7 @@ export interface ZaicodeUpdatesControllerOptions {
 export class ZaicodeUpdatesController {
   private current: ZaicodeUpdatesState;
   private readonly options: ZaicodeUpdatesControllerOptions;
+  private autoExplicit: Partial<Record<ZaicodeUpdateComponentId, boolean>>;
   private running: Promise<ZaicodeUpdatesState> | null = null;
 
   constructor(options: ZaicodeUpdatesControllerOptions) {
@@ -117,6 +155,8 @@ export class ZaicodeUpdatesController {
     const components = Array.isArray(stored.components)
       ? (parseZaicodeUpdateReport(JSON.stringify({ components: stored.components }))?.components ?? [])
       : [];
+    const initial = resolveInitialAuto(stored, options.managed);
+    this.autoExplicit = initial.autoExplicit;
     this.current = {
       installRoot: options.root,
       managed: options.managed,
@@ -125,7 +165,7 @@ export class ZaicodeUpdatesController {
       lastCheckAt: typeof stored.lastCheckAt === "number" ? stored.lastCheckAt : null,
       lastUpdateAt: typeof stored.lastUpdateAt === "number" ? stored.lastUpdateAt : null,
       components,
-      auto: normalizeZaicodeUpdateAuto(stored.auto, options.managed),
+      auto: initial.auto,
       error: options.root ? null : "This ZAICODE has no install folder with install\\Update-ZAICODE.ps1 (a build without the workspace).",
       log: null,
     };
@@ -136,6 +176,7 @@ export class ZaicodeUpdatesController {
   }
 
   setAuto(component: ZaicodeUpdateComponentId, enabled: boolean): ZaicodeUpdatesState {
+    this.autoExplicit = { ...this.autoExplicit, [component]: enabled };
     this.current = { ...this.current, auto: { ...this.current.auto, [component]: enabled } };
     this.save();
     this.emit();
@@ -220,7 +261,10 @@ export class ZaicodeUpdatesController {
   private save(): void {
     try {
       const { auto, lastCheckAt, lastUpdateAt, components } = this.current;
-      writeFileSync(this.options.storePath, JSON.stringify({ auto, lastCheckAt, lastUpdateAt, components }, null, 2));
+      writeFileSync(
+        this.options.storePath,
+        JSON.stringify({ auto, autoExplicit: this.autoExplicit, lastCheckAt, lastUpdateAt, components }, null, 2),
+      );
     } catch (error) {
       this.options.log?.(`updates state not saved: ${error instanceof Error ? error.message : String(error)}`);
     }
