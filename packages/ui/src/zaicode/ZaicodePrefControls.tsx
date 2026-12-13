@@ -35,6 +35,7 @@ export function ZaicodeRightClickSettings({
   onOpenChange,
   onElementMenu,
   yieldToInner = false,
+  wide = false,
 }: {
   title: string;
   hint?: string;
@@ -59,6 +60,8 @@ export function ZaicodeRightClickSettings({
   onElementMenu?: (event: MouseEvent<HTMLDivElement>) => boolean;
   /** T-802: for a whole block: a control inside that opened a menu of its own has already answered this click. */
   yieldToInner?: boolean;
+  /** For a panel of rows that carry a name and several controls each. */
+  wide?: boolean;
 }) {
   const { intl } = useZCodeIntl();
   const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
@@ -100,7 +103,10 @@ export function ZaicodeRightClickSettings({
       <PopoverContent
         side={side}
         align={align}
-        className="w-80 gap-2 border border-[var(--zaicode-highlight,var(--color-border))] p-2 text-ui-xs"
+        className={cn(
+          "gap-2 border border-[var(--zaicode-highlight,var(--color-border))] p-2 text-ui-xs",
+          wide ? "w-[27rem] max-w-[calc(100vw-1rem)]" : "w-80",
+        )}
         onClick={(event) => event.stopPropagation()}
       >
         <div className="flex items-baseline justify-between gap-2 border-b border-border pb-1">

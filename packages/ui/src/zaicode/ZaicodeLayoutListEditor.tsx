@@ -233,7 +233,7 @@ export function ZaicodeLayoutBarEditor({ bar, renameId = null }: { bar: ZaicodeL
                 />
               ) : (
                 <span
-                  className={cn("min-w-0 flex-1 truncate", entry.visible ? "text-foreground" : "text-foreground-subtlest", group && "font-semibold")}
+                  className={cn("min-w-12 flex-1 truncate", entry.visible ? "text-foreground" : "text-foreground-subtlest", group && "font-semibold")}
                   title={entry.label ? fmt("zaicode.layout.editor.builtInNameTitle", { own: entry.label, label: name }) : hintOf(entry)}
                   onDoubleClick={() => setRenaming(entry.id)}
                 >
@@ -271,7 +271,7 @@ export function ZaicodeLayoutBarEditor({ bar, renameId = null }: { bar: ZaicodeL
               </button>
               <select
                 className={cn(
-                  "shrink-0 border bg-background px-0.5 text-[10px]",
+                  "max-w-24 shrink-0 border bg-background px-0.5 text-[10px]",
                   when === "always" ? "border-border text-foreground-subtlest" : "border-[var(--zaicode-highlight,var(--color-border-hover))] text-foreground",
                 )}
                 value={when}

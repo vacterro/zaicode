@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -132,4 +134,24 @@ test("T802-R5: a row that is being edited keeps the list open", () => {
   const html = draw({ queue: queue(), editingQueueItemId: "q1", onSaveEditItem() {} });
   assert.match(html, /aria-expanded="true"/);
   assert.match(html, /second waiting message/);
+});
+
+test("T802-R6: on a low window the navigation block gives way, not the project list", () => {
+  // Expert level at 1280x720: eleven navigation rows left the project list about 45 px.
+  const sidebar = readFileSync(join(import.meta.dirname, "../src/WorkspaceSidebar.tsx"), "utf8");
+  const nav = readFileSync(
+    join(import.meta.dirname, "../src/zaicode/ZaicodeSidebarNavBlock.tsx"),
+    "utf8",
+  );
+  assert.match(
+    sidebar,
+    /zaicodeMode \? "min-h-44" : "min-h-0"/,
+    "the list keeps room for a project and its sessions",
+  );
+  assert.match(nav, /className="flex min-h-20 w-full shrink"/, "the block may shrink");
+  assert.match(
+    nav,
+    /overflow-y-auto \[&>\*\]:shrink-0/,
+    "its rows scroll at full height instead of being squeezed",
+  );
 });

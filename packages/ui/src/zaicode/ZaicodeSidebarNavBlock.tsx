@@ -179,10 +179,11 @@ export function ZaicodeSidebarNavBlock({
       title={fmt("zaicode.navBlock.menuLinesTitle")}
       preferenceKey="sidebarNav"
       hint={fmt("zaicode.navBlock.menuLinesHint")}
-      className="flex w-full"
+      // T-802: on a low window this block gives way and scrolls inside itself, so the project list keeps its room.
+      className="flex min-h-20 w-full shrink"
     >
       <div
-        className={cn("flex w-full flex-col gap-1", className)}
+        className={cn("flex w-full flex-col gap-1 overflow-x-hidden overflow-y-auto [&>*]:shrink-0", className)}
         data-zaicode-nav-block
         onPointerEnter={onPointerEnter}
         onPointerLeave={onPointerLeave}

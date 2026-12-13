@@ -118,6 +118,7 @@ export function ZaicodeLayoutSurface({
   return (
     <>
       <ZaicodeRightClickSettings
+        wide
         title={title}
         {...(hint ? { hint } : {})}
         preferenceKey={preferenceKey}

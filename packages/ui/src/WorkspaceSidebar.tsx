@@ -2128,7 +2128,8 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
           {zaicodeMode ? <ZaicodeEngineBlock /> : null}
           {zaicodeMode ? <ZaicodeSidebarWorkers /> : null}
 
-          <div className="relative flex min-h-0 flex-1 flex-col">
+          {/* ZAICODE (T-802): on a low window a long navigation block scrolls inside itself; the project list keeps room for a project and its sessions. */}
+          <div className={cn("relative flex flex-1 flex-col", zaicodeMode ? "min-h-44" : "min-h-0")}>
             <StickyGroupHeaderSlot header={groupedStickyHeader} />
             <div
               ref={workspaceScrollRef}
