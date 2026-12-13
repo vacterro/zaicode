@@ -121,6 +121,43 @@ function reportFor(prompt) {
   return { reportPath, body: lines.join("\n") };
 }
 
+const textOf = (content) =>
+  Array.isArray(content)
+    ? content.filter((part) => part?.type === "text").map((part) => part.text).join("\n")
+    : typeof content === "string" ? content : "";
+
+/**
+ * The wave a request is about. One auditor session runs all three waves, so the earlier waves and
+ * their reports stand in the same conversation: only what follows the newest wave prompt counts.
+ */
+function currentAuditWave(messages) {
+  const start = messages.findLastIndex(
+    (message) => message?.role === "user" && textOf(message.content).includes("Write the report to this exact file"),
+  );
+  const called = (name) =>
+    start >= 0 &&
+    messages.slice(start).some(
+      (message) =>
+        Array.isArray(message?.tool_calls) && message.tool_calls.some((call) => call?.function?.name === name),
+    );
+  return {
+    isAuditWave: start >= 0,
+    prompt: start >= 0 ? textOf(messages[start].content) : "",
+    alreadyWrote: called("Write"),
+    alreadyAsked: called("AskUserQuestion"),
+  };
+}
+
+/** The Director's own consult asks for one whole JSON answer, not for a stream. */
+function wholeCompletion(base, content) {
+  return JSON.stringify({
+    ...base,
+    object: "chat.completion",
+    choices: [{ index: 0, message: { role: "assistant", content }, finish_reason: "stop" }],
+    usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+  });
+}
+
 function startStubProvider(options = {}) {
   // T-429 regression fixture: the auditor of the operator's screenshot asked
   // "Audit core inspection complete. Proceed?" instead of writing its report.
@@ -158,35 +195,20 @@ function startStubProvider(options = {}) {
       } catch {
         parsed = null;
       }
-      // The audit wave prompt is the LAST user message; earlier ones carry tool
-      // results from the wave's own reads.
       const messages = Array.isArray(parsed?.messages) ? parsed.messages : [];
-      const prompt = messages
-        .filter((message) => message && typeof message.content === "string")
-        .map((message) => message.content)
-        .filter((text) => text.includes("This wave") || text.includes("STATUS: AUDIT_CORE"))
-        .join("\n\n");
-      const isAuditWave = prompt.length > 0 && /Write the report to this exact file/u.test(prompt);
-      // A real auditor writes the report and then answers. Without this the stub
-      // would re-emit the same Write on every turn after the tool result comes
-      // back -- an endless identical tool loop, not a completed wave.
-      const alreadyWrote = messages.some(
-        (message) =>
-          Array.isArray(message?.tool_calls) &&
-          message.tool_calls.some((call) => call?.function?.name === "Write"),
-      );
-      // The fixture calls the question tool once per wave, before the write. A
-      // second call would mean the model ignored the tool result and repeated
-      // itself, which is a different defect; one is enough to reproduce this one.
-      const alreadyAsked = messages.some(
-        (message) =>
-          Array.isArray(message?.tool_calls) &&
-          message.tool_calls.some((call) => call?.function?.name === "AskUserQuestion"),
-      );
+      // A real auditor writes the report and then answers; without `alreadyWrote`
+      // the stub would re-emit the same Write after every tool result. It asks
+      // its question once per wave, before the write.
+      const { isAuditWave, prompt, alreadyWrote, alreadyAsked } = currentAuditWave(messages);
       state.requests.push({ at: Date.now(), url: req.url, isAuditWave, alreadyWrote, alreadyAsked, promptBytes: prompt.length });
 
+      const isSupervisoryConsult = messages.some(
+        (message) =>
+          textOf(message?.content).includes("independent AI Director supervising software engineering projects"),
+      );
+      const whole = parsed?.stream !== true;
       const answer = () => {
-      res.writeHead(200, {
+      res.writeHead(200, whole && isSupervisoryConsult ? { "content-type": "application/json" } : {
         "content-type": "text/event-stream",
         "cache-control": "no-cache",
         connection: "keep-alive",
@@ -202,11 +224,6 @@ function startStubProvider(options = {}) {
       // structured action between verification rounds. 修复依据:默认分支只会
       // 答 "ok",让每次咨询走两轮 schema 纠错后 FALLBACK,白白烧掉
       // max-model-calls 预算;这里按协议返回一次合法 JSON 决策。
-      const isSupervisoryConsult = messages.some(
-        (message) =>
-          typeof message?.content === "string" &&
-          message.content.includes("independent AI Director supervising software engineering projects"),
-      );
       if (isSupervisoryConsult) {
         const payload = {
           action: "REQUEST_FULL_A3",
@@ -216,6 +233,11 @@ function startStubProvider(options = {}) {
           verificationScope: null,
           strategyChange: null,
         };
+        if (whole) {
+          res.end(wholeCompletion(base, JSON.stringify(payload)));
+          state.answered += 1;
+          return;
+        }
         chunk({ ...base, choices: [{ index: 0, delta: { role: "assistant", content: JSON.stringify(payload) }, finish_reason: null }] });
         chunk({ ...base, choices: [{ index: 0, delta: {}, finish_reason: "stop" }], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } });
         res.write("data: [DONE]\n\n");
@@ -1076,6 +1098,9 @@ async function main() {
 }
 
 module.exports = {
+  currentAuditWave,
+  textOf,
+  wholeCompletion,
   PROJECT_NAME,
   STUB_MODEL_ID,
   STUB_PROVIDER_ID,

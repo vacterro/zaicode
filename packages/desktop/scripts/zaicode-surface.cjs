@@ -72,4 +72,33 @@ async function openZaicodeAutomation(page) {
   await controls.waitFor({ state: "visible", timeout: 10_000 });
 }
 
-module.exports = { openZaicodeAutomation, openZaicodeDirector, openZaicodeQueue, zaicodeSidebarEntry };
+/**
+ * A fresh profile speaks the language of the machine. A check that reads words
+ * off the screen says so here; the choice is kept for the restarts after it.
+ */
+async function readZaicodeInEnglish(page) {
+  await page.evaluate(() => localStorage.setItem("zcode-locale-preference", "en-US"));
+  await page.reload();
+  await page.waitForFunction(() => Boolean(document.querySelector('[data-workspace-shell="true"]')), null, {
+    timeout: 120_000,
+  });
+  await page.waitForTimeout(1_500);
+}
+
+/** The Director's report names its campaign under "Technical details": open that fold and read it there. */
+async function showReportedCampaign(scope, autopilotId) {
+  const report = scope.getByTestId("ai-director-report");
+  const id = report.getByText(autopilotId).first();
+  await id.waitFor({ state: "attached", timeout: 90_000 });
+  if (!(await id.isVisible())) await report.locator("details > summary").first().click({ timeout: 15_000 });
+  await id.waitFor({ timeout: 15_000 });
+}
+
+module.exports = {
+  openZaicodeAutomation,
+  openZaicodeDirector,
+  openZaicodeQueue,
+  readZaicodeInEnglish,
+  showReportedCampaign,
+  zaicodeSidebarEntry,
+};

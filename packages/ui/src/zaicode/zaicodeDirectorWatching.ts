@@ -1,4 +1,5 @@
 import { zaicodeAuditAutopilotHoldsWorkspace, type ZaicodeAuditAutopilotCampaign } from "@zcode/shared";
+import { directorShownLifecycle } from "./zaicodeAuditAutopilotView.js";
 
 /**
  * T-607 / SAIHANDOFF-25 §16: what the sidebar can truthfully say about a
@@ -217,7 +218,7 @@ export function zaicodeDirectorWatchingFor(
   // Handoff 33 (§5): never conceal initialization, source verification, model
   // unavailability or pending Director consultation behind generic WATCHING.
   const lifecycles = activePairs
-    .map(({ project }) => project.directorLifecycle)
+    .map(({ project }) => directorShownLifecycle(project))
     .filter((entry): entry is NonNullable<typeof entry> => Boolean(entry));
   const modelUnavailable = lifecycles.find((entry) => entry.stage === "MODEL_UNAVAILABLE");
   if (modelUnavailable) {

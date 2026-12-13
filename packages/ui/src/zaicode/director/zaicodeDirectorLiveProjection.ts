@@ -14,6 +14,7 @@ import type {
   ZaicodeDirectorHostLifecycleState,
   ZaicodeDirectorStreamEvent,
 } from "@zcode/shared";
+import { directorShownLifecycle } from "../zaicodeAuditAutopilotView.js";
 import {
   classifyDirectorLaneState,
   DIRECTOR_LIVE_STATES,
@@ -221,8 +222,9 @@ export function projectDirectorLive(
       noteProgress(iterations.at(-1)?.completedAt);
 
       const currentWaveObj = audit?.waves?.[audit.currentWaveIndex] ?? null;
+      const lifecycle = directorShownLifecycle(project);
       const stateSince =
-        project.directorLifecycle?.updatedAt ??
+        lifecycle?.updatedAt ??
         iterations.at(-1)?.startedAt ??
         campaign.updatedAt ??
         campaign.createdAt ??
@@ -263,10 +265,10 @@ export function projectDirectorLive(
           project.currentGoalSummary ??
           campaign.directorConfig?.projects?.find((p) => p.workspaceKey === project.workspaceKey)?.acceptanceCriteria?.split(/\r?\n/)[0] ??
           null,
-        lifecycleStage: project.directorLifecycle?.stage ?? null,
-        lifecycleDetail: project.directorLifecycle?.detail ?? null,
-        lifecycleNextAction: project.directorLifecycle?.nextAction ?? null,
-        lifecycleUpdatedAt: project.directorLifecycle?.updatedAt ?? null,
+        lifecycleStage: lifecycle?.stage ?? null,
+        lifecycleDetail: lifecycle?.detail ?? null,
+        lifecycleNextAction: lifecycle?.nextAction ?? null,
+        lifecycleUpdatedAt: lifecycle?.updatedAt ?? null,
         stateSince,
         stateElapsedMs: Number.isFinite(stateSinceMs) ? Math.max(0, now - stateSinceMs) : null,
         targetSessionId: project.lastExecutorSessionId ?? live?.sessionId ?? null,

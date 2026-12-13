@@ -23,6 +23,9 @@ const os = require("node:os");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 const {
+  currentAuditWave,
+  textOf,
+  wholeCompletion,
   STUB_MODEL_ID,
   STUB_PROVIDER_ID,
   openApp,
@@ -33,7 +36,7 @@ const {
   waitFor,
   writeStubProviderConfig,
 } = require("./verify-t427-audit-autopilot.cjs");
-const { openZaicodeDirector } = require("./zaicode-surface.cjs");
+const { openZaicodeDirector, showReportedCampaign } = require("./zaicode-surface.cjs");
 
 const PROJECT_A = "DirectorProjectA";
 const PROJECT_B = "DirectorProjectB";
@@ -167,10 +170,7 @@ function startRemediationStub(projectA, projectB) {
       let parsed = null;
       try { parsed = JSON.parse(Buffer.concat(chunks).toString("utf8")); } catch { parsed = null; }
       const messages = Array.isArray(parsed?.messages) ? parsed.messages : [];
-      const prompt = messages.filter((m) => m && typeof m.content === "string").map((m) => m.content).filter((t) => t.includes("This wave") || t.includes("STATUS: AUDIT_CORE")).join("\n\n");
-      const isAuditWave = prompt.length > 0 && /Write the report to this exact file/u.test(prompt);
-      const alreadyWrote = messages.some((m) => Array.isArray(m?.tool_calls) && m.tool_calls.some((c) => c?.function?.name === "Write"));
-      res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive" });
+      const { isAuditWave, prompt, alreadyWrote } = currentAuditWave(messages);
       const chunk = (p) => res.write(`data: ${JSON.stringify(p)}\n\n`);
       const base = { id: `chatcmpl-dir-${state.answered++}`, object: "chat.completion.chunk", created: Math.floor(Date.now() / 1000), model: STUB_MODEL_ID };
       // T-687: the independent Director is consulted between verification rounds
@@ -178,10 +178,17 @@ function startRemediationStub(projectA, projectB) {
       // instead of the "ok" default, which would burn the bounded schema
       // correction attempts and the campaign's model-call budget on every round.
       const isSupervisory = messages.some(
-        (m) => typeof m?.content === "string" && m.content.includes("independent AI Director supervising software engineering projects"),
+        (m) => textOf(m?.content).includes("independent AI Director supervising software engineering projects"),
       );
+      const decision = JSON.stringify({ action: "REQUEST_FULL_A3", rationale: "Fixture Director: a full independent audit of the current revision is required.", evidenceRefs: ["fixture-supervisory"], directive: null, verificationScope: null, strategyChange: null });
+      if (isSupervisory && parsed?.stream !== true) {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(wholeCompletion(base, decision));
+        return;
+      }
+      res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive" });
       if (isSupervisory) {
-        chunk({ ...base, choices: [{ index: 0, delta: { role: "assistant", content: JSON.stringify({ action: "REQUEST_FULL_A3", rationale: "Fixture Director: a full independent audit of the current revision is required.", evidenceRefs: ["fixture-supervisory"], directive: null, verificationScope: null, strategyChange: null }) }, finish_reason: null }] });
+        chunk({ ...base, choices: [{ index: 0, delta: { role: "assistant", content: decision }, finish_reason: null }] });
         chunk({ ...base, choices: [{ index: 0, delta: {}, finish_reason: "stop" }], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } });
       } else if (isAuditWave && !alreadyWrote) {
         const { reportPath, body } = buildReport(prompt);
@@ -276,7 +283,7 @@ async function main() {
     second.unref();
     await sleep(4_000);
 
-    const panel = await openDirectorPanel(opened.page);
+    let panel = await openDirectorPanel(opened.page);
     const projectBLabel = panel.locator("label", { hasText: PROJECT_B });
     // A re-render between openDirectorPanel() returning and this click detaches the
     // button; a hard click then throws despite the panel being healthy (observed as a
@@ -299,6 +306,8 @@ async function main() {
     // CUSTOM limit of two instead of the removed fixed 1-4 button row.
     await panel.getByTestId("ai-director-concurrency-custom").click();
     await panel.getByTestId("ai-director-max-concurrency").fill("2");
+    // "Continuous loop" is on by default and leaves no cap to type; this run wants one.
+    await panel.getByTestId("ai-director-unlimited-calls").uncheck();
     await panel.getByTestId("ai-director-max-model-calls").fill("24");
     await panel.getByTestId("ai-director-start").click();
 
@@ -396,11 +405,20 @@ async function main() {
     receipt.observations.budget = finalCampaign.directorBudget;
 
     // LIVE DASHBOARD PROOF (§10): updated via Host onDidChange with ZERO manual Refresh clicks!
+    // Start leaves the page on LIVE, so the push is proven there first; the report stands on SETTINGS.
+    const lane = (project, state) =>
+      opened.page.getByTestId("director-live-lane").filter({ hasText: project }).filter({ hasText: state });
+    await lane(PROJECT_A, "CLEAN_VERIFIED").first().waitFor({ timeout: 30_000 });
+    await lane(PROJECT_B, "BLOCKED").first().waitFor({ timeout: 30_000 });
+    panel = await openDirectorPanel(opened.page);
     const report = panel.getByTestId("ai-director-report");
-    await report.getByText(autopilotId).waitFor({ timeout: 30_000 });
-    await report.getByText(`${PROJECT_A} · CLEAN_VERIFIED (CLEAN_VERIFIED)`).waitFor({ timeout: 30_000 });
-    await report.getByText(`${PROJECT_B} · BLOCKED`).waitFor({ timeout: 30_000 });
-    await panel.getByTestId("ai-director-budget").filter({ hasText: "/24 calls" }).waitFor({ timeout: 15_000 });
+    await showReportedCampaign(panel, autopilotId);
+    // The heading names the lifecycle stage and then the conclusion; only the conclusion is fixed here.
+    const concludedClean = (scope) =>
+      scope.getByRole("heading").filter({ hasText: PROJECT_A }).filter({ hasText: "(CLEAN_VERIFIED)" });
+    await concludedClean(report).waitFor({ timeout: 30_000 });
+    await report.getByRole("heading").filter({ hasText: PROJECT_B }).filter({ hasText: "BLOCKED" }).waitFor({ timeout: 30_000 });
+    await panel.getByTestId("ai-director-budget").filter({ hasText: /\/\s?24\b/u }).waitFor({ timeout: 15_000 });
     receipt.checks.liveDashboardUpdatedWithoutManualRefresh = true;
 
     const dispatches = readWaveDispatch(profile);
@@ -414,8 +432,8 @@ async function main() {
     const restarted = await openApp(profile, projectA);
     appHandle = { app: restarted.app, pid: restarted.pid };
     const panel2 = await openDirectorPanel(restarted.page);
-    await panel2.getByTestId("ai-director-report").getByText(autopilotId).waitFor({ timeout: 60_000 });
-    await panel2.getByTestId("ai-director-report").getByText(`${PROJECT_A} · CLEAN_VERIFIED (CLEAN_VERIFIED)`).waitFor({ timeout: 60_000 });
+    await showReportedCampaign(panel2, autopilotId);
+    await concludedClean(panel2.getByTestId("ai-director-report")).waitFor({ timeout: 60_000 });
     assert.deepEqual(restarted.pageErrors, [], "zero uncaught page errors after restart");
     receipt.checks.survivesPackagedColdRestart = true;
     receipt.finishedAt = new Date().toISOString();
@@ -424,6 +442,10 @@ async function main() {
   } catch (error) {
     receipt.error = error instanceof Error ? error.stack ?? error.message : String(error);
     receipt.pass = false;
+    receipt.reportText = await appHandle?.app
+      ?.firstWindow()
+      .then((page) => page.getByTestId("ai-director-report").innerText({ timeout: 2_000 }))
+      .catch(() => null);
     throw error;
   } finally {
     if (appHandle) await shutdown(appHandle);

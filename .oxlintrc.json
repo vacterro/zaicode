@@ -14,7 +14,8 @@
       // T-798: re-measured at the current tree.
       "files": ["packages/ui/src/zaicode/director/ZaicodeDirectorLiveConsole.tsx"],
       "rules": {
-        "max-lines": ["error", { "max": 649, "skipBlankLines": true, "skipComments": true }]
+        // T-618/T-831: shared auditor fixture reads one wave of a shared session; Director console keeps one formatter identity; re-measured at 652 counted lines.
+        "max-lines": ["error", { "max": 652, "skipBlankLines": true, "skipComments": true }]
       }
     },
     {
@@ -308,7 +309,8 @@
       // cancellation-attribution work, so the guard tracks its real size.
       "files": ["packages/desktop/scripts/verify-t427-audit-autopilot.cjs"],
       "rules": {
-        "max-lines": ["error", { "max": 860, "skipBlankLines": true, "skipComments": true }]
+        // T-618/T-831: shared auditor fixture reads one wave of a shared session; Director console keeps one formatter identity; re-measured at 882 counted lines.
+        "max-lines": ["error", { "max": 882, "skipBlankLines": true, "skipComments": true }]
       }
     },
     {
@@ -519,7 +521,8 @@
       "files": ["packages/ui/src/zaicode/director/ZaicodeAIDirectorPage.tsx"],
       "rules": {
         // SAIHANDOFF XXVI §3: + the multi-campaign live concurrency save path.
-        "max-lines": ["error", { "max": 567, "skipBlankLines": true, "skipComments": true }]
+        // T-802: a parked project shows its recorded state, not the last Director stage; re-measured at 568 counted lines.
+        "max-lines": ["error", { "max": 568, "skipBlankLines": true, "skipComments": true }]
       }
     },
     {
@@ -695,7 +698,8 @@
       // T-798: measured at the current tree; cap equals the counted lines.
       "files": ["packages/ui/src/zaicode/zaicodeAuditAutopilotView.ts"],
       "rules": {
-        "max-lines": ["error", { "max": 413, "skipBlankLines": true, "skipComments": true }]
+        // T-802: a parked project shows its recorded state, not the last Director stage; re-measured at 442 counted lines.
+        "max-lines": ["error", { "max": 442, "skipBlankLines": true, "skipComments": true }]
       }
     },
     {

@@ -3,7 +3,7 @@ import type { ZaicodeAuditAutopilotCampaign, ZaicodeAuditCampaign } from "@zcode
 import { Button } from "@/components/ui/button.js";
 import { aiDirectorStrings } from "../../i18n/aiDirectorStrings.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
-import { zaicodeAuditAutopilotIsLive } from "../zaicodeAuditAutopilotView.js";
+import { directorShownLifecycle, zaicodeAuditAutopilotIsLive } from "../zaicodeAuditAutopilotView.js";
 import type { CampaignAction } from "./directorConfig.js";
 
 const EVENT_LIMIT = 20;
@@ -188,10 +188,10 @@ export function ZaicodeAIDirectorDashboard({
                 : fmt("zaicode.director.dashboard.gatesUnverified");
               return (
                 <div key={project.workspaceKey} className="min-w-0 overflow-hidden border border-border bg-background p-2">
-                  <h3 className="break-words text-ui-base font-semibold">{project.projectName} · {project.directorLifecycle?.stage ?? project.state}{project.directorConclusionStatus ? ` (${project.directorConclusionStatus})` : ""}</h3>
+                  <h3 className="break-words text-ui-base font-semibold">{project.projectName} · {directorShownLifecycle(project)?.stage ?? project.state}{project.directorConclusionStatus ? ` (${project.directorConclusionStatus})` : ""}</h3>
                   <p className="break-words text-ui-sm">{strings.verifiedChecks}: {clean.length} · {strings.fixesApplied}: {fixes.length} · {gateInfo}</p>
                   <details className="text-ui-sm"><summary className="cursor-pointer text-foreground-subtlest">{fmt("zaicode.director.dashboard.technicalDetailsSource")}</summary><span className="block break-all font-mono text-ui-caption">{fmt("zaicode.director.dashboard.campaignSource", { campaign: latestCampaign.autopilotId, source: sourceId })}</span></details>
-                  {blocked || project.stop?.reason ? <p className="break-words text-ui-sm">{strings.blocked}: {project.stop?.reason ?? project.directorStopReason ?? project.state}</p> : null}
+                  {blocked || project.stop?.reason ? <p className="break-words text-ui-sm">{blocked ? strings.blocked : strings.stopReason}: {project.stop?.reason ?? project.directorStopReason ?? project.state}</p> : null}
                   <p className="break-words text-ui-sm">{strings.openFindings}: {findings.length ? findings.map((finding) => finding.ticket).join("; ") : "0"}</p>
                 </div>
               );

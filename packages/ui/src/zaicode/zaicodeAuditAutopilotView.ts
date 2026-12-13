@@ -60,6 +60,43 @@ export function zaicodeAuditAutopilotNeedsOperator(state: ZaicodeAuditAutopilotS
   return state === "BLOCKED" || state === "NO_PROGRESS" || state === "STOPPED" || state === "WAITING_AUTHORIZATION";
 }
 
+const HALT_STAGES: readonly string[] = [
+  "BLOCKED",
+  "AUTHORIZATION_REQUIRED",
+  "MODEL_UNAVAILABLE",
+  "WAITING_FOR_EXTERNAL_DEPENDENCY",
+  "OFF",
+];
+
+export interface DirectorShownLifecycle {
+  stage: string;
+  detail: string;
+  nextAction?: string | null;
+  blockerCode?: string | null;
+  updatedAt: string;
+}
+
+/**
+ * The Director stage to show for a project. The recorded stage is the last thing the Director did, and
+ * the gates that park a project write only its state and stop: a blocked project went on reading
+ * "AUDITING". Once it waits for the operator, the recorded state and reason are what is shown.
+ */
+export function directorShownLifecycle(
+  project: Pick<ZaicodeAuditAutopilotProject, "state" | "stop" | "directorStopReason" | "directorLifecycle">,
+): DirectorShownLifecycle | null {
+  const recorded = project.directorLifecycle ?? null;
+  if (!recorded || !zaicodeAuditAutopilotNeedsOperator(project.state) || HALT_STAGES.includes(recorded.stage)) {
+    return recorded;
+  }
+  return {
+    stage: project.state,
+    detail: project.stop?.reason ?? project.directorStopReason ?? project.state,
+    nextAction: null,
+    blockerCode: project.stop?.code ?? null,
+    updatedAt: project.stop?.at ?? recorded.updatedAt,
+  };
+}
+
 export interface ZaicodeAuditAutopilotRow {
   workspaceKey: string;
   projectName: string;

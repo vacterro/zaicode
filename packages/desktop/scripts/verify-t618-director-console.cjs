@@ -43,7 +43,7 @@ const {
   waitFor,
   writeStubProviderConfig,
 } = require("./verify-t427-audit-autopilot.cjs");
-const { openZaicodeDirector, zaicodeSidebarEntry } = require("./zaicode-surface.cjs");
+const { openZaicodeDirector, readZaicodeInEnglish, showReportedCampaign, zaicodeSidebarEntry } = require("./zaicode-surface.cjs");
 
 function option(name) {
   const at = process.argv.indexOf(name);
@@ -299,6 +299,7 @@ async function main() {
     const page = opened.page;
 
     await assertSingleWindow(opened.app, receipt.checks, "startup");
+    await readZaicodeInEnglish(page);
     await openDirectorView(page);
     await waitForConsoleLoad(page);
     receipt.checks.embeddedViewOpens = true;
@@ -392,7 +393,7 @@ async function main() {
     }));
 
     await selectTab(page, "SETTINGS");
-    await page.getByTestId("ai-director-report").getByText(finalCampaign.autopilotId).waitFor({ timeout: 60_000 });
+    await showReportedCampaign(page, finalCampaign.autopilotId);
     const card = page.getByTestId("ai-director-campaign").filter({ hasText: PROJECT_NAME }).first();
     await card.waitFor({ timeout: 30_000 });
     const cardText = await card.innerText();
@@ -428,7 +429,7 @@ async function main() {
     await openDirectorView(page);
     await waitForConsoleLoad(page);
     await selectTab(page, "SETTINGS");
-    await page.getByTestId("ai-director-report").getByText(finalCampaign.autopilotId).waitFor({ timeout: 60_000 });
+    await showReportedCampaign(page, finalCampaign.autopilotId);
     receipt.checks.sessionIdentityPreserved = true;
     await assertSingleWindow(opened.app, receipt.checks, "afterSessionRoundTrip");
 
@@ -448,7 +449,7 @@ async function main() {
     await openDirectorView(restarted.page);
     await waitForConsoleLoad(restarted.page);
     await selectTab(restarted.page, "SETTINGS");
-    await restarted.page.getByTestId("ai-director-report").getByText(finalCampaign.autopilotId).waitFor({ timeout: 90_000 });
+    await showReportedCampaign(restarted.page, finalCampaign.autopilotId);
     await restarted.page.getByTestId("ai-director-campaign")
       .filter({ hasText: PROJECT_NAME })
       .getByText(finalCampaign.state, { exact: true })
@@ -466,6 +467,11 @@ async function main() {
   } catch (error) {
     receipt.error = error instanceof Error ? error.stack ?? error.message : String(error);
     receipt.pass = false;
+    // What was on screen says more than the timeout does.
+    const page = handle?.app.windows().find((win) => !win.isClosed() && win.url().includes("/out/renderer/"));
+    receipt.screenshot = receiptPath.replace(/(\.json)?$/, "-failed.png");
+    fs.mkdirSync(path.dirname(receiptPath), { recursive: true });
+    await page?.screenshot({ path: receipt.screenshot, timeout: 10_000 }).catch(() => undefined);
     throw error;
   } finally {
     if (handle) await shutdown(handle);

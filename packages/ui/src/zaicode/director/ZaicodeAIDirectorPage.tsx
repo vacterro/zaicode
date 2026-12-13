@@ -20,7 +20,7 @@ import { useSettings } from "@/hooks/useSettingService.js";
 import { isZaicodeProductMode } from "@zcode/shared";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { aiDirectorStrings } from "../../i18n/aiDirectorStrings.js";
-import { zaicodeAuditAutopilotIsLive } from "../zaicodeAuditAutopilotView.js";
+import { directorShownLifecycle, zaicodeAuditAutopilotIsLive } from "../zaicodeAuditAutopilotView.js";
 import { readZaicodeKnownProjects, type ZaicodeKnownProject } from "../zaicodeScheduler.js";
 import { DirectorConcurrencyPicker } from "./DirectorConcurrencyPicker.js";
 import { ZaicodeAIDirectorDashboard } from "./ZaicodeAIDirectorDashboard.js";
@@ -520,6 +520,7 @@ export function ZaicodeAIDirectorPage({ workspace, onClose, onStarted }: Directo
             {projectChoices.map((project) => {
               const liveCampaign = liveProjectCampaign(project.workspaceKey);
               const liveMember = liveCampaign?.projects.find((entry) => entry.workspaceKey === project.workspaceKey) ?? null;
+              const shownLifecycle = liveMember ? directorShownLifecycle(liveMember) : null;
               const isLiveSupervised = Boolean(liveCampaign);
               const isSelected = isLiveSupervised || Boolean(selected[project.workspaceKey]);
               const isRowBusy = busy === `project:${project.workspaceKey}`;
@@ -546,16 +547,16 @@ export function ZaicodeAIDirectorPage({ workspace, onClose, onStarted }: Directo
                           className="shrink-0 border border-border px-1 text-[10px] uppercase"
                         >
                           {isLiveSupervised
-                            ? liveMember?.directorLifecycle?.stage
-                              ? intl.formatMessage({ id: "zaicode.director.page.liveOnStage" }, { stage: liveMember.directorLifecycle.stage })
+                            ? shownLifecycle?.stage
+                              ? intl.formatMessage({ id: "zaicode.director.page.liveOnStage" }, { stage: shownLifecycle.stage })
                               : intl.formatMessage({ id: "zaicode.director.page.liveOn" })
                             : "OFF"}
                         </span>
                       </span>
                       <span className="truncate text-foreground-subtlest">{project.workspacePath}</span>
-                      {isLiveSupervised && liveMember?.directorLifecycle?.detail ? (
+                      {isLiveSupervised && shownLifecycle?.detail ? (
                         <span className="truncate text-foreground-subtlest">
-                          {liveMember.directorLifecycle.detail}
+                          {shownLifecycle.detail}
                         </span>
                       ) : null}
                     </span>

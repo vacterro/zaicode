@@ -509,7 +509,12 @@ export function ZaicodeDirectorLiveConsole({
   tabRequest?: { tab: ConsoleTab; requestId: number } | null;
 } = {}) {
   const { intl } = useZCodeIntl();
-  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
+  // One identity per language: `refresh` depends on it and an effect runs `refresh`. Made anew on every
+  // render it reloaded the console without end and the window hung.
+  const fmt = useCallback(
+    (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values),
+    [intl],
+  );
   const services = useOptionalServices();
   // T-620: the embedded workspace is reached by in-app navigation, which records
   // its target in the shared action store instead of opening a window.

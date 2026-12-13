@@ -25,7 +25,7 @@ const {
   waitFor,
   writeStubProviderConfig,
 } = require("./verify-t427-audit-autopilot.cjs");
-const { openZaicodeDirector } = require("./zaicode-surface.cjs");
+const { openZaicodeDirector, showReportedCampaign } = require("./zaicode-surface.cjs");
 
 function option(name) {
   const index = process.argv.indexOf(name);
@@ -213,7 +213,7 @@ async function main() {
     receipt.checks.morningReportHasDurableCampaign = Boolean(finalCampaign.projects[0].iterations.length);
 
     panel = await openDirectorPanel(page);
-    await panel.getByTestId("ai-director-report").getByText(finalCampaign.autopilotId).waitFor({ timeout: 15_000 });
+    await showReportedCampaign(panel, finalCampaign.autopilotId);
     receipt.checks.morningReportRendersCampaign = true;
 
     await shutdown(appHandle);
@@ -223,7 +223,7 @@ async function main() {
     page = restarted.page;
     panel = await openDirectorPanel(page);
     await waitForDirectorInitialLoad(page);
-    await panel.getByTestId("ai-director-report").getByText(finalCampaign.autopilotId).waitFor({ timeout: 60_000 });
+    await showReportedCampaign(panel, finalCampaign.autopilotId);
     await panel.getByTestId("ai-director-campaign")
       .filter({ hasText: finalCampaign.projects[0].projectName })
       .getByText(finalCampaign.state, { exact: true })
