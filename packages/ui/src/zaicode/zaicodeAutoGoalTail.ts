@@ -1,4 +1,5 @@
 import { useEffect, useSyncExternalStore } from "react";
+import { isZaicodeSaipenOn } from "@zcode/shared";
 import { logger } from "@/logger.js";
 import {
   decideZaicodeSessionContinue,
@@ -11,6 +12,7 @@ import { useZaicodeAutoGoal, zaicodeAutoGoalEnabled, ZAICODE_AUTO_GOAL_OBJECTIVE
 import { zaicodeGoalIntentId } from "./zaicodeGoalSupervisor.js";
 import { useZaicodeHomeProjects } from "./home/ZaicodeHomeFleet.js";
 import { useZaicodeRetryLedger } from "./zaicodeRetryPolicy.js";
+import { useZaicodeSaipenSwitch } from "./zaicodeSaipenSwitch.js";
 import { isZaicodeCleanupInProgress, isSessionRetired } from "./zaicodeCleanupFence.js";
 import { zaicodeGoalTerminalAtArm, zaicodeGoalTerminalStatus } from "./zaicodeGoalTerminal.js";
 
@@ -186,6 +188,13 @@ export function useZaicodeAutoGoalTailVersion(): number {
   );
 }
 
+/**
+ * T-815: the tail's goal is SAIPEN's own `cc all`. Where SAIPEN is switched off there is nothing for
+ * it to continue: it used to go out as a plain "continue" after every ordinary answer.
+ */
+const saipenOnFor = (projectKey: string, sessionId: string | null): boolean =>
+  isZaicodeSaipenOn(useZaicodeSaipenSwitch.getState().state, { workspaceKey: projectKey, sessionId });
+
 /** The armed tail for a target, or null. */
 export function zaicodeAutoGoalTailFor(projectKey: string, sessionId: string | null): ZaicodeAutoGoalTail | null {
   const key = zaicodeAutoGoalTailTarget(projectKey, sessionId);
@@ -210,6 +219,7 @@ export function armZaicodeAutoGoalTail(input: {
   const projectKey = input.projectKey.trim();
   if (!projectKey) return null;
   const sessionId = input.sessionId ?? null;
+  if (!saipenOnFor(projectKey, sessionId)) return null;
   const targetKey = zaicodeAutoGoalTailTarget(projectKey, sessionId);
   const objective = (input.objective?.trim() || ZAICODE_AUTO_GOAL_OBJECTIVE);
   const armedOverTerminalGoal = zaicodeGoalTerminalAtArm(projectKey, sessionId);
@@ -440,9 +450,11 @@ export function useZaicodeAutoGoalTail(): void {
   const tailVersion = useZaicodeAutoGoalTailVersion();
   const projectRows = useZaicodeHomeProjects((state) => state.rows);
   const handlesVersion = useZaicodeContinueHandlesVersion();
+  const saipenSwitch = useZaicodeSaipenSwitch((state) => state.state);
 
   useEffect(() => {
     void tailVersion;
+    void saipenSwitch;
     if (isZaicodeCleanupInProgress()) return;
     const autoGoalState = useZaicodeAutoGoal.getState();
     // Adopt the draft's tail onto the real session the moment its brief lands --
@@ -464,6 +476,12 @@ export function useZaicodeAutoGoalTail(): void {
       if (isSessionRetired(tail.sessionId ?? "")) continue;
       const brief = briefFor(tail.projectKey, tail.sessionId, sessions);
       if (!brief) continue;
+      // Armed while SAIPEN was on, switched off since.
+      if (!saipenOnFor(tail.projectKey, brief.sessionId)) {
+        clearZaicodeAutoGoalTail(tail.projectKey, tail.sessionId);
+        sawTurnEnd.delete(tail.targetKey);
+        continue;
+      }
       if (brief.running) {
         sawTurnEnd.add(tail.targetKey);
         continue;
@@ -621,5 +639,5 @@ export function useZaicodeAutoGoalTail(): void {
           logger.warn("[zaicode] Auto Goal tail failed", { sessionId: brief.sessionId, error: message });
         });
     }
-  }, [sessions, autoGoalOff, halted, tailVersion, projectRows, handlesVersion]);
+  }, [sessions, autoGoalOff, halted, tailVersion, projectRows, handlesVersion, saipenSwitch]);
 }

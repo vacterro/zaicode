@@ -45,7 +45,6 @@ export interface ZaicodeClearAllSessionsDeps {
   agentService?: Pick<IZCodeAgentService, "cleanStorageNow" | "optimizeStorage" | "getStorageStatus">;
   sessionDataLayer?: { clearWarmPool?: () => void; invalidateSession?: (sessionId: string) => void };
   remaining?: () => readonly ZaicodeSessionBrief[];
-  onDeselectActiveSession?: () => void;
   revalidateSafelyIdle?: (session: ZaicodeSessionBrief) => boolean;
 }
 
@@ -216,7 +215,6 @@ export async function runZaicodeClearAllSessions(
 
       if (cleared > 0) {
         deps.sessionDataLayer?.clearWarmPool?.();
-        deps.onDeselectActiveSession?.();
       }
     } else {
       // 2. RIGHT CLICK — CLEAR EVERYTHING (ALL_SESSIONS)
@@ -407,7 +405,6 @@ export async function runZaicodeClearAllSessions(
 
       if (cleared > 0) {
         deps.sessionDataLayer?.clearWarmPool?.();
-        deps.onDeselectActiveSession?.();
       }
     }
   } finally {

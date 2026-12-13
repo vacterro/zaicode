@@ -16,7 +16,6 @@ import {
   invalidateSessionAcrossWorkspaceConnections,
   clearWarmPoolAcrossWorkspaceConnections,
 } from "@/v4/workspaceConnectionRegistry.js";
-import { useZCodeSessionStore } from "@/store/zcodeSessionStore.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 /**
@@ -32,7 +31,8 @@ import { useZCodeIntl } from "@/i18n/IntlProvider.js";
  */
 export function ZaicodeClearAllSessionsButton() {
   const { intl } = useZCodeIntl();
-  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
+  const fmt = (id: string, values?: Record<string, string | number>) =>
+    intl.formatMessage({ id }, values);
   const sessions = useZaicodeSessionBriefs((state) => state.sessions);
   const inFlight = useRef(false);
   const [busy, setBusy] = useState(false);
@@ -68,21 +68,6 @@ export function ZaicodeClearAllSessionsButton() {
           clearWarmPool: () => {
             clearWarmPoolAcrossWorkspaceConnections();
           },
-        },
-        onDeselectActiveSession: () => {
-          useZCodeSessionStore.setState((state) => {
-            const nextWorkspaces = { ...state.workspaces };
-            for (const [key, ws] of Object.entries(nextWorkspaces)) {
-              if (ws.activeTaskId) {
-                nextWorkspaces[key] = {
-                  ...ws,
-                  activeTaskId: null,
-                  draftRuntime: { status: "idle", error: null },
-                };
-              }
-            }
-            return { workspaces: nextWorkspaces };
-          });
         },
         remaining: () => useZaicodeSessionBriefs.getState().sessions,
       });
@@ -137,8 +122,12 @@ export function ZaicodeClearAllSessionsButton() {
       disabled={busy || count === 0}
       title={
         `CLEAR ALL SESSIONS\n` +
-        fmt("zaicode.clearAllSessionsButton.leftClickClearIdleSessions", { count: plan.idleCount }) +
-        fmt("zaicode.clearAllSessionsButton.rightClickClearAllSessions", { count: plan.totalCount }) +
+        fmt("zaicode.clearAllSessionsButton.leftClickClearIdleSessions", {
+          count: plan.idleCount,
+        }) +
+        fmt("zaicode.clearAllSessionsButton.rightClickClearAllSessions", {
+          count: plan.totalCount,
+        }) +
         describeZaicodeClearAllSessions(plan)
       }
       onClick={handleClick}

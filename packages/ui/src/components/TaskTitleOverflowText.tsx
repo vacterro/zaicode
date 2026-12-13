@@ -199,6 +199,9 @@ export function TaskTitleOverflowText({
         isOverflowing && overflowFadeClassName,
         isOverflowing && "task-title-marquee",
         className,
+        // The title sits in one inline-flex track, so an ellipsis would replace ALL of it with "…".
+        // The fade above is the overflow mark; a caller's `truncate` must not bring the dots back.
+        "text-clip",
       )}
       {...props}
     >

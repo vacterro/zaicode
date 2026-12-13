@@ -85,6 +85,7 @@ export {
   zaicodeGoalHandbackKind,
   zaicodeGoalHandbackStands,
 } from "./zaicodeGoalLedgers.js";
+import { subscribeSessionRetirement } from "./zaicodeCleanupFence.js";
 
 /** Deterministic id: project + session + objective, so a resubmit cannot fork one. */
 export function zaicodeGoalIntentId(projectKey: string, sessionId: string | null, objective: string): string {
@@ -331,6 +332,25 @@ export function stopZaicodeGoalIntents(projectKey: string, sessionId?: string | 
   }
   return stoppedCount;
 }
+
+/**
+ * T-726: a deleted session takes its own goal with it. Only goals bound to that session stop; a goal
+ * still waiting for its session id belongs to another prompt.
+ */
+export function stopZaicodeGoalsOfRetiredSessions(sessionIds: readonly string[]): number {
+  let stoppedCount = 0;
+  for (const [id, intent] of intents) {
+    if (!intent.sessionId || !sessionIds.includes(intent.sessionId)) continue;
+    if (isZaicodeGoalTerminal(intent.outcome)) continue;
+    intents.set(id, { ...intent, outcome: "stopped", stopped: true });
+    clearZaicodeGoalHandback(id);
+    bumpGoalVersion();
+    stoppedCount += 1;
+  }
+  return stoppedCount;
+}
+
+subscribeSessionRetirement(stopZaicodeGoalsOfRetiredSessions);
 
 /** Auto Goal turned off mid-run: nothing new is registered, live goals are not killed. */
 export function detachZaicodeGoalSupervision(projectKey: string): number {

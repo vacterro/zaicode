@@ -221,3 +221,31 @@ test("T-482: a draft tail is adopted by the real session exactly once", async ()
   assert.equal(m.zaicodeAutoGoalTails().length, 1);
   assert.ok(fresh);
 });
+
+test("T-815: with SAIPEN off nothing follows an ordinary answer", async () => {
+  const tail = await load(815);
+  const { useZaicodeSaipenSwitch } = await import("../src/zaicode/zaicodeSaipenSwitch.js");
+  const { ZAICODE_SAIPEN_SWITCH_DEFAULT, applyZaicodeSaipenSwitchChange } = await import("@zcode/shared");
+  const { readFileSync } = await import("node:fs");
+  tail.resetZaicodeAutoGoalTailForTest();
+  try {
+    const off = applyZaicodeSaipenSwitchChange(ZAICODE_SAIPEN_SWITCH_DEFAULT, {
+      scope: "project",
+      workspaceKey: "p",
+      choice: "off",
+    });
+    useZaicodeSaipenSwitch.setState({ state: off });
+    assert.equal(tail.armZaicodeAutoGoalTail({ projectKey: "p", sessionId: "s1" }), null);
+    assert.ok(tail.armZaicodeAutoGoalTail({ projectKey: "other", sessionId: "s1" }));
+    useZaicodeSaipenSwitch.setState({
+      state: applyZaicodeSaipenSwitchChange(off, { scope: "session", sessionId: "s2", choice: "on" }),
+    });
+    assert.ok(tail.armZaicodeAutoGoalTail({ projectKey: "p", sessionId: "s2" }));
+  } finally {
+    useZaicodeSaipenSwitch.setState({ state: ZAICODE_SAIPEN_SWITCH_DEFAULT });
+    tail.resetZaicodeAutoGoalTailForTest();
+  }
+  // A tail armed before the switch went off is dropped by the owner, not sent as "continue".
+  const owner = readFileSync(new URL("../src/zaicode/zaicodeAutoGoalTail.ts", import.meta.url), "utf8");
+  assert.match(owner, /if \(!saipenOnFor\(tail\.projectKey, brief\.sessionId\)\) \{\s*clearZaicodeAutoGoalTail/);
+});

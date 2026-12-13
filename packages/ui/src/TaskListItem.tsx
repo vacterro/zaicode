@@ -53,7 +53,7 @@ import { logger } from "@/logger.js";
 import { toast } from "@/components/ui/toast.js";
 import { resolveZaicodeTaskRowMiddleClick, zaicodeTaskRowDeleteTarget } from "@/zaicode/zaicodeTaskRowMiddleClick.js";
 import { useBaseWorkspaceServices } from "@/hooks/useWorkspaceServices.js";
-import { invalidateSessionAcrossWorkspaceConnections } from "@/v4/workspaceConnectionRegistry.js";
+import { retireSessions } from "@/zaicode/zaicodeCleanupFence.js";
 import { buildTaskWorkspaceKey } from "@/lib/taskQueryCache.js";
 import { useV4SplitPaneEntry } from "@/v4/splitPaneEntryContext.js";
 import { buildWorkbenchSessionKey, useWorkbenchGroupStore } from "@/v4/workbenchGroupStore.js";
@@ -469,7 +469,9 @@ export const MemoTaskItem = memo(function TaskListItem({
             workspaceIdentity: task.workspaceIdentity,
           }),
         );
-        invalidateSessionAcrossWorkspaceConnections(task.taskId);
+        // T-726: an open session must leave the pane too. Only its projection was dropped before, so
+        // the pane kept the deleted session selected and the list drew an empty "…" row for it.
+        retireSessions([task.taskId]);
         toast(intl.formatMessage({ id: "taskList.deleteDone" }, { task: label }));
       } catch (error) {
         // T-726: the Host's text names ids and internals; the log keeps it, the user gets a next step.
@@ -1047,7 +1049,7 @@ export const MemoTaskItem = memo(function TaskListItem({
                   {...withZaicodeHighlight(
                     {
                       className: cn(
-                        "min-w-0 flex-1 truncate text-ui-base text-foreground",
+                        "min-w-0 flex-1 text-ui-base text-foreground",
                         zaicodeMode && "zaicode-list-label zaicode-session-label",
                       ),
                       title: taskTitleWithChanges,

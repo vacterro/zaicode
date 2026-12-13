@@ -164,7 +164,8 @@
       // single readable flow. Splitting it would hide the sequence the check proves.
       "files": ["packages/desktop/scripts/verify-t419-queue-cold-restart.cjs"],
       "rules": {
-        "max-lines": ["error", { "max": 774, "skipBlankLines": true, "skipComments": true }]
+        // T-802: the check unfolds the queue summary first; re-measured at 776 counted lines.
+        "max-lines": ["error", { "max": 776, "skipBlankLines": true, "skipComments": true }]
       }
     },
     {
@@ -315,7 +316,8 @@
       // cancellation-attribution work, so the guard tracks its real size.
       "files": ["packages/desktop/scripts/verify-t493-headless-recovery.cjs"],
       "rules": {
-        "max-lines": ["error", { "max": 744, "skipBlankLines": true, "skipComments": true }]
+        // T-802: the check unfolds the queue summary first; re-measured at 746 counted lines.
+        "max-lines": ["error", { "max": 746, "skipBlankLines": true, "skipComments": true }]
       }
     },
     {
@@ -357,7 +359,8 @@
       // cancellation-attribution work, so the guard tracks its real size.
       "files": ["packages/desktop/scripts/verify-t587-append-delivery.cjs"],
       "rules": {
-        "max-lines": ["error", { "max": 470, "skipBlankLines": true, "skipComments": true }]
+        // T-802: the check unfolds the queue summary first; re-measured at 472 counted lines.
+        "max-lines": ["error", { "max": 472, "skipBlankLines": true, "skipComments": true }]
       }
     },
     {
@@ -365,7 +368,8 @@
       // restart the same profile, require the Host sweep to drain the ledger).
       "files": ["packages/desktop/scripts/verify-t649-queue-delivery.cjs"],
       "rules": {
-        "max-lines": ["error", { "max": 551, "skipBlankLines": true, "skipComments": true }]
+        // T-802: the check unfolds the queue summary first; re-measured at 553 counted lines.
+        "max-lines": ["error", { "max": 553, "skipBlankLines": true, "skipComments": true }]
       }
     },
     {
@@ -375,7 +379,8 @@
       "files": ["packages/desktop/scripts/verify-t749-operator-ingress.cjs"],
       "rules": {
         // T-831 quiet windows, T-802 sidebar on a low window; re-measured at 1330 counted lines.
-        "max-lines": ["error", { "max": 1330, "skipBlankLines": true, "skipComments": true }]
+        // T-802: the check unfolds the queue summary first; re-measured at 1332 counted lines.
+        "max-lines": ["error", { "max": 1332, "skipBlankLines": true, "skipComments": true }]
       }
     },
     {
@@ -541,7 +546,8 @@
       "files": ["packages/ui/src/zaicode/zaicodeAutoGoalTail.ts"],
       "rules": {
         // T-802: a held goal after Stop, a Stop beside Send; re-measured at 437 counted lines.
-        "max-lines": ["error", { "max": 437, "skipBlankLines": true, "skipComments": true }]
+        // T-726/T-815: a deleted session takes its goal with it; no goal tail where SAIPEN is off; re-measured at 449 counted lines.
+        "max-lines": ["error", { "max": 449, "skipBlankLines": true, "skipComments": true }]
       }
     },
     {
@@ -594,7 +600,8 @@
       // T-771: measured at the current tree; cap equals the counted lines.
       "files": ["packages/desktop/scripts/verify-t738-guide-steering.cjs"],
       "rules": {
-        "max-lines": ["error", { "max": 415, "skipBlankLines": true, "skipComments": true }]
+        // T-802: the check unfolds the queue summary first; re-measured at 417 counted lines.
+        "max-lines": ["error", { "max": 417, "skipBlankLines": true, "skipComments": true }]
       }
     },
     {
@@ -666,7 +673,8 @@
       // T-798: measured at the current tree; cap equals the counted lines.
       "files": ["packages/ui/src/zaicode/zaicodeGoalSupervisor.ts"],
       "rules": {
-        "max-lines": ["error", { "max": 460, "skipBlankLines": true, "skipComments": true }]
+        // T-726/T-815: a deleted session takes its goal with it; no goal tail where SAIPEN is off; re-measured at 474 counted lines.
+        "max-lines": ["error", { "max": 474, "skipBlankLines": true, "skipComments": true }]
       }
     },
     {
