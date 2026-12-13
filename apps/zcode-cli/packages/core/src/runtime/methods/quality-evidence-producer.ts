@@ -5,7 +5,10 @@ import type { ZaicodeQualityEvidenceReceipt } from "@zcode/shared";
 import type { ToolExecutionResult, TraceContext } from "../deps.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import { resolveWorkspaceSourceFingerprint } from "./independent-challenger.js";
-import { analyzeVerificationCommand, mayProduceVerificationReceipt } from "./quality-verification-oracle.js";
+import {
+  analyzeVerificationCommand,
+  mayProduceVerificationReceipt,
+} from "./quality-verification-oracle.js";
 
 /**
  * Host-owned quality evidence producer (T-659 / SAIHANDOFF MODE 2 §6, T-661 §4).
@@ -31,7 +34,7 @@ import { analyzeVerificationCommand, mayProduceVerificationReceipt } from "./qua
  * receipt at all, because the oracle's own outcome was never observed.
  */
 
-const SOURCE_EDIT_TOOL_NAMES: ReadonlySet<string> = new Set([
+export const SOURCE_EDIT_TOOL_NAMES: ReadonlySet<string> = new Set([
   "Edit",
   "Write",
   "MultiEdit",
@@ -112,10 +115,7 @@ function commandExitCode(result: ToolExecutionResult): number | undefined {
  * tool. A verification result may only certify a generation that was stable
  * across the execution; the post-run identity alone cannot prove that.
  */
-const preExecutionSourceIdentities = new WeakMap<
-  object,
-  Map<string, string | undefined>
->();
+const preExecutionSourceIdentities = new WeakMap<object, Map<string, string | undefined>>();
 
 async function resolveCurrentSourceIdentity(
   runtime: AgentRuntimeInternal,
