@@ -46,6 +46,7 @@ import { isWorkspaceReadOnly } from "@/store/tabStore.js";
 import { TaskTitleOverflowText } from "@/components/TaskTitleOverflowText.js";
 import { useZaicodeSessionBriefs } from "@/zaicode/zaicodeContinue.js";
 import { getZaicodeRecoveryStatus } from "@/zaicode/zaicodeBackgroundSupervisor.js";
+import { ZAICODE_RECOVERY_BADGES } from "@/zaicode/zaicodeRecoveryWords.js";
 
 /** ZAICODE (SRC-044): the operator's Working icon here too, not the vendor spinner. */
 function GroupedRowWorkingIcon({ model }: { model?: string | null | undefined }) {
@@ -225,22 +226,20 @@ function GroupedTaskRowComponent({
               {taskAttentionDisplay}
             </Badge>
           ) : null}
-          {recoveryStatus && recoveryStatus.status !== "DONE" && recoveryStatus.status !== "RUNNING" ? (
+          {recoveryStatus &&
+          recoveryStatus.status !== "DONE" &&
+          recoveryStatus.status !== "RUNNING" ? (
             <Badge
               variant="outline"
               data-recovery-status={recoveryStatus.status}
               className="h-4 border-[var(--color-warning)] px-1 text-[10px] text-[var(--color-warning)]"
-              title={`${recoveryStatus.status}: ${recoveryStatus.reason ?? ""}`}
+              title={
+                recoveryStatus.why
+                  ? intl.formatMessage({ id: recoveryStatus.why.id }, recoveryStatus.why.values)
+                  : undefined
+              }
             >
-              {recoveryStatus.status === "WAITING_PROVIDER"
-                ? "WAIT PROV"
-                : recoveryStatus.status === "WAITING_AUTHORIZATION"
-                  ? "WAIT AUTH"
-                  : recoveryStatus.status === "SWITCHING_ROUTE"
-                    ? "ROUTE"
-                    : recoveryStatus.status === "RECOVERING"
-                      ? "RECOVERING"
-                      : recoveryStatus.status}
+              {intl.formatMessage({ id: ZAICODE_RECOVERY_BADGES[recoveryStatus.status] })}
             </Badge>
           ) : null}
           <span

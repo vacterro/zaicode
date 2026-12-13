@@ -95,6 +95,8 @@ export type ZaicodeReplayRecoveryPlan =
         | "BLOCK_POLICY_REFUSAL"
         | "BLOCK_UNKNOWN";
       why: string;
+      /** The request itself was refused; nothing the turn had done stands in the way. */
+      rejected?: true;
     };
 
 /**
@@ -140,7 +142,12 @@ function planOfVerdict(
         const recovered = precommitInvalidRequestPlan(brief);
         if (recovered) return recovered;
       }
-      return { action: "block", decision: "BLOCK_UNSAFE_WHOLE_TURN_REPLAY", why: verdict.reason };
+      return {
+        action: "block",
+        decision: "BLOCK_UNSAFE_WHOLE_TURN_REPLAY",
+        why: verdict.reason,
+        ...(verdict.commitDriven ? {} : { rejected: true as const }),
+      };
     }
     case "WAIT_FOR_RUNNING_EXECUTION":
     case "WAIT_FOR_PROVIDER":
@@ -178,7 +185,10 @@ function planOfVerdict(
 /** True when this plan means "one continuation leaves this window now". */
 export function isZaicodeReplayRecoverySend(
   plan: ZaicodeReplayRecoveryPlan | undefined,
-): plan is Extract<ZaicodeReplayRecoveryPlan, { action: "retry" | "resume" | "reconcile" | "switch-route" | "repair" }> {
+): plan is Extract<
+  ZaicodeReplayRecoveryPlan,
+  { action: "retry" | "resume" | "reconcile" | "switch-route" | "repair" }
+> {
   return (
     plan !== undefined &&
     (plan.action === "retry" ||
@@ -284,7 +294,8 @@ export async function dispatchZaicodeReplayRecovery(input: {
       return {
         status: "refused",
         action: "repair",
-        reason: "No deterministic payload repair could be proven for this failure; route switch required.",
+        reason:
+          "No deterministic payload repair could be proven for this failure; route switch required.",
       };
     }
   }
@@ -321,7 +332,11 @@ export async function dispatchZaicodeReplayRecovery(input: {
       reason: error instanceof Error ? error.message : String(error),
     };
   }
-  if ((plan.action === "switch-route" || plan.action === "repair") && "fingerprint" in plan && plan.fingerprint) {
+  if (
+    (plan.action === "switch-route" || plan.action === "repair") &&
+    "fingerprint" in plan &&
+    plan.fingerprint
+  ) {
     recordZaicodeInvalidRequestFailure({
       sessionId: input.brief.sessionId,
       fingerprint: plan.fingerprint,
@@ -373,7 +388,11 @@ export function decideZaicodeQueuePromotion(input: {
   recoveryPending?: boolean;
 }): ZaicodeQueuePromotionDecision {
   if (input.running) {
-    return { admit: false, reason: "turn-not-terminal", why: "A live execution still owns this turn." };
+    return {
+      admit: false,
+      reason: "turn-not-terminal",
+      why: "A live execution still owns this turn.",
+    };
   }
   if (input.waiting) {
     return {

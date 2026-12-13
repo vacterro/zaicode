@@ -44,7 +44,11 @@ import {
 } from "@/ToolCallBlocks/renderers/offpeak-create.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import type { AssistantPreviewCard } from "@/lib/assistantPreviewCards.js";
-import { isExpandedTranscriptView, transcriptShowsWorkStatus, transcriptShowsToolExtras } from "@/lib/transcriptView.js";
+import {
+  isExpandedTranscriptView,
+  transcriptShowsWorkStatus,
+  transcriptShowsToolExtras,
+} from "@/lib/transcriptView.js";
 import { useAssistantCodeCommentFeatureEnabled } from "@/AssistantCodeCommentFeatureProvider.js";
 import {
   buildAssistantCodeCommentCards,
@@ -672,7 +676,8 @@ function ConversationWorkSegmentFlow({
     setHistoryOpen(segment.assistantHistoryDefaultOpen);
   }, [segment.assistantHistoryDefaultOpen, segment.key]);
 
-  const shouldShowHistoryStatus = transcriptShowsWorkStatus(context.transcriptView) && segment.workStatus !== undefined;
+  const shouldShowHistoryStatus =
+    transcriptShowsWorkStatus(context.transcriptView) && segment.workStatus !== undefined;
   const firstAssistantFlowItemIndex = segment.flowItems.findIndex(
     (item) => item.kind !== "userInput",
   );
@@ -790,7 +795,8 @@ function ConversationWorkSegmentFlow({
       {shouldShowHistoryStatus && firstAssistantFlowItemIndex < 0 ? (
         <AssistantHistoryStatus segment={segment} open={open} />
       ) : null}
-      {shouldShowHistoryStatus ? (
+      {/* A turn with no reply has nothing between the two labels: one is enough. */}
+      {shouldShowHistoryStatus && firstAssistantFlowItemIndex >= 0 ? (
         <div
           data-conversation-work-duration="end"
           className="flex min-w-0 border-t border-[var(--color-border)]/50 pt-2 text-ui-sm text-foreground-subtle"
@@ -1429,7 +1435,8 @@ function ConversationTurnGroupImpl({
             />
           )}
           {/* 完成卡：这一轮消化的那条 run 做了什么、花了多少，紧跟最后一段正文。 */}
-          {!transcriptShowsToolExtras(context.transcriptView) || workflowTurnCompletion === undefined ? null : (
+          {!transcriptShowsToolExtras(context.transcriptView) ||
+          workflowTurnCompletion === undefined ? null : (
             <ConversationWorkflowCompletion
               completion={workflowTurnCompletion}
               context={context}
@@ -1446,9 +1453,15 @@ function ConversationTurnGroupImpl({
           ) : null}
           {/* CronCreate/CronUpdate 工具本身仍按普通工具行展示；成功卡片属于整轮
               完成后的结果摘要，必须等回复结束再跟随最终 assistant 正文收尾。 */}
-          {transcriptShowsToolExtras(context.transcriptView) ? <CronAutomationTurnCards cards={cronAutomationTurnCards} context={context} /> : null}
-          {transcriptShowsToolExtras(context.transcriptView) ? <OffPeakTurnCards cards={offPeakTurnCards} context={context} /> : null}
-          {transcriptShowsToolExtras(context.transcriptView) && !isOfficeMode && unit.header?.fileChanges ? (
+          {transcriptShowsToolExtras(context.transcriptView) ? (
+            <CronAutomationTurnCards cards={cronAutomationTurnCards} context={context} />
+          ) : null}
+          {transcriptShowsToolExtras(context.transcriptView) ? (
+            <OffPeakTurnCards cards={offPeakTurnCards} context={context} />
+          ) : null}
+          {transcriptShowsToolExtras(context.transcriptView) &&
+          !isOfficeMode &&
+          unit.header?.fileChanges ? (
             <ConversationFileSummaryPanel header={unit.header} context={context} />
           ) : null}
           {unit.browserTurnEndRows.length > 0 ? (

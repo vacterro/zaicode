@@ -73,7 +73,7 @@ export function ZaicodeRetryLedgerChip() {
     : [
         fmt("zaicode.retryLedger.scheduledHeading"),
         ...entries.map((entry) => fmt("zaicode.retryLedger.entryLine", { title: entry.title, attempt: entry.attempt, seconds: Math.max(0, Math.ceil((entry.nextAt - now) / 1000)), source: entry.source })),
-        ...recovering.map(({ brief, recovery }) => fmt("zaicode.retryLedger.recoveryLine", { title: brief.title, status: recovery.status, route: recovery.selectedRoute ?? recovery.lastFailedRoute ?? fmt("zaicode.retryLedger.currentRoute"), seconds: recovery.nextProbeTime ? Math.max(0, Math.ceil((recovery.nextProbeTime - now) / 1000)) : 0 })),
+        ...recovering.map(({ brief, recovery }) => fmt("zaicode.retryLedger.recoveryLine", { title: brief.title, status: recovery.why ? fmt(recovery.why.id, recovery.why.values) : fmt("zaicode.recovery.badge.resuming"), route: recovery.selectedRoute ?? recovery.lastFailedRoute ?? fmt("zaicode.retryLedger.currentRoute"), seconds: recovery.nextProbeTime ? Math.max(0, Math.ceil((recovery.nextProbeTime - now) / 1000)) : 0 })),
       ].join("\n");
 
   // Calm operator pass: a quiet one-line status, not a full-width button

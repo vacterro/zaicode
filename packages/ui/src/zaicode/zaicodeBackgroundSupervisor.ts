@@ -73,6 +73,11 @@ import {
 } from "./zaicodeGoalSupervisor.js";
 import { zaicodeContinueHandleFor } from "./zaicodeContinueHost.js";
 import { zaicodeEffectiveAutoRetryFor } from "./zaicodeRetryPolicy.js";
+import {
+  zaicodeRecoveryReason,
+  zaicodeRecoveryReasonOf,
+  type ZaicodeRecoveryReason,
+} from "./zaicodeRecoveryWords.js";
 import { isZaicodeCleanupInProgress } from "./zaicodeCleanupFence.js";
 import {
   isZaicodeAutoRetryLocal,
@@ -1989,7 +1994,9 @@ export function getZaicodeRecoveryStatus(
   },
 ): {
   status: ZaicodeSessionRecoveryStatus;
+  /** For logs and tests; the screen reads `why`. */
   reason?: string;
+  why?: ZaicodeRecoveryReason;
   attempt?: number;
   lastFailedRoute?: string;
   selectedRoute?: string;
@@ -2008,7 +2015,7 @@ export function getZaicodeRecoveryStatus(
     return { status: "RECOVERING", workIdentity: brief.goalObjective ?? undefined };
   }
   if (brief.manuallyStopped || isZaicodeAutoRetryStoppedForSession(brief.sessionId)) {
-    return { status: "STOPPED_BY_USER", reason: "Stopped by operator", workIdentity: brief.goalObjective ?? undefined };
+    return { status: "STOPPED_BY_USER", reason: "Stopped by operator", why: zaicodeRecoveryReason("stopped"), workIdentity: brief.goalObjective ?? undefined };
   }
   if (brief.waiting) {
     const isAuth = Boolean(
@@ -2018,6 +2025,7 @@ export function getZaicodeRecoveryStatus(
     return {
       status: isAuth ? "WAITING_AUTHORIZATION" : "WAITING_USER",
       reason: isAuth ? "Policy or authorization refusal" : "Waiting for user input",
+      why: zaicodeRecoveryReason(isAuth ? "authorization" : "userInput"),
       workIdentity: brief.goalObjective ?? undefined,
     };
   }
@@ -2036,6 +2044,7 @@ export function getZaicodeRecoveryStatus(
       return {
         status,
         reason: plan.why,
+        why: zaicodeRecoveryReasonOf(plan.decision, plan.rejected),
         lastFailedRoute: brief.model ?? undefined,
         workIdentity: brief.goalObjective ?? undefined,
       };
@@ -2045,6 +2054,7 @@ export function getZaicodeRecoveryStatus(
       return {
         status: isQuota ? "WAITING_QUOTA_RESET" : "WAITING_PROVIDER",
         reason: plan.why,
+        why: zaicodeRecoveryReasonOf(plan.decision),
         lastFailedRoute: brief.model ?? undefined,
         nextProbeTime: ledgerEntry?.nextAt ?? now + 120_000,
         workIdentity: brief.goalObjective ?? undefined,
@@ -2063,6 +2073,7 @@ export function getZaicodeRecoveryStatus(
         return {
           status: "SWITCHING_ROUTE",
           reason: `Route ${brief.model ?? "current"} exhausted attempt budget (${attempts}/${limit}); switching route`,
+          why: zaicodeRecoveryReason("attempts", { attempts, limit }),
           lastFailedRoute: brief.model ?? undefined,
           selectedRoute: `${fallback.providerId}/${fallback.modelId}`,
           workIdentity: brief.goalObjective ?? undefined,
@@ -2071,6 +2082,7 @@ export function getZaicodeRecoveryStatus(
       return {
         status: "WAITING_PROVIDER",
         reason: `Route attempt budget exhausted (${attempts}/${limit}); waiting for provider recovery`,
+        why: zaicodeRecoveryReason("attempts", { attempts, limit }),
         lastFailedRoute: brief.model ?? undefined,
         nextProbeTime: now + 120_000,
         workIdentity: brief.goalObjective ?? undefined,
@@ -2081,6 +2093,7 @@ export function getZaicodeRecoveryStatus(
       return {
         status: "WAITING_RETRY",
         reason: ledgerEntry.reason ?? "Scheduled retry",
+        why: zaicodeRecoveryReason("scheduled"),
         attempt: ledgerEntry.attempt,
         lastFailedRoute: brief.model ?? undefined,
         nextAttemptTime: ledgerEntry.nextAt,
@@ -2095,6 +2108,7 @@ export function getZaicodeRecoveryStatus(
       return {
         status: "WAITING_RETRY",
         reason: "Cutoff recovery scheduled",
+        why: zaicodeRecoveryReason("cutoff"),
         attempt: ledgerEntry.attempt,
         nextAttemptTime: ledgerEntry.nextAt,
         retryOwner: ledgerEntry.source,
@@ -2109,6 +2123,7 @@ export function getZaicodeRecoveryStatus(
     return {
       status: "RECOVERING",
       reason: "Auto Goal active; awaiting turn continuation",
+      why: zaicodeRecoveryReason("goal"),
       workIdentity: brief.goalObjective ?? undefined,
     };
   }
@@ -2117,6 +2132,7 @@ export function getZaicodeRecoveryStatus(
     return {
       status: "RECOVERING",
       reason: `Queue has ${brief.queue.itemCount} pending item(s)`,
+      why: zaicodeRecoveryReason("queue", { count: brief.queue.itemCount }),
       workIdentity: brief.goalObjective ?? undefined,
     };
   }

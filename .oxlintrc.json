@@ -545,7 +545,8 @@
       // cancellation-attribution work, so the guard tracks its real size.
       "files": ["packages/ui/src/zaicode/zaicodeAutoRetry.ts"],
       "rules": {
-        "max-lines": ["error", { "max": 467, "skipBlankLines": true, "skipComments": true }]
+        // T-826: + the queue hold, the one-line composer and the owned-process work; re-measured at 468 counted lines.
+        "max-lines": ["error", { "max": 468, "skipBlankLines": true, "skipComments": true }]
       }
     },
     {

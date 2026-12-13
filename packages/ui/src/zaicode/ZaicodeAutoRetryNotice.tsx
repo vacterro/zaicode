@@ -18,6 +18,7 @@ export function ZaicodeAutoRetryNotice({ state }: { state: ZaicodeAutoRetryState
   const briefs = useZaicodeSessionBriefs((s) => s.sessions);
   const brief = state.sessionId ? briefs.find((b) => b.sessionId === state.sessionId) : null;
   const recovery = brief ? getZaicodeRecoveryStatus(brief, { now }) : null;
+  const reason = recovery?.why ? fmt(recovery.why.id, recovery.why.values) : null;
   const recoveryNextAt = recovery?.nextProbeTime ?? recovery?.nextAttemptTime ?? null;
   const recoverySeconds = recoveryNextAt ? Math.max(0, Math.ceil((recoveryNextAt - now) / 1000)) : null;
 
@@ -54,26 +55,26 @@ export function ZaicodeAutoRetryNotice({ state }: { state: ZaicodeAutoRetryState
         <span data-zaicode-recovery-view="waiting-provider">
           {fmt("zaicode.autoRetryNotice.waitingProvider", { route: recovery.lastFailedRoute ?? fmt("zaicode.autoRetryNotice.currentRoute") })}{" "}
           <strong className="font-normal text-foreground tabular-nums">{fmt("zaicode.autoRetryNotice.secondsWord", { seconds: recoverySeconds ?? 120 })}</strong>
-          {recovery.reason ? fmt("zaicode.autoRetryNotice.reasonSuffix", { reason: recovery.reason }) : ""}
+          {reason ? fmt("zaicode.autoRetryNotice.reasonSuffix", { reason }) : ""}
         </span>
       ) : recovery?.status === "WAITING_AUTHORIZATION" ? (
         <span data-zaicode-recovery-view="waiting-authorization">
-          {fmt("zaicode.autoRetryNotice.waitingAuth", { reason: recovery.reason ?? fmt("zaicode.autoRetryNotice.operatorRequiredWord") })}
+          {fmt("zaicode.autoRetryNotice.waitingAuth", { reason: reason ?? fmt("zaicode.autoRetryNotice.operatorRequiredWord") })}
         </span>
       ) : recovery?.status === "SWITCHING_ROUTE" ? (
         <span data-zaicode-recovery-view="switching-route">
           {fmt("zaicode.autoRetryNotice.switchingRoute", { route: recovery.selectedRoute ?? "" })}
-          {recovery.reason ? fmt("zaicode.autoRetryNotice.reasonSuffix", { reason: recovery.reason }) : ""}
+          {reason ? fmt("zaicode.autoRetryNotice.reasonSuffix", { reason }) : ""}
         </span>
       ) : recovery?.status === "WAITING_QUOTA_RESET" ? (
         <span data-zaicode-recovery-view="waiting-quota-reset">
           {fmt("zaicode.autoRetryNotice.waitingQuota")}{" "}
           <strong className="font-normal text-foreground tabular-nums">{fmt("zaicode.autoRetryNotice.secondsWord", { seconds: recoverySeconds ?? 120 })}</strong>
-          {recovery.reason ? fmt("zaicode.autoRetryNotice.reasonSuffix", { reason: recovery.reason }) : ""}
+          {reason ? fmt("zaicode.autoRetryNotice.reasonSuffix", { reason }) : ""}
         </span>
       ) : recovery?.status === "BLOCKED_UNSAFE_REPLAY" ? (
         <span data-zaicode-recovery-view="blocked-unsafe-replay">
-          {fmt("zaicode.autoRetryNotice.blockedReplay", { reason: recovery.reason ?? fmt("zaicode.autoRetryNotice.committedAnchor") })}
+          {fmt("zaicode.autoRetryNotice.blockedReplay", { reason: reason ?? fmt("zaicode.autoRetryNotice.committedAnchor") })}
         </span>
       ) : recovery?.status === "BLOCKED_UNKNOWN_OUTCOME" ? (
         <span data-zaicode-recovery-view="blocked-unknown-outcome">{fmt("zaicode.autoRetryNotice.blockedUnknown")}</span>
@@ -87,7 +88,9 @@ export function ZaicodeAutoRetryNotice({ state }: { state: ZaicodeAutoRetryState
         <span data-zaicode-retry-blocked="committed-output">{fmt("zaicode.autoRetryNotice.committedBlocked")}</span>
       ) : state.blockedBy === "invalid-request" ? (
         <span data-zaicode-retry-blocked="invalid-request">
-          {state.blockedStatus ?? fmt("zaicode.autoRetryNotice.invalidFallback")}
+          {state.blockedWhy
+            ? fmt(state.blockedWhy.id, state.blockedWhy.values)
+            : fmt("zaicode.autoRetryNotice.invalidFallback")}
         </span>
       ) : state.blockedBy === "auto-off" ? (
         <span data-zaicode-retry-blocked="auto-off">{fmt("zaicode.autoRetryNotice.autoOffBlocked")}</span>

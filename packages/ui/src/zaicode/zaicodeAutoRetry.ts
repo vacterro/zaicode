@@ -18,6 +18,7 @@ import {
   zaicodeRetryLimit,
 } from "./zaicodeRetryPolicy.js";
 import { zaicodeInvalidRequestVerdictOfError } from "./zaicodeInvalidRequestRecovery.js";
+import { zaicodeRecoveryReasonOf, type ZaicodeRecoveryReason } from "./zaicodeRecoveryWords.js";
 import { zaicodeReplaySafetyOfError } from "./zaicodeReplaySafety.js";
 import {
   bumpZaicodeSubmitFailure,
@@ -313,7 +314,7 @@ export interface ZaicodeAutoRetryState {
    */
   blockedBy: ZaicodeAutoRetryBlockedBy | null;
   /** T-494: the operator-visible reason line for a blocked-by-verdict error, when one applies. */
-  blockedStatus?: string;
+  blockedWhy?: ZaicodeRecoveryReason;
   retryNow: () => void;
   stop: () => void;
 }
@@ -684,7 +685,7 @@ export function useZaicodeAutoRetry(params: {
     armed,
     blockedBy,
     ...(blockedBy === "invalid-request" && invalidRequestVerdict
-      ? { blockedStatus: invalidRequestVerdict.status }
+      ? { blockedWhy: zaicodeRecoveryReasonOf(invalidRequestVerdict.classification.decision) }
       : {}),
     retryNow: () => run(false),
     stop: () => {

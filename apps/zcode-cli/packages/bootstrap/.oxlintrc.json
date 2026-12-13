@@ -114,10 +114,11 @@
         "src/zcode-protocol-v4/command-inbox.ts"
       ],
       "rules": {
+        // T-826: + the queue hold, the one-line composer and the owned-process work; re-measured at 432 counted lines.
         "max-lines": [
           "error",
           {
-            "max": 422,
+            "max": 432,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -205,11 +206,11 @@
         "src/zcode-protocol-v4/v4-gateway.ts"
       ],
       "rules": {
-        // T-826: + the queue hold, the one-line composer and the owned-process work; re-measured at 2722 counted lines.
+        // T-826: + the queue hold, the one-line composer and the owned-process work; re-measured at 2735 counted lines.
         "max-lines": [
           "error",
           {
-            "max": 2722,
+            "max": 2735,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -297,11 +298,11 @@
         "src/zcode-protocol/v4-bridge.ts"
       ],
       "rules": {
-        // T-826: + the queue hold, the one-line composer and the owned-process work; re-measured at 2160 counted lines.
+        // T-826: + the queue hold, the one-line composer and the owned-process work; re-measured at 2173 counted lines.
         "max-lines": [
           "error",
           {
-            "max": 2160,
+            "max": 2173,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -388,10 +389,11 @@
         "src/zcode-protocol-v4/commands/handlers/queue.ts"
       ],
       "rules": {
+        // T-826: + the queue hold, the one-line composer and the owned-process work; re-measured at 528 counted lines.
         "max-lines": [
           "error",
           {
-            "max": 510,
+            "max": 528,
             "skipBlankLines": true,
             "skipComments": true
           }
