@@ -24,6 +24,21 @@ export interface SessionSummaryDeriveExtra {
 }
 
 const MAX_PREVIEW_CHARS = 120;
+const MAX_FAILURE_WORDS = 600;
+
+/**
+ * The refusal in the provider's words. An open pane also reads the error's own message, a hidden
+ * session has only this summary: without the same words the two named different causes, and the
+ * window promised a repair the background host did not know about.
+ */
+function failureWords(
+  error: NonNullable<ConversationSnapshot["control"]["lastError"]>,
+): { providerErrorMessage?: string } {
+  const attributed = error.attribution?.providerErrorMessage?.trim() || undefined;
+  const refusal = error.attribution?.reason === "invalid_request" ? error.message.trim() : "";
+  const words = refusal.includes(attributed ?? "") ? refusal || attributed : attributed;
+  return words ? { providerErrorMessage: words.slice(0, MAX_FAILURE_WORDS) } : {};
+}
 
 /** 从 ConversationSnapshot + 会话元信息派生 SessionSummary（纯函数，golden 可测）。 */
 function deriveSessionSummary(
@@ -149,9 +164,7 @@ function deriveSessionSummary(
             ...(snapshot.control.lastError.attribution?.providerErrorCode
               ? { providerErrorCode: snapshot.control.lastError.attribution.providerErrorCode }
               : {}),
-            ...(snapshot.control.lastError.attribution?.providerErrorMessage
-              ? { providerErrorMessage: snapshot.control.lastError.attribution.providerErrorMessage.slice(0, 600) }
-              : {}),
+            ...failureWords(snapshot.control.lastError),
             ...(snapshot.control.lastError.attribution?.providerId
               ? { providerId: snapshot.control.lastError.attribution.providerId }
               : {}),

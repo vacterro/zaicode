@@ -12345,5 +12345,6 @@ const messages: Record<string,string> = {
   "zaicode.resetCredits.ask.moreLeft": "Még {count} marad elérhető.",
   "zaicode.resetCredits.ask.lastOne": "Ez volt az utolsó.",
   "zaicode.resetCredits.ask.confirm": "Nullázás",
+  "zaicode.recovery.reason.noRoute": "Nincs más csatlakoztatott modell, amely elfogadná ezt a kérést. Csatlakoztass vagy válassz egyet, és a munka magától folytatódik.",
 };
 export default messages;

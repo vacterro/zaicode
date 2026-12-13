@@ -1,10 +1,9 @@
-import { isOfficialGlmAccountProviderId } from "@zcode/provider";
+import { completeNewModelSelection, isOfficialGlmAccountProviderId, type ModelSelection } from "@zcode/provider";
 import {
   pickZaicodeFallbackPool,
   providerQuotaCircuit,
   getRouteHealth,
   selectNextEligibleComboModel,
-  parseModelPickerValue,
   ZAICODE_FAILOVER_POOL_ORDER,
   type RouteHealthState,
   type FallbackRouteCapabilityRequirements,
@@ -39,6 +38,41 @@ export interface FallbackView {
     readonly providerId: string;
     readonly models: readonly FallbackModelCandidate[];
   }[];
+}
+
+/** The reasoning levels the catalog lists for a route; null when the catalog does not know it. */
+export function zaicodeRouteReasoningLevels(
+  view: FallbackView | null | undefined,
+  route: { readonly providerId: string; readonly modelId: string },
+): readonly string[] | null {
+  const levels: unknown = view?.providers
+    .find((provider) => provider.providerId === route.providerId)
+    ?.models.find((model) => model.modelId === route.modelId)?.config?.optionSpecs?.reasoningLevel?.values;
+  return Array.isArray(levels) ? levels.filter((level) => typeof level === "string") : null;
+}
+
+/**
+ * A route ready to be sent. The engine refuses a selection without a reasoning level before the
+ * provider sees it, so a bare provider/model pair would only trade one failure for another.
+ */
+export function completeZaicodeRoute(
+  view: FallbackView | null | undefined,
+  route: { readonly providerId: string; readonly modelId: string },
+): ModelSelection {
+  const levels = zaicodeRouteReasoningLevels(view, route);
+  const bare = { providerId: route.providerId, modelId: route.modelId };
+  if (!levels?.length) return bare;
+  const catalog = {
+    providers: [
+      {
+        providerId: route.providerId,
+        models: [
+          { modelId: route.modelId, config: { optionSpecs: { reasoningLevel: { values: levels } } } },
+        ],
+      },
+    ],
+  };
+  return completeNewModelSelection(catalog, bare) ?? { ...bare, options: { reasoningLevel: levels[0]! } };
 }
 
 export function isCandidateCapabilityCompatible(

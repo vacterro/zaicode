@@ -12345,5 +12345,6 @@ const messages: Record<string,string> = {
   "zaicode.resetCredits.ask.moreLeft": "{count}개 더 남습니다.",
   "zaicode.resetCredits.ask.lastOne": "마지막 하나였습니다.",
   "zaicode.resetCredits.ask.confirm": "리셋 사용",
+  "zaicode.recovery.reason.noRoute": "이 요청을 받을 수 있는 다른 연결된 모델이 없습니다. 모델을 연결하거나 선택하면 작업이 자동으로 이어집니다.",
 };
 export default messages;

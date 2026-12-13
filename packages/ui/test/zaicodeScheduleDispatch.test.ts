@@ -33,6 +33,15 @@ test("the real v4 dispatch carries the selected SAIFREN model and persisted comm
   }
 });
 
+test("a recovery that changes the model leaves the session's mode alone", async () => {
+  const f = fixture();
+  const modelSelection = { providerId: "route", modelId: "SAIFREN", options: { reasoningLevel: "high" } };
+  await f.handle.send("s", { kind: "text", text: "continue" }, { modelSelection, keepSessionMode: true });
+  const payload = f.commands[0]!.payload as Record<string, unknown>;
+  assert.deepEqual(payload.modelSelection, modelSelection);
+  assert.equal("mode" in payload || "planEnabled" in payload, false);
+});
+
 test("guarded stop preserves the execution id and refuses a host noop; unguarded idle stop stays compatible", async () => {
   const f = fixture("noop");
   await assert.rejects(f.handle.stop("owned", "execution-one"), /guard.foregroundChanged/);

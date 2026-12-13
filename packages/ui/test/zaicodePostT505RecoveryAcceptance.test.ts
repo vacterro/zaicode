@@ -237,7 +237,15 @@ test("Finding A: unsupported reasoning option is materially corrected in outboun
   assert.equal(plan.action, "repair");
 
   // Verify computeZaicodeRepairedPayload produces corrected payload
-  const repaired = computeZaicodeRepairedPayload(brief, plan as any);
+  const view: FallbackView = {
+    providers: [
+      {
+        providerId: "new-provider",
+        models: [{ modelId: "SAIFREN", config: { optionSpecs: { reasoningLevel: { values: ["off", "high"] } } } }],
+      },
+    ],
+  };
+  const repaired = computeZaicodeRepairedPayload(brief, plan as any, view);
   assert.equal(repaired.mutated, true);
   assert.deepEqual(repaired.modelSelection, {
     providerId: "new-provider",
@@ -257,6 +265,7 @@ test("Finding A: unsupported reasoning option is materially corrected in outboun
     brief,
     command: { kind: "text", text: "cc" },
     handle,
+    modelSelectionView: view,
   });
 
   assert.equal(outcome.status, "dispatched");
@@ -345,7 +354,7 @@ test("Requirement 3: invalid tool schema does not drop required tools", () => {
   assert.ok(plan !== undefined);
   assert.equal(plan.action, "repair");
 
-  const repaired = computeZaicodeRepairedPayload(brief, plan as any);
+  const repaired = computeZaicodeRepairedPayload(brief, plan as any, null);
   // Must NOT blindly strip required tools from the request
   assert.equal(repaired.mutated, false, "Must not drop required tools; should signal route switch required");
 });

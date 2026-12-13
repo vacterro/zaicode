@@ -12345,5 +12345,6 @@ const messages: Record<string,string> = {
   "zaicode.resetCredits.ask.moreLeft": "В запасе ещё: {count}.",
   "zaicode.resetCredits.ask.lastOne": "Последний, между прочим.",
   "zaicode.resetCredits.ask.confirm": "Жги",
+  "zaicode.recovery.reason.noRoute": "Другой подключённой модели под этот запрос нет. Подключи или выбери — дальше само поедет.",
 };
 export default messages;

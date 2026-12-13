@@ -708,7 +708,7 @@ test("17. Invalid tool schema never silently drops required tools", () => {
   assert.ok(plan !== undefined);
   assert.equal(plan.action, "repair");
 
-  const repaired = computeZaicodeRepairedPayload(brief, plan as any);
+  const repaired = computeZaicodeRepairedPayload(brief, plan as any, null);
   assert.equal(repaired.mutated, false, "Must not drop required tools; should signal route switch required");
   assert.equal(repaired.toolDisallowlist, undefined, "toolDisallowlist must remain undefined");
 });

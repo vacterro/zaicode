@@ -114,6 +114,9 @@ export interface ProviderBusinessErrorOptions {
   fallbackReason?: string;
 }
 
+/** Stands in when the provider sent no words of its own. */
+export const PROVIDER_BUSINESS_FALLBACK_MESSAGE = "Provider returned a business error.";
+
 export class ProviderBusinessError extends Error {
   readonly code = "PROVIDER_BUSINESS_ERROR";
   readonly isProviderBusinessError = true;
@@ -138,7 +141,7 @@ export class ProviderBusinessError extends Error {
 
   constructor(options: ProviderBusinessErrorOptions) {
     const providerMessage =
-      normalizeProviderMessage(options.providerMessage) ?? "Provider returned a business error.";
+      normalizeProviderMessage(options.providerMessage) ?? PROVIDER_BUSINESS_FALLBACK_MESSAGE;
     super(providerMessage);
     this.name = "ProviderBusinessError";
     this.providerCode = options.providerCode;

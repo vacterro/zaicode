@@ -12346,5 +12346,6 @@ const messages: Record<string,string> = {
   "zaicode.resetCredits.ask.moreLeft": "Zostane ešte {count}.",
   "zaicode.resetCredits.ask.lastOne": "Bol to posledný.",
   "zaicode.resetCredits.ask.confirm": "Použiť reset",
+  "zaicode.recovery.reason.noRoute": "Žiadny iný pripojený model túto požiadavku neprijme. Pripojte alebo vyberte iný a práca bude sama pokračovať.",
 };
 export default messages;

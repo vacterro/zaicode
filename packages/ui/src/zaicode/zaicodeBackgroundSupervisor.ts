@@ -74,6 +74,17 @@ import {
 import { zaicodeContinueHandleFor } from "./zaicodeContinueHost.js";
 import { zaicodeEffectiveAutoRetryFor } from "./zaicodeRetryPolicy.js";
 import {
+  clearZaicodeNoRoute,
+  forgetSettledZaicodeFailures,
+  isZaicodeNoRoute,
+  noteZaicodeNoRoute,
+  noteZaicodeRouteRefused,
+  withoutZaicodeRefusedRoutes,
+  zaicodeRecoveryDueAt,
+  zaicodeRecoveryHold,
+} from "./zaicodeRecoverySwitch.js";
+import { zaicodeRepairNeedsRoute } from "./zaicodeReplayPayloadRepair.js";
+import {
   zaicodeRecoveryReason,
   zaicodeRecoveryReasonOf,
   type ZaicodeRecoveryReason,
@@ -90,7 +101,7 @@ import {
   recordZaicodeQueueResumeAttempt,
   zaicodeQueueResumeAttempts,
 } from "./zaicodeQueueAutoResume.js";
-import { pickZaicodeFallbackModel, type FallbackRouteCapabilityRequirements } from "./zaicodeModelFallback.js";
+import { completeZaicodeRoute, pickZaicodeFallbackModel, type FallbackRouteCapabilityRequirements } from "./zaicodeModelFallback.js";
 import { readZaicodeLocalServices } from "./home/zaicodeHomeFeed.js";
 import {
   pickZaicodeBackgroundInvalidRequestSessions,
@@ -154,6 +165,7 @@ export type ZaicodeSessionRecoveryStatus =
   | "WAITING_RETRY"
   | "SWITCHING_ROUTE"
   | "WAITING_PROVIDER"
+  | "WAITING_ROUTE"
   | "WAITING_QUOTA_RESET"
   | "WAITING_AUTHORIZATION"
   | "WAITING_USER"
@@ -345,6 +357,7 @@ interface ZaicodeHostExecutionLeaseBridge {
   releaseHostExecutionLease?(
     request: ZaicodeHostExecutionLeaseMutationRequest,
   ): Promise<ZaicodeHostExecutionLeaseResult>;
+  onHostExecutionLeaseChanged?(callback: (lease: ZaicodeHostExecutionLease) => void): () => void;
 }
 
 /**
@@ -438,6 +451,18 @@ const HOST_LEASE_STATE_TO_LOCAL: Record<ZaicodeHostExecutionLeaseState, HostExec
   reconciled: "settled",
   released: "released",
 };
+
+/**
+ * The Host settles a lease when the run it was admitted for really ends, and only then is the
+ * project free. This window's copy used to learn of that from nobody and held the project for a
+ * minute after every automatic step. A settled lease never replaces a newer live one.
+ */
+export function acceptHostExecutionLeaseChange(lease: ZaicodeHostExecutionLease): void {
+  const live = HOST_LEASE_STATE_TO_LOCAL[lease.state] === "attempted" || HOST_LEASE_STATE_TO_LOCAL[lease.state] === "accepted";
+  const current = getHostExecutionLease(lease.sessionId) ?? getHostExecutionLease(lease.projectKey);
+  if (!live && current && current.leaseId !== lease.leaseId) return;
+  mirrorHostExecutionLease(lease);
+}
 
 /** Keeps the renderer's in-flight readers in step with the Host's decision. */
 function mirrorHostExecutionLease(lease: ZaicodeHostExecutionLease): HostExecutionLease {
@@ -802,9 +827,7 @@ export function classifyZaicodeProjectIdle(
     };
   }
 
-  const recoverableSession = ownSessions.find(
-    (s) => s.failed || isZaicodeCutOffForRecovery(s),
-  );
+  const recoverableSession = findZaicodeRecoverableSession(ownSessions);
   if (recoverableSession) {
     if (recoverableSession.failed) {
       const plan = planZaicodeReplayRecovery(recoverableSession);
@@ -961,6 +984,38 @@ export function classifyZaicodeProjectIdle(
   };
 }
 
+/** The session the next recovery is for: failed or cut off, and not held by a switch of the operator's. */
+export function findZaicodeRecoverableSession(
+  ownSessions: readonly ZaicodeSessionBrief[],
+  now = Date.now(),
+): ZaicodeSessionBrief | undefined {
+  return ownSessions.find(
+    (s) => (s.failed || isZaicodeCutOffForRecovery(s)) && zaicodeRecoveryHold(s, now) === null,
+  );
+}
+
+/**
+ * Whether this sweep may act. An open chat that counts down to its own retry keeps it; a wait of
+ * the background host goes to the ledger, where the sidebar shows it and can stop it.
+ */
+function recoveryTurnHasCome(brief: ZaicodeSessionBrief, now: number): boolean {
+  if (isZaicodeAutoRetryLocal(brief.sessionId)) return false;
+  const ledger = useZaicodeRetryLedger.getState();
+  const dueAt = zaicodeRecoveryDueAt(brief);
+  if (now < dueAt) {
+    ledger.set({
+      sessionId: brief.sessionId,
+      title: brief.title,
+      nextAt: dueAt,
+      attempt: zaicodeAutoRetryAttempts(brief.sessionId) + 1,
+      source: "background",
+    });
+    return false;
+  }
+  ledger.clear(brief.sessionId);
+  return true;
+}
+
 export interface DispatchBackgroundRecoveryOptions {
   brief: ZaicodeSessionBrief;
   projectKey: string;
@@ -1039,19 +1094,20 @@ export async function dispatchBackgroundRecovery(options: DispatchBackgroundReco
       const prefs = useZaicodeUiPrefs.getState();
       const limit = zaicodeRetryLimit(prefs.autoRetryMaxAttempts);
 
-      if (plan.action === "switch-route" || attempts >= limit) {
-        let view = options.modelSelectionView ?? null;
-        if (!view) {
-          try {
-            const services = readZaicodeLocalServices();
-            if (services?.modelSelectionService) {
-              view = await services.modelSelectionService.getView();
-            }
-          } catch {
-            view = null;
+      let view = options.modelSelectionView ?? null;
+      if (!view && (plan.action === "switch-route" || plan.action === "repair" || attempts >= limit)) {
+        try {
+          const services = readZaicodeLocalServices();
+          if (services?.modelSelectionService) {
+            view = await services.modelSelectionService.getView();
           }
+        } catch {
+          view = null;
         }
-
+      }
+      // A repair that cannot be computed, or was refused once already, is work for another model.
+      const needsRoute = plan.action === "switch-route" || zaicodeRepairNeedsRoute(brief, plan, view);
+      if (needsRoute || attempts >= limit) {
         let exclude: string | { providerId?: string; modelId?: string } | undefined;
         if (brief.failure?.providerId || brief.failure?.modelId) {
           exclude = {
@@ -1077,8 +1133,18 @@ export async function dispatchBackgroundRecovery(options: DispatchBackgroundReco
             ? { requiresReasoning: false }
             : {}),
         };
-        const fallback = pickZaicodeFallbackModel(view, exclude, Date.now(), undefined, requirements);
+        if (needsRoute && typeof exclude === "object" && exclude.providerId && exclude.modelId) {
+          noteZaicodeRouteRefused(brief.sessionId, exclude.providerId, exclude.modelId);
+        }
+        const fallback = pickZaicodeFallbackModel(
+          view && withoutZaicodeRefusedRoutes(view, brief.sessionId),
+          exclude,
+          Date.now(),
+          undefined,
+          requirements,
+        );
         if (fallback) {
+          clearZaicodeNoRoute(brief.sessionId);
           const canDispatch = (): boolean => {
             if (options.signal?.aborted) return false;
             const latest = allBriefs.find((s) => s.sessionId === brief.sessionId);
@@ -1119,10 +1185,8 @@ export async function dispatchBackgroundRecovery(options: DispatchBackgroundReco
             await handle.send(brief.sessionId, command, {
               idleOnly: true,
               canDispatch,
-              modelSelection: {
-                providerId: fallback.providerId,
-                modelId: fallback.modelId,
-              },
+              modelSelection: completeZaicodeRoute(view, fallback),
+              keepSessionMode: true,
               commandId,
               inputProvenance: {
                 origin: "agent_runtime",
@@ -1157,7 +1221,8 @@ export async function dispatchBackgroundRecovery(options: DispatchBackgroundReco
           }
         }
 
-        if (plan.action === "switch-route") {
+        if (view) noteZaicodeNoRoute(brief.sessionId, brief.updatedAt);
+        if (needsRoute) {
           options.onStatusUpdate?.(brief.sessionId, "WAITING_PROVIDER", {
             decision: "SWITCH_COMPATIBLE_ROUTE",
             reason: "No compatible fallback route available in catalog",
@@ -1198,6 +1263,7 @@ export async function dispatchBackgroundRecovery(options: DispatchBackgroundReco
           command,
           handle,
           canDispatch,
+          modelSelectionView: view,
           inputProvenance: {
             origin: "agent_runtime",
             source: "background_automation",
@@ -2066,6 +2132,20 @@ export function getZaicodeRecoveryStatus(
       };
     }
 
+    // With the retry switched off nothing follows by itself, and nothing here may promise it.
+    if (zaicodeRecoveryHold(brief, now)) {
+      return { status: "DONE", workIdentity: brief.goalObjective ?? undefined };
+    }
+    if (isZaicodeNoRoute(brief.sessionId, brief.updatedAt)) {
+      return {
+        status: "WAITING_ROUTE",
+        reason: "No connected model can take this request",
+        why: zaicodeRecoveryReason("noRoute"),
+        lastFailedRoute: brief.model ?? undefined,
+        workIdentity: brief.goalObjective ?? undefined,
+      };
+    }
+
     // Recoverable failure
     const attempts = zaicodeAutoRetryAttempts(brief.sessionId);
     const prefs = useZaicodeUiPrefs.getState();
@@ -2156,6 +2236,8 @@ let globalSupervisorSweeping = false;
 export function useZaicodeBackgroundSupervisor(): void {
   const fileService = useOptionalBaseWorkspaceServices()?.fileService;
 
+  useEffect(() => zaicodeHostExecutionLeaseBridge()?.onHostExecutionLeaseChanged?.(acceptHostExecutionLeaseChange), []);
+
   useEffect(() => {
     if (!fileService) return;
 
@@ -2172,6 +2254,7 @@ export function useZaicodeBackgroundSupervisor(): void {
         const homeRows = useZaicodeHomeProjects.getState().rows;
         const autoGoalState = useZaicodeAutoGoal.getState();
         const liveRuns = useZaicodeLiveRuns.getState().runs;
+        forgetSettledZaicodeFailures(briefs);
 
         const projectKeysFiltered = Object.keys(homeRows).filter((k) => !homeRows[k]?.disabled);
 
@@ -2291,10 +2374,12 @@ export function useZaicodeBackgroundSupervisor(): void {
 
                 // P2: Recover MAIN work (failed/cutoff, not auto goal)
                 if (classification.state === "PRIMARY_READY_TO_CONTINUE" && !classification.autoGoalEligible) {
-                  const recoverableSession = ownSessions.find(
-                    (s) => s.failed || isZaicodeCutOffForRecovery(s),
-                  );
-                  if (recoverableSession && !globalSupervisorInFlight.has(recoverableSession.sessionId)) {
+                  const recoverableSession = findZaicodeRecoverableSession(ownSessions);
+                  if (
+                    recoverableSession &&
+                    !globalSupervisorInFlight.has(recoverableSession.sessionId) &&
+                    recoveryTurnHasCome(recoverableSession, now)
+                  ) {
                     await dispatchBackgroundRecovery({
                       brief: recoverableSession,
                       projectKey,
@@ -2401,7 +2486,8 @@ export function useZaicodeBackgroundSupervisor(): void {
           } catch (projectError) {
             logger.error("[zaicode] background supervisor: project error isolated", {
               projectKey,
-              error: projectError,
+              // An Error object crosses to the log file as "{}".
+              error: projectError instanceof Error ? projectError.message : String(projectError),
             });
           }
         }

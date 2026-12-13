@@ -1,6 +1,6 @@
 import { openProviderQuotaCircuit, recordRouteFailure, recordUnattributedFailure, classifyProviderFailure, isProviderQuotaExhaustionClass, type ProviderCircuitScope } from "@zcode/shared";
 import { ModelErrorCode, ModelFailureReason, type Logger } from "@zcode/contracts";
-import { isProviderBusinessError } from "./model-execution.js";
+import { isProviderBusinessError, PROVIDER_BUSINESS_FALLBACK_MESSAGE } from "./model-execution.js";
 import { findProviderBusinessError, type ClassifiedModelFailure } from "./failure-classifier.js";
 import { readMappedAiSdkProviderBusinessError } from "./failure-ai-sdk-provider-error.js";
 import { unwrapRetryError } from "./failure-inspection.js";
@@ -406,6 +406,10 @@ function providerBusinessErrorContext(error: unknown): Record<string, unknown> |
 
   return {
     providerCode: error.providerCode,
+    // The refusal's own words: they name the request part to repair, and without them the
+    // background recovery can only call the failure unknown.
+    providerErrorMessage:
+      error.providerMessage === PROVIDER_BUSINESS_FALLBACK_MESSAGE ? undefined : error.providerMessage,
     providerRequestId: error.providerRequestId,
     responseBodySummary: error.responseBodySummary,
     responseStatus: error.responseStatus,

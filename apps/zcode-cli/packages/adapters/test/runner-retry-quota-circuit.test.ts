@@ -12,6 +12,7 @@ import {
   providerQuotaCircuit,
   resetProviderQuotaCircuits,
 } from "@zcode/shared";
+import { ProviderBusinessError } from "../src/model/model-execution.js";
 import { toAdapterError } from "../src/model/runner-retry.js";
 import type { ClassifiedModelFailure } from "../src/model/failure-classifier.js";
 import type { ModelStatusContext } from "../src/model/runner-status.js";
@@ -100,4 +101,17 @@ test("a vendor reset time wins over the default cooldown", () => {
   const circuit = providerQuotaCircuit("glm", Date.now());
   assert.equal(circuit?.resetSource, "retry-after");
   assert.ok((circuit?.until ?? 0) - Date.now() > 4 * 60_000);
+});
+
+test("T-826: the normalized error keeps the refusal's own words, and no stand-in for them", () => {
+  const refused = failure({ code: ModelErrorCode.InvalidModelRequest, reason: "invalid_request", statusCode: 400 });
+  const words = (providerMessage?: string) =>
+    toAdapterError(
+      new ProviderBusinessError({ providerCode: "invalid_request_error", providerMessage } as never),
+      refused,
+      STATUS_CONTEXT,
+      1,
+    ).context?.providerErrorMessage;
+  assert.equal(words("reasoning_effort is not supported by this model"), "reasoning_effort is not supported by this model");
+  assert.equal(words(), undefined);
 });

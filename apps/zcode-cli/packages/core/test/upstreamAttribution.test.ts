@@ -67,3 +67,13 @@ test("projectExecutionErrorPayload honestly leaves missing upstream attribution 
   assert.equal(payload.attribution.upstreamProviderId, undefined);
   assert.equal(payload.attribution.comboId, undefined);
 });
+
+test("T-826: the provider's refusal keeps the words that name the defect; other fields stay short", () => {
+  const refusal = `${"The request could not be served. ".repeat(8)}reasoning_effort is not supported by this model`;
+  const { attribution } = projectExecutionErrorPayload({
+    message: "Turn execution failed",
+    context: { reason: "invalid_request", providerErrorMessage: refusal, requestId: "r".repeat(400) },
+  });
+  assert.equal(attribution?.providerErrorMessage, refusal);
+  assert.equal(attribution?.requestId?.length, 160);
+});

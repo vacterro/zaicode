@@ -108,7 +108,7 @@ function projectErrorAttribution(
   const routerInstanceId = selectContextText(contexts, ["routerInstanceId"]);
   const attempt = selectContextNumber(contexts, ["attempt"]);
   const retryAfterMs = selectContextNumber(contexts, ["retryAfterMs"]);
-  const providerErrorMessage = selectContextText(contexts, ["providerErrorMessage", "providerMessage"]);
+  const providerErrorMessage = selectContextText(contexts, ["providerErrorMessage", "providerMessage"], PROVIDER_WORDS_MAX);
   const timeoutStage = selectContextText(contexts, ["timeoutStage"]);
   const streamedContent = selectContextBoolean(contexts, "streamedContent");
   const candidateTried = selectContextBoolean(contexts, "candidateTried");
@@ -196,13 +196,10 @@ function selectExceptionKind(
     : undefined;
 }
 
-function selectContextText(
-  contexts: readonly Record<string, unknown>[],
-  keys: readonly string[],
-): string | undefined {
+function selectContextText(contexts: readonly Record<string, unknown>[], keys: readonly string[], max = 160): string | undefined {
   for (const context of contexts) {
     for (const key of keys) {
-      const value = sanitizeAttributionText(context[key]);
+      const value = sanitizeAttributionText(context[key], max);
       if (value) return value;
     }
   }
@@ -277,10 +274,11 @@ function selectSource(
     : undefined;
 }
 
-function sanitizeAttributionText(value: unknown): string | undefined {
+const PROVIDER_WORDS_MAX = 600; // Refusal names offending field late; session summary carries as much.
+function sanitizeAttributionText(value: unknown, max = 160): string | undefined {
   const text = readString(value);
   if (!text) return undefined;
-  return text.length <= 160 ? text : text.slice(0, 160);
+  return text.length <= max ? text : text.slice(0, max);
 }
 
 function collectErrorPayloadFrames(error: unknown): ErrorPayloadFrame[] {

@@ -39,6 +39,7 @@ import {
 import { browserCommandResultSchema } from "../browser-use/result.js";
 import { integratedTerminalShellSelectionSchema } from "../validationAppSettings.js";
 import { zcodeTaskModeSchema } from "../zcode-task-mode-schema.js";
+import { ignoringUnknownKeys } from "./tolerant-schema.js";
 import { OFFICIAL_MCP_AUTH_PORT_FAILURE_REASONS } from "../official-mcp-auth.js";
 import {
   zcodeDeliveryKindSchema,
@@ -1447,7 +1448,7 @@ function zcodeSessionEventEnvelopeFor<T extends ZCodeSessionEventType>(
   });
 }
 
-export const zcodeSessionEventSchema = z.discriminatedUnion("type", [
+const zcodeKnownSessionEventSchema = z.discriminatedUnion("type", [
   zcodeSessionEventEnvelopeFor("session.created", zcodeSessionCreatedEventPayloadSchema),
   zcodeSessionEventEnvelopeFor("session.resumed", zcodeSessionResumedEventPayloadSchema),
   zcodeSessionEventEnvelopeFor("session.updated", jsonObjectSchema),
@@ -1474,6 +1475,7 @@ export const zcodeSessionEventSchema = z.discriminatedUnion("type", [
   zcodeSessionEventEnvelopeFor("rewind.triggered", jsonObjectSchema),
   zcodeSessionEventEnvelopeFor("streamRecovery.updated", jsonObjectSchema),
 ]);
+export const zcodeSessionEventSchema = ignoringUnknownKeys(zcodeKnownSessionEventSchema);
 export type ZCodeSessionEvent = z.infer<typeof zcodeSessionEventSchema>;
 
 export const zcodeSessionEventsResultSchema = z

@@ -12345,5 +12345,6 @@ const messages: Record<string,string> = {
   "zaicode.resetCredits.ask.moreLeft": "Còn {count} lượt nữa.",
   "zaicode.resetCredits.ask.lastOne": "Đó là lần cuối cùng.",
   "zaicode.resetCredits.ask.confirm": "Dùng đặt lại",
+  "zaicode.recovery.reason.noRoute": "Không có mô hình nào khác đã kết nối nhận được yêu cầu này. Hãy kết nối hoặc chọn một mô hình; công việc sẽ tự tiếp tục.",
 };
 export default messages;

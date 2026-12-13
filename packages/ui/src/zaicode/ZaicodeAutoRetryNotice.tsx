@@ -5,6 +5,7 @@ import { ZaicodeAutoRetryButton } from "./ZaicodeAutoRetryButton.js";
 import { getZaicodeRecoveryStatus } from "./zaicodeBackgroundSupervisor.js";
 import { useZaicodeSecondNow } from "./zaicodeSecondClock.js";
 import { useZaicodeSessionBriefs } from "./zaicodeContinue.js";
+import { useZaicodeNoRoute } from "./zaicodeRecoverySwitch.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 /** One line under the error banner: when the next automatic retry happens, and how to stop it. */
@@ -16,6 +17,7 @@ export function ZaicodeAutoRetryNotice({ state }: { state: ZaicodeAutoRetryState
   const [live, setLive] = useState(false);
   const now = useZaicodeSecondNow(live);
   const briefs = useZaicodeSessionBriefs((s) => s.sessions);
+  useZaicodeNoRoute((s) => (state.sessionId ? s.episodes[state.sessionId] : undefined));
   const brief = state.sessionId ? briefs.find((b) => b.sessionId === state.sessionId) : null;
   const recovery = brief ? getZaicodeRecoveryStatus(brief, { now }) : null;
   const reason = recovery?.why ? fmt(recovery.why.id, recovery.why.values) : null;
@@ -57,6 +59,8 @@ export function ZaicodeAutoRetryNotice({ state }: { state: ZaicodeAutoRetryState
           <strong className="font-normal text-foreground tabular-nums">{fmt("zaicode.autoRetryNotice.secondsWord", { seconds: recoverySeconds ?? 120 })}</strong>
           {reason ? fmt("zaicode.autoRetryNotice.reasonSuffix", { reason }) : ""}
         </span>
+      ) : recovery?.status === "WAITING_ROUTE" ? (
+        <span data-zaicode-recovery-view="waiting-route">{reason}</span>
       ) : recovery?.status === "WAITING_AUTHORIZATION" ? (
         <span data-zaicode-recovery-view="waiting-authorization">
           {fmt("zaicode.autoRetryNotice.waitingAuth", { reason: reason ?? fmt("zaicode.autoRetryNotice.operatorRequiredWord") })}

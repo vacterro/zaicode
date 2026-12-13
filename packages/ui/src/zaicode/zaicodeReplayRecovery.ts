@@ -241,6 +241,7 @@ export type ZaicodeReplayRecoveryOutcome =
 
 export { computeZaicodeRepairedPayload } from "./zaicodeReplayPayloadRepair.js";
 export type { ZaicodeRepairedPayload } from "./zaicodeReplayPayloadRepair.js";
+import type { FallbackView } from "./zaicodeModelFallback.js";
 import { computeZaicodeRepairedPayload } from "./zaicodeReplayPayloadRepair.js";
 
 /**
@@ -260,6 +261,8 @@ export async function dispatchZaicodeReplayRecovery(input: {
   modelSelection?: { providerId: string; modelId: string; options?: { reasoningLevel?: string } };
   toolAllowlist?: readonly string[];
   toolDisallowlist?: readonly string[];
+  /** The model catalog a repair picks its correction from. */
+  modelSelectionView?: FallbackView | null;
 }): Promise<ZaicodeReplayRecoveryOutcome> {
   const plan = planZaicodeReplayRecovery(input.brief);
   if (!plan) {
@@ -285,7 +288,7 @@ export async function dispatchZaicodeReplayRecovery(input: {
   let effectiveToolDisallowlist = input.toolDisallowlist;
 
   if (plan.action === "repair") {
-    const repaired = computeZaicodeRepairedPayload(input.brief, plan);
+    const repaired = computeZaicodeRepairedPayload(input.brief, plan, input.modelSelectionView);
     if (repaired.mutated) {
       effectiveModelSelection = effectiveModelSelection ?? repaired.modelSelection;
       effectiveToolAllowlist = effectiveToolAllowlist ?? repaired.toolAllowlist;
@@ -314,7 +317,7 @@ export async function dispatchZaicodeReplayRecovery(input: {
     await input.handle.send(input.brief.sessionId, input.command, {
       idleOnly: true,
       commandId,
-      ...(effectiveModelSelection ? { modelSelection: effectiveModelSelection } : {}),
+      ...(effectiveModelSelection ? { modelSelection: effectiveModelSelection, keepSessionMode: true } : {}),
       ...(effectiveToolAllowlist ? { toolAllowlist: effectiveToolAllowlist } : {}),
       ...(effectiveToolDisallowlist ? { toolDisallowlist: effectiveToolDisallowlist } : {}),
       ...(input.canDispatch ? { canDispatch: input.canDispatch } : {}),

@@ -12345,5 +12345,6 @@ const messages: Record<string,string> = {
   "zaicode.resetCredits.ask.moreLeft": "سيبقى {count} أخرى.",
   "zaicode.resetCredits.ask.lastOne": "كانت الأخيرة.",
   "zaicode.resetCredits.ask.confirm": "استخدم إعادة الضبط",
+  "zaicode.recovery.reason.noRoute": "لا يوجد نموذج متصل آخر يمكنه تولي هذا الطلب. اربط نموذجًا أو اختر واحدًا وسيستمر العمل تلقائيًا.",
 };
 export default messages;

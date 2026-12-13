@@ -24,7 +24,9 @@ import type { SessionErrorInfo } from "@zcode/shared/zcode-protocol-v4";
 import type { ZaicodeEngineAccount, ZaicodeLimitSnapshot } from "@zcode/shared";
 import {
   ZAICODE_FALLBACK_QUOTA_KINDS,
+  completeZaicodeRoute,
   pickZaicodeFallbackModel,
+  zaicodeRouteReasoningLevels,
 } from "./zaicodeModelFallback.js";
 import { zaicodeRetryClassOf } from "./zaicodeRetryPolicy.js";
 import { uiLocale } from "@/i18n/activeText.js";
@@ -107,12 +109,9 @@ function carryReasoningLevel(
   view: ModelSelectionView | null,
 ): ModelSelection {
   const level = requested.options?.reasoningLevel;
-  if (!level) return fallback;
-  const supported = view?.providers
-    .find((provider) => provider.providerId === fallback.providerId)
-    ?.models.find((candidate) => candidate.modelId === fallback.modelId)
-    ?.config?.optionSpecs.reasoningLevel.values.includes(level);
-  return supported ? { ...fallback, options: { reasoningLevel: level } } : fallback;
+  return level && zaicodeRouteReasoningLevels(view, fallback)?.includes(level)
+    ? { ...fallback, options: { reasoningLevel: level } }
+    : completeZaicodeRoute(view, fallback);
 }
 
 export type RouteClassification =

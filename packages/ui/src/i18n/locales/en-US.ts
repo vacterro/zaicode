@@ -13238,6 +13238,7 @@ const enUS: Record<string, string> = {
   "zaicode.resetCredits.ask.moreLeft": "{count} more stay available.",
   "zaicode.resetCredits.ask.lastOne": "It was the last one.",
   "zaicode.resetCredits.ask.confirm": "Use the reset",
+  "zaicode.recovery.reason.noRoute": "No other connected model can take this request. Connect or pick one; the work goes on by itself.",
 };
 
 export default enUS;

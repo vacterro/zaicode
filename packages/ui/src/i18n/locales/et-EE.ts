@@ -12345,5 +12345,6 @@ const messages: Record<string,string> = {
   "zaicode.resetCredits.ask.moreLeft": "Alles jääb veel: {count}.",
   "zaicode.resetCredits.ask.lastOne": "See on viimane.",
   "zaicode.resetCredits.ask.confirm": "Kasuta lähtestust",
+  "zaicode.recovery.reason.noRoute": "Ükski teine ühendatud mudel ei saa seda päringut võtta. Ühenda või vali mõni; töö jätkub ise.",
 };
 export default messages;

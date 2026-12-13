@@ -65,7 +65,9 @@ export function createZaicodeContinueHandle(target: {
   };
 
   const sendCommand = async (sessionId: string, command: ZaicodeContinueCommand, options?: ZaicodeContinueOptions): Promise<void> => {
-    const selection = options?.modelSelection ? { modelSelection: options.modelSelection, mode: "yolo" as const, planEnabled: false } : {};
+    // A recovery that only needs another model must not widen what the session may do on its own.
+    const scheduledMode = options?.keepSessionMode ? {} : { mode: "yolo" as const, planEnabled: false };
+    const selection = options?.modelSelection ? { modelSelection: options.modelSelection, ...scheduledMode } : {};
     const tools = {
       ...(options?.toolAllowlist ? { toolAllowlist: [...options.toolAllowlist] } : {}),
       ...(options?.toolDisallowlist ? { toolDisallowlist: [...options.toolDisallowlist] } : {}),

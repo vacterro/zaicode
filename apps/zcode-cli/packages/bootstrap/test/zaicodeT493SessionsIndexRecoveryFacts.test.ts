@@ -178,3 +178,26 @@ test("TEST-20 (cold seed): a never-loaded session carries its pause fact into th
   assert.equal(seeded.queuePause?.headItemId, "item-cold");
   assert.equal(seeded.queuePause?.pauseOrigin, "system", "attribution survives, so recovery can tell who paused");
 });
+
+test("T-826: the summary carries the refusal in the provider's words, as an open pane reads it", () => {
+  const words = (attribution: Record<string, unknown>, message: string) => {
+    const index = new SessionsIndexProjection("workspace", "epoch");
+    const snapshot = base();
+    snapshot.control.lastError = {
+      code: "invalid_request_error",
+      message,
+      recoverable: false,
+      at: 55,
+      source: "provider",
+      attribution,
+    } as unknown as ConversationSnapshot["control"]["lastError"];
+    index.upsertFromConversation(snapshot, extra);
+    return index.getSnapshot().sessions[0]!.lastFailure?.providerErrorMessage;
+  };
+  const refusal = "unsupported request parameter: reasoning_effort is not supported by this model";
+  assert.equal(words({ reason: "invalid_request" }, refusal), refusal, "the adapter named no words");
+  assert.equal(words({ reason: "invalid_request", providerErrorMessage: refusal.slice(0, 20) }, refusal), refusal);
+  assert.equal(words({ reason: "invalid_request", providerErrorMessage: refusal }, "Invalid request."), refusal);
+  assert.equal(words({ reason: "network_error" }, "socket hang up"), undefined, "only a refusal needs them");
+  assert.equal(words({ reason: "invalid_request" }, "x".repeat(900))?.length, 600);
+});

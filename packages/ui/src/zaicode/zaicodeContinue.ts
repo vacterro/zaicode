@@ -461,6 +461,7 @@ export interface ZaicodeProjectContinueHandle {
 
 export interface ZaicodeContinueOptions {
   modelSelection?: import("@zcode/shared/model-selection").ModelSelection;
+  keepSessionMode?: boolean; // Only the model changes; session keeps its mode/plan.
   commandId?: string;
   /** Automatic recovery must not append another input to a busy or held session. */
   idleOnly?: boolean;
@@ -514,8 +515,7 @@ export async function runZaicodeContinuePlan(
   };
   for (const step of plan.steps) {
     if (maySend && !maySend(step)) continue;
-    const handle =
-      zaicodeProjectContinueHandle(step.projectKey) ?? resolveHandle?.(step.projectKey);
+    const handle = zaicodeProjectContinueHandle(step.projectKey) ?? resolveHandle?.(step.projectKey);
     const line = describeZaicodeContinueStep(step);
     if (!handle) {
       const message = `${line}: project not connected`;

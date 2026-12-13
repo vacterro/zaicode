@@ -17,7 +17,7 @@ test("complete collected catalogs match all 32 languages and the DED voice", () 
   assert.deepEqual([...CLI_LOCALES], EXPECTED);
   assert.deepEqual(Object.keys(MESSAGES).sort(), [...EXPECTED].sort());
   const source = MESSAGES["en-US"];
-  assert.equal(Object.keys(source).length, 12344, "12073 through T-823, plus 135 interface-level and layout labels (T-802), 23 for the queue, composer and Night Hunt, 5 for unanswered turns and retry scope, 30 for recovery causes, 16 for failure sentences, free-model notes and a held goal (T-826), 19 words that stood in the code in English only and the Director link state, 42 preset names, roles, copy results and the reset question (T-797)");
+  assert.equal(Object.keys(source).length, 12345, "12073 through T-823, plus 135 interface-level and layout labels (T-802), 23 for the queue, composer and Night Hunt, 5 for unanswered turns and retry scope, 30 for recovery causes, 16 for failure sentences, free-model notes and a held goal (T-826), 19 words that stood in the code in English only and the Director link state, one for a request no other connected model takes (T-826), 42 preset names, roles, copy results and the reset question (T-797)");
   for (const locale of SUPPORTED_LOCALES) {
     assert.deepEqual(Object.keys(MESSAGES[locale]).sort(), Object.keys(source).sort(), locale);
     for (const [key, value] of Object.entries(source)) {

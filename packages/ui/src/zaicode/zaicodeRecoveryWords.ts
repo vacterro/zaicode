@@ -59,6 +59,7 @@ export const ZAICODE_RECOVERY_BADGES: Readonly<
   WAITING_RETRY: "zaicode.recovery.badge.retry",
   SWITCHING_ROUTE: "zaicode.recovery.badge.route",
   WAITING_PROVIDER: "zaicode.recovery.badge.provider",
+  WAITING_ROUTE: "zaicode.recovery.badge.route",
   WAITING_QUOTA_RESET: "zaicode.recovery.badge.limit",
   WAITING_AUTHORIZATION: "zaicode.recovery.badge.authorization",
   WAITING_USER: "zaicode.recovery.badge.user",

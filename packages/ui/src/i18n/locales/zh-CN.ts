@@ -12900,6 +12900,7 @@ const zhCN: Record<string, string> = {
   "zaicode.resetCredits.ask.moreLeft": "还剩 {count} 次可用。",
   "zaicode.resetCredits.ask.lastOne": "这是最后一次。",
   "zaicode.resetCredits.ask.confirm": "使用重置",
+  "zaicode.recovery.reason.noRoute": "没有其他已连接的模型能接受此请求。连接或选择一个模型后，工作会自动继续。",
 };
 
 export default zhCN;
