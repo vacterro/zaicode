@@ -276,7 +276,11 @@ import {
   readZaicodeLauncherPreferences,
   initializeZaicodeSaimailForFreshSuite,
 } from "./zaicodeLauncherPreferences.js";
-import { applyZaicodePixelExactSwitches, ensureZaicodeCrispFonts, zaicodePixelExactAtStart } from "./zaicodeCrispFonts.js";
+import {
+  applyZaicodePixelExactSwitches,
+  ensureZaicodeCrispFonts,
+  zaicodePixelExactAtStart,
+} from "./zaicodeCrispFonts.js";
 import { startZaicodeEngines } from "./zaicodeEngines.js";
 import { isZaicodeSplashWindow, isZaicodeWindowHeld, showZaicodeSplash } from "./zaicodeSplash.js";
 import { isZaicodeProtrailWindow } from "./zaicodeProtrailGlobal.js";
@@ -285,7 +289,11 @@ import {
   recordZaicodeOwnedProcesses,
   ZAICODE_OWNED_PROCESS_DIR_ENV,
 } from "@zcode/shared/zaicode-owned-processes";
-import { startZaicodeOrphanShellSweeps } from "./zaicodeOrphanShells.js";
+import {
+  buildZaicodeOrphanSweepDeps,
+  releaseZaicodeOwnedTreesAtQuit,
+  startZaicodeOrphanShellSweeps,
+} from "./zaicodeOrphanShells.js";
 import { applyZaicodeLocalTimeZone, shouldRelaunchForLocalTimeZone } from "./zaicodeTimeZone.js";
 import { zaicodePrivateSettingsPath } from "./zaicodePrivateSettings.js";
 import { zaicodeSaipenSwitchPath } from "./zaicodeSaipenSwitchIpc.js";
@@ -699,7 +707,9 @@ import {
 configureDirectorConsoleRuntime({
   getMainWindows: () => getMainApplicationWindows(),
   windowHostProcessMap,
-  get currentLocale() { return currentApplicationLocale; },
+  get currentLocale() {
+    return currentApplicationLocale;
+  },
 });
 const cuaPipFocusRouter = createCuaPipFocusRouter({
   send: (windowId, event) => {
@@ -1025,13 +1035,19 @@ function recoverApplicationWindowPresentation(
   lastHungRendererRecoveryAt.set(window.id, now);
   const contents = window.webContents;
   const waitProbe =
-    typeof contents.isLoading === "function" && !contents.isLoading() && contents.isWaitingForResponse();
-  const hung = options?.forceCrash === true || unresponsiveRendererWindowIds.has(window.id) || waitProbe;
-  logger.warn(`[zaicode] ${reason}; reloading the window renderer (the session host keeps running)`, {
-    hung,
-    windowId: window.id,
-    webContentsId: contents.id,
-  });
+    typeof contents.isLoading === "function" &&
+    !contents.isLoading() &&
+    contents.isWaitingForResponse();
+  const hung =
+    options?.forceCrash === true || unresponsiveRendererWindowIds.has(window.id) || waitProbe;
+  logger.warn(
+    `[zaicode] ${reason}; reloading the window renderer (the session host keeps running)`,
+    {
+      hung,
+      windowId: window.id,
+      webContentsId: contents.id,
+    },
+  );
   if (hung) {
     // `reload()` is an IPC request to the very loop that is stuck, so a frozen
     // renderer ignores it and stays gray. Kill only that renderer process; the
@@ -1105,16 +1121,14 @@ function probeRevealedWindowHealth(window: BrowserWindow, reason: string): void 
   }, 2_500);
   timer.unref?.();
 
-  void window.webContents
-    .executeJavaScript("1", true)
-    .then(finish, () => {
-      if (settled) return;
-      finish();
-      recoverApplicationWindowPresentation(window, `reveal health probe failed (${reason})`, {
-        force: true,
-        forceCrash: true,
-      });
+  void window.webContents.executeJavaScript("1", true).then(finish, () => {
+    if (settled) return;
+    finish();
+    recoverApplicationWindowPresentation(window, `reveal health probe failed (${reason})`, {
+      force: true,
+      forceCrash: true,
     });
+  });
 }
 
 function buildTrayDiagnosticReportInput() {
@@ -1273,6 +1287,26 @@ async function setAutoDownloadAndInstallUpdates(enabled: boolean) {
 }
 
 let stopZaicodeBackground: (() => void) | undefined;
+/** Longer than any real release takes; a quit never hangs on it. The next start sweeps what is still there. */
+const OWNED_RELEASE_TIMEOUT_MS = 8_000;
+async function releaseZaicodeOwnedTrees(): Promise<void> {
+  const ownedProcessDir = process.env[ZAICODE_OWNED_PROCESS_DIR_ENV];
+  if (process.platform !== "win32" || !ownedProcessDir) return;
+  const log = (message: string) => logger.info(message);
+  const release = releaseZaicodeOwnedTreesAtQuit(
+    buildZaicodeOrphanSweepDeps({ appStartedAtMs: Date.now(), log, ownedProcessDir }),
+  );
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<void>((resolve) => {
+    timer = setTimeout(() => {
+      log("[zaicode-orphans] quit: UNVERIFIED, the release took too long");
+      resolve();
+    }, OWNED_RELEASE_TIMEOUT_MS);
+  });
+  await Promise.race([release, late]);
+  clearTimeout(timer);
+}
+
 async function prepareAppQuit(reason: string, kind: AppShutdownKind = "normal"): Promise<void> {
   const selection = selectAppShutdownPolicy(activeAppShutdownKind, kind, process.platform);
   activeAppShutdownKind = selection.kind;
@@ -1370,6 +1404,8 @@ async function prepareAppQuit(reason: string, kind: AppShutdownKind = "normal"):
     .catch((error) => {
       logger.error(`[app-quit] host process cleanup failed (${reason}):`, error);
     })
+    // T-818: every owner has written its last word now, so what they left can be proven and stopped here.
+    .then(() => releaseZaicodeOwnedTrees())
     .finally(() => {
       // before-quit 是同步事件。只发 Dispose 就继续退出 main 的话，
       // host 还没等到 agent 进程树的 SIGTERM/SIGKILL 兜底完成就被带走，zcode-cli 会被 init 接管成残留进程。
@@ -2120,7 +2156,9 @@ function createWindowInstance(startupBootstrap: StartupWindowBootstrap = {}) {
         shiftPressed = input.shift;
       }
     });
-    win.on("blur", () => { shiftPressed = false; });
+    win.on("blur", () => {
+      shiftPressed = false;
+    });
   }
   registerStabilityMainWindow(win);
   return win;
@@ -2196,7 +2234,10 @@ app.whenReady().then(async () => {
     // SRC-048: the picture first; the main window stays hidden until it is ready.
     showZaicodeSplash();
     // 套件安装的首次启动使用自己的应用数据目录，不能给其他用户目录生成信箱。
-    if (process.env.ZAICODE_INSTALL_ROOT && existsSync(join(process.env.ZAICODE_INSTALL_ROOT, "install", "ownership.json"))) {
+    if (
+      process.env.ZAICODE_INSTALL_ROOT &&
+      existsSync(join(process.env.ZAICODE_INSTALL_ROOT, "install", "ownership.json"))
+    ) {
       const mail = await initializeZaicodeSaimailForFreshSuite();
       if (!mail.ok) logger.warn(`SAIMAIL first-run setup: ${mail.message}`);
     }
@@ -2382,7 +2423,8 @@ app.whenReady().then(async () => {
     openDiagnosticFolder: () => {
       const logsDir = join(getAppConfigDir(), "logs");
       void shell.openPath(logsDir).then((error) => {
-        if (error) logger.warn("[desktop-tray] failed to open diagnostic folder", { error, logsDir });
+        if (error)
+          logger.warn("[desktop-tray] failed to open diagnostic folder", { error, logsDir });
       });
     },
     quitApp: () => {
@@ -2716,9 +2758,12 @@ app.on("browser-window-created", (_, win) => {
       }
       return;
     }
-    setTimeout(() => {
-      if (!win.isDestroyed() && !win.webContents.isDestroyed()) win.reload();
-    }, plan.action === "safe-boot" ? 1500 : 750);
+    setTimeout(
+      () => {
+        if (!win.isDestroyed() && !win.webContents.isDestroyed()) win.reload();
+      },
+      plan.action === "safe-boot" ? 1500 : 750,
+    );
   };
   win.webContents.on("did-navigate", () => zaicodeSaipenProjections.syncWindow(win.id, []));
   win.webContents.on("render-process-gone", (_event, details) => {
@@ -2746,7 +2791,10 @@ app.on("browser-window-created", (_, win) => {
       unresponsiveTimer = null;
       // A hung renderer is a presentation fault, not an app crash: one bounded
       // renderer reload keeps the session Host (and every agent) alive.
-      recoverApplicationWindowPresentation(win, `renderer did not answer for ${ZAICODE_UNRESPONSIVE_RECOVERY_MS}ms`);
+      recoverApplicationWindowPresentation(
+        win,
+        `renderer did not answer for ${ZAICODE_UNRESPONSIVE_RECOVERY_MS}ms`,
+      );
     }, ZAICODE_UNRESPONSIVE_RECOVERY_MS);
   });
   win.webContents.on("responsive", () => {
@@ -2870,9 +2918,7 @@ app.on("before-quit", (event) => {
       safetyTimeout.unref();
 
       for (const win of remainingWindows) {
-        win.once("closed", () =>
-          exitAfterLastWindowClosed("all-windows-closed-after-preparation"),
-        );
+        win.once("closed", () => exitAfterLastWindowClosed("all-windows-closed-after-preparation"));
       }
 
       // Explicitly trigger close on remaining windows because Electron does not synthesize

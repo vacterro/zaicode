@@ -39,6 +39,8 @@ export interface ZaicodeProcessRow {
   createdAtMs: number;
   /** SAIPEN's own background service: it serves every project and stays up by design, whoever started it. */
   independent?: boolean;
+  /** It shows a window: the operator sees it and can close it himself. */
+  window?: boolean;
 }
 
 export interface ZaicodeOrphanShell {
@@ -110,6 +112,7 @@ export function parseZaicodeProcessTable(json: string): ZaicodeProcessRow[] {
       commandLine: typeof record.c === "string" ? record.c : "",
       createdAtMs: (Number(record.us) || 0) / 1000,
       ...(record.s === true ? { independent: true } : {}),
+      ...(record.w === true ? { window: true } : {}),
     });
   }
   return rows;
@@ -120,11 +123,13 @@ const SYSTEM32 = join(process.env.SystemRoot || process.env.WINDIR || "C:\\Windo
 // Command lines are only read for shells, so the table stays small; UTF-8 so a non-ASCII path survives the pipe.
 const SCAN_SCRIPT = [
   "[Console]::OutputEncoding = [Text.Encoding]::UTF8",
+  "$windows = @{}; Get-Process | ForEach-Object { if ($_.MainWindowHandle -ne 0) { $windows[$_.Id] = 1 } }",
   "Get-CimInstance Win32_Process | ForEach-Object {",
   "  $shell = $_.Name -match '^(ba)?sh\\.exe$'",
   "  [pscustomobject]@{",
   "    p = $_.ProcessId; pp = $_.ParentProcessId; n = $_.Name",
   "    c = if ($shell) { $_.CommandLine } else { '' }",
+  "    w = $windows.ContainsKey([int]$_.ProcessId)",
   "    s = $_.CommandLine -match '[\\\\/]authority_service\\.py\\b'",
   "    us = if ($_.CreationDate) { [long](($_.CreationDate.ToUniversalTime().Ticks - 621355968000000000) / 10) } else { 0 }",
   "  }",
@@ -239,11 +244,11 @@ export const isZaicodeOwnedTree = (
 ): boolean => {
   const byPid = new Map(rows.map((row) => [row.pid, row]));
   const root = byPid.get(target.identity.pid);
-  if (!root || !sameRowIdentity(root, target.identity)) return false;
+  if (!root || root.window || !sameRowIdentity(root, target.identity)) return false;
   // A descendant owned by another operation is not ours to terminate.
   for (const descendant of target.descendants) {
     const current = byPid.get(descendant.pid);
-    if (!current || current.independent || !sameRowIdentity(current, descendant)) return false;
+    if (!current || current.independent || current.window || !sameRowIdentity(current, descendant)) return false;
     const parent = byPid.get(current.parentPid);
     if (parent && parent.createdAtMs > current.createdAtMs) return false;
   }
@@ -331,19 +336,21 @@ export interface ZaicodeOrphanSweepResult {
 const nameOf = (rows: readonly ZaicodeProcessRow[], pid: number): string =>
   rows.find((row) => row.pid === pid)?.name ?? "?";
 
+const emptyResult = (): ZaicodeOrphanSweepResult => ({
+  found: [],
+  killed: [],
+  failed: [],
+  unconfirmed: [],
+  released: [],
+  outcomes: {},
+});
+
 /** One sweep: scan, pick the orphan roots born before the cutoff, kill each tree. Never throws. */
 export async function sweepZaicodeOrphanAgentShells(
   appStartedAtMs: number,
   deps: ZaicodeOrphanSweepDeps,
 ): Promise<ZaicodeOrphanSweepResult> {
-  const result: ZaicodeOrphanSweepResult = {
-    found: [],
-    killed: [],
-    failed: [],
-    unconfirmed: [],
-    released: [],
-    outcomes: {},
-  };
+  const result = emptyResult();
   let rows: readonly ZaicodeProcessRow[];
   try {
     rows = await deps.scan();
@@ -355,8 +362,57 @@ export async function sweepZaicodeOrphanAgentShells(
   const cutoffMs = Math.max(appStartedAtMs, deps.now() - ZAICODE_ORPHAN_SHELL_MIN_AGE_MS);
   const owned = deps.ledgers ? takeZaicodeOrphanOwnedTrees(rows, cutoffMs, deps.ledgers) : [];
   const shells = selectZaicodeOrphanAgentShells(rows, cutoffMs);
-  result.found = [...shells, ...owned.filter((root) => !shells.some((shell) => shell.pid === root.pid))];
-  if (result.found.length === 0) return result;
+  const found = [...shells, ...owned.filter((root) => !shells.some((shell) => shell.pid === root.pid))];
+  return await stopOrphans(found, rows, deps);
+}
+
+/**
+ * T-818: the last step of a full quit, after the Hosts are gone: what they, their agents and Main started ends now,
+ * not at the next start. Nothing recorded costs nothing; nothing left costs one reading of the process table. The
+ * quit waits for this, so the kill follows that reading at once (a second one would be no newer) and all trees end
+ * side by side; a second reading then says what is really gone.
+ */
+export async function releaseZaicodeOwnedTreesAtQuit(
+  deps: Pick<ZaicodeOrphanSweepDeps, "ledgers" | "scan" | "kill" | "log" | "now">,
+  mainPid = process.pid,
+): Promise<{ released: number[]; unconfirmed: number[] }> {
+  const { ledgers } = deps;
+  const result: { released: number[]; unconfirmed: number[] } = { released: [], unconfirmed: [] };
+  if (!ledgers?.read().some(({ ledger }) => ledger.roots.length > 0)) return result;
+  // This reading's own PowerShell is a child of Main too, but it is born after this moment.
+  const cutoffMs = deps.now();
+  try {
+    const rows = await deps.scan();
+    const targets = takeZaicodeOrphanOwnedTrees(rows, cutoffMs, ledgers, mainPid).flatMap((candidate) => {
+      const identity = rows.find((row) => row.pid === candidate.pid)!;
+      const target = { candidate, identity, descendants: collectZaicodeOwnedDescendants(identity, rows) };
+      if (isZaicodeOwnedTree(target, rows)) return [target];
+      result.unconfirmed.push(candidate.pid);
+      return [];
+    });
+    await Promise.all(targets.map((target) => deps.kill(target.candidate.pid)));
+    const after = targets.length > 0 ? await deps.scan() : [];
+    for (const target of targets)
+      result[isZaicodeTreeExited(target, after) ? "released" : "unconfirmed"].push(target.candidate.pid);
+    const { released, unconfirmed } = result;
+    deps.log(
+      `[zaicode-orphans] quit: ${released.length + unconfirmed.length} started processes were left, ${released.length} confirmed gone` +
+        (unconfirmed.length > 0 ? `, UNVERIFIED: pid ${unconfirmed.join(", ")}` : ""),
+    );
+  } catch (error) {
+    deps.log(`[zaicode-orphans] quit: UNVERIFIED, ${error instanceof Error ? error.message : String(error)}`);
+  }
+  return result;
+}
+
+/** Checks and stops each of them. Whatever cannot be proven any more is left running and named as unconfirmed. */
+async function stopOrphans(
+  found: ZaicodeOrphanShell[],
+  rows: readonly ZaicodeProcessRow[],
+  deps: ZaicodeOrphanSweepDeps,
+): Promise<ZaicodeOrphanSweepResult> {
+  const result = { ...emptyResult(), found };
+  if (found.length === 0) return result;
   let verifiedPids: ReadonlySet<number>;
   try {
     verifiedPids = deps.verifyIdentity
