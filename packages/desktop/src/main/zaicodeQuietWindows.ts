@@ -25,6 +25,13 @@ export const ZAICODE_QUIET_WINDOWS_SWITCH = "zaicode-quiet-windows";
 /** Far outside any virtual desktop: never drawn, never reached by the mouse. */
 export const ZAICODE_QUIET_POSITION = -32_000;
 
+/**
+ * How far a cursor-trail overlay moves up in a test launch. One overlay covers a whole monitor and
+ * stays on top of everything, so on the real monitors it lands over a full-screen game. All of them
+ * move by the same amount, so the gate can still check that each one matches its own monitor.
+ */
+export const ZAICODE_QUIET_OVERLAY_SHIFT = -20_000;
+
 /** True in a test launch. `argv` rather than Electron's command line, so this module needs no Electron. */
 export function zaicodeQuietWindows(argv: readonly string[] = process.argv): boolean {
   return argv.includes(`--${ZAICODE_QUIET_WINDOWS_SWITCH}`);
@@ -36,6 +43,16 @@ export function zaicodeQuietWindowOptions(argv: readonly string[] = process.argv
   type?: "toolbar";
 } {
   return zaicodeQuietWindows(argv) ? { show: false, type: "toolbar" } : {};
+}
+
+/** The place of a cursor-trail overlay for a monitor: the monitor, or far above it in a test launch. */
+export function zaicodeQuietOverlayBounds<T extends { y: number }>(
+  bounds: T,
+  argv: readonly string[] = process.argv,
+): T {
+  return zaicodeQuietWindows(argv)
+    ? { ...bounds, y: bounds.y + ZAICODE_QUIET_OVERLAY_SHIFT }
+    : bounds;
 }
 
 type Bounds = { x?: number; y?: number; width?: number; height?: number };
@@ -67,8 +84,8 @@ export type QuietableWindow = {
 
 /**
  * Makes one window quiet for its whole life. A window created non-focusable is
- * left alone: the cursor-trail overlays cannot take a keystroke, and their
- * gate checks that they cover the monitor.
+ * left alone: the cursor-trail overlays place themselves (`zaicodeQuietOverlayBounds`)
+ * and their gate checks size and place.
  */
 export function keepZaicodeWindowQuiet(win: QuietableWindow): boolean {
   if (!win.isFocusable()) return false;

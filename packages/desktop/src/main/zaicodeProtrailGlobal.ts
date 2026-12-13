@@ -107,8 +107,17 @@ export function isZaicodeProtrailWindow(win: BrowserWindow): boolean {
   return overlayWindows.has(win);
 }
 
-export function registerZaicodeProtrailGlobalIpc(options: { log?: (message: string) => void } = {}): void {
+/**
+ * Where an overlay's window goes for a monitor's bounds: the monitor itself, except in a test launch,
+ * which must not cover the operator's screens. The page always works in the monitor's own coordinates.
+ */
+let placeOf = (bounds: Rectangle): Rectangle => bounds;
+
+export function registerZaicodeProtrailGlobalIpc(
+  options: { log?: (message: string) => void; place?: (bounds: Rectangle) => Rectangle } = {},
+): void {
   if (options.log) logSink = options.log;
+  if (options.place) placeOf = options.place;
   ipcMain.handle(PlatformChannels.SetZaicodeProtrailGlobal, (event, next: unknown) => setGlobal(event.sender, next));
   ipcMain.handle(PlatformChannels.GetZaicodeProtrailGlobalStatus, () => ({ ...status }));
   app.on("will-quit", stop);
@@ -380,7 +389,7 @@ function syncOverlays(): void {
     const previous = overlayBounds.get(existing);
     overlayBounds.set(existing, display.bounds);
     if (previous && sameRect(previous, display.bounds)) continue;
-    existing.setBounds(display.bounds);
+    existing.setBounds(placeOf(display.bounds));
     send(existing, { origin: { x: display.bounds.x, y: display.bounds.y } });
   }
   settleOverlayRetry();
@@ -485,7 +494,7 @@ function overlayViews(): OverlayView[] {
       createdAt: life.createdAt,
       ready: readyOverlays.has(win),
       visible: win.isVisible(),
-      placed: nearRect(win.getBounds(), display.bounds),
+      placed: nearRect(win.getBounds(), placeOf(display.bounds)),
       expected: { width: display.bounds.width, height: display.bounds.height },
       probe: () => probeOverlay(win),
     });
@@ -520,7 +529,7 @@ const health = createOverlayHealth({
       const display = screen.getAllDisplays().find((candidate) => candidate.id === view.displayId);
       if (!win || !display) return;
       overlayBounds.set(win, display.bounds);
-      win.setBounds(display.bounds);
+      win.setBounds(placeOf(display.bounds));
       send(win, { origin: { x: display.bounds.x, y: display.bounds.y } });
     },
     resend: (view) => {
@@ -585,7 +594,8 @@ function stopRestack(): void {
 /** Show the overlay once its document is loaded. Idempotent: a reload must reveal it again. */
 function revealOverlay(win: BrowserWindow): void {
   if (win.isDestroyed() || !readyOverlays.has(win) || win.isVisible()) return;
-  win.setBounds(overlayBounds.get(win) ?? win.getBounds());
+  const bounds = overlayBounds.get(win);
+  win.setBounds(bounds ? placeOf(bounds) : win.getBounds());
   win.showInactive();
   restackOverlay(win);
 }
@@ -593,7 +603,7 @@ function revealOverlay(win: BrowserWindow): void {
 function createOverlay(display: Display): BrowserWindow {
   const bounds = display.bounds;
   const win = new BrowserWindow({
-    ...bounds,
+    ...placeOf(bounds),
     title: "ZAICODE ProTrail",
     // Windows 工具窗口不会被 FancyZones 当作普通新窗口移到当前显示器；skipTaskbar 不够。
     ...(process.platform === "win32" ? { type: "toolbar" } : {}),

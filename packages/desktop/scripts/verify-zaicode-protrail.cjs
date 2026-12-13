@@ -78,6 +78,9 @@ function watchCanvas(page, ms) {
   );
 }
 
+/** ZAICODE_QUIET_OVERLAY_SHIFT of main/zaicodeQuietWindows.ts. */
+const QUIET_OVERLAY_SHIFT = -20_000;
+
 /**
  * @param {import("playwright-core").ElectronApplication} app
  * Off is accepted only from an explicit expectation plus an idle global owner;
@@ -96,6 +99,10 @@ async function checkProtrail(
   const displays = await app.evaluate(({ screen }) =>
     screen.getAllDisplays().map(({ id, bounds, scaleFactor }) => ({ id, bounds, scaleFactor })),
   );
+  // A test launch keeps the overlays above the real monitors (main/zaicodeQuietWindows.ts), all by the same distance.
+  const shift = (await app.evaluate(() => process.argv.includes("--zaicode-quiet-windows")))
+    ? QUIET_OVERLAY_SHIFT
+    : 0;
   const monitors = displays.length;
   const expectedEnabled = expectedConfig.enabled;
   const expectedEverywhere = expectedConfig.everywhere;
@@ -163,7 +170,7 @@ async function checkProtrail(
     pages.map(async (overlay) =>
       (await app.browserWindow(overlay)).evaluate((win) => win.getBounds()),
     ),
-  );
+  ).then((places) => places.map((place) => ({ ...place, y: place.y - shift })));
   const matched = new Set();
   for (const [index, probe] of probes.entries()) {
     assert.ok(
@@ -188,7 +195,7 @@ async function checkProtrail(
   }
   const watchers = pages.map((page) => watchCanvas(page, 900));
   await sleep(60);
-  await app.evaluate(({ BrowserWindow }) => {
+  await app.evaluate(({ BrowserWindow }, shifted) => {
     const now = performance.now();
     for (const win of BrowserWindow.getAllWindows()) {
       if (win.isDestroyed() || !/zaicode-protrail\.html/.test(win.webContents.getURL())) continue;
@@ -199,13 +206,13 @@ async function checkProtrail(
           0,
           -1,
           bounds.x + Math.round(bounds.width * (0.1 + (i * 0.8) / 40)),
-          bounds.y + Math.round(bounds.height * (0.5 + Math.sin(i / 4) * 0.08)),
+          bounds.y - shifted + Math.round(bounds.height * (0.5 + Math.sin(i / 4) * 0.08)),
           now - (39 - i) * 8,
         );
       }
       win.webContents.send("zaicode:protrail-overlay-feed", { events });
     }
-  });
+  }, shift);
   const lit = await Promise.all(watchers);
   assert.ok(
     lit.every((count) => typeof count === "number" && count > 0),

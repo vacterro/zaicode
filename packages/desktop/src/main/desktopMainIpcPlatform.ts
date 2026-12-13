@@ -116,6 +116,7 @@ import {
 } from "./zaicodePrivateSettings.js";
 import { setZaicodeGlobalHotkeys } from "./zaicodeGlobalHotkeys.js";
 import { registerZaicodeProtrailGlobalIpc } from "./zaicodeProtrailGlobal.js";
+import { zaicodeQuietOverlayBounds } from "./zaicodeQuietWindows.js";
 import { registerZaicodeCustomizationIpc } from "./zaicodeCustomizationHost.js";
 import { registerHostExecutionLeaseIpc } from "./hostExecutionLeaseIpc.js";
 import { registerHostRetryIpc } from "./hostRetryIpc.js";
@@ -545,7 +546,10 @@ export function registerPlatformIpcHandlers(options: {
     options.quitAppForZaicode?.("hotkey-quit");
     return { ok: true };
   });
-  registerZaicodeProtrailGlobalIpc({ log: (message) => options.logger.info(`[protrail] ${message}`) });
+  registerZaicodeProtrailGlobalIpc({
+    log: (message) => options.logger.info(`[protrail] ${message}`),
+    place: zaicodeQuietOverlayBounds,
+  });
   // An optional convenience: whatever goes wrong in it must not stop the other handlers, or the app, from starting.
   try {
     registerZaicodeCustomizationIpc({ log: (message) => options.logger.info(`[customization] ${message}`) });

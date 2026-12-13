@@ -36,9 +36,9 @@ const QUIET_WINDOW_POSITION = -32000;
  * Move every focusable window of `app` out of the operator's way.
  *
  * A window that already cannot take focus (the ProTrail overlays are created
- * with `focusable: false`, `skipTaskbar: true`) is deliberately left alone: it
- * cannot steal a keystroke, and a gate that asserts its bounds match a monitor
- * would measure a lie if this moved it.
+ * with `focusable: false`, `skipTaskbar: true`) is left alone: the app itself keeps
+ * those above the monitors in a quiet launch, all by the same distance, and the
+ * gate that checks their bounds allows for it.
  *
  * Safe to call at any time and safe to call again: a resize can re-show an
  * off-screen window on some Windows builds, so callers re-run it after

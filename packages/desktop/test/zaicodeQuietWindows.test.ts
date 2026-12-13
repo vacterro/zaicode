@@ -4,8 +4,10 @@ import { join } from "node:path";
 import { test } from "node:test";
 import {
   keepZaicodeWindowQuiet,
+  ZAICODE_QUIET_OVERLAY_SHIFT,
   ZAICODE_QUIET_POSITION,
   ZAICODE_QUIET_WINDOWS_SWITCH,
+  zaicodeQuietOverlayBounds,
   zaicodeQuietWindowOptions,
   zaicodeQuietWindows,
   type QuietableWindow,
@@ -120,6 +122,30 @@ test("a window that cannot take the focus keeps its place", () => {
   assert.equal(keepZaicodeWindowQuiet(win), false);
   win.setPosition(0, 0);
   assert.deepEqual(calls, ["setPosition"]);
+});
+
+test("a cursor-trail overlay covers its monitor, and in a test launch no monitor at all", () => {
+  const monitors = [-1080, 0, 1440].map((y) => ({ x: 0, y, width: 2560, height: 1440 }));
+  for (const monitor of monitors) {
+    assert.deepEqual(zaicodeQuietOverlayBounds(monitor, ["ZAICODE.exe"]), monitor);
+    const away = zaicodeQuietOverlayBounds(monitor, [`--${ZAICODE_QUIET_WINDOWS_SWITCH}`]);
+    assert.deepEqual(away, { ...monitor, y: monitor.y + ZAICODE_QUIET_OVERLAY_SHIFT });
+    assert.ok(
+      monitors.every((other) => away.y + away.height <= other.y),
+      "above every monitor",
+    );
+  }
+  const read = (file: string) => readFileSync(join(import.meta.dirname, file), "utf8");
+  assert.match(read("../src/main/desktopMainIpcPlatform.ts"), /place: zaicodeQuietOverlayBounds/);
+  const overlays = read("../src/main/zaicodeProtrailGlobal.ts");
+  assert.deepEqual(overlays.match(/setBounds\((?!placeOf|bounds \? placeOf)[^)]*/g), null);
+  assert.match(
+    read("../scripts/verify-zaicode-protrail.cjs"),
+    new RegExp(
+      `QUIET_OVERLAY_SHIFT = ${String(ZAICODE_QUIET_OVERLAY_SHIFT).replace(/000$/, "_000")};`,
+    ),
+    "the gate knows the same distance",
+  );
 });
 
 test("an ordinary start is not quiet, and every test launch is", () => {
