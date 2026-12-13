@@ -14,6 +14,7 @@
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { buildAccountPreFilterNeedles, hasAccountPathLeak } from "./scan-text.mjs";
 
 /** Normalise paths for substring comparison: lowercase, backslashes, no trailing separator. */
 export function normaliseRoots(values) {
@@ -33,6 +34,7 @@ export function normaliseRoots(values) {
 export function scanUnpackedDir(unpackedDir, context) {
   const findings = [];
   const { accountName, roots, redact } = context;
+  const accountNeedles = buildAccountPreFilterNeedles(accountName);
   const stack = [unpackedDir];
   while (stack.length) {
     const current = stack.pop();
@@ -57,12 +59,9 @@ export function scanUnpackedDir(unpackedDir, context) {
         findings.push({ kind: "UNREADABLE_PAYLOAD_FILE", document: relative });
         continue;
       }
-      if (accountName) {
-        const needles = [Buffer.from(accountName, "latin1"), Buffer.from(accountName, "utf16le")];
-        if (needles.some((needle) => buf.indexOf(needle) >= 0)) {
-          findings.push({ kind: "MACHINE_ACCOUNT_IN_PAYLOAD", document: relative });
-          continue;
-        }
+      if (accountName && hasAccountPathLeak(buf, accountName, { needles: accountNeedles })) {
+        findings.push({ kind: "MACHINE_ACCOUNT_IN_PAYLOAD", document: relative });
+        continue;
       }
       // A NUL in a binary terminates the string it sits in; treating it as a
       // line break keeps a path match from bleeding into the next literal.

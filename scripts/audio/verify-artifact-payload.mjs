@@ -26,7 +26,16 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import { machineAccountName, MACHINE_ROOTS, redact, scanMachineRoots, scanText, unescapeLayers } from "./scan-text.mjs";
+import {
+  buildAccountPreFilterNeedles,
+  hasAccountPathLeak,
+  machineAccountName,
+  MACHINE_ROOTS,
+  redact,
+  scanMachineRoots,
+  scanText,
+  unescapeLayers,
+} from "./scan-text.mjs";
 import { normaliseRoots, scanUnpackedDir } from "./scan-unpacked-payload.mjs";
 import { isDirectory, scanResourcesTree } from "./scan-resources-tree.mjs";
 
@@ -108,15 +117,11 @@ function walkHeader(node, prefix, out) {
  * never appear anywhere in a payload, so it is checked in every entry,
  * including binaries, and the check does not depend on the text patterns.
  */
-function scanMachineName(raw, file, dataStart, findings) {
-  const name = machineAccountName();
-  if (!name) return;
+function scanMachineName(raw, file, dataStart, findings, accountContext) {
+  if (!accountContext.name) return;
   const slice = raw.subarray(dataStart + file.offset, dataStart + file.offset + file.size);
-  const needles = [Buffer.from(name, "latin1"), Buffer.from(name, "utf16le")];
-  for (const needle of needles) {
-    if (slice.indexOf(needle) < 0) continue;
+  if (hasAccountPathLeak(slice, accountContext.name, { needles: accountContext.needles })) {
     findings.push({ kind: "MACHINE_ACCOUNT_IN_PAYLOAD", document: file.path });
-    return;
   }
 }
 
@@ -131,13 +136,18 @@ export function checkArtifact(distDir) {
   const files = [];
   walkHeader(header, "", files);
   const findings = [];
+  const accountName = machineAccountName();
+  const accountContext = {
+    name: accountName,
+    needles: buildAccountPreFilterNeedles(accountName),
+  };
   let scanned = 0;
   for (const file of files) {
     if (file.unpacked) continue;
     // The machine name is checked in every entry, text or binary: compiler
     // intermediates and source maps carry it and are exactly what a text-only
     // scan misses.
-    scanMachineName(raw, file, dataStart, findings);
+    scanMachineName(raw, file, dataStart, findings, accountContext);
     if (!TEXTISH.test(file.path)) continue;
     const start = dataStart + file.offset;
     const text = raw.subarray(start, start + file.size).toString("latin1");

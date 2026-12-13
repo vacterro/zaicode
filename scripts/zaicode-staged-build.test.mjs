@@ -13,6 +13,7 @@ import {
   verifyBootReceipt,
   writeStagedBuildCompletion,
 } from "./zaicode-staged-build.mjs";
+import { shouldRetryElectronBuilderFailure } from "../packages/desktop/scripts/bundle.mjs";
 
 function workspace() {
   const root = mkdtempSync(join(tmpdir(), "zaicode-t591-"));
@@ -205,4 +206,19 @@ test("T-660: a started generation is finished only with a matching completion ma
   writeFileSync(join(root, "build-complete.json"), JSON.stringify({ schema: "other" }));
   assert.equal(stagedBuildCompletionProblem(root), "completion-schema");
   rmSync(root, { recursive: true, force: true });
+});
+
+test("T-832: bundle retry stops immediately on non-transient Windows symlink privilege errors", () => {
+  const symlinkFailure = [
+    "downloading url=https://registry.npmmirror.com/-/binary/electron-builder-binaries/winCodeSign-2.6.0/winCodeSign-2.6.0.7z",
+    "ERROR: Cannot create symbolic link : A required privilege is not held by the client. : C:\\Users\\user\\AppData\\Local\\electron-builder\\Cache\\winCodeSign\\123\\darwin\\10.12\\lib\\libcrypto.dylib",
+    "ERR_ELECTRON_BUILDER_CANNOT_EXECUTE",
+  ].join("\n");
+  assert.equal(shouldRetryElectronBuilderFailure(symlinkFailure), false);
+
+  const networkFlake = [
+    "downloading url=https://registry.npmmirror.com/-/binary/electron-builder-binaries/nsis-resources-3.4.1/nsis-resources-3.4.1.7z",
+    "read: connection reset by peer",
+  ].join("\n");
+  assert.equal(shouldRetryElectronBuilderFailure(networkFlake), true);
 });

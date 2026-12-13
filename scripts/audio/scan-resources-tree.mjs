@@ -20,6 +20,7 @@
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
+import { buildAccountPreFilterNeedles, hasAccountPathLeak } from "./scan-text.mjs";
 
 /** Files the asar scan already covers; walking them again only duplicates findings. */
 const ASAR_OWNED = new Set(["app.asar", "app.asar.unpacked"]);
@@ -32,9 +33,7 @@ const ASAR_OWNED = new Set(["app.asar", "app.asar.unpacked"]);
 export function scanResourcesTree(resourcesDir, context) {
   const findings = [];
   const { accountName, roots, redact } = context;
-  const needles = accountName
-    ? [Buffer.from(accountName, "latin1"), Buffer.from(accountName, "utf16le")]
-    : [];
+  const accountNeedles = buildAccountPreFilterNeedles(accountName);
   const stack = [resourcesDir];
   while (stack.length) {
     const current = stack.pop();
@@ -61,7 +60,7 @@ export function scanResourcesTree(resourcesDir, context) {
         findings.push({ kind: "UNREADABLE_PAYLOAD_FILE", document: relative });
         continue;
       }
-      if (needles.some((needle) => buf.indexOf(needle) >= 0)) {
+      if (accountName && hasAccountPathLeak(buf, accountName, { needles: accountNeedles })) {
         findings.push({ kind: "MACHINE_ACCOUNT_IN_PAYLOAD", document: relative });
         continue;
       }

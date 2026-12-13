@@ -20,52 +20,66 @@
  * of path they were.
  */
 import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import process from "node:process";
+import {
+  buildAccountPreFilterNeedles,
+  findAccountPathByteOffsets,
+} from "./scan-text.mjs";
 
 /** Entries that have their own, stricter pass and must not be touched here. */
 const DEDICATED = new Set(["app.asar", "app.asar.unpacked"]);
 
 /** A token of the same length keeps every offset valid. */
-function neutralToken(length) {
-  return "x".repeat(length);
+function neutralToken(accountName) {
+  const fill = accountName.toLowerCase() === "x".repeat(accountName.length) ? "_" : "x";
+  return fill.repeat(accountName.length);
 }
 
 /**
- * Every byte offset where `needle` starts, for one encoding.
- *
- * Reads the ORIGINAL buffer. The two encodings are resolved independently and
- * applied together, because rewriting one first would move the bytes the other
- * is still looking for.
+ * Collect distinct account names to scrub (explicit name plus homedir leaf if
+ * a Windows account rename caused USERNAME and C:\Users\<dir> to differ).
  */
-function offsetsOf(buf, needle, encoding) {
-  const charToByte = encoding === "utf16le" ? 2 : 1;
-  const haystack = buf.toString(encoding).toLowerCase();
-  const lowered = needle.toLowerCase();
-  const offsets = [];
-  let at = haystack.indexOf(lowered);
-  while (at >= 0) {
-    offsets.push(at * charToByte);
-    at = haystack.indexOf(lowered, at + lowered.length);
+function resolveAccountNames(accountName, homeDir) {
+  const names = [];
+  const seen = new Set();
+  for (const candidate of [accountName, homeDir ? homeDir.split(/[\\/]/).filter(Boolean).at(-1) : null]) {
+    if (!candidate || candidate.length < 2) continue;
+    const key = candidate.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    names.push(candidate);
   }
-  return offsets;
+  return names;
 }
 
 /**
- * @param {{ resourcesDir: string, accountName: string | null, log?: (line: string) => void }} options
+ * @param {{ resourcesDir: string, accountName: string | null, homeDir?: string | null, log?: (line: string) => void }} options
  * @returns {{ ok: boolean, reason?: string, files: number, tokens: number, touched: string[] }}
  */
-export function scrubPackagedIdentity({ resourcesDir, accountName, log = console.log }) {
+export function scrubPackagedIdentity({
+  resourcesDir,
+  accountName,
+  homeDir = undefined,
+  log = console.log,
+}) {
   const dir = resolve(resourcesDir);
-  if (!accountName || accountName.length < 3) {
+  const resolvedHome = homeDir === undefined ? homedir() : homeDir;
+  const targets = resolveAccountNames(accountName, homeDir === undefined ? resolvedHome : homeDir).map(
+    (name) => ({
+      name,
+      needles: buildAccountPreFilterNeedles(name),
+      // `x` is deliberate: a human reading the artifact should see that the value
+      // was removed, not mistake it for a real name.
+      latin1Token: Buffer.from(neutralToken(name), "latin1"),
+      utf16Token: Buffer.from(neutralToken(name), "utf16le"),
+    }),
+  );
+  if (targets.length === 0) {
     return { ok: true, reason: "no account name resolved", files: 0, tokens: 0, touched: [] };
   }
-
-  // `x` is deliberate: a human reading the artifact should see that the value
-  // was removed, not mistake it for a real name.
-  const latin1Token = Buffer.from(neutralToken(accountName.length), "latin1");
-  const utf16Token = Buffer.from(neutralToken(accountName.length), "utf16le");
 
   const touched = [];
   let tokens = 0;
@@ -95,17 +109,24 @@ export function scrubPackagedIdentity({ resourcesDir, accountName, log = console
 
       const buf = readFileSync(full);
       const before = buf.length;
-      const latinOffsets = offsetsOf(buf, accountName, "latin1");
-      const utf16Offsets = offsetsOf(buf, accountName, "utf16le");
-      if (latinOffsets.length === 0 && utf16Offsets.length === 0) continue;
-
-      for (const at of latinOffsets) latin1Token.copy(buf, at);
-      for (const at of utf16Offsets) utf16Token.copy(buf, at);
+      let fileTokens = 0;
+      for (const target of targets) {
+        const { latin1: latinOffsets, utf16le: utf16Offsets } = findAccountPathByteOffsets(
+          buf,
+          target.name,
+          { homeDir: resolvedHome, needles: target.needles },
+        );
+        if (latinOffsets.length === 0 && utf16Offsets.length === 0) continue;
+        for (const at of latinOffsets) target.latin1Token.copy(buf, at);
+        for (const at of utf16Offsets) target.utf16Token.copy(buf, at);
+        fileTokens += latinOffsets.length + utf16Offsets.length;
+      }
+      if (fileTokens === 0) continue;
       if (buf.length !== before) {
         return { ok: false, reason: `length changed in ${full}`, files: touched.length, tokens, touched };
       }
       writeFileSync(full, buf);
-      tokens += latinOffsets.length + utf16Offsets.length;
+      tokens += fileTokens;
       touched.push(full.slice(dir.length + 1).replaceAll("\\", "/"));
     }
   }

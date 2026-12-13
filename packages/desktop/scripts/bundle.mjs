@@ -449,8 +449,18 @@ async function runTimedAsync(label, fn) {
   }
 }
 
-function shouldRetryElectronBuilderFailure(output) {
+export function shouldRetryElectronBuilderFailure(output) {
   const normalizedOutput = output.toLowerCase();
+  // Local Windows symlink-privilege errors (winCodeSign's Darwin dylibs on a
+  // non-elevated account without Developer Mode) are deterministic, never
+  // transient download flakes. Retrying repeats the whole afterPack + asar
+  // pipeline multiple times only to hit the same OS error.
+  if (
+    normalizedOutput.includes("cannot create symbolic link") ||
+    normalizedOutput.includes("a required privilege is not held by the client")
+  ) {
+    return false;
+  }
   const transientSignals = [
     "github.com/electron-userland/electron-builder-binaries/releases/download",
     "electron-builder-binaries/",
