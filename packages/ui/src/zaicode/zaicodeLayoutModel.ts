@@ -34,8 +34,11 @@ const GROUP_PREFIX = "group:";
 /** A group in a list: `group:<id>`. The id is a built-in group's or `g1`, `g2`, ... */
 export type ZaicodeLayoutGroupRef = `group:${string}`;
 
-/** Groups one bar can hold; more would only move the clutter. */
-export const ZAICODE_LAYOUT_GROUPS_MAX = 12;
+/**
+ * Groups one bar can hold: more than the fullest bar has tools, so it never stands in the
+ * operator's way. It only bounds what a hand-edited or imported file can make a bar read.
+ */
+export const ZAICODE_LAYOUT_GROUPS_MAX = 32;
 
 export interface ZaicodeLayoutEntry<T extends string> {
   id: T;

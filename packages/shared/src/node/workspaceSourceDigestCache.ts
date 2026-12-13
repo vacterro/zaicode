@@ -27,6 +27,7 @@ const STREAM_FILE_BYTES = 256 * 1024;
  * Must hold one whole scan (`DEFAULT_MAX_FILES`). Scans visit files in a fixed
  * order, so a smaller LRU evicts every entry just before it is needed again and
  * each scan re-reads the complete workspace.
+ * An entry takes about 440 bytes of heap: 9 MB for 20000 files, 42 MB when full.
  */
 export const MAX_CACHED_SOURCE_DIGESTS = 100_000;
 const RACY_TIMESTAMP_WINDOW_MS = 2_000;
@@ -133,7 +134,12 @@ function sha256Hex(value: string | Buffer): string {
   return createHash("sha256").update(value).digest("hex");
 }
 
-async function hashBytes(path: string, info: Stats, signal?: AbortSignal, work?: SourceHashWork): Promise<string> {
+async function hashBytes(
+  path: string,
+  info: Stats,
+  signal?: AbortSignal,
+  work?: SourceHashWork,
+): Promise<string> {
   if (info.size <= STREAM_FILE_BYTES) {
     const bytes = await readFile(path, { signal });
     sourceBytesRead += bytes.length;
