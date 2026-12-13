@@ -5,6 +5,7 @@ import { zaicodeSplashSize, type ZaicodeSplashScale } from "@zcode/shared";
 import { readZaicodeLauncherPreferences, zaicodeSplashOptionsOf } from "./zaicodeLauncherPreferences.js";
 import { refreshZaicodeCustomSplashPage } from "./zaicodeSplashFiles.js";
 import { zaicodeSplashCustomDir } from "./zaicodeSplashPrefs.js";
+import { zaicodeQuietWindowOptions } from "./zaicodeQuietWindows.js";
 
 /**
  * ZAICODE start-up splash (SRC-048). The operator used to get a grey window
@@ -89,6 +90,7 @@ export function showZaicodeSplash(): void {
     maximizable: false,
     fullscreenable: false,
     show: false,
+    ...zaicodeQuietWindowOptions(),
     backgroundColor: "#1A1810",
     title: "ZAICODE",
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, devTools: false },

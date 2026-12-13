@@ -186,7 +186,8 @@ test("runtime async fingerprint equals builder fingerprint and notices edited by
   const root = await mkdtemp(join(tmpdir(), "zaicode-source-parity-"));
   const cwd = join(root, "zcode");
   await mkdir(join(cwd, "packages"), { recursive: true });
-  const git = (...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+  const git = (...args: string[]) =>
+    execFileSync("git", args, { windowsHide: true, cwd, encoding: "utf8" }).trim();
   git("init", "--quiet");
   await writeFile(join(cwd, "packages", "source.ts"), "export const value = 1;\n");
   git("add", "packages/source.ts");

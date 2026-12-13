@@ -55,6 +55,7 @@ function witness(input: { root: string; carrier: string; text: string; hostSessi
     "print(json.dumps(witness(text, env=env, root=root)))",
   ].join("\n");
   const stdout = execFileSync(python(), ["-c", script], {
+    windowsHide: true,
     cwd: saipenHome!,
     env: {
       ...process.env,

@@ -90,7 +90,7 @@ function querySaipenActiveIngressIds(project: string, sessionId: string): string
       project,
       sessionId,
     ],
-    { encoding: "utf8" },
+    { windowsHide: true, encoding: "utf8" },
   );
   return JSON.parse(stdout.trim()) as string[];
 }
@@ -156,7 +156,11 @@ test("T-752 C1: editing a queued message increments revision_id and revokes prio
         "utf8",
       ),
     ) as Record<string, unknown>;
-    assert.equal(existsSync(v1IngressFile), false, "quarantined receipt must leave the active ingress namespace");
+    assert.equal(
+      existsSync(v1IngressFile),
+      false,
+      "quarantined receipt must leave the active ingress namespace",
+    );
     assert.equal(v1Record.consumed, true);
     assert.equal(v1Record.revoked, true);
     assert.equal(v1Record.revoked_reason, "superseded");
@@ -224,7 +228,11 @@ test("T-752 C2: cancelling revokes retained sealed ingress receipts, writes canc
         "utf8",
       ),
     ) as Record<string, unknown>;
-    assert.equal(existsSync(ingressFile), false, "cancelled receipt must leave the active ingress namespace");
+    assert.equal(
+      existsSync(ingressFile),
+      false,
+      "cancelled receipt must leave the active ingress namespace",
+    );
     assert.equal(revoked.consumed, true);
     assert.equal(revoked.revoked, true);
     assert.equal(revoked.revoked_reason, "cancelled");

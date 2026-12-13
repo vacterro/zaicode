@@ -60,7 +60,7 @@ function killTree(pid) {
     execFileSync(
       path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "taskkill.exe"),
       ["/PID", String(pid), "/T", "/F"],
-      { stdio: "ignore" },
+      { windowsHide: true, stdio: "ignore" },
     );
   } catch {
     // already gone
@@ -84,6 +84,7 @@ const REAL_INGRESS_HOOK =
 
 function saipenInit(project) {
   const out = execFileSync(SAI_BIN, ["init", "--json"], {
+    windowsHide: true,
     cwd: project,
     env: { ...process.env, SAIPEN_HOME: SAI_HOME },
     encoding: "utf8",
@@ -102,6 +103,7 @@ function runOperatorRoute(project, carrier, expectedDigest) {
   if (sessionId) childEnv.SAIPEN_HOST_SESSION = sessionId;
   assert.ok(!carrier.includes(" "), "the disposable carrier path is shell-literal");
   const out = execFileSync(SAI_BIN, ["start", "--file", carrier, "--json"], {
+    windowsHide: true,
     cwd: project,
     env: childEnv,
     encoding: "utf8",
@@ -488,6 +490,7 @@ function strictPython() {
 function engineCall(engineDir, snippet, args) {
   const code = `import json, sys\nsys.path.insert(0, ${JSON.stringify(engineDir)})\n${snippet}`;
   const out = execFileSync(strictPython(), ["-c", code, ...args], {
+    windowsHide: true,
     encoding: "utf8",
     timeout: 120_000,
   });
@@ -515,6 +518,7 @@ function strictInstalledEngine(canonicalHome) {
     canonicalBin,
     ["runtime", "--prelaunch", "--adapter", "zcode-production", "--json"],
     {
+      windowsHide: true,
       cwd: canonicalHome,
       env: { ...process.env, SAIPEN_HOME: canonicalHome },
       encoding: "utf8",
@@ -949,7 +953,7 @@ function strictRunningHost(executable) {
       `Get-CimInstance Win32_Process -Filter "Name='${image.replace(/'/g, "''")}'" | ` +
         "Select-Object ProcessId,ExecutablePath | ConvertTo-Json -Compress",
     ],
-    { encoding: "utf8", timeout: 60_000 },
+    { windowsHide: true, encoding: "utf8", timeout: 60_000 },
   );
   const parsed = JSON.parse(out.trim() || "[]");
   const rows = Array.isArray(parsed) ? parsed : [parsed];

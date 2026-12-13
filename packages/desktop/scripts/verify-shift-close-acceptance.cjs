@@ -11,7 +11,7 @@ function getChildren(parentPid) {
   try {
     const output = execSync(
       `powershell.exe -NoProfile -Command "Get-CimInstance Win32_Process -Filter 'ParentProcessId = ${parentPid}' | Select-Object -ExpandProperty ProcessId"`,
-      { encoding: "utf8" },
+      { windowsHide: true, encoding: "utf8" },
     );
     return output
       .split(/\r?\n/)
@@ -38,7 +38,7 @@ function killTree(pid) {
     execFileSync(
       path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "taskkill.exe"),
       ["/PID", String(pid), "/T", "/F"],
-      { stdio: "ignore" },
+      { windowsHide: true, stdio: "ignore" },
     );
   } catch {}
 }

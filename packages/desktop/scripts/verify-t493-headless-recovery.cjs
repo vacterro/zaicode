@@ -58,7 +58,7 @@ function killTree(pid) {
     execFileSync(
       path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "taskkill.exe"),
       ["/PID", String(pid), "/T", "/F"],
-      { stdio: "ignore" },
+      { windowsHide: true, stdio: "ignore" },
     );
   } catch {
     // already gone
@@ -73,7 +73,7 @@ function readIdentity(exePath) {
 
 function gitHead(source) {
   try {
-    return execFileSync("git", ["rev-parse", "HEAD"], { cwd: source, encoding: "utf8" }).trim();
+    return execFileSync("git", ["rev-parse", "HEAD"], { windowsHide: true, cwd: source, encoding: "utf8" }).trim();
   } catch (error) {
     return `unavailable: ${error.message}`;
   }

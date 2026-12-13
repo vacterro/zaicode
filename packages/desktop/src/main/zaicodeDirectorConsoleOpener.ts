@@ -8,6 +8,7 @@
 import { app, BrowserWindow } from "electron";
 import { createDirectorWindowBootstrap } from "./zaicodeDirectorWindowHost.js";
 import { logger } from "./logger.js";
+import { zaicodeQuietWindowOptions } from "./zaicodeQuietWindows.js";
 
 interface ConsoleRuntime {
   getMainWindows(): readonly BrowserWindow[];
@@ -31,16 +32,18 @@ function ensureBootstrap() {
     env: { ...process.env, ZAICODE_LOCALE: runtime.currentLocale },
     getMainWindows: runtime.getMainWindows,
     windowHostProcessMap: runtime.windowHostProcessMap,
-    createWindow: (options) => new BrowserWindow(options),
+    createWindow: (options) => new BrowserWindow({ ...options, ...zaicodeQuietWindowOptions() }),
     logger,
   });
   return bootstrap;
 }
 
-export function openDirectorLiveConsole(selection?: {
-  directorWorkspaceKey?: string | null;
-  directorWorkspacePath?: string | null;
-} | null): { opened: boolean; reason?: string } {
+export function openDirectorLiveConsole(
+  selection?: {
+    directorWorkspaceKey?: string | null;
+    directorWorkspacePath?: string | null;
+  } | null,
+): { opened: boolean; reason?: string } {
   const active = ensureBootstrap();
   if (!active) {
     return { opened: false, reason: "Director console runtime is not configured" };

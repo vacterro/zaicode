@@ -144,7 +144,7 @@ function competingWriter(path: string, target: unknown): Promise<string> {
     catch(error) { if(error.message!=='session_pin_revision_conflict') throw error; console.log('conflict'); }
     finally { db.close(); }`;
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, ["--import", "tsx", "--input-type=module", "-e", script], { stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(process.execPath, ["--import", "tsx", "--input-type=module", "-e", script], { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
     let out = "", error = "";
     child.stdout.on("data", value => { out += value; });
     child.stderr.on("data", value => { error += value; });

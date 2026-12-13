@@ -178,7 +178,7 @@ test("T815-D4f: the machine's own process list names a running command", async (
   mkdirSync(journal);
   const script = join(folder(), "saipen.py");
   writeFileSync(script, "setTimeout(() => {}, 60_000); console.log('up');");
-  const command = spawn(process.execPath, [script], { stdio: ["ignore", "pipe", "ignore"] });
+  const command = spawn(process.execPath, [script], { windowsHide: true, stdio: ["ignore", "pipe", "ignore"] });
   try {
     await once(command.stdout, "data");
     // The journal was written while it ran, and is old by now.

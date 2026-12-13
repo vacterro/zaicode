@@ -279,7 +279,7 @@ async function shutdown(handle) {
   }
   try {
     execFileSync(path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "taskkill.exe"),
-      ["/PID", String(handle.pid), "/T", "/F"], { stdio: "ignore" });
+      ["/PID", String(handle.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
   } catch {
     // the tree may already be gone
   }
@@ -759,7 +759,7 @@ function hostChildPids(profile) {
     `  Select-Object -ExpandProperty ProcessId`,
   ].join("\n");
   try {
-    return execFileSync("powershell.exe", ["-NoProfile", "-Command", script], { encoding: "utf8" })
+    return execFileSync("powershell.exe", ["-NoProfile", "-Command", script], { windowsHide: true, encoding: "utf8" })
       .split(/\r?\n/).map((line) => Number(line.trim())).filter((value) => Number.isInteger(value) && value > 0);
   } catch {
     return [];
@@ -786,7 +786,7 @@ async function scenarioHostRestart(name) {
   const restartStarted = performance.now();
   try {
     execFileSync(path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "taskkill.exe"),
-      ["/PID", String(before[0]), "/F"], { stdio: "ignore" });
+      ["/PID", String(before[0]), "/F"], { windowsHide: true, stdio: "ignore" });
   } catch {
     // the child may already be gone
   }

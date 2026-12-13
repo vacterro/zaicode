@@ -32,6 +32,7 @@ import {
 } from "./desktopZoom.js";
 import { resolveDesktopWindowChromeState } from "./desktopWindowChromeState.js";
 import { holdZaicodeMainWindow, zaicodeSplashHolds } from "./zaicodeSplash.js";
+import { zaicodeQuietWindowOptions } from "./zaicodeQuietWindows.js";
 import {
   MIN_DESKTOP_WINDOW_HEIGHT,
   MIN_DESKTOP_WINDOW_WIDTH,
@@ -573,7 +574,9 @@ export function createBrowserWindow(options: {
   // ZAICODE (SRC-048): while the start-up splash is up, the window waits hidden until its renderer is ready.
   const zaicodeHeld = zaicodeSplashHolds();
   const win = new BrowserWindow({
+    // A quiet test launch also starts hidden: a window born visible takes the focus before any code can stop it.
     ...(zaicodeHeld ? { show: false } : {}),
+    ...zaicodeQuietWindowOptions(),
     width: initialWindowSize.width,
     height: initialWindowSize.height,
     minWidth: MIN_DESKTOP_WINDOW_WIDTH,

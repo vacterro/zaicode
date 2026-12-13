@@ -81,6 +81,35 @@ test("T-414: every script that launches the app goes through the quiet helper", 
   assert.deepEqual(loud, [], `these launch the app without the quiet contract: ${loud.join(", ")}`);
 });
 
+test("a script never repeats the calls that hand the foreground to another window", () => {
+  // Windows: `setFocusable(false)` and `blur()` activate the NEXT visible window.
+  // The density probe used to call the first once per measured width, so the focus
+  // walked through the operator's windows for the whole run.
+  const code = (source: string) => source.replace(/^\s*\/\/.*$/gm, "");
+  const wandering = readdirSync(scriptsDir)
+    .filter((name) => name.endsWith(".cjs") && name !== "quiet-electron.cjs")
+    .filter((name) => /\.setFocusable\(|\bwin(dow)?\.(blur|focus|show)\(/.test(code(read(name))));
+  assert.deepEqual(wandering, []);
+  assert.doesNotMatch(code(quiet), /\.blur\(/, "the shared helper does not blur either");
+  assert.match(quiet, /"--zaicode-quiet-windows"/, "the app itself opens its windows quietly");
+});
+
+test("no test script opens a console window for a child process", () => {
+  const builds = /macos|bundle|dev|node-pty|run-production|build-/;
+  const loud: string[] = [];
+  for (const name of readdirSync(scriptsDir).filter((file) => /\.[cm]js$/.test(file) && !builds.test(file))) {
+    const source = read(name);
+    if (!source.includes("child_process")) continue;
+    for (const call of source.matchAll(/(?<![\w.])(?:spawn|spawnSync|execFile|execFileSync|execSync|fork)\(/g)) {
+      let depth = 1;
+      let end = call.index + call[0].length;
+      for (; end < source.length && depth > 0; end += 1) depth += source[end] === "(" ? 1 : source[end] === ")" ? -1 : 0;
+      if (!source.slice(call.index, end).includes("windowsHide")) loud.push(`${name}: ${source.slice(call.index, call.index + 60)}`);
+    }
+  }
+  assert.deepEqual(loud, []);
+});
+
 test("T-414: a script re-quiets after a resize, which can re-show an off-screen window", () => {
   // Windows can put an off-screen window back on a display when it is resized:
   // both the boot gate and the density probe resize, so both must re-hide.

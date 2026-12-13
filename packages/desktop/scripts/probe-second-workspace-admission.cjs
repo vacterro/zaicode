@@ -96,7 +96,7 @@ async function main() {
     const forwardStarted = Date.now();
     let secondInstanceError = null;
     try {
-      execFileSync(executablePath, [`--user-data-dir=${profile}`, "--open-workspace", workspaceB], {
+      execFileSync(executablePath, ["--zaicode-quiet-windows", `--user-data-dir=${profile}`, "--open-workspace", workspaceB], {
         env: profileEnv(profile),
         timeout: 90_000,
         windowsHide: true,

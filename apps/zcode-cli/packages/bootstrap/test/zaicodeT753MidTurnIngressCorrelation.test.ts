@@ -43,7 +43,7 @@ function initManagedProject(base: string): string {
   execFileSync(
     "python",
     [join(SAIPEN_ROOT, "tools", "saipen.py"), "init", "--project-root", proj, "--json"],
-    { cwd: proj, encoding: "utf8" },
+    { windowsHide: true, cwd: proj, encoding: "utf8" },
   );
   // Start one active objective so the project has a controlling source and DOING work
   execFileSync(
@@ -56,7 +56,7 @@ function initManagedProject(base: string): string {
       proj,
       "--json",
     ],
-    { cwd: proj, encoding: "utf8" },
+    { windowsHide: true, cwd: proj, encoding: "utf8" },
   );
   return proj;
 }
@@ -250,7 +250,7 @@ test("SAIHANDOFF XXIV: real saipen-guard.py admits Продолжи as destinati
     const stdout = execFileSync(
       "python",
       [GUARD_SCRIPT, "--host", "zaicode", "--saipen-root", SAIPEN_ROOT],
-      { cwd: project, input: JSON.stringify(event), encoding: "utf8", env: HOOK_ENV },
+      { windowsHide: true, cwd: project, input: JSON.stringify(event), encoding: "utf8", env: HOOK_ENV },
     );
     const answer = JSON.parse(stdout.trim()) as Record<string, unknown>;
     assert.equal(answer.ok, true);
@@ -288,7 +288,7 @@ test("SAIHANDOFF XXVII §8: two consecutive operator messages keep their own ing
       const stdout = execFileSync(
         "python",
         [GUARD_SCRIPT, "--host", "zaicode", "--saipen-root", SAIPEN_ROOT],
-        { cwd: project, input: JSON.stringify(event), encoding: "utf8", env: HOOK_ENV },
+        { windowsHide: true, cwd: project, input: JSON.stringify(event), encoding: "utf8", env: HOOK_ENV },
       );
       return { digest, answer: JSON.parse(stdout.trim()) as Record<string, unknown> };
     };

@@ -185,7 +185,7 @@ export interface LoopHarness {
 /** A real child process, so the gate's exit status is a real exit status. */
 async function runRealGate(): Promise<{ command: string; exitCode: number }[]> {
   const exitCode = await new Promise<number>((resolve) => {
-    const child = spawn(process.execPath, ["-e", "process.exit(0)"], { stdio: "ignore" });
+    const child = spawn(process.execPath, ["-e", "process.exit(0)"], { windowsHide: true, stdio: "ignore" });
     child.on("exit", (code) => resolve(code ?? 1));
   });
   return [{ command: "node -e process.exit(0)", exitCode }];

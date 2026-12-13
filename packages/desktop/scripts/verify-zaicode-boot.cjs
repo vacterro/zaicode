@@ -80,6 +80,7 @@ function killTree(pid) {
       path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "taskkill.exe"),
       ["/PID", String(pid), "/T", "/F"],
       {
+        windowsHide: true,
         stdio: "ignore",
       },
     );

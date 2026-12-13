@@ -23,7 +23,7 @@ if (!process.execArgv.includes("--experimental-test-module-mocks")) {
     delete env.NODE_TEST_CONTEXT;
     const result = spawnSync(process.execPath, [
       "--import", "tsx", "--experimental-test-module-mocks", "--test", "--test-reporter=tap", import.meta.filename,
-    ], { cwd: join(import.meta.dirname, ".."), env, encoding: "utf8", timeout: 120_000 });
+    ], { windowsHide: true, cwd: join(import.meta.dirname, ".."), env, encoding: "utf8", timeout: 120_000 });
     assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
     const count = result.stdout.match(/# tests (\d+)/);
     assert.ok(count && Number(count[1]) >= 34, "Inner production controls must actually execute");

@@ -284,7 +284,7 @@ async function main() {
   try {
     const opened = await openApp(profile, projectA);
     appHandle = { app: opened.app, pid: opened.pid };
-    const second = spawn(executablePath, [`--user-data-dir=${profile}`, "--open-workspace", projectB], { env: profileEnv(profile), windowsHide: true, stdio: "ignore" });
+    const second = spawn(executablePath, ["--zaicode-quiet-windows", `--user-data-dir=${profile}`, "--open-workspace", projectB], { env: profileEnv(profile), windowsHide: true, stdio: "ignore" });
     second.unref();
     await sleep(4_000);
 

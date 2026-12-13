@@ -40,7 +40,7 @@ function killTree(pid) {
     execFileSync(
       path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "taskkill.exe"),
       ["/PID", String(pid), "/T", "/F"],
-      { stdio: "ignore" },
+      { windowsHide: true, stdio: "ignore" },
     );
   } catch {
     // already gone
@@ -61,7 +61,7 @@ function powershell(script) {
   return execFileSync(
     path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
     ["-NoProfile", "-Command", script],
-    { encoding: "utf8", timeout: 30_000 },
+    { windowsHide: true, encoding: "utf8", timeout: 30_000 },
   );
 }
 

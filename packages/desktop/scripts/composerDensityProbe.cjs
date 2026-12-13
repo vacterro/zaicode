@@ -138,13 +138,16 @@ const PROBE = () => {
   ).filter((el) => {
     const b = el.getBoundingClientRect();
     if (b.width <= 0 || b.height <= 0) return false;
-    // Inside the whole control surface, not just the toolbar band.
-    return b.top >= surfaceTop - 2 && b.bottom <= surfaceBottom + 2;
+    // Inside the whole control surface, not just the toolbar band. By its centre: in the
+    // one-line composer Send is taller than the line it stands on.
+    const centre = (b.top + b.bottom) / 2;
+    return centre >= surfaceTop && centre <= surfaceBottom;
   });
   const items = nodes.map((el) => ({
     el,
     box: rect(el),
-    label: (el.getAttribute("aria-label") || el.textContent || el.tagName).trim().replace(/\s+/g, " ").slice(0, 22),
+    // The primary action is told by its test id: its name follows the interface language.
+    label: (/^v4-(?:composer-)?(send|stop)$/.exec(el.dataset.testid || "")?.[1] || el.getAttribute("aria-label") || el.textContent || el.tagName).trim().replace(/\s+/g, " ").slice(0, 22),
   }));
   result.controls = items.length;
   const sorted = [...items].sort((a, b) => a.box.top - b.box.top || a.box.left - b.box.left);
@@ -370,12 +373,11 @@ async function main() {
           for (const win of BrowserWindow.getAllWindows()) {
             if (win.isDestroyed()) continue;
             win.setSize(w, 900);
-            // setSize does not resurrect a focusable/on-screen window, but it can
-            // re-show an off-screen one on some Windows builds: re-hide after.
+            // A resize can put an off-screen window back on a display on some Windows
+            // builds: move it away again. Never `setFocusable` here: each call hands
+            // the foreground to the operator's next window, once per measured width.
             try {
               win.setPosition(-32000, -32000);
-              win.setSkipTaskbar(true);
-              win.setFocusable(false);
             } catch {
               // ignored: the window may be closing
             }

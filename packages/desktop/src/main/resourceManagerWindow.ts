@@ -14,6 +14,7 @@ import {
   type ResourceUsageSnapshot,
   type ZCodeProvider,
 } from "@zcode/shared";
+import { zaicodeQuietWindowOptions } from "./zaicodeQuietWindows.js";
 import { logger } from "./logger.js";
 import { normalizeElectronCpuToMachinePercent } from "./electronCpuNormalization.js";
 import type { ChromiumProcessRolePids } from "./processResourceRoleClassifier.js";
@@ -88,7 +89,8 @@ export function setResourceUsageSamplingActive(senderId: number, active: boolean
     resourceSampling.release(senderId);
     return;
   }
-  const isResourceManager = instance && !instance.isDestroyed() && instance.webContents.id === senderId;
+  const isResourceManager =
+    instance && !instance.isDestroyed() && instance.webContents.id === senderId;
   if (!isResourceManager && !isMainApplicationWindowWebContents(senderId)) return;
   resourceSampling.activate(senderId);
 }
@@ -261,6 +263,7 @@ export function openResourceManager(): void {
   }
 
   instance = new BrowserWindow({
+    ...zaicodeQuietWindowOptions(),
     width: 900,
     height: 600,
     minWidth: 640,
@@ -460,7 +463,9 @@ function collectUnsampledAgentProcesses(sampledPids: Set<number>): ResourceUsage
 const systemCpuMeter = createSystemCpuMeter();
 
 /** 一次完整快照：Electron 进程 + Host 采样的外部进程 + 系统总量 */
-async function buildResourceUsageSnapshot(options: { signal: AbortSignal }): Promise<ResourceUsageSnapshot> {
+async function buildResourceUsageSnapshot(options: {
+  signal: AbortSignal;
+}): Promise<ResourceUsageSnapshot> {
   const electronProcesses = collectElectronProcesses();
   const hostRows = await collectHostProcesses(options.signal);
   options.signal.throwIfAborted();

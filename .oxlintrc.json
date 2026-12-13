@@ -374,7 +374,8 @@
       // reminder shape was accepted.
       "files": ["packages/desktop/scripts/verify-t749-operator-ingress.cjs"],
       "rules": {
-        "max-lines": ["error", { "max": 1326, "skipBlankLines": true, "skipComments": true }]
+        // T-831 quiet windows, T-802 sidebar on a low window; re-measured at 1330 counted lines.
+        "max-lines": ["error", { "max": 1330, "skipBlankLines": true, "skipComments": true }]
       }
     },
     {
@@ -390,7 +391,8 @@
       // cancellation-attribution work, so the guard tracks its real size.
       "files": ["packages/desktop/scripts/verify-zaicode-boot.cjs"],
       "rules": {
-        "max-lines": ["error", { "max": 436, "skipBlankLines": true, "skipComments": true }]
+        // T-831 quiet windows, T-802 sidebar on a low window; re-measured at 437 counted lines.
+        "max-lines": ["error", { "max": 437, "skipBlankLines": true, "skipComments": true }]
       }
     },
     {
@@ -706,6 +708,13 @@
     {
       // T-826: + the queue hold, the one-line composer and the owned-process work; measured, the cap equals the counted lines.
       "files": ["packages/ui/src/zaicode/zaicodeUiPrefs.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 403, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      // T-831 quiet windows, T-802 sidebar on a low window; measured, the cap equals the counted lines.
+      "files": ["packages/desktop/src/main/resourceManagerWindow.ts"],
       "rules": {
         "max-lines": ["error", { "max": 403, "skipBlankLines": true, "skipComments": true }]
       }

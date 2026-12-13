@@ -162,6 +162,7 @@ function askEngine(input: {
     origin: input.origin,
   };
   const run = spawnSync("python", [FIXTURE], {
+    windowsHide: true,
     input: JSON.stringify(payload),
     encoding: "utf8",
     maxBuffer: 16 * 1024 * 1024,

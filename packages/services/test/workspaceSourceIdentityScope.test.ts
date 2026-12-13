@@ -11,6 +11,7 @@ import {
 
 function git(cwd: string, args: readonly string[]): string {
   return execFileSync("git", [...args], {
+    windowsHide: true,
     cwd,
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],

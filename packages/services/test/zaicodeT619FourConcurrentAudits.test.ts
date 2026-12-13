@@ -81,6 +81,7 @@ function buildQuick3Reports(projectName: string, runId: string, findingTicket?: 
 
 function git(cwd: string, args: string[]): string {
   return execFileSync("git", args, {
+    windowsHide: true,
     cwd,
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],

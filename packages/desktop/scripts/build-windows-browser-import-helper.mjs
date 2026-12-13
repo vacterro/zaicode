@@ -20,6 +20,7 @@ const appVersion = JSON.parse(readFileSync(resolve(workspaceRoot, "package.json"
 const buildCommit = (
   process.env.ZCODE_COMMIT ??
   execFileSync("git", ["rev-parse", "--short=8", "HEAD"], {
+    windowsHide: true,
     cwd: workspaceRoot,
     encoding: "utf8",
   })

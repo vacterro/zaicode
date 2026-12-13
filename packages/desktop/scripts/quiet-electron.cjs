@@ -3,9 +3,13 @@
 // can swallow a keystroke. These helpers keep the app fully functional while it
 // never takes the screen:
 //
-//   * a window that can take focus is made non-focusable, removed from the
-//     taskbar and moved far outside every virtual desktop, so Windows cannot
-//     raise or highlight it;
+//   * `--zaicode-quiet-windows` makes the app itself open every window hidden,
+//     off-screen and without activation (src/main/zaicodeQuietWindows.ts). Only
+//     the app can do that: this harness attaches after the first window exists;
+//   * a build older than that switch gets the late treatment below, once per
+//     window. It costs one hop of the foreground, because on Windows both
+//     `setFocusable(false)` and `blur()` activate the next visible window. A
+//     script must therefore never repeat those calls itself;
 //   * Chromium treats an off-screen window as "occluded" and throttles rAF and
 //     timers to about 1 Hz. The launch flags below keep the hidden renderer at
 //     full rate, so what a gate measures is the layout a user would get.
@@ -17,6 +21,7 @@
 // painted window: clicks, typing, `setViewportSize` and screenshots all work
 // off-screen.
 const QUIET_LAUNCH_ARGS = [
+  "--zaicode-quiet-windows",
   "--mute-audio",
   "--disable-notifications",
   "--disable-backgrounding-occluded-windows",
@@ -48,12 +53,10 @@ async function quietWindows(app) {
         try {
           win.webContents.setAudioMuted(true);
           if (!win.isFocusable()) continue;
-          // setSkipTaskbar/setFocusable are what stop Windows raising the
-          // window; blur() alone would let it take focus once at creation.
+          // All three do nothing in a build that keeps its own windows quiet.
           win.setSkipTaskbar(true);
           win.setFocusable(false);
           win.setPosition(position, position);
-          if (win.isVisible()) win.blur();
         } catch {
           // A window destroyed between the check and the call is fine.
         }

@@ -21,9 +21,7 @@ import {
 // writable home may lag the project source (the launcher falls back to
 // AppData/saipen/scheduled-source); this test must exercise the source engine
 // that the cohort installs, so it does not inherit a stale SAIPEN_HOME.
-const SAIPEN_ROOT = resolve(
-  "V:/___VAC/__K/__CODE/_AI_STUFF_AGENTIC/_SAIPEN",
-);
+const SAIPEN_ROOT = resolve("V:/___VAC/__K/__CODE/_AI_STUFF_AGENTIC/_SAIPEN");
 
 const BASE_DEPS: OperatorIngressRevocationDeps = {
   exists: existsSync,
@@ -102,7 +100,7 @@ function saipenActiveIds(project: string): string[] {
       ].join("; "),
       project,
     ],
-    { encoding: "utf8" },
+    { windowsHide: true, encoding: "utf8" },
   );
   return JSON.parse(stdout.trim()) as string[];
 }
@@ -122,7 +120,7 @@ function saipenAdmit(project: string, payload: Record<string, unknown>): Record<
       project,
       JSON.stringify(payload),
     ],
-    { encoding: "utf8" },
+    { windowsHide: true, encoding: "utf8" },
   );
   return JSON.parse(stdout.trim()) as Record<string, unknown>;
 }
@@ -293,7 +291,10 @@ test("T-755 R6: a concurrent genuine Source consumption is restored, not overwri
         ...BASE_DEPS,
         rename: (async (from, to) => {
           if (String(from).endsWith(`${sep}ing-race.json`)) {
-            const record = JSON.parse(readFileSync(String(from), "utf8")) as Record<string, unknown>;
+            const record = JSON.parse(readFileSync(String(from), "utf8")) as Record<
+              string,
+              unknown
+            >;
             record.consumed = true;
             record.consumed_by = "SRC-001";
             writeFileSync(String(from), JSON.stringify(record, null, 2), "utf8");

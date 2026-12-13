@@ -100,7 +100,7 @@ async function rssBytesOf(pid) {
         "-Command",
         `(Get-Process -Id ${pid} -ErrorAction SilentlyContinue).WorkingSet64`,
       ],
-      { stdio: ["ignore", "pipe", "ignore"] },
+      { stdio: ["ignore", "pipe", "ignore"], windowsHide: true },
     );
     let out = "";
     child.stdout.on("data", (chunk) => {
@@ -316,6 +316,9 @@ async function main() {
       // The renderer only exposes its runtime-health snapshot when this flag is present.
       "--zaicode-soak=1",
       `--user-data-dir=${userDataDir}`,
+      // The soak runs for hours beside the operator: its window must never take the focus.
+      "--zaicode-quiet-windows",
+      "--mute-audio",
       "--no-first-run",
       "--no-default-browser-check",
     ],

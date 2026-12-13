@@ -73,6 +73,7 @@ if (process.env.T511_PROCESS_FIXTURE) {
     const env = { ...process.env, T511_PROCESS_FIXTURE: dbPath };
     delete env.NODE_TEST_CONTEXT;
     const processChild: ChildProcess = fork(fileURLToPath(import.meta.url), [], {
+      windowsHide: true,
       execArgv: ["--import", "tsx"], env, stdio: ["ignore", "pipe", "pipe", "ipc"],
     });
     let stderr = "";

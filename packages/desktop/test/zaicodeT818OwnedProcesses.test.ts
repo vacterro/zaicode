@@ -136,7 +136,7 @@ test("T818-W6: live: what a crashed owner leaves is swept, the same image starte
       import { spawn } from "node:child_process";
       import { recordZaicodeOwnedProcesses, keepZaicodeProcessAfterQuit } from ${JSON.stringify(module)};
       recordZaicodeOwnedProcesses("agent", ${JSON.stringify(dir)});
-      const start = (args, options) => spawn(process.execPath, args, { stdio: "ignore", ...options });
+      const start = (args, options) => spawn(process.execPath, args, { windowsHide: true, stdio: "ignore", ...options });
       const idle = ${JSON.stringify(idle)};
       const wrapped = spawn("cmd.exe", ["/d", "/c", ${JSON.stringify(npx)}], { stdio: "ignore", windowsHide: true });
       const loose = start(idle, { detached: true });
@@ -147,7 +147,7 @@ test("T818-W6: live: what a crashed owner leaves is swept, the same image starte
     `],
     { stdio: ["ignore", "pipe", "inherit"] },
   );
-  const stranger = spawn(process.execPath, idle, { stdio: "ignore" });
+  const stranger = spawn(process.execPath, idle, { windowsHide: true, stdio: "ignore" });
   const leftovers: number[] = [];
   const alive = (pid: number) => {
     try {
@@ -228,7 +228,7 @@ test("T818-W12: the journal: written in the same tick, whole up to a torn end, t
   const stop = recordZaicodeOwnedProcesses("agent", dir);
   const only = () => readZaicodeOwnedProcessLedgers(dir)[0]!;
   try {
-    const child = spawn(process.execPath, ["-e", ""], { stdio: "ignore" });
+    const child = spawn(process.execPath, ["-e", ""], { windowsHide: true, stdio: "ignore" });
     await new Promise((resolve) => child.once("spawn", resolve));
     const begun = only();
     assert.deepEqual(begun.ledger.roots.map((entry) => [entry.pid, entry.exitedAt]), [[child.pid, undefined]]);

@@ -84,6 +84,7 @@ export function collectSourceIdentity(root = workspaceDir) {
   try {
     const git = (args) =>
       execFileSync("git", args, {
+        windowsHide: true,
         cwd: root,
         stdio: ["ignore", "pipe", "ignore"],
         maxBuffer: 32 * 1024 * 1024,
