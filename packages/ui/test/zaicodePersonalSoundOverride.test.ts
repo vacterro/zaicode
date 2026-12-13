@@ -86,13 +86,14 @@ test("a sound nobody has is missing, not swapped for something similar", () => {
   assert.equal(decideZaicodeSoundSource("default", empty), "default");
 });
 
-test("the packaged fallback pack keeps the operator's ids reachable after the library shrank", () => {
-  // The old shipped set had 1311 files; the fallback pack has 35. A configured id outside it must still
-  // resolve to the personal copy when there is one, and only then be reported missing.
+test("the full bundled sound pack ships and keeps personal overrides winning over bundled files", () => {
+  // T-835 / SRC-635: the full operator sound pack (1311 files) ships in fastprompter-sounds.
+  // Personal copies in customization\sounds still win for legacy ids, and an absent id still
+  // reports missing rather than substituting another cue.
   const root = join(import.meta.dirname, "..");
   const manifest = JSON.parse(readFileSync(join(root, "src", "zaicode", "zaicodeSoundManifest.json"), "utf8")) as Record<string, number>;
   const bundledPaths = new Set(Object.keys(manifest).map(zaicodeSoundPathKey));
-  assert.ok(Object.keys(manifest).length <= 40, "the shipped pack stays small");
+  assert.ok(Object.keys(manifest).length >= 1311, "the full 1311-sound pack ships without exclusions");
 
   const configured = ["computalk1.wav", "QUEST.wav", "NEWDAY.wav", "panel_open.wav", "problip/blip01.wav"];
   const personal = new Set(configured.map(zaicodeSoundPathKey));
@@ -100,10 +101,10 @@ test("the packaged fallback pack keeps the operator's ids reachable after the li
     const id = zaicodeLegacySoundId(path);
     assert.equal(decideZaicodeSoundSource(id, { personalPaths: personal, bundledPaths }), "personal-override", id);
   }
-  // Without the folder, only the two the pack ships survive; the others say missing instead of pretending.
   const noFolder = { personalPaths: new Set<string>(), bundledPaths };
   assert.equal(decideZaicodeSoundSource("fastprompter:NEWDAY.wav", noFolder), "bundled-fallback");
-  assert.equal(decideZaicodeSoundSource("fastprompter:QUEST.wav", noFolder), "missing");
+  assert.equal(decideZaicodeSoundSource("fastprompter:QUEST.wav", noFolder), "bundled-fallback");
+  assert.equal(decideZaicodeSoundSource("fastprompter:__missing_sound_probe__.wav", noFolder), "missing");
 });
 
 // ---------------------------------------------------------------- the picker's view
@@ -117,7 +118,7 @@ const entry = (id: string, name: string, folder = "", seconds = 1, kind: Zaicode
 });
 
 test("the library lists one row per file: a personal copy of a packaged path is that row, not a second one", () => {
-  // NEWDAY.wav and panel_open.wav are in the fallback pack; QUEST.wav is not.
+  // NEWDAY.wav is in the packaged pack; Quest/QUEST.wav (subdirectory) is not.
   setZaicodePersonalSoundEntries([
     entry("customization:NEWDAY.wav", "NEWDAY", "", 2, "jingle"),
     entry("customization:Quest/QUEST.wav", "QUEST", "Quest", 3, "jingle"),
@@ -127,9 +128,9 @@ test("the library lists one row per file: a personal copy of a packaged path is 
     entry("customization:Quest/QUEST.wav", "QUEST", "Quest", 3, "jingle"),
   ]);
   const rows = listZaicodeSoundCatalog();
-  const newday = rows.filter((row) => row.name.toUpperCase() === "NEWDAY");
-  assert.equal(newday.length, 1, "one NEWDAY row, not a bundled one plus a personal one");
-  assert.equal(newday[0]!.id, "fastprompter:newday.wav", "the stored legacy id is the row's id");
+  const newday = rows.filter((row) => row.id.toLowerCase() === "fastprompter:newday.wav" || row.id.toLowerCase() === "customization:newday.wav");
+  assert.equal(newday.length, 1, "one NEWDAY.wav row, not a bundled one plus a personal one");
+  assert.equal(newday[0]!.id, "fastprompter:NEWDAY.wav", "the stored legacy id is the row's id");
   assert.equal(newday[0]!.source, "personal");
   assert.equal(newday[0]!.seconds, 2, "the personal file's own length");
 
@@ -153,8 +154,9 @@ test("a bundled-only id reads the packaged row; an id nobody has reads as the pl
   setZaicodeExtraSoundEntries([]);
   assert.equal(zaicodeSoundEntry("fastprompter:panel_open.wav")?.source, "bundled");
   assert.equal(zaicodeSoundEntry("fastprompter:PANEL_OPEN.WAV")?.id, "fastprompter:panel_open.wav", "case-insensitive");
-  assert.equal(zaicodeSoundEntry("fastprompter:QUEST.wav"), undefined);
-  assert.equal(zaicodeSoundDisplayName("fastprompter:QUEST.wav"), "QUEST.wav");
+  assert.equal(zaicodeSoundEntry("fastprompter:QUEST.wav")?.source, "bundled");
+  assert.equal(zaicodeSoundEntry("fastprompter:__missing_sound_probe__.wav"), undefined);
+  assert.equal(zaicodeSoundDisplayName("fastprompter:__missing_sound_probe__.wav"), "__missing_sound_probe__.wav");
 });
 
 test("the Mine tab holds the operator's files -- including a personal row under a legacy id -- once each", () => {
