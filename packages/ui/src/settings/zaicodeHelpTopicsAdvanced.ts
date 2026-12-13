@@ -100,6 +100,7 @@ export const ZAICODE_HELP_TOPICS_ADVANCED: readonly HelpTopic[] = [
     title: "Settings (where everything is set up)",
     what: "Every ZAICODE preference lives here, grouped by what it changes. Nothing important is only reachable by right-click.",
     lines: [
+      "Interface level (Settings → Layout & home) sets how much is in sight: Simple, Advanced or Expert. Nothing is switched off; what a level leaves out is in the More menus, in Search (Ctrl+K) and in Settings.",
       "Almost any control in the app can also be right-clicked for its own settings, and that is usually the shortest way.",
       "Settings that change the window itself (caption buttons, zones, splash) take effect on the next start, and say so.",
       "Sound and picture choices are kept per profile, so switching profiles switches them with it.",
@@ -111,7 +112,10 @@ export const ZAICODE_HELP_TOPICS_ADVANCED: readonly HelpTopic[] = [
     what: "The box at the bottom of a session: what you type, what the agent may touch, and what it is doing right now.",
     lines: [
       "Type and send. The running turn shows a spinner and a working-for timer; the timer counts the work, not how long the session has been open.",
-      "The model and its reasoning effort sit above the box. Effort choices come from the vendor, so the list differs per engine.",
+      "The model sits in the box's own row; the reasoning effort beside it or in the ⋯ menu. Effort choices come from the vendor, so the list differs per engine.",
+      "Right click in the box pastes the clipboard at once. Over selected text, and with Shift, the usual menu opens.",
+      "Messages written while the agent works wait in the queue. A paused queue says why; Alt+Delete clears all of it.",
+      "NIGHTHUNT queues ten different stages that find and repair defects until the product really works. Start it before going to sleep.",
       "Attachments, images and video are limited per engine; an unsupported file is refused with the reason rather than silently dropped.",
       "Stop ends the turn. A manual Stop is remembered: Auto continue leaves that session alone until you say otherwise.",
     ],

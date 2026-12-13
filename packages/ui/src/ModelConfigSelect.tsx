@@ -48,6 +48,7 @@ import { RollingToolbarLabel } from "@/chat-input-toolbar/RollingToolbarLabel.js
 import { ModelInputCapabilityBadge } from "@/components/ModelInputCapabilityBadge.js";
 import { ZaicodeReadinessBar, type ZaicodeReadinessView } from "@/zaicode/ZaicodeReadinessBar.js";
 import { zaicodeGroupAsButtons } from "@/zaicode/zaicodeModelButtonsModel.js";
+import { decodeCustomModelValue } from "@/lib/zcodeCustomModelValue.js";
 
 export interface ModelSelectGroupItem {
   key: string;
@@ -389,11 +390,12 @@ export const ModelConfigSelect = memo(function ModelConfigSelectComponent({
   );
 
   const renderGroupLabel = useCallback(
-    (group: ModelSelectGroup, options: { mutedLabel?: boolean } = {}) => (
+    (group: ModelSelectGroup, options: { mutedLabel?: boolean; row?: boolean } = {}) => (
       <span className="min-w-0 flex-1 items-center gap-1.5 text-left inline-flex">
         <span
           className={cn(
-            "min-w-0 whitespace-normal break-words text-ui-base",
+            "min-w-0",
+            options.row ? "truncate text-ui-xs" : "whitespace-normal break-words text-ui-base",
             options.mutedLabel && "text-foreground-subtle",
           )}
           title={group.label}
@@ -403,9 +405,7 @@ export const ModelConfigSelect = memo(function ModelConfigSelectComponent({
         {group.labelBadge ? (
           <span className={MODEL_CONFIG_SELECT_BADGE_CLASS_NAME}>{group.labelBadge}</span>
         ) : null}
-        {group.readiness ? (
-          <ZaicodeReadinessBar view={group.readiness} />
-        ) : null}
+        {group.readiness ? <ZaicodeReadinessBar view={group.readiness} /> : null}
       </span>
     ),
     [],
@@ -475,6 +475,11 @@ export const ModelConfigSelect = memo(function ModelConfigSelectComponent({
     },
     [onConnectionValueChange],
   );
+
+  // T-830: small providers are one line each (name, then its models) and share their columns;
+  // anything else in the list takes the whole width.
+  const rows = shouldShowProviderLevel && modelGroups.some((group) => zaicodeGroupAsButtons(group));
+  const wide = rows ? "col-span-2" : undefined;
 
   const renderedFooterActions = useMemo<ModelSelectFooterAction[]>(() => {
     const actions = [...footerActions];
@@ -553,7 +558,10 @@ export const ModelConfigSelect = memo(function ModelConfigSelectComponent({
         <DropdownMenuContent
           className={cn(
             shouldShowProviderLevel
-              ? "w-max min-w-48 max-w-[calc(100vw-2rem)]"
+              ? cn(
+                  "w-max min-w-48",
+                  rows ? "max-w-[min(38rem,calc(100vw-2rem))]" : "max-w-[calc(100vw-2rem)]",
+                )
               : "w-48 max-h-72 overflow-y-auto",
           )}
           align={contentAlign}
@@ -584,39 +592,58 @@ export const ModelConfigSelect = memo(function ModelConfigSelectComponent({
               {hasSelectableModel ? <DropdownMenuSeparator /> : null}
             </>
           ) : null}
-          {hasSelectableModel && shouldShowProviderLevel
-            ? modelGroups.map((group, index) => {
+          {hasSelectableModel && shouldShowProviderLevel ? (
+            <div
+              className={
+                rows
+                  ? "grid grid-cols-[fit-content(12rem)_minmax(0,1fr)] gap-x-1 gap-y-0.5"
+                  : "contents"
+              }
+              data-zaicode-model-rows={rows ? "true" : undefined}
+            >
+              {modelGroups.map((group, index) => {
                 const groupSeparator = shouldRenderModelGroupSeparator(
                   modelGroups[index - 1],
                   group,
                 ) ? (
-                  <DropdownMenuSeparator />
+                  <DropdownMenuSeparator className={wide} />
                 ) : null;
                 // T-136: a small ZAICODE provider shows its models as buttons, not a submenu.
-                if (zaicodeGroupAsButtons(group) && !group.items.some((item) => isItemLocked(item.value))) {
+                if (
+                  zaicodeGroupAsButtons(group) &&
+                  !group.items.some((item) => isItemLocked(item.value))
+                ) {
                   return (
                     <Fragment key={group.key}>
                       {groupSeparator}
-                      <div data-zaicode-model-group-buttons={group.key}>
+                      <div
+                        className="col-span-2 grid grid-cols-subgrid items-start"
+                        data-zaicode-model-group-buttons={group.key}
+                      >
                         <DropdownMenuLabel
-                          className="flex min-h-7 items-center px-2 pt-1 pb-0.5"
+                          className={cn(
+                            "flex min-h-6 min-w-0 items-center px-1.5 py-0",
+                            isModelSelectGroupSelected(group, normalizedValue)
+                              ? "text-foreground"
+                              : "text-foreground-subtle",
+                          )}
                           data-testid={testId(TID_CHAT_MODEL_SELECT_GROUP, group.key)}
                           data-model-provider-key={group.key}
                         >
-                          {renderGroupLabel(group)}
+                          {renderGroupLabel(group, { row: true })}
                         </DropdownMenuLabel>
-                        <div className="flex flex-wrap gap-1 px-2 pb-1.5">
+                        <div className="flex min-w-0 flex-wrap gap-1">
                           {group.items.map((item) => {
                             const selected = item.value === normalizedValue;
                             return (
                               <DropdownMenuItem
                                 key={item.key}
-                                title={item.name}
+                                title={decodeCustomModelValue(item.value)?.modelName ?? item.name}
                                 data-testid={testId(TID_CHAT_MODEL_SELECT_ITEM, item.value)}
                                 data-model-option-selected={selected ? "true" : undefined}
                                 data-checked={selected ? "true" : undefined}
                                 className={cn(
-                                  "min-h-7 max-w-[14rem] rounded-md border px-2 py-0.5 text-ui-sm",
+                                  "min-h-6 max-w-[16rem] gap-1 rounded-md border px-1.5 py-0 text-ui-sm",
                                   selected
                                     ? "border-foreground-subtle bg-surface font-semibold"
                                     : "border-border",
@@ -626,6 +653,7 @@ export const ModelConfigSelect = memo(function ModelConfigSelectComponent({
                                   handlePopoverOpenChange(false);
                                 }}
                               >
+                                {selected ? <CheckIcon className="size-3" aria-hidden /> : null}
                                 <span className="truncate">{item.name}</span>
                               </DropdownMenuItem>
                             );
@@ -639,7 +667,7 @@ export const ModelConfigSelect = memo(function ModelConfigSelectComponent({
                   return (
                     <Fragment key={group.key}>
                       {groupSeparator}
-                      <div>
+                      <div className={wide}>
                         <DropdownMenuLabel
                           className="flex min-h-8 items-center px-2 py-1"
                           data-testid={testId(TID_CHAT_MODEL_SELECT_GROUP, group.key)}
@@ -662,12 +690,17 @@ export const ModelConfigSelect = memo(function ModelConfigSelectComponent({
                     {groupSeparator}
                     <DropdownMenuSub>
                       <DropdownMenuSubTrigger
-                        className="min-h-8"
+                        className={cn(rows ? "min-h-6 px-1.5 py-0" : "min-h-8", wide)}
                         data-testid={testId(TID_CHAT_MODEL_SELECT_GROUP, group.key)}
                         data-model-provider-key={group.key}
                         data-model-provider-selected={groupSelected ? "true" : undefined}
                       >
-                        {renderGroupLabel(group)}
+                        {renderGroupLabel(group, { row: rows })}
+                        {rows ? (
+                          <span className="text-ui-xs tabular-nums text-foreground-subtle">
+                            {group.items.length}
+                          </span>
+                        ) : null}
                         {groupSelected ? (
                           <CheckIcon className="size-4 text-foreground-subtle" />
                         ) : null}
@@ -685,17 +718,18 @@ export const ModelConfigSelect = memo(function ModelConfigSelectComponent({
                     </DropdownMenuSub>
                   </Fragment>
                 );
-              })
-            : hasSelectableModel
-              ? renderModelItems(modelGroups[0]?.items ?? [])
-              : null}
+              })}
+            </div>
+          ) : hasSelectableModel ? (
+            renderModelItems(modelGroups[0]?.items ?? [])
+          ) : null}
           {renderedFooterActions.length > 0 ? (
             <div className="sticky bottom-0 z-10 bg-menu after:absolute after:left-0 after:top-full after:h-1 after:w-full after:bg-menu after:content-['']">
               {hasSelectableModel ? <DropdownMenuSeparator /> : null}
               {renderedFooterActions.map((action) => (
                 <DropdownMenuItem
                   key={action.key}
-                  className="min-h-8 gap-2 px-2"
+                  className={cn("gap-2", rows ? "min-h-7 px-1.5 text-ui-sm" : "min-h-8 px-2")}
                   data-model-footer-action={action.key}
                   data-model-footer-action-selected={action.selected ? "true" : undefined}
                   onSelect={() => {

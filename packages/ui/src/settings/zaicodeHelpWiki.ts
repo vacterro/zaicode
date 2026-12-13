@@ -593,13 +593,23 @@ export const ZAICODE_HELP_WIKI: Record<ZaicodeHelpTopicId, HelpArticle> = {
         "A named set of your preferences; switching profiles switches sounds and pictures too.",
       ],
       ["Next start", "Some settings (splash, window) apply after a restart and say so."],
+      [
+        "Interface level",
+        "Simple, Advanced or Expert: how many buttons and panels are in sight. Running work, routing and schedules stay as they are, and Back to previous undoes the choice.",
+      ],
+    ],
+    problems: [
+      [
+        "A button I know is gone",
+        "The interface level leaves it out. Press Ctrl+K and type its name, look in the More menu, or choose Expert.",
+      ],
     ],
   },
   composer: {
     why: "The composer is where you talk to an agent: what you write, which model answers, and what it is doing now.",
     steps: [
       "Write the task; mention files or paste images if the engine accepts them.",
-      "Pick the model and effort above the box when it matters.",
+      "Pick the model in the box's own row when it matters; the effort is beside it or in the ⋯ menu.",
       "Send; watch the spinner and 'working for' timer; Stop ends the turn.",
     ],
     terms: [
@@ -609,6 +619,14 @@ export const ZAICODE_HELP_WIKI: Record<ZaicodeHelpTopicId, HelpArticle> = {
       ],
       ["Todo list", "The agent's own plan; ticks as steps finish."],
       [
+        "Queue",
+        "Messages that wait for the running turn to end. They go out one by one; a message can be edited, moved, sent now or removed.",
+      ],
+      [
+        "Night Hunt",
+        "Ten stages in the queue, each with its own task: find defects, repair them, prove the repair in the real product, and stop when nothing worth doing is left.",
+      ],
+      [
         "Retry",
         "After an error ZAICODE can retry the turn by itself after a countdown (Settings → Workers).",
       ],
@@ -617,6 +635,10 @@ export const ZAICODE_HELP_WIKI: Record<ZaicodeHelpTopicId, HelpArticle> = {
       [
         "'Turn failed'",
         "The model returned an error (limit, network). Wait for auto-retry, press Retry now, or switch engine.",
+      ],
+      [
+        "'Queue paused'",
+        "The line beside it names the cause. Remove the cause and press Resume, or clear the queue with Alt+Delete.",
       ],
     ],
   },
