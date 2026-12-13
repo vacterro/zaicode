@@ -1,5 +1,6 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { runLauncherDefault } from "@zcode/services/zaicode/ownedRead";
+import { runSharedSaipenProjection } from "@zcode/services/zaicode/statusShare";
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { readdir, readFile, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -341,13 +342,12 @@ async function projectionKey(projectPath: string): Promise<string> {
 async function runProjection(projectPath: string, signal: AbortSignal): Promise<ZaicodeSaipenProjection | null> {
   const home = await resolveZaicodeSaipenHome(projectPath);
   if (!home || signal.aborted) return null;
-  const output = await runLauncherDefault(
-    join(home, "bin", process.platform === "win32" ? "saipen.cmd" : "saipen"),
-    ["status", "--json", "--project-root", projectPath],
+  const launcher = join(home, "bin", process.platform === "win32" ? "saipen.cmd" : "saipen");
+  const output = await runSharedSaipenProjection(
+    (cmd, args, cwd) => runLauncherDefault(cmd, args, cwd, RUN_TIMEOUT_MS, buildHiddenWindowsEnv(), signal),
+    launcher,
     projectPath,
-    RUN_TIMEOUT_MS,
-    buildHiddenWindowsEnv(),
-    signal,
+    { signal },
   );
   return normalizeZaicodeSaipenStatus(extractZaicodeSaipenJson(output), Date.now());
 }
