@@ -10,7 +10,6 @@ import {
   zaicodeSaipenSwitchMirror,
   zcodeWorkspaceUpdateQualityPolicyParamsSchema,
   ZAICODE_SAIPEN_SWITCH_DEFAULT,
-  ZAICODE_SAIPEN_SWITCH_MAX_SESSIONS,
 } from "@zcode/shared";
 
 /** T-815: one model answers "is SAIPEN on here" for the window, the Host and the agent. */
@@ -64,16 +63,27 @@ test("T815-S3b: an explicit choice stays when the level below it changes", () =>
   assert.deepEqual(state.sessions, {});
 });
 
-test("T815-S4: a damaged file reads as on, and old session overrides do not pile up", () => {
+test("T815-S4: a damaged file reads as on", () => {
   for (const raw of [null, "x", [], { byDefault: "no", projects: 1, sessions: [] }, { projects: { [PROJECT]: "off", " ": false } }]) {
     assert.deepEqual(normalizeZaicodeSaipenSwitch(raw), { byDefault: true, projects: {}, sessions: {} });
   }
-  const many = Object.fromEntries(
-    Array.from({ length: ZAICODE_SAIPEN_SWITCH_MAX_SESSIONS + 5 }, (_, index) => [`s${index}`, false]),
-  );
-  const kept = Object.keys(normalizeZaicodeSaipenSwitch({ sessions: many }).sessions);
-  assert.equal(kept.length, ZAICODE_SAIPEN_SWITCH_MAX_SESSIONS);
-  assert.equal(kept.at(-1), `s${ZAICODE_SAIPEN_SWITCH_MAX_SESSIONS + 4}`, "the newest survive");
+});
+
+test("T815-S4b: an OFF stays OFF however many sessions are switched after it", () => {
+  let state = applyZaicodeSaipenSwitchChange(START, session("off"));
+  for (let index = 0; index < 2_000; index += 1) {
+    state = applyZaicodeSaipenSwitchChange(state, {
+      scope: "session",
+      sessionId: `later-${index}`,
+      choice: index % 2 ? "on" : "off",
+    });
+  }
+  state = normalizeZaicodeSaipenSwitch(JSON.parse(JSON.stringify(state)));
+  assert.equal(Object.keys(state.sessions).length, 2_001);
+  assert.equal(isZaicodeSaipenOn(state, { workspaceKey: PROJECT, sessionId: "s1" }), false);
+  assert.equal(zaicodeSaipenSwitchMirror(state, PROJECT).sessions.s1, false, "the agent is told as well");
+  state = applyZaicodeSaipenSwitchChange(state, session("inherit"));
+  assert.equal(Object.keys(state.sessions).length, 2_000, "only the operator takes a choice back");
 });
 
 test("T815-S5: the agent protocol carries the switch and refuses a malformed one", () => {

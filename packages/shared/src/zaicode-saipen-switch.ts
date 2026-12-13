@@ -14,9 +14,6 @@
  */
 import { z } from "zod";
 
-/** Session choices are never cleaned up by hand: keep the newest. */
-export const ZAICODE_SAIPEN_SWITCH_MAX_SESSIONS = 500;
-
 export const zaicodeSaipenChoiceSchema = z.enum(["inherit", "on", "off"]);
 export type ZaicodeSaipenChoice = z.infer<typeof zaicodeSaipenChoiceSchema>;
 
@@ -25,7 +22,11 @@ export interface ZaicodeSaipenSwitch {
   byDefault: boolean;
   /** Keyed by `zaicodeSaipenProjectKey`; an absent project inherits. */
   projects: Record<string, boolean>;
-  /** An absent session inherits from its project. */
+  /**
+   * An absent session inherits from its project. Every entry is a click of the operator
+   * and some 50 bytes, so none is dropped for being old: an OFF that quietly turned into
+   * the project's ON would start SAIPEN in a chat that was told not to use it.
+   */
   sessions: Record<string, boolean>;
 }
 
@@ -97,9 +98,7 @@ export function normalizeZaicodeSaipenSwitch(raw: unknown): ZaicodeSaipenSwitch 
   return {
     byDefault: value.byDefault !== false,
     projects: Object.fromEntries(projects),
-    sessions: Object.fromEntries(
-      booleans(value.sessions).slice(-ZAICODE_SAIPEN_SWITCH_MAX_SESSIONS),
-    ),
+    sessions: Object.fromEntries(booleans(value.sessions)),
   };
 }
 
@@ -135,8 +134,7 @@ export function applyZaicodeSaipenSwitchChange(
     const key = zaicodeSaipenProjectKey(change.workspaceKey);
     return { ...state, projects: withChoice(state.projects, key, change.choice) };
   }
-  const sessions = withChoice(state.sessions, change.sessionId, change.choice);
-  return normalizeZaicodeSaipenSwitch({ ...state, sessions });
+  return { ...state, sessions: withChoice(state.sessions, change.sessionId, change.choice) };
 }
 
 export function zaicodeSaipenSwitchMirror(
@@ -146,7 +144,6 @@ export function zaicodeSaipenSwitchMirror(
   return { project: isZaicodeSaipenOn(state, { workspaceKey }), sessions: state.sessions };
 }
 
-/** The changed entry goes last, so the oldest session choice is the one dropped at the limit. */
 function withChoice(
   choices: Record<string, boolean>,
   key: string,

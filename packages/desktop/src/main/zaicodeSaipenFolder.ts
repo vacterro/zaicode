@@ -1,4 +1,5 @@
-import { lstat, readdir, readFile, realpath, stat } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { lstat, readdir, readFile, realpath, rename, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join, relative } from "node:path";
 import {
@@ -10,23 +11,25 @@ import { resolveZaicodeSaipenHome } from "./zaicodeSaipenProjection.js";
 
 /** Evidence folders can hold tens of thousands of files; the dialog must not wait for all of them. */
 const MAX_COUNTED_FILES = 50_000;
-/**
- * A SAIPEN command keeps a journal in `recovery/ops` while it writes. An older
- * one was left by a command that died, and a stuck project is a good reason to
- * start fresh.
- */
-const LIVE_JOURNAL_MS = 2 * 60_000;
+/** A journal this young is never called dead. Being older proves nothing by itself. */
+const YOUNG_JOURNAL_MS = 2 * 60_000;
+const PROCESS_LIST_TIMEOUT_MS = 20_000;
+/** The SAIPEN command line. Its background service is another script and owns no journal. */
+const SAIPEN_COMMAND = /[\\/]saipen\.py\b/i;
 
 export interface ZaicodeSaipenFolderWorld {
   homeDir: string;
   saipenHome(projectPath: string): Promise<string | null>;
   now(): number;
+  /** When each SAIPEN command that runs now was started, in any project. */
+  saipenCommands(): Promise<number[]>;
 }
 
 const REAL_WORLD: ZaicodeSaipenFolderWorld = {
   homeDir: homedir(),
   saipenHome: (projectPath) => resolveZaicodeSaipenHome(projectPath),
   now: () => Date.now(),
+  saipenCommands: listSaipenCommands,
 };
 
 interface SaipenFolder {
@@ -49,7 +52,7 @@ async function saipenFolderOf(
   if (!info?.isDirectory()) return null;
   const identity = JSON.stringify([path, String(info.dev), String(info.ino), String(info.birthtimeNs)]);
   if (await isShared(project, path, world)) return { path, identity, refusal: "shared" };
-  return { path, identity, refusal: (await isBeingWritten(path, world.now())) ? "busy" : null };
+  return { path, identity, refusal: (await isInUse(path, world)) ? "busy" : null };
 }
 
 /**
@@ -68,7 +71,19 @@ async function isShared(
   return isInside(home, project) && (sameFolder(home, project) || isInside(home, folder));
 }
 
-async function isBeingWritten(folder: string, now: number): Promise<boolean> {
+/**
+ * A SAIPEN command holds `locks/core.lock` open as long as it writes, however long that
+ * takes, and the system lets go of it when the command dies. Windows does not move a
+ * folder with an open file in it, so moving this one onto itself asks the system and
+ * changes nothing.
+ *
+ * One command lets go of the lock while it lives: a release waiting for its checks. Its
+ * journal stays in `recovery/ops`. That journal is dead when no SAIPEN command runs that
+ * is as old as it; a stuck project is a good reason to start fresh.
+ */
+async function isInUse(folder: string, world: ZaicodeSaipenFolderWorld): Promise<boolean> {
+  const held = await rename(folder, folder).then(() => false, () => true);
+  if (held) return true;
   const ops = join(folder, "recovery", "ops");
   let names: string[];
   try {
@@ -76,11 +91,55 @@ async function isBeingWritten(folder: string, now: number): Promise<boolean> {
   } catch (error) {
     return (error as NodeJS.ErrnoException).code !== "ENOENT";
   }
+  if (names.length === 0) return false;
+  let newest = 0;
   for (const name of names) {
     const info = await stat(join(ops, name)).catch(() => null);
-    if (!info || now - info.mtimeMs < LIVE_JOURNAL_MS) return true;
+    if (!info || world.now() - info.mtimeMs < YOUNG_JOURNAL_MS) return true;
+    newest = Math.max(newest, info.mtimeMs);
   }
-  return false;
+  const commands = await world.saipenCommands().catch(() => null);
+  return commands === null || commands.some((startedAt) => startedAt <= newest);
+}
+
+export function listSaipenCommands(): Promise<number[]> {
+  const [file, args] =
+    process.platform === "win32"
+      ? [
+          join(process.env.SystemRoot || "C:\\Windows", "System32/WindowsPowerShell/v1.0/powershell.exe"),
+          [
+            "-NoLogo",
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "$ErrorActionPreference='Stop'; Get-CimInstance Win32_Process | Where-Object CommandLine | " +
+              "ForEach-Object { $_.CreationDate.ToUniversalTime().ToString('o') + ' ' + ($_.CommandLine -replace '\\s+', ' ') }",
+          ],
+        ]
+      : ["ps", ["-eo", "lstart=,args="]];
+  return new Promise((resolve, reject) => {
+    execFile(
+      file as string,
+      args as string[],
+      {
+        encoding: "utf8",
+        env: { ...process.env, LC_ALL: "C" },
+        maxBuffer: 32 * 1024 * 1024,
+        timeout: PROCESS_LIST_TIMEOUT_MS,
+        windowsHide: true,
+      },
+      (error, stdout) => (error ? reject(error) : resolve(parseSaipenCommands(stdout))),
+    );
+  });
+}
+
+/** Each line is the start time of a process and its command line. */
+export function parseSaipenCommands(table: string): number[] {
+  return table
+    .split(/\r?\n/)
+    .filter((line) => SAIPEN_COMMAND.test(line))
+    .map((line) => Date.parse(/^\s*(\d{4}-\S+|(?:\S+\s+){4}\d{4})/.exec(line)?.[1] ?? ""))
+    .map((startedAt) => (Number.isNaN(startedAt) ? 0 : startedAt));
 }
 
 /** `child` is `parent` or lies below it. */
@@ -131,6 +190,12 @@ export async function inspectZaicodeSaipenFolder(
 /**
  * Moves `.saipen/` to the Recycle Bin, which is also the way back. The checks
  * run again here: the folder may have changed while the dialog was open.
+ *
+ * A command that starts after these checks is met by Windows itself: the bin takes the
+ * folder in one move, and refuses all of it while a file in it is open (measured with
+ * `shell.trashItem` and a held `core.lock`: "Operation was aborted", nothing moved).
+ * What cannot be excluded is a folder put in this one's place in the last millisecond;
+ * that one would be in the bin, not lost.
  */
 export async function trashZaicodeSaipenFolder(
   projectPath: string,
