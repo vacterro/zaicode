@@ -13160,6 +13160,22 @@ const enUS: Record<string, string> = {
   "zaicode.recovery.badge.resuming": "resuming",
   "zaicode.recovery.badge.stopped": "stopped",
   "zaicode.recovery.badge.held": "held",
+  "zcode.error.model.cancelled": "The model request was cancelled.",
+  "zcode.error.model.timedOut": "The model did not answer in time.",
+  "zcode.error.model.rateLimited": "The provider limits how often you may ask. Wait a little.",
+  "zcode.error.model.overloaded": "The provider is overloaded right now.",
+  "zcode.error.model.signIn": "The provider did not accept the sign-in or key.",
+  "zcode.error.model.tooLong": "The conversation is longer than this model can read.",
+  "zcode.error.model.rejected": "The provider rejected the request.",
+  "zcode.error.model.server": "The provider's server reported an error.",
+  "zcode.error.model.tls": "The secure connection to the provider failed.",
+  "zcode.error.model.proxy": "The connection to the provider through the proxy failed.",
+  "zcode.error.model.network": "No connection to the provider.",
+  "zcode.error.model.failed": "The model request failed.",
+  "zaicode.freeModels.addedOne": "Today free model {model} added to SAIFREN",
+  "zaicode.freeModels.addedMany": "Today {count} free models added to SAIFREN",
+  "zaicode.freeModels.more": "{list}, +{count} more",
+  "zaicode.autoGoalTail.reason.stopped": "you stopped this session; it goes on when you do",
 };
 
 export default enUS;

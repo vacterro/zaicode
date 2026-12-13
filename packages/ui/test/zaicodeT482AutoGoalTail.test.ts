@@ -17,6 +17,7 @@ const base = {
   projectDisabled: false,
   running: false,
   waiting: false,
+  stopped: false,
   failed: false,
   goalOpen: false,
   goalTerminal: false,
@@ -25,6 +26,23 @@ const base = {
   inFlight: false,
   waitingOperator: false,
 };
+
+test("T-802: Stop holds the tail; it never opens a goal over a turn the operator cut", async () => {
+  const tail = await load(11);
+  assert.equal(tail.zaicodeAutoGoalTailShouldDispatch(base).dispatch, true);
+  const held = tail.zaicodeAutoGoalTailShouldDispatch({ ...base, stopped: true });
+  assert.equal(held.dispatch, false);
+  assert.equal(held.reasonId, "zaicode.autoGoalTail.reason.stopped");
+  const { readFileSync } = await import("node:fs");
+  const owner = readFileSync(
+    new URL("../src/zaicode/zaicodeAutoGoalTail.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(owner, /stopped: brief\.manuallyStopped/);
+  assert.match(owner, /running: brief\.running \|\| brief\.interrupted \|\| brief\.crashCut/);
+  assert.match(owner, /if \(brief\.manuallyStopped\) sawTurnEnd\.delete/);
+  assert.match(owner, /live\.waiting \|\| live\.manuallyStopped\) return false/);
+});
 
 test("T-482: one dynamic, durable, target-isolated typed goal tail", async () => {
   const first = await load(1);

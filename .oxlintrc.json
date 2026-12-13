@@ -112,7 +112,8 @@
     {
       "files": ["packages/ui/src/ChatErrorBanner.tsx"],
       "rules": {
-        "max-lines": ["error", { "max": 415, "skipBlankLines": true, "skipComments": true }]
+        // T-802: a held goal after Stop, a Stop beside Send; re-measured at 418 counted lines.
+        "max-lines": ["error", { "max": 418, "skipBlankLines": true, "skipComments": true }]
       }
     },
     {
@@ -537,7 +538,8 @@
       // T-798: re-measured at the current tree.
       "files": ["packages/ui/src/zaicode/zaicodeAutoGoalTail.ts"],
       "rules": {
-        "max-lines": ["error", { "max": 433, "skipBlankLines": true, "skipComments": true }]
+        // T-802: a held goal after Stop, a Stop beside Send; re-measured at 437 counted lines.
+        "max-lines": ["error", { "max": 437, "skipBlankLines": true, "skipComments": true }]
       }
     },
     {

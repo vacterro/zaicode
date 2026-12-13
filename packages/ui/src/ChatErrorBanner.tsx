@@ -36,6 +36,7 @@ import {
   isSuspiciousEmptyModelResultMessage,
   resolveOffPeakTicketExpiredBusinessCode,
 } from "@/lib/providerBusinessError.js";
+import { modelFailureMessageId } from "@/lib/modelFailureWords.js";
 import type { ZCodeUiError } from "@/lib/zcodeUiError.js";
 
 const HISTORICAL_MODEL_UNAVAILABLE_MESSAGES = [
@@ -96,9 +97,11 @@ export function resolveChatErrorBannerDisplayMessage(
     return intl.formatMessage({ id: "zcode.error.modelSuspiciousEmpty" });
   }
 
-  return error.code && LOCALIZED_ERROR_CODES.has(error.code)
-    ? intl.formatMessage({ id: `zcode.error.${error.code}` })
-    : error.message;
+  if (error.code && LOCALIZED_ERROR_CODES.has(error.code)) {
+    return intl.formatMessage({ id: `zcode.error.${error.code}` });
+  }
+  const failureId = modelFailureMessageId(error.message);
+  return failureId ? intl.formatMessage({ id: failureId }) : error.message;
 }
 
 export function shouldSuppressChatErrorBanner(

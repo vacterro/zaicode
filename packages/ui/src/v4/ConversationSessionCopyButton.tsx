@@ -15,6 +15,8 @@ export interface ConversationSessionCopyAction {
 
 const BUTTON_CLASS =
   "flex min-w-6 shrink-0 items-center justify-center gap-1 border border-border px-1 py-1 text-ui-xs hover:bg-hover focus-visible:outline focus-visible:outline-1 disabled:opacity-50";
+/** One line, or none: a fixed width broke longer languages into two rows. */
+const WORD_CLASS = "whitespace-nowrap @max-[1000px]/transcript:hidden";
 
 function toneFor(status: SessionCopyState["status"]): string {
   return status === "copied"
@@ -30,27 +32,26 @@ function toneFor(status: SessionCopyState["status"]): string {
  */
 export function ConversationSessionCopyButton({
   action,
+  iconsOnly = false,
 }: {
   action: ConversationSessionCopyAction;
+  /** The quiet header (T-802): the words stay in the tooltip and the accessible name. */
+  iconsOnly?: boolean;
 }) {
   const { intl } = useZCodeIntl();
-  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
+  const fmt = (id: string, values?: Record<string, string | number>) =>
+    intl.formatMessage({ id }, values);
   const { state } = action;
   const save = action.saveState;
   const reading = state.status === "reading";
   const saving = save?.status === "reading";
   const hint =
-    state.detail ??
-    (reading
-      ? fmt("zaicode.forensic.reading")
-      : fmt("zaicode.forensic.copyHint"));
+    state.detail ?? (reading ? fmt("zaicode.forensic.reading") : fmt("zaicode.forensic.copyHint"));
   const Icon =
     state.status === "copied" ? CheckIcon : state.status === "error" ? AlertCircleIcon : CopyIcon;
   const saveHint =
     save?.detail ??
-    (saving
-      ? fmt("zaicode.forensic.savingHint")
-      : fmt("zaicode.forensic.saveHint"));
+    (saving ? fmt("zaicode.forensic.savingHint") : fmt("zaicode.forensic.saveHint"));
   const saveIcon =
     save?.status === "copied"
       ? CheckIcon
@@ -72,7 +73,7 @@ export function ConversationSessionCopyButton({
         className={cn(BUTTON_CLASS, toneFor(state.status))}
       >
         <Icon className="size-3 shrink-0" />
-        <span className="w-28 @max-[1000px]/transcript:hidden">
+        <span className={iconsOnly ? "hidden" : WORD_CLASS}>
           {reading
             ? fmt("zaicode.forensic.reading")
             : state.status === "copied"
@@ -98,7 +99,7 @@ export function ConversationSessionCopyButton({
           className={cn(BUTTON_CLASS, toneFor(save?.status ?? "idle"))}
         >
           <SaveIcon className="size-3 shrink-0" />
-          <span className="w-24 @max-[1000px]/transcript:hidden">
+          <span className={iconsOnly ? "hidden" : WORD_CLASS}>
             {saving
               ? fmt("zaicode.forensic.saving")
               : save?.status === "copied"

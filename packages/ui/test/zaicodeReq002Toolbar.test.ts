@@ -81,7 +81,15 @@ test("REQ-002: STOP and SEND occupy a stable right-edge primary action slot", ()
   const slotIdx = composer.indexOf('data-zaicode-primary-action-slot="true"');
   assert.ok(slotIdx > 0, "slot exists");
   const slotContent = composer.slice(slotIdx, slotIdx + 1500);
-  assert.match(slotContent, /TID_V4_STOP/, "STOP button sits inside primary action slot");
+  assert.match(slotContent, /showStopControl \? \(\s*stopButton/, "STOP button sits inside primary action slot");
+  const stopIdx = composer.indexOf("const stopButton = useMemo");
+  assert.match(composer.slice(stopIdx, stopIdx + 700), /TID_V4_STOP[\s\S]*size-8 shrink-0/, "one stop button");
+  // T-802: with a draft typed the corner is Send, and the running turn keeps a visible Stop.
+  assert.match(
+    composer,
+    /\{canStop && !showStopControl \? stopButton : null\}\s*\{primaryActionNode\}/,
+    "a draft never hides Stop",
+  );
   assert.match(slotContent, /TID_V4_COMPOSER_SEND/, "SEND button sits inside primary action slot");
   assert.match(slotContent, /size-8 shrink-0/, "both actions share fixed non-drifting dimension");
 });
@@ -106,7 +114,7 @@ test("T-298: the primary action is a sibling of the shrinking controls, pinned r
   assert.match(editor, /className="ml-auto flex min-w-0 flex-1 flex-wrap items-center justify-end gap-1\.5"/, "the trailing cluster still wraps before displacing the primary action");
 
   const composer = source("v4/ConversationComposer.tsx");
-  assert.match(composer, /primaryAction=\{primaryActionNode\}/, "the composer passes its primary action");
+  assert.match(composer, /primaryAction=\{[\s\S]{0,600}primaryActionNode/, "the composer passes its primary action");
   assert.match(composer, /submitControl=\{submitControlsNode\}/, "model cluster and primary action are separate nodes");
   assert.ok(
     composer.indexOf("const primaryActionNode") > composer.indexOf("const submitControlsNode"),

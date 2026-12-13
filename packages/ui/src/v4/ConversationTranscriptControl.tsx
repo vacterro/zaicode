@@ -242,7 +242,9 @@ export function ConversationTranscriptControl({
           </PopoverContent>
         </Popover>
       </div>
-      {sessionCopyAction ? <ConversationSessionCopyButton action={sessionCopyAction} /> : null}
+      {sessionCopyAction ? (
+        <ConversationSessionCopyButton action={sessionCopyAction} iconsOnly={menuOnly} />
+      ) : null}
     </div>
   );
 }

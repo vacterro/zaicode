@@ -139,8 +139,9 @@ test("SRC-161:REQ-009 + T-277: the chips live in the transcript row, a real layo
   // Exactly one lane, one mount, one import (no duplicate bars).
   assert.equal(timeline.match(/<ConversationTurnNavStrip/g)?.length, 1, "exactly one strip in the timeline");
   assert.equal(timeline.match(/from "@\/v4\/ConversationTurnNavStrip\.js"/g)?.length, 1, "one import");
-  // Product mode only: the classic ZAICODE timeline is untouched.
-  assert.match(timeline, /\{isZaicodeProductMode\(\) \? \(\s*<div\s+data-zaicode-transcript-row="true"/);
+  // Product mode only: the classic ZAICODE timeline is untouched. A draft has no transcript
+  // and so no row of transcript controls (T-802).
+  assert.match(timeline, /\{isZaicodeProductMode\(\) && sessionKey !== "draft" \? \(\s*<div\s+data-zaicode-transcript-row="true"/);
 });
 test("SRC-139 + REQ-009: the accessible name reuses the navigator's jump key (no locale sweep)", () => {
   const strip = source("v4/ConversationTurnNavStrip.tsx");

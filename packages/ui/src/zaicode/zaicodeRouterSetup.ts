@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { zaicodeActiveText } from "../i18n/activeText.js";
 
 /**
  * Renderer half of the zero-setup router (SRC-035, T-46): what the main
@@ -206,16 +207,19 @@ export function describeZaicodeFreeModelsAdded(
 ): { title: string; body: string } | null {
   if (added.length === 0) return null;
   const first = added[0]!;
+  const list = added
+    .slice(0, 6)
+    .map((entry) => `${entry.id} (${entry.provider})`)
+    .join(", ");
   return {
     title:
       added.length === 1
-        ? `Today free model ${first.id} added to SAIFREN`
-        : `Today ${added.length} free models added to SAIFREN`,
-    body: added
-      .slice(0, 6)
-      .map((entry) => `${entry.id} (${entry.provider})`)
-      .join(", ")
-      .concat(added.length > 6 ? `, +${added.length - 6} more` : ""),
+        ? zaicodeActiveText("zaicode.freeModels.addedOne", { model: first.id })
+        : zaicodeActiveText("zaicode.freeModels.addedMany", { count: added.length }),
+    body:
+      added.length > 6
+        ? zaicodeActiveText("zaicode.freeModels.more", { list, count: added.length - 6 })
+        : list,
   };
 }
 

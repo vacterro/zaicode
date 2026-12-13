@@ -60,5 +60,5 @@ test("T830-N4: a small provider is one line of shared columns, and its id is in 
   );
   assert.match(row, /col-span-2 grid grid-cols-subgrid/);
   assert.match(row, /title=\{decodeCustomModelValue\(item\.value\)\?\.modelName/);
-  assert.match(source, /grid-cols-\[fit-content\(12rem\)_minmax\(0,1fr\)\]/);
+  assert.match(source, /grid-cols-\[fit-content\(9rem\)_minmax\(0,1fr\)\]/);
 });

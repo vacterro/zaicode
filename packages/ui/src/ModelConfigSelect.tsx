@@ -596,7 +596,7 @@ export const ModelConfigSelect = memo(function ModelConfigSelectComponent({
             <div
               className={
                 rows
-                  ? "grid grid-cols-[fit-content(12rem)_minmax(0,1fr)] gap-x-1 gap-y-0.5"
+                  ? "grid grid-cols-[fit-content(9rem)_minmax(0,1fr)] gap-x-1 gap-y-0.5"
                   : "contents"
               }
               data-zaicode-model-rows={rows ? "true" : undefined}

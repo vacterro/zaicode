@@ -12844,6 +12844,22 @@ const zhCN: Record<string, string> = {
   "zaicode.recovery.badge.resuming": "恢复中",
   "zaicode.recovery.badge.stopped": "已停止",
   "zaicode.recovery.badge.held": "已挂起",
+  "zcode.error.model.cancelled": "模型请求已取消。",
+  "zcode.error.model.timedOut": "模型未及时响应。",
+  "zcode.error.model.rateLimited": "提供商限制了请求频率。请稍等。",
+  "zcode.error.model.overloaded": "提供商当前过载。",
+  "zcode.error.model.signIn": "提供商未接受登录或密钥。",
+  "zcode.error.model.tooLong": "对话长度超出此模型可读取的范围。",
+  "zcode.error.model.rejected": "提供商拒绝了请求。",
+  "zcode.error.model.server": "提供商的服务器报告了错误。",
+  "zcode.error.model.tls": "与提供商的安全连接失败。",
+  "zcode.error.model.proxy": "通过代理连接提供商失败。",
+  "zcode.error.model.network": "无法连接到提供商。",
+  "zcode.error.model.failed": "模型请求失败。",
+  "zaicode.freeModels.addedOne": "今天已将免费模型 {model} 添加到 SAIFREN",
+  "zaicode.freeModels.addedMany": "今天已将 {count} 个免费模型添加到 SAIFREN",
+  "zaicode.freeModels.more": "{list}，另有 {count} 个",
+  "zaicode.autoGoalTail.reason.stopped": "你停止了此会话；你继续后它才会接着运行",
 };
 
 export default zhCN;

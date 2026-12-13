@@ -48,6 +48,48 @@ fs.mkdirSync(tempBase, { recursive: true });
 const profile = fs.mkdtempSync(path.join(tempBase, "zaicode-t414-"));
 const workspacePath = process.env.T414_WORKSPACE || path.join(profile, "project");
 fs.mkdirSync(workspacePath, { recursive: true });
+if (!process.env.T414_WORKSPACE) {
+  // The SAIPEN strip is half of what is measured, and it belongs to a SAIPEN project.
+  fs.mkdirSync(path.join(workspacePath, ".saipen"), { recursive: true });
+  fs.writeFileSync(
+    path.join(workspacePath, ".saipen", "STATE.md"),
+    "phase: IMPLEMENT\ntask: T-001 measure the message box\nnext_action: PHASE IMPLEMENT T-001\n",
+  );
+  fs.writeFileSync(path.join(workspacePath, ".saipen", "MANIFEST.json"), '{"schema_version":1}');
+}
+
+// T-826: a fresh profile has no model and stops at the sign-in screen, where there is no
+// composer to measure. A local entry with nothing behind it opens the workspace; the
+// probe never sends a message.
+const stubModel = {
+  id: "stub-model",
+  name: "Claude Opus 5.5",
+  attachment: true,
+  tool_call: true,
+  limit: { context: 200000, output: 8192 },
+  modalities: { input: ["text", "image"], output: ["text"] },
+  kinds: ["openai-compatible"],
+  defaultKind: "openai-compatible",
+};
+fs.mkdirSync(path.join(profile, ".zaicode", "v2"), { recursive: true });
+fs.writeFileSync(
+  path.join(profile, ".zaicode", "v2", "config.json"),
+  JSON.stringify({
+    provider: {
+      stub: {
+        id: "stub",
+        name: "Stub",
+        kind: "openai-compatible",
+        apiFormat: "openai-chat-completions",
+        apiKeyRequired: false,
+        source: "custom",
+        enabled: true,
+        options: { baseURL: "http://127.0.0.1:9/v1", apiKey: "stub" },
+        models: { "stub-model": stubModel },
+      },
+    },
+  }),
+);
 
 const PROBE = () => {
   const r2 = (v) => Math.round(v * 100) / 100;
@@ -225,6 +267,13 @@ async function main() {
     ZCODE_DESKTOP_SESSION_DATA_DIR: path.join(profile, "session"),
     ZCODE_DATA_BASE_DIR: profile,
     ZCODE_HOME: path.join(profile, ".zcode"),
+    // Set by the launcher for the real app; it decides which settings folder is read.
+    ZCODE_ZAICODE_MODE: "1",
+    // Without these the app finds the operator's own ~/.zaicode beside the throw-away one.
+    HOME: profile,
+    USERPROFILE: profile,
+    APPDATA: path.join(profile, "AppData", "Roaming"),
+    LOCALAPPDATA: path.join(profile, "AppData", "Local"),
   };
   delete env.TZ;
   const app = await _electron.launch({
@@ -258,11 +307,26 @@ async function main() {
   if (!page) throw new Error("no renderer window");
   await requiet();
   await page.waitForFunction(() => document.body.innerText.trim().length > 100, null, { timeout: 300000 });
-  await until(
-    () => page.evaluate(() => Boolean(document.querySelector("[data-zaicode-composer-toolbar]"))),
-    60000,
-    "composer toolbar",
-  );
+  const pictured = async (error) => {
+    await page.screenshot({ path: path.join(outDir, `${label}-failed.png`) }).catch(() => {});
+    throw error;
+  };
+  // A fresh profile starts on the home page; the message box belongs to a task.
+  const openTask = () =>
+    until(
+      async () => {
+        if (await page.locator("[data-zaicode-composer-toolbar]").count()) return true;
+        const start = page.locator(
+          '[data-testid="v4-new-session"], [data-testid="v4-session-new"], [data-testid="v4-new-task"]',
+        );
+        if (await start.count()) await start.first().click({ timeout: 5000 }).catch(() => {});
+        await sleep(1200);
+        return false;
+      },
+      90000,
+      "composer toolbar",
+    );
+  await openTask().catch(pictured);
   await sleep(3000);
 
   const setMode = async (mode) => {
@@ -279,6 +343,7 @@ async function main() {
     await page.reload({ waitUntil: "domcontentloaded" }).catch(() => {});
     await requiet();
     await page.waitForFunction(() => document.body.innerText.trim().length > 100, null, { timeout: 300000 });
+    await openTask();
     await until(
       () =>
         page.evaluate(
@@ -291,7 +356,7 @@ async function main() {
         ),
       60000,
       `strip ${mode}`,
-    );
+    ).catch(pictured);
     await sleep(2000);
   };
 

@@ -34,7 +34,9 @@ type Tail = typeof import("../src/zaicode/zaicodeAutoGoalTail.js");
 let loadSeq = 0;
 function freshSupervisor(): Promise<Supervisor> {
   loadSeq += 1;
-  return import(`../src/zaicode/zaicodeGoalSupervisor.js?append-goal=${loadSeq}`) as Promise<Supervisor>;
+  return import(
+    `../src/zaicode/zaicodeGoalSupervisor.js?append-goal=${loadSeq}`
+  ) as Promise<Supervisor>;
 }
 function freshTail(): Promise<Tail> {
   loadSeq += 1;
@@ -72,7 +74,11 @@ test("APPEND: an ordinary addition re-derives the live goal intent, so fresh doe
     fresh: true,
   });
 
-  assert.equal(appended.created, false, "the append is the SAME logical goal, not a new generation");
+  assert.equal(
+    appended.created,
+    false,
+    "the append is the SAME logical goal, not a new generation",
+  );
   assert.equal(appended.intent.intentId, running.intent.intentId);
   assert.equal(
     appended.intent.continuations,
@@ -132,6 +138,7 @@ test("APPEND: one tail per target, and no second /goal while a goal is open", as
     projectDisabled: false,
     running: false,
     waiting: false,
+    stopped: false,
     failed: false,
     goalOpen: true,
     goalTerminal: false,

@@ -28,6 +28,7 @@ const { loadLocaleMessages } = await import("../src/i18n/localeMessages.js");
 const { getZaicodeRecoveryStatus } = await import("../src/zaicode/zaicodeBackgroundSupervisor.js");
 const { ZAICODE_RECOVERY_BADGES, zaicodeRecoveryReason, zaicodeRecoveryReasonOf } =
   await import("../src/zaicode/zaicodeRecoveryWords.js");
+const { modelFailureMessageId } = await import("../src/lib/modelFailureWords.js");
 const { ZaicodeAutoRetryNotice } = await import("../src/zaicode/ZaicodeAutoRetryNotice.js");
 type Brief = Parameters<typeof getZaicodeRecoveryStatus>[0];
 
@@ -130,6 +131,49 @@ test("T826-W2: every state the operator can meet carries its cause", () => {
     }).why?.values,
     { count: 3 },
   );
+});
+
+test("T826-W5: a refused key is named as one, not as a bad request", () => {
+  const refused = (reason: string) =>
+    getZaicodeRecoveryStatus(
+      brief({
+        failed: true,
+        failure: {
+          code: "ProviderNotConfigured",
+          reason,
+          retryable: false,
+          at: 1,
+        } as unknown as Brief["failure"],
+      }),
+      { now: 100_000 },
+    );
+  assert.equal(refused("auth_failed").status, "WAITING_AUTHORIZATION");
+  assert.equal(refused("auth_failed").why?.id, "zaicode.recovery.reason.authorization");
+  assert.notEqual(refused("unknown").status, "WAITING_AUTHORIZATION");
+});
+
+test("T826-W6: the classifier's own sentences are shown in the operator's language", () => {
+  const classifier = readFileSync(
+    new URL(
+      "../../../apps/zcode-cli/packages/adapters/src/model/failure-classifier.ts",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  const sentences = new Set(
+    [...classifier.matchAll(/"((?:Model|Provider|TLS|Proxy|Network) [^"]+\.)"/g)].map((m) => m[1]!),
+  );
+  assert.ok(sentences.size >= 13, `only ${sentences.size} sentences found`);
+  for (const sentence of sentences) {
+    // A broken provider setup explains itself; the rest is named.
+    if (sentence === "Model request configuration is invalid.") continue;
+    const id = modelFailureMessageId(sentence);
+    assert.ok(id, `no words for: ${sentence}`);
+    for (const [locale, catalog] of Object.entries(MESSAGES)) {
+      assert.ok(catalog[id]?.trim(), `${locale}: ${id}`);
+    }
+  }
+  assert.equal(modelFailureMessageId("insufficient credits on this key"), null);
 });
 
 test("T826-W3: the notice of a refused request speaks the operator's language", async () => {

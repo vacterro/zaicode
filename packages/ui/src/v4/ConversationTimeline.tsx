@@ -39,7 +39,15 @@ import { ConversationTurnNavigator } from "@/v4/ConversationTurnNavigator.js";
 // navigator, so there is one way to address a row, and nothing new is stored to go stale.
 import { ConversationTurnNavStrip } from "@/v4/ConversationTurnNavStrip.js";
 import { useZaicodeUiPrefs } from "@/zaicode/zaicodeUiPrefs.js";
-import { TranscriptViewContext, isExpandedTranscriptView, isSectionsTranscriptView, isUnboundedTranscriptView, projectTranscriptRows, resolveTranscriptSections, transcriptViewName } from "@/lib/transcriptView.js";
+import {
+  TranscriptViewContext,
+  isExpandedTranscriptView,
+  isSectionsTranscriptView,
+  isUnboundedTranscriptView,
+  projectTranscriptRows,
+  resolveTranscriptSections,
+  transcriptViewName,
+} from "@/lib/transcriptView.js";
 import { ConversationTranscriptControl } from "@/v4/ConversationTranscriptControl.js";
 import { ZaicodeSaipenLiveStatusStrip } from "@/zaicode/ZaicodeSaipenLiveStatusStrip.js";
 import type { ConversationSessionCopyAction } from "@/v4/ConversationSessionCopyButton.js";
@@ -413,9 +421,13 @@ function ConversationTimelineImpl({
   const preferredTranscriptView = useZaicodeUiPrefs((state) => state.transcriptView);
   const updateUiPrefs = useZaicodeUiPrefs((state) => state.update);
   const transcriptView = useMemo(
-    () => isZaicodeProductMode()
-      ? resolveTranscriptSections(preferredTranscriptView, Boolean(suppliedRowContext.messageStreamShowReasoning))
-      : "compact" as const,
+    () =>
+      isZaicodeProductMode()
+        ? resolveTranscriptSections(
+            preferredTranscriptView,
+            Boolean(suppliedRowContext.messageStreamShowReasoning),
+          )
+        : ("compact" as const),
     [preferredTranscriptView, suppliedRowContext.messageStreamShowReasoning],
   );
   const rowContext = useMemo(
@@ -425,9 +437,14 @@ function ConversationTimelineImpl({
         : {
             ...suppliedRowContext,
             transcriptView,
-            messageStreamShowReasoning: isSectionsTranscriptView(transcriptView) ? transcriptView.sections.thoughts.visible : isExpandedTranscriptView(transcriptView),
+            messageStreamShowReasoning: isSectionsTranscriptView(transcriptView)
+              ? transcriptView.sections.thoughts.visible
+              : isExpandedTranscriptView(transcriptView),
             messageStreamShowTodos: isSectionsTranscriptView(transcriptView)
-              ? transcriptView.sections.tools.visible && (transcriptView.expanded || (preferredTranscriptView === "compact" && Boolean(suppliedRowContext.messageStreamShowTodos)))
+              ? transcriptView.sections.tools.visible &&
+                (transcriptView.expanded ||
+                  (preferredTranscriptView === "compact" &&
+                    Boolean(suppliedRowContext.messageStreamShowTodos)))
               : isExpandedTranscriptView(transcriptView),
           },
     [suppliedRowContext, transcriptView, preferredTranscriptView],
@@ -437,7 +454,7 @@ function ConversationTimelineImpl({
     [rows, transcriptView],
   );
   const failedToolNames =
-    (isSectionsTranscriptView(transcriptView) && !transcriptView.sections.tools.visible)
+    isSectionsTranscriptView(transcriptView) && !transcriptView.sections.tools.visible
       ? rows.flatMap((row) =>
           row.kind === "toolCall" && row.status === "error" ? [row.toolName] : [],
         )
@@ -1761,14 +1778,17 @@ function ConversationTimelineImpl({
     <div
       ref={timelineRootRef}
       data-transcript-view={transcriptViewName(transcriptView)}
-      data-transcript-scroll-tools={isUnboundedTranscriptView(transcriptView, "tools") ? "off" : "on"}
+      data-transcript-scroll-tools={
+        isUnboundedTranscriptView(transcriptView, "tools") ? "off" : "on"
+      }
       className="relative flex min-h-0 flex-1 flex-col"
     >
       {/* ZAICODE: one row above the scroller carries every transcript control: the view
           choice, loading earlier messages and the two jump chips, spread evenly. The right
           end stays free for the status dock (todo gauge, changes), which publishes its width
-          as --zaicode-status-lane and sits at this row's height. */}
-      {isZaicodeProductMode() ? (
+          as --zaicode-status-lane and sits at this row's height. A draft has no transcript,
+          so it has no row of transcript controls either. */}
+      {isZaicodeProductMode() && sessionKey !== "draft" ? (
         <div
           data-zaicode-transcript-row="true"
           className="@container/transcript flex min-h-10 shrink-0 items-center justify-evenly gap-x-1 border-b border-border py-1 pl-3 text-ui-xs"
@@ -1793,7 +1813,11 @@ function ConversationTimelineImpl({
               }}
             >
               <span className="block truncate">
-                {intl.formatMessage({ id: loadingOlder ? "zaicode.conversation.loadingEarlier" : "zaicode.conversation.loadEarlier" })}
+                {intl.formatMessage({
+                  id: loadingOlder
+                    ? "zaicode.conversation.loadingEarlier"
+                    : "zaicode.conversation.loadEarlier",
+                })}
               </span>
             </button>
           ) : null}
@@ -1814,7 +1838,10 @@ function ConversationTimelineImpl({
       ) : null}
       {failedToolNames.length > 0 ? (
         <div role="alert" className="shrink-0 px-3 py-1 text-ui-xs text-destructive">
-          {intl.formatMessage({ id: "zaicode.conversation.toolFailed" }, { tools: failedToolNames.join(", ") })}
+          {intl.formatMessage(
+            { id: "zaicode.conversation.toolFailed" },
+            { tools: failedToolNames.join(", ") },
+          )}
         </div>
       ) : null}
       {selectionActions ? (

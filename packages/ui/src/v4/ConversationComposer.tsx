@@ -2294,6 +2294,25 @@ function ConversationComposerImpl({
   // controls appearing, disappearing, growing or shrinking to its left cannot
   // shift it. Send and Stop share the same fixed footprint, so switching
   // between them never moves the button's centre.
+  const stopButton = useMemo(
+    () => (
+      <ControlHintTooltip title={stopTooltipTitle} shortcut="Esc">
+        <Button
+          type="button"
+          variant="secondary"
+          size="icon-md"
+          onClick={handleStopClick}
+          data-testid={TID_V4_STOP}
+          aria-label={stopTooltipTitle}
+          className="size-8 shrink-0"
+        >
+          <SquareIcon className="size-4 fill-current" />
+          <span className="sr-only">{stopTooltipTitle}</span>
+        </Button>
+      </ControlHintTooltip>
+    ),
+    [handleStopClick, stopTooltipTitle],
+  );
   const primaryActionNode = useMemo(
     () => (
       <div
@@ -2301,20 +2320,7 @@ function ConversationComposerImpl({
         data-zaicode-primary-action-slot="true"
       >
         {showStopControl ? (
-          <ControlHintTooltip title={stopTooltipTitle} shortcut="Esc">
-            <Button
-              type="button"
-              variant="secondary"
-              size="icon-md"
-              onClick={handleStopClick}
-              data-testid={TID_V4_STOP}
-              aria-label={stopTooltipTitle}
-              className="size-8 shrink-0"
-            >
-              <SquareIcon className="size-4 fill-current" />
-              <span className="sr-only">{stopTooltipTitle}</span>
-            </Button>
-          </ControlHintTooltip>
+          stopButton
         ) : (
           <ControlHintTooltip
             title={resolvedSendTooltipTitle}
@@ -2340,7 +2346,6 @@ function ConversationComposerImpl({
     ),
     [
       canSend,
-      handleStopClick,
       handleSendButtonClick,
       modifierTooltip,
       pending,
@@ -2348,7 +2353,7 @@ function ConversationComposerImpl({
       resolvedSendTooltipTitle,
       sendTooltipOpen,
       showStopControl,
-      stopTooltipTitle,
+      stopButton,
     ],
   );
 
@@ -2560,7 +2565,14 @@ function ConversationComposerImpl({
           showSaipenControls={isZaicodeProductMode()}
           leadingActions={leadingActionsNode}
           submitControl={submitControlsNode}
-          primaryAction={primaryActionNode}
+          primaryAction={
+            // T-802: a typed draft takes the corner for Send; the running turn keeps its Stop
+            // in sight, one step to the left.
+            <span className="flex items-center gap-1">
+              {canStop && !showStopControl ? stopButton : null}
+              {primaryActionNode}
+            </span>
+          }
           className="p-0"
           onChange={handleEditorChange}
           onFocus={handleEditorFocus}

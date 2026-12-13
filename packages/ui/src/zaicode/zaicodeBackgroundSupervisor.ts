@@ -2033,8 +2033,11 @@ export function getZaicodeRecoveryStatus(
   if (brief.failed) {
     const plan = planZaicodeReplayRecovery(brief);
     if (plan?.action === "block") {
-      const status: ZaicodeSessionRecoveryStatus =
-        plan.decision === "BLOCK_UNSAFE_WHOLE_TURN_REPLAY"
+      // A refused key is the provider's 401: the request was fine, the sign-in is not.
+      const keyRefused = plan.rejected === true && brief.failure?.reason === "auth_failed";
+      const status: ZaicodeSessionRecoveryStatus = keyRefused
+        ? "WAITING_AUTHORIZATION"
+        : plan.decision === "BLOCK_UNSAFE_WHOLE_TURN_REPLAY"
           ? "BLOCKED_UNSAFE_REPLAY"
           : plan.decision === "BLOCK_UNKNOWN_OUTCOME"
             ? "BLOCKED_UNKNOWN_OUTCOME"
@@ -2044,7 +2047,9 @@ export function getZaicodeRecoveryStatus(
       return {
         status,
         reason: plan.why,
-        why: zaicodeRecoveryReasonOf(plan.decision, plan.rejected),
+        why: keyRefused
+          ? zaicodeRecoveryReason("authorization")
+          : zaicodeRecoveryReasonOf(plan.decision, plan.rejected),
         lastFailedRoute: brief.model ?? undefined,
         workIdentity: brief.goalObjective ?? undefined,
       };

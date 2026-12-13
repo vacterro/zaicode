@@ -300,6 +300,8 @@ export interface ZaicodeAutoGoalTailFacts {
   running: boolean;
   /** The session waits for the operator's answer. */
   waiting: boolean;
+  /** The operator pressed Stop on the last turn: nothing starts by itself until they do. */
+  stopped: boolean;
   /** The last turn failed: the retry watch owns that, not this owner. */
   failed: boolean;
   /** A goal is already open (manual /goal, scheduler START, an earlier tail). */
@@ -334,6 +336,7 @@ export function zaicodeAutoGoalTailShouldDispatch(facts: ZaicodeAutoGoalTailFact
   if (facts.inFlight) return { dispatch: false, reason: "zaicode.autoGoalTail.reason.inFlight", reasonId: "zaicode.autoGoalTail.reason.inFlight" };
   if (facts.running) return { dispatch: false, reason: "zaicode.autoGoalTail.reason.running", reasonId: "zaicode.autoGoalTail.reason.running" };
   if (facts.waiting) return { dispatch: false, reason: "zaicode.autoGoalTail.reason.waiting", reasonId: "zaicode.autoGoalTail.reason.waiting" };
+  if (facts.stopped) return { dispatch: false, reason: "zaicode.autoGoalTail.reason.stopped", reasonId: "zaicode.autoGoalTail.reason.stopped" };
   if (facts.failed) return { dispatch: false, reason: "zaicode.autoGoalTail.reason.failed", reasonId: "zaicode.autoGoalTail.reason.failed" };
   // T-524 (P0): a verified terminal goal is closed work. A tail armed before or
   // during that goal belongs to it and may never open a second one; only a tail
@@ -473,8 +476,11 @@ export function useZaicodeAutoGoalTail(): void {
         autoGoalOn,
         halted,
         projectDisabled: projectRows[tail.projectKey]?.disabled === true,
-        running: brief.running,
+        // A turn that was cut short has not drained its work; right after a Stop the row still
+        // reads that way, before the stop itself is written down.
+        running: brief.running || brief.interrupted || brief.crashCut,
         waiting: brief.waiting,
+        stopped: brief.manuallyStopped,
         failed: brief.failed,
         goalOpen,
         goalTerminal,
@@ -484,6 +490,8 @@ export function useZaicodeAutoGoalTail(): void {
         waitingOperator: tail.state === "waiting_operator",
       });
       if (!decision.dispatch) {
+        // The turn that ended was cut by Stop; only a turn started after it may spend the tail.
+        if (brief.manuallyStopped) sawTurnEnd.delete(tail.targetKey);
         // The operator's own switches clear the tail (nothing to keep); a real
         // goal block just waits, and the operator keeps reading it.
         if (!autoGoalOn || halted || projectRows[tail.projectKey]?.disabled === true) {
@@ -569,7 +577,7 @@ export function useZaicodeAutoGoalTail(): void {
             if (!liveTail || liveTail.commandId !== claim.tail.commandId || liveTail.state !== "in_flight") {
               return false;
             }
-            if (live.running || live.waiting) return false;
+            if (live.running || live.waiting || live.manuallyStopped) return false;
             if (
               live.goalStatus === "active" ||
               live.goalStatus === "paused" ||
