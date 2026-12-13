@@ -7,6 +7,7 @@ import { copySessionDriftEvidence } from "./zaicodeSessionDriftCopy.js";
 import { exportSessionDriftMarkdown } from "./zaicodeDriftNativeExport.js";
 import { useDriftCaptureStore } from "./zaicodeDriftCaptureStore.js";
 import { joinPath } from "./zaicodeDriftCaptureSupport.js";
+import { uiLocale, zaicodeActiveText } from "@/i18n/activeText.js";
 
 export type SessionCopyState = {
   status: "idle" | "reading" | "copied" | "error";
@@ -103,7 +104,7 @@ export function useZaicodeSessionDriftCopy(target: ZCodeTaskTarget | null, ready
           setView({
             identity,
             status: "copied",
-            detail: `Full forensic · ${result.messages} messages copied (${result.characters.toLocaleString()} characters)`,
+            detail: zaicodeActiveText("zaicode.driftCopy.copied", { messages: result.messages, characters: result.characters.toLocaleString(uiLocale()) }),
           });
       } catch (error) {
         if (run.isCurrent())
@@ -149,8 +150,8 @@ export function useZaicodeSessionDriftCopy(target: ZCodeTaskTarget | null, ready
             identity,
             status: "copied",
             detail: result.clipboard.placed
-              ? `Saved ${result.messages} messages to ${result.path} and put the file on the clipboard`
-              : `Saved ${result.messages} messages to ${result.path} (clipboard file drop unavailable: ${result.clipboard.reason})`,
+              ? zaicodeActiveText("zaicode.driftCopy.savedAndCopied", { messages: result.messages, path: result.path })
+              : zaicodeActiveText("zaicode.driftCopy.savedOnly", { messages: result.messages, path: result.path, reason: result.clipboard.reason }),
           });
       } catch (error) {
         if (run.isCurrent())

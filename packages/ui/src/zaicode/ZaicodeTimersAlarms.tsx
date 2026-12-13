@@ -30,6 +30,7 @@ import {
 } from "./ZaicodeTimerParts.js";
 import { ZaicodeMomentField } from "./ZaicodeTimeFields.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
+import { uiLocale } from "@/i18n/activeText.js";
 
 const TEST_DELAY_S = 3;
 
@@ -354,7 +355,7 @@ export function ZaicodeCalendarTab() {
         <div className="flex flex-col gap-1 border border-border p-1">
           <div className="flex items-center justify-between">
             <TimerButton onClick={() => shift(-1)}>‹</TimerButton>
-            <span className="text-foreground">{new Date(month.year, month.month0, 1).toLocaleString(undefined, { month: "long", year: "numeric" })}</span>
+            <span className="text-foreground">{new Date(month.year, month.month0, 1).toLocaleString(uiLocale(), { month: "long", year: "numeric" })}</span>
             <TimerButton onClick={() => shift(1)}>›</TimerButton>
           </div>
           <div className="grid grid-cols-7 gap-px text-center">
@@ -384,7 +385,7 @@ export function ZaicodeCalendarTab() {
           <TimerButton onClick={() => { setMonth({ year: today.getFullYear(), month0: today.getMonth() }); setDay(today.getDate()); }}>{fmt("zaicode.timers.today")}</TimerButton>
         </div>
         <div className="flex min-w-0 flex-col gap-1">
-          <span className="text-foreground-subtle">{selectedDate.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })} · {fmt("zaicode.timers.eventsCountLine", { count: onDay.length })}</span>
+          <span className="text-foreground-subtle">{selectedDate.toLocaleDateString(uiLocale(), { weekday: "long", day: "numeric", month: "long" })} · {fmt("zaicode.timers.eventsCountLine", { count: onDay.length })}</span>
           <TimerTable timers={onDay} selectedId={selectedId} onSelect={(timer) => setSelectedId(timer.id)} onOpen={editor.edit} now={now} />
           <div className="flex justify-between">
             <RowActions timer={selected} onEdit={() => selected && editor.edit(selected)} />

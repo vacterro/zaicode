@@ -15,6 +15,17 @@ import { CopyableId } from "./ZaicodeDirectorConsolePanels.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import type { DirectorLiveLane, DirectorLiveProjection } from "./zaicodeDirectorLiveProjection.js";
 
+/** What the link to the Host means for a reader; the exact state stays in the hint. */
+const LINK_LABELS: Record<string, string> = {
+  HOST_ATTACHED: "settings.mcp.plugin.connected",
+  HOST_REATTACHED: "settings.mcp.plugin.connected",
+  SNAPSHOT_RESTORED: "zaicode.settings.routerSubscriptions.upToDate",
+  EVENT_REPLAY_COMPLETE: "zaicode.settings.routerSubscriptions.upToDate",
+  RECONNECTING: "zaicode.director.link.reconnecting",
+  HOST_DISCONNECTED: "settings.mcp.plugin.disconnected",
+  SNAPSHOT_UNAVAILABLE: "zaicode.sharedLimits.status.unavailable",
+};
+
 export function DirectorConsoleChrome({
   tabs,
   activeTab,
@@ -47,15 +58,16 @@ export function DirectorConsoleChrome({
   const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   return (
     <>
-      <header className="border border-border bg-surface p-3">
+      <header className="border border-border bg-surface px-2 py-1">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h1 className="text-ui-lg font-semibold text-[#f0c040]">{fmt("zaicode.director.history.title")}</h1>
           <div className="flex flex-wrap items-center gap-2 text-ui-sm">
             <span
               className={`border px-2 py-0.5 font-mono ${effectiveLifecycle === "HOST_DISCONNECTED" || effectiveLifecycle === "SNAPSHOT_UNAVAILABLE" ? "border-destructive text-destructive" : "border-[#a06a20] bg-[#2b2111] text-[#f0c040]"}`}
               data-testid="director-host-lifecycle"
+              title={effectiveLifecycle}
             >
-              {effectiveLifecycle}
+              {LINK_LABELS[effectiveLifecycle] ? fmt(LINK_LABELS[effectiveLifecycle]) : effectiveLifecycle}
             </span>
             {onOpenWindow ? (
               <button
@@ -77,8 +89,8 @@ export function DirectorConsoleChrome({
           {fmt("zaicode.director.history.concurrencyLine", { mode: projection.concurrencyMode ?? fmt("zaicode.director.history.noneValue"), limit: projection.concurrencyMixed ? "mixed" : projection.concurrencyLimit === null ? "∞" : projection.concurrencyLimit, enabled: projection.enabledProjectCount, queued: projection.eligibleQueued, blocked: projection.providerBlocked })}
           {projection.adaptiveUnmeasured ? fmt("zaicode.director.history.adaptiveNote") : ""}
         </p>
-        <details className="mt-1 border border-border bg-background p-1.5 text-ui-caption" data-testid="director-host-details">
-          <summary className="cursor-pointer">{fmt("zaicode.director.history.technicalDetails")}</summary>
+        <details className="mt-1 text-ui-caption" data-testid="director-host-details">
+          <summary className="cursor-pointer text-foreground-subtlest">{fmt("zaicode.director.history.technicalDetails")}</summary>
           <div className="mt-1 grid grid-cols-1 gap-1 md:grid-cols-2">
             {projection.campaignIds.map((campaignId) => (
               <CopyableId key={campaignId} label={fmt("zaicode.director.console.campaign")} value={campaignId} />
@@ -101,12 +113,13 @@ export function DirectorConsoleChrome({
             onClick={() => onSelectTab(name)}
             data-testid={`director-live-tab-${name.toLowerCase()}`}
           >
-            {name}
+            {fmt(`zaicode.director.tab.${name}`)}
           </button>
         ))}
       </nav>
 
-      <section className="grid grid-cols-2 gap-2 md:grid-cols-4 lg:grid-cols-7" data-testid="director-live-counters">
+      {/* One line of numbers, not seven tiles: the band is pinned, so its height is taken from every tab. */}
+      <section className="flex flex-wrap gap-x-4 gap-y-0.5 border border-border bg-surface px-2 py-1 text-ui-sm" data-testid="director-live-counters">
         {([
           ["zaicode.director.history.counterHistorical", projection.historicalIterations],
           ["zaicode.director.history.counterOpen", projection.openIterations],
@@ -116,10 +129,9 @@ export function DirectorConsoleChrome({
           ["zaicode.director.history.counterWaitingExecutors", projection.waitingExecutors],
           ["zaicode.director.history.counterUnconfirmed", projection.unconfirmed],
         ] as const).map(([labelId, value]) => (
-          <div key={labelId} className="border border-border bg-surface p-2">
-            <div className="text-ui-caption text-foreground-subtlest">{fmt(labelId)}</div>
-            <div className="text-ui-lg font-semibold">{value}</div>
-          </div>
+          <span key={labelId} className={value ? "" : "text-foreground-subtlest"}>
+            {fmt(labelId)} <b className="font-semibold">{value}</b>
+          </span>
         ))}
       </section>
     </>

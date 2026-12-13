@@ -72,7 +72,7 @@ export function ZaicodeIntervalTab() {
               className={cn("grid w-full grid-cols-[30px_1fr_auto] gap-1 px-1 text-left hover:bg-hover", rule.id === selectedId && "bg-selected")}
               onClick={() => setSelectedId(rule.id)}
             >
-              <span className={rule.enabled ? "text-[#8fd46a]" : "text-foreground-subtlest"}>{rule.enabled ? "ON" : "OFF"}</span>
+              <span className={rule.enabled ? "text-[#8fd46a]" : "text-foreground-subtlest"}>{fmt(rule.enabled ? "zaicode.automationStatus.onWord" : "zaicode.automationStatus.offWord")}</span>
               <span className="truncate text-foreground">{rule.name}</span>
               <span className="text-right tabular-nums text-foreground-subtle">{zaicodeIntervalWhen(rule, fmt)}</span>
             </button>

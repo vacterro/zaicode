@@ -12,6 +12,7 @@ import { cn } from "@/components/lib/utils.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import type { WorkflowCompletionArtifact } from "./WorkflowArtifactTile.js";
 import { PILL_STAGGER_MS } from "./WorkflowTimeline.js";
+import { uiLocale } from "@/i18n/activeText.js";
 
 /**
  * 产物索引（侧板）：交付物行之后的**其余产物**，一件一行。
@@ -165,7 +166,7 @@ function WorkflowArtifactMoreLine({
       <span className="min-w-0 flex-1 truncate text-foreground-subtle">
         {intl.formatMessage(
           { id: "chat.toolCall.workflow.completion.moreArtifacts" },
-          { count: truncated ? "…" : count.toLocaleString() },
+          { count: truncated ? "…" : count.toLocaleString(uiLocale()) },
         )}
       </span>
       {openable ? (

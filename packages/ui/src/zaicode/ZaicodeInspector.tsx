@@ -19,6 +19,7 @@ import { formatPoolLabel } from "@/zaicode/zaicodeRoutingModel.js";
 import { ZaicodeAgentEditor } from "@/zaicode/ZaicodeAgentEditor.js";
 import { ZaicodeAgentSchedules } from "./ZaicodeSchedulerBits.js";
 import { useZaicodePoolGroups } from "./ZaicodePoolPicker.js";
+import { uiLocale } from "@/i18n/activeText.js";
 
 export interface ZaicodeInspectorProps {
   agent: ZaicodeAgentDefinition | null;
@@ -61,7 +62,7 @@ function agentPoolLabel(agent: ZaicodeAgentDefinition | undefined | null): strin
 }
 
 function formatTime(value: number | undefined): string {
-  return value ? new Date(value).toLocaleString() : "—";
+  return value ? new Date(value).toLocaleString(uiLocale()) : "—";
 }
 
 /** Inspector：选中 agent 或任务的详情，不离开队列即可查看与操作。 */

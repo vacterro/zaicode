@@ -1,3 +1,4 @@
+import { uiLocale } from "@/i18n/activeText.js";
 type MessageFormatter = (descriptor: { id: string }, values?: Record<string, string>) => string;
 
 export function formatRelativeTime(iso: string, formatMessage: MessageFormatter) {
@@ -26,5 +27,5 @@ export function formatRelativeTime(iso: string, formatMessage: MessageFormatter)
       { count: String(Math.floor(diff / day)) },
     );
   }
-  return new Date(iso).toLocaleDateString();
+  return new Date(iso).toLocaleDateString(uiLocale());
 }

@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { ZAICODE_ROUTER_DEFAULT_URL, zaicodeSubscriptionConnectionOf } from "@zcode/shared";
 import type { ProviderSettingsView } from "@zcode/services";
 import { logger } from "@/logger.js";
+import { uiLocale } from "@/i18n/activeText.js";
 
 export const ZAICODE_USAGE_PERIODS = ["today", "24h", "7d", "30d", "60d", "all"] as const;
 export type ZaicodeUsagePeriod = (typeof ZAICODE_USAGE_PERIODS)[number];
@@ -199,7 +200,7 @@ export function zaicodeUsageFreshness(updatedAt: number, now: number): ZaicodeUs
 
 /** The "Updated" label, to the minute: a 1s poll must not rewrite the text every second. */
 export function formatZaicodeUsageUpdated(timestamp: number): string {
-  return new Date(timestamp).toLocaleTimeString(undefined, {
+  return new Date(timestamp).toLocaleTimeString(uiLocale(), {
     hour: "2-digit",
     minute: "2-digit",
     hour12: false,

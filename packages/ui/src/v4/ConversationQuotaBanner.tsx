@@ -7,6 +7,7 @@ import type {
   SessionQuotaBannerKind,
   SessionQuotaBannerState,
 } from "@/v4/sessionQuotaBannerState.js";
+import { uiLocale } from "@/i18n/activeText.js";
 
 const MESSAGE_IDS: Record<SessionQuotaBannerKind, string> = {
   "model-very-low": "chat.quota.startPlan.modelVeryLow",
@@ -36,7 +37,7 @@ function resolveMessageId(state: SessionQuotaBannerState): string {
 
 function formatTokenCount(value: number | null): string {
   if (value === null || !Number.isFinite(value)) return "-";
-  return new Intl.NumberFormat().format(Math.max(0, Math.floor(value)));
+  return new Intl.NumberFormat(uiLocale()).format(Math.max(0, Math.floor(value)));
 }
 
 function formatPercent(value: number | null): string {

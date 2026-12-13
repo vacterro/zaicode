@@ -4,6 +4,7 @@ import { cn } from "@/components/lib/utils.js";
 import { Switch } from "@/components/ui/switch.js";
 import { useZaicodeSchedulerMarks } from "./zaicodeSchedulerMarks.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
+import { uiLocale } from "@/i18n/activeText.js";
 
 /**
  * Two parts of a schedule row (SRC-044 / SRC-046):
@@ -45,7 +46,7 @@ export function ZaicodeSchedulePrompt({ value, onChange }: { value: string; onCh
         data-zaicode-schedule-prompt=""
       />
       {draft.length > 500 ? (
-        <span className="text-right text-foreground-subtlest tabular-nums">{fmt("zaicode.scheduler.conditionsCharacters", { count: draft.length.toLocaleString() })}</span>
+        <span className="text-right text-foreground-subtlest tabular-nums">{fmt("zaicode.scheduler.conditionsCharacters", { count: draft.length.toLocaleString(uiLocale()) })}</span>
       ) : null}
     </div>
   );

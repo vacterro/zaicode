@@ -36,6 +36,7 @@ import { setPendingSettingsSection } from "@/lib/settingsNavigation.js";
 import { useTabStore } from "@/store/TabStoreProvider.js";
 import { ZaicodeIcon } from "./zaicodeIconSlots.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
+import { uiLocale } from "@/i18n/activeText.js";
 
 const buttonClass =
   "border border-border bg-card px-2 py-0.5 text-ui-xs text-foreground hover:bg-hover disabled:opacity-40";
@@ -203,7 +204,7 @@ export function ZaicodeProblipPanel({ className }: { className?: string }) {
       </label>
       <div className="flex flex-col gap-1 border border-border p-1.5 bg-background">
         <div className="flex items-center justify-between text-foreground-subtle">
-          <span>{fmt("zaicode.audio.problip.goalLine", { goal: PROBLIP_GOAL.toLocaleString() })}</span>
+          <span>{fmt("zaicode.audio.problip.goalLine", { goal: PROBLIP_GOAL.toLocaleString(uiLocale()) })}</span>
           <span className="font-mono text-foreground">
             {((stats.total / PROBLIP_GOAL) * 100).toFixed(2)}%
           </span>
@@ -216,10 +217,10 @@ export function ZaicodeProblipPanel({ className }: { className?: string }) {
         </div>
       </div>
       <div className="grid grid-cols-2 gap-x-3 tabular-nums text-foreground-subtle">
-        <span>{fmt("zaicode.audio.problip.todayStat", { count: stats.today.toLocaleString() })}</span>
-        <span>{fmt("zaicode.audio.problip.weekStat", { count: stats.week.toLocaleString() })}</span>
-        <span>{fmt("zaicode.audio.problip.monthStat", { count: stats.month.toLocaleString() })}</span>
-        <span>{fmt("zaicode.audio.problip.totalStat", { count: stats.total.toLocaleString() })}</span>
+        <span>{fmt("zaicode.audio.problip.todayStat", { count: stats.today.toLocaleString(uiLocale()) })}</span>
+        <span>{fmt("zaicode.audio.problip.weekStat", { count: stats.week.toLocaleString(uiLocale()) })}</span>
+        <span>{fmt("zaicode.audio.problip.monthStat", { count: stats.month.toLocaleString(uiLocale()) })}</span>
+        <span>{fmt("zaicode.audio.problip.totalStat", { count: stats.total.toLocaleString(uiLocale()) })}</span>
       </div>
       <div className="flex items-center gap-2">
         <button type="button" className={buttonClass} onClick={stopAllZaicodeAudio} title={fmt("zaicode.audio.problip.stopAllTitle")}>
@@ -551,7 +552,7 @@ export function ZaicodeProblipButton() {
         <button
           type="button"
           aria-label={fmt("zaicode.audio.problipButton.aria", { state: problip.running ? fmt("zaicode.audio.problipButton.onWord") : fmt("zaicode.audio.problipButton.offWord") })}
-          title={fmt("zaicode.audio.problipButton.title", { state: problip.running ? fmt("zaicode.audio.problipButton.runningWord") : fmt("zaicode.audio.problipButton.stoppedWord"), today: today.toLocaleString(), total: total.toLocaleString(), goal: PROBLIP_GOAL.toLocaleString() })}
+          title={fmt("zaicode.audio.problipButton.title", { state: problip.running ? fmt("zaicode.audio.problipButton.runningWord") : fmt("zaicode.audio.problipButton.stoppedWord"), today: today.toLocaleString(uiLocale()), total: total.toLocaleString(uiLocale()), goal: PROBLIP_GOAL.toLocaleString(uiLocale()) })}
           onContextMenu={(event) => {
             event.preventDefault();
             event.stopPropagation();
@@ -580,7 +581,7 @@ export function ZaicodeProblipButton() {
       </PopoverAnchor>
       <PopoverContent side="top" align="end" className="w-96 border border-border bg-popover p-3" data-zaicode-ambience-popover>
         <div className="mb-2 flex items-center justify-between gap-2">
-          <span className="text-ui-sm text-foreground">AMBIENCE</span>
+          <span className="text-ui-sm uppercase text-foreground">{fmt("zaicode.soundKind.ambience.label")}</span>
           <button
             type="button"
             className="border border-border px-1.5 text-ui-xs text-foreground-subtle hover:bg-hover hover:text-foreground"

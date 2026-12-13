@@ -39,14 +39,15 @@ export function isZaicodeHelperRole(
   );
 }
 
-export const ZAICODE_ROLE_META: Record<ZaicodeSessionRole, { title: string; color: string }> = {
-  WIKI: { title: "Wikier (saiwiki)", color: "#6aa5e8" },
-  TRANSL: { title: "Translator (saitranslate)", color: "#52c28a" },
-  TEST: { title: "Tester (saitest)", color: "#b58be0" },
-  AUDIT: { title: "Auditor (saipen markhunt)", color: "#e0b04a" },
-  HUNT: { title: "Hunter (saihunt)", color: "#e0665a" },
-  CLEAN: { title: "Cleaner (saipen clean)", color: "#4fc0b5" },
-  CREW: { title: "Crew (saipen crew)", color: "#e0884a" },
+/** The name of a role is the message `zaicode.role.<role>`. */
+export const ZAICODE_ROLE_META: Record<ZaicodeSessionRole, { color: string }> = {
+  WIKI: { color: "#6aa5e8" },
+  TRANSL: { color: "#52c28a" },
+  TEST: { color: "#b58be0" },
+  AUDIT: { color: "#e0b04a" },
+  HUNT: { color: "#e0665a" },
+  CLEAN: { color: "#4fc0b5" },
+  CREW: { color: "#e0884a" },
 };
 
 const STORAGE_KEY = "zaicode-session-roles-v1";

@@ -4162,7 +4162,7 @@ export function SessionPane({
         reportQueueActionRefusal(label, {
           status: "rejected",
           reasonCode: ack.reasonCode ?? "proto.staleRevision",
-          message: ack.message ?? "Queue state updated while sending; try again",
+          message: ack.message ?? intl.formatMessage({ id: "chat.queue.notice.changed" }),
         });
         return;
       }
@@ -4192,7 +4192,7 @@ export function SessionPane({
           reportQueueActionRefusal(label, {
             status: "rejected",
             reasonCode: "guard.sessionIdentityChanged",
-            message: "session switched during stale retry",
+            message: intl.formatMessage({ id: "chat.queue.notice.changed" }),
             revisionAtDecision: baseRevision,
           });
           return;
@@ -4240,7 +4240,7 @@ export function SessionPane({
           ? {
               status: "rejected",
               reasonCode: lastAck.reasonCode ?? "proto.staleRevision",
-              message: lastAck.message ?? "Queue state updated while sending; try again",
+              message: lastAck.message ?? intl.formatMessage({ id: "chat.queue.notice.changed" }),
               revisionAtDecision: lastAck.revisionAtDecision,
             }
           : lastAck,
@@ -4364,7 +4364,7 @@ export function SessionPane({
                 ? {
                     status: "rejected",
                     reasonCode: ack.reasonCode ?? "proto.staleRevision",
-                    message: ack.message ?? "Queue state updated while promoting; try again",
+                    message: ack.message ?? intl.formatMessage({ id: "chat.queue.notice.changed" }),
                     revisionAtDecision: ack.revisionAtDecision,
                   }
                 : ack;

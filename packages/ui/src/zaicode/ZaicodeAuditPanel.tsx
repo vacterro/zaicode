@@ -51,6 +51,7 @@ import { ZaicodeDriftSettings } from "./ZaicodeDriftSettings.js";
 import { useDriftCaptureStore } from "./zaicodeDriftCaptureStore.js";
 import { joinPath } from "./zaicodeDriftCaptureSupport.js";
 import { useZaicodeSecondNow } from "./zaicodeSecondClock.js";
+import { uiLocale } from "@/i18n/activeText.js";
 /**
  * Quick3 Production-Grade Orchestration UX.
  * 4 clear areas:
@@ -1105,7 +1106,7 @@ export function ZaicodeAuditPanel({ services, workspace }: ZaicodeAuditPanelProp
                           {batch.batchId}
                         </span>
                         <span className="text-[10px] text-foreground-subtle">
-                          {new Date(batch.createdAt).toLocaleTimeString()}
+                          {new Date(batch.createdAt).toLocaleTimeString(uiLocale())}
                         </span>
                         {batch.lifecycleRevision ? (
                           <span className="rounded bg-surface px-1 text-[9px] font-mono text-foreground-subtle border border-border">

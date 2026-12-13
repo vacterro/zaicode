@@ -1692,7 +1692,7 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
           title={fmt("zaicode.projectRow.offHint")}
           data-zaicode-project-off-badge
         >
-          OFF
+          {fmt("zaicode.automationStatus.offWord")}
         </span>
       ) : null}
       {/* T-620: the Director indicator is interactive, so it is NOT rendered
@@ -1727,7 +1727,7 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
           title={zaicodeStalledTitle}
           data-zaicode-project-stalled={zaicodeStalledTasks.length}
         >
-          STALL {formatZaicodeDuration(Date.now() - zaicodeStalledSince)}
+          {fmt("zaicode.projectRow.stallWord")} {formatZaicodeDuration(Date.now() - zaicodeStalledSince)}
         </span>
       ) : null}
       {zaicodeLiveIndicator && zaicodeBackgroundCount > 0 ? (
@@ -1843,7 +1843,7 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
               title={zaicodeStalledTitle}
               data-zaicode-project-stalled={zaicodeStalledTasks.length}
             >
-              STALL {formatZaicodeDuration(Date.now() - zaicodeStalledSince)}
+              {fmt("zaicode.projectRow.stallWord")} {formatZaicodeDuration(Date.now() - zaicodeStalledSince)}
             </span>
           ) : null}
         </>

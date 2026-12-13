@@ -19,6 +19,7 @@ import {
   useZaicodeIconOverrides,
   type ZaicodeIconSlot,
 } from "./zaicodeIconSlots.js";
+import { uiLocale } from "@/i18n/activeText.js";
 
 /**
  * Icon workshop (SRC-051): every swappable icon in one place — grouped by
@@ -228,7 +229,7 @@ function Profiles() {
               <button
                 type="button"
                 className="px-1.5 leading-5 text-foreground-subtle hover:bg-hover hover:text-foreground"
-                title={fmt("zaicode.iconEditor.profileSavedTitle", { count: Object.keys(profile.overrides).length, when: profile.savedAt ? new Date(profile.savedAt).toLocaleString() : "" })}
+                title={fmt("zaicode.iconEditor.profileSavedTitle", { count: Object.keys(profile.overrides).length, when: profile.savedAt ? new Date(profile.savedAt).toLocaleString(uiLocale()) : "" })}
                 onClick={() => applyZaicodeIconOverrides(profile.overrides)}
               >
                 {profile.name}

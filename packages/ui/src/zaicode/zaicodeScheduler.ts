@@ -6,6 +6,7 @@ import {
   type ZaicodeContinuingJob,
 } from "@zcode/shared";
 import { create } from "zustand";
+import { uiLocale } from "@/i18n/activeText.js";
 
 /**
  * SCHEDULER (SRC-038): prompts that start by themselves -- at a time, every
@@ -70,7 +71,7 @@ export function zaicodeScheduleDescribeValues(
   const windowWord = job.window === "five_hour" ? "zaicode.scheduler.describe.window5h" : job.window;
   const when: { whenId: string; whenValues: Record<string, string | number> } =
     job.trigger === "at"
-      ? { whenId: "zaicode.scheduler.describe.onceAt", whenValues: { when: job.at ? new Date(job.at).toLocaleString() : "?" } }
+      ? { whenId: "zaicode.scheduler.describe.onceAt", whenValues: { when: job.at ? new Date(job.at).toLocaleString(uiLocale()) : "?" } }
       : job.trigger === "daily"
         ? { whenId: "zaicode.scheduler.describe.everyDayAt", whenValues: { time: job.dailyTime } }
         : job.trigger === "interval"

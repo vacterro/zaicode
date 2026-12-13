@@ -2,7 +2,7 @@ import type { ZCodeTaskMeta } from "@zcode/shared";
 import { ZaicodeTodoMiniGauge } from "@/v4/ZaicodeTodoGauge.js";
 import type { ZaicodeTodoItem } from "./zaicodeTodoProgress.js";
 import { ZaicodeRoleGlyph } from "./ZaicodeRoleGlyph.js";
-import { ZAICODE_ROLE_META, useZaicodeSessionRole } from "./zaicodeSessionRoles.js";
+import { useZaicodeSessionRole } from "./zaicodeSessionRoles.js";
 import { useZaicodeMainSessionId, zaicodeMainSessionKey } from "./zaicodeMainSession.js";
 import { useZaicodeDiamondColor, zaicodeDiamondLabel } from "./zaicodeDiamondColors.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
@@ -74,7 +74,7 @@ export function ZaicodeGroupedRowRole({ task }: { task: ZCodeTaskMeta }) {
     <ZaicodeRoleGlyph
       role={role ?? "SIDE"}
       {...(!role && diamond ? { color: diamond } : {})}
-      title={role ? `${ZAICODE_ROLE_META[role].title} in ${project}` : fmt("zaicode.groupedRow.sideTitle", { project, model })}
+      title={role ? `${fmt(`zaicode.role.${role}`)} · ${project}` : fmt("zaicode.groupedRow.sideTitle", { project, model })}
     />
   );
 }

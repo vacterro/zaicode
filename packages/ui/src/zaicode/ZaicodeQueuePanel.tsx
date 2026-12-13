@@ -23,6 +23,7 @@ import {
 } from "@/zaicode/zaicodeStatus.js";
 import { ZaicodeQueueTodometer } from "@/v4/ZaicodeTodoGauge.js";
 import { SortableProviderModelList } from "@/settings/model-provider-section/SortableProviderModelList.js";
+import { uiLocale } from "@/i18n/activeText.js";
 
 type QueueFilter = "all" | ZaicodeJobGroup;
 const FILTERS: readonly QueueFilter[] = ["all", "active", "attention", "done"];
@@ -54,7 +55,7 @@ export interface ZaicodeQueuePanelProps {
 }
 
 function formatTime(value: number | undefined): string {
-  return value ? new Date(value).toLocaleTimeString() : "—";
+  return value ? new Date(value).toLocaleTimeString(uiLocale()) : "—";
 }
 
 const PRIMARY_ICON: Record<Exclude<ZaicodeJobPrimaryAction, null>, typeof Play> = {

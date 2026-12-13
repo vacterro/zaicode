@@ -12,6 +12,7 @@ import { createSaiasuiSound } from "./saiasuiSound.js";
 import { SaiasuiSettingsPanel } from "./SaiasuiSettingsPanel.js";
 import { useSaiasui } from "./saiasuiStore.js";
 import { SaiasuiTarget } from "./SaiasuiTarget.js";
+import { uiLocale } from "@/i18n/activeText.js";
 
 export function SaiasuiGame({
   config: initialConfig,
@@ -62,7 +63,12 @@ export function SaiasuiGame({
   // game, without touching the user's saved preference. Restored on unmount.
   useEffect(() => {
     const saved = useZaicodeProtrail.getState().config;
-    const forced = { ...(saved ?? protrailDefaults()), enabled: true, everywhere: false, followCalm: false };
+    const forced = {
+      ...(saved ?? protrailDefaults()),
+      enabled: true,
+      everywhere: false,
+      followCalm: false,
+    };
     setZaicodeProtrailForced(forced);
     return () => setZaicodeProtrailForced(null);
   }, []);
@@ -80,7 +86,8 @@ export function SaiasuiGame({
       if (!pausedRef.current) advanceRun(run, dt);
       if (run.feedback && run.feedback.text === "MISS" && lastFeedback !== "MISS")
         sound.current?.play("miss", run.config);
-      lastFeedback = run.feedback?.until && run.feedback.until > run.elapsed ? run.feedback.text : null;
+      lastFeedback =
+        run.feedback?.until && run.feedback.until > run.elapsed ? run.feedback.text : null;
       if (now - published >= 30 || run.over) {
         redraw((n) => n + 1);
         published = now;
@@ -113,7 +120,10 @@ export function SaiasuiGame({
           target.isContentEditable);
       if (isInput) return;
 
-      if (run.over && (event.key === "r" || event.key === "R" || event.key === "Enter" || event.key === " ")) {
+      if (
+        run.over &&
+        (event.key === "r" || event.key === "R" || event.key === "Enter" || event.key === " ")
+      ) {
         event.preventDefault();
         event.stopImmediatePropagation();
         restartRef.current();
@@ -131,7 +141,8 @@ export function SaiasuiGame({
       sound.current = null;
       window.removeEventListener("resize", resize);
       window.removeEventListener("keydown", key, true);
-      if (!run.over && !run.tainted) useSaiasui.getState().record(run.mode, run.score, run.maxCombo);
+      if (!run.over && !run.tainted)
+        useSaiasui.getState().record(run.mode, run.score, run.maxCombo);
     };
   }, [run, onExit]);
 
@@ -229,7 +240,10 @@ export function SaiasuiGame({
           <strong className="text-ui-lg">SAIASUI!</strong>
           {c.showScore ? (
             <span>
-              {intl.formatMessage({ id: "saiasui.score" }, { score: run.score.toLocaleString() })}
+              {intl.formatMessage(
+                { id: "saiasui.score" },
+                { score: run.score.toLocaleString(uiLocale()) },
+              )}
             </span>
           ) : null}
           {c.showCombo ? (
@@ -241,7 +255,7 @@ export function SaiasuiGame({
             <span>
               {intl.formatMessage(
                 { id: "saiasui.best" },
-                { score: Math.max(best.score, run.score).toLocaleString() },
+                { score: Math.max(best.score, run.score).toLocaleString(uiLocale()) },
               )}
             </span>
           ) : null}
@@ -377,14 +391,21 @@ export function SaiasuiGame({
             <p className="my-3">
               {intl.formatMessage(
                 { id: "saiasui.result" },
-                { score: run.score.toLocaleString(), combo: run.maxCombo, hits: run.hits },
+                {
+                  score: run.score.toLocaleString(uiLocale()),
+                  combo: run.maxCombo,
+                  hits: run.hits,
+                },
               )}
             </p>
             <p className="text-ui-sm">{intl.formatMessage({ id: "saiasui.retryHint" })}</p>
             <details className="mt-3 text-ui-xs text-foreground-subtle">
               <summary>{intl.formatMessage({ id: "saiasui.details" })}</summary>
               <p className="mt-1">
-                {intl.formatMessage({ id: "saiasui.seed" }, { mode: run.mode, seed: run.seed.slice(0, 8) })}
+                {intl.formatMessage(
+                  { id: "saiasui.seed" },
+                  { mode: run.mode, seed: run.seed.slice(0, 8) },
+                )}
                 {run.tainted ? ` · ${intl.formatMessage({ id: "saiasui.tainted" })}` : ""}
               </p>
               <button

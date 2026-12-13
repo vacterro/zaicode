@@ -11,6 +11,7 @@ import {
   type ZaicodeResetCredit,
 } from "@zcode/shared";
 import { toast } from "@/components/ui/toast.js";
+import { zaicodeActiveText } from "@/i18n/activeText.js";
 import { useConfirmDialogStore, type ConfirmDialogRequest } from "@/store/confirmDialogStore.js";
 import { getZaicodeEnginesBridge } from "./zaicodeEngines.js";
 
@@ -73,12 +74,17 @@ export function zaicodeResetCreditsTotal(rows: readonly ZaicodeResetCreditRow[])
 
 /** The question asked before a credit is used up, in words: what refills, and that it is gone afterwards. */
 export function zaicodeResetCreditRequest(row: ZaicodeResetCreditRow): ConfirmDialogRequest {
-  const what = row.spentWindows.length > 0 ? `${row.spentWindows.join(" and ")} ${row.spentWindows.length > 1 ? "are" : "is"} spent: they refill now.` : "No window is spent right now, so a reset may gain nothing.";
-  const after = row.usable > 1 ? ` ${row.usable - 1} more stay available.` : " It was the last one.";
+  const ask = (id: string, values?: Record<string, string | number>) => zaicodeActiveText(`zaicode.resetCredits.ask.${id}`, values);
+  const windows = row.spentWindows.join(" + ");
   return {
-    title: `Use one ${row.label} reset?`,
-    description: `${row.credit?.title ? `${row.credit.title}. ` : ""}${what} The credit is used up.${after}`,
-    confirmLabel: "Use the reset",
+    title: ask("title", { name: row.label }),
+    description: [
+      row.credit?.title ? `${row.credit.title}.` : "",
+      windows ? ask(row.spentWindows.length > 1 ? "spentMany" : "spentOne", { windows }) : ask("spentNone"),
+      ask("gone"),
+      row.usable > 1 ? ask("moreLeft", { count: row.usable - 1 }) : ask("lastOne"),
+    ].filter(Boolean).join(" "),
+    confirmLabel: ask("confirm"),
     confirmVariant: "destructive",
   };
 }

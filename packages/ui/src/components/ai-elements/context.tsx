@@ -16,6 +16,7 @@ import type { ComponentProps, ReactNode } from "react";
 import { createContext, useContext, useMemo } from "react";
 import { getUsage } from "tokenlens";
 import { formatCompactTokenNumber } from "@/lib/tokenNumberFormat.js";
+import { uiLocale } from "@/i18n/activeText.js";
 
 const PERCENT_MAX = 100;
 const ICON_RADIUS = 10;
@@ -35,7 +36,7 @@ interface ContextSchema {
 const ContextContext = createContext<ContextSchema | null>(null);
 
 function formatFullNumber(value: number) {
-  return new Intl.NumberFormat(undefined).format(value);
+  return new Intl.NumberFormat(uiLocale()).format(value);
 }
 
 function formatUsagePercent(usedTokens: number, maxTokens: number) {
@@ -183,7 +184,7 @@ export const ContextContentHeader = ({
 }) => {
   const { usedTokens, maxTokens } = useContextValue();
   const usedPercent = formatUsagePercent(usedTokens, maxTokens);
-  const displayPct = new Intl.NumberFormat(undefined, {
+  const displayPct = new Intl.NumberFormat(uiLocale(), {
     maximumFractionDigits: 1,
     style: "percent",
   }).format(usedPercent);
@@ -242,7 +243,7 @@ export const ContextContentFooter = ({
         },
       }).costUSD?.totalUSD
     : undefined;
-  const totalCost = new Intl.NumberFormat(undefined, {
+  const totalCost = new Intl.NumberFormat(uiLocale(), {
     currency: "USD",
     style: "currency",
   }).format(costUSD ?? 0);
@@ -292,7 +293,7 @@ export const ContextInputUsage = ({ className, children, ...props }: ContextInpu
         usage: { input: inputTokens, output: 0 },
       }).costUSD?.totalUSD
     : undefined;
-  const inputCostText = new Intl.NumberFormat(undefined, {
+  const inputCostText = new Intl.NumberFormat(uiLocale(), {
     currency: "USD",
     style: "currency",
   }).format(inputCost ?? 0);
@@ -325,7 +326,7 @@ export const ContextOutputUsage = ({ className, children, ...props }: ContextOut
         usage: { input: 0, output: outputTokens },
       }).costUSD?.totalUSD
     : undefined;
-  const outputCostText = new Intl.NumberFormat(undefined, {
+  const outputCostText = new Intl.NumberFormat(uiLocale(), {
     currency: "USD",
     style: "currency",
   }).format(outputCost ?? 0);
@@ -362,7 +363,7 @@ export const ContextReasoningUsage = ({
         usage: { reasoningTokens },
       }).costUSD?.totalUSD
     : undefined;
-  const reasoningCostText = new Intl.NumberFormat(undefined, {
+  const reasoningCostText = new Intl.NumberFormat(uiLocale(), {
     currency: "USD",
     style: "currency",
   }).format(reasoningCost ?? 0);
@@ -395,7 +396,7 @@ export const ContextCacheUsage = ({ className, children, ...props }: ContextCach
         usage: { cacheReads: cacheTokens, input: 0, output: 0 },
       }).costUSD?.totalUSD
     : undefined;
-  const cacheCostText = new Intl.NumberFormat(undefined, {
+  const cacheCostText = new Intl.NumberFormat(uiLocale(), {
     currency: "USD",
     style: "currency",
   }).format(cacheCost ?? 0);

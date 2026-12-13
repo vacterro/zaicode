@@ -64,6 +64,7 @@ import {
 } from "./zaicodeHomePrefs.js";
 import { playZaicodeSound } from "../zaicodeSoundBus.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
+import { uiLocale } from "@/i18n/activeText.js";
 
 /**
  * SAIHOME (T-56): "what is happening?". NEW TASK stays the composer
@@ -342,7 +343,7 @@ export function ZaicodeHomePage({
         <button
           type="button"
           className="flex items-center gap-1 border border-border px-1.5 text-foreground-subtle hover:text-foreground"
-          title={feed.lastRefreshAt ? intl.formatMessage({ id: "zaicode.home.page.lastRefresh" }, { time: new Date(feed.lastRefreshAt).toLocaleTimeString() }) : intl.formatMessage({ id: "zaicode.home.page.refresh" })}
+          title={feed.lastRefreshAt ? intl.formatMessage({ id: "zaicode.home.page.lastRefresh" }, { time: new Date(feed.lastRefreshAt).toLocaleTimeString(uiLocale()) }) : intl.formatMessage({ id: "zaicode.home.page.refresh" })}
           onClick={() => void refreshZaicodeHome()}
         >
           <RefreshCw className="size-3" />

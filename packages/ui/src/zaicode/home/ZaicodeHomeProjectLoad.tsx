@@ -15,6 +15,7 @@ import { ZAICODE_RESOURCE_REFRESH_MS, useZaicodeSidebarPrefs } from "../zaicodeS
 import { ZaicodeHomeCard } from "./ZaicodeHomeCards.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import type { ZaicodeHomeProjectRow } from "./ZaicodeHomeFleet.js";
+import { uiLocale } from "@/i18n/activeText.js";
 
 const UNKNOWN: ZaicodeProjectResourceTotals = { cpuPercent: null, memoryBytes: null, processCount: 0 };
 const HISTORY_WINDOWS = [1, 5, 15, 60] as const;
@@ -159,7 +160,7 @@ export function ZaicodeHomeProjectLoad({ projects }: { projects: readonly Zaicod
         <p>{intl.formatMessage({ id: "zaicode.home.load.machineCpuRam" }, { cpu: formatCpu(system.cpuSampled === false ? null : system.cpuPercent), memory: formatProjectBytes(system.memoryUsedBytes), ramPercent: formatCpu(ramPercent(system.memoryUsedBytes, system.memoryTotalBytes)) })}</p>
         <p>{intl.formatMessage({ id: "zaicode.home.load.zaicodeApp" }, { cpu: formatCpu(view.app.cpuPercent), memory: formatProjectBytes(view.app.memoryBytes) })}</p>
         <p>{intl.formatMessage({ id: "zaicode.home.load.shared" }, { cpu: formatCpu(view.shared.cpuPercent), memory: formatProjectBytes(view.shared.memoryBytes) })}</p>
-        <p className="text-foreground-subtlest" title={new Date(sampledAt).toLocaleTimeString()}>
+        <p className="text-foreground-subtlest" title={new Date(sampledAt).toLocaleTimeString(uiLocale())}>
           {intl.formatMessage({ id: "zaicode.home.load.sampleAgo" }, { seconds: Math.max(0, Math.floor((Date.now() - sampledAt) / 1000)) })}
           {oldestHostSample !== undefined && sampledAt - oldestHostSample >= 5_000 &&
             intl.formatMessage({ id: "zaicode.home.load.hostDataOld" }, { seconds: Math.floor((Date.now() - oldestHostSample) / 1000) })}

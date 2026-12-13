@@ -1,5 +1,6 @@
 import type { ZaicodeRouterConnection, ZaicodeRouterNode } from "@zcode/shared";
 import type { UsageCount } from "./zaicodeUsage.js";
+import { uiLocale } from "@/i18n/activeText.js";
 
 const compactCount = new Intl.NumberFormat("en-US", { notation: "compact", maximumSignificantDigits: 3 });
 const shortUsd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 0, maximumFractionDigits: 2 });
@@ -20,7 +21,7 @@ export function formatZaicodeUsageCost(value: number | undefined): string {
 }
 
 export function formatZaicodeUsageExactCount(value: number): string {
-  return value.toLocaleString(undefined, { maximumFractionDigits: 0 });
+  return value.toLocaleString(uiLocale(), { maximumFractionDigits: 0 });
 }
 
 export interface ZaicodeUsageLabels {

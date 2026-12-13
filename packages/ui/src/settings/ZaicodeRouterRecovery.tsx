@@ -8,6 +8,7 @@ import {
   zaicodeRouterCall,
   zaicodeRouterChange,
 } from "@/zaicode/zaicodeRouter.js";
+import { uiLocale } from "@/i18n/activeText.js";
 
 /** Private historical lists are recovery choices; current pools remain router-owned. */
 export function ZaicodeRouterRecovery() {
@@ -117,7 +118,7 @@ export function ZaicodeRouterRecovery() {
         {!history.snapshots.length ? <option value="">{fmt("zaicode.settings.routerRecovery.noSavedLists")}</option> : null}
         {history.snapshots.map((item) => (
           <option key={item.id} value={item.id}>
-            {fmt("zaicode.settings.routerRecovery.snapshotOption", { label: item.label, date: new Date(item.createdAt).toLocaleString(), pools: item.pools, models: item.models })}
+            {fmt("zaicode.settings.routerRecovery.snapshotOption", { label: item.label, date: new Date(item.createdAt).toLocaleString(uiLocale()), pools: item.pools, models: item.models })}
           </option>
         ))}
       </select>

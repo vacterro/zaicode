@@ -10,6 +10,7 @@ import {
   useZaicodeUpdates,
   zaicodeUpdatesAvailable,
 } from "@/zaicode/zaicodeUpdatesStore.js";
+import { uiLocale } from "@/i18n/activeText.js";
 
 /**
  * Settings -> ZAICODE -> Updates (T-134): ZAICODE is four repositories that
@@ -44,7 +45,7 @@ function ago(at: number | null, fmt: (id: string, values?: Record<string, string
   if (minutes < 1) return fmt("zaicode.settings.updates.justNow");
   if (minutes < 60) return fmt("zaicode.settings.updates.minAgo", { minutes });
   const hours = Math.round(minutes / 60);
-  return hours < 48 ? fmt("zaicode.settings.updates.hAgo", { hours }) : new Date(at).toLocaleDateString();
+  return hours < 48 ? fmt("zaicode.settings.updates.hAgo", { hours }) : new Date(at).toLocaleDateString(uiLocale());
 }
 
 function Row({

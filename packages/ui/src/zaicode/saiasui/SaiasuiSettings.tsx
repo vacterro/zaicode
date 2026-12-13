@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { SaiasuiSettingsPanel } from "./SaiasuiSettingsPanel.js";
 import { useSaiasui } from "./saiasuiStore.js";
+import { uiLocale } from "@/i18n/activeText.js";
 
 export function SaiasuiSettings() {
   const { intl } = useZCodeIntl();
@@ -29,7 +30,7 @@ export function SaiasuiSettings() {
           { id: "saiasui.records" },
           {
             mode: config.pacing,
-            score: best[config.pacing].score.toLocaleString(),
+            score: best[config.pacing].score.toLocaleString(uiLocale()),
             combo: best[config.pacing].combo,
           },
         )}

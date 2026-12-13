@@ -44,7 +44,7 @@ export function ZaicodeSidebarWorkers() {
           onClick={toggleZaicodeWorkersPanel}
         >
           {state.open ? <ChevronDown className="size-3" /> : <ChevronUp className="size-3" />}
-          <span className="tracking-wide">WORKERS</span>
+          <span className="tracking-wide">{fmt("zaicode.layout.tool.workers.label")}</span>
           <span>
             {running}/{state.workers.length}
           </span>

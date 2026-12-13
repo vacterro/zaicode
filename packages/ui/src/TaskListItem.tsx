@@ -13,7 +13,7 @@ import { withZaicodeHighlight } from "@/zaicode/zaicodeHighlights.js";
 import { useZaicodeModelHighlight as useZaicodeHighlight } from "@/zaicode/useZaicodeModelHighlight.js";
 import { ZaicodeRoleGlyph } from "@/zaicode/ZaicodeRoleGlyph.js";
 import { useZaicodeDiamondColor, zaicodeDiamondLabel } from "@/zaicode/zaicodeDiamondColors.js";
-import { ZAICODE_ROLE_META, useZaicodeSessionRole } from "@/zaicode/zaicodeSessionRoles.js";
+import { useZaicodeSessionRole } from "@/zaicode/zaicodeSessionRoles.js";
 import type { ZaicodeTodoItem } from "@/zaicode/zaicodeTodoProgress.js";
 
 // sessions-index 已到达但没有 TodoWrite：稳定空数组，避免镜像 effect 反复触发。
@@ -1029,7 +1029,7 @@ export const MemoTaskItem = memo(function TaskListItem({
                     {...(!sessionRole && zaicodeDiamondColor ? { color: zaicodeDiamondColor } : {})}
                     title={
                       sessionRole
-                        ? intl.formatMessage({ id: "zaicode.taskRow.subWorker" }, { role: ZAICODE_ROLE_META[sessionRole].title })
+                        ? intl.formatMessage({ id: "zaicode.taskRow.subWorker" }, { role: intl.formatMessage({ id: `zaicode.role.${sessionRole}` }) })
                         : `${intl.formatMessage({ id: "zaicode.taskRow.side" })}${zaicodeDiamondModel}`
                     }
                   />

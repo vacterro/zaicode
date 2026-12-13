@@ -117,6 +117,13 @@ const DEFAULT_STATE: ZaicodeProfileState = {
   activeId: "default",
 };
 
+/** Stored for a profile without a name of its own; the window shows it in its language. */
+const UNNAMED_PROFILE = "Profile";
+
+export function zaicodeProfileName(profile: Pick<ZaicodeProfile, "name">, format: (id: string) => string): string {
+  return profile.name === UNNAMED_PROFILE ? format("zaicode.footerEditor.profileLabel") : profile.name;
+}
+
 function isProfileIcon(value: unknown): value is ZaicodeIconSlot {
   return typeof value === "string" && (ZAICODE_PROFILE_ICON_SLOTS as string[]).includes(value);
 }
@@ -133,7 +140,7 @@ export function normalizeZaicodeProfileState(raw: unknown): ZaicodeProfileState 
         return [
           {
             id,
-            name: name.trim() || "Profile",
+            name: name.trim() || UNNAMED_PROFILE,
             icon: isProfileIcon(icon) ? icon : "profile.user",
             avatar: isAvatar(avatar) ? avatar : null,
           },
@@ -220,7 +227,7 @@ export function addZaicodeProfile(): void {
   const id = `profile-${Date.now().toString(36)}`;
   const icon = ZAICODE_PROFILE_ICON_SLOTS[index % ZAICODE_PROFILE_ICON_SLOTS.length]!;
   write({
-    profiles: [...state.profiles, { id, name: `Profile ${index + 1}`, icon }],
+    profiles: [...state.profiles, { id, name: `${zaicodeActiveText("zaicode.footerEditor.profileLabel")} ${index + 1}`, icon }],
     activeId: id,
   });
 }

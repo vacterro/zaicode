@@ -27,6 +27,7 @@ import type {
   ZCodeStorageOptimizeResult,
   ZCodeStorageStatusResult,
 } from "@zcode/services";
+import { uiLocale } from "@/i18n/activeText.js";
 
 function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
@@ -446,7 +447,7 @@ export function ZaicodeStorageSettingsSection() {
             {storage ? formatBytes(storage.reclaimableBytes) : "—"}
           </span>
           <span className="text-ui-xs text-foreground-subtle">
-            {fmt("zaicode.storageSettingsSection.freelistPages", { pages: storage ? storage.freelistCount.toLocaleString() : "—", size: storage ? formatBytes(storage.freelistCount * storage.pageSize) : "—" })}
+            {fmt("zaicode.storageSettingsSection.freelistPages", { pages: storage ? storage.freelistCount.toLocaleString(uiLocale()) : "—", size: storage ? formatBytes(storage.freelistCount * storage.pageSize) : "—" })}
           </span>
         </div>
 
@@ -459,7 +460,7 @@ export function ZaicodeStorageSettingsSection() {
             })}
           </span>
           <span className="font-mono text-ui-xl font-semibold text-foreground">
-            {storage ? storage.totalSessions.toLocaleString() : "—"}
+            {storage ? storage.totalSessions.toLocaleString(uiLocale()) : "—"}
           </span>
           <span className="text-ui-xs text-foreground-subtle">
             {fmt("zaicode.storageSettingsSection.indexedSqliteSessionRecords")}
@@ -476,12 +477,12 @@ export function ZaicodeStorageSettingsSection() {
           </span>
           <span className="font-mono text-ui-xl font-semibold text-amber-400">
             {storage?.eligibleSessionsKnown === true
-              ? storage.eligibleSessions.toLocaleString()
+              ? storage.eligibleSessions.toLocaleString(uiLocale())
               : intl.formatMessage({ id: "settings.zaicodeStorage.unknown", defaultMessage: "Unknown" })}
           </span>
           <span className="text-ui-xs text-foreground-subtle">
             {fmt("zaicode.storageSettingsSection.protectedActive", { count: storage?.eligibleSessionsKnown === true
-              ? storage.activeOrProtectedSessions.toLocaleString()
+              ? storage.activeOrProtectedSessions.toLocaleString(uiLocale())
               : intl.formatMessage({ id: "settings.zaicodeStorage.unknown", defaultMessage: "Unknown" }) })}
           </span>
         </div>

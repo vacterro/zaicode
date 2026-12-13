@@ -6,6 +6,7 @@ import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ZCodeIntlProvider } from "../src/i18n/IntlProvider.js";
 import ts from "typescript";
+import * as activeText from "../src/i18n/activeText.js";
 import type { ZCodeSessionStateSnapshot } from "@zcode/shared";
 import { ConversationSessionCopyButton } from "../src/v4/ConversationSessionCopyButton.js";
 import { copySessionDriftEvidence } from "../src/zaicode/zaicodeSessionDriftCopy.js";
@@ -210,6 +211,7 @@ function hookFixture() {
     "@/hooks/useServices.js": { useServices: () => services },
     "@/hooks/usePlatform.js": { useOptionalPlatform: () => platform },
     "./zaicodeSessionDriftCopy.js": { copySessionDriftEvidence },
+    "@/i18n/activeText.js": activeText,
   };
   const exports: Record<string, any> = {};
   runInNewContext(code, { exports, require: (name: string) => modules[name] ?? {} });

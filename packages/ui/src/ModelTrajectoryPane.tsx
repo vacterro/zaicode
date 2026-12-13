@@ -269,7 +269,7 @@ export function ModelTrajectoryPane({
                 className="font-mono"
                 title={intl.formatMessage({ id: "modelTrajectory.summaryTokens" })}
               >
-                · {summary.totalTokens.toLocaleString()} tok
+                · {summary.totalTokens.toLocaleString(uiLocale())} tok
               </span>
             ) : null}
             {summary.models.length > 0 ? (
@@ -336,6 +336,7 @@ export {
   resolveTrajectoryInputMessages,
   resolveTrajectoryTimelineItems,
 } from "@/ModelTrajectoryTimeline.js";
+import { uiLocale } from "@/i18n/activeText.js";
 
 function getModelTrajectorySourceDirectory(
   sourceFiles: readonly string[] | undefined,

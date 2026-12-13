@@ -5,6 +5,7 @@ import { aiDirectorStrings } from "../../i18n/aiDirectorStrings.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { directorShownLifecycle, zaicodeAuditAutopilotIsLive } from "../zaicodeAuditAutopilotView.js";
 import type { CampaignAction } from "./directorConfig.js";
+import { uiLocale } from "@/i18n/activeText.js";
 
 const EVENT_LIMIT = 20;
 type DirectorStrings = ReturnType<typeof aiDirectorStrings>;
@@ -69,7 +70,7 @@ export function ZaicodeAIDirectorDashboard({
       <section className="min-w-0 overflow-hidden border border-border bg-surface p-3" data-testid="ai-director-dashboard">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-ui-lg font-semibold">{strings.dashboard}</h2>
-          <span className="text-ui-sm">{lastRefreshedAt ? new Date(lastRefreshedAt).toLocaleTimeString() : "—"}</span>
+          <span className="text-ui-sm">{lastRefreshedAt ? new Date(lastRefreshedAt).toLocaleTimeString(uiLocale()) : "—"}</span>
         </div>
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <p className="text-ui-base">

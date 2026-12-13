@@ -13,6 +13,7 @@ import {
 } from "@/zaicode/zaicodeRouterProviderCreate.js";
 import { ZaicodeRouterProviderCatalogue } from "./ZaicodeRouterProviderCatalogue.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
+import { uiLocale } from "@/i18n/activeText.js";
 
 /**
  * Router -> Providers & keys: every 9router connection with its state, a
@@ -44,7 +45,7 @@ function statusTitle(connection: ZaicodeRouterConnection, fmt: (id: string, valu
   if (!connection.lastError) return connection.testStatus ?? "";
   const at = connection.lastErrorAt ? new Date(connection.lastErrorAt) : null;
   if (!at || Number.isNaN(at.getTime())) return connection.lastError;
-  const when = at.toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  const when = at.toLocaleString(uiLocale(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
   return `${connection.lastError}\n${fmt("zaicode.settings.routerProviders.lastErrorLine", { when })}${isStaleError(connection) ? fmt("zaicode.settings.routerProviders.staleErrorSuffix") : ""}`;
 }
 

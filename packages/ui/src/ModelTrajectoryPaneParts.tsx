@@ -17,6 +17,7 @@ import {
 } from "@/ModelTrajectoryFormat.js";
 import { trajectoryRoleTextClass } from "@/ModelTrajectoryRoleStyles.js";
 import { TrajectorySectionTitle } from "@/ModelTrajectorySectionTitle.js";
+import { uiLocale } from "@/i18n/activeText.js";
 
 export { EmptyState, summarizeRecords } from "@/ModelTrajectoryPaneDetails.js";
 
@@ -380,10 +381,10 @@ function CallMetadata({
 }) {
   const items: Array<{ text: string; title?: string }> = [];
   if (typeof usage?.inputTokens === "number") {
-    items.push({ text: `IN ${usage.inputTokens.toLocaleString()}` });
+    items.push({ text: `IN ${usage.inputTokens.toLocaleString(uiLocale())}` });
   }
   if (typeof usage?.outputTokens === "number") {
-    items.push({ text: `OUT ${usage.outputTokens.toLocaleString()}` });
+    items.push({ text: `OUT ${usage.outputTokens.toLocaleString(uiLocale())}` });
   }
   if (typeof record.durationMs === "number") {
     items.push({ text: formatTrajectoryDuration(record.durationMs) });

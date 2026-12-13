@@ -1,4 +1,5 @@
 import type { ZaicodeStatsTotals } from "@zcode/shared";
+import { uiLocale } from "@/i18n/activeText.js";
 
 /**
  * REQ-012: usage attribution scopes. Global is the authoritative local row;
@@ -38,7 +39,7 @@ export function zaicodeScopeIsEmpty(totals: ZaicodeStatsTotals): boolean {
   return totals.tokens === 0 && totals.requests === 0 && totals.turns === 0 && totals.jobsDone === 0 && totals.workerSessions === 0;
 }
 
-const whole = (value: number): string => value.toLocaleString(undefined, { maximumFractionDigits: 0 });
+const whole = (value: number): string => value.toLocaleString(uiLocale(), { maximumFractionDigits: 0 });
 
 /** One-line scope summary values; the caller formats `zaicode.home.scope.summary`. */
 export function zaicodeScopeSummaryValues(totals: ZaicodeStatsTotals): { tokens: string; requests: string; turns: string; done: number } {

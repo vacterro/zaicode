@@ -309,7 +309,7 @@ export function ZaicodeDirectorComposerChip({
         data-zaicode-director-toggle
       >
         <Radar className="size-3.5" />
-        DIRECTOR{projectSupervised ? " ●" : ""}
+        {fmt("zaicode.directorChip.word")}{projectSupervised ? " ●" : ""}
       </button>
       <button
         type="button"
@@ -325,7 +325,7 @@ export function ZaicodeDirectorComposerChip({
         data-zaicode-director-oneshot
       >
         <ShieldCheck className="size-3.5" />
-        AUDIT 1×{queuedForThisSession ? " ⏳" : ""}
+        {fmt("zaicode.directorChip.oneshotWord")}{queuedForThisSession ? " ⏳" : ""}
       </button>
       {queuedForThisSession && (
         <button

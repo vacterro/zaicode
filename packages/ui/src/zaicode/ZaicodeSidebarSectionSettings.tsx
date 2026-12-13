@@ -142,7 +142,7 @@ export function ZaicodeSlotsToggle() {
         className={toggleClass(prefs.slots)}
         onClick={() => prefs.update({ slots: !prefs.slots })}
       >
-        SLOTS
+        {fmt("zaicode.sidebar.slotsTitle")}
       </button>
     </ZaicodeRightClickSettings>
   );
@@ -214,7 +214,7 @@ export function ZaicodeLiveToggle() {
         className={toggleClass(prefs.liveFirst)}
         onClick={() => prefs.update({ liveFirst: !prefs.liveFirst })}
       >
-        LIVE
+        {fmt("zaicode.sidebar.liveTitle")}
       </button>
     </ZaicodeRightClickSettings>
   );

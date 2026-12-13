@@ -39,6 +39,7 @@ import {
   resolveZaicodeAvatarUrl,
   selectZaicodeProfile,
   updateZaicodeProfile,
+  zaicodeProfileName,
   useZaicodeAvatarUploads,
   useZaicodeProfiles,
   type ZaicodeProfile,
@@ -69,19 +70,21 @@ export function ZaicodeProfileAvatar({
 /** Footer badge content: active local profile picture + name (replaces "Connect"). */
 /** `avatarOnly` (SRC-062): the footer keeps just the avatar; the name moves into its hint. */
 export function ZaicodeProfileBadge({ avatarOnly = false }: { avatarOnly?: boolean }) {
+  const { intl } = useZCodeIntl();
   const { active } = useZaicodeProfiles();
+  const name = zaicodeProfileName(active, (id) => intl.formatMessage({ id }));
   const hasAvatar = Boolean(resolveZaicodeAvatarUrl(active.avatar));
   return (
     <>
       <span
         className="flex size-8 shrink-0 items-center justify-center overflow-hidden border border-border bg-background text-foreground"
-        title={avatarOnly ? active.name : undefined}
+        title={avatarOnly ? name : undefined}
       >
         <ZaicodeProfileAvatar profile={active} className={hasAvatar ? "size-8" : undefined} />
       </span>
       {avatarOnly ? null : <div className="min-w-0 flex-1 overflow-hidden text-left">
         <span className="block min-w-0 truncate text-ui-base font-semibold text-foreground">
-          {active.name}
+          {name}
         </span>
       </div>}
     </>
@@ -131,7 +134,7 @@ export function ZaicodeProfileMenuSub() {
           {profiles.map((profile) => (
             <DropdownMenuRadioItem key={profile.id} value={profile.id}>
               <ZaicodeProfileAvatar profile={profile} />
-              {profile.name}
+              {zaicodeProfileName(profile, fmt)}
             </DropdownMenuRadioItem>
           ))}
         </DropdownMenuRadioGroup>

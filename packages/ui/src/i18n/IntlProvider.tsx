@@ -16,12 +16,19 @@ import {
   readSafeLocalStorage,
   writeSafeLocalStorage,
 } from "@/lib/browserEnvironment.js";
-import { setZaicodeActiveMessages } from "./activeText.js";
-import { FALLBACK_LOCALE_MESSAGES, getLocaleMessages, loadLocaleMessages } from "./localeMessages.js";
+import { setZaicodeActiveLocale, setZaicodeActiveMessages } from "./activeText.js";
+import {
+  FALLBACK_LOCALE_MESSAGES,
+  getLocaleMessages,
+  loadLocaleMessages,
+} from "./localeMessages.js";
 
 /** 简易 intl 工具：根据 id 查找翻译，支持 {key} 占位符替换 */
 export interface IntlInstance {
-  formatMessage(descriptor: { id: string; defaultMessage?: string }, values?: Record<string, string | number>): string;
+  formatMessage(
+    descriptor: { id: string; defaultMessage?: string },
+    values?: Record<string, string | number>,
+  ): string;
 }
 
 const LOCALE_PREFERENCE_KEY = "zcode-locale-preference";
@@ -369,6 +376,7 @@ export function ZCodeIntlProvider({
     };
   }, [locale]);
   const activeMessages = getLocaleMessages(locale) ?? messages;
+  setZaicodeActiveLocale(locale);
   const intl = useMemo(() => createIntl(activeMessages), [activeMessages]);
   useEffect(() => setZaicodeActiveMessages(activeMessages), [activeMessages]);
 

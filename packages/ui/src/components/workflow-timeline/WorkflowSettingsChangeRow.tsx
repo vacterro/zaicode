@@ -10,6 +10,7 @@ import { SlidersHorizontalIcon } from "lucide-react";
 import type { WorkflowSettingsAmendMeta } from "@zcode/shared/zcode-protocol-v4";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { workflowSettingsChangeSegments } from "./workflowSettingsChange.js";
+import { uiLocale } from "@/i18n/activeText.js";
 
 export function WorkflowSettingsChangeRow({
   amend,
@@ -30,7 +31,7 @@ export function WorkflowSettingsChangeRow({
   const time =
     at === undefined
       ? undefined
-      : new Intl.DateTimeFormat(undefined, {
+      : new Intl.DateTimeFormat(uiLocale(), {
           hour: "2-digit",
           minute: "2-digit",
           hour12: false,

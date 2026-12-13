@@ -2,6 +2,7 @@ import type { WorkflowRunState } from "@zcode/shared/zcode-protocol-v4";
 import type { WorkflowCausalityGraphData } from "@/components/workflow-graph/types.js";
 import { workflowSubagentModelCardLabel } from "./subagent-model-label.js";
 import type { WorkflowTimelineModel } from "./timeline-model.js";
+import { uiLocale } from "@/i18n/activeText.js";
 
 /**
  * 卡片表头细节与页脚摘要行的文案素材。侧栏状态头的摘要行也读这里——同一个 run 在两个面上必须说同一句话。
@@ -52,7 +53,7 @@ export function workflowRunStepCounts(run: WorkflowRunState): {
 }
 
 function count(format: FormatMessage, one: string, many: string, value: number): string {
-  return format({ id: value === 1 ? one : many }, { count: value.toLocaleString() });
+  return format({ id: value === 1 ? one : many }, { count: value.toLocaleString(uiLocale()) });
 }
 
 /**
@@ -207,7 +208,7 @@ export function workflowSummaryParts(
     parts.push(
       format(
         { id: "chat.toolCall.workflow.card.tokens" },
-        { count: run.usage.spentTokens.toLocaleString() },
+        { count: run.usage.spentTokens.toLocaleString(uiLocale()) },
       ),
     );
   }

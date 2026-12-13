@@ -9,6 +9,7 @@ import { Fragment, memo } from "react";
 import type { WorkflowLaunchMeta } from "@zcode/shared/zcode-protocol-v4";
 import { workflowSettingsProvenanceRows } from "@/components/workflow-timeline/workflowSettingsChange.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
+import { uiLocale } from "@/i18n/activeText.js";
 
 /** 实参值：字符串原样，其余 `JSON.stringify`（与实参窗 / 通知同一条归一化）。 */
 function formatArgValue(value: unknown): string {
@@ -41,7 +42,7 @@ export const WorkflowRunProvenance = memo(function WorkflowRunProvenance({
   const time =
     startedAt === undefined
       ? undefined
-      : new Intl.DateTimeFormat(undefined, {
+      : new Intl.DateTimeFormat(uiLocale(), {
           hour: "2-digit",
           minute: "2-digit",
           hour12: false,

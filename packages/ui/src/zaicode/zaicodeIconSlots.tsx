@@ -59,6 +59,7 @@ import {
   Zap,
 } from "lucide-react";
 import { cn } from "@/components/lib/utils.js";
+import { uiLocale } from "@/i18n/activeText.js";
 
 /**
  * ZAICODE icon slots: every swappable icon/element placeholder lives here.
@@ -375,7 +376,7 @@ export function saveZaicodeIconProfile(name: string, overrides: Overrides): Zaic
   }
   const profile: ZaicodeIconProfile = {
     id: `profile-${Date.now().toString(36)}`,
-    name: name.trim().slice(0, 40) || `Icons ${new Date().toLocaleString()}`,
+    name: name.trim().slice(0, 40) || `Icons ${new Date().toLocaleString(uiLocale())}`,
     savedAt: Date.now(),
     overrides: clean,
   };

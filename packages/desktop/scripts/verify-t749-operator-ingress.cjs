@@ -1313,8 +1313,8 @@ async function main() {
       );
       if (!hostCommitted) {
         assert.ok(
-          guidedArrival.body.includes("saipen start --file"),
-          "the reminder names the supported route",
+          /saipen start --file|Original bytes remain durably pending/.test(guidedArrival.body),
+          "the reminder names the supported route, or says that the intake stays pending",
         );
       }
     }

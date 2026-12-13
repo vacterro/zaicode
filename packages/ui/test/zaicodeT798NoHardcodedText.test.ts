@@ -4,7 +4,7 @@ import { dirname, join, relative } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
-import { setZaicodeActiveMessages, zaicodeActiveText } from "../src/i18n/activeText.js";
+import { setZaicodeActiveLocale, setZaicodeActiveMessages, uiDateFormat, uiLocale, zaicodeActiveText } from "../src/i18n/activeText.js";
 import { MESSAGES } from "../src/i18n/messages.js";
 
 /**
@@ -59,7 +59,16 @@ function surfaceFiles(dir: string): string[] {
 
 const decode = (text: string): string =>
   text.replace(/&apos;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
-const isProse = (text: string): boolean => /[A-Za-z]{3,}/.test(text) && /[a-z]/.test(text);
+/** Words in capitals that are names, protocol words, commands or units; any other one is a label to translate. */
+const CAPITALS_KEPT = new Set(
+  ("SAIPEN ZAICODE SAIHOME SAIMAIL SAIFREN SAIOPP SAIPEGGLE SAIASUI PROBLIP NIGHTHUNT NEWPOOL " +
+    "MAIN START STEP PHASE BUILD STATE BOARD LOG DONE IDLE BLOCKER OUTBOX AUTO GOD SLOW " +
+    "HTTP URL CPU RAM INFO YYYY JSON HTML PDF SVG PNG PID USD SHA MCP SSE SSH API").split(" "),
+);
+const isProse = (text: string): boolean =>
+  /[a-z]/.test(text.replace(/\$\{\}/g, ""))
+    ? /[A-Za-z]{3,}/.test(text)
+    : (text.match(/[A-Z]{3,}/g) ?? []).some((word) => !CAPITALS_KEPT.has(word));
 
 function literals(file: string): { line: number; text: string }[] {
   const sourceFile = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true, file.endsWith("x") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
@@ -115,6 +124,52 @@ test("T-798: the window holds no English text outside the locale files", () => {
   }
   assert.deepEqual(left, [], "move the text into src/i18n/locales (all 33 files) and read it with useZCodeIntl");
   assert.deepEqual(NOT_TRANSLATED.filter((_, index) => !used.has(index)).map((entry) => `${entry.file} ${entry.text}`), [], "no stale exceptions");
+});
+
+/** The same word, or only a word order, in most languages: equal to English without being left over. */
+const SAME_IN_MOST_LANGUAGES = [
+  "zaicode.home.routing.modeAuto", // " (auto)"
+  "zaicode.home.fleet.summaryState", // "{count} {state}"
+  "zaicode.saipeggle.power.multiball.short", // "MULTI"
+  "zaicode.settings.protrail.style.neon", // "Neon"
+];
+
+test("T-797: no label stays English in nearly every language while Russian and Estonian translate it", () => {
+  const catalogs = MESSAGES as unknown as Record<string, Record<string, string>>;
+  const english = catalogs["en-US"]!;
+  const others = Object.keys(catalogs).filter((locale) => !["en-US", "ru-RU", "et-EE", "ded"].includes(locale));
+  assert.ok(others.length >= 29, "the catalogs were read");
+  const left = Object.keys(english).filter(
+    (key) =>
+      catalogs["ru-RU"]![key] !== english[key] &&
+      catalogs["et-EE"]![key] !== english[key] &&
+      others.filter((locale) => catalogs[locale]![key] === english[key]).length > others.length / 2,
+  );
+  assert.deepEqual(left, SAME_IN_MOST_LANGUAGES, "a word in capitals or of three letters is still a word: translate it in all catalogs");
+});
+
+test("T-797: dates and numbers follow the language of the window, not of Windows", () => {
+  const system = [...surfaceFiles(SRC)].flatMap((file) =>
+    readFileSync(file, "utf8")
+      .split("\n")
+      .flatMap((line, index) =>
+        /toLocale(Time|Date)?String\((undefined|\))|new Intl\.\w+\((undefined|\))/.test(line) && !file.endsWith("activeText.ts")
+          ? [`${relative(SRC, file)}:${index + 1}`]
+          : [],
+      ),
+  );
+  assert.deepEqual(system, [], "pass uiLocale() from @/i18n/activeText.js");
+  try {
+    const clock = uiDateFormat({ hour: "numeric", minute: "2-digit", timeZone: "UTC" });
+    const afternoon = Date.UTC(2026, 11, 13, 13, 54);
+    setZaicodeActiveLocale("en-US");
+    assert.match(clock.format(afternoon), /1:54.PM/);
+    setZaicodeActiveLocale("ded");
+    assert.equal(uiLocale(), "ru-RU");
+    assert.equal(clock.format(afternoon), "13:54");
+  } finally {
+    setZaicodeActiveLocale(undefined);
+  }
 });
 
 test("T-798: code outside React reads the language the window shows", () => {

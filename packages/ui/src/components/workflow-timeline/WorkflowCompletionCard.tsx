@@ -15,6 +15,7 @@ import {
   WorkflowCompletionArtifacts,
 } from "./WorkflowCompletionArtifacts.js";
 import { PILL_STAGGER_MS } from "./WorkflowTimeline.js";
+import { uiLocale } from "@/i18n/activeText.js";
 
 export { COMPLETION_INDEX_MAX } from "./WorkflowCompletionArtifacts.js";
 
@@ -57,7 +58,7 @@ const COUNT_UP_MS = 640;
  * 的等宽数字在 run 与 run 之间对得齐。全值进 title。
  */
 export function formatCompactCount(count: number): { value: string; unit: string } {
-  if (count < 1_000) return { value: count.toLocaleString(), unit: "" };
+  if (count < 1_000) return { value: count.toLocaleString(uiLocale()), unit: "" };
   if (count < 1_000_000) return { value: (count / 1_000).toFixed(1), unit: "k" };
   return { value: (count / 1_000_000).toFixed(2), unit: "M" };
 }
@@ -188,7 +189,7 @@ export function WorkflowCompletionCard({
         }));
   const tokenParts = tokens === undefined ? undefined : [formatCompactCount(tokens)];
   const plain = (value: number | undefined) =>
-    value === undefined ? undefined : [{ value: value.toLocaleString(), unit: "" }];
+    value === undefined ? undefined : [{ value: value.toLocaleString(uiLocale()), unit: "" }];
 
   const figureDelay = PILL_STAGGER_MS * (completionArtifactCellCount(layout) + 1);
 
@@ -234,7 +235,7 @@ export function WorkflowCompletionCard({
             : {
                 title: format(
                   { id: "chat.toolCall.workflow.card.tokens" },
-                  { count: figures.tokens.toLocaleString() },
+                  { count: figures.tokens.toLocaleString(uiLocale()) },
                 ),
               })}
         />

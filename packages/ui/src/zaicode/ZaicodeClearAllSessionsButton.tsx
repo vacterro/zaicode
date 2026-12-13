@@ -121,7 +121,7 @@ export function ZaicodeClearAllSessionsButton() {
       )}
       disabled={busy || count === 0}
       title={
-        `CLEAR ALL SESSIONS\n` +
+        `${fmt("zaicode.clearAll.buttonWord")}\n` +
         fmt("zaicode.clearAllSessionsButton.leftClickClearIdleSessions", {
           count: plan.idleCount,
         }) +
@@ -139,7 +139,7 @@ export function ZaicodeClearAllSessionsButton() {
       data-zaicode-clear-all-busy={busy ? 1 : 0}
     >
       <BrushCleaning className="size-3.5" />
-      <span>CLEAR ALL</span>
+      <span>{fmt("zaicode.clearAll.buttonWord")}</span>
       {count > 0 ? <span className="tabular-nums font-semibold text-[11px]">({count})</span> : null}
     </button>
   );

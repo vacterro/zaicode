@@ -250,6 +250,7 @@ export function ZaicodeSchedulerPanel({
       engineId: ownEngine ? firstReady : ZAICODE_AUTOSTART_INAPP_ENGINE,
       ...(preset.needsEngine && firstReady && !ownEngine ? { watchEngineId: firstReady } : {}),
       ...preset.patch,
+      name: fmt(`zaicode.scheduler.presetName.${preset.id}`),
     });
   };
 

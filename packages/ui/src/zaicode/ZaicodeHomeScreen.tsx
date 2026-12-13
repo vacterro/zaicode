@@ -109,7 +109,7 @@ export function ZaicodeGreetingSettingsPanel() {
           />
         </label>
       ) : null}
-      <ZaicodePrefHeading>WHEN IT APPEARS</ZaicodePrefHeading>
+      <ZaicodePrefHeading>{fmt("zaicode.homeScreen.whenHeading")}</ZaicodePrefHeading>
       <ZaicodePrefStepper
         label={fmt("zaicode.homeScreen.from")}
         value={prefs.greetingFromHour}
@@ -131,7 +131,7 @@ export function ZaicodeGreetingSettingsPanel() {
       <span className="text-foreground-subtlest">
         {fmt("zaicode.homeScreen.00002400Always")}
       </span>
-      <ZaicodePrefHeading>EMPTY SCREEN</ZaicodePrefHeading>
+      <ZaicodePrefHeading>{fmt("zaicode.homeScreen.emptyHeading")}</ZaicodePrefHeading>
       <ZaicodePrefCheck
         checked={prefs.showEmptyMarker}
         onChange={(showEmptyMarker) => prefs.update({ showEmptyMarker })}
@@ -154,7 +154,7 @@ export function ZaicodeGreetingSettingsPanel() {
         onChange={(saimailOnHome) => prefs.update({ saimailOnHome })}
         label={fmt("zaicode.homeScreen.showSaimailOnThisScreen")}
       />
-      <ZaicodePrefHeading>QUICK ACTIONS</ZaicodePrefHeading>
+      <ZaicodePrefHeading>{fmt("zaicode.homeScreen.actionsHeading")}</ZaicodePrefHeading>
       <ZaicodePrefCheck
         checked={prefs.showNewHandoffAction}
         onChange={(showNewHandoffAction) => prefs.update({ showNewHandoffAction })}

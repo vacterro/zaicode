@@ -550,7 +550,7 @@ export function ZaicodeAIDirectorPage({ workspace, onClose, onStarted }: Directo
                             ? shownLifecycle?.stage
                               ? intl.formatMessage({ id: "zaicode.director.page.liveOnStage" }, { stage: shownLifecycle.stage })
                               : intl.formatMessage({ id: "zaicode.director.page.liveOn" })
-                            : "OFF"}
+                            : intl.formatMessage({ id: "zaicode.automationStatus.offWord" })}
                         </span>
                       </span>
                       <span className="truncate text-foreground-subtlest">{project.workspacePath}</span>

@@ -161,11 +161,11 @@ test("C6 the question before a credit is used up says what refills, that it is g
   const [row] = zaicodeResetCreditRows(accounts, { "codex:2": snapshot("codex:2", [windowOf({ remainingPercent: 0 })], oneCredit(29)) }, NOW);
   const request = zaicodeResetCreditRequest(row!);
   assert.equal(request.title, "Use one Codex 2 reset?");
-  assert.match(request.description ?? "", /Full reset \(Weekly \+ 5 hr\)\. weekly is spent: they refill now\. The credit is used up\. It was the last one\./);
+  assert.match(request.description ?? "", /Full reset \(Weekly \+ 5 hr\)\. weekly is spent: it refills now\. The credit is used up\. It was the last one\./);
   assert.equal(request.confirmLabel, "Use the reset");
   assert.equal(request.confirmVariant, "destructive");
   const many = zaicodeResetCreditRequest({ ...row!, usable: 3, spentWindows: ["5h", "weekly"] });
-  assert.match(many.description ?? "", /5h and weekly are spent: they refill now\..*2 more stay available\./);
+  assert.match(many.description ?? "", /5h \+ weekly are spent: they refill now\..*2 more stay available\./);
   assert.match(zaicodeResetCreditRequest({ ...row!, spentWindows: [] }).description ?? "", /No window is spent right now, so a reset may gain nothing\./);
 });
 

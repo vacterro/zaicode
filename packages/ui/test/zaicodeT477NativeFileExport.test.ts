@@ -14,6 +14,7 @@ import {
   exportAllSessionDriftMarkdown,
   exportSessionDriftMarkdown,
 } from "../src/zaicode/zaicodeDriftNativeExport.js";
+import * as activeText from "../src/i18n/activeText.js";
 import { copySessionDriftEvidence } from "../src/zaicode/zaicodeSessionDriftCopy.js";
 
 // T-477 (SRC-340): the capture must leave the app as a real `.md` file. The
@@ -461,6 +462,7 @@ test("T-477: the hook saves a file through the platform without touching the tex
       }),
     },
     "./zaicodeSessionDriftCopy.js": { copySessionDriftEvidence },
+    "@/i18n/activeText.js": activeText,
     "./zaicodeDriftNativeExport.js": { exportSessionDriftMarkdown },
     "./zaicodeDriftCaptureStore.js": {
       useDriftCaptureStore: { getState: () => ({ settings: { storageRoot: "" } }) },

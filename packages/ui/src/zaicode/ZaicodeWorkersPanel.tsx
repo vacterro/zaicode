@@ -216,7 +216,7 @@ export function ZaicodeWorkersPanel({ services }: { services: IServiceAccessor }
               onPointerDown={beginDockDrag}
             >
               <SquareTerminal className="size-3.5 shrink-0 text-foreground-subtle" />
-              <span className="font-semibold tracking-wide text-foreground">WORKERS</span>
+              <span className="font-semibold tracking-wide text-foreground">{fmt("zaicode.layout.tool.workers.label")}</span>
             </span>
           </ContextMenuTrigger>
           <ContextMenuContent className="w-56">

@@ -27,6 +27,7 @@ import {
   pickZaicodeFallbackModel,
 } from "./zaicodeModelFallback.js";
 import { zaicodeRetryClassOf } from "./zaicodeRetryPolicy.js";
+import { uiLocale } from "@/i18n/activeText.js";
 
 /** Quota facts from any provider; tool/network errors never exhaust a model route. */
 export function composerQuotaFailureKind(
@@ -291,5 +292,5 @@ export function routeComposerSelection(
 }
 
 function holdUntilLabel(until: number): string {
-  return new Date(until).toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" });
+  return new Date(until).toLocaleTimeString(uiLocale(), { hour: "2-digit", minute: "2-digit" });
 }

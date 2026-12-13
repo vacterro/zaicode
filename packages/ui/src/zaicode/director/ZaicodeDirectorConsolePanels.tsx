@@ -13,6 +13,7 @@ import {
 } from "@zcode/shared";
 import type { DirectorLiveLane, DirectorLiveProjection } from "./zaicodeDirectorLiveProjection.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
+import { uiLocale } from "@/i18n/activeText.js";
 type DirectorFmt = (id: string, values?: Record<string, string | number>) => string;
 export function directorReasonText(fmt: DirectorFmt, lane: { reasonId?: string; reasonValues?: Record<string, string | number>; reason?: string }): string {
   if (lane.reason) return lane.reason;
@@ -33,7 +34,7 @@ export function formatConsoleTime(value: string | number | null | undefined): st
   if (value === null || value === undefined) return "—";
   const ms = typeof value === "number" ? value : Date.parse(value);
   if (!Number.isFinite(ms)) return "—";
-  return new Date(ms).toLocaleTimeString();
+  return new Date(ms).toLocaleTimeString(uiLocale());
 }
 
 export function formatConsoleElapsed(ms: number | null | undefined): string {

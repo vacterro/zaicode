@@ -1,3 +1,4 @@
+import { zaicodeActiveText } from "@/i18n/activeText.js";
 import { healZaicodeVolume } from "./zaicodeTimers.js";
 
 /**
@@ -249,6 +250,9 @@ export function zaicodeIntervalWhen(
   return f("zaicode.timers.intervalWhen.onTheClock", { length: formatZaicodeIntervalLength(rule.minutes, fmt) });
 }
 
+/** The name a new rule starts with, in the language of the window; from then on it belongs to the user. */
+const presetName = (id: string): string => zaicodeActiveText(`zaicode.timers.presetName.${id}`);
+
 /** FastPrompter's Presets… menu, plus plain everyday ones (SRC-061). */
 export const ZAICODE_INTERVAL_PRESETS: readonly { id: string; label: string; labelId: string; rules: () => ZaicodeIntervalRule[] }[] = [
   {
@@ -257,10 +261,10 @@ export const ZAICODE_INTERVAL_PRESETS: readonly { id: string; label: string; lab
     labelId: "zaicode.timers.intervalPreset.chime.label",
     rules: () =>
       [
-        { name: "Noon (12:00)", sound: fp("GENIE.wav"), allDay: false, startMinute: 720, endMinute: 779 },
-        { name: "Morning (07:00 - 11:00)", sound: fp("NEWDAY.wav"), allDay: false, startMinute: 420, endMinute: 719 },
-        { name: "Day & Evening (13:00 - 21:00)", sound: fp("NEWDAY.wav"), allDay: false, startMinute: 780, endMinute: 1319 },
-        { name: "Night (22:00 - 06:00)", sound: fp("alert_owl2.wav"), allDay: false, startMinute: 1320, endMinute: 419 },
+        { name: presetName("noon"), sound: fp("GENIE.wav"), allDay: false, startMinute: 720, endMinute: 779 },
+        { name: presetName("morning"), sound: fp("NEWDAY.wav"), allDay: false, startMinute: 420, endMinute: 719 },
+        { name: presetName("dayEvening"), sound: fp("NEWDAY.wav"), allDay: false, startMinute: 780, endMinute: 1319 },
+        { name: presetName("nightHours"), sound: fp("alert_owl2.wav"), allDay: false, startMinute: 1320, endMinute: 419 },
       ].map((rule) => ({ ...ZAICODE_INTERVAL_DEFAULT_RULE, ...rule, id: newId(), enabled: true, volume: 0.05, showNotification: true })),
   },
   {
@@ -268,7 +272,7 @@ export const ZAICODE_INTERVAL_PRESETS: readonly { id: string; label: string; lab
     label: "Workday Hours (09:00 - 18:00)",
     labelId: "zaicode.timers.intervalPreset.workday.label",
     rules: () => [
-      { ...ZAICODE_INTERVAL_DEFAULT_RULE, id: newId(), name: "Workday (09:00 - 18:00)", enabled: true, volume: 0.05, showNotification: true, allDay: false, startMinute: 540, endMinute: 1079 },
+      { ...ZAICODE_INTERVAL_DEFAULT_RULE, id: newId(), name: presetName("workday"), enabled: true, volume: 0.05, showNotification: true, allDay: false, startMinute: 540, endMinute: 1079 },
     ],
   },
   {
@@ -276,7 +280,7 @@ export const ZAICODE_INTERVAL_PRESETS: readonly { id: string; label: string; lab
     label: "Hourly Bell (24/7)",
     labelId: "zaicode.timers.intervalPreset.hourly.label",
     rules: () => [
-      { ...ZAICODE_INTERVAL_DEFAULT_RULE, id: newId(), name: "Hourly Bell (24/7)", enabled: true, volume: 0.05, showNotification: true },
+      { ...ZAICODE_INTERVAL_DEFAULT_RULE, id: newId(), name: presetName("hourly"), enabled: true, volume: 0.05, showNotification: true },
     ],
   },
   {
@@ -284,7 +288,7 @@ export const ZAICODE_INTERVAL_PRESETS: readonly { id: string; label: string; lab
     label: "Pomodoro Focus (every 25 m)",
     labelId: "zaicode.timers.intervalPreset.pomodoro.label",
     rules: () => [
-      { ...ZAICODE_INTERVAL_DEFAULT_RULE, id: newId(), name: "Pomodoro Focus (25m)", minutes: 25, enabled: true, sound: fp("QUEST.wav"), volume: 0.05, showNotification: true, showInTopBar: true, alignMode: "elapsed" },
+      { ...ZAICODE_INTERVAL_DEFAULT_RULE, id: newId(), name: presetName("pomodoro"), minutes: 25, enabled: true, sound: fp("QUEST.wav"), volume: 0.05, showNotification: true, showInTopBar: true, alignMode: "elapsed" },
     ],
   },
   {
@@ -292,7 +296,7 @@ export const ZAICODE_INTERVAL_PRESETS: readonly { id: string; label: string; lab
     label: "Speaking clock: each hour names the time (08:00 - 22:00)",
     labelId: "zaicode.timers.intervalPreset.speaking.label",
     rules: () => [
-      { ...ZAICODE_INTERVAL_DEFAULT_RULE, id: newId(), name: "Speaking clock", enabled: true, sound: fp("chime_bell_ding1.wav"), volume: 0.1, showNotification: true, allDay: false, startMinute: 480, endMinute: 1320 },
+      { ...ZAICODE_INTERVAL_DEFAULT_RULE, id: newId(), name: presetName("speaking"), enabled: true, sound: fp("chime_bell_ding1.wav"), volume: 0.1, showNotification: true, allDay: false, startMinute: 480, endMinute: 1320 },
     ],
   },
   {
@@ -300,7 +304,7 @@ export const ZAICODE_INTERVAL_PRESETS: readonly { id: string; label: string; lab
     label: "Half-hour chime (:00 and :30)",
     labelId: "zaicode.timers.intervalPreset.halfhour.label",
     rules: () => [
-      { ...ZAICODE_INTERVAL_DEFAULT_RULE, id: newId(), name: "Half-hour chime", minutes: 30, enabled: true, sound: fp("chime_twinkle1.wav"), volume: 0.08, showNotification: true },
+      { ...ZAICODE_INTERVAL_DEFAULT_RULE, id: newId(), name: presetName("halfhour"), minutes: 30, enabled: true, sound: fp("chime_twinkle1.wav"), volume: 0.08, showNotification: true },
     ],
   },
   {
@@ -308,7 +312,7 @@ export const ZAICODE_INTERVAL_PRESETS: readonly { id: string; label: string; lab
     label: "Eye rest: look away every 20 min",
     labelId: "zaicode.timers.intervalPreset.eye.label",
     rules: () => [
-      { ...ZAICODE_INTERVAL_DEFAULT_RULE, id: newId(), name: "Look 20 s at something far away", minutes: 20, enabled: true, sound: fp("blip1.wav"), volume: 0.1, showNotification: true, alignMode: "elapsed" },
+      { ...ZAICODE_INTERVAL_DEFAULT_RULE, id: newId(), name: presetName("eyes"), minutes: 20, enabled: true, sound: fp("blip1.wav"), volume: 0.1, showNotification: true, alignMode: "elapsed" },
     ],
   },
   {
@@ -316,7 +320,7 @@ export const ZAICODE_INTERVAL_PRESETS: readonly { id: string; label: string; lab
     label: "Stretch break every 50 min",
     labelId: "zaicode.timers.intervalPreset.stretch.label",
     rules: () => [
-      { ...ZAICODE_INTERVAL_DEFAULT_RULE, id: newId(), name: "Stand up and stretch", minutes: 50, enabled: true, sound: fp("success_powerup.wav"), volume: 0.1, showNotification: true, showInTopBar: true, alignMode: "elapsed" },
+      { ...ZAICODE_INTERVAL_DEFAULT_RULE, id: newId(), name: presetName("stretch"), minutes: 50, enabled: true, sound: fp("success_powerup.wav"), volume: 0.1, showNotification: true, showInTopBar: true, alignMode: "elapsed" },
     ],
   },
   {
@@ -324,7 +328,7 @@ export const ZAICODE_INTERVAL_PRESETS: readonly { id: string; label: string; lab
     label: "Drink water every 90 min (09:00 - 21:00)",
     labelId: "zaicode.timers.intervalPreset.water.label",
     rules: () => [
-      { ...ZAICODE_INTERVAL_DEFAULT_RULE, id: newId(), name: "Drink some water", minutes: 90, enabled: true, sound: fp("water_splash.wav"), volume: 0.1, showNotification: true, alignMode: "elapsed", allDay: false, startMinute: 540, endMinute: 1260 },
+      { ...ZAICODE_INTERVAL_DEFAULT_RULE, id: newId(), name: presetName("water"), minutes: 90, enabled: true, sound: fp("water_splash.wav"), volume: 0.1, showNotification: true, alignMode: "elapsed", allDay: false, startMinute: 540, endMinute: 1260 },
     ],
   },
   {
@@ -332,11 +336,11 @@ export const ZAICODE_INTERVAL_PRESETS: readonly { id: string; label: string; lab
     label: "Night Owl (22:00 - 06:00)",
     labelId: "zaicode.timers.intervalPreset.night.label",
     rules: () => [
-      { ...ZAICODE_INTERVAL_DEFAULT_RULE, id: newId(), name: "Night Owl (22:00 - 06:00)", enabled: true, sound: fp("alert_owl2.wav"), volume: 0.05, showNotification: true, allDay: false, startMinute: 1320, endMinute: 419 },
+      { ...ZAICODE_INTERVAL_DEFAULT_RULE, id: newId(), name: presetName("nightOwl"), enabled: true, sound: fp("alert_owl2.wav"), volume: 0.05, showNotification: true, allDay: false, startMinute: 1320, endMinute: 419 },
     ],
   },
 ];
 
 export function newZaicodeIntervalRule(): ZaicodeIntervalRule {
-  return { ...ZAICODE_INTERVAL_DEFAULT_RULE, id: newId(), name: "Every New Hour", enabled: true };
+  return { ...ZAICODE_INTERVAL_DEFAULT_RULE, id: newId(), name: presetName("everyNewHour"), enabled: true };
 }

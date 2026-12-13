@@ -22,9 +22,10 @@ import type { workflowRunResultView } from "@/app-shell/workflowRunPanel.js";
 import { workflowRunConcurrencyView } from "@/app-shell/workflowRunThrottle.js";
 import { WorkflowRunStatus } from "@/components/workflow-timeline/WorkflowCardChrome.js";
 import { useNowTicker } from "@/components/workflow-graph/use-now-ticker.js";
+import { uiLocale } from "@/i18n/activeText.js";
 
 function formatCount(value: number): string {
-  return value.toLocaleString();
+  return value.toLocaleString(uiLocale());
 }
 
 /**
@@ -219,7 +220,7 @@ export const WorkflowRunStatusHeader = memo(function WorkflowRunStatusHeader({
                 ? null
                 : ` · ${intl.formatMessage(
                     { id: "chat.toolCall.workflow.run.concurrency.cooldown" },
-                    { time: new Date(concurrency.cooldownUntil).toLocaleTimeString() },
+                    { time: new Date(concurrency.cooldownUntil).toLocaleTimeString(uiLocale()) },
                   )}`}
             </span>
           )}

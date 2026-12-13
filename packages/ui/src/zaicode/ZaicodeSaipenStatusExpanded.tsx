@@ -10,6 +10,7 @@ import {
 } from "./zaicodeSaipenStatusModel.js";
 import type { ZaicodeProjectRuntimeVerdict } from "@zcode/shared";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
+import { uiLocale } from "@/i18n/activeText.js";
 
 /** The status word's chrome per state; shared by every strip shape. */
 export function zaicodeStatusVariantClasses(
@@ -201,7 +202,7 @@ export function ZaicodeSaipenStatusExpanded({
           {snapshot.projection?.readAt ? (
             <span>
               {fmt("zaicode.saipenStatusExpanded.confirmedLabel", {
-                time: new Date(snapshot.projection.readAt).toLocaleTimeString(),
+                time: new Date(snapshot.projection.readAt).toLocaleTimeString(uiLocale()),
                 source: snapshot.projection.source,
               })}
             </span>

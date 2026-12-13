@@ -11,6 +11,8 @@
  * Expected lifecycle races are SILENT (log + compact deduplicated inline
  * status only). Only a real refusal (authority/guard) is worth a toast.
  */
+import { zaicodeActiveText } from "@/i18n/activeText.js";
+
 export type QueueMessageLifecycleState =
   | "pending"
   | "deferred"
@@ -186,17 +188,17 @@ export function queueCancelInlineNotice(
     case "dispatching":
       return {
         key: "dispatching",
-        message: "This message is already being delivered by the active turn.",
+        message: zaicodeActiveText("chat.queue.notice.dispatching"),
       };
     case "failed":
       return {
         key: "failed",
-        message: "This message could not be delivered; it is no longer pending.",
+        message: zaicodeActiveText("chat.queue.notice.failed"),
       };
     case "unknown":
       return {
         key: "unknown",
-        message: "The message state could not be confirmed yet; reconciling with the Host.",
+        message: zaicodeActiveText("chat.queue.notice.unknown"),
       };
     default:
       return null;

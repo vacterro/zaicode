@@ -1,3 +1,4 @@
+import { uiDateFormat } from "@/i18n/activeText.js";
 /**
  * 观察类工作流工具卡的数值/时间格式化（GetWorkflowRun 与 ListWorkflowRuns 共用）。
  * 纯函数、无 i18n 依赖：数字与时间走 Intl 默认 locale，文案才走 message 表。
@@ -16,7 +17,7 @@ function trimTrailingZero(value: string): string {
   return value.endsWith(".0") ? value.slice(0, -2) : value;
 }
 
-const SHORT_TIMESTAMP_FORMAT = new Intl.DateTimeFormat(undefined, {
+const SHORT_TIMESTAMP_FORMAT = uiDateFormat({
   month: "2-digit",
   day: "2-digit",
   hour: "2-digit",

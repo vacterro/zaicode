@@ -10,6 +10,7 @@ import {
 } from "@zcode/shared";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import type { IZCodeSessionService, ZCodeTaskTarget } from "@zcode/services";
+import { uiLocale } from "@/i18n/activeText.js";
 
 const duration = (ms: number) => ms >= 60_000
   ? `${(ms / 60_000).toFixed(1)} min`
@@ -71,7 +72,7 @@ export function ConversationTimingBreakdown({ service, target, running }: {
       </button>
       {running && snapshot && snapshot.tools.length > 0 ? (
         <div data-testid="timing-open-tools">
-          <time dateTime={new Date(snapshot.at).toISOString()}>{new Date(snapshot.at).toLocaleTimeString()}</time>
+          <time dateTime={new Date(snapshot.at).toISOString()}>{new Date(snapshot.at).toLocaleTimeString(uiLocale())}</time>
           <ul>
             {snapshot.tools.map((tool) => (
               <li key={tool.id} className="flex justify-between gap-2">

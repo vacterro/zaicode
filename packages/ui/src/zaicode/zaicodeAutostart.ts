@@ -43,7 +43,7 @@ import {
   zaicodeHomeRows,
   zaicodeTargetIdle,
 } from "./zaicodeScheduleRun.js";
-import { zaicodeActiveText } from "../i18n/activeText.js";
+import { uiLocale, zaicodeActiveText } from "../i18n/activeText.js";
 
 /**
  * ZAICODE autostart = the SCHEDULER engine (AUDAPACK "prepared launches"): a
@@ -275,7 +275,7 @@ async function fire(
   if (targets.length === 0) {
     const reason = resolved.length > 0 ? "project switched off" : `no project in ${job.section}`;
     updateZaicodeAutostartJob(job.id, {
-      lastResult: `${new Date(now).toLocaleString()} · ${reason}`,
+      lastResult: `${new Date(now).toLocaleString(uiLocale())} · ${reason}`,
     });
     logger.lifecycle.info("[ZAICODE scheduler] blocked", { scheduleId: job.id, eventId: decision.eventId, reason, manual });
     return;
@@ -293,7 +293,7 @@ async function fire(
       eventId: decision.eventId,
     });
     updateZaicodeAutostartJob(job.id, {
-      lastResult: `${new Date(now).toLocaleString()} · ${reason}`,
+      lastResult: `${new Date(now).toLocaleString(uiLocale())} · ${reason}`,
     });
     return;
   }
@@ -316,7 +316,7 @@ async function fire(
         : current?.firedEvents ?? job.firedEvents;
     updateZaicodeAutostartJob(job.id, {
       firedEvents: updatedFiredEvents,
-      lastResult: `${new Date(now).toLocaleString()} · ${lastResult}`,
+      lastResult: `${new Date(now).toLocaleString(uiLocale())} · ${lastResult}`,
       ...(runs.length > 0 ? { runs: [...(current?.runs ?? []), ...runs].slice(-20) } : {}),
       ...(success ? onceDone : {}),
     });
@@ -487,14 +487,14 @@ export function useZaicodeAutostartRunner(): void {
               updateZaicodeAutostartJob(job.id, {
                 firedEvents: [...job.firedEvents, decision.eventId].slice(-40),
                 lastResult:
-                  `missed ${decision.dueAt ? new Date(decision.dueAt).toLocaleString() : ""}`.trim(),
+                  `missed ${decision.dueAt ? new Date(decision.dueAt).toLocaleString(uiLocale()) : ""}`.trim(),
                 ...(job.trigger === "at" ? { enabled: false } : {}),
               });
               playZaicodeSound("autostart.missed");
               notifyZaicode("autostart.missed", {
                 header: zaicodeActiveText("zaicode.autostart.scheduler"),
                 title: zaicodeActiveText("zaicode.autostart.missed", { name: job.name || projectNameOf(job.projectPath) }),
-                body: zaicodeActiveText("zaicode.autostart.dueWhileZaicodeWasClosed", { due: decision.dueAt ? new Date(decision.dueAt).toLocaleString() : zaicodeActiveText("zaicode.autostart.earlier") }),
+                body: zaicodeActiveText("zaicode.autostart.dueWhileZaicodeWasClosed", { due: decision.dueAt ? new Date(decision.dueAt).toLocaleString(uiLocale()) : zaicodeActiveText("zaicode.autostart.earlier") }),
                 key: `autostart-missed:${job.id}`,
               });
             }

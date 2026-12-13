@@ -1,7 +1,7 @@
 import { memo, useState } from "react";
 import type { ToolCallRow } from "@zcode/shared/zcode-protocol-v4";
 import { isZaicodeProductMode } from "@zcode/shared";
-import { zaicodeActiveText } from "@/i18n/activeText.js";
+import { uiDateFormat, zaicodeActiveText } from "@/i18n/activeText.js";
 import { useZaicodeSidebarPrefs } from "@/zaicode/zaicodeSidebarPrefs.js";
 import { useZaicodeSharedClock } from "@/zaicode/zaicodeSecondClock.js";
 
@@ -17,10 +17,10 @@ export {
   useZaicodeSharedClock as useZaicodeEventNow,
 } from "@/zaicode/zaicodeSecondClock.js";
 
-const time = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
-const date = new Intl.DateTimeFormat(undefined, { month: "2-digit", day: "2-digit" });
-const dateWithYear = new Intl.DateTimeFormat(undefined, { year: "numeric", month: "2-digit", day: "2-digit" });
-const full = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "long" });
+const time = uiDateFormat({ hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
+const date = uiDateFormat({ month: "2-digit", day: "2-digit" });
+const dateWithYear = uiDateFormat({ year: "numeric", month: "2-digit", day: "2-digit" });
+const full = uiDateFormat({ dateStyle: "medium", timeStyle: "long" });
 
 const pad = (value: number): string => String(value).padStart(2, "0");
 

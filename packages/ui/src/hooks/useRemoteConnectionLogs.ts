@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { RemoteConnectionRuntimeLog } from "@zcode/shared";
 import { usePlatform } from "@/hooks/usePlatform.js";
+import { uiLocale } from "@/i18n/activeText.js";
 
 export interface RemoteConnectionLogEntry {
   id: string;
@@ -141,7 +142,7 @@ export function useRemoteConnectionLogs(activeRequestId?: string | null) {
         id: `${Date.now()}-${currentLogs.length}`,
         level,
         message,
-        timestamp: new Date().toLocaleTimeString(undefined, {
+        timestamp: new Date().toLocaleTimeString(uiLocale(), {
           hour12: false,
           hour: "2-digit",
           minute: "2-digit",

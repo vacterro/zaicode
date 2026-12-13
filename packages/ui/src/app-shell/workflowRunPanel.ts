@@ -10,6 +10,7 @@ import {
 } from "@/components/workflow-graph/run-status-presentation.js";
 import type { WorkflowRunActor, WorkflowRunState } from "@zcode/shared/zcode-protocol-v4";
 import { workflowRunConcurrencyEventLine } from "@/app-shell/workflowRunThrottle.js";
+import { uiLocale } from "@/i18n/activeText.js";
 
 /** 未知事件种类的兜底原文上限：事件日志绝不把整条 journal 灌进 DOM。 */
 const UNKNOWN_PAYLOAD_MAX_LENGTH = 200;
@@ -273,7 +274,7 @@ export function workflowRunEventLines(
           label: formatMessage(key("usageUpdated")),
           ...(spentTokens === undefined
             ? {}
-            : { detail: `${spentTokens.toLocaleString()} tokens` }),
+            : { detail: `${spentTokens.toLocaleString(uiLocale())} tokens` }),
           tone: "default",
         };
       }
