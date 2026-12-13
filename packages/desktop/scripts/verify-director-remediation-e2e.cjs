@@ -33,6 +33,7 @@ const {
   waitFor,
   writeStubProviderConfig,
 } = require("./verify-t427-audit-autopilot.cjs");
+const { openZaicodeDirector } = require("./zaicode-surface.cjs");
 
 const PROJECT_A = "DirectorProjectA";
 const PROJECT_B = "DirectorProjectB";
@@ -207,20 +208,7 @@ function startRemediationStub(projectA, projectB) {
 async function openDirectorPanel(page) {
   const panel = page.getByTestId("ai-director-panel");
   if ((await panel.count()) && (await panel.isVisible().catch(() => false))) return panel;
-  const nav = page.getByTestId("zaicode-sidebar-ai-director");
-  if (!(await nav.count())) {
-    const openWs = page.getByTestId("zaicode-sidebar-open");
-    await openWs.waitFor({ state: "visible", timeout: 60_000 });
-    await openWs.click({ timeout: 15_000 });
-  }
-  await nav.waitFor({ state: "visible", timeout: 60_000 });
-  // A sticky status toast (router.ready) occupies the top-right corner and
-  // intercepts the click; force-clicking would land ON THE TOAST. Remove the
-  // presentational toast host first, then use a normal click.
-  await page.evaluate(() => {
-    document.querySelectorAll('[data-zaicode-toast-host]').forEach((el) => el.remove());
-  });
-  await nav.click({ timeout: 15_000 });
+  await openZaicodeDirector(page);
   // T-620's tabbed console is gone: the embedded Director page renders the
   // configuration form directly. Keep the tab hop only for an older build that
   // still has it, so this harness does not rot with a single layout.

@@ -1,6 +1,7 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const { zaicodeSidebarEntry } = require("./zaicode-surface.cjs");
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function chooseLocale(page, locale, nativeName) {
@@ -81,7 +82,7 @@ async function checkProjectHitTargets(page, app, profile) {
     const actions = row.locator("xpath=ancestor::li").locator('[data-zaicode-row-zone] button');
     await page.locator('[data-zaicode-pin]').first().waitFor({ state: "visible" });
     const projectActions = await assertSeparateTargets(actions, 2);
-    await page.getByTestId("zaicode-sidebar-open").click();
+    await (await zaicodeSidebarEntry(page, "zaicode-sidebar-open")).click();
     await page.setViewportSize({ width: 640, height: 540 });
     await sleep(500);
     const tabs = page.locator('[data-zaicode-workspace-tab]');

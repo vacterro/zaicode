@@ -1526,7 +1526,7 @@ function EndedSubagentDirectoryRow({
 
 function StatusSummaryMetric({ children, icon }: { children: ReactNode; icon: ReactNode }) {
   return (
-    <div className="flex h-8 w-max max-w-80 min-w-0 items-center gap-1.5 pl-2 pr-3 text-ui-base text-[var(--color-foreground)]">
+    <div className="flex h-6 w-max max-w-80 min-w-0 items-center gap-1.5 px-1.5 text-ui-sm text-[var(--color-foreground)]">
       <span className="relative size-4 shrink-0">
         <span className="absolute inset-0 transition-opacity group-hover:opacity-0 group-focus-visible:opacity-0">
           {icon}
@@ -1894,7 +1894,10 @@ function ConversationStatusPanelImpl({
     !canRenderAgents
   ) {
     return (
-      <div ref={statusLaneRef} className={cn("pointer-events-none absolute right-4 top-0 z-20", dockTop)}>
+      <div
+        ref={statusLaneRef}
+        className={cn("pointer-events-none absolute right-4 top-0 z-20", dockTop)}
+      >
         <ZaicodeTodoDock plan={model.plan} />
       </div>
     );

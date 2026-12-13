@@ -30,6 +30,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { _electron } = require("playwright-core");
 const { QUIET_LAUNCH_ARGS, installQuietWindows } = require("./quiet-electron.cjs");
+const { openZaicodeQueue } = require("./zaicode-surface.cjs");
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const normalizeTask = (text) =>
@@ -377,6 +378,7 @@ async function sendMessage(page, text) {
 }
 
 async function queueSnapshot(page) {
+  await openZaicodeQueue(page);
   return page.evaluate(() => {
     const panel = document.querySelector('[data-testid="v4-queue"]');
     const items = [...document.querySelectorAll('[data-testid^="v4-queue-item-"]')]

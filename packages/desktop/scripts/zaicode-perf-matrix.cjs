@@ -21,6 +21,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { _electron } = require("playwright-core");
 const { QUIET_LAUNCH_ARGS, installQuietWindows } = require("./quiet-electron.cjs");
+const { openZaicodeDirector } = require("./zaicode-surface.cjs");
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const positional = process.argv.slice(2).filter(
@@ -855,7 +856,7 @@ async function scenarioDirectorWatching(name) {
   let started = false;
   try {
     // The Director panel resolves configured projects from the workspace list.
-    await page.getByTestId("zaicode-sidebar-ai-director").click({ timeout: 15_000 });
+    await openZaicodeDirector(page);
     const panel = page.locator('[data-testid="ai-director-panel"]').first();
     await panel.waitFor({ timeout: 20_000 });
     const projectLabel = panel.locator("label", { hasText: "Perf Director" }).first();

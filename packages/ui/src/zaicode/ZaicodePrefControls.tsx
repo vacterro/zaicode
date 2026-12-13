@@ -175,6 +175,7 @@ export function ZaicodePrefSegment<T extends string>({
             type="button"
             role="radio"
             aria-checked={value === option.value}
+            data-zaicode-pref-value={option.value}
             disabled={disabled}
             title={option.hint}
             className={cn(

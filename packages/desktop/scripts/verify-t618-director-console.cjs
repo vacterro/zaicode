@@ -43,6 +43,7 @@ const {
   waitFor,
   writeStubProviderConfig,
 } = require("./verify-t427-audit-autopilot.cjs");
+const { openZaicodeDirector, zaicodeSidebarEntry } = require("./zaicode-surface.cjs");
 
 function option(name) {
   const at = process.argv.indexOf(name);
@@ -88,14 +89,7 @@ function openTestWorkspace(profile) {
 async function openDirectorView(page) {
   const consoleRoot = page.getByTestId("director-live-console");
   if ((await consoleRoot.count()) && (await consoleRoot.isVisible().catch(() => false))) return consoleRoot;
-  const nav = page.getByTestId("zaicode-sidebar-ai-director");
-  if (!(await nav.count())) {
-    const openWorkspace = page.getByTestId("zaicode-sidebar-open");
-    await openWorkspace.waitFor({ state: "visible", timeout: 60_000 });
-    await openWorkspace.click({ timeout: 15_000 });
-  }
-  await nav.waitFor({ state: "visible", timeout: 60_000 });
-  await nav.click({ timeout: 15_000 });
+  await openZaicodeDirector(page);
   await consoleRoot.waitFor({ state: "visible", timeout: 60_000 });
   return consoleRoot;
 }
@@ -429,7 +423,7 @@ async function main() {
     receipt.observations.historyEntries = historyEntries;
 
     // Session identity: leave the Director view, come back, same campaign.
-    await page.getByTestId("zaicode-sidebar-open").click({ timeout: 15_000 });
+    await (await zaicodeSidebarEntry(page, "zaicode-sidebar-open")).click({ timeout: 15_000 });
     await new Promise((resolve) => setTimeout(resolve, 1_200));
     await openDirectorView(page);
     await waitForConsoleLoad(page);

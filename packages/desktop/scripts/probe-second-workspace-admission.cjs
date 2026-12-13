@@ -26,6 +26,7 @@ const {
   startStubProvider,
   writeStubProviderConfig,
 } = require("./verify-t427-audit-autopilot.cjs");
+const { openZaicodeDirector } = require("./zaicode-surface.cjs");
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const option = (name) => {
@@ -116,10 +117,7 @@ async function main() {
     assert.ok(admitted, "the forwarded workspace is admitted and visible inside 60 s");
     receipt.checks.admittedWorkspaceVisible = true;
 
-    const nav = page.getByTestId("zaicode-sidebar-ai-director");
-    if (await nav.count()) {
-      await nav.click({ timeout: 30_000 }).catch(() => undefined);
-    }
+    await openZaicodeDirector(page);
     const panel = page.getByTestId("ai-director-panel");
     await panel.waitFor({ state: "visible", timeout: 60_000 });
     const rosterAt = Date.now();

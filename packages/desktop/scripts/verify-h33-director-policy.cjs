@@ -28,6 +28,7 @@ const {
   waitFor,
   writeStubProviderConfig,
 } = require("./verify-t427-audit-autopilot.cjs");
+const { openZaicodeDirector } = require("./zaicode-surface.cjs");
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -52,14 +53,7 @@ function sha256File(file) {
 async function openDirectorSettings(page) {
   const panel = page.getByTestId("ai-director-panel");
   if ((await panel.count()) && (await panel.isVisible().catch(() => false))) return panel;
-  const directorNav = page.getByTestId("zaicode-sidebar-ai-director");
-  if (!(await directorNav.count())) {
-    const openWorkspace = page.getByTestId("zaicode-sidebar-open");
-    await openWorkspace.waitFor({ state: "visible", timeout: 60_000 });
-    await openWorkspace.click({ timeout: 15_000 });
-  }
-  await directorNav.waitFor({ state: "visible", timeout: 60_000 });
-  await directorNav.click({ timeout: 15_000 });
+  await openZaicodeDirector(page);
   const settingsTab = page.getByTestId("director-live-tab-settings");
   await settingsTab.waitFor({ state: "visible", timeout: 60_000 });
   await settingsTab.click({ timeout: 15_000 });

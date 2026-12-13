@@ -36,6 +36,7 @@ const {
   installFixtureSaipen,
   startActualExecutorStub,
 } = require("./verify-director-actual-executor-e2e.cjs");
+const { openZaicodeDirector } = require("./zaicode-surface.cjs");
 
 const PROJECT_NAMES = ["FleetAlpha", "FleetBravo", "FleetCharlie", "FleetDelta", "FleetEcho"];
 const BROKEN_ADD = "export function add(a, b) { return a - b; }\nexport function divide(a, b) { return a / b; }\n";
@@ -119,14 +120,7 @@ function readProviderCalls(profile) {
 async function openDirectorPanel(page) {
   const panel = page.getByTestId("ai-director-panel");
   if ((await panel.count()) && (await panel.isVisible().catch(() => false))) return panel;
-  const nav = page.getByTestId("zaicode-sidebar-ai-director");
-  if (!(await nav.count())) {
-    const openWorkspace = page.getByTestId("zaicode-sidebar-open");
-    await openWorkspace.waitFor({ state: "visible", timeout: 60_000 });
-    await openWorkspace.click({ timeout: 15_000 });
-    await page.waitForTimeout(2_000);
-  }
-  await page.getByTestId("zaicode-sidebar-ai-director").click({ timeout: 30_000 });
+  await openZaicodeDirector(page);
   await page.getByTestId("ai-director-panel").waitFor({ state: "visible", timeout: 60_000 });
   return page.getByTestId("ai-director-panel");
 }

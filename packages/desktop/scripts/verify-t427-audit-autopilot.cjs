@@ -36,6 +36,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { _electron } = require("playwright-core");
 const { QUIET_LAUNCH_ARGS, installQuietWindows } = require("./quiet-electron.cjs");
+const { zaicodeSidebarEntry } = require("./zaicode-surface.cjs");
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -679,8 +680,7 @@ async function openAuditsTab(page) {
   // The app starts on CHAT; the ZAICODE workspace (and with it the tab bar) is
   // reached from the sidebar. Without this the tab is simply not mounted.
   if ((await tab.count()) === 0 || !(await tab.isVisible().catch(() => false))) {
-    const openZaicode = page.locator('[data-testid="zaicode-sidebar-open"]').first();
-    await openZaicode.waitFor({ state: "visible", timeout: 60_000 });
+    const openZaicode = await zaicodeSidebarEntry(page, "zaicode-sidebar-open");
     await openZaicode.click({ timeout: 15_000 });
   }
   await tab.waitFor({ state: "visible", timeout: 60_000 });

@@ -16,6 +16,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { _electron } = require("playwright-core");
 const { QUIET_LAUNCH_ARGS, installQuietWindows } = require("./quiet-electron.cjs");
+const { openZaicodeAutomation } = require("./zaicode-surface.cjs");
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 function option(name) {
@@ -113,6 +114,7 @@ async function openApp(profile, workspace) {
 }
 
 async function waitForEnabled(page, selector, timeoutMs = 60_000) {
+  await openZaicodeAutomation(page);
   const target = page.locator(selector).first();
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
@@ -235,7 +237,7 @@ async function main() {
     await revAfterRestart.click({ button: "right" });
     const panel = page.locator("[data-zaicode-reviewer-settings]").first();
     await panel.waitFor({ timeout: 10_000 });
-    const advisory = panel.locator("button", { hasText: "ADVISORY" }).first();
+    const advisory = panel.locator('[data-zaicode-pref-value="advisory"]').first();
     await advisory.click();
     const advisoryDeadline = Date.now() + 20_000;
     while (Date.now() < advisoryDeadline) {
@@ -253,6 +255,7 @@ async function main() {
 
     // OFF from ADVISORY, then ON restores ADVISORY, not AUTO (R15).
     await page.keyboard.press("Escape").catch(() => undefined);
+    await openZaicodeAutomation(page);
     await revAfterRestart.click();
     await sleep(400);
     assert.equal(

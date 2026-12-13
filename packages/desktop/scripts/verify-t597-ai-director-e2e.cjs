@@ -25,6 +25,7 @@ const {
   waitFor,
   writeStubProviderConfig,
 } = require("./verify-t427-audit-autopilot.cjs");
+const { openZaicodeDirector } = require("./zaicode-surface.cjs");
 
 function option(name) {
   const index = process.argv.indexOf(name);
@@ -53,14 +54,7 @@ function openTestWorkspace(profile) {
 async function openDirectorPanel(page) {
   const panel = page.getByTestId("ai-director-panel");
   if ((await panel.count()) && (await panel.isVisible().catch(() => false))) return panel;
-  const directorNav = page.getByTestId("zaicode-sidebar-ai-director");
-  if (!(await directorNav.count())) {
-    const openWorkspace = page.getByTestId("zaicode-sidebar-open");
-    await openWorkspace.waitFor({ state: "visible", timeout: 60_000 });
-    await openWorkspace.click({ timeout: 15_000 });
-  }
-  await directorNav.waitFor({ state: "visible", timeout: 60_000 });
-  await directorNav.click({ timeout: 15_000 });
+  await openZaicodeDirector(page);
   // T-620: the sidebar now opens the embedded Director workspace, whose default
   // tab is LIVE and whose configuration page is the SETTINGS tab. The panel this
   // scenario drives lives on SETTINGS.

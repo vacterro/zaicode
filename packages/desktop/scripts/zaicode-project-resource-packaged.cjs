@@ -4,6 +4,7 @@ const { tmpdir } = require("node:os");
 const { basename, join, resolve } = require("node:path");
 const { _electron } = require("playwright-core");
 const { QUIET_LAUNCH_ARGS, installQuietWindows } = require("./quiet-electron.cjs");
+const { zaicodeSidebarEntry } = require("./zaicode-surface.cjs");
 
 async function openResourceManager(app, page) {
   await page.evaluate(() => window.zcode.executeDesktopCommand("openResourceManager"));
@@ -180,7 +181,7 @@ async function main() {
       await page.reload();
       await page.locator('[data-zaicode-project-resources="detailed"]').first().waitFor();
     }
-    await page.getByTestId("zaicode-sidebar-saihome").evaluate((button) => button.click());
+    await (await zaicodeSidebarEntry(page, "zaicode-sidebar-saihome")).click({ timeout: 15_000 });
     const card = page.locator('[data-zaicode-saihome] [data-zaicode-home-widget="load"]');
     await card.waitFor({ timeout: 15_000 });
     assert(!app.windows().some((window) => window.url().includes("resource-manager.html")));
@@ -191,7 +192,7 @@ async function main() {
     await projectRow.waitFor({ timeout: 15_000 });
     await projectRow.click();
     await page.locator("[data-zaicode-saihome]").waitFor({ state: "hidden", timeout: 15_000 });
-    await page.getByTestId("zaicode-sidebar-saihome").evaluate((button) => button.click());
+    await (await zaicodeSidebarEntry(page, "zaicode-sidebar-saihome")).click({ timeout: 15_000 });
     await card.waitFor({ timeout: 15_000 });
     const result = await page.evaluate(async () => {
       try {

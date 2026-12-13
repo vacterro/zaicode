@@ -30,6 +30,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { _electron } = require("playwright-core");
 const { QUIET_LAUNCH_ARGS, installQuietWindows } = require("./quiet-electron.cjs");
+const { openZaicodeQueue } = require("./zaicode-surface.cjs");
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -397,6 +398,7 @@ async function resumeOriginalSession(page, sessionId) {
 }
 
 async function queueSnapshot(page) {
+  await openZaicodeQueue(page);
   return page.evaluate(() => {
     const panel = document.querySelector('[data-testid="v4-queue"]');
     // The row testid is parameterized: TID_V4_QUEUE_ITEM is the prefix and

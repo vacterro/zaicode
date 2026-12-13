@@ -13,6 +13,7 @@ const {
   readAutopilotCampaigns,
   writeStubProviderConfig,
 } = require("./verify-t427-audit-autopilot.cjs");
+const { openZaicodeDirector } = require("./zaicode-surface.cjs");
 
 const PROJECT_NAME = "ActualExecutorRepo";
 const DIRECTOR_MODEL_OPTION = "TokenRouter/deepseek/deepseek-v4.1-flash-1017-free";
@@ -37,9 +38,8 @@ async function main() {
 
     // Enable the Director on the LIVE model exactly as the driver does.
     const panel = page.getByTestId("ai-director-panel");
-    const nav = page.getByTestId("zaicode-sidebar-ai-director");
     if (!(await panel.isVisible().catch(() => false))) {
-      await nav.click({ timeout: 30_000 });
+      await openZaicodeDirector(page);
       await page.getByTestId("ai-director-panel").waitFor({ state: "visible", timeout: 60_000 });
     }
     const projectLabel = panel.locator("label", { hasText: PROJECT_NAME });
