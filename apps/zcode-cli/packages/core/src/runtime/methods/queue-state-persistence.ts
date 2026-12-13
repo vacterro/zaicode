@@ -10,8 +10,15 @@
 // upsert 会把第一行整条搬走（session_id 也被改），全库只剩一个会话的暂停事实，
 // 冷启动枚举多个 error-paused 会话就永远只看得到最后一个。读取按 session_id+type，
 // 所以这里换 id 不会漏掉旧行。
-import type { TraceContext, SessionId } from "../deps.js";
-import { SESSION_ENTRY_QUEUE_STATE } from "../deps.js";
+import {
+  ZAICODE_QUEUE_UNANSWERED_LIMIT,
+  zaicodeTurnFailurePause,
+} from "@zcode/shared/zaicode-queue-failure";
+import { projectExecutionErrorPayload } from "../../errors/error-payload.js";
+import { turnCommitFacts } from "../helpers/turn-commit-facts.js";
+import type { CoreError } from "@zcode/contracts";
+import type { SessionEvent, TraceContext, SessionId } from "../deps.js";
+import { SESSION_ENTRY_QUEUE_STATE, SessionEventType } from "../deps.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 
 // 常量住在 contracts，与存储 adapter 读取时用的键是同一个字面量。
@@ -39,6 +46,8 @@ export interface QueueAutoDrainFact {
   pauseReason?: "stopped" | "manual" | "error" | "system_error";
   pauseOrigin?: "user" | "system";
   pauseReasonCode?: string;
+  /** T-826: the refusing side's own sentence (one bounded line), shown beside the pause. */
+  pauseReasonDetail?: string;
 }
 
 /**
@@ -105,6 +114,7 @@ export async function persistQueueAutoDrainFact(
       ...(fact.pauseReason ? { pauseReason: fact.pauseReason } : {}),
       ...(fact.pauseOrigin ? { pauseOrigin: fact.pauseOrigin } : {}),
       ...(fact.pauseReasonCode ? { pauseReasonCode: fact.pauseReasonCode } : {}),
+      ...(fact.pauseReasonDetail ? { pauseReasonDetail: fact.pauseReasonDetail } : {}),
     },
   });
   this.logger?.debug("Persisted queue auto-drain fact", {
@@ -126,6 +136,8 @@ export interface ImplicitQueuePauseOptions {
   operatorStopped?: boolean;
   /** Stable terminal reason for the banner and recovery classification. */
   reasonCode?: string;
+  /** The cause's own sentence; the banner shows it next to the reason. */
+  detail?: string;
 }
 
 /**
@@ -150,6 +162,7 @@ export async function persistImplicitQueuePause(
         pauseOrigin: "system",
         pauseReason: "system_error",
         ...(options.reasonCode ? { pauseReasonCode: options.reasonCode } : {}),
+        ...(options.detail ? { pauseReasonDetail: options.detail } : {}),
       },
       traceContext,
     );
@@ -157,6 +170,61 @@ export async function persistImplicitQueuePause(
     this.logger?.warn("Failed to persist implicit queue pause", {
       errorMessage: error instanceof Error ? error.message : String(error),
       event: "queue_auto_drain.persist_failed",
+      module: "core.runtime",
+      sessionId: this.sessionId,
+      status: "failed",
+    });
+  }
+}
+
+/**
+ * A failed turn ends itself, not the accepted inputs behind it: they stay, held until the operator or the
+ * bounded recovery continues them. Both ways a turn can fail come here - inside its run and before its model
+ * exists. The second one used to leave only the live banner, so after a restart the same held queue carried
+ * no durable reason and the host recovery never looked at it (T-826).
+ */
+export async function holdQueueAfterFailedTurn(
+  this: AgentRuntimeInternal,
+  coreError: CoreError,
+  fallbackMessage: string,
+  traceContext: TraceContext,
+  turnEvents: readonly SessionEvent[] = [],
+): Promise<void> {
+  const answered =
+    turnEvents.some((event) => event.type === SessionEventType.ModelComplete) ||
+    turnCommitFacts(turnEvents).commitProvenance !== undefined;
+  this.unansweredTurns = answered ? 0 : this.unansweredTurns + 1;
+  if ((await this.rebuildProjection()).pendingSteerInputs.length === 0) return;
+  this.queueAutoDrain = false;
+  this.queueExternalDrainActive = false;
+  // SAIHANDOFF MODE-2-3 D4: the typed cause travels with the pause; "the response failed" alone made
+  // recovery re-derive a classification from the banner.
+  const pause = zaicodeTurnFailurePause(
+    { ...projectExecutionErrorPayload(coreError, fallbackMessage), type: coreError.type },
+    this.unansweredTurns,
+  );
+  await persistImplicitQueuePause.call(this, traceContext, pause);
+}
+
+/** The model answered: the messages held back because it did not (T-826) go on, and only those. */
+export async function releaseQueueAfterAnsweredTurn(
+  this: AgentRuntimeInternal,
+  traceContext: TraceContext,
+): Promise<void> {
+  const held = this.unansweredTurns >= ZAICODE_QUEUE_UNANSWERED_LIMIT && !this.queueAutoDrain;
+  this.unansweredTurns = 0;
+  if (!held) return;
+  try {
+    // The fence keeps an operator's own pause written meanwhile: then this is a no-op.
+    await this.setQueueAutoDrain({
+      autoDrain: true,
+      traceContext,
+      expected: { pauseReasonCode: "turns_unanswered" },
+    });
+  } catch (error) {
+    this.logger?.warn("The queue stays held after an answered turn", {
+      errorMessage: error instanceof Error ? error.message : String(error),
+      event: "queue_auto_drain.release_refused",
       module: "core.runtime",
       sessionId: this.sessionId,
       status: "failed",

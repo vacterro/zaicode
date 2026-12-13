@@ -325,7 +325,9 @@ export function beginActiveTurn(
     traceContext,
     turnId,
     ...(options?.inputId === undefined ? {} : { inputId: options.inputId }),
-    ...(options && "auditCampaignId" in options && options.auditCampaignId ? { auditCampaignId: options.auditCampaignId as string } : {}),
+    ...(options && "auditCampaignId" in options && options.auditCampaignId
+      ? { auditCampaignId: options.auditCampaignId as string }
+      : {}),
   };
   this.activeTurnStartReservation = undefined;
   this.activeTurn = activeTurn;
@@ -1052,6 +1054,7 @@ export async function setQueueAutoDrain(
     pauseReason?: "stopped" | "manual" | "error" | "system_error";
     pauseOrigin?: "user" | "system";
     pauseReasonCode?: string;
+    pauseReasonDetail?: string;
     /**
      * T-649 §8: a recovery decision carries the durable pause episode it was
      * made from. When a newer Stop/Pause/new head won, nothing below mutates
@@ -1067,11 +1070,14 @@ export async function setQueueAutoDrain(
       ...(options.pauseReason ? { pauseReason: options.pauseReason } : {}),
       ...(options.pauseOrigin ? { pauseOrigin: options.pauseOrigin } : {}),
       ...(options.pauseReasonCode ? { pauseReasonCode: options.pauseReasonCode } : {}),
+      ...(options.pauseReasonDetail ? { pauseReasonDetail: options.pauseReasonDetail } : {}),
     },
     options.traceContext,
     options.expected,
   );
   if (!written) throw new QueueAutoDrainFenceConflictError(this.sessionId);
+  // The operator's own Continue or Pause starts the count of unanswered messages again; a recovery probe does not.
+  if (!options.expected) this.unansweredTurns = 0;
   // false -> true 表示用户从暂停队列恢复。旧暂停项只存在于事件投影，不在新
   // activeTurn.pendingInputs 中；恢复期间改由 CLI 外层按完整投影 FIFO 逐项提升。
   if (options.autoDrain && !this.queueAutoDrain) {
@@ -1088,7 +1094,10 @@ export async function setQueueAutoDrain(
       autoDrain: options.autoDrain,
       ...(options.pauseReason ? { pauseReason: options.pauseReason } : {}),
       ...(options.pauseOrigin ? { pauseOrigin: options.pauseOrigin } : {}),
-      ...(options.pauseReasonCode ? { pauseReasonCode: options.pauseReasonCode, reasonCode: options.pauseReasonCode } : {}),
+      ...(options.pauseReasonCode
+        ? { pauseReasonCode: options.pauseReasonCode, reasonCode: options.pauseReasonCode }
+        : {}),
+      ...(options.pauseReasonDetail ? { pauseReasonDetail: options.pauseReasonDetail } : {}),
     },
     { traceId: options.traceContext.traceId },
   );

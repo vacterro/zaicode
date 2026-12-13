@@ -244,6 +244,7 @@ export async function appendTurnOutcomeEvent(
           },
           turnPhase,
           inputId,
+          ...(runtime.unansweredTurns > 0 ? { unansweredTurns: runtime.unansweredTurns } : {}),
           ...(params.backgroundSubagentResultConsumed
             ? { backgroundSubagentResultConsumed: true }
             : {}),

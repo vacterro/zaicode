@@ -126,8 +126,10 @@ export function describeSaipenRefusal(answer: SaipenContinueAnswer): string {
   }
   if (answer.operatorActionDue) {
     const command = answer.canonicalNextCommand;
-    return `SAIPEN refuses this continuation and only the operator can clear it: ${detail}${codeHint}${ingressHint}` +
-      (command ? ` (canonical next command: ${command})` : "");
+    return (
+      `SAIPEN refuses this continuation and only the operator can clear it: ${detail}${codeHint}${ingressHint}` +
+      (command ? ` (canonical next command: ${command})` : "")
+    );
   }
   if (answer.code === "NO_ADMISSIBLE_WORK") {
     return `the SAIPEN launcher reported no admissible work: ${detail}${ingressHint}`;
@@ -135,6 +137,17 @@ export function describeSaipenRefusal(answer: SaipenContinueAnswer): string {
   return `the SAIPEN launcher refused this continuation: ${detail}${codeHint}${ingressHint}`;
 }
 
+/**
+ * T-826: SAIPEN's own sentence for the operator, without the machine code and the
+ * ingress boundary's notes that `describeSaipenRefusal` adds for the log. The code
+ * stays in the guard code and in the log; the person reads what SAIPEN asks for.
+ */
+export function saipenRefusalOperatorDetail(answer: SaipenContinueAnswer): string {
+  const detail = answer.detail || answer.action || "";
+  const prefix = answer.code ? `${answer.code} — ` : "";
+  if (prefix && detail.startsWith(prefix)) return detail.slice(prefix.length).trim();
+  return detail === answer.code ? "" : detail.trim();
+}
 
 /** A turn already holds the session: a continuation admitted now would overlap it. */
 export function isSessionBusyForContinue(record: V4SessionRecordView): boolean {

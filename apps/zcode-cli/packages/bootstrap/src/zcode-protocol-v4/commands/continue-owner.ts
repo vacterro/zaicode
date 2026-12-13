@@ -116,6 +116,8 @@ export interface SaipenContinueAnswer {
   repairStatus?: string | null;
   /** The child's exit status, preserved even on an accepted receipt. */
   exitStatus: number | null;
+  /** An `ok:true` receipt on a nonzero exit: the two halves of the answer disagree. */
+  contradictory?: boolean;
   /**
    * T-415: which ingress state this command crossed. `null` when the command
    * never reached the ingress boundary (no operator text, no session).
@@ -303,8 +305,9 @@ export function parseSaipenContinueAnswer(
     action: rawAction,
     loadPath,
     ticket,
-    detail:
-      detail || (ok ? "" : "the SAIPEN launcher refused without a reason"),
+    detail: isContradiction
+      ? `the SAIPEN launcher exited ${exitStatus ?? "without a status"} after an accepted receipt${detail ? `: ${detail}` : ""}`
+      : detail || (ok ? "" : "the SAIPEN launcher refused without a reason"),
     code,
     remediation:
       remediation === "SAFETY_VALVE_TRIPPED" || remediation === "OPERATOR_DECISION"
@@ -317,6 +320,7 @@ export function parseSaipenContinueAnswer(
     terminal: answer.terminal === true,
     repairStatus: text("repair_status"),
     exitStatus,
+    contradictory: isContradiction,
     ingressState: ingress ? ingress.state : null,
     ingressDetail: ingress ? ingress.detail : null,
     ingressSealed: ingress ? ingress.sealed : false,
@@ -507,14 +511,22 @@ export async function runSaipenContinueLauncher(
         timeoutMs: ingressTimeoutMs,
       })
     : null;
-  const outcome = await runLauncherProcess(
-    launcher,
-    ["continue", "--json"],
+  const childEnv = await buildSaipenContinueChildEnv(
+    env,
     projectPath,
-    launcherTimeoutMs,
-    await buildSaipenContinueChildEnv(env, projectPath, sealableOperatorText || undefined, sessionId),
+    sealableOperatorText || undefined,
+    sessionId,
   );
+  const ask = () =>
+    runLauncherProcess(launcher, ["continue", "--json"], projectPath, launcherTimeoutMs, childEnv);
+  let outcome = await ask();
   try {
+    const answer = parseSaipenContinueAnswer(outcome.stdout, outcome.exitCode, ingress);
+    // T-826: "accepted" without a route is not a refusal, it is half an answer: the
+    // boundary did its work (2026-12-12: GOAL_TASK_REPLENISHED admitted a task) and
+    // the route stands now. Ask once more; a second half-answer is reported as is.
+    if (!answer.contradictory && !(answer.ok && !answer.action)) return answer;
+    outcome = await ask();
     return parseSaipenContinueAnswer(outcome.stdout, outcome.exitCode, ingress);
   } catch (error) {
     // A nonzero exit with no canonical receipt on stdout is a REAL launcher

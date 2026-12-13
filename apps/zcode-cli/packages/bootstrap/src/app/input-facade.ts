@@ -344,7 +344,11 @@ export function createInputFacade(deps: CreateInputFacadeDeps): InputFacade {
         pendingInputId,
         delivery,
         ...(options?.expectedTurnId
-          ? { expectedTurnId: options.expectedTurnId as Parameters<AgentRuntime["setPendingInputDelivery"]>[0]["expectedTurnId"] }
+          ? {
+              expectedTurnId: options.expectedTurnId as Parameters<
+                AgentRuntime["setPendingInputDelivery"]
+              >[0]["expectedTurnId"],
+            }
           : {}),
         ...(options?.attachments?.length ? { attachments: options.attachments } : {}),
         traceContext: options?.traceContext ?? deps.traceContext,
@@ -379,6 +383,7 @@ export function createInputFacade(deps: CreateInputFacadeDeps): InputFacade {
         pauseReason: options?.pauseReason,
         pauseOrigin: options?.pauseOrigin,
         pauseReasonCode: options?.pauseReasonCode,
+        pauseReasonDetail: options?.pauseReasonDetail,
         ...(options?.expected ? { expected: options.expected } : {}),
       });
     },

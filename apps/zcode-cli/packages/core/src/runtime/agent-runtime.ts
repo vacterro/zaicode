@@ -187,7 +187,8 @@ export class AgentRuntime {
   private workingDirectory: string;
   private workspaceRoot: string;
   private sessionStore?: SessionStorePort;
-  private freshIdentity?: true; private sessionPersisted = false;
+  private freshIdentity?: true;
+  private sessionPersisted = false;
   private needsPlanModeExitReminder = false;
   private latestConversationMessageId?: MessageId;
   private latestAssistantMessageId?: MessageId;
@@ -219,6 +220,7 @@ export class AgentRuntime {
   // v4 setAutoDrain：false 时排队输入不自动消费
   // （turn-stop 不续跑、roundtrip 间不 drain），保留成 held 供显式消费。
   private queueAutoDrain = true;
+  private unansweredTurns = 0;
   // 暂停队列恢复后由 CLI 按投影 FIFO 逐项提升。这个窗口内禁止 core 只看当前
   // activeTurn.pendingInputs 做行内 drain，否则新入队消息会越过仍留在投影中的旧暂停项。
   private queueExternalDrainActive = false;
@@ -260,7 +262,8 @@ export class AgentRuntime {
     this.eventReducer = new EventReducer();
     this.eventStore = deps.eventStore;
     this.sessionStore = deps.sessionStore;
-    this.freshIdentity = deps.freshIdentity; this.rootTraceContext = deps.traceContext ?? createRootTraceContext({ sessionId });
+    this.freshIdentity = deps.freshIdentity;
+    this.rootTraceContext = deps.traceContext ?? createRootTraceContext({ sessionId });
     this.appVersion = deps.appVersion ?? "0.0.0";
     this.logger = deps.logger?.child({
       ...traceContextToLogContext(this.rootTraceContext),
@@ -339,10 +342,17 @@ export class AgentRuntime {
 }
 
 export interface AgentRuntime {
-  getExecutionLiveness(workIds: readonly string[]): Promise<import("@zcode/shared").ExecutionLivenessSnapshot>;
+  getExecutionLiveness(
+    workIds: readonly string[],
+  ): Promise<import("@zcode/shared").ExecutionLivenessSnapshot>;
   lastPermissionGrantId?: string;
   closeBrowserSession(): Promise<void>;
-  updateConfig(patch: Pick<AgentRuntimeConfig, "mode" | "planEnabled" | "language" | "outputStyle" | "qualityPolicy" | "saipenEnabled">): void;
+  updateConfig(
+    patch: Pick<
+      AgentRuntimeConfig,
+      "mode" | "planEnabled" | "language" | "outputStyle" | "qualityPolicy" | "saipenEnabled"
+    >,
+  ): void;
   initializeSessionShellEnvironmentIfNeeded(
     selection: ExecutionShellSelection | (() => ExecutionShellSelection),
   ): boolean;
@@ -461,7 +471,13 @@ export interface AgentRuntime {
     attachments?: TurnAttachment[];
     traceContext?: TraceContext;
   }): Promise<
-    "changed" | "unchanged" | "missing" | "reserved" | "turn_mismatch" | "not_steerable" | "not_guideable"
+    | "changed"
+    | "unchanged"
+    | "missing"
+    | "reserved"
+    | "turn_mismatch"
+    | "not_steerable"
+    | "not_guideable"
   >;
   /** T-738: hold/ release one item out of the drain lane while its edit lands. */
   beginPendingInputEdit(pendingInputId: string): void;
@@ -494,6 +510,7 @@ export interface AgentRuntime {
     pauseReason?: "stopped" | "manual" | "error" | "system_error";
     pauseOrigin?: "user" | "system";
     pauseReasonCode?: string;
+    pauseReasonDetail?: string;
     /** T-649 §8: durable pause episode the recovery decision was made from. */
     expected?: {
       pauseOrigin?: string;

@@ -19,11 +19,21 @@ export interface NodePersonalProviderConfigRepositoryOptions {
   readonly onRecovery?: (event: PersonalProviderConfigRecoveryEvent) => void;
   readonly onPollingError?: (error: unknown) => void;
   readonly pollingIntervalMs?: number | false;
+  /** How long a file that vanished under a running process may stay away before its absence is believed. */
+  readonly missingFileGraceMs?: number;
 }
 
 export interface PersonalProviderConfigRecoveryEvent {
   readonly error: unknown;
 }
+
+/**
+ * T-826: the file was renamed away and put back within half a minute while agents were running. Reading
+ * that gap as "no providers" emptied the registry and every turn that started in it failed with
+ * provider_not_found. The application itself replaces the file atomically, so a gap is always someone
+ * else's copy, rename or editor save.
+ */
+const MISSING_FILE_GRACE_MS = 60_000;
 
 export class NodePersonalProviderConfigRepository implements PersonalProviderConfigRepository {
   readonly #filePath: string;
@@ -31,12 +41,16 @@ export class NodePersonalProviderConfigRepository implements PersonalProviderCon
   readonly #onRecovery?: (event: PersonalProviderConfigRecoveryEvent) => void;
   readonly #onPollingError?: (error: unknown) => void;
   readonly #pollingIntervalMs: number | false;
+  readonly #missingFileGraceMs: number;
   readonly #listeners = new Set<(reason: string) => void>();
   #pollingTimer: ReturnType<typeof setTimeout> | null = null;
   #pollingInFlight = false;
   #writeGeneration = 0;
   #pollingErrorActive = false;
   #observedRevision: string | null = null;
+  /** The last document this process read or wrote whole; the answer while the file is briefly away or torn. */
+  #lastGood: ProviderConfigLayerSnapshot | null = null;
+  #missingSinceMs: number | null = null;
   #disposed = false;
 
   constructor(options: NodePersonalProviderConfigRepositoryOptions) {
@@ -46,6 +60,7 @@ export class NodePersonalProviderConfigRepository implements PersonalProviderCon
     this.#onRecovery = options.onRecovery;
     this.#onPollingError = options.onPollingError;
     this.#pollingIntervalMs = options.pollingIntervalMs ?? 1_000;
+    this.#missingFileGraceMs = options.missingFileGraceMs ?? MISSING_FILE_GRACE_MS;
     if (this.#pollingIntervalMs !== false && this.#pollingIntervalMs <= 0) {
       throw new Error("Personal Provider Config pollingIntervalMs 必须大于 0");
     }
@@ -81,7 +96,7 @@ export class NodePersonalProviderConfigRepository implements PersonalProviderCon
           defaultModelSelection: next.defaultModelSelection,
         });
         const committed = await this.#writeLocked(update);
-        const snapshot = snapshotFromUpdate(committed);
+        const snapshot = this.#remember(snapshotFromUpdate(committed));
         // 原子写可能产生多次文件系统事件。写入完成后先记录内容版本，
         // polling 随后读取到同一版本时不会再次发布失效通知。
         this.#observedRevision = snapshot.revision;
@@ -112,11 +127,15 @@ export class NodePersonalProviderConfigRepository implements PersonalProviderCon
     // 多个进程纯读取也争排他锁，慢 IO 会把轮询放大成锁超时。
     // 正式文件通过同目录临时文件原子替换，纯读可以直接观察已提交的完整文档。
     const file = await readJsonFileIfExists(this.#filePath);
-    if (file === null && !this.#importLegacy) return snapshotFromUpdate(emptyUpdate());
+    if (file === null) {
+      const held = this.#heldThroughGap();
+      if (held) return held;
+      if (!this.#importLegacy) return snapshotFromUpdate(emptyUpdate());
+    }
     if (file !== null) {
       const update = decodeProviderConfigFile(file.value);
       if (JSON.stringify(file.value) === JSON.stringify(encodeProviderConfigFile(update))) {
-        return snapshotFromUpdate(update);
+        return this.#remember(snapshotFromUpdate(update));
       }
     }
     // 导入和规范化仍会写盘。拿锁后必须重读，不能用加锁前的旧内容覆盖其他 writer。
@@ -126,6 +145,10 @@ export class NodePersonalProviderConfigRepository implements PersonalProviderCon
   async #readLocked(): Promise<ProviderConfigLayerSnapshot> {
     const file = await readJsonFileIfExists(this.#filePath);
     if (file === null) {
+      // A save made inside the gap builds on the document that was there, never on an empty one:
+      // the write would otherwise replace every provider with the single edited field.
+      const held = this.#heldThroughGap();
+      if (held) return held;
       const imported = await this.#importLegacy?.();
       const update = imported ?? emptyUpdate();
       if (imported) return snapshotFromUpdate(await this.#writeLocked(update));
@@ -137,7 +160,7 @@ export class NodePersonalProviderConfigRepository implements PersonalProviderCon
     if (JSON.stringify(file.value) !== JSON.stringify(encoded)) {
       await this.#writeLocked(update);
     }
-    return snapshotFromUpdate(update);
+    return this.#remember(snapshotFromUpdate(update));
   }
 
   async #writeLocked(update: ProviderConfigLayerUpdate): Promise<ProviderConfigLayerUpdate> {
@@ -152,15 +175,33 @@ export class NodePersonalProviderConfigRepository implements PersonalProviderCon
 
   async #readPollingSnapshot(): Promise<ProviderConfigLayerSnapshot> {
     const file = await readJsonFileIfExists(this.#filePath);
-    if (file === null) return snapshotFromUpdate(emptyUpdate());
-    return snapshotFromUpdate(decodeProviderConfigFile(file.value));
+    if (file === null) return this.#heldThroughGap() ?? snapshotFromUpdate(emptyUpdate());
+    return this.#remember(snapshotFromUpdate(decodeProviderConfigFile(file.value)));
+  }
+
+  #remember(snapshot: ProviderConfigLayerSnapshot): ProviderConfigLayerSnapshot {
+    this.#lastGood = snapshot;
+    this.#missingSinceMs = null;
+    return snapshot;
+  }
+
+  /** The last good document while the file is missing for less than the grace; null once the absence is real. */
+  #heldThroughGap(): ProviderConfigLayerSnapshot | null {
+    if (!this.#lastGood) return null;
+    const now = performance.now();
+    this.#missingSinceMs ??= now;
+    if (now - this.#missingSinceMs < this.#missingFileGraceMs) return this.#lastGood;
+    this.#lastGood = null;
+    return null;
   }
 
   #recoverInvalidFile(error: unknown): ProviderConfigLayerSnapshot {
-    // 正式文件无效时必须原样保留，不能备份后覆盖成空配置；本进程仅以内存空
-    // Overlay 降级，等待用户修复原文件。
+    // 正式文件无效时必须原样保留，不能备份后覆盖成空配置；本进程仅以内存
+    // 降级，等待用户修复原文件。
+    // T-826: a process that already read a whole document keeps serving it; a half-saved edit must not
+    // take the providers of running turns away. Only a start on a broken file begins empty.
     this.#reportRecovery({ error });
-    return snapshotFromUpdate(emptyUpdate());
+    return this.#lastGood ?? snapshotFromUpdate(emptyUpdate());
   }
 
   #reportRecovery(event: PersonalProviderConfigRecoveryEvent): void {

@@ -9,6 +9,7 @@
 import { SessionEventType, createSessionEvent } from "../deps.js";
 import type { SessionId, TraceContext } from "../deps.js";
 import type { AgentRuntimeInternal } from "../internal.js";
+import { ZAICODE_QUEUE_UNANSWERED_LIMIT } from "@zcode/shared/zaicode-queue-failure";
 import { SESSION_ENTRY_QUEUE_STATE, type QueueAutoDrainFact } from "./queue-state-persistence.js";
 
 function readQueueAutoDrainFact(data: unknown): QueueAutoDrainFact | null {
@@ -30,6 +31,9 @@ function readQueueAutoDrainFact(data: unknown): QueueAutoDrainFact | null {
     ...(pauseOrigin ? { pauseOrigin } : {}),
     ...(typeof value.pauseReasonCode === "string"
       ? { pauseReasonCode: value.pauseReasonCode }
+      : {}),
+    ...(typeof value.pauseReasonDetail === "string"
+      ? { pauseReasonDetail: value.pauseReasonDetail }
       : {}),
   };
 }
@@ -69,12 +73,19 @@ export async function restorePersistedQueueAutoDrain(
     });
     this.queueAutoDrain = false;
     this.queueExternalDrainActive = false;
-    await appendQueueAutoDrainEvent.call(this, { autoDrain: false, pauseReason: "system_error" }, traceContext);
+    await appendQueueAutoDrainEvent.call(
+      this,
+      { autoDrain: false, pauseReason: "system_error" },
+      traceContext,
+    );
     return true;
   }
   if (!fact) return false;
   this.queueAutoDrain = fact.autoDrain;
   if (!fact.autoDrain) {
+    // The count lives in memory; without it a restart would spend two more messages per window (T-826).
+    if (fact.pauseReasonCode === "turns_unanswered")
+      this.unansweredTurns = ZAICODE_QUEUE_UNANSWERED_LIMIT;
     // 暂停事实只存在于 durable store，冷投影需要一条事件才看得见。
     this.queueExternalDrainActive = false;
     await appendQueueAutoDrainEvent.call(this, fact, traceContext);
@@ -100,6 +111,7 @@ async function appendQueueAutoDrainEvent(
         ...(fact.pauseReasonCode
           ? { pauseReasonCode: fact.pauseReasonCode, reasonCode: fact.pauseReasonCode }
           : {}),
+        ...(fact.pauseReasonDetail ? { pauseReasonDetail: fact.pauseReasonDetail } : {}),
       },
       { traceId: traceContext.traceId },
     ),

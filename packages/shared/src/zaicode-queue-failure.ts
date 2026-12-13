@@ -63,8 +63,7 @@ function rule(input: RuleInput): ZaicodeQueueFailureRule {
     deliveryEligible: input.deliveryEligible ?? transient,
     operationRetryEligible: input.operationRetryEligible ?? transient,
     reconciliationRequired: input.reconciliationRequired ?? !transient,
-    operatorActionRequired:
-      input.operatorActionRequired ?? input.class === "operator_required",
+    operatorActionRequired: input.operatorActionRequired ?? input.class === "operator_required",
     detail: input.detail,
   };
 }
@@ -84,7 +83,38 @@ const RULES: readonly ZaicodeQueueFailureRule[] = [
     code: "unknown_error",
     class: "transient",
     reconciliationRequired: true,
-    detail: "the turn failed without a narrower cause; bounded diagnostic reconciliation, then delivery",
+    detail:
+      "the turn failed without a narrower cause; bounded diagnostic reconciliation, then delivery",
+  }),
+  // T-826: the model could not be created for the session's selection. The same selection may be valid
+  // again a moment later (a provider file put back, a provider re-enabled), so delivery keeps the bounded
+  // behaviour these turns always had under the wrapper's `unknown_error`; only the name is now the real one.
+  rule({
+    code: "provider_not_found",
+    class: "transient",
+    reconciliationRequired: true,
+    detail:
+      "the session's provider is not in the provider list; bounded retry, then a model choice",
+  }),
+  rule({
+    code: "provider_not_configured",
+    class: "transient",
+    reconciliationRequired: true,
+    detail:
+      "the session's provider has no usable configuration; bounded retry, then a model choice",
+  }),
+  rule({
+    code: "model_not_found",
+    class: "transient",
+    reconciliationRequired: true,
+    detail:
+      "the session's model is not offered by its provider; bounded retry, then a model choice",
+  }),
+  rule({
+    code: "model_request_auth_missing",
+    class: "transient",
+    reconciliationRequired: true,
+    detail: "the provider has no credential; bounded retry, then the provider's settings",
   }),
   rule({
     code: "TurnToolFailed",
@@ -213,6 +243,14 @@ const RULES: readonly ZaicodeQueueFailureRule[] = [
     detail: "the host is reconnecting; the queue is preserved",
   }),
 
+  // T-826: one failed turn says nothing about the next message; two in a row that the model never answered
+  // say the next one would be spent for nothing too.
+  rule({
+    code: "turns_unanswered",
+    class: "wait_for_condition",
+    detail: "the model answered none of the last messages; the rest wait until it answers again",
+  }),
+
   // ---- authority / permission: never automatic ----------------------------
   rule({
     code: "permission_denied",
@@ -287,7 +325,8 @@ const RULES: readonly ZaicodeQueueFailureRule[] = [
     code: "storage_error",
     class: "permanent",
     deliveryEligible: false,
-    detail: "storage refused the write; the durable queue state is not trustworthy until it recovers",
+    detail:
+      "storage refused the write; the durable queue state is not trustworthy until it recovers",
   }),
   rule({
     code: "invalid_state_transition",
@@ -453,10 +492,57 @@ const RULES: readonly ZaicodeQueueFailureRule[] = [
 
 const BY_CODE = new Map(RULES.map((entry) => [entry.code, entry]));
 
+/** Root causes that replace a wrapper's `unknown_error`: the operator acts on them differently. */
+const NAMED_ROOT_CAUSES: ReadonlySet<string> = new Set([
+  "provider_not_found",
+  "provider_not_configured",
+  "model_not_found",
+  "model_request_auth_missing",
+]);
+
+/**
+ * T-826: a provider that refuses every request used to empty a whole waiting queue, one message every five
+ * seconds, each of them answered by an error. From this many turns in a row without any answer the queue holds.
+ */
+export const ZAICODE_QUEUE_UNANSWERED_LIMIT = 2;
+
+/** One bounded line: a pause explains itself, it does not carry a stack or a response body. */
+export const ZAICODE_QUEUE_PAUSE_DETAIL_MAX = 360;
+
+export function zaicodeQueuePauseDetailLine(text: string | null | undefined): string | undefined {
+  const line = (text ?? "").replace(/\s+/g, " ").trim();
+  if (!line) return undefined;
+  return line.length > ZAICODE_QUEUE_PAUSE_DETAIL_MAX
+    ? `${line.slice(0, ZAICODE_QUEUE_PAUSE_DETAIL_MAX - 1)}…`
+    : line;
+}
+
+/**
+ * What a failed turn writes next to the queue it holds. `type` is the lifecycle wrapper every turn
+ * failure has; `code` and `message` are the cause's own. Core (durable fact) and the protocol projection
+ * (live banner) both call this, so a restart never changes the named reason.
+ */
+export function zaicodeTurnFailurePause(
+  error: { type?: string; code?: string; message?: string },
+  unansweredTurns = 0,
+): { reasonCode: string; detail?: string } {
+  // A fault code no rule knows keeps the ordinary turn-failure behaviour instead of becoming a hold.
+  const wrapper = error.type && BY_CODE.has(error.type) ? error.type : "unknown_error";
+  const named =
+    wrapper === "unknown_error" && error.code && NAMED_ROOT_CAUSES.has(error.code)
+      ? error.code
+      : wrapper;
+  // Only where delivery would go on by itself: a quota wall or a refusal already holds, for its own reason.
+  const reasonCode =
+    unansweredTurns >= ZAICODE_QUEUE_UNANSWERED_LIMIT && BY_CODE.get(named)?.class === "transient"
+      ? "turns_unanswered"
+      : named;
+  const detail = zaicodeQueuePauseDetailLine(error.message);
+  return { reasonCode, ...(detail ? { detail } : {}) };
+}
+
 /** Every raw identity the contract classifies as `cls`, in table order. */
-export function zaicodeQueueFailureCodesByClass(
-  cls: ZaicodeQueueFailureClass,
-): string[] {
+export function zaicodeQueueFailureCodesByClass(cls: ZaicodeQueueFailureClass): string[] {
   return RULES.filter((entry) => entry.class === cls).map((entry) => entry.code);
 }
 
@@ -468,9 +554,7 @@ export function zaicodeQueueFailureCodesByClass(
  * A code nobody has ever classified returns `unknown` with reconciliation
  * required, so the caller reports it instead of silently holding forever.
  */
-export function zaicodeQueueFailureRule(
-  code: string | null | undefined,
-): ZaicodeQueueFailureRule {
+export function zaicodeQueueFailureRule(code: string | null | undefined): ZaicodeQueueFailureRule {
   const normalized = typeof code === "string" ? code.trim() : "";
   if (!normalized) {
     return rule({
@@ -507,7 +591,8 @@ export function zaicodeQueueFailureRule(
     operationRetryEligible: false,
     reconciliationRequired: true,
     operatorActionRequired: false,
-    detail: "no classification exists for this raw failure; bounded diagnostic reconciliation, not a silent manual hold",
+    detail:
+      "no classification exists for this raw failure; bounded diagnostic reconciliation, not a silent manual hold",
   };
 }
 
@@ -570,6 +655,12 @@ const CONDITIONS_BY_CODE: Record<string, ZaicodeQueueCondition> = {
     kind: "provider_quota",
     cooldownMs: 30 * 60_000,
     detail: "the usage limit must reset before a probe",
+  },
+  // Each probe spends one message. An answered turn (a retry, the operator's own message) lifts the hold at once.
+  turns_unanswered: {
+    kind: "provider_capacity",
+    cooldownMs: 30 * 60_000,
+    detail: "the model must answer again before the next message is spent",
   },
   resource_exhausted: {
     kind: "runtime_resource",
@@ -637,9 +728,7 @@ export interface ZaicodeQueueRecoveryEvidence {
 }
 
 /** Only these stages are proof that the queued input was actually consumed. */
-export function zaicodeQueueRecoveryStageIsDelivered(
-  stage: ZaicodeQueueRecoveryStage,
-): boolean {
+export function zaicodeQueueRecoveryStageIsDelivered(stage: ZaicodeQueueRecoveryStage): boolean {
   return stage === "INPUT_COMMITTED" || stage === "INPUT_CONSUMED";
 }
 
@@ -682,16 +771,24 @@ export const ZAICODE_QUEUE_RECOVERY_HARD_MAX_ATTEMPTS = 50;
 export function normalizeZaicodeQueueRecoveryPolicy(
   policy: Partial<ZaicodeQueueRecoveryPolicy> | null | undefined,
 ): ZaicodeQueueRecoveryPolicy {
-  const source = typeof policy?.source === "string" && policy.source.trim() ? policy.source : "host_default";
+  const source =
+    typeof policy?.source === "string" && policy.source.trim() ? policy.source : "host_default";
   const clamp = (value: unknown, fallback: number): number => {
-    const numeric = typeof value === "number" && Number.isFinite(value) ? Math.trunc(value) : fallback;
+    const numeric =
+      typeof value === "number" && Number.isFinite(value) ? Math.trunc(value) : fallback;
     return Math.max(1, Math.min(ZAICODE_QUEUE_RECOVERY_HARD_MAX_ATTEMPTS, numeric));
   };
   return {
     version: ZAICODE_QUEUE_RECOVERY_POLICY_VERSION,
     deliveryEnabled: policy?.deliveryEnabled !== false,
-    maxDeliveryAttempts: clamp(policy?.maxDeliveryAttempts, ZAICODE_QUEUE_RECOVERY_DEFAULT_POLICY.maxDeliveryAttempts),
-    maxDiagnosticAttempts: clamp(policy?.maxDiagnosticAttempts, ZAICODE_QUEUE_RECOVERY_DEFAULT_POLICY.maxDiagnosticAttempts),
+    maxDeliveryAttempts: clamp(
+      policy?.maxDeliveryAttempts,
+      ZAICODE_QUEUE_RECOVERY_DEFAULT_POLICY.maxDeliveryAttempts,
+    ),
+    maxDiagnosticAttempts: clamp(
+      policy?.maxDiagnosticAttempts,
+      ZAICODE_QUEUE_RECOVERY_DEFAULT_POLICY.maxDiagnosticAttempts,
+    ),
     source,
   };
 }

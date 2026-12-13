@@ -83,10 +83,11 @@
         "src/runtime/agent-runtime.ts"
       ],
       "rules": {
+        // T-826: + the queue hold, the one-line composer and the owned-process work; re-measured at 623 counted lines.
         "max-lines": [
           "error",
           {
-            "max": 606,
+            "max": 623,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -338,10 +339,11 @@
         "src/runtime/methods/turn.ts"
       ],
       "rules": {
+        // T-826: + the queue hold, the one-line composer and the owned-process work; re-measured at 862 counted lines.
         "max-lines": [
           "error",
           {
-            "max": 848,
+            "max": 862,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -472,7 +474,8 @@
       // T-771: measured at the current tree; cap equals the counted lines.
       "files": ["src/runtime/internal-methods.ts"],
       "rules": {
-        "max-lines": ["error", { "max": 411, "skipBlankLines": true, "skipComments": true }]
+        // T-826: + the queue hold, the one-line composer and the owned-process work; re-measured at 418 counted lines.
+        "max-lines": ["error", { "max": 418, "skipBlankLines": true, "skipComments": true }]
       }
     },
     {

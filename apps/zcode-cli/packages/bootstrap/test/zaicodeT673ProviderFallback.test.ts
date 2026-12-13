@@ -137,7 +137,7 @@ test("T-673: without a usable default the missing provider is still an honest er
   const { runtime } = runtimeFor(WORKING);
   assert.throws(
     () => runtime.modelFactory({ selection: { providerId: "openai-3", modelId: "x" } } as never),
-    /Provider Registry 中不存在 Provider: openai-3/,
+    /Provider "openai-3" is not in the provider list/,
   );
 });
 
@@ -150,7 +150,7 @@ test("T-673: a missing model on an OWNED provider never falls back", () => {
       runtime.modelFactory({
         selection: { providerId: "openai-2", modelId: "deleted-model" },
       } as never),
-    /Provider Registry 中不存在 Model: openai-2\/deleted-model/,
+    /Provider "openai-2" does not offer the model "deleted-model"/,
   );
 });
 

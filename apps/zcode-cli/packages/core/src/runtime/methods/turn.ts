@@ -57,7 +57,11 @@ import type { RegularTurnLoopState } from "./turn-loop-state.js";
 import { finishOutputTokenRecovery } from "./turn-output-token-continuation.js";
 import { recordTurnUsageFact } from "./usage-observability.js";
 import { persistStableForkCompletionBoundary } from "./stable-fork-boundary.js";
-import { persistImplicitQueuePause } from "./queue-state-persistence.js";
+import {
+  holdQueueAfterFailedTurn,
+  persistImplicitQueuePause,
+  releaseQueueAfterAnsweredTurn,
+} from "./queue-state-persistence.js";
 import {
   closeGoalStateChangeReminderDeferral,
   openGoalStateChangeReminderDeferral,
@@ -202,6 +206,14 @@ export async function executeTurnCommand(
         // 没有终态、桌面与手机都看不到错误；复用 outcome，不等待同步、不改原选择。
         turnFailureHandled = true;
         const coreError = createTurnFailureError(error, turnAbortSignal, "Model creation failed");
+        if (coreError.type !== CoreErrorType.TurnCancelled) {
+          await holdQueueAfterFailedTurn.call(
+            this,
+            coreError,
+            "Model creation failed",
+            turnTraceContext,
+          );
+        }
         await appendTurnOutcomeEvent(this, {
           coreError,
           abortSignal: turnAbortSignal,
@@ -271,7 +283,9 @@ export async function executeTurnCommand(
       }
       activeTurn = this.beginActiveTurn(turnId, turnTraceContext, "regular", true, {
         ...(options?.inputId === undefined ? {} : { inputId: options.inputId }),
-        ...(options?.auditCampaignId === undefined ? {} : { auditCampaignId: options.auditCampaignId }),
+        ...(options?.auditCampaignId === undefined
+          ? {}
+          : { auditCampaignId: options.auditCampaignId }),
       });
       this.logger?.info("Turn started", {
         ...traceContextToLogContext(turnTraceContext),
@@ -690,6 +704,7 @@ export async function executeTurnCommand(
         );
         await this.appendEvent(completeEvent, turnTraceContext);
         events.push(completeEvent);
+        await releaseQueueAfterAnsweredTurn.call(this, turnTraceContext);
         await recordTurnUsageFact(this, {
           completedAt: Date.now(),
           events,
@@ -779,17 +794,13 @@ export async function executeTurnCommand(
         // V4 TurnError 投影将队列切成 error-paused，runtime 同步关闭行内 drain，
         // 保留排队输入，等待用户显式继续。
         if (activeTurn && coreError.type !== CoreErrorType.TurnCancelled) {
-          const pendingInputs = (await this.rebuildProjection()).pendingSteerInputs;
-          if (pendingInputs.length > 0) {
-            this.queueAutoDrain = false;
-            this.queueExternalDrainActive = false;
-            // SAIHANDOFF MODE-2-3 D4: keep the typed failure cause. Without it
-            // the durable pause said only "the response failed", and recovery
-            // had to re-derive a classification from the banner.
-            await persistImplicitQueuePause.call(this, turnTraceContext, {
-              reasonCode: coreError.type,
-            });
-          }
+          await holdQueueAfterFailedTurn.call(
+            this,
+            coreError,
+            "Turn execution failed",
+            turnTraceContext,
+            events,
+          );
         } else if (
           activeTurn &&
           coreError.type === CoreErrorType.TurnCancelled &&

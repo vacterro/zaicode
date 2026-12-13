@@ -1,5 +1,13 @@
+import { zaicodeTurnFailurePause } from "@zcode/shared/zaicode-queue-failure";
 import { PERMISSION_FULL_ACCESS_OPTION_ID } from "@zcode/shared/zcode-protocol-v4";
-import { isAskUserQuestionToolName, toProtocolToolCallDisplay, stringifyToolInput, isExitPlanModeToolName, createExitPlanModeApprovalQuestion, readAskUserQuestionPayloadQuestions } from "./product-projection-payloads.js";
+import {
+  isAskUserQuestionToolName,
+  toProtocolToolCallDisplay,
+  stringifyToolInput,
+  isExitPlanModeToolName,
+  createExitPlanModeApprovalQuestion,
+  readAskUserQuestionPayloadQuestions,
+} from "./product-projection-payloads.js";
 // ProductProjection —— CLI 权威投影第二 reducer。
 // 输入：CLI 事件日志（SessionEvent，权威事实源）；输出：ConversationDelta[]。
 // 快照推进复用协议规范 apply（applyConversationDeltas）——投影演进与 delta 流
@@ -1814,8 +1822,10 @@ export class ProductProjection {
       fromRowId = Math.min(turnHeaderRowId, targetRowId);
     }
     // 清理被移除行的 messageId/tool/turn 索引，避免悬挂映射。
-    for (const [rowId] of this.messageIdByRowId) if (rowId >= fromRowId) this.messageIdByRowId.delete(rowId);
-    for (const [messageId, rowId] of this.outputContinuationRowIdByMessageId) if (rowId >= fromRowId) this.outputContinuationRowIdByMessageId.delete(messageId);
+    for (const [rowId] of this.messageIdByRowId)
+      if (rowId >= fromRowId) this.messageIdByRowId.delete(rowId);
+    for (const [messageId, rowId] of this.outputContinuationRowIdByMessageId)
+      if (rowId >= fromRowId) this.outputContinuationRowIdByMessageId.delete(messageId);
     for (const [rowId, entityId] of this.entityIdByRowId) {
       if (rowId >= fromRowId) {
         this.entityIdByRowId.delete(rowId);
@@ -1828,15 +1838,27 @@ export class ProductProjection {
         this.hookRowIdByInvocationId.delete(hookInvocationId);
       }
     }
-    for (const [turnId, rowId] of this.turnHeaderRowIdByTurnId) if (rowId >= fromRowId) this.turnHeaderRowIdByTurnId.delete(turnId);
-    for (const [callId, rowId] of this.toolRowIdByCallId) if (rowId >= fromRowId) this.toolRowIdByCallId.delete(callId);
-    for (const [agentId, rowId] of this.subagentRowIdByAgentId) if (rowId >= fromRowId) this.subagentRowIdByAgentId.delete(agentId);
-    for (const [opId, rowId] of this.compactMarkerRowIdByOperationId) if (rowId >= fromRowId) this.compactMarkerRowIdByOperationId.delete(opId);
-    for (const [key, rowId] of this.goalVerifyMarkerRowIdByLifecycleKey) if (rowId >= fromRowId) this.goalVerifyMarkerRowIdByLifecycleKey.delete(key);
-    if (this.streamingTextRowId !== null && this.streamingTextRowId >= fromRowId) this.streamingTextRowId = null;
-    if (this.streamingReasoningRowId !== null && this.streamingReasoningRowId >= fromRowId) this.streamingReasoningRowId = null;
-    if (this.outputContinuationTextRowId !== null && this.outputContinuationTextRowId >= fromRowId) this.outputContinuationTextRowId = null;
-    if (this.stableCompactCoverageBoundaryRowId !== null && this.stableCompactCoverageBoundaryRowId >= fromRowId) this.stableCompactCoverageBoundaryRowId = null;
+    for (const [turnId, rowId] of this.turnHeaderRowIdByTurnId)
+      if (rowId >= fromRowId) this.turnHeaderRowIdByTurnId.delete(turnId);
+    for (const [callId, rowId] of this.toolRowIdByCallId)
+      if (rowId >= fromRowId) this.toolRowIdByCallId.delete(callId);
+    for (const [agentId, rowId] of this.subagentRowIdByAgentId)
+      if (rowId >= fromRowId) this.subagentRowIdByAgentId.delete(agentId);
+    for (const [opId, rowId] of this.compactMarkerRowIdByOperationId)
+      if (rowId >= fromRowId) this.compactMarkerRowIdByOperationId.delete(opId);
+    for (const [key, rowId] of this.goalVerifyMarkerRowIdByLifecycleKey)
+      if (rowId >= fromRowId) this.goalVerifyMarkerRowIdByLifecycleKey.delete(key);
+    if (this.streamingTextRowId !== null && this.streamingTextRowId >= fromRowId)
+      this.streamingTextRowId = null;
+    if (this.streamingReasoningRowId !== null && this.streamingReasoningRowId >= fromRowId)
+      this.streamingReasoningRowId = null;
+    if (this.outputContinuationTextRowId !== null && this.outputContinuationTextRowId >= fromRowId)
+      this.outputContinuationTextRowId = null;
+    if (
+      this.stableCompactCoverageBoundaryRowId !== null &&
+      this.stableCompactCoverageBoundaryRowId >= fromRowId
+    )
+      this.stableCompactCoverageBoundaryRowId = null;
     if (isConversationClear) {
       this.currentEditableEntityId = null;
       this.openForegroundToolCallIds.clear();
@@ -1854,9 +1876,7 @@ export class ProductProjection {
         op: "state.updated",
         patch: {
           usage: {
-            contextWindow: currentContextWindow
-              ? { ...currentContextWindow, usedTokens: 0 }
-              : null,
+            contextWindow: currentContextWindow ? { ...currentContextWindow, usedTokens: 0 } : null,
             cumulative: { ...currentUsage.cumulative },
           },
         },
@@ -2023,7 +2043,7 @@ export class ProductProjection {
             `model-change:${turnId}:${this.lastTurnModel.provider}/${this.lastTurnModel.model}->${config.provider}/${config.model}`,
           ),
           kind: "timelineMarker",
-        // lane 由投影裁决（UI 不得按 marker type 自行推断落位语义）。
+          // lane 由投影裁决（UI 不得按 marker type 自行推断落位语义）。
           lane: "lightBoundary",
           marker: {
             type: "modelChange",
@@ -2343,16 +2363,21 @@ export class ProductProjection {
     // 不是已经 accepted 的 future input。旧 reducer 没有 terminal queue patch，core 为了
     // 防止 error 后悬挂只能先发 TurnSteerDiscarded，造成用户消息丢失；现在把现有 queue
     // 原样转成 error-paused，等待显式 setAutoDrain(true) 恢复 FIFO。
+    const turnPause = zaicodeTurnFailurePause(payload.error, payload.unansweredTurns);
+    const { pauseReasonDetail: _previousDetail, ...queueBeforeError } = this.snapshot.queue;
     const heldQueue =
-      this.snapshot.queue.items.length > 0
+      queueBeforeError.items.length > 0
         ? {
-            ...this.snapshot.queue,
+            ...queueBeforeError,
             autoDrain: false,
             pauseReason: "error" as const,
             // T-493: 这里是 TurnError 引发的暂停，来源是 runtime，不是操作者手势。
             // 不写 pauseOrigin 会让下游把「系统暂停」误判成用户裁决（banner 无法归因，
             // 后台恢复也拿不到 system 证据），旧投影只带 pauseReason，留下这个洞。
             pauseOrigin: "system" as const,
+            // T-826: the same named cause the durable fact carries, live and after a restart.
+            pauseReasonCode: turnPause.reasonCode,
+            ...(turnPause.detail ? { pauseReasonDetail: turnPause.detail } : {}),
           }
         : undefined;
     return [
@@ -2669,7 +2694,10 @@ export class ProductProjection {
     return [...close, { op: "row.appended", row }];
   }
 
-  private closeTextRow(event: SessionEvent, state: "complete" | "interrupted"): ConversationDelta[] {
+  private closeTextRow(
+    event: SessionEvent,
+    state: "complete" | "interrupted",
+  ): ConversationDelta[] {
     if (this.streamingTextRowId === null) return [];
     const row = this.findRow(this.streamingTextRowId);
     this.streamingTextRowId = null;
@@ -2714,7 +2742,10 @@ export class ProductProjection {
     return [...close, { op: "row.appended", row }];
   }
 
-  private closeReasoningRow(event: SessionEvent, state: "complete" | "interrupted" = "complete"): ConversationDelta[] {
+  private closeReasoningRow(
+    event: SessionEvent,
+    state: "complete" | "interrupted" = "complete",
+  ): ConversationDelta[] {
     if (this.streamingReasoningRowId === null) return [];
     const row = this.findRow(this.streamingReasoningRowId);
     this.streamingReasoningRowId = null;
@@ -2723,7 +2754,10 @@ export class ProductProjection {
     return [{ op: "row.upserted", row: { ...row, state, endedAt } }];
   }
 
-  private closeStreamingRows(event: SessionEvent, state: "complete" | "interrupted"): ConversationDelta[] {
+  private closeStreamingRows(
+    event: SessionEvent,
+    state: "complete" | "interrupted",
+  ): ConversationDelta[] {
     return [...this.closeTextRow(event, state), ...this.closeReasoningRow(event, state)];
   }
 
@@ -3826,6 +3860,7 @@ export class ProductProjection {
       delete queue.pauseReason;
       delete queue.pauseOrigin;
       delete queue.pauseReasonCode;
+      delete queue.pauseReasonDetail;
       return [
         {
           op: "state.updated",
@@ -3836,7 +3871,9 @@ export class ProductProjection {
 
     const incomingOrigin: "user" | "system" =
       payload.pauseOrigin ??
-      (payload.pauseReason === "error" || payload.pauseReason === "system_error" ? "system" : "user");
+      (payload.pauseReason === "error" || payload.pauseReason === "system_error"
+        ? "system"
+        : "user");
     const incomingReason: "stopped" | "manual" | "error" | "system_error" =
       payload.pauseReason ?? (incomingOrigin === "system" ? "error" : "manual");
     const rawReasonCode = payload.pauseReasonCode ?? payload.reasonCode;
@@ -3844,15 +3881,21 @@ export class ProductProjection {
       typeof rawReasonCode === "string" && rawReasonCode.trim().length > 0
         ? rawReasonCode.trim()
         : undefined;
+    const incomingDetail =
+      typeof payload.pauseReasonDetail === "string" && payload.pauseReasonDetail.trim().length > 0
+        ? payload.pauseReasonDetail.trim()
+        : undefined;
 
     if (this.snapshot.queue.autoDrain === false) {
       const currentOrigin = this.snapshot.queue.pauseOrigin ?? "user";
       const currentReason = this.snapshot.queue.pauseReason;
       const currentReasonCode = this.snapshot.queue.pauseReasonCode;
 
-      const isCurrentOperator = currentOrigin === "user" || currentReason === "stopped" || currentReason === "manual";
+      const isCurrentOperator =
+        currentOrigin === "user" || currentReason === "stopped" || currentReason === "manual";
       const isCurrentSaipen = currentReasonCode?.startsWith("guard.recognizedContinueSaipen");
-      const isIncomingOperator = incomingOrigin === "user" || incomingReason === "stopped" || incomingReason === "manual";
+      const isIncomingOperator =
+        incomingOrigin === "user" || incomingReason === "stopped" || incomingReason === "manual";
       const isIncomingSaipen = incomingReasonCode?.startsWith("guard.recognizedContinueSaipen");
 
       if (isCurrentOperator && !isIncomingOperator) {
@@ -3865,7 +3908,8 @@ export class ProductProjection {
       const isNoOp =
         currentReason === incomingReason &&
         currentOrigin === incomingOrigin &&
-        (currentReasonCode ?? undefined) === incomingReasonCode;
+        (currentReasonCode ?? undefined) === incomingReasonCode &&
+        (incomingDetail === undefined || this.snapshot.queue.pauseReasonDetail === incomingDetail);
       if (isNoOp) {
         return [];
       }
@@ -3878,6 +3922,11 @@ export class ProductProjection {
       queue.pauseReasonCode = incomingReasonCode;
     } else {
       delete queue.pauseReasonCode;
+    }
+    if (incomingDetail) {
+      queue.pauseReasonDetail = incomingDetail;
+    } else {
+      delete queue.pauseReasonDetail;
     }
     return [
       {
@@ -4403,7 +4452,11 @@ export class ProductProjection {
       workId,
       kind,
       title,
-      ...(typeof payload.command === "string" ? { command: payload.command.slice(0, 1600) } : existing?.command ? { command: existing.command } : {}),
+      ...(typeof payload.command === "string"
+        ? { command: payload.command.slice(0, 1600) }
+        : existing?.command
+          ? { command: existing.command }
+          : {}),
       status,
       startedAt: existing?.startedAt ?? this.ms(event),
       ...(status === "running" ? {} : { endedAt: this.ms(event) }),

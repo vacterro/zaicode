@@ -223,7 +223,13 @@ export interface AgentRuntimeCoreMethods {
     attachments?: TurnAttachment[];
     traceContext: TraceContext;
   }): Promise<
-    "changed" | "unchanged" | "missing" | "reserved" | "turn_mismatch" | "not_steerable" | "not_guideable"
+    | "changed"
+    | "unchanged"
+    | "missing"
+    | "reserved"
+    | "turn_mismatch"
+    | "not_steerable"
+    | "not_guideable"
   >;
   /** T-738: hold/release one item out of the drain lane while its edit lands. */
   beginPendingInputEdit(pendingInputId: string): void;
@@ -245,6 +251,7 @@ export interface AgentRuntimeCoreMethods {
     pauseReason?: "stopped" | "manual" | "error" | "system_error";
     pauseOrigin?: "user" | "system";
     pauseReasonCode?: string;
+    pauseReasonDetail?: string;
     expected?: {
       pauseOrigin?: string;
       pauseReason?: string;

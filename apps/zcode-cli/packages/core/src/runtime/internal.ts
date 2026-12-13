@@ -141,6 +141,8 @@ export interface AgentRuntimeInternal
   pendingInputDrains?: number;
   lastPermissionGrantId?: string;
   queueAutoDrain: boolean;
+  /** Turns in a row that failed before the model answered anything (T-826). */
+  unansweredTurns: number;
   queueExternalDrainActive: boolean;
   shuttingDown: boolean;
   backgroundTaskNotificationsSealed: boolean;

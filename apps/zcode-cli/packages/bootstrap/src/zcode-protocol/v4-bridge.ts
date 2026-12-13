@@ -1,4 +1,8 @@
-import { readSessionExecutionLiveness, normalizeStoredTitleSource, sessionUsageSeedFromRuntimeContextUsage } from "./session-observation.js";
+import {
+  readSessionExecutionLiveness,
+  normalizeStoredTitleSource,
+  sessionUsageSeedFromRuntimeContextUsage,
+} from "./session-observation.js";
 import { readBackgroundBashOutputFromOwner } from "./background-work-owner.js";
 import { createV4SessionLifecycle } from "./v4-session-lifecycle.js";
 import { createHostQueueRecoverySweep } from "../zcode-protocol-v4/host-queue-recovery.js";
@@ -20,10 +24,7 @@ import {
 //
 // 不做桥接：依赖方向只允许 旧目录 → v4 目录。
 // 本文件在旧目录，import v4 executor 合法；v4 目录禁止反向 import 本目录任何模块。
-import {
-  isConversationRealUserTurnStarter,
-  parseRemoteWorkspaceIdentity,
-} from "@zcode/shared";
+import { isConversationRealUserTurnStarter, parseRemoteWorkspaceIdentity } from "@zcode/shared";
 import {
   ZCODE_ATTACHMENT_FAULT_CODES,
   ZCodeAttachmentFaultError,
@@ -72,14 +73,13 @@ import {
 } from "../zcode-protocol-v4/cold-event-merge.js";
 import { lookupGlobalCreateSessionCommand } from "../zcode-protocol-v4/create-session-command-fact.js";
 import type { V4CommandCoreHost } from "../zcode-protocol-v4/commands/types.js";
-import type {
-  ConversationRowTargetResolution,
-} from "../zcode-protocol-v4/product-projection.js";
+import type { ConversationRowTargetResolution } from "../zcode-protocol-v4/product-projection.js";
 import { PersistentCommandIndex } from "../zcode-protocol-v4/persistent-command-index.js";
 import { queueItemIdForCommand } from "../zcode-protocol-v4/command-inbox.js";
 import { resolveStableForkTargetFromTranscript } from "../zcode-protocol-v4/stable-fork-target.js";
 import {
   decideAutoDrainFailure,
+  queuePauseDetail,
   type AutoDrainReservedConflicts,
   shouldAutoDrainV4QueueHead,
   zaicodeQueueDrainsPastGoal,
@@ -157,7 +157,7 @@ function modelSelectionWithOptionFallback(
     modelId: selection.modelId,
     ...(reasoningLevel !== undefined
       ? {
-          options: (reasoningLevel !== undefined ? { reasoningLevel } : {}),
+          options: reasoningLevel !== undefined ? { reasoningLevel } : {},
         }
       : {}),
   };
@@ -635,7 +635,8 @@ export function createConversationV4Gateway(
     if (!lifecycle.canAutoDrain(record)) return;
     let head = context.v4Gateway?.getQueueHead(record.app.sessionId) ?? null;
     const drainCheck = { allowMissing: record.persistence === "deferred" };
-    if (head && (await sessionArchivedAtDrainBoundary(context, record.app.sessionId, drainCheck))) return;
+    if (head && (await sessionArchivedAtDrainBoundary(context, record.app.sessionId, drainCheck)))
+      return;
     if (!head) {
       // T-649: queue events are memory-only, so a session resumed in a new Host
       // process has durable admitted rows but no projection head. "No head" must
@@ -739,10 +740,15 @@ export function createConversationV4Gateway(
       const reasonCode =
         error instanceof V4RecognizedContinueRejectedError
           ? error.reasonCode
-          : error && typeof error === "object" && "reasonCode" in error && typeof (error as any).reasonCode === "string"
+          : error &&
+              typeof error === "object" &&
+              "reasonCode" in error &&
+              typeof (error as any).reasonCode === "string"
             ? (error as any).reasonCode
             : error instanceof Error
-              ? (error.name && error.name !== "Error" ? error.name : "promotion_failed")
+              ? error.name && error.name !== "Error"
+                ? error.name
+                : "promotion_failed"
               : "promotion_failed";
       // T-804 (SRC-611): the head is owned by another dispatch -- a Ctrl+Enter /
       // startNow admission still in flight, a Suuna click, an edit. That owner
@@ -751,14 +757,29 @@ export function createConversationV4Gateway(
         sessionId: record.app.sessionId,
         queueItemId: head.queueItemId,
         reasonCode,
+        cause:
+          error instanceof V4RecognizedContinueRejectedError ? error.diagnostics?.cause : undefined,
       });
+      if (failure.action === "withdraw" && (await record.app.removeQueueItem(head.queueItemId))) {
+        context.logger?.info("v4 auto-drain withdrew a spent automatic continuation", {
+          event: "zcode_protocol.v4.auto_drain_spent_item_withdrawn",
+          sessionId: record.app.sessionId,
+          queueItemId: head.queueItemId,
+          reasonCode,
+        });
+        scheduleAutoDrainRetry(record);
+        return;
+      }
       if (failure.action === "retry") {
         if (failure.consecutiveReservedConflicts === 1) {
-          context.logger?.info("v4 auto-drain deferred: the queue head is owned by another dispatch", {
-            event: "zcode_protocol.v4.auto_drain_head_reserved",
-            sessionId: record.app.sessionId,
-            queueItemId: head.queueItemId,
-          });
+          context.logger?.info(
+            "v4 auto-drain deferred: the queue head is owned by another dispatch",
+            {
+              event: "zcode_protocol.v4.auto_drain_head_reserved",
+              sessionId: record.app.sessionId,
+              queueItemId: head.queueItemId,
+            },
+          );
         }
         scheduleAutoDrainRetry(record);
         return;
@@ -767,6 +788,7 @@ export function createConversationV4Gateway(
         pauseReason: "error",
         pauseOrigin: "system",
         pauseReasonCode: reasonCode,
+        pauseReasonDetail: queuePauseDetail(error),
       });
       context.logger?.warn("v4 auto-drain failed and queue was suspended", {
         sessionId: record.app.sessionId,
@@ -779,7 +801,8 @@ export function createConversationV4Gateway(
         hostAcknowledgement: "refused",
         recoveryEligibility:
           isContinueReasonRecoveryEligible(reasonCode) ||
-          (!reasonCode.startsWith("guard.recognizedContinue") && reasonCode !== "guard.recognizedContinueAuthorizationExpired"),
+          (!reasonCode.startsWith("guard.recognizedContinue") &&
+            reasonCode !== "guard.recognizedContinueAuthorizationExpired"),
         error: error instanceof Error ? error.message : String(error),
       });
     }
@@ -896,10 +919,9 @@ export function createConversationV4Gateway(
         if (!record) {
           // 没有 runtime 承担不了复制；宁可拒绝 admission，也不能写一条
           // “路径在、字节无主”的可恢复记录。
-          throw new ZCodeAttachmentFaultError(
-            ZCODE_ATTACHMENT_FAULT_CODES.sourceUnreadable,
-            { message: `fault.attachment.sourceUnreadable: ${sessionId} has no runtime` },
-          );
+          throw new ZCodeAttachmentFaultError(ZCODE_ATTACHMENT_FAULT_CODES.sourceUnreadable, {
+            message: `fault.attachment.sourceUnreadable: ${sessionId} has no runtime`,
+          });
         }
         durableAttachmentRefs = await materializeAttachmentRefsForQueue(record.app, attachmentRefs);
         (input as { attachments: readonly AttachmentRef[] }).attachments = durableAttachmentRefs;
@@ -1264,7 +1286,8 @@ export function createConversationV4Gateway(
       context.v4Gateway?.isLatestRetryAssistantRow(sessionId, rowId) ?? null,
     isLatestEditableUserRow: (sessionId, rowId) =>
       context.v4Gateway?.isLatestEditableUserRow(sessionId, rowId) ?? null,
-    getTurnIdForRow: (sessionId, rowId) => context.v4Gateway?.getTurnIdForRow(sessionId, rowId) ?? null,
+    getTurnIdForRow: (sessionId, rowId) =>
+      context.v4Gateway?.getTurnIdForRow(sessionId, rowId) ?? null,
     // restoreWarning 时序自愈探针：App 的模型视图直接来自进程 Registry。
     hasUsableRuntimeModelTarget: (record) => record.app.listModels().length > 0,
     getTurnRewindAnchor: (sessionId, rowId) =>
@@ -1345,8 +1368,15 @@ export function createConversationV4Gateway(
     // T-415: the delivering session's name and the operator's submission id travel
     // with it, because SAIPEN binds an ingress envelope to the session that
     // delivered it; without them the engine cannot match the envelope to this turn.
-    continueSaipenProject: (record, operatorText, context) => runSaipenContinueLauncher(record.workspace.workspacePath, { operatorText, sessionId: context?.sessionId ?? record.app.sessionId, messageId: context?.messageId ?? null, provenance: context?.provenance ?? null }),
-    ensureModelReady: (record) => ensureSessionModelAvailableForNextTurn(context, record as ZCodeProtocolSessionRecord),
+    continueSaipenProject: (record, operatorText, context) =>
+      runSaipenContinueLauncher(record.workspace.workspacePath, {
+        operatorText,
+        sessionId: context?.sessionId ?? record.app.sessionId,
+        messageId: context?.messageId ?? null,
+        provenance: context?.provenance ?? null,
+      }),
+    ensureModelReady: (record) =>
+      ensureSessionModelAvailableForNextTurn(context, record as ZCodeProtocolSessionRecord),
     // 切模型前确认目标 Provider 已存在于当前 Environment Registry。普通模型命令只提交
     // Selection；Provider 事实始终由 Worker 自己的 Registry 解释。
     ensureProviderAvailable: async (sessionId, providerId) => {
@@ -1648,9 +1678,10 @@ export function createConversationV4Gateway(
         }
       >();
       try {
-        const facts = (await context.deps.sessionStore.listSessionQueuePauses?.({
-          sessionIDs: stored.map((session) => session.id),
-        })) ?? [];
+        const facts =
+          (await context.deps.sessionStore.listSessionQueuePauses?.({
+            sessionIDs: stored.map((session) => session.id),
+          })) ?? [];
         for (const fact of facts) {
           queuePauses.set(String(fact.sessionID), {
             autoDrain: fact.autoDrain,
@@ -1725,14 +1756,32 @@ export function createConversationV4Gateway(
       const store = context.deps.sessionStore;
       if (!store) return null;
       const before = await store.getSession(sessionId as SessionId);
-      const canBranchTail = Boolean(store.activeBranchMessages && before?.revert?.branchCutAfterMessageID && before.revert.keptMessageIDs && !before.revert.createdMessageID);
+      const canBranchTail = Boolean(
+        store.activeBranchMessages &&
+        before?.revert?.branchCutAfterMessageID &&
+        before.revert.keptMessageIDs &&
+        !before.revert.createdMessageID,
+      );
       if (!before || (before.revert?.targetMessageID && !canBranchTail)) return null;
       const tail = canBranchTail
-        ? await store.activeBranchMessages!({ sessionID: sessionId as SessionId, branchCutAfterMessageID: before.revert!.branchCutAfterMessageID!, keptMessageIDs: before.revert!.keptMessageIDs!, limit: PROTOCOL_V4_LIMITS.snapshotTailWindowRows })
-        : await store.messages({ sessionID: sessionId as SessionId, limit: PROTOCOL_V4_LIMITS.snapshotTailWindowRows });
+        ? await store.activeBranchMessages!({
+            sessionID: sessionId as SessionId,
+            branchCutAfterMessageID: before.revert!.branchCutAfterMessageID!,
+            keptMessageIDs: before.revert!.keptMessageIDs!,
+            limit: PROTOCOL_V4_LIMITS.snapshotTailWindowRows,
+          })
+        : await store.messages({
+            sessionID: sessionId as SessionId,
+            limit: PROTOCOL_V4_LIMITS.snapshotTailWindowRows,
+          });
       // 二次核对：bounded 读期间若提交了 rewind/fork，这条快路的尾部已不代表 active branch。
       const after = await store.getSession(sessionId as SessionId);
-      if (!after || after.revert?.targetMessageID !== before.revert?.targetMessageID || after.revert?.branchGeneration !== before.revert?.branchGeneration) return null;
+      if (
+        !after ||
+        after.revert?.targetMessageID !== before.revert?.targetMessageID ||
+        after.revert?.branchGeneration !== before.revert?.branchGeneration
+      )
+        return null;
       return tail;
     },
     emitWireFrame: (wire) =>
@@ -1802,7 +1851,8 @@ export function createConversationV4Gateway(
         ? null
         : record.workspace.workspaceKey;
     },
-    getSessionExecutionLiveness: (sessionId, workIds) => readSessionExecutionLiveness(context, sessionId, workIds),
+    getSessionExecutionLiveness: (sessionId, workIds) =>
+      readSessionExecutionLiveness(context, sessionId, workIds),
     getSessionIndexMeta: (sessionId) => {
       const record = context.sessions.get(sessionId);
       if (!record) return null;
@@ -2064,7 +2114,9 @@ export function createConversationV4Gateway(
               store: {
                 getSession: (id) => store.getSession(id),
                 messages: (input) => store.messages(input),
-                ...(store.activeBranchMessages ? { activeBranchMessages: (input) => store.activeBranchMessages!(input) } : {}),
+                ...(store.activeBranchMessages
+                  ? { activeBranchMessages: (input) => store.activeBranchMessages!(input) }
+                  : {}),
                 readTarget: (input) => store.readTarget(input),
                 ...(store.sessionEntries
                   ? {
@@ -2139,7 +2191,12 @@ export function createConversationV4Gateway(
       // transcript 可恢复 Agent row，却不能证明 child session 已经落库。
       // 这里在 gateway 的 raw-event buffer 补回前生成校验种子，既排除旧幽灵引用，
       // 又避免异步查询覆盖 seed 之后新到达的 live spawn/stop。
-      const subagents = await listSessionSubagents(context, { sessionId, endedLimit: 1 }, source.messages, { activeBranchOnly: true });
+      const subagents = await listSessionSubagents(
+        context,
+        { sessionId, endedLimit: 1 },
+        source.messages,
+        { activeBranchOnly: true },
+      );
       return {
         events: merged.events,
         // 与合成事件共用本次查询结果；不在后续回填阶段重新读取另一份容量。

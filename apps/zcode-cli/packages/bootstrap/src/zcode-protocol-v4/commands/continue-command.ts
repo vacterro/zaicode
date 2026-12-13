@@ -55,6 +55,7 @@ import {
   isSessionBusyForContinue,
   describeSaipenRefusal,
   saipenRefusalCode,
+  saipenRefusalOperatorDetail,
 } from "./continue-diagnostics.js";
 
 export {
@@ -63,10 +64,7 @@ export {
   isContinueReasonRecoveryEligible,
 } from "./continue-diagnostics.js";
 
-export {
-  RECOGNIZED_CONTINUE_COMMAND_TEXT,
-  isRecognizedContinueCommand,
-};
+export { RECOGNIZED_CONTINUE_COMMAND_TEXT, isRecognizedContinueCommand };
 
 /**
  * Admit one recognized continuation: mechanical route or authoritative refusal.
@@ -189,7 +187,9 @@ export async function admitRecognizedContinue(
     // Stale authorization: the carrier names the human goal it was minted for.
     // A replaced objective means the old automatic send is spent, never rebound.
     const sessionMarker = `::${record.app.sessionId}::`;
-    const carriedObjective = carrier.slice(carrier.indexOf(sessionMarker) + sessionMarker.length).trim();
+    const carriedObjective = carrier
+      .slice(carrier.indexOf(sessionMarker) + sessionMarker.length)
+      .trim();
     if (!carriedObjective || carriedObjective !== target.objective.trim()) {
       throw new V4RecognizedContinueRejectedError(
         "guard.recognizedContinueAuthorizationExpired",
@@ -254,7 +254,11 @@ async function admitSaipenProjectContinue(
             : error.code === "SAIPEN_LAUNCHER_UNREADABLE_ANSWER"
               ? ("guard.recognizedContinueSaipenUnreadableAnswer" as const)
               : ("guard.recognizedContinueSaipenUnavailable" as const);
-      throw new V4RecognizedContinueRejectedError(guardCode, error.message, error.diagnostics as any);
+      throw new V4RecognizedContinueRejectedError(
+        guardCode,
+        error.message,
+        error.diagnostics as any,
+      );
     }
     throw new V4RecognizedContinueRejectedError(
       "guard.recognizedContinueSaipenUnavailable",
@@ -282,6 +286,7 @@ async function admitSaipenProjectContinue(
     throw new V4RecognizedContinueRejectedError(
       saipenRefusalCode(answer),
       describeSaipenRefusal(answer),
+      { operatorDetail: saipenRefusalOperatorDetail(answer) },
     );
   }
   // 路由成功只说明选中了工作；旧路径在这里返回 ACK，实际没有启动任何执行。

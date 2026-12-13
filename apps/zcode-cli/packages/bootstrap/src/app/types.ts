@@ -1,7 +1,30 @@
 import type { ZCodeToolExecResource, BackgroundBashOutputResult } from "@zcode/shared";
 import type { AiSdkModelAdapter } from "@zcode/adapters/model";
-import type { AgentRuntime, AgentRuntimeConfig, ExecuteTurnOptions, ExpertWorkflowCommandResult, ProviderRuntimeHeadersPort, PresentationSurface, ResumeSessionResult, StartSavedWorkflowRunResult, AmendWorkflowRunSettingsInput, AmendWorkflowRunSettingsResult, TurnAttachment, ModelExecutionContext, TurnResult, WorkflowAgentRunner, WorkspaceCheckpointSummary, WorkspaceForkResult, WorkspaceGenerateTextInput, WorkspaceHookReviewTarget, WorkspaceHookPolicyProvider } from "@zcode/core";
-import type { WorkspaceHookReviewDecision, WorkspaceHookTrustRevokeTarget } from "@zcode/shared/zcode-protocol-v4";
+import type {
+  AgentRuntime,
+  AgentRuntimeConfig,
+  ExecuteTurnOptions,
+  ExpertWorkflowCommandResult,
+  ProviderRuntimeHeadersPort,
+  PresentationSurface,
+  ResumeSessionResult,
+  StartSavedWorkflowRunResult,
+  AmendWorkflowRunSettingsInput,
+  AmendWorkflowRunSettingsResult,
+  TurnAttachment,
+  ModelExecutionContext,
+  TurnResult,
+  WorkflowAgentRunner,
+  WorkspaceCheckpointSummary,
+  WorkspaceForkResult,
+  WorkspaceGenerateTextInput,
+  WorkspaceHookReviewTarget,
+  WorkspaceHookPolicyProvider,
+} from "@zcode/core";
+import type {
+  WorkspaceHookReviewDecision,
+  WorkspaceHookTrustRevokeTarget,
+} from "@zcode/shared/zcode-protocol-v4";
 import type { ZCodeModelOption } from "@zcode/shared";
 import type { EffectiveModelSelectionResult } from "@zcode/shared/model-selection";
 export type { ZCodeModelOption } from "@zcode/shared";
@@ -99,7 +122,9 @@ export type RevokeWorkspaceHookTrustInput =
 export type ZCodeAppRuntimeConfigInput = AgentRuntimeConfig;
 
 export interface ZCodeAppOptions {
-  sessionId?: SessionId; freshIdentity?: true; resume?: boolean;
+  sessionId?: SessionId;
+  freshIdentity?: true;
+  resume?: boolean;
   version?: string;
   traceContext?: TraceContext;
   runtimeConfig?: ZCodeAppRuntimeConfigInput;
@@ -713,9 +738,19 @@ export interface ZCodeApp {
   setQueueItemDelivery(
     pendingInputId: string,
     delivery: "guide" | "queue",
-    options?: { expectedTurnId?: string; attachments?: TurnAttachment[]; traceContext?: TraceContext },
+    options?: {
+      expectedTurnId?: string;
+      attachments?: TurnAttachment[];
+      traceContext?: TraceContext;
+    },
   ): Promise<
-    "changed" | "unchanged" | "missing" | "reserved" | "turn_mismatch" | "not_steerable" | "not_guideable"
+    | "changed"
+    | "unchanged"
+    | "missing"
+    | "reserved"
+    | "turn_mismatch"
+    | "not_steerable"
+    | "not_guideable"
   >;
   /**
    * v4 queue 附件替换：按 pendingInputId 改写排队项的 durable 附件引用（保位）。
@@ -744,6 +779,8 @@ export interface ZCodeApp {
       pauseReason?: "stopped" | "manual" | "error" | "system_error";
       pauseOrigin?: "user" | "system";
       pauseReasonCode?: string;
+      /** T-826: the refusing side's own sentence (one bounded line). */
+      pauseReasonDetail?: string;
       /** T-649 §8: durable pause episode the recovery decision was made from. */
       expected?: {
         pauseOrigin?: string;

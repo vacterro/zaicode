@@ -1,4 +1,5 @@
 import type { GoalStatus } from "@zcode/contracts";
+import { zaicodeQueuePauseDetailLine } from "@zcode/shared/zaicode-queue-failure";
 
 /**
  * ZAICODE (SRC-044 "sent to queue, nothing happens")：goal 未完成时，目标续跑循环
@@ -27,7 +28,9 @@ export function shouldAutoDrainV4QueueHead(input: {
     input.autoDrain &&
     input.dispatchState === "queued" &&
     !input.sessionBusy &&
-    (input.drainPastGoal === true || input.targetStatus === null || input.targetStatus === "complete")
+    (input.drainPastGoal === true ||
+      input.targetStatus === null ||
+      input.targetStatus === "complete")
   );
 }
 
@@ -38,6 +41,29 @@ export function shouldAutoDrainV4QueueHead(input: {
  * count, it waits through the existing busy re-evaluation instead.
  */
 export const AUTO_DRAIN_RESERVED_RETRY_LIMIT = 100;
+
+/**
+ * Refusals raised only after the admission proved an `agent_runtime` carrier
+ * (continue-command.ts): the goal behind it is paused, or is another goal now.
+ */
+const SPENT_AUTOMATIC_CAUSES = new Set(["goal_paused", "stale_objective"]);
+
+/**
+ * T-826: the sentence the operator reads beside a paused queue. A SAIPEN refusal
+ * names its own words (`operatorDetail`); any other error contributes its message.
+ * One line, bounded: this is a label, the log keeps the full diagnostics.
+ */
+export function queuePauseDetail(error: unknown): string | undefined {
+  const diagnostics = (error as { diagnostics?: { operatorDetail?: unknown } | null } | null)
+    ?.diagnostics;
+  const raw =
+    typeof diagnostics?.operatorDetail === "string"
+      ? diagnostics.operatorDetail
+      : error instanceof Error
+        ? error.message
+        : "";
+  return zaicodeQueuePauseDetailLine(raw);
+}
 
 /** T-804: consecutive "head owned by another dispatch" passes, per session. */
 export type AutoDrainReservedConflicts = Map<string, { queueItemId: string; count: number }>;
@@ -50,14 +76,24 @@ export type AutoDrainReservedConflicts = Map<string, { queueItemId: string; coun
  * drain re-evaluates ("retry") instead of pausing the whole queue with "the
  * response failed". Every other failure, and a reservation that stays stuck past
  * AUTO_DRAIN_RESERVED_RETRY_LIMIT passes on the same head, still pauses.
+ *
+ * T-826: an automatic `cc` is worth exactly the goal it was minted for. When that
+ * goal has since been paused or replaced, the item is spent: nobody typed it, no
+ * retry can revive it, and pausing the queue over it held back the operator's own
+ * messages behind it. It is withdrawn. Only a refusal that PROVES the item was an
+ * automatic one (`SPENT_AUTOMATIC_CAUSES`) does this; anything else still pauses.
  */
 export function decideAutoDrainFailure(
   conflicts: AutoDrainReservedConflicts,
-  input: { sessionId: string; queueItemId: string; reasonCode: string },
-): { action: "retry" | "pause"; consecutiveReservedConflicts: number } {
+  input: { sessionId: string; queueItemId: string; reasonCode: string; cause?: unknown },
+): { action: "retry" | "pause" | "withdraw"; consecutiveReservedConflicts: number } {
   if (input.reasonCode !== "guard.queueItemReserved") {
     conflicts.delete(input.sessionId);
-    return { action: "pause", consecutiveReservedConflicts: 0 };
+    const spent =
+      input.reasonCode === "guard.recognizedContinueAuthorizationExpired" &&
+      typeof input.cause === "string" &&
+      SPENT_AUTOMATIC_CAUSES.has(input.cause);
+    return { action: spent ? "withdraw" : "pause", consecutiveReservedConflicts: 0 };
   }
   const prior = conflicts.get(input.sessionId);
   const count = (prior?.queueItemId === input.queueItemId ? prior.count : 0) + 1;

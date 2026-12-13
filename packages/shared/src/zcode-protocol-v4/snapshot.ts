@@ -16,9 +16,7 @@ import { timestampSchema } from "./core.js";
 import { conversationRowSchema } from "./rows.js";
 import { toolCallDisplaySchema } from "./toolDisplay.js";
 
-import {
-  workspaceHookReviewRequestPayloadObjectSchema,
-} from "./workspace-hook-review.js";
+import { workspaceHookReviewRequestPayloadObjectSchema } from "./workspace-hook-review.js";
 import { workflowRunsStateSchema } from "./workflow-runs.js";
 import { sessionConfigStateSchema, sessionModelTransitionSchema } from "./session-config.js";
 export {
@@ -262,6 +260,8 @@ export const queueStateSchema = z.object({
   pauseReason: z.enum(["stopped", "manual", "error", "system_error"]).optional(),
   pauseOrigin: z.enum(["user", "system"]).optional(),
   pauseReasonCode: z.string().optional(),
+  // T-826: the refusing side's own sentence; the code alone told the operator nothing.
+  pauseReasonDetail: z.string().optional(),
 });
 export type QueueState = z.infer<typeof queueStateSchema>;
 

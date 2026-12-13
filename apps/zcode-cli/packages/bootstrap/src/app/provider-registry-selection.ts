@@ -123,12 +123,12 @@ export function createRegistrySelectionProtocolError(
     case "provider-not-found":
       return new ModelProtocolError(
         ModelErrorCode.ProviderNotFound,
-        `Provider Registry 中不存在 Provider: ${validation.providerId}`,
+        `Provider "${validation.providerId}" is not in the provider list (removed, renamed or not loaded)`,
       );
     case "model-not-found":
       return new ModelProtocolError(
         ModelErrorCode.ModelNotFound,
-        `Provider Registry 中不存在 Model: ${validation.providerId}/${validation.modelId}`,
+        `Provider "${validation.providerId}" does not offer the model "${validation.modelId}"`,
       );
     case "reasoning-level-missing":
       return new ModelProtocolError(

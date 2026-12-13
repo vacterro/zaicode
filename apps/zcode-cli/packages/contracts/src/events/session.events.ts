@@ -542,6 +542,8 @@ export interface QueueAutoDrainChangedPayload {
   pauseReason?: "stopped" | "manual" | "error" | "system_error";
   pauseOrigin?: "user" | "system";
   pauseReasonCode?: string;
+  /** T-826: the refusing side's own sentence (one bounded line), shown beside the pause. */
+  pauseReasonDetail?: string;
   reasonCode?: string;
 }
 
@@ -628,6 +630,8 @@ export interface TurnErrorPayload {
   error: ErrorPayload;
   turnPhase: string;
   inputId?: string;
+  /** Turns in a row, this one included, that failed before the model answered anything. Absent: it answered. */
+  unansweredTurns?: number;
   /** 当前 turn 是否消费过来源为 subagent 的后台结果通知。 */
   backgroundSubagentResultConsumed?: boolean;
   /** 当前 turn 是否消费过来源为 workflow（dynamic-workflow run）的后台通知。 */
