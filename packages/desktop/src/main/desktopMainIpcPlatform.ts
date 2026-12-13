@@ -86,6 +86,7 @@ import { registerDesktopClipboardFileDropIpcHandler } from "./desktopClipboardFi
 import { registerCuaPipActiveSessionIpc } from "./desktopCuaPipIpc.js";
 import {
   effectiveZaicodeSaimailWorkspace,
+  enableZaicodeSaimailDefault,
   readZaicodeLauncherPreferences,
   setZaicodeAutoRestartOnCrash,
   setZaicodePixelExact,
@@ -599,9 +600,11 @@ export function registerPlatformIpcHandlers(options: {
     );
   }
   ipcMain.handle(PlatformChannels.InitZaicodeSaimailWorkspace, (_event, workspace: unknown) => {
-    if (typeof workspace !== "string" || !workspace.trim())
+    if (typeof workspace !== "string")
       throw new TypeError("Expected SAIMAIL workspace path");
-    return initZaicodeSaimailWorkspace(workspace.trim());
+    const trimmed = workspace.trim();
+    if (!trimmed) return enableZaicodeSaimailDefault();
+    return initZaicodeSaimailWorkspace(trimmed);
   });
   ipcMain.handle(PlatformChannels.GetZaicodeSaimailPost, () =>
     getZaicodeSaimailPostStatus({

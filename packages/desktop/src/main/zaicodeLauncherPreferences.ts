@@ -193,7 +193,23 @@ export function effectiveZaicodeSaimailWorkspace(): string | null {
   return externalSaimailWorkspace ?? readZaicodeLauncherPreferences().saimailWorkspace;
 }
 
-/** Fresh suite installs get their own mailbox; an explicit setting, including null, wins. */
+/**
+ * Explicit opt-in default setup (Settings -> ZAICODE -> SAIMAIL): creates the
+ * operator mailbox under userData, pairs the agent desk and enables SAIMAIL.
+ * Never called automatically on fresh install; SAIMAIL stays optional until
+ * the operator enables it.
+ */
+export async function enableZaicodeSaimailDefault(): Promise<{ ok: boolean; message: string }> {
+  if (externalSaimailWorkspace) return { ok: true, message: "Using the configured SAIMAIL workspace." };
+  const workspace = join(app.getPath("userData"), "saimail", "operator");
+  const result = await initZaicodeSaimailWorkspace(workspace);
+  if (!result.ok) return result;
+  const pairing = await runZaicodeSaimailPostAction({ action: "pair", operatorPath: workspace, deskPath: zaicodeSaimailDeskPath() });
+  if (pairing.ok) setZaicodeSaimailWorkspace(workspace);
+  return { ok: pairing.ok, message: pairing.message };
+}
+
+/** @deprecated Kept for compatibility; SAIMAIL is opt-in after install (T-833). */
 export async function initializeZaicodeSaimailForFreshSuite(): Promise<{ ok: boolean; message: string }> {
   if (externalSaimailWorkspace) return { ok: true, message: "Using the configured SAIMAIL workspace." };
   try {
@@ -204,10 +220,5 @@ export async function initializeZaicodeSaimailForFreshSuite(): Promise<{ ok: boo
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") return { ok: false, message: "The launcher preferences could not be read; SAIMAIL settings were kept." };
   }
-  const workspace = join(app.getPath("userData"), "saimail", "operator");
-  const result = await initZaicodeSaimailWorkspace(workspace);
-  if (!result.ok) return result;
-  const pairing = await runZaicodeSaimailPostAction({ action: "pair", operatorPath: workspace, deskPath: zaicodeSaimailDeskPath() });
-  if (pairing.ok) setZaicodeSaimailWorkspace(workspace);
-  return { ok: pairing.ok, message: pairing.message };
+  return enableZaicodeSaimailDefault();
 }

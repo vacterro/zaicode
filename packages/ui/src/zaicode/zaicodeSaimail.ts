@@ -54,7 +54,15 @@ export const useZaicodeSaimailConfig = create<ZaicodeSaimailConfigState>((setSta
       return { ok: false, messageId: "zaicode.saimail.settings.createBuildMissing" };
     }
     const result = await platform.initZaicodeSaimailWorkspace(workspace);
-    if (result.ok) await get().set(platform, workspace);
+    if (result.ok) {
+      if (workspace.trim()) {
+        await get().set(platform, workspace);
+      } else {
+        const preferences = await platform.getZaicodeLauncherPreferences?.();
+        setState({ workspace: preferences?.saimailWorkspace ?? null });
+        refreshZaicodeSaimail();
+      }
+    }
     return result;
   },
 }));

@@ -161,6 +161,20 @@ export function ZaicodeSaimailSettings() {
         ) : null}
       </div>
       <p className="mt-2 text-ui-xs text-foreground">{status}</p>
+      {canCreate && !mailbox && !trimmed ? (
+        <div className="mt-2 flex items-center gap-2">
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={busy}
+            data-zaicode-saimail-enable
+            onClick={() => createHere("")}
+          >
+            <Mail className="size-3.5" />
+            {busy ? t("zaicode.saimail.settings.working") : t("zaicode.action.enable")}
+          </Button>
+        </div>
+      ) : null}
       {canCreate && trimmed && (dirty || !desk) ? (
         <div className="mt-2 flex items-center gap-2">
           <Button

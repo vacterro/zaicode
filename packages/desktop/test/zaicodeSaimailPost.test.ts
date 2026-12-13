@@ -245,3 +245,17 @@ test("T-133 the test letter names the time on this PC's clock, not a UTC ISO sta
     else process.env.TZ = previous;
   }
 });
+
+test("T-833: fresh suite startup keeps SAIMAIL optional (off by default) and IPC supports one-click default opt-in", () => {
+  const mainIndex = readFileSync(join(import.meta.dirname, "../src/main/index.ts"), "utf8");
+  assert.equal(
+    mainIndex.includes("initializeZaicodeSaimailForFreshSuite"),
+    false,
+    "main/index.ts must not auto-enable SAIMAIL on fresh suite launch",
+  );
+  const ipcPlatform = readFileSync(join(import.meta.dirname, "../src/main/desktopMainIpcPlatform.ts"), "utf8");
+  assert.match(ipcPlatform, /if\s*\(!trimmed\)\s*return\s+enableZaicodeSaimailDefault\(\)/);
+  const settingsUi = readFileSync(join(import.meta.dirname, "../../ui/src/settings/ZaicodeSaimailSettings.tsx"), "utf8");
+  assert.match(settingsUi, /data-zaicode-saimail-enable/);
+  assert.match(settingsUi, /createHere\(""\)/);
+});
