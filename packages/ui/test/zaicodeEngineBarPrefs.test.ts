@@ -27,8 +27,12 @@ test("the operator's own list wins; a model that disappeared is skipped", () => 
   );
 });
 
-test("stored prefs normalize: at most four, no duplicates, subs on by default", () => {
-  assert.deepEqual(normalizeZaicodeEngineBarPrefs(null), { pools: null, modelButtons: null, showSubs: true });
+// T-847 / SRC-647: "по умолчанию пусть будет вообще выключено это типо subs as models ...
+// нужно в настройках сделать включение выключение". The tiles are off until chosen.
+test("stored prefs normalize: at most four, no duplicates, subs off by default", () => {
+  assert.deepEqual(normalizeZaicodeEngineBarPrefs(null), { pools: null, modelButtons: null, showSubs: false });
+  assert.equal(normalizeZaicodeEngineBarPrefs({ showSubs: true }).showSubs, false, "an old stored default is not a choice");
+  assert.equal(normalizeZaicodeEngineBarPrefs({ showSubs: true, subsChoice: 2 }).showSubs, true, "a choice made in this version holds");
   assert.deepEqual(normalizeZaicodeEngineBarPrefs({ pools: ["a", "a", "b", "c", "d", "e", 3], showSubs: false }), {
     pools: ["a", "b", "c", "d"],
     modelButtons: null,
@@ -36,4 +40,13 @@ test("stored prefs normalize: at most four, no duplicates, subs on by default", 
   });
   assert.equal(zaicodeEngineBarLabel("ag/claude-opus-4-6-thinking"), "claude-opus-4-6-thinking");
   assert.equal(zaicodeEngineBarLabel("SAIFREN"), "SAIFREN");
+});
+
+test("Settings -> Subscriptions as models has the switch for the subscription tiles", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const page = readFileSync(join(import.meta.dirname, "../src/settings/ZaicodeRouterSubscriptions.tsx"), "utf8");
+  assert.match(page, /data-zaicode-subscription-tiles-toggle/);
+  assert.match(page, /checked=\{barPrefs\.showSubs\}/);
+  assert.match(page, /barPrefs\.update\(\{ showSubs \}\)/);
 });

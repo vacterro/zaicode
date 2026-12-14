@@ -14,13 +14,22 @@ export interface ZaicodeEngineBarPrefs {
   pools: string[] | null;
   /** Provider-qualified choices avoid collisions between subscription accounts. */
   modelButtons: { providerId: string; modelId: string }[] | null;
-  /** The subscription tiles row. */
+  /**
+   * The subscription tiles row ("subscriptions as models"). Off until the operator
+   * turns it on (T-847): Settings -> Subscriptions as models, or the right-click menu.
+   */
   showSubs: boolean;
 }
 
 export const ZAICODE_ENGINE_BAR_DEFAULT_POOLS: readonly string[] = ["SAIFREN", "SAIOPP"];
 export const ZAICODE_ENGINE_BAR_MAX_POOLS = 4;
 export const ZAICODE_ENGINE_BAR_MAX_MODELS = 8;
+
+/**
+ * T-847: `showSubs` used to default to on, and every later write stored that default
+ * as if it were chosen. Only a value written by this version (marked) is a choice.
+ */
+const ZAICODE_SUBS_CHOICE_MARK = 2;
 
 export function zaicodeEngineBarModelKey(model: { providerId: string; modelId: string }): string {
   return JSON.stringify([model.providerId, model.modelId]);
@@ -40,7 +49,7 @@ export function normalizeZaicodeEngineBarPrefs(raw: unknown): ZaicodeEngineBarPr
         const model = { providerId: entry.providerId, modelId: entry.modelId };
         return [[zaicodeEngineBarModelKey(model), model] as const];
       })).values()].slice(0, ZAICODE_ENGINE_BAR_MAX_MODELS) : null;
-  return { pools, modelButtons, showSubs: record.showSubs !== false };
+  return { pools, modelButtons, showSubs: record.showSubs === true && record.subsChoice === ZAICODE_SUBS_CHOICE_MARK };
 }
 
 export function zaicodeEngineBarModels(groups: readonly ZaicodePoolGroup[], prefs: ZaicodeEngineBarPrefs, providerAccount: Record<string, string>): ZaicodePoolOption[] {
@@ -93,9 +102,9 @@ export const useZaicodeEngineBarPrefs = create<ZaicodeEngineBarStore>((set, get)
     ...initial,
     update: (patch) => {
       const { update: _update, ...current } = get();
-      const next = normalizeZaicodeEngineBarPrefs({ ...current, ...patch });
+      const next = normalizeZaicodeEngineBarPrefs({ ...current, ...patch, subsChoice: ZAICODE_SUBS_CHOICE_MARK });
       try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...next, subsChoice: ZAICODE_SUBS_CHOICE_MARK }));
       } catch {
         // this window only
       }
