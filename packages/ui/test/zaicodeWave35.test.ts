@@ -307,7 +307,7 @@ test("session ring: waiting first, then working; recent only when idle; wraps bo
 
 // --- sounds ---------------------------------------------------------------
 
-test("sound kinds split by length and folder; the vault duplicate is hidden", () => {
+test("sound kinds split by length and folder; the whole pack is listed", () => {
   assert.equal(categorizeZaicodeSound("click_soft.wav", 0.2), "click");
   assert.equal(categorizeZaicodeSound("pop.wav", 0.8), "alert");
   assert.equal(categorizeZaicodeSound("QUEST.wav", 5.97), "long");
@@ -317,11 +317,11 @@ test("sound kinds split by length and folder; the vault duplicate is hidden", ()
   assert.equal(formatZaicodeSoundLength(0.42), "0.4s");
   assert.equal(formatZaicodeSoundLength(72.7), "1:13");
   const catalog = listZaicodeSoundCatalog();
-  // The bundled library is the redistributable fallback only: the bulk game
-  // and GoldSrc material was removed from the repository.  A larger personal
-  // library lives in customization\sounds and is merged separately.
-  assert.ok(catalog.length >= 30, `expected the fallback pack, got ${catalog.length}`);
-  assert.ok(!catalog.some((entry) => entry.folder.startsWith("_vault")));
+  // T-835: the operator's full 1311-sound pack ships and is listed whole,
+  // every _vault folder included, with no file left out or replaced.
+  assert.equal(catalog.length, 1311, `expected the whole pack, got ${catalog.length}`);
+  assert.ok(catalog.some((entry) => entry.folder.startsWith("_vault/cs_style")));
+  assert.ok(catalog.some((entry) => entry.folder.startsWith("_vault/fvox")));
 });
 
 // --- notifications --------------------------------------------------------

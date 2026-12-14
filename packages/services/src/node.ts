@@ -532,6 +532,10 @@ import {
   createZaicodeSaipenSwitchFileReader,
   setZaicodeSaipenSwitchReader,
 } from "./zaicode/zaicodeSaipenSwitch.js";
+import {
+  createZaicodePersonaFileReader,
+  setZaicodePersonaReader,
+} from "./zaicode/zaicodePersonaStore.js";
 import { IZaicodeAuditService } from "./zaicode/zaicodeAudits.js";
 import { ZaicodeAuditService } from "./zaicode/zaicodeAuditService.js";
 import { IZaicodeAuditLoopService } from "./zaicode/zaicodeAuditLoops.js";
@@ -1473,6 +1477,8 @@ export function createLocalServices(options: {
   >;
   /** T-815: the operator's SAIPEN switch file; absent = SAIPEN is on everywhere. */
   zaicodeSaipenSwitchFilePath?: string;
+  /** T-837: optional editable conversational personality file; absent = disabled. */
+  zaicodePersonaFilePath?: string;
   cuaProductMcpServerResolver?: CuaProductMcpServerResolver;
   agentRuntimeContext?: {
     getDeviceMid?: () => string | undefined;
@@ -2222,6 +2228,11 @@ export function createLocalServices(options: {
   setZaicodeSaipenSwitchReader(
     options?.zaicodeSaipenSwitchFilePath
       ? createZaicodeSaipenSwitchFileReader(options.zaicodeSaipenSwitchFilePath)
+      : null,
+  );
+  setZaicodePersonaReader(
+    options?.zaicodePersonaFilePath
+      ? createZaicodePersonaFileReader(options.zaicodePersonaFilePath)
       : null,
   );
   // T-813: the agent's quality gate asks the audit layer's REV switch; that

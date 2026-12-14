@@ -1,7 +1,7 @@
 import { app } from "electron";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { initZaicodeSaimailWorkspace } from "./zaicodeSaimailInit.js";
+import { initZaicodeSaimailWorkspace, localMailSetupDecision } from "./zaicodeSaimailInit.js";
 import { runZaicodeSaimailPostAction } from "./zaicodeSaimailPost.js";
 import {
   ZAICODE_SAIMAIL_DESK_ENV,
@@ -194,10 +194,8 @@ export function effectiveZaicodeSaimailWorkspace(): string | null {
 }
 
 /**
- * Explicit opt-in default setup (Settings -> ZAICODE -> SAIMAIL): creates the
+ * Local setup from managed first launch or Settings -> ZAICODE -> SAIMAIL creates the
  * operator mailbox under userData, pairs the agent desk and enables SAIMAIL.
- * Never called automatically on fresh install; SAIMAIL stays optional until
- * the operator enables it.
  */
 export async function enableZaicodeSaimailDefault(): Promise<{ ok: boolean; message: string }> {
   if (externalSaimailWorkspace) return { ok: true, message: "Using the configured SAIMAIL workspace." };
@@ -209,16 +207,13 @@ export async function enableZaicodeSaimailDefault(): Promise<{ ok: boolean; mess
   return { ok: pairing.ok, message: pairing.message };
 }
 
-/** @deprecated Kept for compatibility; SAIMAIL is opt-in after install (T-833). */
+/** Only a missing preference can opt into managed local mail. Null means explicitly off. */
 export async function initializeZaicodeSaimailForFreshSuite(): Promise<{ ok: boolean; message: string }> {
   if (externalSaimailWorkspace) return { ok: true, message: "Using the configured SAIMAIL workspace." };
-  try {
-    const stored: unknown = JSON.parse(readFileSync(preferencesPath(), "utf8"));
-    if (stored && typeof stored === "object" && Object.hasOwn(stored, "saimailWorkspace")) {
-      return { ok: true, message: "Keeping the existing SAIMAIL setting." };
-    }
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") return { ok: false, message: "The launcher preferences could not be read; SAIMAIL settings were kept." };
+  const decision = await localMailSetupDecision(preferencesPath());
+  if (decision === "preserve") return { ok: true, message: "Keeping the existing SAIMAIL setting." };
+  if (decision === "unreadable") {
+    return { ok: false, message: "The launcher preferences could not be read. SAIMAIL settings were kept." };
   }
   return enableZaicodeSaimailDefault();
 }

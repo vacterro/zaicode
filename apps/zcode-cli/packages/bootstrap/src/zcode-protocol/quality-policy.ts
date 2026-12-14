@@ -3,7 +3,9 @@
 // and resolves it per task/session/project, so a completion claim can name the
 // effective policy it was judged by.
 import {
+  resolveZaicodePersonaOutputStyle,
   resolveZaicodeQualityPolicy,
+  type ResolvedZaicodePersonaOutputStyle,
   type ResolvedZaicodeQualityPolicy,
   type ZaicodeQualityPolicySnapshot,
 } from "@zcode/shared";
@@ -30,6 +32,9 @@ export async function updateQualityPolicy(
       [params.workspace.workspacePath]: params.saipen,
     };
   }
+  if (params.persona !== undefined) {
+    context.appRuntimePreferences.persona = params.persona;
+  }
   // Q25: propagate live policy changes onto already-resident sessions so active
   // sessions obey the updated policy immediately without waiting for restart.
   for (const record of context.sessions?.values() ?? []) {
@@ -45,6 +50,7 @@ export async function updateQualityPolicy(
         projectID: record.workspace.workspaceKey,
         workspacePath: record.workspace.workspacePath,
       }),
+      outputStyle: resolvePersonaForSession(context, { sessionID: record.app.sessionId }),
     });
   }
   context.logger?.info("quality policy mirrored from the host", {
@@ -56,6 +62,14 @@ export async function updateQualityPolicy(
     saipen: params.saipen?.project ?? null,
   });
   return { workspace: params.workspace, version: 1 as const };
+}
+
+/** T-837: optional editable conversational personality resolved per session (disabled by default). */
+export function resolvePersonaForSession(
+  context: Pick<ZCodeProtocolAgentServerContext, "appRuntimePreferences">,
+  input: { sessionID?: string | null },
+): ResolvedZaicodePersonaOutputStyle | undefined {
+  return resolveZaicodePersonaOutputStyle(context.appRuntimePreferences.persona, input.sessionID);
 }
 
 /** T-815: the operator's SAIPEN switch; a session's own setting beats its project's. */

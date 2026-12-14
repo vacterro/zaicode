@@ -734,7 +734,7 @@ function strictInstalledEngine(canonicalHome) {
       liveConsumeAccepted: true,
     };
   } finally {
-    fs.rmSync(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    fs.rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
   }
 }
 
@@ -1498,7 +1498,7 @@ async function main() {
       !process.argv.includes("--keep") &&
       resolvedProfile.startsWith(`${resolvedBase}${path.sep}`)
     ) {
-      fs.rmSync(resolvedProfile, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
+      fs.rmSync(resolvedProfile, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
     }
   }
 }

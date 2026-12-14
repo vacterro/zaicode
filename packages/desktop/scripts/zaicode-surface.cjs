@@ -55,11 +55,16 @@ async function openZaicodeDirector(page) {
   await entry.click({ timeout: 30_000 });
 }
 
-/** Unfolds the waiting messages when the composer shows only their one-line summary. */
+/**
+ * Unfolds the waiting messages when the composer shows only their one-line summary.
+ * The line goes away with the last waiting message, which can happen at any moment here.
+ */
 async function openZaicodeQueue(page) {
-  const summary = page.locator("[data-testid='zaicode-queue-summary']").first();
-  if (!(await summary.isVisible().catch(() => false))) return;
-  if ((await summary.getAttribute("aria-expanded")) !== "true") await summary.click({ timeout: 10_000 });
+  const folded = page.locator("[data-testid='zaicode-queue-summary'][aria-expanded='false']").first();
+  if (!(await folded.isVisible().catch(() => false))) return;
+  await folded.click({ timeout: 10_000 }).catch(async (error) => {
+    if (await folded.isVisible().catch(() => false)) throw error;
+  });
 }
 
 /** Opens the "Auto · Done" panel of the sidebar, where the AUTO and REV switches are. */

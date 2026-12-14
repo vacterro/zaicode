@@ -7,6 +7,7 @@ import { useZaicodeRouterAutoSetup } from "./useZaicodeRouterAutoSetup.js";
 import { useZaicodeUpdatesBridge } from "./zaicodeUpdatesStore.js";
 import { ZaicodeToastHost } from "./ZaicodeToastHost.js";
 import { ZaicodeGlobalSidebars } from "./ZaicodeGlobalSidebars.js";
+import { ZaicodeAudioDirector } from "./ZaicodeAudioPanels.js";
 import { ZaicodeTimersWindow } from "./ZaicodeTimersDialog.js";
 import {
   useZaicodeActions,
@@ -470,6 +471,7 @@ export function ZaicodeAppRuntime() {
   useZaicodeRuntimeHandlers();
   return (
     <>
+      <ZaicodeAudioDirector />
       <ZaicodeToastHost />
       <ZaicodeGlobalSidebars />
       <ZaicodeTimersWindow />

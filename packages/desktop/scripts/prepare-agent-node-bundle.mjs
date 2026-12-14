@@ -16,6 +16,7 @@ import { basename, dirname, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { runCommand } from "../../../scripts/spawn-command.mjs";
+import { isBrowserSkillAsset } from "../../../scripts/browser-skill-assets.mjs";
 import { stageAgentBundle } from "./stage-agent-bundle.mjs";
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));
@@ -235,7 +236,8 @@ function stageOfficialPlugins() {
       if (!existsSync(sourcePath)) continue;
       cpSync(sourcePath, resolve(targetRoot, entryName), {
         recursive: true,
-        filter: shouldCopyOfficialPluginAsset,
+        filter: (path) => shouldCopyOfficialPluginAsset(path) &&
+          (plugin.packageName !== BROWSER_USE_PLUGIN_PACKAGE_NAME || isBrowserSkillAsset(sourceRoot, path)),
       });
     }
     for (const relativePath of plugin.requiredSeedPaths ?? []) {

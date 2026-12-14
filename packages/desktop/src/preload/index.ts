@@ -872,6 +872,19 @@ contextBridge.exposeInMainWorld("zcode", {
   applyZaicodeUpdates: (components: string[]) => ipcRenderer.invoke(PlatformChannels.ApplyZaicodeUpdates, components),
   setZaicodeUpdateAuto: (component: string, enabled: boolean) =>
     ipcRenderer.invoke(PlatformChannels.SetZaicodeUpdateAuto, { component, enabled }),
+  rollbackZaicodeUpdate: () => ipcRenderer.invoke(PlatformChannels.RollbackZaicodeUpdate),
+  runZaicodeDoctor: (options: { repair: boolean }) =>
+    ipcRenderer.invoke(PlatformChannels.RunZaicodeDoctor, options),
+  exportZaicodeDiagnostics: () => ipcRenderer.invoke(PlatformChannels.ExportZaicodeDiagnostics),
+  getZaicodePersona: () => ipcRenderer.invoke(PlatformChannels.GetZaicodePersona),
+  setZaicodePersona: (settings: unknown) => ipcRenderer.invoke(PlatformChannels.SetZaicodePersona, settings),
+  onZaicodePersonaChanged: (callback: (settings: unknown) => void): (() => void) => {
+    const listener = (_event: unknown, settings: unknown) => callback(settings);
+    ipcRenderer.on(PlatformChannels.ZaicodePersonaChanged, listener);
+    return () => {
+      ipcRenderer.removeListener(PlatformChannels.ZaicodePersonaChanged, listener);
+    };
+  },
   onZaicodeUpdatesChanged: (callback: (state: unknown) => void): (() => void) => {
     const listener = (_event: unknown, state: unknown) => callback(state);
     ipcRenderer.on(PlatformChannels.ZaicodeUpdatesChanged, listener);

@@ -1106,6 +1106,12 @@ export interface IPlatformService {
     component: import("./zaicode-updates.js").ZaicodeUpdateComponentId,
     enabled: boolean,
   ): Promise<import("./zaicode-updates.js").ZaicodeUpdatesState>;
+  rollbackZaicodeUpdate?(): Promise<import("./zaicode-updates.js").ZaicodeUpdatesState>;
+  runZaicodeDoctor?(options: { repair: boolean }): Promise<import("./zaicode-updates.js").ZaicodeDoctorReport>;
+  exportZaicodeDiagnostics?(): Promise<import("./zaicode-updates.js").ZaicodeDiagnosticsExportResult>;
+  getZaicodePersona?(): Promise<import("./zaicode-persona.js").ZaicodePersonaSettings>;
+  setZaicodePersona?(settings: import("./zaicode-persona.js").ZaicodePersonaSettings): Promise<import("./zaicode-persona.js").ZaicodePersonaSettings>;
+  onZaicodePersonaChanged?(callback: (settings: import("./zaicode-persona.js").ZaicodePersonaSettings) => void): () => void;
   onZaicodeUpdatesChanged?(
     callback: (state: import("./zaicode-updates.js").ZaicodeUpdatesState) => void,
   ): () => void;

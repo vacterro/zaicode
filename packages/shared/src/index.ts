@@ -162,6 +162,7 @@ export * from "./zaicode-protrail.js";
 export * from "./zaicode-screen.js";
 export * from "./zaicode-customization.js";
 export * from "./zaicode-updates.js";
+export * from "./zaicode-persona.js";
 export * from "./zaicode-shared-limits.js";
 export * from "./zaicode-reset-credits.js";
 

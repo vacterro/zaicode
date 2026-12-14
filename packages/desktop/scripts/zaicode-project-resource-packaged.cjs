@@ -4,7 +4,7 @@ const { tmpdir } = require("node:os");
 const { basename, join, resolve } = require("node:path");
 const { _electron } = require("playwright-core");
 const { QUIET_LAUNCH_ARGS, installQuietWindows } = require("./quiet-electron.cjs");
-const { zaicodeSidebarEntry } = require("./zaicode-surface.cjs");
+const { readZaicodeInEnglish, zaicodeSidebarEntry } = require("./zaicode-surface.cjs");
 
 async function openResourceManager(app, page) {
   await page.evaluate(() => window.zcode.executeDesktopCommand("openResourceManager"));
@@ -172,6 +172,7 @@ async function main() {
       console.log(JSON.stringify({ executablePath, profile, periods: await benchmark(app, page) }));
       return;
     }
+    await readZaicodeInEnglish(page);
     if (process.argv.includes("--sidebar")) {
       await page.evaluate(() => {
         const key = "zaicode-sidebar-prefs-v1";

@@ -491,6 +491,12 @@ export const PlatformChannels = {
   CheckZaicodeUpdates: "zaicode:updates-check",
   ApplyZaicodeUpdates: "zaicode:updates-apply",
   SetZaicodeUpdateAuto: "zaicode:updates-set-auto",
+  RollbackZaicodeUpdate: "zaicode:updates-rollback",
+  RunZaicodeDoctor: "zaicode:doctor-run",
+  ExportZaicodeDiagnostics: "zaicode:diagnostics-export",
+  GetZaicodePersona: "zaicode:persona-get",
+  SetZaicodePersona: "zaicode:persona-set",
+  ZaicodePersonaChanged: "zaicode:persona-changed",
   /** Main → Renderer (send)：the updates state changed (a check or an update started / finished) */
   ZaicodeUpdatesChanged: "zaicode:updates-changed",
   /** Renderer → Main：the shared LIMISAW quota snapshot, read-only (T-371) */
@@ -1450,6 +1456,30 @@ export interface PlatformChannelMap {
       enabled: boolean;
     };
     response: import("./zaicode-updates.js").ZaicodeUpdatesState;
+  };
+  [PlatformChannels.RollbackZaicodeUpdate]: {
+    request: void;
+    response: import("./zaicode-updates.js").ZaicodeUpdatesState;
+  };
+  [PlatformChannels.RunZaicodeDoctor]: {
+    request: { repair: boolean };
+    response: import("./zaicode-updates.js").ZaicodeDoctorReport;
+  };
+  [PlatformChannels.ExportZaicodeDiagnostics]: {
+    request: void;
+    response: import("./zaicode-updates.js").ZaicodeDiagnosticsExportResult;
+  };
+  [PlatformChannels.GetZaicodePersona]: {
+    request: void;
+    response: import("./zaicode-persona.js").ZaicodePersonaSettings;
+  };
+  [PlatformChannels.SetZaicodePersona]: {
+    request: import("./zaicode-persona.js").ZaicodePersonaSettings;
+    response: import("./zaicode-persona.js").ZaicodePersonaSettings;
+  };
+  [PlatformChannels.ZaicodePersonaChanged]: {
+    request: import("./zaicode-persona.js").ZaicodePersonaSettings;
+    response: void;
   };
   [PlatformChannels.ZaicodeUpdatesChanged]: {
     request: import("./zaicode-updates.js").ZaicodeUpdatesState;

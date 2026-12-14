@@ -92,11 +92,20 @@ export function buildOutputStyleSection(
   style: ContextBuilderConfig["outputStyle"],
 ): ContextSection | null {
   if (!style || style.prompt.trim().length === 0) return null;
-  return createDynamicSection(
-    "Output Style",
-    "output_style",
-    [`# Output Style: ${style.name}`, style.prompt.trim()].join("\n"),
-  );
+  const body = style.prompt.trim();
+  const hasBoundary = body.includes("## Engineering & Format Boundary");
+  const lines = [
+    `# Output Style: ${style.name}`,
+    body,
+    ...(hasBoundary
+      ? []
+      : [
+          "",
+          "## Engineering & Format Boundary",
+          "- Applies to conversational replies only; never overrides tool contracts, permission boundaries, SAIPEN rules, or machine-readable formats (JSON, code, commits, receipts).",
+        ]),
+  ];
+  return createDynamicSection("Output Style", "output_style", lines.join("\n"));
 }
 
 export function buildContextManagementSection(): ContextSection {

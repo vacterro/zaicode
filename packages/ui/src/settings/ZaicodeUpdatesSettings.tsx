@@ -1,4 +1,11 @@
-import type { ZaicodeUpdateComponent, ZaicodeUpdateComponentId, ZaicodeUpdateStatus } from "@zcode/shared";
+import { useState } from "react";
+import type {
+  ZaicodeManagedSuitePhase,
+  ZaicodeManagedSuiteUpdateInfo,
+  ZaicodeUpdateComponent,
+  ZaicodeUpdateComponentId,
+  ZaicodeUpdateStatus,
+} from "@zcode/shared";
 import { cn } from "@/components/lib/utils.js";
 import { Button } from "@/components/ui/button.js";
 import { Switch } from "@/components/ui/switch.js";
@@ -6,6 +13,9 @@ import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import {
   applyZaicodeUpdates,
   checkZaicodeUpdates,
+  exportZaicodeDiagnostics,
+  rollbackZaicodeUpdate,
+  runZaicodeDoctor,
   setZaicodeUpdateAuto,
   useZaicodeUpdates,
   zaicodeUpdatesAvailable,
@@ -13,10 +23,11 @@ import {
 import { uiLocale } from "@/i18n/activeText.js";
 
 /**
- * Settings -> ZAICODE -> Updates (T-134): ZAICODE is four repositories that
- * work as one -- the workspace (launcher, installer), the app, SAIPEN and
- * SAIMAIL. Each row updates on its own, by hand or by itself; local work in a
- * clone is never touched (it is reported and left as it is).
+ * Settings -> ZAICODE -> Updates & Repair (T-134 / T-837):
+ * - Managed consumer suites: signed OTA updates with explicit 12-state status,
+ *   resumable download progress, safe next-restart activation, deliberate rollback,
+ *   discoverable Repair ZAICODE, and sanitized diagnostics export.
+ * - Developer checkouts: per-repository Git update checks & controls.
  */
 
 const STATUS_TEXT_ID: Record<ZaicodeUpdateStatus, { labelId: string; tone: "good" | "news" | "warn" | "dim" | "bad" }> = {
@@ -31,6 +42,22 @@ const STATUS_TEXT_ID: Record<ZaicodeUpdateStatus, { labelId: string; tone: "good
   failed: { labelId: "zaicode.settings.updates.statusFailed", tone: "bad" },
 };
 
+const MANAGED_PHASE_META: Record<ZaicodeManagedSuitePhase, { labelId: string; tone: "good" | "news" | "warn" | "dim" | "bad" }> = {
+  "not-checked": { labelId: "zaicode.settings.updates.managed.phase.notChecked", tone: "dim" },
+  checking: { labelId: "zaicode.settings.updates.managed.phase.checking", tone: "dim" },
+  current: { labelId: "zaicode.settings.updates.managed.phase.current", tone: "good" },
+  available: { labelId: "zaicode.settings.updates.managed.phase.available", tone: "news" },
+  downloading: { labelId: "zaicode.settings.updates.managed.phase.downloading", tone: "news" },
+  verifying: { labelId: "zaicode.settings.updates.managed.phase.verifying", tone: "news" },
+  "ready-to-activate": { labelId: "zaicode.settings.updates.managed.phase.readyToActivate", tone: "news" },
+  "activation-pending": { labelId: "zaicode.settings.updates.managed.phase.activationPending", tone: "warn" },
+  updated: { labelId: "zaicode.settings.updates.managed.phase.updated", tone: "good" },
+  "rollback-completed": { labelId: "zaicode.settings.updates.managed.phase.rollbackCompleted", tone: "warn" },
+  offline: { labelId: "zaicode.settings.updates.managed.phase.offline", tone: "warn" },
+  "service-unavailable": { labelId: "zaicode.settings.updates.managed.phase.serviceUnavailable", tone: "warn" },
+  failed: { labelId: "zaicode.settings.updates.managed.phase.failed", tone: "bad" },
+};
+
 const TONE: Record<"good" | "news" | "warn" | "dim" | "bad", string> = {
   good: "text-[var(--color-success)]",
   news: "text-[var(--zaicode-highlight,var(--color-warning))]",
@@ -38,6 +65,10 @@ const TONE: Record<"good" | "news" | "warn" | "dim" | "bad", string> = {
   dim: "text-foreground-subtlest",
   bad: "text-[var(--color-destructive)]",
 };
+
+function formatMb(bytes: number): string {
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
 
 function ago(at: number | null, fmt: (id: string, values?: Record<string, string | number>) => string): string {
   if (!at) return fmt("zaicode.settings.updates.never");
@@ -49,7 +80,6 @@ function ago(at: number | null, fmt: (id: string, values?: Record<string, string
 }
 
 function Row({
-
   entry,
   auto,
   busy,
@@ -99,16 +129,106 @@ function Row({
   );
 }
 
+function ManagedSuitePanel({
+  suite,
+  autoEnabled,
+  busy,
+  onToggleAuto,
+}: {
+  suite: ZaicodeManagedSuiteUpdateInfo;
+  autoEnabled: boolean;
+  busy: "check" | "update" | null;
+  onToggleAuto: (enabled: boolean) => void;
+}) {
+  const { intl } = useZCodeIntl();
+  const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id: `zaicode.settings.updates.managed.${id}` }, values);
+  const phaseMeta = MANAGED_PHASE_META[suite.phase];
+  const canStage = !busy && suite.phase === "available";
+  const progress = suite.downloadProgress;
+  return (
+    <div className="mt-2 flex flex-col gap-2 border-t border-border/60 pt-2" data-zaicode-managed-ota data-phase={suite.phase}>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-ui-xs">
+        <span>
+          <span className="text-foreground-subtle">{fmt("installed")} </span>
+          <strong className="tabular-nums text-foreground">
+            {fmt("versionGen", { version: suite.installedVersion, generation: suite.installedGeneration })}
+          </strong>
+        </span>
+        <span>
+          <span className="text-foreground-subtle">{fmt("latest")} </span>
+          <strong className="tabular-nums text-foreground">
+            {suite.latestVersion ? (suite.latestGeneration ? fmt("versionGen", { version: suite.latestVersion, generation: suite.latestGeneration }) : suite.latestVersion) : fmt("notChecked")}
+          </strong>
+        </span>
+        <span className={cn("font-medium", TONE[phaseMeta.tone])} data-zaicode-ota-phase={suite.phase}>
+          {intl.formatMessage({ id: phaseMeta.labelId })}
+        </span>
+      </div>
+      {progress ? (
+        <p className="text-ui-xs tabular-nums text-foreground-subtle">
+          {fmt(progress.resumed ? "resumed" : "downloadingProgress")}{" "}
+          {progress.percent !== null ? `${progress.percent}% ` : ""}
+          ({formatMb(progress.downloadedBytes)}
+          {progress.totalBytes ? ` / ${formatMb(progress.totalBytes)}` : ""})
+        </p>
+      ) : null}
+      {suite.detail ? <p className="text-ui-xs text-foreground-subtle">{suite.detail}</p> : null}
+      <div className="flex flex-wrap items-center gap-3 pt-1">
+        <label className="flex items-center gap-1.5 text-ui-xs text-foreground-subtle">
+          <Switch checked={autoEnabled} onCheckedChange={onToggleAuto} aria-label={fmt("autoAria")} />
+          {fmt("autoLabel")}
+        </label>
+        <span className="ml-auto flex flex-wrap gap-2">
+          <Button size="sm" disabled={!canStage} onClick={() => void applyZaicodeUpdates(["workspace", "app", "saipen", "saimail"])}>
+            {fmt(busy === "update" ? "staging" : "stage")}
+          </Button>
+          {suite.canRollback ? (
+            <Button size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => void rollbackZaicodeUpdate()}>
+              {suite.rollbackVersion ? fmt("rollBackTo", { version: suite.rollbackVersion }) : fmt("rollBack")}
+            </Button>
+          ) : null}
+        </span>
+      </div>
+      <div className="mt-1 grid grid-cols-1 gap-1 border-t border-border/40 pt-2 sm:grid-cols-2">
+        {suite.components.map((comp) => (
+          <div key={comp.id} className="flex items-center justify-between gap-2 text-ui-xs" data-zaicode-suite-component={comp.id}>
+            <span className="text-foreground">{comp.title}</span>
+            <span className="tabular-nums text-foreground-subtle">
+              {comp.installedVersion}
+              {comp.availableVersion && comp.availableVersion !== comp.installedVersion ? ` -> ${comp.availableVersion}` : ""}
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function ZaicodeUpdatesSettings() {
   const { intl } = useZCodeIntl();
   const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
+  const [showDetails, setShowDetails] = useState(false);
 
   const state = useZaicodeUpdates((store) => store.state);
   const error = useZaicodeUpdates((store) => store.error);
+  const doctorBusy = useZaicodeUpdates((store) => store.doctorBusy);
+  const doctorReport = useZaicodeUpdates((store) => store.doctorReport);
+  const diagBusy = useZaicodeUpdates((store) => store.diagBusy);
+  const diagResult = useZaicodeUpdates((store) => store.diagResult);
+
   if (!zaicodeUpdatesAvailable()) return null;
   const busy = state?.busy ?? null;
   const busyIds = new Set<ZaicodeUpdateComponentId>(state?.busyComponents ?? []);
   const ready = (state?.components ?? []).filter((entry) => entry.status === "available");
+  const managedSuite = state?.managedSuite ?? null;
+  const managedAutoOn = Boolean(state && Object.values(state.auto).some(Boolean));
+
+  const toggleAllManagedAuto = (enabled: boolean) => {
+    for (const id of ["workspace", "app", "saipen", "saimail"] as const) {
+      void setZaicodeUpdateAuto(id, enabled);
+    }
+  };
+
   return (
     <section className="border border-border bg-card p-4" data-zaicode-updates>
       <div className="flex flex-wrap items-center gap-2">
@@ -121,9 +241,11 @@ export function ZaicodeUpdatesSettings() {
           <Button size="sm" variant="outline" disabled={Boolean(busy) || !state?.installRoot} onClick={() => void checkZaicodeUpdates()}>
             {busy === "check" ? fmt("zaicode.settings.updates.checking") : fmt("zaicode.settings.updates.checkNow")}
           </Button>
-          <Button size="sm" disabled={Boolean(busy) || ready.length === 0} onClick={() => void applyZaicodeUpdates(ready.map((entry) => entry.id))}>
-            {busy === "update" ? fmt("zaicode.settings.updates.updating") : ready.length > 1 ? fmt("zaicode.settings.updates.updateAllCount", { count: ready.length }) : fmt("zaicode.settings.updates.updateAll")}
-          </Button>
+          {!managedSuite ? (
+            <Button size="sm" disabled={Boolean(busy) || ready.length === 0} onClick={() => void applyZaicodeUpdates(ready.map((entry) => entry.id))}>
+              {busy === "update" ? fmt("zaicode.settings.updates.updating") : ready.length > 1 ? fmt("zaicode.settings.updates.updateAllCount", { count: ready.length }) : fmt("zaicode.settings.updates.updateAll")}
+            </Button>
+          ) : null}
         </span>
       </div>
       <p className="mt-1 text-ui-xs text-foreground-subtle">{fmt("zaicode.settings.updates.intro")}</p>
@@ -131,14 +253,74 @@ export function ZaicodeUpdatesSettings() {
         <p className="mt-1 text-ui-xs text-[var(--color-warning)]">{fmt("zaicode.settings.updates.devCheckoutNote", { root: state.installRoot })}</p>
       ) : null}
       {state?.error || error ? <p className="mt-1 text-ui-xs text-[var(--color-destructive)]">{state?.error ?? error}</p> : null}
-      <div className="mt-2">
-        {(state?.components ?? []).length === 0 ? (
-          <p className="text-ui-xs text-foreground-subtlest">{busy ? fmt("zaicode.settings.updates.askingGithub") : fmt("zaicode.settings.updates.notCheckedYet")}</p>
-        ) : (
-          state!.components.map((entry) => (
-            <Row key={entry.id} entry={entry} auto={state!.auto[entry.id]} busy={busyIds.has(entry.id)} managed={state!.managed} />
-          ))
-        )}
+
+      {managedSuite ? (
+        <ManagedSuitePanel suite={managedSuite} autoEnabled={managedAutoOn} busy={busy} onToggleAuto={toggleAllManagedAuto} />
+      ) : (
+        <div className="mt-2">
+          {(state?.components ?? []).length === 0 ? (
+            <p className="text-ui-xs text-foreground-subtlest">{busy ? fmt("zaicode.settings.updates.askingGithub") : fmt("zaicode.settings.updates.notCheckedYet")}</p>
+          ) : (
+            state!.components.map((entry) => (
+              <Row key={entry.id} entry={entry} auto={state!.auto[entry.id]} busy={busyIds.has(entry.id)} managed={state!.managed} />
+            ))
+          )}
+        </div>
+      )}
+
+      {/* Discoverable Repair ZAICODE & Sanitized Diagnostics controls (§4 / §12) */}
+      <div className="mt-3 flex flex-col gap-2 border-t border-border/60 pt-3" data-zaicode-repair-panel>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-ui-sm font-medium text-foreground">{fmt("zaicode.settings.updates.health.title")}</span>
+          <span className="text-ui-xs text-foreground-subtle">
+            {fmt("zaicode.settings.updates.health.description")}
+          </span>
+          <span className="ml-auto flex flex-wrap gap-2">
+            <Button size="sm" variant="outline" disabled={doctorBusy || !state?.installRoot} onClick={() => void runZaicodeDoctor(true)} data-zaicode-repair-button>
+              {fmt(doctorBusy ? "zaicode.settings.updates.health.repairing" : "zaicode.settings.updates.health.repair")}
+            </Button>
+            <Button size="sm" variant="outline" disabled={diagBusy || !state?.installRoot} onClick={() => void exportZaicodeDiagnostics()} data-zaicode-diagnostics-button>
+              {fmt(diagBusy ? "zaicode.settings.updates.health.exporting" : "zaicode.settings.updates.health.export")}
+            </Button>
+          </span>
+        </div>
+        {doctorReport ? (
+          <div className="border border-border/60 p-2 text-ui-xs" role="status" data-zaicode-doctor-report>
+            <p className={doctorReport.ok ? "text-[var(--color-success)]" : "text-[var(--color-destructive)]"}>{doctorReport.summary}</p>
+            {doctorReport.checks.filter((c) => c.status !== "OK").length > 0 ? (
+              <ul className="mt-1 list-disc pl-4 text-foreground-subtle">
+                {doctorReport.checks
+                  .filter((c) => c.status !== "OK")
+                  .map((c) => (
+                    <li key={c.id}>
+                      <strong>{c.title}</strong> ({c.status}): {c.error ?? c.problem ?? fmt("zaicode.settings.updates.health.checked")}
+                    </li>
+                  ))}
+              </ul>
+            ) : null}
+            {doctorReport.rawOutput ? (
+              <div className="mt-1">
+                <button
+                  type="button"
+                  className="underline text-foreground-subtlest hover:text-foreground"
+                  onClick={() => setShowDetails((prev) => !prev)}
+                >
+                  {fmt(showDetails ? "zaicode.settings.updates.health.hideDetails" : "zaicode.settings.updates.health.showDetails")}
+                </button>
+                {showDetails ? (
+                  <pre className="mt-1 max-h-40 overflow-auto border border-border/40 bg-background p-1.5 text-[10px] text-foreground-subtle">
+                    {doctorReport.rawOutput}
+                  </pre>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+        {diagResult ? (
+          <p className={cn("text-ui-xs", diagResult.ok ? "text-[var(--color-success)]" : "text-[var(--color-destructive)]")} role="status">
+            {diagResult.ok ? fmt("zaicode.settings.updates.health.saved", { path: diagResult.path ?? "" }) : fmt("zaicode.settings.updates.health.exportFailed", { error: diagResult.error ?? "" })}
+          </p>
+        ) : null}
       </div>
     </section>
   );

@@ -5,6 +5,7 @@ import { cn } from "@/components/lib/utils.js";
 import { Checkbox } from "@/components/ui/checkbox.js";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@/components/ui/popover.js";
 import { useZaicodeRunningSessions } from "./zaicodeSidebarPrefs.js";
+import { useZaicodeLiveRuns } from "./zaicodeLiveRuns.js";
 import {
   PROBLIP_GOAL,
   PROBLIP_INTERVALS,
@@ -48,7 +49,9 @@ const stepClass =
  * follows its switch, and the "Work started" cue fires on idle -> working.
  */
 export function ZaicodeAudioDirector() {
-  const working = useZaicodeRunningSessions((state) => state.sessions.length > 0);
+  const sidebarWorking = useZaicodeRunningSessions((state) => state.sessions.length > 0);
+  const liveWorking = useZaicodeLiveRuns((state) => Object.keys(state.runs).length > 0);
+  const working = sidebarWorking || liveWorking;
   const { problip } = useZaicodeAudio();
   const wasWorkingRef = useRef(working);
   useEffect(() => {
@@ -58,7 +61,7 @@ export function ZaicodeAudioDirector() {
   }, [working]);
   useEffect(() => {
     syncZaicodeProblip();
-  }, [problip.running]);
+  }, [problip.running, problip.interval, problip.manualFrom, problip.manualTo]);
   return null;
 }
 

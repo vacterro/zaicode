@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { BrowserWindow, app, ipcMain, shell } from "electron";
 import { PlatformChannels, type ZaicodeCustomizationChange, type ZaicodeCustomizationInfo } from "@zcode/shared";
 import {
@@ -59,9 +60,14 @@ export function registerZaicodeCustomizationIpc(options: { log?: (message: strin
     await ready;
     return info;
   });
+  const lengthCachePath = join(app.getPath("userData"), "zaicode-sound-lengths.json");
   ipcMain.handle(PlatformChannels.ListZaicodeCustomSounds, async () => {
     await ready;
-    return listZaicodeCustomSounds(info);
+    return listZaicodeCustomSounds(info, {
+      cachePath: lengthCachePath,
+      maxUncachedHeaderReads: 24,
+      onBackgroundIndexed: () => broadcast("sounds"),
+    });
   });
   ipcMain.handle(PlatformChannels.ReadZaicodeCustomSound, (_event, path: unknown) =>
     typeof path === "string" ? readZaicodeCustomSound(info, path) : { ok: false, reason: "expected a path" },

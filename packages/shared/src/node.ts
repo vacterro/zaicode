@@ -30,3 +30,4 @@ export {
   type WorkspaceSourceIdentity,
   type WorkspaceSourceIdentityOptions,
 } from "./node/workspaceSourceIdentity.js";
+export { managedSuitePaths, managedSuiteFromEnv, saipenChildEnvironment, resolveSaipenLauncher } from "./node/zaicodeManagedSuite.js";

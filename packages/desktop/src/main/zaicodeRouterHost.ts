@@ -4,13 +4,21 @@ import { readFile, writeFile, rename } from "node:fs/promises";
 import { delimiter, join } from "node:path";
 import { ZAICODE_ROUTER_DEFAULT_URL } from "@zcode/shared";
 import { callZaicodeRouterAt, setZaicodeRouterTarget } from "./zaicodeRouterTransport.js";
-import { ZaicodeRouterProcess, zaicodeRouterServerScript, isZaicodeRouterHealthy } from "./zaicodeRouterProcess.js";
+import { managedSuiteFromEnv } from "@zcode/shared/node";
+import { availableManagedRouterPort, ZaicodeRouterProcess, zaicodeRouterServerScript, isZaicodeRouterHealthy as probeHealth } from "./zaicodeRouterProcess.js";
 import { ZaicodeRouterSupervisor, type RouterSupervisorState } from "./zaicodeRouterSupervisor.js";
 import { ZaicodeRouterHealthProbe, localRouterListenerPid } from "./zaicodeRouterHealth.js";
 import { ensureZaicodeFreePool, ensureZaicodeRouterKey } from "./zaicodeRouterSetup.js";
 import { ZaicodeRouteHealthStorage } from "@zcode/services/node";
 
-export { isZaicodeRouterHealthy } from "./zaicodeRouterProcess.js";
+const managedSuite = managedSuiteFromEnv();
+let privatePort: Promise<number> | undefined;
+let activePort: number | undefined;
+
+export async function isZaicodeRouterHealthy(url: string): Promise<boolean> {
+  if (managedSuite && (!processHandle?.verified || processHandle.url !== url)) return false;
+  return probeHealth(url);
+}
 
 /**
  * ZAICODE's router host (SRC-035, T-46): which 9router ZAICODE uses and, for
@@ -85,15 +93,14 @@ async function ensureInternalFallback(): Promise<boolean> {
     if (generation !== supervisorGeneration) return false;
     if (!processHandle || processHandle.url !== route.url) {
       processHandle?.stop();
-      processHandle = new ZaicodeRouterProcess({ execPath: process.execPath, packageDir, dataDir: route.dataDir, port: route.port, logFile: isolatedLogFile(), env: { ELECTRON_RUN_AS_NODE: "1" }, autoRestart: false, startWaitMs: 4000 });
+      processHandle = new ZaicodeRouterProcess({ execPath: process.execPath, packageDir, dataDir: route.dataDir, port: route.port, logFile: isolatedLogFile(), env: { ELECTRON_RUN_AS_NODE: "1" }, autoRestart: false, startWaitMs: 15_000 });
     }
     if (!await processHandle.start()) return false;
     if (generation !== supervisorGeneration) return false;
     if (!fallbackKey) {
       const call = (request: Parameters<typeof callZaicodeRouterAt>[0]) => callZaicodeRouterAt(request, route);
-      const pool = await ensureZaicodeFreePool(call);
+      await ensureZaicodeFreePool(call).catch(() => null);
       if (generation !== supervisorGeneration) return false;
-      if (pool.steps.some((step) => step.status === "failed")) return false;
       const key = (await ensureZaicodeRouterKey(call, null, route.url)).key;
       if (generation !== supervisorGeneration) return false;
       fallbackKey = key;
@@ -127,7 +134,7 @@ async function ensureSupervisor(): Promise<void> {
         const packageDir = findZaicodeRouterPackage();
         if (!packageDir) return;
         const port = Number(new URL(target.url).port || 80);
-        sharedRecoveryProcess ??= new ZaicodeRouterProcess({ execPath: process.execPath, packageDir, dataDir: target.dataDir, port, logFile: join(app.getPath("userData"), "logs", "zaicode-shared-router-recovery.log"), env: { ELECTRON_RUN_AS_NODE: "1" }, autoRestart: false, startWaitMs: 4000 });
+        sharedRecoveryProcess ??= new ZaicodeRouterProcess({ execPath: process.execPath, packageDir, dataDir: target.dataDir, port, logFile: join(app.getPath("userData"), "logs", "zaicode-shared-router-recovery.log"), env: { ELECTRON_RUN_AS_NODE: "1" }, autoRestart: false, startWaitMs: 15_000 });
         await sharedRecoveryProcess.start();
       },
       fallback: () => { current(); return ensureInternalFallback(); },
@@ -150,6 +157,7 @@ async function ensureSupervisor(): Promise<void> {
 
 /** Called only at inference admission; the proxy keeps this route for the whole stream. */
 export async function acquireZaicodeRouterRoute(): Promise<{ url: string; key: string; fallback: boolean } | null> {
+  if (managedSuite && !processHandle?.verified) await startZaicodeRouterHost();
   const generation = supervisorGeneration;
   await ensureSupervisor();
   let selected: "preferred" | "fallback" | null;
@@ -169,6 +177,7 @@ function configPath(): string {
 }
 
 export function readZaicodeRouterHostConfig(): HostConfig {
+  if (managedSuite) return { mode: "isolated", port: activePort ?? ISOLATED_PORT };
   try {
     const raw = JSON.parse(readFileSync(configPath(), "utf8")) as Partial<HostConfig>;
     const mode = raw.mode === "shared" || raw.mode === "isolated" ? raw.mode : "auto";
@@ -193,6 +202,7 @@ export function readZaicodeRouterExtraUpdateScript(): string | null {
  * build input, which is exactly what the old hardcoded constant did.
  */
 export function setZaicodeRouterExtraUpdateScript(path: string | null): { ok: boolean; message: string } {
+  if (managedSuite) return { ok: false, message: "Use the suite updater for this router." };
   const value = path?.trim() ?? "";
   if (value && !existsSync(value)) return { ok: false, message: `Not found: ${value}` };
   const config = readZaicodeRouterHostConfig();
@@ -213,6 +223,7 @@ function sharedDataDir(): string {
 }
 
 function isolatedDataDir(): string {
+  if (managedSuite) return managedSuite.routerData;
   return join(app.getPath("userData"), "router");
 }
 
@@ -235,6 +246,10 @@ function resolvedMode(config: HostConfig): "shared" | "isolated" {
  * on this machine (npm global), else ZAICODE_ROUTER_PACKAGE.
  */
 export function findZaicodeRouterPackage(): string | null {
+  if (managedSuite) {
+    const bundled = join(process.resourcesPath, "router", "9router");
+    return zaicodeRouterServerScript(bundled) ? bundled : null;
+  }
   const candidates = [
     process.env.ZAICODE_ROUTER_PACKAGE,
     process.resourcesPath ? join(process.resourcesPath, "router", "9router") : undefined,
@@ -266,7 +281,7 @@ export function getZaicodeRouterHostStatus(): ZaicodeRouterHostStatus {
     dataDir: target.dataDir,
     packageDir: findZaicodeRouterPackage(),
     managed,
-    running: managed ? Boolean(processHandle?.running) : Boolean(supervisor && !supervisor.state.failure && supervisor.state.lastProbeAt > 0),
+    running: managed ? Boolean(managedSuite ? processHandle?.verified : processHandle?.running) : Boolean(supervisor && !supervisor.state.failure && supervisor.state.lastProbeAt > 0),
     pid: managed ? (processHandle?.pid ?? null) : null,
     restarts: managed ? (processHandle?.restarts ?? 0) : 0,
     lastError: managed ? (processHandle?.lastError ?? null) : null,
@@ -282,9 +297,22 @@ export function getZaicodeRouterHostStatus(): ZaicodeRouterHostStatus {
  * Resolves once it answers or the wait is over.
  */
 export async function startZaicodeRouterHost(): Promise<ZaicodeRouterHostStatus> {
+  if (managedSuite && !activePort) {
+    const generation = supervisorGeneration;
+    try {
+      const port = await (privatePort ??= availableManagedRouterPort(ISOLATED_PORT));
+      if (generation !== supervisorGeneration) return getZaicodeRouterHostStatus();
+      activePort = port;
+    } catch {
+      privatePort = undefined;
+      return { ...getZaicodeRouterHostStatus(), lastError: "No private router port available." };
+    }
+  }
   const config = readZaicodeRouterHostConfig();
   const target = currentTarget(config);
-  setZaicodeRouterTarget({ url: target.url, dataDir: target.dataDir });
+  setZaicodeRouterTarget({ url: target.url, dataDir: target.dataDir, ready: managedSuite
+    ? () => processHandle?.url === target.url && processHandle.verified
+    : undefined });
   try {
     const storage = new ZaicodeRouteHealthStorage(target.dataDir);
     storage.loadSnapshot("default");
@@ -308,6 +336,7 @@ export async function startZaicodeRouterHost(): Promise<ZaicodeRouterHostStatus>
         packageDir,
         dataDir: target.dataDir,
         port: config.port,
+        verifyListener: Boolean(managedSuite),
         logFile: isolatedLogFile(),
         // ZAICODE's own executable runs the router as plain Node: nothing to install.
         env: { ELECTRON_RUN_AS_NODE: "1" },
@@ -342,6 +371,8 @@ export function stopZaicodeRouterHost(): void {
   if (supervisorTimer) clearInterval(supervisorTimer);
   supervisorTimer = null;
   processHandle?.stop();
+  privatePort = undefined;
+  activePort = undefined;
   fallbackStarting = null;
   fallbackKey = null;
 }
@@ -358,6 +389,7 @@ export function persistZaicodeRouteHealth(namespace = "default"): { success: boo
 }
 
 export async function setZaicodeRouterMode(mode: ZaicodeRouterMode): Promise<ZaicodeRouterHostStatus> {
+  if (managedSuite) return startZaicodeRouterHost();
   const config = readZaicodeRouterHostConfig();
   writeFileSync(configPath(), JSON.stringify({ ...config, mode }, null, 2));
   supervisorGeneration++;

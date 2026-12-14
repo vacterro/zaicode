@@ -15,9 +15,8 @@
  * account token with an equally long neutral token cannot change behaviour
  * that worked, because on a different machine that path never resolved either.
  *
- * Only the account token is rewritten, in both encodings a path can appear in.
- * Separators and directory names stay, so the bytes still look like the kind
- * of path they were.
+ * The router's Next output may have been built on an entirely different
+ * machine. Its build-only profile prefix has an independent scrub below.
  */
 import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -31,6 +30,22 @@ import {
 
 /** Entries that have their own, stricter pass and must not be touched here. */
 const DEDICATED = new Set(["app.asar", "app.asar.unpacked"]);
+
+// Keep byte offsets stable even for non-ASCII UTF-8 names and nested JSON
+// escapes. Restrict changes to the router's generated build references.
+export function scrubRouterBuildRoots(buf) {
+  if (!buf.includes("9router_WatchEdit")) return 0;
+  const root = /[a-z]:[\\/]+Users[\\/]+([^\\/:*?"<>|\r\n]{1,255})(?=[\\/]+AppData[\\/]+Local[\\/]+9router_WatchEdit[\\/]+engine[\\/]+build\b)/gi;
+  let count = 0;
+  for (const match of buf.toString("latin1").matchAll(root)) {
+    const start = match.index + match[0].search(/Users/i);
+    buf.write("Build", start, "latin1");
+    const end = match.index + match[0].length;
+    buf.fill(0x78, end - match[1].length, end);
+    count++;
+  }
+  return count;
+}
 
 /** A token of the same length keeps every offset valid. */
 function neutralToken(accountName) {
@@ -77,10 +92,6 @@ export function scrubPackagedIdentity({
       utf16Token: Buffer.from(neutralToken(name), "utf16le"),
     }),
   );
-  if (targets.length === 0) {
-    return { ok: true, reason: "no account name resolved", files: 0, tokens: 0, touched: [] };
-  }
-
   const touched = [];
   let tokens = 0;
   const stack = [dir];
@@ -109,7 +120,8 @@ export function scrubPackagedIdentity({
 
       const buf = readFileSync(full);
       const before = buf.length;
-      let fileTokens = 0;
+      const relativePath = full.slice(dir.length + 1).replaceAll("\\", "/");
+      let fileTokens = relativePath.startsWith("router/9router/app/") ? scrubRouterBuildRoots(buf) : 0;
       for (const target of targets) {
         const { latin1: latinOffsets, utf16le: utf16Offsets } = findAccountPathByteOffsets(
           buf,
@@ -127,7 +139,7 @@ export function scrubPackagedIdentity({
       }
       writeFileSync(full, buf);
       tokens += fileTokens;
-      touched.push(full.slice(dir.length + 1).replaceAll("\\", "/"));
+      touched.push(relativePath);
     }
   }
 

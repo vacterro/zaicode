@@ -1,4 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import { createServer } from "node:net";
+import { localRouterListenerPid } from "./zaicodeRouterHealth.js";
 import { randomBytes } from "node:crypto";
 import { closeSync, existsSync, mkdirSync, openSync, statSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
@@ -23,10 +25,34 @@ export interface ZaicodeRouterProcessOptions {
   /** Router host owns recovery when false; never run two recovery owners. */
   autoRestart?: boolean;
   startWaitMs?: number;
+  verifyListener?: boolean;
+  /** Who listens on the port: a PID, null when nobody does, undefined when the lookup itself failed. */
+  listenerPid?: (url: string) => Promise<number | null | undefined>;
+}
+
+/** A late race after close still has to pass the child PID check before use. */
+export function availableManagedRouterPort(preferred: number): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const server = createServer();
+    server.once("error", (error: NodeJS.ErrnoException) => {
+      if (preferred && (error.code === "EADDRINUSE" || error.code === "EACCES")) {
+        resolve(availableManagedRouterPort(0));
+      } else reject(error);
+    });
+    server.listen({ host: "127.0.0.1", port: preferred, exclusive: true }, () => {
+      const address = server.address();
+      server.close(() => {
+        if (address && typeof address !== "string") resolve(address.port);
+        else reject(new Error("No private router port available"));
+      });
+    });
+  });
 }
 
 const HEALTH_TIMEOUT_MS = 3000;
 const START_WAIT_MS = 30_000;
+/** The ownership check gets at least this long after the router first answers, whatever remains of the start wait. */
+const ADMIT_MIN_WAIT_MS = 15_000;
 const MAX_BACKOFF_MS = 60_000;
 const LOG_MAX_BYTES = 5 * 1024 * 1024;
 
@@ -51,7 +77,7 @@ export async function isZaicodeRouterHealthy(url: string): Promise<boolean> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), HEALTH_TIMEOUT_MS);
   try {
-    return (await fetch(`${url}/api/health`, { signal: controller.signal })).ok;
+    return (await fetch(`${url}/api/health`, { signal: controller.signal, redirect: "error" })).ok;
   } catch {
     return false;
   } finally {
@@ -62,6 +88,42 @@ export async function isZaicodeRouterHealthy(url: string): Promise<boolean> {
 export class ZaicodeRouterProcess {
   readonly url: string;
   #child: ChildProcess | null = null;
+  #verifiedChild: ChildProcess | null = null;
+
+  get verified(): boolean {
+    return this.running && this.#verifiedChild === this.#child;
+  }
+
+  /**
+   * Admits the router only when the port's listener is our own child. A lookup that fails or times out
+   * (a cold PowerShell on a busy machine or a slow disk easily takes seconds) proves nothing either way,
+   * so it is asked again until the deadline; another process holding the port is refused at once.
+   */
+  async #admit(generation: number, deadline: number): Promise<boolean> {
+    if (!this.options.verifyListener) return true;
+    const child = this.#child;
+    if (!child?.pid || !this.running) return false;
+    const until = Math.max(deadline, Date.now() + ADMIT_MIN_WAIT_MS);
+    for (;;) {
+      const pid = await (this.options.listenerPid ?? localRouterListenerPid)(this.url);
+      if (this.#child !== child || !this.running || generation !== this.#generation || this.#stopping) return false;
+      if (pid === child.pid) {
+        this.#verifiedChild = child;
+        this.lastError = null;
+        return true;
+      }
+      if (typeof pid === "number") {
+        this.lastError = `Private router port ${this.options.port} is held by another process (${pid}).`;
+        return false;
+      }
+      if (Date.now() >= until) {
+        this.lastError = "Private router listener ownership could not be verified.";
+        return false;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+  }
+
   #stopping = false;
   #timer: NodeJS.Timeout | null = null;
   #starting: Promise<boolean> | null = null;
@@ -96,7 +158,7 @@ export class ZaicodeRouterProcess {
     if (this.#timer) clearTimeout(this.#timer);
     this.#timer = null;
     ensureZaicodeRouterCredential(this.options.dataDir);
-    const healthy = await isZaicodeRouterHealthy(this.url);
+    const healthy = (!this.options.verifyListener || this.verified) && await isZaicodeRouterHealthy(this.url);
     // stop 可能发生在健康请求挂起期间；迟到的 start 不得在退出/换模式后再生进程。
     if (this.#stopping || generation !== this.#generation) return false;
     if (healthy) return true;
@@ -106,11 +168,11 @@ export class ZaicodeRouterProcess {
     while (Date.now() < deadline && this.running && generation === this.#generation && !this.#stopping) {
       const ready = await isZaicodeRouterHealthy(this.url);
       if (generation !== this.#generation || this.#stopping) return false;
-      if (ready) return true;
+      if (ready) return this.#admit(generation, deadline);
       await new Promise((resolve) => setTimeout(resolve, 300));
     }
     if (generation !== this.#generation || this.#stopping) return false;
-    return isZaicodeRouterHealthy(this.url);
+    return !this.options.verifyListener && isZaicodeRouterHealthy(this.url);
   }
 
   /** Clean stop: no restart follows. */
@@ -121,6 +183,7 @@ export class ZaicodeRouterProcess {
     if (this.#timer) clearTimeout(this.#timer);
     this.#timer = null;
     const child = this.#child;
+    this.#verifiedChild = null;
     this.#child = null;
     if (child && child.exitCode === null) child.kill();
   }
@@ -175,6 +238,7 @@ export class ZaicodeRouterProcess {
     child.on("exit", (code) => {
       // 被替换进程的迟到 exit 不能安排新进程再重启，否则出现重叠 owner。
       if (this.#child !== child) return;
+      this.#verifiedChild = null;
       this.#child = null;
       if (this.#stopping) return;
       // It died on its own: back it comes, a little later each time (1 s, 2 s, 4 s … 60 s).

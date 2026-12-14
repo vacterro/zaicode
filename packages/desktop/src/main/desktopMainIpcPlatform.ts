@@ -36,6 +36,7 @@ import {
 } from "./zaicodeRouter.js";
 import { getZaicodeSaipenProjection, zaicodeSaipenProjections } from "./zaicodeSaipenProjection.js";
 import { registerZaicodeSaipenSwitchIpc } from "./zaicodeSaipenSwitchIpc.js";
+import { registerZaicodePersonaIpc } from "./zaicodePersonaIpc.js";
 import { showZaicodeNotification } from "./zaicodeNotify.js";
 import { getZaicodeRouterHostStatus, setZaicodeRouterMode, setZaicodeRouterExtraUpdateScript } from "./zaicodeRouterHost.js";
 import {
@@ -770,6 +771,7 @@ export function registerPlatformIpcHandlers(options: {
     return win && typeof projectPath === "string" && projectPath ? getZaicodeSaipenProjection(projectPath, win.id) : null;
   });
   registerZaicodeSaipenSwitchIpc();
+  registerZaicodePersonaIpc();
   ipcMain.handle(PlatformChannels.ShowZaicodeNotification, (event, input: unknown) => showZaicodeNotification(event, input));
   ipcMain.handle(PlatformChannels.GetZaicodeRouterHost, () => getZaicodeRouterHostStatus());
   ipcMain.handle(PlatformChannels.SetZaicodeRouterMode, (_event, mode: unknown) => {

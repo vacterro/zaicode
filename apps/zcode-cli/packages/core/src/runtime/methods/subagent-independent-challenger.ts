@@ -42,7 +42,7 @@ export type { ChallengerCommandOutcome, ChallengerCommandRunner } from "./challe
  * A3/AuditLoop machinery remains the owner of long-running audits.
  */
 
-const CHALLENGER_REVIEW_TIMEOUT_MS = 10 * 60_000;
+const CHALLENGER_REVIEW_TIMEOUT_MS = 30 * 60_000;
 
 export interface SubagentChallengerOptions {
   /** Host-side re-execution of a claimed check; tests inject a deterministic one. */

@@ -135,6 +135,42 @@ async function fileFacts(path: string): Promise<{ bytes: number; mtimeMs: number
 // ---------------------------------------------------------------- sounds
 
 const lengthCache = new Map<string, number>();
+const loadedCaches = new Set<string>();
+let backgroundIndexInFlight: Promise<void> | null = null;
+
+async function loadLengthCacheOnce(cachePath: string): Promise<void> {
+  if (loadedCaches.has(cachePath)) return;
+  loadedCaches.add(cachePath);
+  try {
+    const raw = JSON.parse(await readFile(cachePath, "utf8")) as Record<string, unknown>;
+    if (!raw || typeof raw !== "object") return;
+    for (const [k, v] of Object.entries(raw)) {
+      if (typeof v === "number" && Number.isFinite(v)) lengthCache.set(k, v);
+    }
+  } catch {
+    // Missing or corrupt cache starts fresh without blocking sound playback.
+  }
+}
+
+async function persistLengthCache(cachePath: string): Promise<void> {
+  try {
+    await mkdir(dirname(cachePath), { recursive: true });
+    const obj: Record<string, number> = {};
+    for (const [k, v] of lengthCache) obj[k] = v;
+    await writeFile(cachePath, JSON.stringify(obj), "utf8");
+  } catch {
+    // Best-effort cache persistence.
+  }
+}
+
+export interface ListZaicodeCustomSoundsOptions {
+  /** Durable JSON file caching file duration headers across restarts so large sound folders open in milliseconds. */
+  cachePath?: string;
+  /** Cap synchronous header reads on a cold cache so startup audio is never delayed by thousands of files. */
+  maxUncachedHeaderReads?: number;
+  /** Called once background duration indexing finishes and updates the cache. */
+  onBackgroundIndexed?: () => void;
+}
 
 async function soundSeconds(path: string, bytes: number, mtimeMs: number): Promise<number> {
   const key = `${path}|${mtimeMs}|${bytes}`;
@@ -171,7 +207,11 @@ async function soundSeconds(path: string, bytes: number, mtimeMs: number): Promi
 }
 
 /** Every sound under `sounds\` with its length; links are not followed, a huge folder is cut and says so. */
-export async function listZaicodeCustomSounds(info: ZaicodeCustomizationInfo): Promise<ZaicodeCustomSoundList> {
+export async function listZaicodeCustomSounds(
+  info: ZaicodeCustomizationInfo,
+  options: ListZaicodeCustomSoundsOptions = {},
+): Promise<ZaicodeCustomSoundList> {
+  if (options.cachePath) await loadLengthCacheOnce(options.cachePath);
   const found: { path: string; bytes: number; mtimeMs: number }[] = [];
   let truncated = false;
   const walk = async (dir: string, segments: string[]): Promise<void> => {
@@ -203,11 +243,47 @@ export async function listZaicodeCustomSounds(info: ZaicodeCustomizationInfo): P
   await walk(info.soundsDir, []);
   found.sort((left, right) => left.path.localeCompare(right.path, undefined, { sensitivity: "base" }));
   const sounds: ZaicodeCustomSoundEntry[] = [];
+  const uncached: { fullPath: string; bytes: number; mtimeMs: number }[] = [];
+  const budget = options.maxUncachedHeaderReads ?? Number.POSITIVE_INFINITY;
+  let uncachedReadCount = 0;
+  let dirtyCache = false;
   for (let at = 0; at < found.length; at += 16) {
     const batch = await Promise.all(
-      found.slice(at, at + 16).map(async (file) => ({ ...file, seconds: await soundSeconds(absoluteOf(info.soundsDir, file.path), file.bytes, file.mtimeMs) })),
+      found.slice(at, at + 16).map(async (file) => {
+        const fullPath = absoluteOf(info.soundsDir, file.path);
+        const key = `${fullPath}|${file.mtimeMs}|${file.bytes}`;
+        const cached = lengthCache.get(key);
+        if (cached !== undefined) return { ...file, seconds: cached };
+        if (uncachedReadCount < budget) {
+          uncachedReadCount += 1;
+          dirtyCache = true;
+          return { ...file, seconds: await soundSeconds(fullPath, file.bytes, file.mtimeMs) };
+        }
+        uncached.push({ fullPath, bytes: file.bytes, mtimeMs: file.mtimeMs });
+        return { ...file, seconds: -1 };
+      }),
     );
     sounds.push(...batch);
+  }
+  if (dirtyCache && options.cachePath) {
+    void persistLengthCache(options.cachePath);
+  }
+  if (uncached.length > 0 && !backgroundIndexInFlight) {
+    // Hydrate remaining durations gently in the background without blocking startup sound playback.
+    backgroundIndexInFlight = (async () => {
+      try {
+        for (let at = 0; at < uncached.length; at += 16) {
+          await Promise.all(
+            uncached.slice(at, at + 16).map((item) => soundSeconds(item.fullPath, item.bytes, item.mtimeMs)),
+          );
+          await new Promise((resolve) => setTimeout(resolve, 15));
+        }
+        if (options.cachePath) await persistLengthCache(options.cachePath);
+        options.onBackgroundIndexed?.();
+      } finally {
+        backgroundIndexInFlight = null;
+      }
+    })();
   }
   return { info, sounds, truncated };
 }

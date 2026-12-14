@@ -1,3 +1,4 @@
+import { managedSuiteFromEnv } from "@zcode/shared/node";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -25,14 +26,17 @@ const TEST_TIMEOUT_MS = 60_000;
  * Which 9router ZAICODE talks to (T-46): the operator's shared one (default)
  * or ZAICODE's own isolated instance; set by the router host in main.
  */
-let target: { url: string; dataDir: string } | null = null;
+const managedSuite = managedSuiteFromEnv();
+type RouterTarget = { url: string; dataDir: string; ready?: () => boolean };
+let target: RouterTarget | null = null;
 
-export function setZaicodeRouterTarget(next: { url: string; dataDir: string } | null): void {
+export function setZaicodeRouterTarget(next: RouterTarget | null): void {
   target = next;
   cachedToken = null;
 }
 
 export function zaicodeRouterDataDir(): string {
+  if (managedSuite) return managedSuite.routerData;
   if (target) return target.dataDir;
   const appData = process.env.APPDATA || join(process.env.USERPROFILE || "", "AppData", "Roaming");
   return join(appData, "9router");
@@ -42,6 +46,7 @@ let cachedToken: string | null = null;
 
 /** 9router's CLI token for this machine, or null when 9router was never started here. */
 export function zaicodeRouterCliToken(): string | null {
+  if (managedSuite && !target?.ready?.()) return null;
   if (cachedToken) return cachedToken;
   try {
     const dir = zaicodeRouterDataDir();
@@ -56,9 +61,10 @@ export function zaicodeRouterCliToken(): string | null {
 }
 
 export function zaicodeRouterBaseUrl(): string {
+  if (managedSuite && !target?.ready?.()) return "http://127.0.0.1:0";
   if (target) return target.url.replace(/\/+$/, "");
   if (process.env.ZAICODE_ROUTER_URL) return process.env.ZAICODE_ROUTER_URL.replace(/\/+$/, "");
-  return (target?.url ?? ZAICODE_ROUTER_DEFAULT_URL).replace(/\/+$/, "");
+  return ZAICODE_ROUTER_DEFAULT_URL.replace(/\/+$/, "");
 }
 
 function describeFailure(status: number, data: unknown, fallback: string): string {
@@ -88,6 +94,9 @@ export async function callZaicodeRouterInternal(call: ZaicodeRouterCall): Promis
 
 /** Explicit target for isolated fallback provisioning; never changes preferred management state. */
 export async function callZaicodeRouterAt(call: ZaicodeRouterCall, route: { url: string; dataDir: string }): Promise<ZaicodeRouterResponse> {
+  if (managedSuite && (route.url !== target?.url || route.dataDir !== managedSuite.routerData || !target.ready?.())) {
+    return { ok: false, status: 0, data: null, message: "The private router is not ready." };
+  }
   const admittedTarget = { ...route };
   return callZaicodeRouterWithRecovery(call, admittedTarget, (request) => requestZaicodeRouterAt(request, admittedTarget));
 }
@@ -103,8 +112,12 @@ async function requestZaicodeRouterAt(call: ZaicodeRouterCall, route: { url: str
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), isTest ? TEST_TIMEOUT_MS : REQUEST_TIMEOUT_MS);
   try {
+    if (managedSuite && (route.url !== target?.url || route.dataDir !== managedSuite.routerData || !target.ready?.())) {
+      return { ok: false, status: 0, data: null, message: "The private router is not ready." };
+    }
     const response = await fetch(`${route.url}${call.path}`, {
       method: call.method,
+      redirect: "error",
       headers: {
         ...(token ? { "x-9r-cli-token": token } : {}),
         ...(call.body !== undefined ? { "Content-Type": "application/json" } : {}),

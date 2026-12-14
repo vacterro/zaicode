@@ -66,9 +66,8 @@ let bundledByKey: ReadonlyMap<string, ZaicodeSoundEntry> = new Map();
 
 function listBundledSoundCatalog(): readonly ZaicodeSoundEntry[] {
   if (!bundled) {
+    // Every file of the pack is listed, the vault's cs_style copy included: the operator's pack ships whole (T-835).
     bundled = Object.entries(lengths)
-      // The vault keeps a duplicate of the cs_style pack; the root copy is the one to pick.
-      .filter(([path]) => !path.startsWith("_vault/cs_style/"))
       .map(([path, seconds]) => {
         const slash = path.lastIndexOf("/");
         const file = path.slice(slash + 1);

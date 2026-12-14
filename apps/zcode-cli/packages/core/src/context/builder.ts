@@ -157,10 +157,12 @@ export class ContextBuilder {
       }
       sections.push(buildEnvInfoSection(this.config.envInfo, this.config.model));
 
-      // Output Style
-      const outputStyleSection = buildOutputStyleSection(activeOutputStyle);
-      if (outputStyleSection) {
-        sections.push(outputStyleSection);
+      // Output Style (conversational replies only; never injected into workflow subagents)
+      if (!isWorkflowActor) {
+        const outputStyleSection = buildOutputStyleSection(activeOutputStyle);
+        if (outputStyleSection) {
+          sections.push(outputStyleSection);
+        }
       }
 
       // Context Management

@@ -10,6 +10,7 @@ import { randomUUID } from "node:crypto";
 import { ensureIndependentPlanSupport } from "./independentPlanSupport.js";
 import { createZaicodeQualityMirror } from "./zaicodeQualityMirror.js";
 import { zaicodeSaipenSwitchNow } from "#src/zaicode/zaicodeSaipenSwitch.js";
+import { zaicodePersonaNow } from "#src/zaicode/zaicodePersonaStore.js";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { Emitter } from "@zcode/rpc";
@@ -1240,6 +1241,7 @@ export function createZCodeAgentService(
     resolveIndependentReview: options?.resolveIndependentReview,
     resolveSaipen: (workspaceKey) =>
       zaicodeSaipenSwitchMirror(zaicodeSaipenSwitchNow(), workspaceKey),
+    resolvePersona: () => zaicodePersonaNow(),
     onReadError: (workspaceKey, error) =>
       logger.warn(undefined, "Quality policy 读取失败，CLI 维持内建缺省", {
         workspaceKey,

@@ -274,6 +274,11 @@ test("T-758: a project with no recorded lifecycle evidence projects as unexamine
   const projection = readFileSync(
     join(import.meta.dirname, "../../ui/src/zaicode/director/zaicodeDirectorLiveProjection.ts"), "utf8",
   );
-  assert.ok(projection.includes("lifecycleStage: project.directorLifecycle?.stage ?? null"));
+  // The projection reads the shown lifecycle; with no recorded lifecycle the view returns null, never a stage.
+  assert.ok(projection.includes("const lifecycle = directorShownLifecycle(project);"));
+  assert.ok(projection.includes("lifecycleStage: lifecycle?.stage ?? null"));
   assert.ok(projection.includes("stateElapsedMs"));
+  const view = readFileSync(join(import.meta.dirname, "../../ui/src/zaicode/zaicodeAuditAutopilotView.ts"), "utf8");
+  assert.ok(view.includes("const recorded = project.directorLifecycle ?? null;"));
+  assert.ok(view.includes("if (!recorded ||"));
 });
