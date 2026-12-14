@@ -365,3 +365,43 @@ test("O10 production dependency builder wires fresh identity, ownership, termina
   assert.equal(calls.filter((entry) => entry.startsWith("terminate:")).length, 2);
   assert.ok(calls.includes("verify") && calls.includes("current") && calls.includes("descendants"));
 });
+
+// T-845: taskkill returns before Windows reaps the process. One reading right after it may
+// still list the pid; the sweep then reported a real exit as unconfirmed (T818-W6, full run).
+test("O11 a killed tree that leaves the table a moment later is confirmed; one that stays is not", async () => {
+  const first = row(38228, 26508, "bash.exe", "2026-09-27T16:19:23Z", agentCommand("stale A"));
+  const build = (reapAfterReads: number) => {
+    let table: readonly ZaicodeProcessRow[] = [first];
+    let readsAfterKill = -1;
+    const adapter: ZaicodeOrphanProcessAdapter = {
+      readFreshRows: async () => {
+        if (readsAfterKill >= 0 && ++readsAfterKill > reapAfterReads) table = [];
+        return table;
+      },
+      verifyIdentity: async () => true,
+      currentIdentities: async (identities) => identities,
+      captureDescendants: async () => [],
+      terminate: async () => {
+        readsAfterKill = 0;
+        return { requestAccepted: true, rootExited: false, treeExited: false };
+      },
+    };
+    const sleeps: number[] = [];
+    const deps = buildZaicodeOrphanSweepDeps({
+      appStartedAtMs: APP_STARTED,
+      log: () => {},
+      exitSettle: { timeoutMs: 1_000, intervalMs: 100, sleep: async (ms) => void sleeps.push(ms) },
+    }, adapter);
+    return { deps: { ...deps, scan: adapter.readFreshRows, now: () => NOW }, sleeps };
+  };
+  const late = build(3);
+  const reaped = await sweepZaicodeOrphanAgentShells(APP_STARTED, late.deps);
+  assert.deepEqual(reaped.released, [first.pid], "reaped a moment after taskkill returned");
+  assert.deepEqual(reaped.unconfirmed, []);
+
+  const stuck = build(Number.POSITIVE_INFINITY);
+  const kept = await sweepZaicodeOrphanAgentShells(APP_STARTED, stuck.deps);
+  assert.deepEqual(kept.released, []);
+  assert.deepEqual(kept.unconfirmed, [first.pid], "still listed after the window: unconfirmed, never assumed");
+  assert.equal(stuck.sleeps.length, 10, "the wait is bounded");
+});
