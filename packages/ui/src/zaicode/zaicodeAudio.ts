@@ -1,4 +1,5 @@
 /* eslint-disable max-lines -- ZAICODE audio store owns problip counters, ambience playback and their settings in one module so each has a single owner. */
+import { createZaicodeProblipScheduler } from "./zaicodeProblipScheduler.js";
 import { notifyZaicode } from "./zaicodeNotifications.js";
 import { useSyncExternalStore } from "react";
 import { readZaicodeSetting } from "./zaicodeSettingsSnapshot.js";
@@ -589,69 +590,17 @@ export async function playProblipCue(options: { test?: boolean } = {}): Promise<
   return true;
 }
 
-function randomBetween(min: number, max: number): number {
-  return Math.round(min + Math.random() * (max - min));
-}
+export { nextProblipDelayMs } from "./zaicodeProblipScheduler.js";
 
-/** Next wait for the configured interval. `pulseShort` alternates in PULSE mode. */
-export function nextProblipDelayMs(settings: ZaicodeProblipSettings, pulseShort: boolean): number {
-  switch (settings.interval) {
-    case "FIXED_5S":
-      return 5_000;
-    case "FIXED_10S":
-      return 10_000;
-    case "FIXED_15S":
-      return 15_000;
-    case "FIXED_20S":
-      return 20_000;
-    case "FIXED_30S":
-      return 30_000;
-    case "PULSE":
-      return pulseShort ? 5_000 : randomBetween(10_000, 20_000);
-    case "MANUAL":
-      return randomBetween(settings.manualFrom * 1000, settings.manualTo * 1000);
-    default:
-      return randomBetween(4_000, 7_000);
-  }
-}
-
-/**
- * The single Problip scheduler: one single-shot timer re-armed after every
- * cue, never catching up on missed intervals. Driven by `running`.
- */
-let problipTimer: number | null = null;
-let problipPulseShort = true;
-let problipScheduleKey = "";
-
-function armProblip(initial: boolean): void {
-  const { problip } = readZaicodeAudio();
-  if (!problip.running) return;
-  const delay = initial ? 500 : nextProblipDelayMs(problip, problipPulseShort);
-  if (!initial && problip.interval === "PULSE") problipPulseShort = !problipPulseShort;
-  problipTimer = window.setTimeout(() => {
-    problipTimer = null;
-    void playProblipCue().finally(() => armProblip(false));
-  }, delay);
-}
+const problipScheduler = createZaicodeProblipScheduler({
+  read: () => readZaicodeAudio().problip,
+  playCue: () => playProblipCue(),
+  setTimer: (callback, ms) => window.setTimeout(callback, ms),
+  clearTimer: (timer) => window.clearTimeout(timer),
+});
 
 export function syncZaicodeProblip(): void {
-  const { problip } = readZaicodeAudio();
-  const nextKey = `${problip.interval}:${problip.manualFrom}:${problip.manualTo}`;
-  if (problip.running) {
-    if (problipTimer !== null && problipScheduleKey !== nextKey) {
-      window.clearTimeout(problipTimer);
-      problipTimer = null;
-    }
-    if (problipTimer === null) {
-      problipScheduleKey = nextKey;
-      problipPulseShort = true;
-      armProblip(true);
-    }
-  } else if (problipTimer !== null) {
-    window.clearTimeout(problipTimer);
-    problipTimer = null;
-    problipScheduleKey = "";
-  }
+  problipScheduler.sync();
 }
 
 /** Silences everything at once: ambience (work + preview) and Problip. */
