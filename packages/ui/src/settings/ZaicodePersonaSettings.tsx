@@ -147,7 +147,7 @@ export function ZaicodePersonaSettings() {
       <label className="flex flex-col gap-1">
         <span className="text-foreground-subtle">{fmt("prompt")}</span>
         <textarea
-          className="min-h-28 w-full border border-border bg-background p-2 font-mono text-[11px] text-foreground"
+          className="min-h-40 w-full resize-y border border-border bg-background p-2 text-ui-base leading-relaxed text-foreground"
           value={settings.customPrompt}
           onChange={(event) => patchZaicodePersona({ customPrompt: event.target.value })}
           data-zaicode-persona-prompt-editor
@@ -200,7 +200,7 @@ export function ZaicodePersonaSettings() {
           <div className="mb-1 font-medium text-foreground">
             {resolved ? fmt("previewTitleActive", { name: resolved.name }) : fmt("previewTitleInactive")}
           </div>
-          <pre className="max-h-48 overflow-auto whitespace-pre-wrap text-[11px] text-foreground-subtle">
+          <pre className="max-h-64 overflow-auto whitespace-pre-wrap text-ui-base leading-relaxed text-foreground-subtle">
             {resolved ? resolved.prompt : fmt("disabledPreview")}
           </pre>
         </div>

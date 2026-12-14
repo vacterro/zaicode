@@ -308,7 +308,7 @@ export function ZaicodeUpdatesSettings() {
                   {fmt(showDetails ? "zaicode.settings.updates.health.hideDetails" : "zaicode.settings.updates.health.showDetails")}
                 </button>
                 {showDetails ? (
-                  <pre className="mt-1 max-h-40 overflow-auto border border-border/40 bg-background p-1.5 text-[10px] text-foreground-subtle">
+                  <pre className="mt-1 max-h-40 overflow-auto border border-border/40 bg-background p-1.5 font-mono text-ui-sm text-foreground-subtle">
                     {doctorReport.rawOutput}
                   </pre>
                 ) : null}
