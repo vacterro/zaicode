@@ -107,6 +107,26 @@ function boundedWindowsLookupTimeoutMs(
     : Math.max(Math.min(defaultTimeoutMs, remainingMs), 0);
 }
 
+/**
+ * T-858 (SAIHANDOFF XI F): what the CIM read may still spend after the native
+ * reader failed. The 2.5 s lookup budget minus what the reader already used,
+ * and never past the cleanup deadline. The deadline is read NOW, so the time
+ * the reader used is already out of it: subtracting it again (the earlier
+ * form) left CIM nothing whenever the deadline was the tighter bound.
+ */
+export function windowsCimFallbackTimeoutMs(
+  lookupStartedAtMs: number,
+  nowMs: number,
+  options: Pick<ProcessTreeTerminatorOptions, "windowsCleanupDeadlineAtMs">,
+): number {
+  const lookupLeftMs = WINDOWS_PROCESS_LOOKUP_TIMEOUT_MS - (nowMs - lookupStartedAtMs);
+  const deadlineLeftMs =
+    options.windowsCleanupDeadlineAtMs === undefined
+      ? Number.POSITIVE_INFINITY
+      : options.windowsCleanupDeadlineAtMs - nowMs;
+  return Math.max(Math.min(lookupLeftMs, deadlineLeftMs), 0);
+}
+
 async function awaitWindowsProcessListWithinDeadline(
   request: Promise<readonly ProcessIdentity[]>,
   options: ProcessTreeTerminatorOptions,
@@ -257,9 +277,7 @@ export async function readWindowsProcessListAsync(
           resolve(native);
           return;
         }
-        timeoutMs =
-          boundedWindowsLookupTimeoutMs(WINDOWS_PROCESS_LOOKUP_TIMEOUT_MS, options) -
-          (Date.now() - startedAtMs);
+        timeoutMs = windowsCimFallbackTimeoutMs(startedAtMs, Date.now(), options);
         if (timeoutMs <= 0) {
           resolve([]);
           return;

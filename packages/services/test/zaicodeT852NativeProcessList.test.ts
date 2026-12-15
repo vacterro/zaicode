@@ -198,3 +198,26 @@ test(
     }
   },
 );
+
+test("T-858: after a failed native read, CIM gets the time that is really left", async () => {
+  const { windowsCimFallbackTimeoutMs } = await import("../src/process/windowsProcessListAsync.js");
+  // The reader failed after 1.5 s; the cleanup deadline is 2 s after the lookup began,
+  // so 0.5 s is left. The earlier form took the elapsed time off twice and left 0.
+  assert.equal(
+    windowsCimFallbackTimeoutMs(10_000, 11_500, { windowsCleanupDeadlineAtMs: 12_000 }),
+    500,
+  );
+  // No deadline: the rest of the 2.5 s lookup budget.
+  assert.equal(windowsCimFallbackTimeoutMs(10_000, 11_500, {}), 1_000);
+  // A far deadline does not extend the lookup budget.
+  assert.equal(
+    windowsCimFallbackTimeoutMs(10_000, 11_500, { windowsCleanupDeadlineAtMs: 60_000 }),
+    1_000,
+  );
+  // Past either bound: nothing, never negative.
+  assert.equal(windowsCimFallbackTimeoutMs(10_000, 13_000, {}), 0);
+  assert.equal(
+    windowsCimFallbackTimeoutMs(10_000, 11_000, { windowsCleanupDeadlineAtMs: 10_500 }),
+    0,
+  );
+});
