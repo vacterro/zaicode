@@ -346,7 +346,7 @@ export async function settleLedgerSettledQueueHead(
     module: "bootstrap.zcode_protocol",
     sessionId,
     queueItemId,
-    status,
+    disposition: status,
   });
   return true;
 }
