@@ -3,9 +3,12 @@ import {
   adoptProblipStorageEvent,
   claimProblipLead,
   createZaicodeProblipScheduler,
+  PROBLIP_LAUNCH_KEY,
   PROBLIP_SWITCH_KEY,
+  problipRunningAtWindowStart,
   problipSwitchValue,
 } from "./zaicodeProblipScheduler.js";
+import { LAUNCH_MARKS_QUERY_KEY, parseLaunchMarks } from "@zcode/shared";
 import { notifyZaicode } from "./zaicodeNotifications.js";
 import { useSyncExternalStore } from "react";
 import { readZaicodeSetting } from "./zaicodeSettingsSnapshot.js";
@@ -233,6 +236,32 @@ function normalize(raw: Partial<ZaicodeAudioSettings> | null): ZaicodeAudioSetti
   };
 }
 
+function readLocal(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeLocal(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // The decision still applies in this window.
+  }
+}
+
+/** T-860: the main process creation time every window of one launch carries in its URL. */
+function currentLaunchKey(): string | null {
+  try {
+    const marks = parseLaunchMarks(new URLSearchParams(window.location.search).get(LAUNCH_MARKS_QUERY_KEY));
+    return marks ? String(marks.createdAt) : null;
+  } catch {
+    return null;
+  }
+}
+
 let cached: ZaicodeAudioSettings | null = null;
 
 export function readZaicodeAudio(): ZaicodeAudioSettings {
@@ -240,8 +269,20 @@ export function readZaicodeAudio(): ZaicodeAudioSettings {
   try {
     cached = normalize(JSON.parse(readZaicodeSetting(STORAGE_KEY) ?? "null"));
     // "Run on launch" starts Problip automatically on boot (even if snapshot stripped running=false)
-    // and keeps it off on boot when disabled.
-    cached = { ...cached, problip: { ...cached.problip, running: cached.problip.runOnLaunch } };
+    // and keeps it off on boot when disabled. T-860: once per app launch; a later window takes the
+    // app's current switch.
+    const launchKey = currentLaunchKey();
+    const start = problipRunningAtWindowStart({
+      runOnLaunch: cached.problip.runOnLaunch,
+      launchKey,
+      storedLaunchKey: readLocal(PROBLIP_LAUNCH_KEY),
+      storedSwitch: readLocal(PROBLIP_SWITCH_KEY),
+    });
+    if (start.claimLaunch && launchKey) {
+      writeLocal(PROBLIP_LAUNCH_KEY, launchKey);
+      writeLocal(PROBLIP_SWITCH_KEY, problipSwitchValue(start.running, Date.now()));
+    }
+    cached = { ...cached, problip: { ...cached.problip, running: start.running } };
   } catch {
     cached = normalize(null);
   }
@@ -279,11 +320,7 @@ export function setZaicodeProblip(patch: Partial<ZaicodeProblipSettings>): void 
   const current = readZaicodeAudio();
   write(normalize({ ...current, problip: { ...current.problip, ...patch } }));
   if (typeof patch.running === "boolean") {
-    try {
-      localStorage.setItem(PROBLIP_SWITCH_KEY, problipSwitchValue(patch.running, Date.now()));
-    } catch {
-      // The switch still applies in this window.
-    }
+    writeLocal(PROBLIP_SWITCH_KEY, problipSwitchValue(patch.running, Date.now()));
   }
 }
 

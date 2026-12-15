@@ -251,3 +251,34 @@ test("T-856: a counter write from another window never carries the switch", asyn
   assert.equal(adoptProblipStorageEvent(stopped, { key: PROBLIP_SWITCH_KEY, newValue: "{" }, "zaicode-audio-v1", normalize), undefined);
   assert.notEqual(problipSwitchValue(true, 1), problipSwitchValue(true, 2), "every toggle is a change");
 });
+
+test("T-860: run on launch decides once per app launch, not once per window", async () => {
+  const { problipRunningAtWindowStart, problipSwitchValue } = await import(
+    "../src/zaicode/zaicodeProblipScheduler.js"
+  );
+  // First window of a new launch: the launch setting, and it claims the launch.
+  assert.deepEqual(
+    problipRunningAtWindowStart({ runOnLaunch: true, launchKey: "L2", storedLaunchKey: "L1", storedSwitch: problipSwitchValue(false, 1) }),
+    { running: true, claimLaunch: true },
+  );
+  // A window opened later in the same launch after the operator stopped: stays silent.
+  assert.deepEqual(
+    problipRunningAtWindowStart({ runOnLaunch: true, launchKey: "L2", storedLaunchKey: "L2", storedSwitch: problipSwitchValue(false, 2) }),
+    { running: false, claimLaunch: false },
+  );
+  // ...and after the operator turned it on with run-on-launch off: joins in.
+  assert.deepEqual(
+    problipRunningAtWindowStart({ runOnLaunch: false, launchKey: "L2", storedLaunchKey: "L2", storedSwitch: problipSwitchValue(true, 3) }),
+    { running: true, claimLaunch: false },
+  );
+  // No launch identity (tests, a browser build): the earlier per-window rule.
+  assert.deepEqual(
+    problipRunningAtWindowStart({ runOnLaunch: true, launchKey: null, storedLaunchKey: "L2", storedSwitch: problipSwitchValue(false, 4) }),
+    { running: true, claimLaunch: false },
+  );
+  // An unreadable switch in the same launch falls back to the launch setting.
+  assert.deepEqual(
+    problipRunningAtWindowStart({ runOnLaunch: false, launchKey: "L2", storedLaunchKey: "L2", storedSwitch: "{" }),
+    { running: false, claimLaunch: false },
+  );
+});

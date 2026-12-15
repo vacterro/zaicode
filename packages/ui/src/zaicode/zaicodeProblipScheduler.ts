@@ -222,3 +222,32 @@ export function adoptProblipStorageEvent<T extends { problip: { running: boolean
   }
   return undefined;
 }
+
+/** T-860: which app launch last decided the switch (the main process creation time). */
+export const PROBLIP_LAUNCH_KEY = "zaicode-problip-launch";
+
+/**
+ * T-860: "Run on launch" decides once per app launch, not once per window.
+ * The first window of a launch applies it and records the launch; a window
+ * opened later in the same launch (or a reload) takes the app's current switch,
+ * so opening a window after a stop does not start Problip again.
+ */
+export function problipRunningAtWindowStart(input: {
+  runOnLaunch: boolean;
+  launchKey: string | null;
+  storedLaunchKey: string | null;
+  storedSwitch: string | null;
+}): { running: boolean; claimLaunch: boolean } {
+  if (!input.launchKey) return { running: input.runOnLaunch, claimLaunch: false };
+  if (input.storedLaunchKey !== input.launchKey) {
+    return { running: input.runOnLaunch, claimLaunch: true };
+  }
+  try {
+    const running = (JSON.parse(input.storedSwitch ?? "null") as { running?: unknown } | null)
+      ?.running;
+    if (typeof running === "boolean") return { running, claimLaunch: false };
+  } catch {
+    // An unreadable switch falls back to the launch setting.
+  }
+  return { running: input.runOnLaunch, claimLaunch: false };
+}
