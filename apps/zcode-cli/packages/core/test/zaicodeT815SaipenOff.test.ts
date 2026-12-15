@@ -16,9 +16,9 @@ test("T815-A1: the identity prompt swaps the protocol for the off notice", () =>
   try {
     const on = buildIdentitySection().content;
     const offPrompt = buildIdentitySection(undefined, false).content;
-    assert.match(on, /NEXT EXACT ACTION/);
+    assert.match(on, /SAIPEN 0\.0\.1/);
     assert.match(offPrompt, /SAIPEN is off/);
-    assert.doesNotMatch(offPrompt, /NEXT EXACT ACTION/);
+    assert.doesNotMatch(offPrompt, /SAIPEN 0\.0\.1/);
     assert.match(offPrompt, /Never stop ZAICODE processes/, "a safety rule is not a SAIPEN rule");
     assert.doesNotMatch(on, /SAIPEN is off/);
   } finally {
