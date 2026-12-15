@@ -623,6 +623,9 @@ async function main() {
     receipt.checks.queueBefore = queueBefore.items.length;
     assert.equal(before.text, "", "the composer is empty after the send");
     assert.equal(before.attachments, 0, "no attachment is left in the composer after the send");
+    const sentBubble = page.locator("[data-v4-user-input-bubble]", { hasText: text });
+    receipt.checks.sentBubbleVisible = (await sentBubble.count()) >= 1;
+    assert.ok(userRowsBefore >= 1 && receipt.checks.sentBubbleVisible, "the sent message is in the transcript");
 
     const editable = page
       .locator('[data-testid="v4-composer"] [contenteditable="true"], [data-testid="v4-composer"] textarea')

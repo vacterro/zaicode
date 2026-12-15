@@ -5,7 +5,8 @@
 // Throw-away profile. Every cue the renderer starts (HTMLMediaElement.play on a Problip sound) is
 // reported over the console with its time. With FIXED_5S two cues closer than 4 s mean two chains.
 // Run 1 turns "run on launch" on; run 2 (a new launch) must start Problip by itself and keep one
-// chain across a renderer reload in the same launch (T-860: the reload takes the app's switch).
+// chain across a renderer reload in the same launch; after the operator stops it, a reload in the same
+// launch keeps it stopped (T-860: the reload takes the app's switch, not "run on launch").
 const assert = require("node:assert/strict");
 const { execFileSync } = require("node:child_process");
 const crypto = require("node:crypto");
@@ -201,6 +202,21 @@ async function main() {
     receipt.checks.acrossReloadMinGapMs = Math.min(...gaps(acrossPlays));
     assert.ok(reloadPlays.length >= 4, `Problip keeps running after a reload (${reloadPlays.length} cues in 31 s)`);
     assert.ok(gaps(acrossPlays).every((gap) => gap >= MIN_GAP_MS), `one chain across the reload: gaps ${gaps(acrossPlays).join(",")}`);
+
+    // T-860: the operator stops Problip; a reload in the same launch must keep it stopped even though
+    // "run on launch" is on (the old per-window rule started it again).
+    await page.locator("[data-zaicode-problip-button]").first().click({ timeout: 15_000 });
+    const stopButton = page.locator("[data-zaicode-problip-panel] button").nth(1);
+    await stopButton.click({ timeout: 15_000 });
+    await page.keyboard.press("Escape").catch(() => undefined);
+    const stoppedAt = Date.now();
+    await sleep(1_000);
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await page.waitForFunction(() => document.body.innerText.trim().length > 100, null, { timeout: 120_000 });
+    await sleep(15_000);
+    const afterStop = problipPlays(plays, stoppedAt + 500, Date.now());
+    receipt.checks.afterStopReload = { cues: afterStop.length };
+    assert.equal(afterStop.length, 0, `a stop survives a reload in the same launch (${afterStop.length} cues)`);
     receipt.ok = true;
   } catch (error) {
     receipt.errors.push(String(error?.stack ?? error).slice(0, 2_000));
@@ -222,7 +238,7 @@ async function main() {
 }
 
 main().then(
-  () => console.log("PASS T-856 packaged Problip: one cue chain at launch and across a reload"),
+  () => console.log("PASS T-856 packaged Problip: one cue chain at launch and across a reload; a stop survives a reload"),
   (error) => {
     console.error(`FAIL T-856 packaged Problip: ${error?.message ?? error}`);
     process.exitCode = 1;
