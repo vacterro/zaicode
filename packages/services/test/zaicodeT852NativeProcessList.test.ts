@@ -3,7 +3,8 @@
 // PowerShell/CIM otherwise. Same identities either way; the native read is fast enough for the sweep budget.
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
@@ -159,6 +160,41 @@ test(
         assert.ok(self, `CIM listed this process (${value || "no reader"})`);
         assert.equal(await verifyWindowsProcessIdentityAsync(self!, 5_000), true);
       });
+    }
+  },
+);
+
+test(
+  "T-852 W6: a reader Windows refuses to start (spawn throws at once) falls back to CIM instead of hanging",
+  { skip: process.platform !== "win32" && "Windows process table" },
+  async () => {
+    // Node refuses to spawn a .cmd without a shell and throws synchronously (EINVAL), as it does for
+    // other spawn failures (an antivirus or AppLocker block of an unsigned exe).
+    const folder = mkdtempSync(join(tmpdir(), "zaicode-t852-helper-"));
+    const blocked = join(folder, "zaicode-process-list.cmd");
+    writeFileSync(blocked, "@echo off\r\nexit /b 0\r\n");
+    try {
+      await withHelper(blocked, async () => {
+        const hang = new Promise<"hang">((resolve) =>
+          setTimeout(() => resolve("hang"), 20_000).unref(),
+        );
+        const list = await Promise.race([
+          readWindowsProcessListAsync({ ownedProcessStartedAtMs: Date.now() - 1 }),
+          hang,
+        ]);
+        assert.notEqual(list, "hang", "the read settled");
+        const self = (list as Awaited<ReturnType<typeof readWindowsProcessListAsync>>).find(
+          (row) => row.pid === process.pid,
+        );
+        assert.ok(self, "CIM listed this process");
+        const verified = await Promise.race([
+          verifyWindowsProcessIdentityAsync(self!, 5_000),
+          hang,
+        ]);
+        assert.equal(verified, true);
+      });
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
     }
   },
 );

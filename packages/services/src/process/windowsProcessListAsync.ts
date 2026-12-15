@@ -60,21 +60,29 @@ function readNativeProcessList(
   options: ProcessTreeTerminatorOptions,
 ): Promise<ProcessIdentity[] | undefined> {
   return new Promise((resolve) => {
-    execFile(
-      helper,
-      pids.map(String),
-      { encoding: "utf8", timeout: timeoutMs, windowsHide: true, maxBuffer: 16 * 1024 * 1024 },
-      (error, stdout) => {
-        if (error) {
-          warn(options, "原生进程表读取失败，改用 PowerShell/CIM:", error);
-          resolve(undefined);
-          return;
-        }
-        const identities = parseWindowsProcessList(stdout);
-        // The whole table is never empty (System is in it): an empty one is a failed read.
-        resolve(identities.length > 0 || pids.length > 0 ? identities : undefined);
-      },
-    );
+    const failed = (error: unknown): void => {
+      warn(options, "原生进程表读取失败，改用 PowerShell/CIM:", error);
+      resolve(undefined);
+    };
+    try {
+      execFile(
+        helper,
+        pids.map(String),
+        { encoding: "utf8", timeout: timeoutMs, windowsHide: true, maxBuffer: 16 * 1024 * 1024 },
+        (error, stdout) => {
+          if (error) {
+            failed(error);
+            return;
+          }
+          const identities = parseWindowsProcessList(stdout);
+          // The whole table is never empty (System is in it): an empty one is a failed read.
+          resolve(identities.length > 0 || pids.length > 0 ? identities : undefined);
+        },
+      );
+    } catch (error) {
+      // A spawn Windows refuses outright (antivirus, AppLocker, EINVAL) throws here, not in the callback.
+      failed(error);
+    }
   });
 }
 
@@ -235,6 +243,7 @@ export async function readWindowsProcessListAsync(
   const request = new Promise<readonly ProcessIdentity[]>((resolve) => {
     // 移除 WMIC 后直接走受支持的 CIM 后端，避免 ENOENT fallback 消耗 cleanup
     // deadline；查询失败返回空身份，调用方继续沿 fail-closed 路径观察退出。
+    // Settle on any throw below: an unsettled request would hold every later caller behind it.
     void (async () => {
       let timeoutMs = boundedWindowsLookupTimeoutMs(WINDOWS_PROCESS_LOOKUP_TIMEOUT_MS, options);
       if (timeoutMs <= 0) {
@@ -289,7 +298,10 @@ export async function readWindowsProcessListAsync(
           resolve(identities);
         },
       );
-    })();
+    })().catch((error: unknown) => {
+      warn(options, "查询 Windows runtime 进程表失败（异步）:", error);
+      resolve([]);
+    });
   }).finally(() => {
     if (windowsProcessListInFlight?.promise === request) windowsProcessListInFlight = undefined;
   });
