@@ -17,7 +17,11 @@ export const WORKSPACE_HOOK_EVENT_NAMES = [
 ] as const;
 
 export type WorkspaceHookEventName = (typeof WORKSPACE_HOOK_EVENT_NAMES)[number];
-export type WorkspaceHookConfigFileKind = "zcode.json" | ".zcode/config.json" | "explicit";
+export type WorkspaceHookConfigFileKind =
+  | "zcode.json"
+  | ".zcode/config.json"
+  | ".claude/settings.local.json"
+  | "explicit";
 
 const positiveNumberSchema = z.number().finite().positive();
 
@@ -175,7 +179,16 @@ function buildWorkspaceHookCandidatePaths(directories: readonly string[]): strin
   return directories.flatMap((directory) => [
     join(directory, "zcode.json"),
     join(directory, ".zcode", "config.json"),
+    // SAIPEN 0.0.1: `saipen init --claude` writes its per-project hooks into
+    // `.claude/settings.local.json`. It is read in Claude's own hook shape and
+    // enters the same trust review as any other project hook.
+    join(directory, ".claude", "settings.local.json"),
   ]);
+}
+
+/** `.claude/settings.local.json`: Claude Code's per-project hook file (SAIPEN 0.x writes it). */
+function isClaudeLocalSettingsPath(path: string): boolean {
+  return basename(path) === "settings.local.json" && basename(dirname(path)) === ".claude";
 }
 
 /**
@@ -238,7 +251,9 @@ export function createWorkspaceHookSourceInput(input: {
       ? "explicit"
       : basename(canonicalPath) === "zcode.json"
         ? "zcode.json"
-        : ".zcode/config.json",
+        : isClaudeLocalSettingsPath(canonicalPath)
+          ? ".claude/settings.local.json"
+          : ".zcode/config.json",
     explicitProjectConfig,
     editable:
       !explicitProjectConfig &&
@@ -259,11 +274,15 @@ export async function readWorkspaceHookProjectSources(input: {
     try {
       const value = JSON.parse(await readFile(ref.path, "utf8")) as unknown;
       if (!isRecord(value) || value.hooks === undefined) continue;
+      // Claude's per-project file keeps its hook events directly under `hooks`
+      // (SAIPEN 0.0.1 writes `saipen hook claude` there); ZAICODE's schema names
+      // them `events`.
+      const hooks = isClaudeLocalSettingsPath(ref.path) ? { events: value.hooks } : value.hooks;
       sources.push(
         createWorkspaceHookSourceInput({
           path: ref.path,
           workingDirectory: input.workingDirectory,
-          hooks: workspaceHooksConfigSchema.parse(value.hooks),
+          hooks: workspaceHooksConfigSchema.parse(hooks),
           discoveryOrder,
           explicitProjectConfig: ref.explicitProjectConfig,
         }),
