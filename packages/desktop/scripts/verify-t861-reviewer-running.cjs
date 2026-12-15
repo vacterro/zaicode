@@ -771,6 +771,7 @@ async function main() {
         receipt.checks.interruptEnabled,
         "while the reviewer runs the operator can interrupt it for a queued message (Interrupt is enabled)",
       );
+      assert.ok(receipt.checks.stopVisibleWhileReviewing, "while the reviewer runs the operator has Stop");
       receipt.checks.sendNowControls = await page.evaluate(() =>
         [...document.querySelectorAll('[data-testid^="v4-queue-item-send-now"]')].map((n) => ({
           testid: n.getAttribute("data-testid"),
