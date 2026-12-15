@@ -29,6 +29,7 @@ import {
 import { preemptActiveTurnAndWait } from "./session-flow.js";
 import { V4CommandNoopError } from "../../v4-gateway.js";
 import { commandExecutionContextOf } from "../executor.js";
+import { commitPromotionRemoval } from "./promotion-commit.js";
 export { V4SessionIdleTimeoutError } from "./session-flow.js";
 
 const QUEUE_LEDGER_DISPOSITION_NOOP = {
@@ -573,11 +574,10 @@ async function sendQueuedNow(
       }
     }
     startAdmitted = true;
-    const removed = await record.app.removeQueueItem(payload.queueItemId, {
-      reason: "promoted",
-      reservationId,
-      ...traceOptions,
-    });
+    const removed = await commitPromotionRemoval(
+      () => record.app.removeQueueItem(payload.queueItemId, { reason: "promoted", reservationId, ...traceOptions }),
+      () => promotedItemLeftQueue(host, record.app.sessionId, payload.queueItemId),
+    );
     // T-804 (SRC-611): the started turn promotes its own input (SessionInputPromoted)
     // and that can land before this removal, which then finds nothing to remove.
     // An item that already left the queue is a committed promotion, not a fault:
