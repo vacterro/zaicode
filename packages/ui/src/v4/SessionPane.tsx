@@ -2838,7 +2838,12 @@ export function SessionPane({
         withBaseRevision ? baseRevision : undefined,
       );
       if (ack.status === "accepted") onAccepted?.(ack.commandId);
-      if (ack.reasonCode === "guard.heldQueueConfirmationStale") {
+      if (
+        ack.reasonCode === "guard.heldQueueConfirmationStale" ||
+        // T-853: the projection was behind the host -- it still showed a running
+        // queue while the host already held it. Ask the operator, never toast.
+        (ack.reasonCode === "heldQueueDispositionRequired" && !heldQueueDisposition)
+      ) {
         return "confirmationRequired";
       }
       if (ack.status !== "accepted" && ack.status !== "noop") {
@@ -3405,7 +3410,12 @@ export function SessionPane({
         undefined,
         options?.telemetrySeed,
       );
-      if (ack.reasonCode === "guard.heldQueueConfirmationStale") {
+      if (
+        ack.reasonCode === "guard.heldQueueConfirmationStale" ||
+        // T-853: the snapshot said the queue was running (no choice asked), the
+        // host had already held it. That is the confirmation case, not an error.
+        (ack.reasonCode === "heldQueueDispositionRequired" && !heldQueueDisposition)
+      ) {
         return "confirmationRequired" as const;
       }
       if (ack.status !== "accepted") {

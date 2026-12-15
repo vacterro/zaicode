@@ -253,6 +253,17 @@ async function sendText(
       ...(payload.inputProvenance ? { inputProvenance: payload.inputProvenance } : {}),
     });
   const routingMode = host.getInputRoutingMode?.(envelope.sessionId ?? "") ?? null;
+  // T-853: a recognized continuation ("cc", "continue", ...) adds no message
+  // ahead of the held items -- it resumes the Work and the queue stays held.
+  // The composer therefore never asks the clear/keep question for it, so an
+  // absent disposition here means "keep". Requiring one refused every typed
+  // "cc" on a held queue with heldQueueDispositionRequired. Unattended
+  // producers still pass the operator-hold check in applyHeldQueueDisposition.
+  const heldQueueDisposition =
+    payload.heldQueueDisposition ??
+    (isRecognizedContinueCommand(payload.text, payload.attachments)
+      ? ("keepQueueAndSend" as const)
+      : undefined);
   // P0 (operator rule): a deliberate mid-turn message must never cancel the
   // agent's current action. A running turn (`enqueue`/`guide` routing) therefore
   // DOWNGRADES an explicit startNow to the deferred lane: the message is admitted
@@ -292,7 +303,7 @@ async function sendText(
       await applyHeldQueueDisposition(
         host,
         record,
-        payload.heldQueueDisposition,
+        heldQueueDisposition,
         payload.expectedHeldQueueItemIds,
         payload.inputProvenance,
       );
@@ -305,7 +316,7 @@ async function sendText(
     await applyHeldQueueDisposition(
       host,
       record,
-      payload.heldQueueDisposition,
+      heldQueueDisposition,
       payload.expectedHeldQueueItemIds,
       payload.inputProvenance,
     );

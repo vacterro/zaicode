@@ -222,3 +222,32 @@ test("APPEND: Send Now on an idle session still starts immediately and is not do
     "the idle gesture keeps its immediate meaning",
   );
 });
+
+test("T-853: a typed continuation on a held queue keeps the queue instead of being refused", async () => {
+  // The composer never asks the clear/keep question for "cc"; the host used to
+  // refuse it anyway with heldQueueDispositionRequired, every time.
+  for (const token of ["cc", "сс", "ccc", "saipen continue"]) {
+    const held = subject("choice");
+    held.host.getQueueLength = () => 1;
+    held.host.getQueueItem = (_sessionId: string, id: string) =>
+      id === "qi-held" ? { queueItemId: "qi-held" } : null;
+    let cleared = 0;
+    held.record.app.clearQueueItems = async () => {
+      cleared += 1;
+    };
+    try {
+      await sessionFlowHandlers.sendText(held.host, envelope(`cmd-${token}`, token));
+    } catch (error) {
+      assert.doesNotMatch(String(error), /heldQueueDisposition/, `${token} is not a disposition refusal`);
+    }
+    assert.equal(cleared, 0, `${token} never clears the held queue`);
+    assert.deepEqual(held.preemptions, []);
+  }
+  // An ordinary message still needs the operator's choice.
+  const plain = subject("choice");
+  plain.host.getQueueLength = () => 1;
+  await assert.rejects(
+    sessionFlowHandlers.sendText(plain.host, envelope("cmd-plain", "keep going")),
+    /heldQueueDisposition/,
+  );
+});
