@@ -1,5 +1,11 @@
 /* eslint-disable max-lines -- ZAICODE audio store owns problip counters, ambience playback and their settings in one module so each has a single owner. */
-import { createZaicodeProblipScheduler } from "./zaicodeProblipScheduler.js";
+import {
+  adoptProblipStorageEvent,
+  claimProblipLead,
+  createZaicodeProblipScheduler,
+  PROBLIP_SWITCH_KEY,
+  problipSwitchValue,
+} from "./zaicodeProblipScheduler.js";
 import { notifyZaicode } from "./zaicodeNotifications.js";
 import { useSyncExternalStore } from "react";
 import { readZaicodeSetting } from "./zaicodeSettingsSnapshot.js";
@@ -272,6 +278,13 @@ export function setZaicodeAmbience(patch: Partial<ZaicodeAmbienceSettings>): voi
 export function setZaicodeProblip(patch: Partial<ZaicodeProblipSettings>): void {
   const current = readZaicodeAudio();
   write(normalize({ ...current, problip: { ...current.problip, ...patch } }));
+  if (typeof patch.running === "boolean") {
+    try {
+      localStorage.setItem(PROBLIP_SWITCH_KEY, problipSwitchValue(patch.running, Date.now()));
+    } catch {
+      // The switch still applies in this window.
+    }
+  }
 }
 
 function subscribe(listener: () => void): () => void {
@@ -549,6 +562,18 @@ if (typeof window !== "undefined") {
     reconcileAmbience();
     syncZaicodeProblip();
   });
+  // T-856: another window wrote storage. Its settings and counters are adopted;
+  // the Problip switch comes only from the switch key, which only an operator
+  // toggle writes, so a stop in one window is a stop in every window and a
+  // counter write can never undo it.
+  window.addEventListener("storage", (event) => {
+    const next = adoptProblipStorageEvent(readZaicodeAudio(), event, STORAGE_KEY, (raw) =>
+      normalize(raw as Partial<ZaicodeAudioSettings> | null),
+    );
+    if (!next) return;
+    cached = next;
+    window.dispatchEvent(new Event(CHANGE_EVENT));
+  });
   // A customization sound that was replaced, removed or dropped in while the layer wants it.
   subscribeZaicodeCustomSounds(() => reconcileAmbience());
 }
@@ -597,6 +622,7 @@ const problipScheduler = createZaicodeProblipScheduler({
   playCue: () => playProblipCue(),
   setTimer: (callback, ms) => window.setTimeout(callback, ms),
   clearTimer: (timer) => window.clearTimeout(timer),
+  claimLead: () => claimProblipLead(typeof navigator === "undefined" ? undefined : navigator.locks),
 });
 
 export function syncZaicodeProblip(): void {

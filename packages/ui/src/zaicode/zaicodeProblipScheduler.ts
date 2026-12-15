@@ -32,6 +32,19 @@ export interface ZaicodeProblipSchedulerDeps {
   playCue: () => Promise<unknown>;
   setTimer: (callback: () => void, ms: number) => number;
   clearTimer: (timer: number) => void;
+  /**
+   * T-856: the app-wide owner of the chain. Every main window loads its own
+   * copy of this module, so without an owner two windows meant two chains
+   * blipping over each other. `ready` settles true once this window owns the
+   * chain; `release` gives it up (stop, schedule change). Absent: this window
+   * owns its chain alone, as before.
+   */
+  claimLead?: () => ZaicodeProblipLeadClaim;
+}
+
+export interface ZaicodeProblipLeadClaim {
+  ready: Promise<boolean>;
+  release: () => void;
 }
 
 export interface ZaicodeProblipScheduler {
@@ -55,12 +68,20 @@ export function createZaicodeProblipScheduler(deps: ZaicodeProblipSchedulerDeps)
   let generation = 0;
   let pulseShort = true;
   let scheduleKey = "";
+  let lead: ZaicodeProblipLeadClaim | null = null;
+
+  function releaseLead(): void {
+    const held = lead;
+    lead = null;
+    held?.release();
+  }
 
   function arm(initial: boolean, chain: number): void {
     if (chain !== generation) return;
     const problip = deps.read();
     if (!problip.running) {
       chainLive = false;
+      releaseLead();
       return;
     }
     const delay = initial ? 500 : nextProblipDelayMs(problip, pulseShort);
@@ -68,6 +89,13 @@ export function createZaicodeProblipScheduler(deps: ZaicodeProblipSchedulerDeps)
     timer = deps.setTimer(() => {
       timer = null;
       if (chain !== generation) return;
+      // T-856: a stop can land between arming and firing (a hand-over from a
+      // window that just stopped): the switch is read again before the cue.
+      if (!deps.read().running) {
+        chainLive = false;
+        releaseLead();
+        return;
+      }
       void deps.playCue().finally(() => arm(false, chain));
     }, delay);
   }
@@ -77,6 +105,7 @@ export function createZaicodeProblipScheduler(deps: ZaicodeProblipSchedulerDeps)
     timer = null;
     chainLive = false;
     generation += 1;
+    releaseLead();
   }
 
   function sync(): void {
@@ -92,8 +121,104 @@ export function createZaicodeProblipScheduler(deps: ZaicodeProblipSchedulerDeps)
     scheduleKey = nextKey;
     pulseShort = true;
     chainLive = true;
-    arm(true, generation);
+    const chain = generation;
+    if (!deps.claimLead) {
+      arm(true, chain);
+      return;
+    }
+    const claim = deps.claimLead();
+    lead = claim;
+    void claim.ready.then(
+      (owned) => {
+        // A stop or schedule change while waiting already released the claim.
+        if (chain !== generation || !owned) return;
+        arm(true, chain);
+      },
+      () => {
+        if (chain === generation) arm(true, chain);
+      },
+    );
   }
 
   return { sync };
+}
+
+/**
+ * T-856: one Problip chain for the whole app. Each main window runs its own
+ * renderer, so the chain is held under a Web Lock every window shares; the
+ * others wait and take over only when the owner stops or its window closes.
+ * A renderer without the Locks API keeps the earlier per-window chain.
+ */
+const PROBLIP_LEAD_LOCK = "zaicode-problip-chain";
+
+export function claimProblipLead(
+  locks: Pick<LockManager, "request"> | undefined,
+): ZaicodeProblipLeadClaim {
+  if (!locks || typeof locks.request !== "function") {
+    return { ready: Promise.resolve(true), release: () => {} };
+  }
+  let released = false;
+  let letGo: () => void = () => {};
+  const held = new Promise<void>((resolve) => {
+    letGo = resolve;
+  });
+  const ready = new Promise<boolean>((resolve) => {
+    locks
+      .request(PROBLIP_LEAD_LOCK, async () => {
+        if (released) return;
+        resolve(true);
+        await held;
+      })
+      .catch(() => resolve(true));
+  });
+  return {
+    ready,
+    release: () => {
+      released = true;
+      letGo();
+    },
+  };
+}
+
+/**
+ * T-856: the Problip switch, kept under its own key. Only the operator's own
+ * toggle (and Stop all sounds) writes it. The settings key also changes at
+ * every blip (the day counter), so adopting `running` from it let a counter
+ * write from a window that had not yet seen a stop turn the stop back off.
+ */
+export const PROBLIP_SWITCH_KEY = "zaicode-problip-switch";
+
+export function problipSwitchValue(running: boolean, nowMs: number): string {
+  // The time makes every toggle a change: an equal value fires no storage event.
+  return JSON.stringify({ running, at: nowMs });
+}
+
+/**
+ * What a window adopts when ANOTHER window wrote storage. The settings key
+ * brings everything except the switch; the switch key brings only `running`.
+ * Undefined: nothing to adopt.
+ */
+export function adoptProblipStorageEvent<T extends { problip: { running: boolean } }>(
+  current: T,
+  event: { key: string | null; newValue: string | null },
+  settingsKey: string,
+  normalize: (raw: unknown) => T,
+): T | undefined {
+  if (event.newValue === null) return undefined;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(event.newValue);
+  } catch {
+    return undefined;
+  }
+  if (event.key === settingsKey) {
+    const next = normalize(parsed);
+    return { ...next, problip: { ...next.problip, running: current.problip.running } };
+  }
+  if (event.key === PROBLIP_SWITCH_KEY) {
+    const running = (parsed as { running?: unknown } | null)?.running;
+    if (typeof running !== "boolean" || running === current.problip.running) return undefined;
+    return { ...current, problip: { ...current.problip, running } };
+  }
+  return undefined;
 }

@@ -101,3 +101,153 @@ test("a new interval replaces the chain instead of adding one", async (t) => {
   const after = run.plays.length - before;
   assert.ok(after >= 5 && after <= 7, `plays in 60 s at 10 s: ${after}`);
 });
+
+// T-856: every main window loads its own copy of the audio module. Without an
+// app-wide owner, two windows with Problip on meant two chains over each other.
+function fakeLocks() {
+  let holder: Promise<unknown> | null = null;
+  const waiting: (() => void)[] = [];
+  return {
+    request(_name: string, callback: () => Promise<unknown>): Promise<unknown> {
+      return new Promise((resolve, reject) => {
+        const run = () => {
+          holder = Promise.resolve()
+            .then(callback)
+            .then(resolve, reject)
+            .finally(() => {
+              holder = null;
+              waiting.shift()?.();
+            });
+        };
+        if (holder === null) run();
+        else waiting.push(run);
+      });
+    },
+  };
+}
+
+function windowHarness(
+  current: { value: ZaicodeProblipSettings },
+  locks: ReturnType<typeof fakeLocks>,
+  plays: string[],
+  name: string,
+  claim: (locks: never) => { ready: Promise<boolean>; release: () => void },
+) {
+  const scheduler = createZaicodeProblipScheduler({
+    read: () => current.value,
+    playCue: () => {
+      plays.push(name);
+      scheduler.sync();
+      return Promise.resolve();
+    },
+    setTimer: (callback, ms) => setTimeout(callback, ms) as unknown as number,
+    clearTimer: (timer) => clearTimeout(timer as unknown as ReturnType<typeof setTimeout>),
+    claimLead: () => claim(locks as never),
+  });
+  return scheduler;
+}
+
+test("T-856: two windows with Problip on blip as one chain, not two", async (t) => {
+  const { claimProblipLead } = await import("../src/zaicode/zaicodeProblipScheduler.js");
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const locks = fakeLocks();
+  const plays: string[] = [];
+  const a = { value: settings({ interval: "FIXED_5S" }) };
+  const b = { value: settings({ interval: "FIXED_5S" }) };
+  windowHarness(a, locks, plays, "A", claimProblipLead).sync();
+  windowHarness(b, locks, plays, "B", claimProblipLead).sync();
+  await advance(t, 60_000);
+  assert.ok(plays.length >= 11 && plays.length <= 13, `plays in 60 s: ${plays.length}`);
+  assert.deepEqual([...new Set(plays)], ["A"], "only the owner window plays");
+});
+
+test("T-856: when the owner window lets go (closed, or its chain ended), the next window takes the chain over", async (t) => {
+  const { claimProblipLead } = await import("../src/zaicode/zaicodeProblipScheduler.js");
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const locks = fakeLocks();
+  const plays: string[] = [];
+  const a = { value: settings({ interval: "FIXED_5S" }) };
+  const b = { value: settings({ interval: "FIXED_5S" }) };
+  const winA = windowHarness(a, locks, plays, "A", claimProblipLead);
+  const winB = windowHarness(b, locks, plays, "B", claimProblipLead);
+  winA.sync();
+  winB.sync();
+  await advance(t, 20_000);
+  a.value = settings({ running: false });
+  winA.sync();
+  const before = plays.length;
+  await advance(t, 30_000);
+  const after = plays.slice(before);
+  assert.ok(after.length >= 5 && after.length <= 7, `plays after hand-over: ${after.length}`);
+  assert.deepEqual([...new Set(after)], ["B"]);
+});
+
+test("T-856: a window stopped while it waits never plays later", async (t) => {
+  const { claimProblipLead } = await import("../src/zaicode/zaicodeProblipScheduler.js");
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const locks = fakeLocks();
+  const plays: string[] = [];
+  const a = { value: settings({ interval: "FIXED_5S" }) };
+  const b = { value: settings({ interval: "FIXED_5S" }) };
+  const winA = windowHarness(a, locks, plays, "A", claimProblipLead);
+  const winB = windowHarness(b, locks, plays, "B", claimProblipLead);
+  winA.sync();
+  winB.sync();
+  await advance(t, 6_000);
+  b.value = settings({ running: false });
+  winB.sync();
+  a.value = settings({ running: false });
+  winA.sync();
+  const before = plays.length;
+  await advance(t, 30_000);
+  assert.equal(plays.length, before, "no window plays after both stopped");
+});
+
+test("T-856: without the Locks API a window keeps its own chain", async () => {
+  const { claimProblipLead } = await import("../src/zaicode/zaicodeProblipScheduler.js");
+  const claim = claimProblipLead(undefined);
+  assert.equal(await claim.ready, true);
+});
+
+test("T-856: a stop that lands between arming and firing plays nothing", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const current = { value: settings({ interval: "FIXED_5S" }) };
+  const run = harness(current);
+  run.scheduler.sync();
+  // The stop is in the switch, but no sync reached the scheduler yet (a hand-over).
+  current.value = settings({ running: false });
+  await advance(t, 30_000);
+  assert.equal(run.plays.length, 0);
+});
+
+test("T-856: a counter write from another window never carries the switch", async () => {
+  const { adoptProblipStorageEvent, PROBLIP_SWITCH_KEY, problipSwitchValue } = await import(
+    "../src/zaicode/zaicodeProblipScheduler.js"
+  );
+  type S = { problip: { running: boolean; volume: number }; problipDays: Record<string, number> };
+  const normalize = (raw: unknown) => raw as S;
+  const stopped: S = { problip: { running: false, volume: 5 }, problipDays: { d: 1 } };
+  // Window A had not seen the stop yet and wrote its counter with running:true.
+  const fromCounter = adoptProblipStorageEvent(
+    stopped,
+    { key: "zaicode-audio-v1", newValue: JSON.stringify({ problip: { running: true, volume: 7 }, problipDays: { d: 2 } }) },
+    "zaicode-audio-v1",
+    normalize,
+  );
+  assert.equal(fromCounter?.problip.running, false, "the stop stays");
+  assert.equal(fromCounter?.problip.volume, 7, "the other settings are adopted");
+  assert.deepEqual(fromCounter?.problipDays, { d: 2 }, "the counter is adopted");
+  // The operator's toggle in another window does carry it.
+  const fromSwitch = adoptProblipStorageEvent(
+    stopped,
+    { key: PROBLIP_SWITCH_KEY, newValue: problipSwitchValue(true, 1) },
+    "zaicode-audio-v1",
+    normalize,
+  );
+  assert.equal(fromSwitch?.problip.running, true);
+  // Unrelated keys, removals and garbage change nothing.
+  assert.equal(adoptProblipStorageEvent(stopped, { key: "other", newValue: "{}" }, "zaicode-audio-v1", normalize), undefined);
+  assert.equal(adoptProblipStorageEvent(stopped, { key: PROBLIP_SWITCH_KEY, newValue: null }, "zaicode-audio-v1", normalize), undefined);
+  assert.equal(adoptProblipStorageEvent(stopped, { key: PROBLIP_SWITCH_KEY, newValue: "{" }, "zaicode-audio-v1", normalize), undefined);
+  assert.notEqual(problipSwitchValue(true, 1), problipSwitchValue(true, 2), "every toggle is a change");
+});
