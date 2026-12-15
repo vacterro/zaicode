@@ -391,10 +391,11 @@
       ],
       "rules": {
         // T-826: + the queue hold, the one-line composer and the owned-process work; re-measured at 528 counted lines.
+        // Queue ghost recovery: + watch the promoted turn's consumption; re-measured at 540 counted lines.
         "max-lines": [
           "error",
           {
-            "max": 528,
+            "max": 540,
             "skipBlankLines": true,
             "skipComments": true
           }

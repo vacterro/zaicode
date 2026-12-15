@@ -311,8 +311,8 @@
   },
   {
     "path": "apps/zcode-cli/packages/core/src/runtime/agent-runtime.ts",
-    "max": 623,
-    "blob": "f3564490930335742beb0f685eb0fe19d58a8596"
+    "max": 627,
+    "blob": "97970c9de35fc6501301cf6ed021940d67780a63"
   },
   {
     "path": "apps/zcode-cli/packages/core/src/runtime/helpers/attachment-media-resolver.ts",
@@ -376,8 +376,8 @@
   },
   {
     "path": "apps/zcode-cli/packages/core/src/runtime/methods/steering.ts",
-    "max": 1306,
-    "blob": "39f20fea0ea21fb9f47c9b80858c579ac5f949cf"
+    "max": 1317,
+    "blob": "2d97ba0a9ee91adda7e94ac8c7628b1ad497720c"
   },
   {
     "path": "apps/zcode-cli/packages/core/src/runtime/methods/target-completion-verification.ts",

@@ -84,10 +84,11 @@
       ],
       "rules": {
         // T-826: + the queue hold, the one-line composer and the owned-process work; re-measured at 623 counted lines.
+        // Queue ghost recovery: + adopt an admitted ledger row on reserve; re-measured at 627 counted lines.
         "max-lines": [
           "error",
           {
-            "max": 623,
+            "max": 627,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -282,7 +283,7 @@
         "max-lines": [
           "error",
           {
-            "max": 1306,
+            "max": 1317,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -482,7 +483,7 @@
       // T-771: measured at the current tree; cap equals the counted lines.
       "files": ["src/runtime/methods/index.ts"],
       "rules": {
-        "max-lines": ["error", { "max": 406, "skipBlankLines": true, "skipComments": true }]
+        "max-lines": ["error", { "max": 410, "skipBlankLines": true, "skipComments": true }]
       }
     }
   ]
