@@ -40,6 +40,14 @@ export interface ZaicodeProblipSchedulerDeps {
    * owns its chain alone, as before.
    */
   claimLead?: () => ZaicodeProblipLeadClaim;
+  /**
+   * T-866: when the last cue played, as the app recorded it (a reload starts a
+   * new scheduler). A chain that starts again keeps the gap since that cue.
+   */
+  lastCueAt?: () => number | null;
+  /** T-866: records the time of each cue for `lastCueAt`. */
+  recordCue?: (at: number) => void;
+  now?: () => number;
 }
 
 export interface ZaicodeProblipLeadClaim {
@@ -69,6 +77,23 @@ export function createZaicodeProblipScheduler(deps: ZaicodeProblipSchedulerDeps)
   let pulseShort = true;
   let scheduleKey = "";
   let lead: ZaicodeProblipLeadClaim | null = null;
+  let lastCueMs: number | null = null;
+  const now = deps.now ?? (() => Date.now());
+
+  /**
+   * T-866: the first cue of a chain comes 500 ms after the start, unless a cue
+   * played less than one gap ago (a reload, a schedule change, a hand-over):
+   * then it waits out that gap. A recorded time in the future is ignored.
+   */
+  function initialDelayMs(gapMs: number): number {
+    const at = now();
+    const recorded = deps.lastCueAt?.() ?? null;
+    const candidates = [lastCueMs, recorded].filter(
+      (value): value is number => typeof value === "number" && Number.isFinite(value) && value <= at,
+    );
+    if (candidates.length === 0) return 500;
+    return Math.min(Math.max(500, Math.max(...candidates) + gapMs - at), gapMs);
+  }
 
   function releaseLead(): void {
     const held = lead;
@@ -84,7 +109,9 @@ export function createZaicodeProblipScheduler(deps: ZaicodeProblipSchedulerDeps)
       releaseLead();
       return;
     }
-    const delay = initial ? 500 : nextProblipDelayMs(problip, pulseShort);
+    const delay = initial
+      ? initialDelayMs(nextProblipDelayMs(problip, pulseShort))
+      : nextProblipDelayMs(problip, pulseShort);
     if (!initial && problip.interval === "PULSE") pulseShort = !pulseShort;
     timer = deps.setTimer(() => {
       timer = null;
@@ -96,6 +123,8 @@ export function createZaicodeProblipScheduler(deps: ZaicodeProblipSchedulerDeps)
         releaseLead();
         return;
       }
+      lastCueMs = now();
+      deps.recordCue?.(lastCueMs);
       void deps.playCue().finally(() => arm(false, chain));
     }, delay);
   }
@@ -222,6 +251,9 @@ export function adoptProblipStorageEvent<T extends { problip: { running: boolean
   }
   return undefined;
 }
+
+/** T-866: when the last cue played, kept across a renderer reload. */
+export const PROBLIP_LAST_CUE_KEY = "zaicode-problip-last-cue";
 
 /** T-860: which app launch last decided the switch (the main process creation time). */
 export const PROBLIP_LAUNCH_KEY = "zaicode-problip-launch";

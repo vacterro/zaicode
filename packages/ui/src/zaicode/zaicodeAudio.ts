@@ -3,6 +3,7 @@ import {
   adoptProblipStorageEvent,
   claimProblipLead,
   createZaicodeProblipScheduler,
+  PROBLIP_LAST_CUE_KEY,
   PROBLIP_LAUNCH_KEY,
   PROBLIP_SWITCH_KEY,
   problipRunningAtWindowStart,
@@ -660,6 +661,11 @@ const problipScheduler = createZaicodeProblipScheduler({
   setTimer: (callback, ms) => window.setTimeout(callback, ms),
   clearTimer: (timer) => window.clearTimeout(timer),
   claimLead: () => claimProblipLead(typeof navigator === "undefined" ? undefined : navigator.locks),
+  lastCueAt: () => {
+    const at = Number(readLocal(PROBLIP_LAST_CUE_KEY));
+    return Number.isFinite(at) && at > 0 ? at : null;
+  },
+  recordCue: (at) => writeLocal(PROBLIP_LAST_CUE_KEY, String(at)),
 });
 
 export function syncZaicodeProblip(): void {

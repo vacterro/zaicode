@@ -282,3 +282,80 @@ test("T-860: run on launch decides once per app launch, not once per window", as
     { running: false, claimLaunch: false },
   );
 });
+
+// T-866: a chain that starts again (a reload, a schedule change, a hand-over) played its first cue
+// 500 ms after the start, however recently the last cue played. Packaged acceptance saw it as two
+// cues 2.2 s apart across a renderer reload. A restart now keeps the gap since the last cue.
+function clockedHarness(current: { value: ZaicodeProblipSettings }, lastCueAt: { value: number | null }) {
+  const plays: number[] = [];
+  const scheduler = createZaicodeProblipScheduler({
+    read: () => current.value,
+    playCue: () => {
+      plays.push(Date.now());
+      return Promise.resolve();
+    },
+    setTimer: (callback, ms) => setTimeout(callback, ms) as unknown as number,
+    clearTimer: (timer) => clearTimeout(timer as unknown as ReturnType<typeof setTimeout>),
+    lastCueAt: () => lastCueAt.value,
+    recordCue: (at) => {
+      lastCueAt.value = at;
+    },
+  });
+  return { scheduler, plays };
+}
+
+test("T-866: a renderer that starts the chain again keeps the gap since the last cue", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 100_000 });
+  const current = { value: settings({ interval: "FIXED_5S" }) };
+  const lastCueAt = { value: 100_000 - 1_000 } as { value: number | null };
+  const { scheduler, plays } = clockedHarness(current, lastCueAt);
+  scheduler.sync();
+  await advance(t, 3_900);
+  assert.deepEqual(plays, [], "no cue 500 ms after the restart when the last one played 1 s ago");
+  await advance(t, 200);
+  assert.deepEqual(plays, [104_000], "the first cue keeps the 5 s gap since the last cue");
+  current.value = { ...current.value, running: false };
+  scheduler.sync();
+});
+
+test("T-866: a start long after the last cue still answers within 500 ms", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 100_000 });
+  const current = { value: settings({ interval: "FIXED_5S" }) };
+  const lastCueAt = { value: 10_000 } as { value: number | null };
+  const { scheduler, plays } = clockedHarness(current, lastCueAt);
+  scheduler.sync();
+  await advance(t, 600);
+  assert.deepEqual(plays, [100_500]);
+  current.value = { ...current.value, running: false };
+  scheduler.sync();
+});
+
+test("T-866: a schedule change right after a cue does not play the next one 500 ms later", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 100_000 });
+  const current = { value: settings({ interval: "FIXED_5S" }) };
+  const lastCueAt = { value: null } as { value: number | null };
+  const { scheduler, plays } = clockedHarness(current, lastCueAt);
+  scheduler.sync();
+  await advance(t, 600);
+  assert.deepEqual(plays, [100_500]);
+  current.value = { ...current.value, interval: "FIXED_10S" };
+  scheduler.sync();
+  await advance(t, 9_000);
+  assert.deepEqual(plays, [100_500], "the new schedule waits its own gap after the last cue");
+  await advance(t, 1_100);
+  assert.deepEqual(plays, [100_500, 110_500]);
+  current.value = { ...current.value, running: false };
+  scheduler.sync();
+});
+
+test("T-866: a recorded cue time in the future (the clock went back) is ignored", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 100_000 });
+  const current = { value: settings({ interval: "FIXED_5S" }) };
+  const lastCueAt = { value: 900_000 } as { value: number | null };
+  const { scheduler, plays } = clockedHarness(current, lastCueAt);
+  scheduler.sync();
+  await advance(t, 600);
+  assert.deepEqual(plays, [100_500]);
+  current.value = { ...current.value, running: false };
+  scheduler.sync();
+});
