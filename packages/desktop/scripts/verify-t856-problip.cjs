@@ -205,12 +205,21 @@ async function main() {
 
     // T-860: the operator stops Problip; a reload in the same launch must keep it stopped even though
     // "run on launch" is on (the old per-window rule started it again).
-    await page.locator("[data-zaicode-problip-button]").first().click({ timeout: 15_000 });
-    const stopButton = page.locator("[data-zaicode-problip-panel] button").nth(1);
-    await stopButton.click({ timeout: 15_000 });
-    await page.keyboard.press("Escape").catch(() => undefined);
+    // The stop arrives the way a stop from another app window does: the shared switch key changes and
+    // the storage event reaches this window (T-856). The footer layout decides where the Problip button
+    // sits, so the driver does not depend on it.
+    await page.evaluate(() => {
+      const value = JSON.stringify({ running: false, at: Date.now() });
+      localStorage.setItem("zaicode-problip-switch", value);
+      window.dispatchEvent(
+        new StorageEvent("storage", { key: "zaicode-problip-switch", newValue: value, storageArea: localStorage }),
+      );
+    });
     const stoppedAt = Date.now();
-    await sleep(1_000);
+    await sleep(8_000);
+    const beforeReload = problipPlays(plays, stoppedAt + 500, Date.now());
+    receipt.checks.afterStop = { cues: beforeReload.length };
+    assert.equal(beforeReload.length, 0, `the stop takes effect (${beforeReload.length} cues)`);
     await page.reload({ waitUntil: "domcontentloaded" });
     await page.waitForFunction(() => document.body.innerText.trim().length > 100, null, { timeout: 120_000 });
     await sleep(15_000);
