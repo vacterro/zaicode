@@ -15,10 +15,13 @@ import { createTurnStopError, type TurnAttachment } from "@zcode/core";
 import { mapAttachmentRefsToTurnAttachments } from "../attachment-refs.js";
 import { admitRecognizedContinueFromSendText, isRecognizedContinueCommand, isSessionBusyForContinue } from "../continue-command.js";
 import { inputIntentMetadata } from "../input-intent.js";
-import { startPromptTurn, turnBackgroundAttributionOf } from "../prompt-turn.js";
+import { preflightHeldQueueClear, startPromptTurn, turnBackgroundAttributionOf } from "../prompt-turn.js";
 import { requireRecord } from "../record-access.js";
 import type { V4CommandCoreHost, V4SessionRecordView } from "../types.js";
 import { V4CommandNoopError } from "../../v4-gateway.js";
+import { applyHeldQueueDisposition } from "./held-queue-disposition.js";
+
+export { applyHeldQueueDisposition };
 
 /** 等 idle 轮询参数：25ms 间隔、5s 超时。 */
 const IDLE_POLL_INTERVAL_MS = 25;
@@ -43,46 +46,6 @@ export class V4InputAdmissionRejectedError extends Error {
 /** V4 用户输入统一准入：正文或附件至少存在一个。 */
 export function hasPromptInput(text: string, attachments: readonly unknown[] | undefined): boolean {
   return text.trim().length > 0 || Boolean(attachments && attachments.length > 0);
-}
-
-/** held（inputRouting.mode=choice）下 sendText/sendGoalCommand 缺 disposition → 拒绝。 */
-class V4HeldQueueDispositionRequiredError extends Error {
-  readonly reasonCode = "heldQueueDispositionRequired";
-  constructor() {
-    super("held queue requires heldQueueDisposition (clearQueueAndSend | keepQueueAndSend)");
-    this.name = "V4HeldQueueDispositionRequiredError";
-  }
-}
-
-/** 确认框打开后队列被另一端增删：旧确认不能继续清空/保留并发送。 */
-class V4HeldQueueConfirmationStaleError extends Error {
-  readonly reasonCode = "guard.heldQueueConfirmationStale";
-  constructor() {
-    super("paused queue changed after send confirmation opened");
-    this.name = "V4HeldQueueConfirmationStaleError";
-  }
-}
-
-/**
- * §9 (SAIHANDOFF MODE-2): the held queue is a deliberate operator pause
- * (durable fact pauseOrigin=user / stopped / manual). An unattended sender
- * (agent_runtime/import) must not start a turn on it — its keepQueueAndSend
- * would keep the queued items but still auto-start work the operator parked.
- * The sender parks truthfully instead; error-held queues (pauseOrigin=system)
- * keep today's deliver-and-repair behavior.
- */
-class V4HeldQueueOperatorHoldRefusedError extends Error {
-  readonly reasonCode = "heldQueueOperatorHoldRefused";
-  constructor(sessionId: string) {
-    super(`held queue is an operator pause; unattended sender refused: ${sessionId}`);
-    this.name = "V4HeldQueueOperatorHoldRefusedError";
-  }
-}
-
-/** §9: only a declared machine provenance is unattended; legacy senders and real_user stay attended. */
-function isUnattendedQueueSender(provenance: { origin?: unknown } | undefined): boolean {
-  const origin = provenance?.origin;
-  return origin === "agent_runtime" || origin === "import";
 }
 
 export async function enqueueDeferredInputForBusyWork(
@@ -131,55 +94,6 @@ export class V4SessionIdleTimeoutError extends Error {
  * 输入不静默入队：
  * clear → 先清空 queue 再 startNow；keep → 保留 queue 直接 startNow；缺省 → reject。
  */
-export async function applyHeldQueueDisposition(
-  host: V4CommandCoreHost,
-  record: V4SessionRecordView,
-  disposition: "clearQueueAndSend" | "keepQueueAndSend" | undefined,
-  expectedQueueItemIds?: readonly string[],
-  provenance?: { origin?: unknown },
-): Promise<void> {
-  const routing = host.getInputRoutingMode?.(record.app.sessionId) ?? null;
-  if (routing !== "choice") return;
-  if (!disposition) {
-    throw new V4HeldQueueDispositionRequiredError();
-  }
-  // §9 cause-aware admission: keepQueueAndSend from an unattended producer on an
-  // operator-held queue is a masked auto-start. The durable fact decides the
-  // cause; missing/unreadable facts fail closed as operator holds, while a
-  // system/error hold (or a durable autoDrain=true) keeps the unattended path
-  // that §8 relies on to repair error-paused sessions.
-  if (disposition === "keepQueueAndSend" && isUnattendedQueueSender(provenance)) {
-    const fact = (await host.getQueueAutoDrainFact?.(record.app.sessionId)) ?? null;
-    const operatorHold =
-      fact === null ||
-      (!fact.autoDrain &&
-        (fact.pauseOrigin === "user" ||
-          fact.pauseReason === "stopped" ||
-          fact.pauseReason === "manual" ||
-          // A pause fact with no cause markers at all is a legacy/partial row:
-          // fail closed as an operator hold. Technical holds always name their
-          // cause (error/system_error), so they never land here.
-          (fact.pauseOrigin === undefined && fact.pauseReason === undefined)));
-    if (operatorHold) {
-      throw new V4HeldQueueOperatorHoldRefusedError(record.app.sessionId);
-    }
-  }
-  if (expectedQueueItemIds) {
-    const expected = new Set(expectedQueueItemIds);
-    const sameItems =
-      expected.size === expectedQueueItemIds.length &&
-      host.getQueueLength?.(record.app.sessionId) === expected.size &&
-      expectedQueueItemIds.every(
-        (queueItemId) => host.getQueueItem?.(record.app.sessionId, queueItemId) !== null,
-      );
-    if (!sameItems) {
-      throw new V4HeldQueueConfirmationStaleError();
-    }
-  }
-  if (disposition === "clearQueueAndSend") {
-    await record.app.clearQueueItems();
-  }
-}
 
 /**
  * 兼容 admission：新发送端显式提交 Selection/Mode；旧发送端在 CLI 接收边界把
@@ -297,6 +211,7 @@ async function sendText(
     }
     foregroundPromotionLeaseAcquired = true;
     try {
+      await preflightHeldQueueClear(host, record, heldQueueDisposition, routingMode, payload.modelExecution);
       // startNow 旧分支把 held queue 裁决误当成默认路由的一部分整体跳过，
       // 导致用户确认“清空队列并发送”后旧输入仍可能被 drain。单条消息的
       // delivery 只决定新输入何时消费，不能绕过已有队列的用户裁决和过期校验。
@@ -313,6 +228,7 @@ async function sendText(
     }
   }
   if (!forceStartNow) {
+    await preflightHeldQueueClear(host, record, heldQueueDisposition, routingMode, payload.modelExecution);
     await applyHeldQueueDisposition(
       host,
       record,

@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { sessionFlowHandlers } from "../src/zcode-protocol-v4/commands/handlers/session-flow.js";
 
@@ -223,31 +226,184 @@ test("APPEND: Send Now on an idle session still starts immediately and is not do
   );
 });
 
-test("T-853: a typed continuation on a held queue keeps the queue instead of being refused", async () => {
-  // The composer never asks the clear/keep question for "cc"; the host used to
-  // refuse it anyway with heldQueueDispositionRequired, every time.
-  for (const token of ["cc", "сс", "ccc", "saipen continue"]) {
-    const held = subject("choice");
-    held.host.getQueueLength = () => 1;
-    held.host.getQueueItem = (_sessionId: string, id: string) =>
-      id === "qi-held" ? { queueItemId: "qi-held" } : null;
-    let cleared = 0;
-    held.record.app.clearQueueItems = async () => {
-      cleared += 1;
+// T-853 / T-857 (SAIHANDOFF XI A1): the earlier form of this case caught any
+// exception and only checked that it did not name heldQueueDisposition, so a
+// "this session has no goal" refusal passed as success. Each token must now be
+// ADMITTED, mechanically, exactly once, with the held queue intact.
+function heldContinuationSubject() {
+  const project = mkdtempSync(join(tmpdir(), "zaicode-t853-"));
+  mkdirSync(join(project, ".saipen"), { recursive: true });
+  const held = subject("choice");
+  held.record.workspace = { workspacePath: project };
+  held.record.app.runtime.hasActiveOrQueuedTurnWork = () => false;
+  held.record.app.sendInput = async (input: any, options: any) => {
+    held.deliveries.push({ text: input.text, options });
+    return { kind: "started_turn", completion: Promise.resolve() };
+  };
+  held.host.getQueueLength = () => 1;
+  held.host.getQueueItem = (_sessionId: string, id: string) =>
+    id === "qi-held" ? { queueItemId: "qi-held" } : null;
+  const launcherCalls: Array<{ text: unknown; messageId: unknown }> = [];
+  held.host.continueSaipenProject = async (_record: any, text: unknown, binding: any) => {
+    launcherCalls.push({ text, messageId: binding?.messageId });
+    return {
+      ok: true,
+      action: "PHASE BUILD T-1",
+      ticket: "T-1",
+      ingressDelivered: true,
+      ingressSealed: true,
     };
+  };
+  let cleared = 0;
+  held.record.app.clearQueueItems = async () => {
+    cleared += 1;
+    return 1;
+  };
+  const autoDrain: boolean[] = [];
+  held.record.app.setQueueAutoDrain = async (value: boolean) => {
+    autoDrain.push(value);
+  };
+  return {
+    held,
+    launcherCalls,
+    autoDrain,
+    cleared: () => cleared,
+    dispose: () => rmSync(project, { recursive: true, force: true }),
+  };
+}
+
+test("T-853: a typed continuation on a held queue is admitted once and keeps the queue", async () => {
+  for (const token of ["cc", "сс", "ccc", "saipen continue"]) {
+    const run = heldContinuationSubject();
     try {
-      await sessionFlowHandlers.sendText(held.host, envelope(`cmd-${token}`, token));
-    } catch (error) {
-      assert.doesNotMatch(String(error), /heldQueueDisposition/, `${token} is not a disposition refusal`);
+      const result: any = await sessionFlowHandlers.sendText(
+        run.held.host,
+        envelope(`cmd-${token}`, token),
+      );
+      assert.equal(result?.type, "inputAccepted", `${token} is admitted, not refused`);
+      assert.equal(result.inputId, `cmd-${token}`, `${token} keeps its own command identity`);
+      assert.equal(run.launcherCalls.length, 1, `${token} reaches the SAIPEN boundary exactly once`);
+      assert.equal(run.launcherCalls[0]!.text, token, "the operator's own token is the carrier");
+      assert.equal(run.launcherCalls[0]!.messageId, `cmd-${token}`);
+      assert.equal(run.held.deliveries.length, 1, `${token} starts exactly one turn`);
+      const [delivery] = run.held.deliveries;
+      assert.ok(
+        delivery!.text.startsWith("saipen continue\n"),
+        `${token} runs the routed SAIPEN work, never a model prompt of the bare token`,
+      );
+      assert.notEqual(delivery!.text.trim(), token);
+      assert.equal(run.cleared(), 0, `${token} never clears the held queue`);
+      assert.deepEqual(run.autoDrain, [], `${token} does not release the held queue`);
+      assert.deepEqual(run.held.preemptions, [], `${token} aborts nothing`);
+    } finally {
+      run.dispose();
     }
-    assert.equal(cleared, 0, `${token} never clears the held queue`);
-    assert.deepEqual(held.preemptions, []);
   }
-  // An ordinary message still needs the operator's choice.
+});
+
+test("T-853: an ordinary message on a held queue still needs the operator's choice", async () => {
   const plain = subject("choice");
   plain.host.getQueueLength = () => 1;
   await assert.rejects(
     sessionFlowHandlers.sendText(plain.host, envelope("cmd-plain", "keep going")),
     /heldQueueDisposition/,
   );
+  assert.equal(plain.deliveries.length, 0, "nothing is admitted without the choice");
 });
+
+test("T-857: clearQueueAndSend bound to no queue snapshot clears nothing and is stale", async () => {
+  const s = subject("choice");
+  s.host.getQueueLength = () => 1;
+  s.host.getQueueItem = (_sessionId: string, id: string) => (id === "qi-held" ? { queueItemId: id } : null);
+  let cleared = 0;
+  s.record.app.clearQueueItems = async () => {
+    cleared += 1;
+    return 1;
+  };
+  await assert.rejects(
+    sessionFlowHandlers.sendText(
+      s.host,
+      envelope("cmd-unbound", "replace it", { heldQueueDisposition: "clearQueueAndSend" }),
+    ),
+    (error: any) => error?.reasonCode === "guard.heldQueueConfirmationStale" || /stale/i.test(String(error)),
+  );
+  assert.equal(cleared, 0, "an unbound clear removes nothing");
+  assert.equal(s.deliveries.length, 0);
+});
+
+test("T-857: a missing item lookup is never read as 'the item is there'", async () => {
+  const s = subject("choice");
+  s.host.getQueueLength = () => 1;
+  // No getQueueItem: `undefined !== null` used to satisfy the existence check.
+  let cleared = 0;
+  s.record.app.clearQueueItems = async () => {
+    cleared += 1;
+    return 1;
+  };
+  await assert.rejects(
+    sessionFlowHandlers.sendText(
+      s.host,
+      envelope("cmd-nolookup", "replace it", {
+        heldQueueDisposition: "clearQueueAndSend",
+        expectedHeldQueueItemIds: ["qi-gone"],
+      }),
+    ),
+    (error: any) => error?.reasonCode === "guard.heldQueueConfirmationStale" || /stale/i.test(String(error)),
+  );
+  assert.equal(cleared, 0);
+  assert.equal(s.deliveries.length, 0);
+});
+
+test("T-857: a confirmation bound to the live queue still clears and sends once", async () => {
+  const s = subject("choice");
+  s.host.getQueueLength = () => 1;
+  s.host.getQueueItem = (_sessionId: string, id: string) => (id === "qi-held" ? { queueItemId: id } : null);
+  let cleared = 0;
+  s.record.app.clearQueueItems = async () => {
+    cleared += 1;
+    return 1;
+  };
+  const result: any = await sessionFlowHandlers.sendText(
+    s.host,
+    envelope("cmd-bound", "replace it", {
+      heldQueueDisposition: "clearQueueAndSend",
+      expectedHeldQueueItemIds: ["qi-held"],
+    }),
+  );
+  assert.equal(result.type, "inputAccepted");
+  assert.equal(cleared, 1);
+  assert.equal(s.deliveries.length, 1);
+  assert.equal(s.deliveries[0]!.text, "replace it");
+  assert.deepEqual(s.preemptions, []);
+});
+
+for (const requestedDelivery of [undefined, "startNow"] as const) {
+  test(`T-859: clear-and-send with no usable model keeps the held queue (${requestedDelivery ?? "default"})`, async () => {
+    const s = subject("choice");
+    s.record.app.runtime.hasActiveOrQueuedTurnWork = () => false;
+    s.host.getQueueLength = () => 1;
+    s.host.getQueueItem = (_sessionId: string, id: string) => (id === "qi-held" ? { queueItemId: id } : null);
+    s.host.ensureModelReady = async () => {
+      throw Object.assign(new Error("provider unavailable"), { reasonCode: "fault.provider.unavailable" });
+    };
+    let cleared = 0;
+    s.record.app.clearQueueItems = async () => {
+      cleared += 1;
+      return 1;
+    };
+    await assert.rejects(
+      sessionFlowHandlers.sendText(
+        s.host,
+        envelope("cmd-noprovider", "replace it", {
+          heldQueueDisposition: "clearQueueAndSend",
+          expectedHeldQueueItemIds: ["qi-held"],
+          ...(requestedDelivery ? { requestedDelivery } : {}),
+        }),
+      ),
+      /provider unavailable/,
+    );
+    assert.equal(cleared, 0, "the operator's held messages are still there");
+    assert.equal(s.deliveries.length, 0);
+    assert.deepEqual(s.preemptions, []);
+  });
+}
