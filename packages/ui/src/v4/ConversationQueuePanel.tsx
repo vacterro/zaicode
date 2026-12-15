@@ -97,6 +97,11 @@ interface ConversationQueuePanelProps {
   sessionPausedKind?: "operator" | "system" | "unknown" | null;
   /** 正在等待 sendQueuedNow ACK 的项；ACK 未回时不可重复派发。 */
   sendNowPendingQueueItemId?: string | null;
+  /**
+   * T-855: a turn is running (snapshot.control.canStop). sendQueuedNow stops it,
+   * so a typed row's run-now must then read as the explicit interrupt it is.
+   */
+  turnActive?: boolean;
 }
 
 type QueueItem = QueueState["items"][number];
@@ -121,6 +126,7 @@ interface QueueRowProps {
   sendNowBlockedReason?: string | null;
   /** 该项的 sendQueuedNow ACK 还在途中，重复点击只会撞 CLI reservation。 */
   sendNowPending?: boolean;
+  turnActive?: boolean;
 }
 
 /**
@@ -135,6 +141,16 @@ interface QueueRowProps {
  * text for the same pixels. "Attachments" is an existing message in all 32 locales, so this
  * adds no new copy to translate.
  */
+/**
+ * T-855: mirrors Core's guard (handlers/queue.ts changeQueueItemDelivery).
+ * A typed maintenance intent -- /compact or a typed goal command such as cc --
+ * cannot become a guide; offering Suuna on it only produced
+ * guard.queueItemNotGuideable. Such a row offers one explicit run-now instead.
+ */
+export function isQueueItemGuideable(item: Pick<QueueState["items"][number], "kind">): boolean {
+  return item.kind !== "compact" && item.kind !== "sendGoalCommand";
+}
+
 export function QueueAttachmentBadge({
   attachments,
   label,
@@ -233,10 +249,12 @@ const QueueRow = memo(function QueueRow({
   editPending,
   sendNowBlockedReason,
   sendNowPending = false,
+  turnActive = false,
 }: QueueRowProps) {
   const dispatchLocked = item.dispatch.state !== "queued";
   const rowLocked = dispatchLocked || editPending || sendNowPending;
   const isCompact = item.kind === "compact";
+  const guideable = isQueueItemGuideable(item);
   const deleteHint = dispatchLocked
     ? intl.formatMessage(
         { id: "chat.queue.removeWhileDispatching" },
@@ -251,11 +269,22 @@ const QueueRow = memo(function QueueRow({
       ]
         .filter(Boolean)
         .join("\n");
-  const queueAction = isCompact ? onSendNow : (onPromoteToGuide ?? onSendNow);
-  const queueActionLabel = intl.formatMessage({
-    id: isCompact ? "chat.queue.runNow" : "chat.queue.sendNow",
-  });
-  const queueActionHint = isCompact
+  const queueAction = guideable ? (onPromoteToGuide ?? onSendNow) : onSendNow;
+  // T-855: run-now on a typed row is sendQueuedNow, which stops a running turn.
+  // While one runs it is labelled as the interrupt it is, never a plain "run".
+  const typedRunInterrupts = !guideable && turnActive;
+  const queueActionKind = guideable ? "guide" : typedRunInterrupts ? "interrupt_now" : "run_now";
+  const queueActionLabel = typedRunInterrupts
+    ? intl.formatMessage({ id: "chat.queue.interruptNow", defaultMessage: "Interrupt & run now" })
+    : intl.formatMessage({
+        id: guideable ? "chat.queue.sendNow" : "chat.queue.runNow",
+      });
+  const queueActionHint = typedRunInterrupts
+    ? intl.formatMessage({
+        id: "chat.queue.interruptNowHint",
+        defaultMessage: "Stop the running turn and run this queued message immediately.",
+      })
+    : !guideable
     ? queueActionLabel
     : intl.formatMessage({
         id: "chat.queue.guideHint",
@@ -465,13 +494,13 @@ const QueueRow = memo(function QueueRow({
             data-icon="inline-start"
             data-testid={testId(TID_V4_QUEUE_ITEM_SEND_NOW, item.queueItemId)}
             data-queue-item-id={item.queueItemId}
-            data-queue-action={isCompact ? "run_now" : "guide"}
+            data-queue-action={queueActionKind}
             disabled={rowLocked || Boolean(sendNowBlockedReason)}
             onClick={() =>
               runUserAction({
                 input: {
                   featureId: "conversation.queue.item",
-                  action: isCompact ? "send_now" : "guide",
+                  action: guideable ? "guide" : "send_now",
                   trigger: "button",
                 },
                 operation: () => queueAction(item.queueItemId),
@@ -485,7 +514,7 @@ const QueueRow = memo(function QueueRow({
           </Button>
         </ControlHintTooltip>
       ) : null}
-      {!isCompact && onPromoteToGuide && onSendNow ? (
+      {guideable && onPromoteToGuide && onSendNow ? (
         <ControlHintTooltip
           title={
             sendNowBlockedReason
@@ -598,6 +627,7 @@ function ConversationQueuePanelImpl({
   sessionPaused = false,
   sessionPausedKind = null,
   sendNowPendingQueueItemId = null,
+  turnActive = false,
 }: ConversationQueuePanelProps) {
   const { intl } = useZCodeIntl();
   const [resumePending, setResumePending] = useState(false);
@@ -727,6 +757,7 @@ function ConversationQueuePanelImpl({
                   onPromoteToGuide={onPromoteToGuide}
                   sendNowBlockedReason={sendNowBlockedReason}
                   sendNowPending={sendNowPendingQueueItemId === item.queueItemId}
+                  turnActive={turnActive}
                   editPending={pendingEditQueueItemId === item.queueItemId}
                 />
               ))}

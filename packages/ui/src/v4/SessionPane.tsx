@@ -157,7 +157,7 @@ import { ConversationDraftEmptyState } from "@/v4/ConversationDraftEmptyState.js
 import { SaiasuiHost } from "@/zaicode/saiasui/SaiasuiHost.js";
 import { ConversationDraftSuggestedPromptsContainer } from "@/v4/ConversationDraftSuggestedPromptsContainer.js";
 import { ConversationHeader, type PaneWorkspaceBadge } from "@/v4/ConversationHeader.js";
-import { ConversationQueuePanel } from "@/v4/ConversationQueuePanel.js";
+import { ConversationQueuePanel, isQueueItemGuideable } from "@/v4/ConversationQueuePanel.js";
 import { useZaicodeClearQueue, type ZaicodeQueueCancelResult } from "@/v4/useZaicodeClearQueue.js";
 import {
   hasZaicodeNightHunt,
@@ -4361,8 +4361,19 @@ export function SessionPane({
       if (!sessionId || current === null) return;
       // T-743 (M18): double-clicking Suuna must not send duplicate guide promotions.
       if (pendingGuideQueueItemIdsRef.current.has(queueItemId)) return;
-      pendingGuideQueueItemIdsRef.current.add(queueItemId);
       const existingItem = current.queue.items.find((item) => item.queueItemId === queueItemId);
+      // T-855: Core refuses a guide for a typed maintenance intent (/compact,
+      // a typed goal command such as cc). Never dispatch a promotion that can
+      // only come back as guard.queueItemNotGuideable; the row offers run-now.
+      if (existingItem && !isQueueItemGuideable(existingItem)) {
+        logger.info("[v4-pane] Suuna skipped for a typed queue item", {
+          sessionId,
+          queueItemId,
+          kind: existingItem.kind,
+        });
+        return;
+      }
+      pendingGuideQueueItemIdsRef.current.add(queueItemId);
       const sourceCommandId = existingItem?.sourceCommandId;
       // T-738: "Suuna" is non-preemptive. The item keeps its id, text,
       // attachments and position; only its delivery lane moves to guide.
@@ -6536,6 +6547,7 @@ export function SessionPane({
           sessionPaused={sessionPausedForQueue.sessionPaused}
           sessionPausedKind={sessionPausedForQueue.sessionPausedKind}
           sendNowPendingQueueItemId={pendingSendNowQueueItemId}
+          turnActive={snapshot.control.canStop}
           onMoveItem={handleReorderQueueItem}
           onResume={handleManualResumeQueue}
           autoResumeScheduled={queueAutoResume.autoResumeScheduled}
