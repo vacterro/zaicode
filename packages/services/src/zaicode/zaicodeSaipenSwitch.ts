@@ -36,6 +36,21 @@ export function projectHasSaipen(
   );
 }
 
+/**
+ * SAIPEN 0.0.1 governs this project: its own store `.saipen0/` is there and
+ * the operator has not switched SAIPEN off. The 8.x store and the 0.x store
+ * are separate folders; a project may carry both, and 0.x wins when it does.
+ */
+export function projectHasSaipen0(
+  workspacePath: string,
+  exists: (path: string) => boolean = existsSync,
+): boolean {
+  return (
+    isZaicodeSaipenOn(readSwitch(), { workspaceKey: workspacePath }) &&
+    exists(join(workspacePath, ".saipen0"))
+  );
+}
+
 /** Reads the file again only when it changed: the gates ask often. */
 export function createZaicodeSaipenSwitchFileReader(path: string): SwitchReader {
   let stamp = "";
