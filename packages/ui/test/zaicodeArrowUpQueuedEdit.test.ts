@@ -294,10 +294,12 @@ test("ConversationComposer forwards the host callback to the editor", () => {
   assert.match(composer, /onEmptyArrowUp=\{onEmptyArrowUp\}/);
 });
 
-test("SessionPane ArrowUp opens the same inline editor, still only on an empty composer", () => {
+// T-851 replaced the ArrowUp half of T-394: ArrowUp now takes the message back into the composer
+// (zaicodeT851QueueRecall.test.ts); the pencil in the queue row still edits in place.
+test("SessionPane ArrowUp recalls the newest queued message, still only on an empty composer", () => {
   const pane = SOURCE("v4/SessionPane.tsx");
   assert.match(pane, /const candidate = selectNewestEditableQueuedItem\(current\.queue\);/);
-  assert.match(pane, /handleOpenQueueEdit\(candidate\.queueItemId\);/);
+  assert.match(pane, /void recallQueuedItemToComposer\(candidate\);/);
   assert.match(pane, /if \(composerDraftStateRef\.current\.hasContent \|\| composerDraftStateRef\.current\.busy\) \{/);
   assert.match(pane, /onEmptyArrowUp=\{handleEmptyComposerArrowUp\}/);
   assert.doesNotMatch(pane, /handleEditQueueItem/);
@@ -363,15 +365,15 @@ test("the editor closes only when the projection shows the new text", () => {
   assert.match(timeout, /QUEUE_EDIT_VERIFY_TIMEOUT_MS/);
 });
 
-test("the composer is not disabled and not rewritten by a queue edit", () => {
+test("the composer is not disabled and not rewritten by an in-place queue edit", () => {
   const pane = SOURCE("v4/SessionPane.tsx");
   assert.doesNotMatch(pane, /queueEditActiveForCurrentComposer/);
-  assert.doesNotMatch(pane, /composerRestoreRequest/);
   assert.doesNotMatch(pane, /queuedComposerRecovery/);
   const disabled = pane.slice(pane.indexOf("      disabled={"), pane.indexOf("      workspacePath={"));
   assert.doesNotMatch(disabled, /queueEdit/);
-  const composer = SOURCE("v4/ConversationComposer.tsx");
-  assert.doesNotMatch(composer, /ComposerRestoreRequest/);
+  const edit = pane.slice(pane.indexOf("const handleOpenQueueEdit"), pane.indexOf("// ArrowUp on an empty composer"));
+  assert.ok(edit.length > 0);
+  assert.doesNotMatch(edit, /setComposerRestoreRequest|cancelQueueItem/, "the pencil never moves the message");
 });
 
 test("the core refuses in place once the item is reserved for a dispatch", () => {

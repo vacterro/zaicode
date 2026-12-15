@@ -7,7 +7,8 @@ import { reportSessionCreate } from "@/lib/sessionCreateTelemetry.js";
 import { stopZaicodeAutoRetryForError } from "@/zaicode/zaicodeAutoRetry.js";
 import { getLocalTtftObserver } from "@/v4/telemetry/localTtftObserver.js";
 import { conversationUserTurnKey, sendUserTurnOnce } from "@/v4/conversationUserTurnIdempotency.js";
-import { selectNewestEditableQueuedItem } from "@/v4/queuedComposerEdit.js";
+import { selectNewestEditableQueuedItem, type EditableQueueItem } from "@/v4/queuedComposerEdit.js";
+import { queuedItemComposerContent, type ComposerRestoreRequest } from "@/v4/queueComposerRecall.js";
 import {
   queueEditAppliedInProjection,
   queueEditOutcome,
@@ -4035,9 +4036,51 @@ export function SessionPane({
     ],
   );
 
-  // ArrowUp on an empty composer opens the same inline editor on the newest
-  // queued message. Nothing is withdrawn and the composer stays empty; returning
-  // false lets the editor fall back to prompt-history navigation.
+  // ArrowUp on an empty composer (T-851) takes the newest queued message out of
+  // the queue and puts its text, attachments and settings back into the composer
+  // to be corrected and sent again. The queue row's pencil still edits in place
+  // (T-394). The composer is only written after the queue confirmed the removal;
+  // a message the queue already started is never duplicated. Returning false
+  // lets the editor fall back to prompt-history navigation.
+  const [composerRestoreRequest, setComposerRestoreRequest] = useState<ComposerRestoreRequest | null>(null);
+  const nextComposerRestoreIdRef = useRef(1);
+  const [queueRecall, setQueueRecall] = useState<{ sessionId: string; workspaceKey: string } | null>(null);
+  const queueRecallRef = useRef(queueRecall);
+  queueRecallRef.current = queueRecall;
+  const handleComposerRestoreApplied = useCallback((requestId: number) => {
+    setComposerRestoreRequest((current) => (current?.requestId === requestId ? null : current));
+  }, []);
+  const recallQueuedItemToComposer = useCallback(
+    async (item: EditableQueueItem): Promise<void> => {
+      if (!sessionId || queueRecallRef.current) return;
+      const content = queuedItemComposerContent(item, { stripAutoGoal: isZaicodeProductMode() });
+      if (!content) return;
+      const operation = { sessionId, workspaceKey };
+      queueRecallRef.current = operation;
+      setQueueRecall(operation);
+      try {
+        // cancelQueueItem reports refusals and lifecycle races (already sent) itself.
+        if ((await cancelQueueItem(item.queueItemId)) !== "cancelled") return;
+        const binding = composerBindingRef.current;
+        if (binding.sessionId !== sessionId || binding.workspaceKey !== workspaceKey) {
+          logger.warn("[v4-pane] queue recall not restored: the composer moved to another task", {
+            queueItemId: item.queueItemId,
+          });
+          return;
+        }
+        setComposerRestoreRequest({
+          requestId: nextComposerRestoreIdRef.current++,
+          sessionId,
+          workspaceKey,
+          ...content,
+        });
+      } finally {
+        queueRecallRef.current = null;
+        setQueueRecall(null);
+      }
+    },
+    [cancelQueueItem, sessionId, workspaceKey],
+  );
   const handleEmptyComposerArrowUp = useCallback((): boolean => {
     const current = snapshotRef.current;
     if (!sessionId || current === null) return false;
@@ -4046,9 +4089,11 @@ export function SessionPane({
     }
     const candidate = selectNewestEditableQueuedItem(current.queue);
     if (!candidate) return false;
-    handleOpenQueueEdit(candidate.queueItemId);
+    void recallQueuedItemToComposer(candidate);
     return true;
-  }, [handleOpenQueueEdit, sessionId]);
+  }, [recallQueuedItemToComposer, sessionId]);
+  const queueRecallActiveForCurrentComposer =
+    queueRecall?.sessionId === sessionId && queueRecall.workspaceKey === workspaceKey;
 
   // 保存完成的判据是权威投影，不是 ACK：投影里看到新文本才关编辑器。
   // 若该项在投影核对窗口内已终态退出队列（消费/取消），静默清掉过期编辑态，
@@ -6296,13 +6341,17 @@ export function SessionPane({
       listenAddToChatEvents={focused}
       externalTextInsertRequest={focused && sessionId === null ? composerTextInsertRequest : null}
       onExternalTextInsertApplied={handleExternalTextInsertApplied}
+      composerRestoreRequest={composerRestoreRequest}
+      onComposerRestoreApplied={handleComposerRestoreApplied}
       autoFocusEnabled={focused}
       disabled={
         connecting ||
         // 订阅失效时输入需要当前权威状态：保留只读历史，但不再接受新输入。
         errored ||
         draftRuntimeRebuilding ||
-        quotaBanner.state.blocksSubmit
+        quotaBanner.state.blocksSubmit ||
+        // T-851: typing while the recalled message leaves the queue would block its return.
+        queueRecallActiveForCurrentComposer
       }
       workspacePath={workspacePath}
       workspaceIdentity={workspaceIdentity}
