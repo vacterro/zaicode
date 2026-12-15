@@ -106,6 +106,12 @@ test("两个手写的 role=tooltip 卡片都已经走共享锚定组件", () => 
   assert.ok(card.includes("zaicodeTooltipPlacement("), "组件复用共享的放置规则");
   assert.ok(card.includes("maxHeight"), "高度上限是卡片的一部分");
 });
+
+test("todo hover preview hides the flickering scrollbar and stays readable", () => {
+  const gauge = src("v4/ZaicodeTodoGauge.tsx");
+  assert.ok(gauge.includes("scrollbar-hide"), "the todo preview hides its internal scrollbar");
+  assert.ok(/Math\.max\(240,\s*hover\.rect\.width\)/.test(gauge), "a 3px cell sliver must not squeeze the preview to 160px");
+});
 test("REQ-001: the card opens below whenever a readable card fits there", () => {
   assert.equal(zaicodeTooltipPreferredSide(700, 724, 900), "bottom");
   assert.equal(zaicodeTooltipPreferredSide(100, 124, 900), "bottom");
