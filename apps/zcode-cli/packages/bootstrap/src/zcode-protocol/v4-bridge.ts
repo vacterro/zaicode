@@ -15,6 +15,7 @@ import {
   resolveHostRecoveryPolicy,
   seedColdQueueFromLedger,
   sessionArchivedAtDrainBoundary,
+  settleLedgerSettledQueueHead,
 } from "./session-queue-eligibility.js";
 // v4 网关 binder。
 // 定位：ConversationV4Gateway 是域无关的通道运行时，本文件把它绑到协议服务器上下文：
@@ -712,6 +713,10 @@ export function createConversationV4Gateway(
       return;
     }
     head = freshHead;
+    if (head.dispatchState !== "queued" && !isBusy()) {
+      const settled = await settleLedgerSettledQueueHead(context, record.app.sessionId, head.queueItemId);
+      if (settled) return scheduleAutoDrainRetry(record);
+    }
     if (
       !shouldAutoDrainV4QueueHead({
         autoDrain: head.autoDrain,

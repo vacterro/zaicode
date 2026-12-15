@@ -241,8 +241,8 @@
   },
   {
     "path": "apps/zcode-cli/packages/bootstrap/src/zcode-protocol/v4-bridge.ts",
-    "max": 2173,
-    "blob": "f86132327a89ed580d08c8734fb6ecfca6fead6b"
+    "max": 2178,
+    "blob": "19969cc82da6932aec08b78f99d5b211869ce28e"
   },
   {
     "path": "apps/zcode-cli/packages/cli/src/prompt-command.ts",
