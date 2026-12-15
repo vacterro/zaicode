@@ -8,7 +8,11 @@ import { stopZaicodeAutoRetryForError } from "@/zaicode/zaicodeAutoRetry.js";
 import { getLocalTtftObserver } from "@/v4/telemetry/localTtftObserver.js";
 import { conversationUserTurnKey, sendUserTurnOnce } from "@/v4/conversationUserTurnIdempotency.js";
 import { selectNewestEditableQueuedItem, type EditableQueueItem } from "@/v4/queuedComposerEdit.js";
-import { queuedItemComposerContent, type ComposerRestoreRequest } from "@/v4/queueComposerRecall.js";
+import {
+  lastSentUserInputComposerContent,
+  queuedItemComposerContent,
+  type ComposerRestoreRequest,
+} from "@/v4/queueComposerRecall.js";
 import {
   queueEditAppliedInProjection,
   queueEditOutcome,
@@ -4098,10 +4102,24 @@ export function SessionPane({
       return false;
     }
     const candidate = selectNewestEditableQueuedItem(current.queue);
-    if (!candidate) return false;
-    void recallQueuedItemToComposer(candidate);
+    if (candidate) {
+      void recallQueuedItemToComposer(candidate);
+      return true;
+    }
+    // T-865: nothing queued: the last sent message comes back with its attachments. A text-only
+    // message stays with the text history (its up/down browsing is unchanged).
+    const sent = lastSentUserInputComposerContent(current.rows.window, {
+      stripAutoGoal: isZaicodeProductMode(),
+    });
+    if (!sent || sent.attachments.length === 0) return false;
+    setComposerRestoreRequest({
+      requestId: nextComposerRestoreIdRef.current++,
+      sessionId,
+      workspaceKey,
+      ...sent,
+    });
     return true;
-  }, [recallQueuedItemToComposer, sessionId]);
+  }, [recallQueuedItemToComposer, sessionId, workspaceKey]);
   const queueRecallActiveForCurrentComposer =
     queueRecall?.sessionId === sessionId && queueRecall.workspaceKey === workspaceKey;
 

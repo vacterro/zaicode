@@ -1,4 +1,4 @@
-import type { AttachmentRef, QueueState } from "@zcode/shared/zcode-protocol-v4";
+import type { AttachmentRef, ConversationRow, QueueState } from "@zcode/shared/zcode-protocol-v4";
 import type { V4ComposerDraft } from "@/v4/composer/composerDraftStore.js";
 import { v4QueuedCommandText } from "@/v4/slashCommands.js";
 import { splitZaicodeAutoGoal } from "@/zaicode/zaicodeAutoGoal.js";
@@ -38,6 +38,28 @@ export function queuedItemComposerContent(
     attachments: item.attachments.map((attachment) => ({ ...attachment })),
     ...(Object.keys(config).length > 0 ? { config } : {}),
   };
+}
+
+/**
+ * T-865: the newest message the operator sent, as the composer takes it back: its text (without an engine
+ * epilogue or the Auto-Goal suffix) and copies of the same attachment refs. Rows the system made
+ * (background results, goal continuations, mailbox, synthetic, workflow launches) are skipped. Reads the
+ * rows only; null when the loaded window holds no operator message.
+ */
+export function lastSentUserInputComposerContent(
+  rows: readonly ConversationRow[],
+  options: { stripAutoGoal: boolean },
+): Pick<ComposerRestoreRequest, "text" | "attachments"> | null {
+  for (let index = rows.length - 1; index >= 0; index -= 1) {
+    const row = rows[index];
+    if (!row || row.kind !== "userInput" || row.origin !== "realUser") continue;
+    const body = typeof row.epilogueStart === "number" ? row.text.slice(0, row.epilogueStart) : row.text;
+    return {
+      text: options.stripAutoGoal ? splitZaicodeAutoGoal(body).body : body,
+      attachments: (row.attachments ?? []).map((attachment) => ({ ...attachment })),
+    };
+  }
+  return null;
 }
 
 export interface ComposerRestoreTarget {
