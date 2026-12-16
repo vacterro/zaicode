@@ -224,7 +224,11 @@ test("T-755 R4: a fence that cannot be written is not reported as authoritative 
   }
 });
 
-test("T-755 R5: failed receipt cleanup is still authoritative at SAIPEN admission", async () => {
+test("T-755 R5: failed receipt cleanup is still authoritative at SAIPEN admission", async (t) => {
+  if (!existsSync(join(SAIPEN_ROOT, "tools", "saipen_engine", "operator_task.py"))) {
+    t.skip("SAIPEN 8.x engine is retired on this host (no tools/saipen_engine)");
+    return;
+  }
   const base = mkdtempSync(join(tmpdir(), "zcode-t755-locked-"));
   const project = join(base, "proj");
   mkdirSync(join(project, ".saipen"), { recursive: true });

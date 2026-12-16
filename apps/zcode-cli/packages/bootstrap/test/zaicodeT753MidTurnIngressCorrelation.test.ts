@@ -61,7 +61,11 @@ function initManagedProject(base: string): string {
   return proj;
 }
 
-test("SAIHANDOFF XXIV: publishOperatorTaskCarrier resolves saipenRoot for managed project and records durable delivery.json", async () => {
+test("SAIHANDOFF XXIV: publishOperatorTaskCarrier resolves saipenRoot for managed project and records durable delivery.json", async (t) => {
+  if (!existsSync(join(SAIPEN_ROOT, "tools", "saipen.py"))) {
+    t.skip("SAIPEN 8.x engine is retired on this host (no tools/saipen.py)");
+    return;
+  }
   const base = mkdtempSync(join(tmpdir(), "zaicode-xxiv-"));
   try {
     const project = initManagedProject(base);
@@ -139,7 +143,11 @@ test("SAIHANDOFF XXIV: publishOperatorTaskCarrier resolves saipenRoot for manage
   }
 });
 
-test("SAIHANDOFF XXIV: unsealed registration failure preserves carrier bytes and never exposes bogus saipen start route", async () => {
+test("SAIHANDOFF XXIV: unsealed registration failure preserves carrier bytes and never exposes bogus saipen start route", async (t) => {
+  if (!existsSync(join(SAIPEN_ROOT, "tools", "saipen.py"))) {
+    t.skip("SAIPEN 8.x engine is retired on this host (no tools/saipen.py)");
+    return;
+  }
   const base = mkdtempSync(join(tmpdir(), "zaicode-xxiv-fail-"));
   try {
     const project = initManagedProject(base);

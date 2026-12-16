@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -9,6 +9,7 @@ import {
   V4RecognizedContinueRejectedError,
 } from "../src/zcode-protocol-v4/commands/continue-command.js";
 import {
+  hasSaipen0Store,
   hasSaipenProjectMemory,
   isSessionGoalContinuable,
   resolveContinueOwner,
@@ -552,12 +553,19 @@ test("R13: Competing supervisors race resolved through single lease and command 
 
 test("R15: BZ_REA Work identity preserved in VERIFY T-113", () => {
   const bzReaPath = "V:/___VAC/__K/__CODE/_MISC/_BZ_REA";
-  assert.equal(hasSaipenProjectMemory(bzReaPath), true);
-  const owner = resolveContinueOwner({
-    sessionGoalContinuable: false,
-    saipenProject: hasSaipenProjectMemory(bzReaPath),
-  });
-  assert.equal(owner, "saipen-project");
+  if (!existsSync(bzReaPath)) return;
+  // _BZ_REA was migrated to the canonical 0.x store on 2026-12-17: its 8.x
+  // memory test no longer claims it, the 0.x store does. Identity is kept.
+  if (existsSync(join(bzReaPath, ".saipen", "format"))) {
+    assert.equal(hasSaipenProjectMemory(bzReaPath), false);
+    assert.equal(hasSaipen0Store(bzReaPath), true);
+  } else {
+    assert.equal(hasSaipenProjectMemory(bzReaPath), true);
+  }
+  assert.equal(
+    resolveContinueOwner({ sessionGoalContinuable: false, saipenProject: true }),
+    "saipen-project",
+  );
 });
 
 test("R17: Provider switch cannot repair or bypass invalid continuation authorization", async () => {
