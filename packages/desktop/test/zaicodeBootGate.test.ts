@@ -322,6 +322,11 @@ test("the boot gate forbids the app it starts from writing machine-wide state", 
       writeMarker: '["add", FONTS_KEY,',
       what: "the font registration",
     },
+    {
+      file: "../src/main/desktopOAuthDeepLink.ts",
+      writeMarker: "app.setAsDefaultProtocolClient(",
+      what: "the zcode:// protocol handler",
+    },
   ];
   for (const item of writerCases) {
     const source = readFileSync(join(import.meta.dirname, item.file), "utf8");

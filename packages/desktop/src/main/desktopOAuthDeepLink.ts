@@ -424,6 +424,13 @@ export function registerDeepLinkProtocol(
   options: { iconPath?: string } = {},
 ) {
   const scheme = "zcode";
+  // The boot gate runs a disposable copy and deletes it afterwards. The protocol handler is a
+  // per-user registry entry, so registering it there would leave zcode:// links pointing at a
+  // deleted executable instead of the installed app.
+  if (process.env.ZCODE_DESKTOP_SKIP_MACHINE_STATE === "1") {
+    logger.info("[deep-link] protocol registration skipped: machine state is disabled", { scheme });
+    return;
+  }
 
   if (process.defaultApp && process.argv.length >= 2) {
     const entry = resolve(process.argv[1]!);
