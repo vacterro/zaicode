@@ -284,11 +284,10 @@ async function attemptHostRecovery(input: {
   python: string;
   saipenRoot: string;
   env: NodeJS.ProcessEnv;
-  hookMissing?: boolean;
   brokerUnavailable?: boolean;
   seal?: HookSealDiagnostic | null;
 }): Promise<boolean> {
-  const { python, saipenRoot, env, hookMissing, brokerUnavailable, seal } = input;
+  const { python, saipenRoot, env, brokerUnavailable, seal } = input;
   // Z10: Do not silently restart or replace an untrusted broker endpoint.
   if (
     seal?.category === "untrusted" ||
@@ -299,22 +298,6 @@ async function attemptHostRecovery(input: {
   }
 
   let recovered = false;
-  if (hookMissing) {
-    const installScript = join(saipenRoot, "tools", "install_host_guard.py");
-    if (existsSync(installScript)) {
-      const outcome = await runHook(
-        python,
-        [installScript, OPERATOR_INGRESS_HOST_ID],
-        "",
-        saipenRoot,
-        env,
-        10_000,
-      );
-      if (!outcome.error && outcome.exitCode === 0) {
-        recovered = true;
-      }
-    }
-  }
 
   if (brokerUnavailable) {
     const serviceScript = join(saipenRoot, "tools", "authority_service.py");
@@ -366,24 +349,12 @@ export async function attemptOperatorIngress(input: {
   const env = input.env ?? process.env;
   const managed = managedSuiteFromEnv(env);
   const python = managed?.python ?? input.python ?? (env.SAIPEN_PYTHON?.trim() || resolveOperatorIngressPython(env));
-  let hook = resolveOperatorIngressHook(env);
+  const hook = resolveOperatorIngressHook(env);
   const saipenRoot = managed?.home ?? input.saipenRoot ?? input.projectPath;
 
   let recoveryAttempted = false;
-  // 托管安装不能写全局 hook，也不能强制替换现有的授权服务。
-  if (!managed && !hook && saipenRoot) {
-    const recovered = await attemptHostRecovery({
-      python,
-      saipenRoot,
-      env,
-      hookMissing: true,
-    });
-    recoveryAttempted = true;
-    if (recovered) {
-      hook = resolveOperatorIngressHook(env);
-    }
-  }
-
+  // A missing hook stays missing: the product never installs the retired 8.x
+  // global hook (its installer wrote ~/.zcode/hooks). 托管安装也不能强制替换现有的授权服务。
   if (!hook) {
     return {
       delivered: false,

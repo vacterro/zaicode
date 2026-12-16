@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { homedir } from "node:os";
 import { managedSuiteFromEnv, saipenChildEnvironment } from "@zcode/shared/node";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { applyExecutionTextEnv, applyWindowsPythonNoWindowEnv, prepareWindowsJobAttachment } from "@zcode/adapters";
 
@@ -42,23 +42,7 @@ export function resolveOperatorIngressPython(env: NodeJS.ProcessEnv = process.en
   if (managed) return managed.python;
   const declared = env.SAIPEN_PYTHON?.trim();
   if (declared && existsSync(declared)) return declared;
-  if (process.platform === "win32") {
-    const machineRoot = "C:\\ProgramData\\SAI\\SAIPEN\\python";
-    try {
-      const dirs = readdirSync(machineRoot, { withFileTypes: true })
-        .filter((entry) => entry.isDirectory())
-        .map((entry) => entry.name)
-        .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
-      for (const dir of dirs) {
-        const candidate = join(machineRoot, dir, "python.exe");
-        if (existsSync(candidate)) return candidate;
-      }
-    } catch {
-      // Fallback to legacy path / PATH python.
-    }
-    const machine = "C:\\ProgramData\\SAI\\SAIPEN\\python\\3.11.9-64\\python.exe";
-    if (existsSync(machine)) return machine;
-  }
+  // SAIPEN 8.x is retired: no machine-wide (ProgramData) 8.x Python.
   return "python";
 }
 

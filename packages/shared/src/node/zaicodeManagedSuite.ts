@@ -51,7 +51,12 @@ export function saipenChildEnvironment(env: NodeJS.ProcessEnv = process.env): No
   };
 }
 
-/** The launcher inside SAIPEN_HOME, with the machine installation as fallback. */
+/**
+ * The legacy (8.x) launcher inside an explicit SAIPEN_HOME, or null.
+ * SAIPEN 8.x is retired: there is no machine-wide fallback any more, so a
+ * restored machine-wide 8.x install (ProgramData) is never picked up behind the operator's
+ * back. SAIPEN 0.0.1 is reached by its own path (resolveSaipen0Executable).
+ */
 export function resolveSaipenLauncher(
   home: string | null,
   platform: NodeJS.Platform = process.platform,
@@ -63,10 +68,6 @@ export function resolveSaipenLauncher(
   if (home) {
     const candidate = join(home, "bin", name);
     if (existsSync(candidate)) return candidate;
-  }
-  if (platform === "win32") {
-    const machine = `C:\\ProgramData\\SAI\\SAIPEN\\bin\\${name}`;
-    if (existsSync(machine)) return machine;
   }
   return null;
 }

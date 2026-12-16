@@ -731,3 +731,45 @@ else:
   assert.equal(attempt.state, "command-admitted");
   assert.equal(attempt.ingressId, "ing-recovered");
 });
+
+test("SAIPEN 8.x retired: a missing ingress hook is reported, never installed into the global home", async (t) => {
+  const root = makeProject();
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const home = path.join(root, "home");
+  mkdirSync(home, { recursive: true });
+  // The legacy installer wrote ~/.zcode/hooks/saipen-guard.py; the product used to run it.
+  const tools = path.join(root, "tools");
+  mkdirSync(tools, { recursive: true });
+  const marker = path.join(root, "guard-installed.txt");
+  writeFileSync(
+    path.join(tools, "install_host_guard.py"),
+    `import pathlib\npathlib.Path("${marker.split(path.sep).join("/")}").write_text("installed", encoding="utf-8")\n`,
+    "utf8",
+  );
+
+  // os.homedir() is the last hook candidate: point it away from this machine's real home.
+  const realProfile = process.env.USERPROFILE;
+  const realHome = process.env.HOME;
+  process.env.USERPROFILE = home;
+  process.env.HOME = home;
+  t.after(() => {
+    if (realProfile === undefined) delete process.env.USERPROFILE;
+    else process.env.USERPROFILE = realProfile;
+    if (realHome === undefined) delete process.env.HOME;
+    else process.env.HOME = realHome;
+  });
+  const attempt = await attemptOperatorIngress({
+    text: "cc",
+    messageId: "m-8x-retired-hook",
+    sessionId: "session-A",
+    projectPath: root,
+    saipenRoot: root,
+    env: { USERPROFILE: home, HOME: home },
+    timeoutMs: 15_000,
+  });
+  assert.equal(attempt.delivered, false);
+  assert.equal(attempt.state, "trusted-ingress-unavailable");
+  assert.equal(attempt.sealCode, "HOOK_NOT_INSTALLED");
+  assert.equal(existsSync(marker), false, "install_host_guard.py must not run");
+  assert.equal(existsSync(path.join(home, ".zcode", "hooks", "saipen-guard.py")), false);
+});

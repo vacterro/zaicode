@@ -80,10 +80,7 @@ export function resolveSaipenRuntimeFromLauncher(
   if (!toolsDir && home && existsSync(join(home, "tools", "saipen_engine", "context.py"))) {
     toolsDir = join(home, "tools");
   }
-  if (!pythonPath && process.platform === "win32") {
-    const bundled = "C:\\ProgramData\\SAI\\SAIPEN\\python\\3.14.10-64\\python.exe";
-    if (existsSync(bundled)) pythonPath = bundled;
-  }
+  // No machine-wide (ProgramData) 8.x Python: SAIPEN 8.x is retired.
   if (!pythonPath || !toolsDir || !existsSync(join(toolsDir, "saipen_engine", "context.py"))) return null;
   let protocolVersion: string | null = null;
   try {
@@ -325,11 +322,8 @@ export async function readSaipenMissionSnapshot(
     };
   }
   const home = deps.resolveHome ? await deps.resolveHome(workspacePath) : await resolveSaipenHome(workspacePath);
-  const launcher = home
-    ? (deps.resolveLauncher ?? resolveSaipenLauncher)(home)
-    : process.platform === "win32" && existsSync("C:\\ProgramData\\SAI\\SAIPEN\\bin\\saipen.cmd")
-      ? "C:\\ProgramData\\SAI\\SAIPEN\\bin\\saipen.cmd"
-      : null;
+  // A legacy project without a resolvable home stays unresolved: no machine-wide 8.x fallback.
+  const launcher = home ? (deps.resolveLauncher ?? resolveSaipenLauncher)(home) : null;
   if (!launcher) return emptyFailure(workspacePath, `SAIPEN launcher could not be resolved (home=${home ?? "none"})`, null, Date.now() - startedMs);
   const runtime = resolveSaipenRuntimeFromLauncher(launcher, home);
   if (!runtime) return emptyFailure(workspacePath, `SAIPEN Python runtime or saipen_engine.context could not be resolved from ${launcher}`, null, Date.now() - startedMs);
