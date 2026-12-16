@@ -11432,6 +11432,8 @@ const messages: Record<string,string> = {
   "zaicode.commonTools.workersTitle": "WORKERS panel (a workerek rejtve is futnak tovább)",
   "zaicode.composerWorking.connectionStateLabel": "Kapcsolat állapota",
   "zaicode.composerWorking.howLongTitle": "Mióta dolgozik ez a munkamenet",
+  "zaicode.tokenRate.estimatedTitle": "Kimeneti sebesség, amíg a modell ír, a streamelt szövegből becsülve: kb. {tokens} token {seconds} s alatt",
+  "zaicode.tokenRate.exactTitle": "A modell utolsó válaszának kimeneti sebessége a szolgáltató számlálása szerint: {tokens} token {seconds} s alatt",
   "zaicode.fontSelect.typeNamePlaceholder": "Írj be egy betűtípusnevet…",
   "zaicode.fontSelect.installedLabel": "Ezen a gépen telepítve ({count})",
   "zaicode.footerMenus.pictureWord": "Kép",

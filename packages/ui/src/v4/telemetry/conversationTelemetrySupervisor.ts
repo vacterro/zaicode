@@ -59,6 +59,7 @@ import {
 } from "@/lib/uiPerfArmsTelemetry.js";
 import type { ZCodeUiError } from "@/lib/zcodeUiError.js";
 import { resolveLegacyRuntimeModelValue } from "@/v4/telemetry/conversationPromptTelemetry.js";
+import { feedZaicodeTokenRate } from "@/zaicode/zaicodeTokenRate.js";
 
 const MAX_DEDUPE_KEYS = 2_000;
 const MAX_BUFFERED_FACTS_PER_COMMAND = 128;
@@ -794,6 +795,8 @@ export class ConversationTelemetrySupervisor {
     }
     const receivedAt = this.now();
     const foregroundAtReceipt = this.isForeground(fact.sessionId);
+    // ZAICODE tokens-per-second meter: every session's facts, before any routing.
+    feedZaicodeTokenRate(fact, receivedAt);
 
     // plan_request 只依赖真实模型网络事实，可前后台上报，也不要求本地 prompt seed。
     if (fact.kind === "model.request.status") {

@@ -11432,6 +11432,8 @@ const messages: Record<string,string> = {
   "zaicode.commonTools.workersTitle": "Панель воркеров (воркеры работают, пока скрыта)",
   "zaicode.composerWorking.connectionStateLabel": "Состояние соединения",
   "zaicode.composerWorking.howLongTitle": "Как долго эта сессия работает",
+  "zaicode.tokenRate.estimatedTitle": "Скорость вывода, пока модель пишет, оценена по полученному тексту: около {tokens} токенов за {seconds} с",
+  "zaicode.tokenRate.exactTitle": "Скорость вывода последнего ответа модели по подсчёту провайдера: {tokens} токенов за {seconds} с",
   "zaicode.fontSelect.typeNamePlaceholder": "Введите имя шрифта...",
   "zaicode.fontSelect.installedLabel": "Установлено на этом компьютере ({count})",
   "zaicode.footerMenus.pictureWord": "Картинка",

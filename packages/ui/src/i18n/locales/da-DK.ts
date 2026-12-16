@@ -11432,6 +11432,8 @@ const messages: Record<string,string> = {
   "zaicode.commonTools.workersTitle": "WORKERS-panel (workers kører videre, mens det er skjult)",
   "zaicode.composerWorking.connectionStateLabel": "Forbindelsesstatus",
   "zaicode.composerWorking.howLongTitle": "Hvor længe denne session har arbejdet",
+  "zaicode.tokenRate.estimatedTitle": "Outputhastighed mens modellen skriver, anslået ud fra den streamede tekst: omkring {tokens} tokens på {seconds} s",
+  "zaicode.tokenRate.exactTitle": "Outputhastighed for modellens seneste svar ifølge udbyderens optælling: {tokens} tokens på {seconds} s",
   "zaicode.fontSelect.typeNamePlaceholder": "Skriv et skrifttypenavn...",
   "zaicode.fontSelect.installedLabel": "Installeret på denne computer ({count})",
   "zaicode.footerMenus.pictureWord": "Billede",

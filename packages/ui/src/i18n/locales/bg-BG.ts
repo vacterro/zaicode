@@ -11432,6 +11432,8 @@ const messages: Record<string,string> = {
   "zaicode.commonTools.workersTitle": "Панел WORKERS (работниците продължават да работят, докато са скрити)",
   "zaicode.composerWorking.connectionStateLabel": "Състояние на връзката",
   "zaicode.composerWorking.howLongTitle": "От колко време работи тази сесия",
+  "zaicode.tokenRate.estimatedTitle": "Скорост на изхода, докато моделът пише, оценена по получения текст: около {tokens} токена за {seconds} s",
+  "zaicode.tokenRate.exactTitle": "Скорост на изхода на последния отговор на модела по отчет на доставчика: {tokens} токена за {seconds} s",
   "zaicode.fontSelect.typeNamePlaceholder": "Въведи име на шрифт...",
   "zaicode.fontSelect.installedLabel": "Инсталирани на този компютър ({count})",
   "zaicode.footerMenus.pictureWord": "Снимка",

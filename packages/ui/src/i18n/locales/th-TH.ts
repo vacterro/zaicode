@@ -11432,6 +11432,8 @@ const messages: Record<string,string> = {
   "zaicode.commonTools.workersTitle": "แผง WORKERS (เวิร์กเกอร์ยังทำงานต่อแม้ซ่อนอยู่)",
   "zaicode.composerWorking.connectionStateLabel": "สถานะการเชื่อมต่อ",
   "zaicode.composerWorking.howLongTitle": "เซสชันนี้ทำงานมานานแค่ไหน",
+  "zaicode.tokenRate.estimatedTitle": "ความเร็วเอาต์พุตขณะโมเดลเขียน ประมาณจากข้อความที่สตรีมมา: ราว {tokens} โทเคนใน {seconds} วินาที",
+  "zaicode.tokenRate.exactTitle": "ความเร็วเอาต์พุตของคำตอบล่าสุดของโมเดล ตามการนับของผู้ให้บริการ: {tokens} โทเคนใน {seconds} วินาที",
   "zaicode.fontSelect.typeNamePlaceholder": "พิมพ์ชื่อฟอนต์...",
   "zaicode.fontSelect.installedLabel": "ติดตั้งบนคอมพิวเตอร์นี้ ({count})",
   "zaicode.footerMenus.pictureWord": "รูปภาพ",

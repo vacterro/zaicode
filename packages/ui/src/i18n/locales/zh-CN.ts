@@ -11987,6 +11987,8 @@ const zhCN: Record<string, string> = {
   "zaicode.commonTools.workersTitle": "WORKERS 面板（隐藏时 worker 继续运行）",
   "zaicode.composerWorking.connectionStateLabel": "连接状态",
   "zaicode.composerWorking.howLongTitle": "这个会话已经工作了多久",
+  "zaicode.tokenRate.estimatedTitle": "模型输出时的生成速度（按已接收文本估算）：约 {tokens} 个 token / {seconds} 秒",
+  "zaicode.tokenRate.exactTitle": "上一条模型回复的生成速度（按提供方统计）：{tokens} 个 token / {seconds} 秒",
   "zaicode.fontSelect.typeNamePlaceholder": "输入字体名称…",
   "zaicode.fontSelect.installedLabel": "本机已安装（{count}）",
   "zaicode.footerMenus.pictureWord": "图片",

@@ -11432,6 +11432,8 @@ const messages: Record<string,string> = {
   "zaicode.commonTools.workersTitle": "لوحة WORKERS (العاملون يستمرون في العمل وهي مخفية)",
   "zaicode.composerWorking.connectionStateLabel": "حالة الاتصال",
   "zaicode.composerWorking.howLongTitle": "منذ متى وهذه الجلسة تعمل",
+  "zaicode.tokenRate.estimatedTitle": "سرعة الإخراج أثناء كتابة النموذج، مقدّرة من النص المتدفق: نحو {tokens} رمزًا خلال {seconds} ث",
+  "zaicode.tokenRate.exactTitle": "سرعة إخراج آخر رد للنموذج حسب عدّ المزوّد: {tokens} رمزًا خلال {seconds} ث",
   "zaicode.fontSelect.typeNamePlaceholder": "اكتب اسم خط...",
   "zaicode.fontSelect.installedLabel": "المثبتة على هذا الكمبيوتر ({count})",
   "zaicode.footerMenus.pictureWord": "صورة",

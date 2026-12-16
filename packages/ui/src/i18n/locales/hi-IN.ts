@@ -11432,6 +11432,8 @@ const messages: Record<string,string> = {
   "zaicode.commonTools.workersTitle": "WORKERS पैनल (छिपे रहने पर भी वर्कर चलते रहते हैं)",
   "zaicode.composerWorking.connectionStateLabel": "कनेक्शन स्थिति",
   "zaicode.composerWorking.howLongTitle": "यह सेशन कितनी देर से काम कर रहा है",
+  "zaicode.tokenRate.estimatedTitle": "मॉडल के लिखते समय आउटपुट गति, स्ट्रीम हुए टेक्स्ट से अनुमानित: लगभग {seconds} से. में {tokens} टोकन",
+  "zaicode.tokenRate.exactTitle": "मॉडल के पिछले उत्तर की आउटपुट गति, प्रदाता की गिनती के अनुसार: {seconds} से. में {tokens} टोकन",
   "zaicode.fontSelect.typeNamePlaceholder": "फ़ॉन्ट नाम टाइप करें...",
   "zaicode.fontSelect.installedLabel": "इस कंप्यूटर पर इंस्टॉल ({count})",
   "zaicode.footerMenus.pictureWord": "तस्वीर",

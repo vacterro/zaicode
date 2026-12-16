@@ -11433,6 +11433,8 @@ const messages: Record<string,string> = {
   "zaicode.commonTools.workersTitle": "Panel WORKERS (workeri bežia aj skrytí)",
   "zaicode.composerWorking.connectionStateLabel": "Stav pripojenia",
   "zaicode.composerWorking.howLongTitle": "Ako dlho táto relácia pracuje",
+  "zaicode.tokenRate.estimatedTitle": "Rýchlosť výstupu počas písania modelu, odhadnutá zo streamovaného textu: asi {tokens} tokenov za {seconds} s",
+  "zaicode.tokenRate.exactTitle": "Rýchlosť výstupu poslednej odpovede modelu podľa počtu poskytovateľa: {tokens} tokenov za {seconds} s",
   "zaicode.fontSelect.typeNamePlaceholder": "Napíšte názov písma...",
   "zaicode.fontSelect.installedLabel": "Nainštalované v tomto počítači ({count})",
   "zaicode.footerMenus.pictureWord": "Obrázok",

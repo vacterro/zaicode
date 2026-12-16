@@ -11432,6 +11432,8 @@ const messages: Record<string,string> = {
   "zaicode.commonTools.workersTitle": "WORKERS パネル（非表示中もワーカーは動作します）",
   "zaicode.composerWorking.connectionStateLabel": "接続状態",
   "zaicode.composerWorking.howLongTitle": "このセッションの作業時間",
+  "zaicode.tokenRate.estimatedTitle": "モデルが書いている間の出力速度（受信テキストからの推定）: 約 {tokens} トークン / {seconds} 秒",
+  "zaicode.tokenRate.exactTitle": "直近のモデル応答の出力速度（プロバイダーの集計）: {tokens} トークン / {seconds} 秒",
   "zaicode.fontSelect.typeNamePlaceholder": "フォント名を入力...",
   "zaicode.fontSelect.installedLabel": "このコンピューターにインストール済み（{count}）",
   "zaicode.footerMenus.pictureWord": "画像",

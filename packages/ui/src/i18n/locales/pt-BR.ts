@@ -11433,6 +11433,8 @@ const messages: Record<string,string> = {
   "zaicode.commonTools.workersTitle": "Painel WORKERS (os workers continuam rodando enquanto escondidos)",
   "zaicode.composerWorking.connectionStateLabel": "Estado da conexão",
   "zaicode.composerWorking.howLongTitle": "Há quanto tempo esta sessão está trabalhando",
+  "zaicode.tokenRate.estimatedTitle": "Velocidade de saída enquanto o modelo escreve, estimada pelo texto recebido: cerca de {tokens} tokens em {seconds} s",
+  "zaicode.tokenRate.exactTitle": "Velocidade de saída da última resposta do modelo pela contagem do provedor: {tokens} tokens em {seconds} s",
   "zaicode.fontSelect.typeNamePlaceholder": "Digite o nome de uma fonte...",
   "zaicode.fontSelect.installedLabel": "Instaladas neste computador ({count})",
   "zaicode.footerMenus.pictureWord": "Imagem",

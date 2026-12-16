@@ -11432,6 +11432,8 @@ const messages: Record<string,string> = {
   "zaicode.commonTools.workersTitle": "Panel WORKERS (los trabajadores siguen funcionando mientras está oculto)",
   "zaicode.composerWorking.connectionStateLabel": "Estado de conexión",
   "zaicode.composerWorking.howLongTitle": "Cuánto lleva trabajando esta sesión",
+  "zaicode.tokenRate.estimatedTitle": "Velocidad de salida mientras el modelo escribe, estimada a partir del texto recibido: unos {tokens} tokens en {seconds} s",
+  "zaicode.tokenRate.exactTitle": "Velocidad de salida de la última respuesta del modelo según el recuento del proveedor: {tokens} tokens en {seconds} s",
   "zaicode.fontSelect.typeNamePlaceholder": "Escribe un nombre de fuente...",
   "zaicode.fontSelect.installedLabel": "Instaladas en este equipo ({count})",
   "zaicode.footerMenus.pictureWord": "Imagen",

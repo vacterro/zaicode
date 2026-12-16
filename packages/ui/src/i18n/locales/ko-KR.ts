@@ -11432,6 +11432,8 @@ const messages: Record<string,string> = {
   "zaicode.commonTools.workersTitle": "WORKERS 패널 (숨겨져도 워커는 계속 실행)",
   "zaicode.composerWorking.connectionStateLabel": "연결 상태",
   "zaicode.composerWorking.howLongTitle": "이 세션이 작업한 시간",
+  "zaicode.tokenRate.estimatedTitle": "모델이 작성하는 동안의 출력 속도(수신된 텍스트로 추정): 약 {tokens}토큰 / {seconds}초",
+  "zaicode.tokenRate.exactTitle": "마지막 모델 응답의 출력 속도(제공자 집계): {tokens}토큰 / {seconds}초",
   "zaicode.fontSelect.typeNamePlaceholder": "글꼴 이름 입력...",
   "zaicode.fontSelect.installedLabel": "이 컴퓨터에 설치됨 ({count})",
   "zaicode.footerMenus.pictureWord": "사진",

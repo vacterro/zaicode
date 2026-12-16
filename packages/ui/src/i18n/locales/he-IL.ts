@@ -11432,6 +11432,8 @@ const messages: Record<string,string> = {
   "zaicode.commonTools.workersTitle": "פאנל WORKERS (העובדים ממשיכים לרוץ כשהם מוסתרים)",
   "zaicode.composerWorking.connectionStateLabel": "מצב החיבור",
   "zaicode.composerWorking.howLongTitle": "כמה זמן הסשן הזה עובד",
+  "zaicode.tokenRate.estimatedTitle": "מהירות הפלט בזמן שהמודל כותב, הערכה לפי הטקסט שהוזרם: כ-{tokens} טוקנים ב-{seconds} ש׳",
+  "zaicode.tokenRate.exactTitle": "מהירות הפלט של התשובה האחרונה של המודל לפי ספירת הספק: {tokens} טוקנים ב-{seconds} ש׳",
   "zaicode.fontSelect.typeNamePlaceholder": "הקלד שם גופן...",
   "zaicode.fontSelect.installedLabel": "מותקנים במחשב הזה ({count})",
   "zaicode.footerMenus.pictureWord": "תמונה",

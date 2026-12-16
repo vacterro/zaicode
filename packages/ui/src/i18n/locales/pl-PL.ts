@@ -11433,6 +11433,8 @@ const messages: Record<string,string> = {
   "zaicode.commonTools.workersTitle": "Panel WORKERS (workery działają dalej, gdy panel jest ukryty)",
   "zaicode.composerWorking.connectionStateLabel": "Stan połączenia",
   "zaicode.composerWorking.howLongTitle": "Jak długo ta sesja pracuje",
+  "zaicode.tokenRate.estimatedTitle": "Szybkość wyjścia podczas pisania modelu, oszacowana ze strumieniowanego tekstu: około {tokens} tokenów w {seconds} s",
+  "zaicode.tokenRate.exactTitle": "Szybkość wyjścia ostatniej odpowiedzi modelu według zliczenia dostawcy: {tokens} tokenów w {seconds} s",
   "zaicode.fontSelect.typeNamePlaceholder": "Wpisz nazwę czcionki...",
   "zaicode.fontSelect.installedLabel": "Zainstalowane na tym komputerze ({count})",
   "zaicode.footerMenus.pictureWord": "Obraz",

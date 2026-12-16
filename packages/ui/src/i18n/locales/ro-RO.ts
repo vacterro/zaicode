@@ -11432,6 +11432,8 @@ const messages: Record<string,string> = {
   "zaicode.commonTools.workersTitle": "Panoul WORKERS (workerii continuă să ruleze când e ascuns)",
   "zaicode.composerWorking.connectionStateLabel": "Starea conexiunii",
   "zaicode.composerWorking.howLongTitle": "De cât timp lucrează această sesiune",
+  "zaicode.tokenRate.estimatedTitle": "Viteza de ieșire cât timp modelul scrie, estimată din textul transmis: aproximativ {tokens} tokenuri în {seconds} s",
+  "zaicode.tokenRate.exactTitle": "Viteza de ieșire a ultimului răspuns al modelului, după numărătoarea furnizorului: {tokens} tokenuri în {seconds} s",
   "zaicode.fontSelect.typeNamePlaceholder": "Scrie un nume de font...",
   "zaicode.fontSelect.installedLabel": "Instalate pe acest computer ({count})",
   "zaicode.footerMenus.pictureWord": "Imagine",

@@ -11432,6 +11432,8 @@ const messages: Record<string,string> = {
   "zaicode.commonTools.workersTitle": "TÖÖTAJATE paneel (töötajad töötavad peidetuna edasi)",
   "zaicode.composerWorking.connectionStateLabel": "Ühenduse olek",
   "zaicode.composerWorking.howLongTitle": "Kui kaua see seanss on töötanud",
+  "zaicode.tokenRate.estimatedTitle": "Väljundi kiirus mudeli kirjutamise ajal, hinnatud voogedastatud tekstist: umbes {tokens} tokenit {seconds} s jooksul",
+  "zaicode.tokenRate.exactTitle": "Mudeli viimase vastuse väljundi kiirus pakkuja loenduse järgi: {tokens} tokenit {seconds} s jooksul",
   "zaicode.fontSelect.typeNamePlaceholder": "Sisestage fondi nimi...",
   "zaicode.fontSelect.installedLabel": "Sellesse arvutisse paigaldatud ({count})",
   "zaicode.footerMenus.pictureWord": "Pilt",

@@ -11433,6 +11433,8 @@ const messages: Record<string,string> = {
   "zaicode.commonTools.workersTitle": "WORKERS-paneeli (työt jatkuvat, vaikka paneeli on piilotettu)",
   "zaicode.composerWorking.connectionStateLabel": "Yhteyden tila",
   "zaicode.composerWorking.howLongTitle": "Kuinka kauan tämä istunto on työskennellyt",
+  "zaicode.tokenRate.estimatedTitle": "Tulostusnopeus mallin kirjoittaessa, arvioitu suoratoistetusta tekstistä: noin {tokens} tokenia {seconds} sekunnissa",
+  "zaicode.tokenRate.exactTitle": "Mallin viimeisen vastauksen tulostusnopeus palveluntarjoajan laskemana: {tokens} tokenia {seconds} sekunnissa",
   "zaicode.fontSelect.typeNamePlaceholder": "Kirjoita fontin nimi...",
   "zaicode.fontSelect.installedLabel": "Asennettu tälle tietokoneelle ({count})",
   "zaicode.footerMenus.pictureWord": "Kuva",

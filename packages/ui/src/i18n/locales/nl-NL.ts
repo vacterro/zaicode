@@ -11433,6 +11433,8 @@ const messages: Record<string,string> = {
   "zaicode.commonTools.workersTitle": "WORKERS-paneel (workers blijven draaien terwijl ze verborgen zijn)",
   "zaicode.composerWorking.connectionStateLabel": "Verbindingsstatus",
   "zaicode.composerWorking.howLongTitle": "Hoe lang deze sessie al bezig is",
+  "zaicode.tokenRate.estimatedTitle": "Uitvoersnelheid terwijl het model schrijft, geschat uit de gestreamde tekst: ongeveer {tokens} tokens in {seconds} s",
+  "zaicode.tokenRate.exactTitle": "Uitvoersnelheid van het laatste modelantwoord volgens de telling van de provider: {tokens} tokens in {seconds} s",
   "zaicode.fontSelect.typeNamePlaceholder": "Typ een lettertypenaam...",
   "zaicode.fontSelect.installedLabel": "Geïnstalleerd op deze computer ({count})",
   "zaicode.footerMenus.pictureWord": "Afbeelding",

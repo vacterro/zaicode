@@ -11432,6 +11432,8 @@ const messages: Record<string,string> = {
   "zaicode.commonTools.workersTitle": "Bảng WORKERS (worker vẫn chạy khi ẩn)",
   "zaicode.composerWorking.connectionStateLabel": "Trạng thái kết nối",
   "zaicode.composerWorking.howLongTitle": "Phiên này đã làm việc bao lâu",
+  "zaicode.tokenRate.estimatedTitle": "Tốc độ đầu ra khi mô hình đang viết, ước tính từ văn bản truyền về: khoảng {tokens} token trong {seconds} giây",
+  "zaicode.tokenRate.exactTitle": "Tốc độ đầu ra của câu trả lời gần nhất, theo số đếm của nhà cung cấp: {tokens} token trong {seconds} giây",
   "zaicode.fontSelect.typeNamePlaceholder": "Nhập tên phông chữ...",
   "zaicode.fontSelect.installedLabel": "Đã cài trên máy này ({count})",
   "zaicode.footerMenus.pictureWord": "Hình ảnh",

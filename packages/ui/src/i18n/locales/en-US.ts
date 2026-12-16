@@ -12325,6 +12325,8 @@ const enUS: Record<string, string> = {
   "zaicode.commonTools.workersTitle": "WORKERS panel (workers keep running while hidden)",
   "zaicode.composerWorking.connectionStateLabel": "Connection state",
   "zaicode.composerWorking.howLongTitle": "How long this session has been working",
+  "zaicode.tokenRate.estimatedTitle": "Output speed while the model writes, estimated from the streamed text: about {tokens} tokens in {seconds} s",
+  "zaicode.tokenRate.exactTitle": "Output speed of the last model reply, counted by the provider: {tokens} tokens in {seconds} s",
   "zaicode.fontSelect.typeNamePlaceholder": "Type a font name...",
   "zaicode.fontSelect.installedLabel": "Installed on this computer ({count})",
   "zaicode.footerMenus.pictureWord": "Picture",

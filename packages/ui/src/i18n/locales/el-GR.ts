@@ -11433,6 +11433,8 @@ const messages: Record<string,string> = {
   "zaicode.commonTools.workersTitle": "Πάνελ WORKERS (οι εργάτες συνεχίζουν να τρέχουν όταν είναι κρυμμένοι)",
   "zaicode.composerWorking.connectionStateLabel": "Κατάσταση σύνδεσης",
   "zaicode.composerWorking.howLongTitle": "Πόση ώρα δουλεύει αυτή η συνεδρία",
+  "zaicode.tokenRate.estimatedTitle": "Ταχύτητα εξόδου όσο γράφει το μοντέλο, εκτίμηση από το κείμενο της ροής: περίπου {tokens} tokens σε {seconds} s",
+  "zaicode.tokenRate.exactTitle": "Ταχύτητα εξόδου της τελευταίας απάντησης του μοντέλου κατά την καταμέτρηση του παρόχου: {tokens} tokens σε {seconds} s",
   "zaicode.fontSelect.typeNamePlaceholder": "Πληκτρολογήστε όνομα γραμματοσειράς...",
   "zaicode.fontSelect.installedLabel": "Εγκατεστημένες σε αυτόν τον υπολογιστή ({count})",
   "zaicode.footerMenus.pictureWord": "Εικόνα",

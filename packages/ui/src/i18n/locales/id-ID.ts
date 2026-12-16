@@ -11432,6 +11432,8 @@ const messages: Record<string,string> = {
   "zaicode.commonTools.workersTitle": "Panel WORKERS (pekerja tetap berjalan saat tersembunyi)",
   "zaicode.composerWorking.connectionStateLabel": "Status koneksi",
   "zaicode.composerWorking.howLongTitle": "Sudah berapa lama sesi ini bekerja",
+  "zaicode.tokenRate.estimatedTitle": "Kecepatan keluaran saat model menulis, diperkirakan dari teks yang dialirkan: sekitar {tokens} token dalam {seconds} dtk",
+  "zaicode.tokenRate.exactTitle": "Kecepatan keluaran balasan model terakhir menurut hitungan penyedia: {tokens} token dalam {seconds} dtk",
   "zaicode.fontSelect.typeNamePlaceholder": "Ketik nama font...",
   "zaicode.fontSelect.installedLabel": "Terpasang di komputer ini ({count})",
   "zaicode.footerMenus.pictureWord": "Gambar",

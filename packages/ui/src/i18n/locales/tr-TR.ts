@@ -11432,6 +11432,8 @@ const messages: Record<string,string> = {
   "zaicode.commonTools.workersTitle": "WORKERS paneli (çalışanlar gizliyken çalışmaya devam eder)",
   "zaicode.composerWorking.connectionStateLabel": "Bağlantı durumu",
   "zaicode.composerWorking.howLongTitle": "Bu oturum ne kadar süredir çalışıyor",
+  "zaicode.tokenRate.estimatedTitle": "Model yazarken çıktı hızı, akışla gelen metinden tahmin: yaklaşık {seconds} sn’de {tokens} token",
+  "zaicode.tokenRate.exactTitle": "Modelin son yanıtının çıktı hızı, sağlayıcının sayımına göre: {seconds} sn’de {tokens} token",
   "zaicode.fontSelect.typeNamePlaceholder": "Yazı tipi adı yaz...",
   "zaicode.fontSelect.installedLabel": "Bu bilgisayarda yüklü ({count})",
   "zaicode.footerMenus.pictureWord": "Resim",

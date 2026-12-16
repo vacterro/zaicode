@@ -11433,6 +11433,8 @@ const messages: Record<string,string> = {
   "zaicode.commonTools.workersTitle": "WORKERS ploča (radnici nastavljaju raditi dok je skrivena)",
   "zaicode.composerWorking.connectionStateLabel": "Stanje veze",
   "zaicode.composerWorking.howLongTitle": "Koliko dugo ova sesija radi",
+  "zaicode.tokenRate.estimatedTitle": "Brzina izlaza dok model piše, procijenjena iz strujanog teksta: oko {tokens} tokena u {seconds} s",
+  "zaicode.tokenRate.exactTitle": "Brzina izlaza posljednjeg odgovora modela prema brojanju pružatelja: {tokens} tokena u {seconds} s",
   "zaicode.fontSelect.typeNamePlaceholder": "Upiši naziv fonta...",
   "zaicode.fontSelect.installedLabel": "Instalirano na ovom računalu ({count})",
   "zaicode.footerMenus.pictureWord": "Slika",

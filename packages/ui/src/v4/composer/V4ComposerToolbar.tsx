@@ -50,6 +50,7 @@ import { useZaicodeComposerPrefs } from "@/zaicode/zaicodeComposerPrefs.js";
 import { Button } from "@/components/ui/button.js";
 import { cn } from "@/components/lib/utils.js";
 import { ChatContextUsage } from "@/chat-input-toolbar/display.js";
+import { ZaicodeTokenRateMeter } from "@/zaicode/ZaicodeTokenRateMeter.js";
 import {
   hasChatCodingPlanUsageRemaining,
   type ChatCodingPlanUsageRemainingConfig,
@@ -384,6 +385,7 @@ function V4ComposerModelControlsImpl({
   modelSelectionView = null,
   modelSelectionState = MODEL_SELECTION_LOADING_STATE,
   modelSelectionReload,
+  sessionId,
   provider,
   isMobileViewport = false,
   draftMode = false,
@@ -1064,6 +1066,7 @@ function V4ComposerModelControlsImpl({
         data-usage-max={usage?.contextWindow?.maxTokens ?? ""}
         className="hidden"
       />
+      <ZaicodeTokenRateMeter sessionId={sessionId} />
       <ChatContextUsage
         codingPlanUsageRemaining={codingPlanUsageRemaining}
         taskUsage={taskUsage}
