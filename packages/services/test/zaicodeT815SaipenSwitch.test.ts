@@ -15,6 +15,7 @@ import { readSaipenPersistentGrant } from "../src/zaicode/zaicodeSaipenGrant.js"
 import { querySaipenOwnership } from "../src/zaicode/zaicodeSaipenOwnership.js";
 import { captureSaipenSource } from "../src/zaicode/zaicodeSaipenSourceIngress.js";
 import { readSaipenAuditLayer } from "../src/zaicode/zaicodeSaipenAuditLayer.js";
+import { readSaipenMissionSnapshot } from "../src/zaicode/zaicodeSaipenMissionCard.js";
 import {
   createZaicodeQualityMirror,
   type ZaicodeQualityMirrorPayload,
@@ -139,4 +140,32 @@ test("T815-H4: the agent hears about the switch when it changes, in both directi
   await mirror.sync("ws", push);
   assert.deepEqual(pushes.at(-1), { policy: null, saipen }, "switching it back on is told as well");
   assert.equal(pushes.length, 2);
+});
+
+test("T815-H5: switched off, a SAIPEN 0.x store (canonical or transitional) is a plain project and the binary is never asked", async () => {
+  const canonical = mkdtempSync(join(tmpdir(), "zaicode-t815-"));
+  const transitional = mkdtempSync(join(tmpdir(), "zaicode-t815-"));
+  roots.push(canonical, transitional);
+  mkdirSync(join(canonical, ".saipen"));
+  writeFileSync(join(canonical, ".saipen", "format"), "saipen-rebirth 1\n");
+  mkdirSync(join(transitional, ".saipen0"));
+  const asked: string[] = [];
+  const saipen0 = {
+    exe: "saipen.exe",
+    run: async (_exe: string, _args: string[], cwd: string) => {
+      asked.push(cwd);
+      throw new Error("the binary must not be asked");
+    },
+  };
+  for (const root of [canonical, transitional]) {
+    assert.equal(projectHasSaipen0(root), true, "on: the 0.x store governs");
+    setZaicodeSaipenSwitchReader(() => off(root));
+    assert.equal(projectHasSaipen0(root), false);
+    assert.equal(projectHasSaipen(root), false, "off is not a fall back to the 8.x layer");
+    const mission = await readSaipenMissionSnapshot(root, {}, { saipen0 });
+    assert.equal(mission.governed, false);
+    assert.equal(mission.ok, true);
+    setZaicodeSaipenSwitchReader(null);
+  }
+  assert.deepEqual(asked, []);
 });
