@@ -207,3 +207,39 @@ test("a failing writer does not wedge the queue for the next one", async () => {
     await cleanup();
   }
 });
+
+test("an event raised inside a locked step reaches the lock through runDetached, after the step", async () => {
+  const { store, cleanup } = await workspace();
+  try {
+    // An event listener runs in the async context that raised the event. A
+    // session turn started by a Director step raises its terminal event there,
+    // with the step's held-set (the packaged fleet lost every executor reply).
+    const listeners: Array<() => void> = [];
+    const order: string[] = [];
+    let inherited!: Promise<string>;
+    let detached!: Promise<unknown>;
+    listeners.push(() => {
+      inherited = store.withCampaign("ap-1", () => {
+        order.push("inherited");
+      }).then(() => "admitted", (error: Error) => error.message);
+    });
+    listeners.push(() => {
+      detached = store.runDetached(() =>
+        store.withCampaign("ap-1", () => {
+          order.push("detached");
+        }),
+      );
+    });
+    await store.withCampaign("ap-1", async () => {
+      order.push("step:start");
+      await new Promise((done) => setTimeout(done, 5));
+      for (const listener of listeners) listener();
+      order.push("step:end");
+    });
+    assert.match(await inherited, /not reentrant/);
+    await detached;
+    assert.deepEqual(order, ["step:start", "step:end", "detached"]);
+  } finally {
+    await cleanup();
+  }
+});

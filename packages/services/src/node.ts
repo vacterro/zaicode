@@ -2997,7 +2997,13 @@ export function createLocalServices(options: {
   // completions (not just queued audit jobs) into watching Director campaigns.
   // Skips Director's own A3/Quick3 audit wave sessions so it never self-triggers.
   const directorSessionTurnDisposable = zcodeTaskIndexSyncer.onSessionTerminalEvent((event) => {
-    void (async () => {
+    // The syncer raises this event in the async context of whatever started the
+    // turn or the sync: for a Director handoff, a step that holds a campaign
+    // lock. AsyncLocalStorage would hand the listener that step's held-set:
+    // withCampaign then refused the admission as reentrant and the executor's
+    // reply was lost (the fleet sat in WAITING_EXECUTOR). The listener is not
+    // part of the locked work; the lock queue still serializes it.
+    void zaicodeDirectorStore.runDetached(async () => {
       try {
         const workspaceKey = resolveWorkspaceKey({
           workspacePath: event.target.workspacePath,
@@ -3105,7 +3111,7 @@ export function createLocalServices(options: {
       } catch (error) {
         zaicodeLogger.warn("ZAICODE Director session turn admission failed", error);
       }
-    })();
+    });
   });
   providerProvisioningDisposers.push(() => directorSessionTurnDisposable.dispose());
   providerProvisioningDisposers.push(directorPreferencesWakeDisposable);
