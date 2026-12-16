@@ -187,8 +187,99 @@ function buildWorkspaceHookCandidatePaths(directories: readonly string[]): strin
 }
 
 /** `.claude/settings.local.json`: Claude Code's per-project hook file (SAIPEN 0.x writes it). */
-function isClaudeLocalSettingsPath(path: string): boolean {
+export function isClaudeLocalSettingsPath(path: string): boolean {
   return basename(path) === "settings.local.json" && basename(dirname(path)) === ".claude";
+}
+
+/**
+ * The directory a hook config file's relative paths belong to. `.zcode/config.json`
+ * and `.claude/settings.local.json` both describe the project that holds the dot
+ * folder (Claude runs its project hooks from the project root, with
+ * `CLAUDE_PROJECT_DIR` set to it); any other file belongs to its own directory.
+ * The runtime loader and the trust review both use this one rule.
+ */
+export function workspaceHookConfigBaseDir(path: string): string {
+  const configDirectory = dirname(resolve(path));
+  const name = basename(configDirectory);
+  return name === ".zcode" || (name === ".claude" && isClaudeLocalSettingsPath(path))
+    ? dirname(configDirectory)
+    : configDirectory;
+}
+
+/** Something in a Claude settings file this host does not run, reported instead of failing the file. */
+export interface WorkspaceHookIgnoredDeclaration {
+  /** e.g. `hooks.Notification` or `hooks.Stop[0].hooks[1]`. */
+  path: string;
+  reason: "unsupported_event" | "unsupported_hook_type" | "malformed_entry";
+}
+
+export interface WorkspaceHookDeclaration {
+  /** The value to validate with `workspaceHooksConfigSchema`; undefined: the file declares no hooks. */
+  hooks: unknown;
+  ignored: WorkspaceHookIgnoredDeclaration[];
+}
+
+/**
+ * THE one reading of a parsed hook config file, shared by the runtime loader
+ * (adapters `loadProjectConfigs`) and the trust review
+ * (`readWorkspaceHookProjectSources`), so the two can never disagree about
+ * which hooks a file declares (SAIHANDOFF XXVIII addendum 4).
+ *
+ * ZCode files keep their own `hooks` object, validated strictly as before.
+ * `.claude/settings.local.json` is Claude Code's settings file, not a ZCode
+ * config: only its `hooks` key is read, in Claude's shape (event names directly
+ * under `hooks`), and every other key (`permissions`, `env`, `enabledPlugins`,
+ * ...) belongs to Claude and is ignored. Claude settings have no `enabled`
+ * switch of their own: declared hooks are on unless `disableAllHooks` is true,
+ * so the wrap states that explicitly. Claude events and hook types this host
+ * does not run are left out and reported, never a reason to reject the
+ * file's supported hooks (one `Notification` hook must not cost the SAIPEN
+ * Stop hook).
+ */
+export function readWorkspaceHookDeclaration(path: string, value: unknown): WorkspaceHookDeclaration {
+  if (!isRecord(value) || value.hooks === undefined) return { hooks: undefined, ignored: [] };
+  if (!isClaudeLocalSettingsPath(path)) return { hooks: value.hooks, ignored: [] };
+  const ignored: WorkspaceHookIgnoredDeclaration[] = [];
+  if (!isRecord(value.hooks)) {
+    // Not Claude's shape: hand it to the schema so the file fails explicitly.
+    return { hooks: { events: value.hooks }, ignored };
+  }
+  const supported = new Set<string>(WORKSPACE_HOOK_EVENT_NAMES);
+  const events: Record<string, unknown> = {};
+  for (const [event, matchers] of Object.entries(value.hooks)) {
+    if (!supported.has(event)) {
+      ignored.push({ path: `hooks.${event}`, reason: "unsupported_event" });
+      continue;
+    }
+    if (!Array.isArray(matchers)) {
+      events[event] = matchers;
+      continue;
+    }
+    const kept: unknown[] = [];
+    for (const [matcherIndex, matcher] of matchers.entries()) {
+      if (!isRecord(matcher) || !Array.isArray(matcher.hooks)) {
+        kept.push(matcher);
+        continue;
+      }
+      const hooks = matcher.hooks.filter((hook, hookIndex) => {
+        const type = isRecord(hook) ? hook.type : undefined;
+        if (type === "command" || type === "process") return true;
+        ignored.push({
+          path: `hooks.${event}[${matcherIndex}].hooks[${hookIndex}]`,
+          reason: typeof type === "string" ? "unsupported_hook_type" : "malformed_entry",
+        });
+        return false;
+      });
+      if (hooks.length > 0) kept.push({ ...matcher, hooks });
+    }
+    if (kept.length > 0) events[event] = kept;
+  }
+  // Only hooks this host does not run: the file declares nothing for it.
+  if (Object.keys(events).length === 0) return { hooks: undefined, ignored };
+  return {
+    hooks: { enabled: value.disableAllHooks !== true, events },
+    ignored,
+  };
 }
 
 /**
@@ -242,10 +333,9 @@ export function createWorkspaceHookSourceInput(input: {
 }): WorkspaceHookSourceInput {
   const canonicalPath = resolve(input.path);
   const explicitProjectConfig = input.explicitProjectConfig === true;
-  const configDirectory = dirname(canonicalPath);
   return {
     canonicalPath,
-    baseDir: basename(configDirectory) === ".zcode" ? dirname(configDirectory) : configDirectory,
+    baseDir: workspaceHookConfigBaseDir(canonicalPath),
     discoveryOrder: input.discoveryOrder,
     configFileKind: explicitProjectConfig
       ? "explicit"
@@ -273,11 +363,9 @@ export async function readWorkspaceHookProjectSources(input: {
   for (const [discoveryOrder, ref] of refs.entries()) {
     try {
       const value = JSON.parse(await readFile(ref.path, "utf8")) as unknown;
-      if (!isRecord(value) || value.hooks === undefined) continue;
-      // Claude's per-project file keeps its hook events directly under `hooks`
-      // (SAIPEN 0.0.1 writes `saipen hook claude` there); ZAICODE's schema names
-      // them `events`.
-      const hooks = isClaudeLocalSettingsPath(ref.path) ? { events: value.hooks } : value.hooks;
+      // The same reading the runtime loader uses (readWorkspaceHookDeclaration).
+      const { hooks } = readWorkspaceHookDeclaration(ref.path, value);
+      if (hooks === undefined) continue;
       sources.push(
         createWorkspaceHookSourceInput({
           path: ref.path,

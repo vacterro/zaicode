@@ -68,7 +68,10 @@ test("a malformed .claude/settings.local.json is an error, never a silent drop o
     mkdirSync(join(dir, ".claude"), { recursive: true });
     writeFileSync(
       join(dir, ".claude", "settings.local.json"),
-      JSON.stringify({ hooks: { NotAnEvent: [{ hooks: [{ type: "command", command: "x" }] }] } }),
+      // A supported event in a shape no reader can run (a command hook without
+      // its command): explicit error. An event ZAICODE does not run (Claude's
+      // Notification) is left out instead: see the test below.
+      JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: "command" }] }] } }),
     );
     writeFileSync(
       join(dir, "zcode.json"),
@@ -79,6 +82,22 @@ test("a malformed .claude/settings.local.json is an error, never a silent drop o
     assert.equal(sources[0]!.configFileKind, "zcode.json");
     assert.equal(errors.length, 1);
     assert.match(errors[0]!.path, /settings\.local\.json$/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a Claude file whose only hooks are events this host does not run is no source and no error", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "zcode-claude-local-unsupported-"));
+  try {
+    mkdirSync(join(dir, ".claude"), { recursive: true });
+    writeFileSync(
+      join(dir, ".claude", "settings.local.json"),
+      JSON.stringify({ hooks: { Notification: [{ hooks: [{ type: "command", command: "x" }] }] } }),
+    );
+    const { sources, errors } = await readWorkspaceHookProjectSources({ workingDirectory: dir });
+    assert.equal(sources.length, 0);
+    assert.equal(errors.length, 0);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

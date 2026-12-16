@@ -1,12 +1,17 @@
-import { basename, dirname, isAbsolute, resolve } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { isAbsolute, resolve } from "node:path";
 import type { McpServerConfig, RuntimeConfigPatch } from "@zcode/contracts";
 import {
   createWorkspaceHookSourceInput,
   discoverWorkspaceHookConfigPaths,
+  isClaudeLocalSettingsPath,
+  readWorkspaceHookDeclaration,
+  workspaceHookConfigBaseDir,
   workspaceHooksConfigSchema,
   type WorkspaceHookSourceInput,
 } from "@zcode/shared/workspace-hook-discovery";
 import { loadFileConfig, type LoadedConfig } from "./file-config.adapter.js";
+import { parseConfigFileToRuntimePatchWithDiagnostics } from "./schema.js";
 
 const CURRENT_DIRECTORY = ".";
 
@@ -55,8 +60,8 @@ export function loadProjectConfigFile(
     workingDirectory?: string;
   } = {},
 ): ProjectConfigFile {
-  const result = loadFileConfig(path);
-  const baseDir = getProjectConfigBaseDir(result.path);
+  const result = isClaudeLocalSettingsPath(path) ? loadClaudeLocalSettings(path) : loadFileConfig(path);
+  const baseDir = workspaceHookConfigBaseDir(result.path);
   const diagnostics = [...result.diagnostics];
   const hooks = result.loaded ? result.config.hooks : undefined;
 
@@ -114,9 +119,60 @@ export function summarizeProjectConfigs(files: ProjectConfigFile[]): ProjectConf
   };
 }
 
-function getProjectConfigBaseDir(path: string): string {
-  const configDirectory = dirname(path);
-  return basename(configDirectory) === ".zcode" ? dirname(configDirectory) : configDirectory;
+/**
+ * `.claude/settings.local.json` is Claude Code's settings file, where
+ * `saipen init --claude` writes SAIPEN 0.x's hooks (SAIHANDOFF XXVIII
+ * addendum 4). It is not a ZCode config: only its hooks are read, through the
+ * same `readWorkspaceHookDeclaration` the trust review uses, so the runtime
+ * and the review cannot disagree about what the file declares. Claude's own
+ * keys never enter the runtime config and never make the file invalid; broken
+ * JSON or a malformed hook declaration is an explicit `config_file_invalid`,
+ * never a silent drop. The file is only read, never rewritten.
+ */
+function loadClaudeLocalSettings(path: string): LoadedConfig {
+  const resolvedPath = resolve(path);
+  if (!existsSync(resolvedPath)) return { config: {}, diagnostics: [], path: resolvedPath, loaded: false };
+  try {
+    const value = JSON.parse(readFileSync(resolvedPath, "utf-8")) as unknown;
+    const declaration = readWorkspaceHookDeclaration(resolvedPath, value);
+    const ignored = declaration.ignored.map((item) => ({
+      code: "config_claude_hook_ignored" as const,
+      filePath: resolvedPath,
+      message:
+        item.reason === "unsupported_event"
+          ? "This Claude hook event is not run by ZAICODE; the file's other hooks still are"
+          : "This Claude hook entry is not a command hook; ZAICODE does not run it",
+      path: item.path,
+      severity: "warning" as const,
+    }));
+    if (declaration.hooks === undefined) {
+      return { config: {}, diagnostics: ignored, path: resolvedPath, loaded: true };
+    }
+    const result = parseConfigFileToRuntimePatchWithDiagnostics({ hooks: declaration.hooks });
+    return {
+      config: result.config,
+      diagnostics: [
+        ...ignored,
+        ...result.diagnostics.map((d) => ({ ...d, filePath: d.filePath ?? resolvedPath })),
+      ],
+      path: resolvedPath,
+      loaded: true,
+    };
+  } catch (error) {
+    return {
+      config: {},
+      diagnostics: [
+        {
+          code: "config_file_invalid",
+          filePath: resolvedPath,
+          message: error instanceof Error ? error.message : "Unable to parse config file.",
+          severity: "error",
+        },
+      ],
+      path: resolvedPath,
+      loaded: false,
+    };
+  }
 }
 
 function normalizeProjectConfig(config: RuntimeConfigPatch, baseDir: string): RuntimeConfigPatch {

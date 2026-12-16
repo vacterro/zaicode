@@ -434,6 +434,7 @@ function resolveConfigDiagnosticLogMessage(
   if (code === "config_project_hooks_pending_trust") {
     return "Project hooks pending workspace trust";
   }
+  if (code === "config_claude_hook_ignored") return "Claude hook entry not supported here";
   return "Config file failed to load";
 }
 
@@ -444,6 +445,7 @@ function resolveConfigDiagnosticLogEvent(
   if (code === "config_project_hooks_pending_trust") {
     return "config.project_hooks.pending_trust";
   }
+  if (code === "config_claude_hook_ignored") return "config.claude_hook.ignored";
   return "config.file.invalid";
 }
 
