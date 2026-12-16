@@ -107,7 +107,10 @@ test("f-2: with SAIPEN — CLEAR (SessionStart), bare cc, restart and Director a
     const brief = await readSaipen0Brief(dir, { exe: EXE });
     assert.equal(brief.ok, true);
     assert.match(brief.ok ? brief.text : "", /Port the widget/);
-    assert.ok(existsSync(join(dir, ".saipen0", "goal.md")));
+    // `saipen init` writes the canonical `.saipen/` on 0.0.1 builds that know it,
+    // and `.saipen0/` on older or beside an 8.x `.saipen/`.
+    const store = existsSync(join(dir, ".saipen", "goal.md")) ? ".saipen" : ".saipen0";
+    assert.ok(existsSync(join(dir, store, "goal.md")));
   } finally {
     if (previousHome === undefined) delete process.env.SAIPEN0_HOME;
     else process.env.SAIPEN0_HOME = previousHome;
