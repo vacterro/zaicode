@@ -12,6 +12,7 @@ import process from "node:process";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { collectRuntimeModuleClosureEntries } from "./runtime-dependency-closure.mjs";
+import { findMissingPackagedRuntimeImports } from "./packaged-runtime-imports.mjs";
 import { resolveDesktopProductIdentity } from "./desktop-product-identity.mjs";
 import {
   findDesktopNativePackageViolations,
@@ -114,6 +115,13 @@ const requiredRuntimeModules = [
   "asn1",
   "bcrypt-pbkdf",
   "tweetnacl",
+  // @zcode/shared, services and provider import zod; the scheduler and host import croner
+  // and smol-toml. All three stay bare imports in the node bundles, none is a desktop
+  // dependency, so electron-builder never shipped them: the package booted only inside
+  // the repository, where Node finds the workspace node_modules above app.asar.
+  "zod",
+  "croner",
+  "smol-toml",
 ];
 const electronBuilderRetryCount = 3;
 const electronBuilderRetryDelayMs = 5_000;
@@ -705,6 +713,20 @@ function verifyPackagedRuntimeDependencies(os, arch) {
       // 校验也按依赖闭包展开，确保 afterPack 注入逻辑遗漏子依赖时能在 bundle 阶段直接失败。
       throw new Error(`打包产物缺少运行时依赖 ${moduleName}: ${appAsarPath}`);
     }
+  }
+
+  // Every bare import of the node bundles must resolve inside app.asar. The list above
+  // only covers packages someone remembered; this reads what the bundles really import.
+  const missingImports = findMissingPackagedRuntimeImports({
+    outDir: resolve(desktopRoot, "out"),
+    asarEntries,
+  });
+  if (missingImports.length > 0) {
+    throw new Error(
+      `packaged node bundles import packages app.asar does not ship (the installed app would fail with ERR_MODULE_NOT_FOUND):\n- ${missingImports
+        .map(({ packageName, files }) => `${packageName} <- ${files.slice(0, 3).join(", ")}${files.length > 3 ? ` (+${files.length - 3})` : ""}`)
+        .join("\n- ")}\n${appAsarPath}`,
+    );
   }
 }
 

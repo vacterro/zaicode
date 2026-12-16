@@ -169,6 +169,13 @@ const REQUIRED_ASAR_RUNTIME_MODULES = [
   // 已在线上触发安装包启动即报 Cannot find module 'ms'（Require stack: debug/src/common.js），
   // 自动更新链路直接崩。ms 是叶子包，显式注入即可让 debug 在 app.asar 内稳定解析。
   "ms",
+  // zod (@zcode/shared, services, provider), croner and smol-toml (scheduler, host) are bare
+  // imports of the node bundles but no desktop dependency, so electron-builder left them
+  // out and the package only booted inside the repository (Node walked up into the
+  // workspace node_modules). bundle.mjs now fails any bare import app.asar lacks.
+  "zod",
+  "croner",
+  "smol-toml",
 ];
 // pacman 依赖必须使用 Arch 官方仓库中的包名。electron-builder 的历史默认集合包含
 // 已移除的 libappindicator-gtk3/http-parser，且缺少 Electron 实际需要的运行库；显式
