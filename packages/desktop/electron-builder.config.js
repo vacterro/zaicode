@@ -248,6 +248,8 @@ if (
 const PACKAGING_PRUNE_PATTERNS = [
   "!**/*.map",
   "!**/*.pdb",
+  // A TypeScript incremental build cache (out/tsconfig.preload.tsbuildinfo) is never runtime.
+  "!**/*.tsbuildinfo",
   // 原生模块的 MSBuild 中间产物（.lib/.obj/.iobj/.tlog/.exp/.vcxproj*/.sln）记录构建机的
   // 绝对路径，会把开发者用户名和目录结构带进安装包。运行时只需要编译好的 .node 文件。
   "!**/build/**/*.lib",
