@@ -36,7 +36,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { _electron } = require("playwright-core");
 const { QUIET_LAUNCH_ARGS, installQuietWindows } = require("./quiet-electron.cjs");
-const { zaicodeSidebarEntry } = require("./zaicode-surface.cjs");
+const { readZaicodeInEnglish, zaicodeSidebarEntry } = require("./zaicode-surface.cjs");
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -469,27 +469,12 @@ async function openApp(profile, workspace) {
     null,
     { timeout: 180_000 },
   );
-  await page.waitForFunction(
-    () => document.body.classList.contains("zcode-startup-ready"),
-    null,
-    { timeout: 180_000 },
-  );
-  // The buttons below are found by their en-US labels. A disposable profile
-  // inherits the machine locale (Russian on a Russian Windows, where "Start
-  // autopilot" is never found), so pin en-US the way the boot gate does; the
-  // preference stays in the profile across the restarts these drivers make.
-  if ((await page.evaluate(() => document.documentElement.lang)) !== "en-US") {
-    await page.evaluate(() => localStorage.setItem("zcode-locale-preference", "en-US"));
-    await page.reload();
-    await page.waitForFunction(
-      () =>
-        document.documentElement.lang === "en-US" &&
-        document.body.classList.contains("zcode-startup-ready") &&
-        Boolean(document.querySelector('[data-workspace-shell="true"]')),
-      null,
-      { timeout: 180_000 },
-    );
-  }
+  // Start/Pause/Resume/Stop are found by their en-US labels; a disposable
+  // profile speaks the machine's language (Russian on a Russian Windows).
+  await readZaicodeInEnglish(page);
+  await page.waitForFunction(() => document.body.classList.contains("zcode-startup-ready"), null, {
+    timeout: 180_000,
+  });
   return { app, page, pid, pageErrors, consoleErrors };
 }
 
