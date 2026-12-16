@@ -474,6 +474,22 @@ async function openApp(profile, workspace) {
     null,
     { timeout: 180_000 },
   );
+  // The buttons below are found by their en-US labels. A disposable profile
+  // inherits the machine locale (Russian on a Russian Windows, where "Start
+  // autopilot" is never found), so pin en-US the way the boot gate does; the
+  // preference stays in the profile across the restarts these drivers make.
+  if ((await page.evaluate(() => document.documentElement.lang)) !== "en-US") {
+    await page.evaluate(() => localStorage.setItem("zcode-locale-preference", "en-US"));
+    await page.reload();
+    await page.waitForFunction(
+      () =>
+        document.documentElement.lang === "en-US" &&
+        document.body.classList.contains("zcode-startup-ready") &&
+        Boolean(document.querySelector('[data-workspace-shell="true"]')),
+      null,
+      { timeout: 180_000 },
+    );
+  }
   return { app, page, pid, pageErrors, consoleErrors };
 }
 
