@@ -350,7 +350,8 @@ export async function attemptOperatorIngress(input: {
   const managed = managedSuiteFromEnv(env);
   const python = managed?.python ?? input.python ?? (env.SAIPEN_PYTHON?.trim() || resolveOperatorIngressPython(env));
   const hook = resolveOperatorIngressHook(env);
-  const saipenRoot = managed?.home ?? input.saipenRoot ?? input.projectPath;
+  // A managed suite has no SAIPEN 8.x home (and no ingress hook: resolveOperatorIngressHook is null there).
+  const saipenRoot = input.saipenRoot ?? input.projectPath;
 
   let recoveryAttempted = false;
   // A missing hook stays missing: the product never installs the retired 8.x
