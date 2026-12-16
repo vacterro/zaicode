@@ -121,15 +121,17 @@ export function shouldContinueAfterStopHooks(
   result: HookRunResult,
   continuationCount: number,
 ): boolean {
-  return (
-    result.stopShouldContinue === true &&
-    // SAIHANDOFF XXVII: a gated continuation is not runnable work. The host
-    // yields and resumes on the background job's own completion event; it must
-    // not spend a model request re-reading the same refusal.
-    result.saipenAwait === undefined &&
-    result.additionalContexts.length > 0 &&
-    continuationCount < MAX_STOP_HOOK_CONTINUATIONS
-  );
+  if (result.stopShouldContinue !== true) return false;
+  // SAIHANDOFF XXVII: a gated continuation is not runnable work. The host
+  // yields and resumes on the background job's own completion event; it must
+  // not spend a model request re-reading the same refusal.
+  if (result.saipenAwait !== undefined) return false;
+  if (result.additionalContexts.length === 0) return false;
+  // SAIHANDOFF XXVIII addendum-2: SAIPEN 0.x bounds its own Stop continuation
+  // (progress guard, `goal pause`, nothing actionable left). A fixed cap would
+  // cut a bare `cc` run short; the cap stays for every other hook.
+  if (result.saipenStopContinue === true) return true;
+  return continuationCount < MAX_STOP_HOOK_CONTINUATIONS;
 }
 
 function formatLifecycleHookAdditionalContextBody(

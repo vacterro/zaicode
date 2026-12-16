@@ -83,6 +83,8 @@ export interface HookRunResult {
   stopReason?: string;
   /** SAIHANDOFF XXVII: a gated continuation that must wait on one background job. */
   saipenAwait?: HookStopAwait;
+  /** SAIHANDOFF XXVIII add-2: a SAIPEN hook answered the Stop with continue(block); SAIPEN bounds it itself. */
+  saipenStopContinue?: boolean;
   updatedInput?: unknown;
 }
 

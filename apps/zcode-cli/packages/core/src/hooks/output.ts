@@ -87,6 +87,9 @@ export function mergeHookRunResult(target: HookRunResult, next: HookRunResult): 
   if (next.saipenAwait !== undefined) {
     target.saipenAwait = next.saipenAwait;
   }
+  if (next.saipenStopContinue !== undefined) {
+    target.saipenStopContinue = next.saipenStopContinue || target.saipenStopContinue === true;
+  }
   if (next.updatedInput !== undefined) {
     target.updatedInput = next.updatedInput;
   }

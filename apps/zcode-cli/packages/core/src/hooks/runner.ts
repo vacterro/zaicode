@@ -1,4 +1,5 @@
 import {
+  HookEventName,
   HookOutcome,
   SessionEventType,
   isCoreError,
@@ -158,7 +159,6 @@ export class InMemoryHookRunner implements HookRunner {
         });
         continue;
       }
-
       try {
         const callbackResult = await this.runCallbackWithTimeout(
           hook,
@@ -166,10 +166,9 @@ export class InMemoryHookRunner implements HookRunner {
           runtimeIndex,
           options.signal,
         );
-        const { output, diagnostics } = unwrapHookCallbackResult(callbackResult);
-        const durationMs = Date.now() - startedAt;
-        const processed = processHookOutput(input.hookEventName, output);
-        mergeHookRunResult(result, processed);
+        const { output, diagnostics } = unwrapHookCallbackResult(callbackResult); const durationMs = Date.now() - startedAt;
+        const processed = processHookOutput(input.hookEventName, output); mergeHookRunResult(result, processed);
+        if (hook.saipen && input.hookEventName === HookEventName.Stop && processed.stopShouldContinue === true) result.saipenStopContinue = true;
         const blocked =
           processed.permissionBehavior === "deny" ||
           processed.permissionRequestResult?.behavior === "deny" ||
