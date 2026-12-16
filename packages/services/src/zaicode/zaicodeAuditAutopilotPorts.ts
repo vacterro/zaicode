@@ -16,6 +16,12 @@ import type { AuditAutopilotEvidence } from "./zaicodeAuditAutopilotEvidence.js"
 import type { DirectorTrustContext, DirectorVerificationTrust } from "./zaicodeDirectorEvidenceTrust.js";
 import type { DirectorSessionResolution } from "./zaicodeDirectorSessionResolution.js";
 import type { LifecycleAdmissionEvent } from "./zaicodeDirectorRuntime.js";
+import type {
+  ReadSaipenMissionOptions,
+  ZaicodeSaipenMissionSnapshot,
+} from "./zaicodeSaipenMissionCard.js";
+import type { ZaicodeResourceLeaseManager } from "./zaicodeDirectorResourceLease.js";
+import type { ZaicodeDirectorTelemetryCollector } from "./zaicodeDirectorTelemetry.js";
 
 /**
  * The autopilot's dependencies, declared apart from the sequencer that uses them.
@@ -117,6 +123,18 @@ export interface ZaicodeAuditAutopilotDeps {
   jobs: ZaicodeAuditAutopilotJobsPort;
   /** Ask SAIPEN what standing authority this workspace has. Read-only. */
   readGrant: (workspacePath: string) => Promise<ZaicodeAuditAutopilotGrantAnswer>;
+  /**
+   * Canonical SAIPEN mission-card, routing, blocker and scope-ownership reader.
+   * Consumes SAIPEN's `context.build_mission_card` and `supervisor.decide`.
+   */
+  readSaipenMission?: (
+    workspacePath: string,
+    options?: ReadSaipenMissionOptions,
+  ) => Promise<ZaicodeSaipenMissionSnapshot>;
+  /** Durable atomic per-resource mutation lease manager (defaults to store root). */
+  resourceLeases?: ZaicodeResourceLeaseManager;
+  /** Operational Director economy & latency telemetry collector. */
+  telemetry?: ZaicodeDirectorTelemetryCollector;
   /**
    * Read ONE published audit layer's own lifecycle from the project's inbox.
    * Read-only, and the only way this service can learn whether the executor

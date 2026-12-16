@@ -14,6 +14,7 @@ import { BrowserWindow } from "electron";
 import {
   PlatformChannels,
   isZaicodeHostExecutionLive,
+  type ZaicodeHostExecutionLease,
   type ZaicodeHostExecutionRecord,
 } from "@zcode/shared";
 import {
@@ -26,6 +27,8 @@ import type { HostRetryScheduler } from "./hostRetryScheduler.js";
 export interface HostExecutionLifecycleConsumers {
   leases?: HostExecutionLeaseStore;
   retries?: HostRetryScheduler;
+  /** A lease the Host itself moved on: bound to a run, or settled by the run's end. */
+  onLeaseChanged?: (lease: ZaicodeHostExecutionLease) => void;
   logger?: { warn: (message: string, meta?: unknown) => void; info?: (message: string) => void };
 }
 
@@ -62,6 +65,7 @@ export function hostExecutionLifecycle(): HostExecutionLifecycle {
         consumers.logger?.info?.(
           `[zaicode] execution ${record.executionId} bound lease ${bound.lease.leaseId}`,
         );
+        consumers.onLeaseChanged?.(bound.lease);
         return;
       }
       // NO_MATCHING_EXECUTION is the normal case for operator turns: no
@@ -87,6 +91,7 @@ export function hostExecutionLifecycle(): HostExecutionLifecycle {
         fencingToken: record.fencingToken,
       });
       if (settled?.outcome === "SETTLED" && settled.lease) {
+        consumers.onLeaseChanged?.(settled.lease);
         consumers.retries?.settleSession(
           settled.lease.sessionId,
           `execution ${record.state}: ${record.reason ?? "terminal"}`,
@@ -159,6 +164,7 @@ export function recoverLostHostExecutions(): number {
     return 0;
   }
   for (const lease of recovered) {
+    consumers.onLeaseChanged?.(lease);
     if (lease.executionId) {
       const record = instance?.get(lease.executionId);
       if (record && !isZaicodeHostExecutionLive(record) && record.state === "unknown_requires_reconcile") {

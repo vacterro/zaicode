@@ -44,7 +44,7 @@ const {
   startActualExecutorStub,
   submitTurn,
 } = require("./verify-director-actual-executor-e2e.cjs");
-const { openZaicodeDirector } = require("./zaicode-surface.cjs");
+const { clickableAtCenter, openZaicodeDirector } = require("./zaicode-surface.cjs");
 
 const PROJECT_NAME = "ActualExecutorRepo";
 const BROKEN_ADD = "export function add(a, b) { return a - b; }\nexport function divide(a, b) { return a / b; }\n";
@@ -142,15 +142,22 @@ async function openDirectorPanel(page) {
 }
 
 async function openChatComposer(page) {
+  // The header toolbar can keep an aria-hidden duplicate of "New task" in a
+  // collapsed overlay; only a control a real hit test lands on is clicked.
   const composer = page.getByTestId("v4-composer-input");
   if ((await composer.count()) && (await composer.first().isVisible().catch(() => false))) return;
-  const toolbarNewTask = page.locator('button[aria-label="New task"]').first();
-  const railNew = page.getByTestId("zaicode-rail-new").first();
-  const newTask = page.getByTestId("task-new-button").first();
-  if (await toolbarNewTask.isVisible().catch(() => false)) await toolbarNewTask.click({ timeout: 15_000 });
-  else if (await railNew.isVisible().catch(() => false)) await railNew.click({ timeout: 15_000 });
-  else if (await newTask.isVisible().catch(() => false)) await newTask.click({ timeout: 15_000 });
-  else await page.keyboard.press("Control+n");
+  const candidates = [
+    page.getByTestId("task-new-button"),
+    page.locator('button[aria-label="New task"]'),
+    page.getByTestId("zaicode-rail-new"),
+  ];
+  for (const locator of candidates) {
+    const target = await clickableAtCenter(locator);
+    if (!target) continue;
+    await target.click({ timeout: 15_000 });
+    if (await composer.first().waitFor({ state: "visible", timeout: 30_000 }).then(() => true, () => false)) return;
+  }
+  await page.keyboard.press("Control+n");
   await composer.first().waitFor({ state: "visible", timeout: 60_000 });
 }
 

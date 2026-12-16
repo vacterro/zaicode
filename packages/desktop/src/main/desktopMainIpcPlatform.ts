@@ -120,7 +120,7 @@ import { setZaicodeGlobalHotkeys } from "./zaicodeGlobalHotkeys.js";
 import { registerZaicodeProtrailGlobalIpc } from "./zaicodeProtrailGlobal.js";
 import { zaicodeQuietOverlayBounds } from "./zaicodeQuietWindows.js";
 import { registerZaicodeCustomizationIpc } from "./zaicodeCustomizationHost.js";
-import { registerHostExecutionLeaseIpc } from "./hostExecutionLeaseIpc.js";
+import { broadcastHostExecutionLease, registerHostExecutionLeaseIpc } from "./hostExecutionLeaseIpc.js";
 import { registerHostRetryIpc } from "./hostRetryIpc.js";
 import { registerHostGoalBudgetIpc } from "./hostGoalBudgetIpc.js";
 import { registerHostSweepIpc } from "./hostSweepIpc.js";
@@ -272,6 +272,7 @@ export function registerPlatformIpcHandlers(options: {
   registerHostExecutionLifecycleConsumers({
     leases: hostExecutionLeases,
     retries: hostRetryScheduler,
+    onLeaseChanged: broadcastHostExecutionLease,
     logger: options.logger,
   });
   ipcMain.handle(PlatformChannels.GetHostExecutionLifecycle, () =>

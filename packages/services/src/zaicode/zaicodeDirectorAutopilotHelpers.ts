@@ -285,6 +285,32 @@ export function countGlobalOpenAuditIterations(
 }
 
 /**
+ * Whether the Host admits one Director DIRECT REVIEW job: the live campaign
+ * still holds this review as the project's intent. A read-only review needs no
+ * SAIPEN repair grant (T-784): the mission policy and the Director budget
+ * authorize its model call, and a corrective handoff it leads to is gated by
+ * the grant at delivery. Requiring a recorded grant here refused the first
+ * review of every fresh campaign (the grant is recorded at the first repair
+ * check, which comes later), so a plain A3 audit ran in its place.
+ */
+export function directorDirectReviewAdmitted(
+  campaign: ZaicodeAuditAutopilotCampaign | null,
+  workspaceKey: string,
+  reviewId: string,
+): boolean {
+  const project = campaign?.projects.find((entry) => entry.workspaceKey === workspaceKey);
+  return Boolean(
+    campaign &&
+      campaign.state !== "STOPPED" &&
+      campaign.state !== "PAUSED" &&
+      !campaign.missionPolicy?.revokedAt &&
+      project?.state === "RUNNING" &&
+      project.autopilotEnabled !== false &&
+      project.directorDirectReview?.reviewId === reviewId,
+  );
+}
+
+/**
  * Decide one Director dispatch and, when allowed, reserve a global slot.
  *
  * `action` means the caller must surface the wait/stop; `leaseId` means the

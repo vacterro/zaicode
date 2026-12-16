@@ -12,6 +12,7 @@ import { join } from "node:path";
 import {
   PlatformChannels,
   formatZodError,
+  type ZaicodeHostExecutionLease,
   type ZaicodeHostExecutionLeaseResult,
   zaicodeHostExecutionLeaseAdmitRequestSchema,
   zaicodeHostExecutionLeaseMutationRequestSchema,
@@ -39,7 +40,14 @@ export interface RegisterHostExecutionLeaseIpcOptions {
 }
 
 function broadcastLease(result: ZaicodeHostExecutionLeaseResult): void {
-  if (!result.lease) return;
+  if (result.lease) broadcastHostExecutionLease(result.lease);
+}
+
+/**
+ * Tells every window what became of a lease. A window keeps its own copy to know whether a project
+ * is busy; one that never hears the end holds the project until the copy expires by itself.
+ */
+export function broadcastHostExecutionLease(lease: ZaicodeHostExecutionLease): void {
   for (const window of BrowserWindow.getAllWindows()) {
     if (window.isDestroyed()) continue;
     // A window can outlive its renderer (reload, crash, close): sending on a
@@ -47,7 +55,7 @@ function broadcastLease(result: ZaicodeHostExecutionLeaseResult): void {
     // handler and becomes an uncaught main-process exception.
     const contents = window.webContents;
     if (!contents || contents.isDestroyed()) continue;
-    contents.send(PlatformChannels.HostExecutionLeaseChanged, result.lease);
+    contents.send(PlatformChannels.HostExecutionLeaseChanged, lease);
   }
 }
 

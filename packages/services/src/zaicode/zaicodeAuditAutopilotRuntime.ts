@@ -5,6 +5,7 @@ import type { IZaicodeJobService } from "./zaicodeJobs.js";
 import type { ZaicodeAuditAutopilotStore } from "./zaicodeAuditAutopilotStore.js";
 import { readSaipenAuditLayer } from "./zaicodeSaipenAuditLayer.js";
 import { readSaipenPersistentGrant } from "./zaicodeSaipenGrant.js";
+import { readSaipenMissionSnapshot } from "./zaicodeSaipenMissionCard.js";
 import { readWorkspaceVerificationReceipt } from "./zaicodeDirectorVerification.js";
 import { readZaicodeReviewUsage } from "./zaicodeStatsSources.js";
 import {
@@ -94,6 +95,12 @@ export interface ZaicodeAuditAutopilotRuntime {
   sourceIdentityOf(workspacePath: string, signal?: AbortSignal, options?: { fresh?: boolean }): Promise<string>;
   /** Ask SAIPEN for the workspace's standing grant. Defaults to the real reader. */
   readGrant?: (workspacePath: string) => Promise<ZaicodeAuditAutopilotGrantAnswer>;
+  /** Read canonical SAIPEN mission card, routing, and autonomy state. Defaults to real SAIPEN engine bridge. */
+  readSaipenMission?: ZaicodeAuditAutopilotDeps["readSaipenMission"];
+  /** Optional custom atomic per-resource lease manager. */
+  resourceLeases?: ZaicodeAuditAutopilotDeps["resourceLeases"];
+  /** Optional custom Director operational telemetry collector. */
+  telemetry?: ZaicodeAuditAutopilotDeps["telemetry"];
   /** Read one published layer's lifecycle. Defaults to the real inbox reader. */
   readLayer?: ZaicodeAuditAutopilotDeps["readLayer"];
   /** Read a provenance-backed verification receipt for a project/source revision (D3). */
@@ -130,6 +137,11 @@ export function createZaicodeAuditAutopilot(
     audit: auditPortOf(runtime.audits, runtime.sourceIdentityOf),
     jobs: jobsPortOf(runtime.jobs),
     readGrant: runtime.readGrant ?? ((workspacePath) => readSaipenPersistentGrant(workspacePath)),
+    readSaipenMission:
+      runtime.readSaipenMission ??
+      ((workspacePath, options) => readSaipenMissionSnapshot(workspacePath, options)),
+    ...(runtime.resourceLeases ? { resourceLeases: runtime.resourceLeases } : {}),
+    ...(runtime.telemetry ? { telemetry: runtime.telemetry } : {}),
     readLayer:
       runtime.readLayer ?? ((path, rel, identity, at) => readSaipenAuditLayer(path, rel, identity, at)),
     readVerificationEvidence:

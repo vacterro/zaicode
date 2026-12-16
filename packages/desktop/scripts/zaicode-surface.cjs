@@ -56,6 +56,34 @@ async function openZaicodeDirector(page) {
 }
 
 /**
+ * The first match a real pointer can press at its centre. A fresh profile's
+ * header keeps an aria-hidden, pointer-events-none duplicate of the "New task"
+ * button in a zero-width overlay: Playwright's isVisible() still accepts it
+ * because its own box is 28x28, and the click then lands on whatever covers
+ * that point (the working meter). One hit test tells the two apart.
+ */
+async function clickableAtCenter(locator) {
+  const count = await locator.count();
+  for (let index = 0; index < count; index += 1) {
+    const candidate = locator.nth(index);
+    if (!(await candidate.isVisible().catch(() => false))) continue;
+    const real = await candidate
+      .evaluate((node) => {
+        if (node.closest('[aria-hidden="true"]')) return false;
+        const rect = node.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) return false;
+        const style = getComputedStyle(node);
+        if (style.pointerEvents === "none" || style.visibility === "hidden") return false;
+        const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+        return Boolean(hit && (hit === node || node.contains(hit) || hit.contains(node)));
+      })
+      .catch(() => false);
+    if (real) return candidate;
+  }
+  return null;
+}
+
+/**
  * Unfolds the waiting messages when the composer shows only their one-line summary.
  * The line goes away with the last waiting message, which can happen at any moment here.
  */
@@ -100,6 +128,7 @@ async function showReportedCampaign(scope, autopilotId) {
 }
 
 module.exports = {
+  clickableAtCenter,
   openZaicodeAutomation,
   openZaicodeDirector,
   openZaicodeQueue,

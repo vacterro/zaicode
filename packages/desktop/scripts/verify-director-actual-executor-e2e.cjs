@@ -44,7 +44,7 @@ const {
   waitFor,
   writeStubProviderConfig,
 } = require("./verify-t427-audit-autopilot.cjs");
-const { openZaicodeDirector } = require("./zaicode-surface.cjs");
+const { clickableAtCenter, openZaicodeDirector } = require("./zaicode-surface.cjs");
 
 const PROJECT_NAME = "ActualExecutorRepo";
 const NEW_WORK_TASK = "Add multiply(a, b) to calc.js returning a * b. Report when done.";
@@ -793,38 +793,33 @@ async function pinAutonomyToggles(page) {
 async function openChatComposer(page) {
   // The AI Director view replaces the chat main view; the operator returns by
   // starting the next session, which lands back on the chat composer with a
-  // fresh draft in the active workspace. Escalation mirrors what the packaged
-  // UI actually offers per view (probe forensics, runs #4-#7): the workspace
-  // sidebar and the composer are UNMOUNTED in the AI Director view, and the
-  // reliable entry is the header toolbar's New task button, whose aria-label
-  // is the hardcoded English "New task" regardless of locale.
+  // fresh draft in the active workspace. Candidate entries are tried in turn:
+  // the sidebar's "New task" line, the header toolbar button (only when a real
+  // hit test lands on it: a fresh Simple profile also draws an aria-hidden
+  // duplicate in a collapsed overlay), the rail entry, and finally Ctrl+N.
   const composer = page.getByTestId("v4-composer-input");
   if ((await composer.count()) && (await composer.first().isVisible().catch(() => false))) return;
-  const toolbarNewTask = page.locator('button[aria-label="New task"]').first();
-  const railNew = page.getByTestId("zaicode-rail-new").first();
-  const newTask = page.getByTestId("task-new-button").first();
-  const tryNewSessionControl = async () => {
-    if (await toolbarNewTask.isVisible().catch(() => false)) {
-      await toolbarNewTask.click({ timeout: 15_000 });
-      return "toolbar-new-task";
+  const candidates = [
+    ["task-new-button", page.getByTestId("task-new-button")],
+    ["toolbar-new-task", page.locator('button[aria-label="New task"]')],
+    ["rail-new", page.getByTestId("zaicode-rail-new")],
+  ];
+  let via = null;
+  for (const [name, locator] of candidates) {
+    const target = await clickableAtCenter(locator);
+    if (!target) continue;
+    await target.click({ timeout: 15_000 });
+    if (await composer.first().waitFor({ state: "visible", timeout: 30_000 }).then(() => true, () => false)) {
+      via = name;
+      break;
     }
-    if (await railNew.isVisible().catch(() => false)) {
-      await railNew.click({ timeout: 15_000 });
-      return "rail-new";
-    }
-    if (await newTask.isVisible().catch(() => false)) {
-      await newTask.click({ timeout: 15_000 });
-      return "task-new-button";
-    }
-    return null;
-  };
-  let via = await tryNewSessionControl();
+  }
   if (!via) {
     // Last resort: the renderer's own Ctrl+N "new session" binding.
     await page.keyboard.press("Control+n");
     via = "ctrl-n";
+    await composer.first().waitFor({ state: "visible", timeout: 60_000 });
   }
-  await composer.first().waitFor({ state: "visible", timeout: 60_000 });
   assert.ok(
     (await composer.first().isVisible().catch(() => false)),
     `returned to the chat composer from the AI Director view (via ${via})`,

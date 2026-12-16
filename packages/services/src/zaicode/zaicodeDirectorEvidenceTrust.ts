@@ -21,6 +21,10 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import type { ZaicodeDirectorVerificationReceipt } from "@zcode/shared";
+import {
+  readSaipenMissionSnapshot,
+  type ZaicodeSaipenMissionDeps,
+} from "./zaicodeSaipenMissionCard.js";
 
 /** How much a single fact is trusted. `UNVERIFIED` is not a failure. */
 export type DirectorTrustLevel = "VERIFIED" | "UNVERIFIED" | "FAILED" | "NOT_APPLICABLE";
@@ -281,14 +285,42 @@ function ticketTerminalFromBoard(boardText: string, ticketId: string): DirectorT
   return "UNAVAILABLE";
 }
 
-/** Default reader: the project's own authoritative board, not the claim. */
+/**
+ * Authoritative SAIPEN ticket-terminal reader (Handoff §2).
+ *
+ * Queries SAIPEN's own `saipen_engine.board.parse_board` & mission snapshot
+ * rather than reconstructing SAIPEN lifecycle truth by regex-parsing `BOARD.md`
+ * in ZAICODE. Fails closed (`UNAVAILABLE`) whenever SAIPEN reports board errors
+ * or cannot verify a governed workspace (`STATE.md` present).
+ */
 export async function readSaipenTicketTerminal(
   workspacePath: string,
   ticketId: string,
+  deps: ZaicodeSaipenMissionDeps = {},
 ): Promise<DirectorTicketTerminalTrust> {
+  const id = ticketId.trim();
+  if (!/^[A-Za-z]+-\d+$/.test(id)) return "UNAVAILABLE";
+
+  const snapshot = await readSaipenMissionSnapshot(workspacePath, { ticketIds: [id] }, deps);
+  if (snapshot.governed && snapshot.ok) {
+    if ((snapshot.autonomy?.board_errors.length ?? 0) > 0) return "UNAVAILABLE";
+    const section = snapshot.ticketStates[id];
+    if (section === "DONE") return "VERIFIED";
+    if (section === "DOING" || section === "TODO" || section === "BLOCKED") return "OPEN";
+    return "UNAVAILABLE";
+  }
+
+  // Governed SAIPEN workspace (STATE.md exists) MUST fail closed when SAIPEN
+  // cannot verify; never treat raw BOARD.md regex parsing as missing authority.
+  if (existsSync(join(workspacePath, ".saipen", "STATE.md"))) {
+    return "UNAVAILABLE";
+  }
+
+  // Compatibility-only fallback for standalone non-governed unit fixtures that
+  // contain only a synthetic `.saipen/BOARD.md` and run on hosts without SAIPEN.
   try {
     const board = readFileSync(join(workspacePath, ".saipen", "BOARD.md"), "utf8");
-    return ticketTerminalFromBoard(board, ticketId);
+    return ticketTerminalFromBoard(board, id);
   } catch {
     return "UNAVAILABLE";
   }

@@ -16,7 +16,6 @@ import {
   zaicodeAuditAutopilotDeferToExecutor,
   zaicodeAuditAutopilotEnterQuiescent,
   zaicodeAuditAutopilotExecutorClosed,
-  zaicodeAuditAutopilotGrantCovers,
   zaicodeAuditAutopilotHoldsWorkspace,
   zaicodeAuditAutopilotNewCampaign,
   zaicodeAuditAutopilotNoteFindings,
@@ -140,6 +139,22 @@ import {
   directorSupervisoryInputKey,
   runDirectorSupervisoryDecisionNonBlocking,
 } from "./zaicodeDirectorSupervisor.js";
+import type { ReadSaipenMissionOptions, ZaicodeSaipenMissionSnapshot } from "./zaicodeSaipenMissionFormat.js";
+import {
+  acquireCorrectiveResourceLease,
+  buildCorrectiveFindingWithMission,
+  defaultResourceLeaseRoot,
+  directorReviewRequirementsWithMission,
+  evaluateSaipenTickGate,
+  fenceReplacedSessionLease,
+  observeSaipenMissionForProject,
+  recordDirectorStepTelemetry,
+  resolveSupervisoryWaitDependency,
+  tryReopenDormantFromSaipen,
+  verifySaipenGrantForRepair,
+} from "./zaicodeDirectorSaipenIntegration.js";
+import { ZaicodeResourceLeaseManager } from "./zaicodeDirectorResourceLease.js";
+import { ZaicodeDirectorTelemetryCollector, type ZaicodeDirectorTelemetrySnapshot } from "./zaicodeDirectorTelemetry.js";
 
 /**
  * T-620 (§9): bounded exponential backoff for a temporarily refused SAIHANDOFF.
@@ -233,6 +248,7 @@ interface SupervisoryRequest {
   workspaceKey: string;
   sourceIdentity: string;
   inputKey: string;
+  saipenMission?: ZaicodeSaipenMissionSnapshot | null;
 }
 
 interface SupervisoryOperation {
@@ -258,7 +274,28 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
   /** Renderer-facing change push. Fired only after a durable campaign save. */
   readonly onDidChange: Event<{ autopilotId: string; at: string }> = this.changedEmitter.event;
 
-  constructor(private readonly deps: ZaicodeAuditAutopilotDeps) {}
+  private readonly resourceLeases: ZaicodeResourceLeaseManager;
+  private readonly telemetry: ZaicodeDirectorTelemetryCollector;
+
+  constructor(private readonly deps: ZaicodeAuditAutopilotDeps) {
+    this.resourceLeases = deps.resourceLeases ?? new ZaicodeResourceLeaseManager(defaultResourceLeaseRoot(deps.store));
+    this.telemetry = deps.telemetry ?? new ZaicodeDirectorTelemetryCollector();
+  }
+
+  getDirectorTelemetry(autopilotId: string, workspaceKey: string): ZaicodeDirectorTelemetrySnapshot | null {
+    return this.telemetry.snapshot(autopilotId, workspaceKey, Date.parse(this.now()) || Date.now());
+  }
+  listDirectorTelemetry(): ZaicodeDirectorTelemetrySnapshot[] {
+    return this.telemetry.listAll(Date.parse(this.now()) || Date.now());
+  }
+  getResourceLeaseManager(): ZaicodeResourceLeaseManager { return this.resourceLeases; }
+
+  private observeSaipenMission(campaign: ZaicodeAuditAutopilotCampaign, project: ZaicodeAuditAutopilotProject, at: string, options: ReadSaipenMissionOptions = {}) {
+    return observeSaipenMissionForProject({
+      readSaipenMission: this.deps.readSaipenMission, bounded: (l, w) => this.boundedObservation(l, w),
+      leases: this.resourceLeases, telemetry: this.telemetry, campaign, project, at, options,
+    });
+  }
 
   private now(): string {
     return (this.deps.now?.() ?? new Date()).toISOString();
@@ -1639,7 +1676,10 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
       if (zaicodeAuditAutopilotPause(campaign, this.now()))
         this.cancelSupervisoryConsultations(autopilotId);
     });
-    if (campaign?.state === "PAUSED") await this.cancelDirectReviewJobs(campaign);
+    if (campaign?.state === "PAUSED") {
+      await this.cancelDirectReviewJobs(campaign);
+      await this.resourceLeases.release({ autopilotId });
+    }
     return campaign;
   }
   async resume(autopilotId: string) {
@@ -1944,6 +1984,7 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
     const campaign = await this.mutate(autopilotId, (entry) => {
       const stopAt = this.now();
       zaicodeAuditAutopilotStop(entry, stopAt, reason);
+      this.cancelSupervisoryConsultations(autopilotId);
       entry.missionGeneration = (entry.missionGeneration ?? 1) + 1;
       if (entry.missionPolicy) {
         entry.missionPolicy = revokeDirectorMission(entry.missionPolicy, stopAt);
@@ -2001,7 +2042,10 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
         });
       }
     });
-    if (campaign) await this.cancelDirectReviewJobs(campaign);
+    if (campaign) {
+      await this.cancelDirectReviewJobs(campaign);
+      await this.resourceLeases.release({ autopilotId });
+    }
     this.deps.logger?.info?.(
       `ZAICODE autopilot ${autopilotId}: stopped (${stopped.length} audit(s) cancelled` +
         `${stuck.length ? `, ${stuck.length} still running` : ""})`,
@@ -2276,6 +2320,7 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
       const outcome = await runDirectorSupervisoryDecisionNonBlocking({
         deps: {
           ...this.deps,
+          telemetry: this.telemetry,
           generateDirectorText: async (params) => {
             const timeout = AbortSignal.timeout(
               this.deps.supervisoryInferenceTimeoutMs ?? SUPERVISORY_INFERENCE_TIMEOUT_MS,
@@ -2605,8 +2650,10 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
             await this.observeExecutor(campaign, project, decisions, actions, at);
             continue;
           }
+          const stepStartMs = Date.now();
           const advanced = await this.advance(campaign, project, decisions, at);
           if (advanced.action) actions.push(advanced.action);
+          recordDirectorStepTelemetry(this.telemetry, campaign.autopilotId, project.workspaceKey, Date.now() - stepStartMs, advanced.action, at);
           if (advanced.directorClean) {
             await resolveAndApplyDirectorConclusion(
               this.deps.store,
@@ -2720,6 +2767,9 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
         nowIso: at,
       });
       if (decision !== "REOPEN") {
+        const canReopen = campaign.state !== "STOPPED" && campaign.state !== "PAUSED" && !campaign.missionPolicy?.revokedAt && project.autopilotEnabled !== false && project.stop?.by !== "operator";
+        const reopen = canReopen ? tryReopenDormantFromSaipen(campaign, project, await this.observeSaipenMission(campaign, project, at), at, (p, s, m, t, o) => this.setProjectLifecycle(p, s, m, t, o)) : null;
+        if (reopen) { actions.push(reopen.action); decisions.push(reopen.decision); continue; }
         if (
           !project.watchedSourceIdentity &&
           current &&
@@ -2845,6 +2895,10 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
       reason: decision.reason,
     });
     if (decision.dispatchNext) {
+      await this.resourceLeases.release({
+        autopilotId: campaign.autopilotId,
+        workspacePath: project.workspacePath,
+      });
       if (campaign.directorConfig?.enabled) {
         appendBoundedDirectorEvent(this.deps.store, campaign, {
           id: `reaudit:${campaign.autopilotId}:${project.workspaceKey}:${project.iteration + 1}`,
@@ -3450,8 +3504,18 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
       return { admitted: false, reason: "project not in this campaign", scheduledReview: false };
     // A completion means the executor may have changed source. A cached
     // observation from before this handback must not decide the next review.
-    if (event.kind === "EXECUTOR_HAND_BACK")
+    if (event.kind === "EXECUTOR_HAND_BACK" || event.kind === "REMEDIATION_COMPLETED") {
       this.deps.audit.invalidateSourceIdentity?.(project.workspacePath);
+      if (event.executorSessionId) {
+        void this.resourceLeases
+          .release({
+            autopilotId: campaign.autopilotId,
+            workspacePath: project.workspacePath,
+            sessionId: event.executorSessionId,
+          })
+          .catch(() => {});
+      }
+    }
     if (
       event.kind === "EXECUTOR_HAND_BACK" &&
       project.lastExecutorHandbackId === event.eventId &&
@@ -3710,6 +3774,7 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
       const rebindReason = canonicalMatch
         ? `rebound ${previous} -> ${input.candidateSessionId} via canonical Host session resolver`
         : `rebound ${previous} -> ${input.candidateSessionId} (${input.reason ?? "prior_session_inactive"})`;
+      await fenceReplacedSessionLease({ leases: this.resourceLeases, campaign, project, previousSessionId: previous, candidateSessionId: input.candidateSessionId, reason: rebindReason, at });
       project.lastExecutorSessionId = input.candidateSessionId;
       project.bindingReconciliationStatus = {
         status: "REBOUND_REPLACEMENT",
@@ -3768,75 +3833,8 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
    * Returning null means no such producer exists, so the caller must initiate a
    * read-only investigation instead of parking the project forever.
    */
-  private supervisoryWaitDependency(
-    campaign: ZaicodeAuditAutopilotCampaign,
-    project: ZaicodeAuditAutopilotProject,
-    decision: NonNullable<ZaicodeAuditAutopilotProject["lastSupervisoryDecision"]>,
-  ): {
-    kind: "AUTHORITY" | "EXECUTOR" | "VERIFICATION" | "DELIVERY";
-    id: string;
-    condition: string;
-  } | null {
-    if (decision.action === "RECONCILE_UNCERTAIN_STATE") {
-      if (!project.latestHandoffId) return null;
-      const handoff = loadDirectorHandoffArtifact(
-        this.deps.store.root(),
-        campaign.autopilotId,
-        project.latestHandoffId,
-      );
-      if (!handoff?.targetSessionId || !handoff.hostCommandId) return null;
-      if (!RECONCILABLE_DELIVERY_STATES.has(handoff.deliveryState)) return null;
-      return {
-        kind: "DELIVERY",
-        id: project.latestHandoffId,
-        condition: "a durable command outcome",
-      };
-    }
-    if (decision.action === "OBSERVE_EXECUTOR") {
-      const target =
-        decision.targetSessionId &&
-        project.bindingReconciliationStatus?.status !== "BOUND_CANDIDATE"
-          ? decision.targetSessionId
-          : null;
-      if (!target || project.lastExecutorSessionId !== target) return null;
-      // A bound session with no outstanding handoff/await has no turn to finish:
-      // waiting for its "completion" is the circular handback XXV §6 forbids.
-      const outstanding =
-        Boolean(project.executorWait) ||
-        (project.latestHandoffId
-          ? (() => {
-              const handoff = loadDirectorHandoffArtifact(
-                this.deps.store.root(),
-                campaign.autopilotId,
-                project.latestHandoffId,
-              );
-              return Boolean(
-                handoff?.targetSessionId === target &&
-                ["ADMITTED", "QUEUED", "MODEL_INPUT_COMMITTED", "EXECUTOR_TURN_STARTED"].includes(
-                  handoff.deliveryState,
-                ),
-              );
-            })()
-          : false);
-      if (!outstanding) return null;
-      return { kind: "EXECUTOR", id: target, condition: "a new bound executor completion" };
-    }
-    if (!campaign.grants?.[project.workspaceKey]) {
-      // Canonical SAIPEN is the producer here: the next tick re-reads its grant.
-      return {
-        kind: "AUTHORITY",
-        id: project.workspaceKey,
-        condition: "restored SAIPEN authority",
-      };
-    }
-    if (this.verificationProducerAssigned(campaign, project)) {
-      return {
-        kind: "VERIFICATION",
-        id: decision.sourceIdentity,
-        condition: "fresh objective verification evidence",
-      };
-    }
-    return null;
+  private supervisoryWaitDependency(campaign: ZaicodeAuditAutopilotCampaign, project: ZaicodeAuditAutopilotProject, decision: NonNullable<ZaicodeAuditAutopilotProject["lastSupervisoryDecision"]>, saipenMission?: ZaicodeSaipenMissionSnapshot | null) {
+    return resolveSupervisoryWaitDependency({ storeRoot: this.deps.store.root(), campaign, project, decision, saipenMission, verificationAssigned: this.verificationProducerAssigned(campaign, project) });
   }
 
   /** Whether some dispatched component is actually producing verification evidence. */
@@ -4158,6 +4156,11 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
       );
       return `${project.projectName}: waiting for the bound Direct Review corrective turn`;
     }
+    const saipenMission = await this.observeSaipenMission(campaign, project, at);
+    const saipenGate = evaluateSaipenTickGate(project, saipenMission, at, (p, s, m, t, o) =>
+      this.setProjectLifecycle(p, s, m, t, o),
+    );
+    if (saipenGate) return saipenGate;
     let sup = project.lastSupervisoryDecision;
     if (campaign.directorConfig?.enabled && this.deps.generateDirectorText) {
       if (
@@ -4297,7 +4300,7 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
         this.cancelSupervisoryConsultations(campaign.autopilotId, project.workspaceKey);
         return this.openIteration(campaign, project, at, admission.leaseId);
       }
-      const inputKey = directorSupervisoryInputKey(campaign, project, sourceIdentity);
+      const inputKey = directorSupervisoryInputKey(campaign, project, sourceIdentity, saipenMission);
       if (sup?.inputKey !== inputKey || !sup?.hostValidated) sup = null;
       if (sup?.wait) {
         const completed = await this.observeSupervisoryWait(campaign, project, sup, at);
@@ -4329,7 +4332,8 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
           autopilotId: campaign.autopilotId,
           workspaceKey: project.workspaceKey,
           sourceIdentity,
-          inputKey: directorSupervisoryInputKey(campaign, project, sourceIdentity),
+          inputKey: directorSupervisoryInputKey(campaign, project, sourceIdentity, saipenMission),
+          saipenMission,
         });
         return `${project.projectName}: dependency settled; requesting a fresh Director decision`;
       }
@@ -4431,6 +4435,7 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
             workspaceKey: project.workspaceKey,
             sourceIdentity,
             inputKey,
+            saipenMission,
           });
         }
         this.setProjectLifecycle(
@@ -4479,7 +4484,7 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
         // assigned to produce the missing evidence. A verification receipt or
         // executor handback that nobody is producing is a circular wait, not a
         // dependency: refuse it and fall through to a read-only investigation.
-        const dependency = this.supervisoryWaitDependency(campaign, project, sup);
+        const dependency = this.supervisoryWaitDependency(campaign, project, sup, saipenMission);
         if (!dependency) {
           sup.dispatchedActionId = `no-producer-investigation:${sup.decisionId}`;
           this.setProjectLifecycle(
@@ -4545,7 +4550,13 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
                 autopilotId: campaign.autopilotId,
                 workspaceKey: project.workspaceKey,
                 sourceIdentity: sup.sourceIdentity,
-                inputKey: directorSupervisoryInputKey(campaign, project, sup.sourceIdentity),
+                inputKey: directorSupervisoryInputKey(
+                  campaign,
+                  project,
+                  sup.sourceIdentity,
+                  saipenMission,
+                ),
+                saipenMission,
               },
             );
             return `${project.projectName}: reconciled the uncertain command outcome; requesting a fresh Director decision`;
@@ -4701,6 +4712,16 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
           this.deps.postDirectorSessionMessage &&
           (project.lastExecutorSessionId || this.deps.resolveDirectorSession)
         ) {
+          const leaseGate = await acquireCorrectiveResourceLease({
+            leases: this.resourceLeases,
+            campaign,
+            project,
+            decisionId: sup.decisionId,
+            saipenMission,
+            at,
+            setLifecycle: (p, s, m, t, o) => this.setProjectLifecycle(p, s, m, t, o),
+          });
+          if (!leaseGate.ok) return leaseGate.action;
           const delivered = await this.deliverDirectorSessionFindingLocked({
             campaign,
             autopilotId: campaign.autopilotId,
@@ -4712,30 +4733,13 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
             modelIdentity: sup.modelIdentity,
             auditedSourceIdentity: sup.sourceIdentity,
             at,
-            finding: {
-              goalIdentity: project.currentGoalSummary ?? sup.decisionId,
-              checkedSummary: `Director supervisory decision ${sup.action}: ${sup.rationale}`,
-              findings: project.findings
-                .filter((f) => !f.resolved)
-                .map((f) => ({
-                  severity: "P1" as const,
-                  title: f.ticket,
-                  evidence: sup.evidenceRefs.length > 0 ? sup.evidenceRefs : [sup.rationale],
-                  affectedFiles: [],
-                  reproduction: [],
-                })),
-              requiredFixes: [directiveText],
-              acceptanceTests: [
-                "Run targeted regression checks and report objective verification evidence.",
-              ],
-              linkedWork: null,
-              fullReportRef: sup.decisionId,
-            },
+            finding: buildCorrectiveFindingWithMission({ project, sup, directiveText, saipenMission }),
           });
           if (delivered.deliveryState === "QUEUED" || delivered.deliveryState === "ADMITTED") {
             sup.dispatchedActionId = delivered.commandId ?? delivered.messageId ?? sup.decisionId;
             return `${project.projectName}: Director dispatched ${sup.action} to executor session ${delivered.sessionId ?? "resolved"} (${sup.decisionId})`;
           }
+          await this.resourceLeases.release({ leaseId: leaseGate.leaseId });
           deliveredCorrective = delivered;
         }
         sup.dispatchedActionId = `audit-after-${sup.action.toLowerCase()}:${sup.decisionId}`;
@@ -4913,12 +4917,12 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
                   !specialist && fallback.mode === "fallback" && fallback.modelId
                     ? withEffort(fallback.modelId)
                     : null,
-                goal: project.currentGoalSummary ?? null,
+                goal: project.currentGoalSummary ?? saipenMission?.missionCard?.objective ?? null,
                 criteria:
                   campaign.directorConfig.projects.find(
                     (entry) => entry.workspaceKey === project.workspaceKey,
                   )?.acceptanceCriteria ?? "",
-                requirements: directorReviewRequirements(campaign, project),
+                requirements: directorReviewRequirementsWithMission(campaign, project, saipenMission),
                 priorFindings: project.findings
                   .filter((entry) => !entry.resolved)
                   .map(({ id, ticket }) => ({ id, ticket })),
@@ -5887,50 +5891,8 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
    * launcher call (bounded by SAIPEN_STATUS_TIMEOUT_MS) inside the campaign
    * lock, and a wave that produced no findings never reaches it.
    */
-  private async verifyGrantForRepair(
-    campaign: ZaicodeAuditAutopilotCampaign,
-    project: ZaicodeAuditAutopilotProject,
-    at: string,
-  ): Promise<{
-    covered: boolean;
-    reason: string;
-    detail: string;
-    checkpointDue: boolean;
-    /** The authorized goal generation this answer is issued for, when SAIPEN names one. */
-    goalIngress: string | null;
-  }> {
-    let answer: ZaicodeAuditAutopilotGrantAnswer;
-    try {
-      answer = await this.deps.readGrant(project.workspacePath);
-    } catch (error) {
-      // Fail closed and forget the record: a query that throws is not evidence
-      // that the grant still exists.
-      this.recordGrantAnswer(
-        campaign,
-        project.workspaceKey,
-        { granted: false, detail: "query failed" },
-        at,
-      );
-      return {
-        covered: false,
-        reason: `repair needs authority, and the SAIPEN query failed (${errorText(error)})`,
-        detail: "the authority query failed",
-        checkpointDue: false,
-        goalIngress: null,
-      };
-    }
-    // The record follows the live answer in both directions. Keeping a grant
-    // SAIPEN no longer reports is exactly how a revoked permission would survive
-    // in a durable file.
-    this.recordGrantAnswer(campaign, project.workspaceKey, answer, at);
-    const covers = zaicodeAuditAutopilotGrantCovers(campaign, project.workspaceKey);
-    return {
-      covered: covers.covered,
-      reason: `repair needs authority, and ${covers.reason}`,
-      detail: answer.detail,
-      checkpointDue: answer.grant?.checkpointDue === true,
-      goalIngress: answer.grant?.goalIngress ?? null,
-    };
+  private verifyGrantForRepair(campaign: ZaicodeAuditAutopilotCampaign, project: ZaicodeAuditAutopilotProject, at: string) {
+    return verifySaipenGrantForRepair({ readGrant: (ws) => this.deps.readGrant(ws), recordGrantAnswer: (c, k, a, t) => this.recordGrantAnswer(c, k, a, t), campaign, project, at });
   }
 
   /**

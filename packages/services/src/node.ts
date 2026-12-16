@@ -544,6 +544,7 @@ import { IZaicodeAuditAutopilotService } from "./zaicode/zaicodeAuditAutopilots.
 import { IZaicodeAuditInteractionJournal } from "./zaicode/zaicodeAuditInteractions.js";
 import { createZaicodeAuditAutopilot } from "./zaicode/zaicodeAuditAutopilotRuntime.js";
 import { createZaicodeAuditAutopilotStore } from "./zaicode/zaicodeAuditAutopilotStore.js";
+import { directorDirectReviewAdmitted } from "./zaicode/zaicodeDirectorAutopilotHelpers.js";
 import { readDirectorPersistedTurn } from "./zaicode/zaicodeDirectorPersistedTurn.js";
 import { createZaicodAuditInteractionJournal } from "./zaicode/zaicodeAuditInteractionJournal.js";
 import { createZaicodeAuditGateRunner } from "./zaicode/zaicodeAuditGates.js";
@@ -2627,13 +2628,8 @@ export function createLocalServices(options: {
   const zaicodeAuditService = new ZaicodeAuditService({
     jobService: zaicodeJobService,
     agentService: zaicodeAgentService,
-    directReviewAdmission: ({ autopilotId, workspaceKey, reviewId }) => {
-      const campaign = zaicodeDirectorStore.load(autopilotId);
-      const project = campaign?.projects.find((entry) => entry.workspaceKey === workspaceKey);
-      return Boolean(campaign && campaign.state !== "STOPPED" && campaign.state !== "PAUSED" &&
-        !campaign.missionPolicy?.revokedAt && project?.state === "RUNNING" && project.autopilotEnabled !== false &&
-        project.directorDirectReview?.reviewId === reviewId && campaign.grants?.[workspaceKey]);
-    },
+    directReviewAdmission: ({ autopilotId, workspaceKey, reviewId }) =>
+      directorDirectReviewAdmitted(zaicodeDirectorStore.load(autopilotId), workspaceKey, reviewId),
     // T-398: the wave's own sign of life comes from the sessions-index
     // projection, never from the queue's host lease (`heartbeat_at`).
     sessionActivityAt: ({ workspacePath, workspaceIdentity, sessionId }) =>
