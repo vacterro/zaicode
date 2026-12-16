@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -212,13 +212,14 @@ interface Harness {
 
 async function createHarness(
   importer = makeImporter(),
-  options: { clean?: boolean; silentWave?: string; note?: string } = {},
+  options: { clean?: boolean; silentWave?: string; note?: string; saipen0?: boolean } = {},
 ): Promise<Harness> {
   const dir = await mkdtemp(join(tmpdir(), "zaicode-delivery-"));
   const ws = join(dir, "project");
   // The publication path only asks whether SAIPEN governs this workspace; the
   // real fixture with STATE/BOARD/LOG is built by the real-launcher test.
-  await mkdir(join(ws, ".saipen"), { recursive: true });
+  if (options.saipen0) await mkdir(join(ws, ".saipen0"), { recursive: true });
+  else await mkdir(join(ws, ".saipen"), { recursive: true });
   const dbPath = join(dir, "tasks-index.sqlite");
   const auditRoot = join(dir, "audits");
   const agentRepo = new ZaicodeAgentRepo(dbPath, 500);
@@ -585,6 +586,35 @@ test("a workspace SAIPEN does not govern keeps the pre-T-430 handoff and records
     assert.equal(state.combined!.kind.length > 0, true);
     assert.equal(importer.calls.length, 0, "there is no inbox to deliver into");
     assert.ok(!state.delivery || state.delivery.state === "delivered");
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("TEST-0x: a SAIPEN 0.0.1 project receives the combined audit in audit/ingest/, not via the 8.x producer API", async () => {
+  const h = await createHarness(makeImporter(), { saipen0: true });
+  try {
+    const campaign = await h.audits.start(h.wsInput);
+    const state = await drive(h, campaign!.campaignId);
+    assert.equal(state.status, "complete");
+    assert.equal(h.importer.calls.length, 0, "the 8.x audit enqueue producer is not called for a 0.x project");
+    const delivery = state.delivery!;
+    assert.equal(delivery.state, "delivered");
+    assert.ok(delivery.rel && delivery.rel.startsWith("audit/ingest/"), `rel names the 0.x inbox (${delivery.rel})`);
+    assert.equal(delivery.layer, null, "0.0.1 has no numbered audit layer");
+    assert.equal(delivery.layerSha256, null);
+    const file = join(h.ws, ...delivery.rel!.split("/"));
+    const bytes = readFileSync(file, "utf8");
+    assert.equal(sha256(bytes), delivery.bodySha256, "the delivered bytes hashed equal the receipt bodySha256");
+    assert.match(bytes, /saipen-audit-envelope/);
+    assert.equal(delivery.producer, "zaicode_a3");
+    // A second reconcile pass does not write a second handoff.
+    await h.audits.getState();
+    await settle();
+    const again = (await h.audits.getCampaign(state.campaignId))!;
+    assert.equal(again.delivery?.state, "delivered");
+    const files = readdirSync(join(h.ws, "audit", "ingest")).filter((name) => name.endsWith(".md"));
+    assert.equal(files.length, 1, "one handoff file in the 0.x inbox");
   } finally {
     await h.dispose();
   }

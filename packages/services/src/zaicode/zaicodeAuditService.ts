@@ -74,7 +74,8 @@ import {
   resolveSaipenLauncher,
   runLauncherDefault,
 } from "./zaicodeSaipenOwnership.js";
-import { projectHasSaipen } from "./zaicodeSaipenSwitch.js";
+import { projectHasSaipen, projectHasSaipen0 } from "./zaicodeSaipenSwitch.js";
+import { deliverSaipen0Handoff } from "./zaicodeSaipen0Inbox.js";
 
 /**
  * ZAICODE A3 audit service (T-66, SRC-049; Wave 5 = the Quick3 contract).
@@ -1034,6 +1035,9 @@ export class ZaicodeAuditService implements IZaicodeAuditService {
     if (!campaign.combined) return { ok: false, reason: "the combined artifact is not durable yet" };
     const owner = zaicodeAuditRemediationOwner(campaign.postAuditPolicy);
     campaign.remediationOwner = owner;
+    // SAIPEN 0.0.1: there is no 8.x `audit enqueue` producer API; the combined
+    // handoff is written into the project's 0.x inbox (`audit/ingest/`).
+    if (projectHasSaipen0(campaign.workspacePath)) return this.publishCombinedSaipen0(campaign);
     // An inbox only exists where SAIPEN governs the project. A non-SAIPEN
     // workspace keeps exactly the behaviour it had before this ticket: the
     // combined artifact is the handoff, and there is no second authority to
@@ -1212,6 +1216,120 @@ export class ZaicodeAuditService implements IZaicodeAuditService {
     this.saveCampaign(campaign);
     this.deps.logger?.info?.(
       `ZAICODE audits: ${campaign.projectName} handoff published as ${campaign.delivery.rel} (sha256 ${bodySha256})`,
+    );
+    return { ok: true };
+  }
+
+  /**
+   * SAIPEN 0.0.1 handoff delivery: the combined audit goes into the project's
+   * 0.x inbox (`<project>/audit/ingest/`) as a new UTC-named Markdown file,
+   * written atomically and never replacing an existing waiting/taken/archived
+   * name. 0.0.1 has no `audit enqueue` producer API.
+   */
+  private publishCombinedSaipen0(campaign: ZaicodeAuditCampaign): { ok: boolean; reason?: string } {
+    if (!campaign.combined) return { ok: false, reason: "the combined artifact is not durable yet" };
+    const owner = zaicodeAuditRemediationOwner(campaign.postAuditPolicy);
+    campaign.remediationOwner = owner;
+    const existing = campaign.delivery;
+    if (existing?.state === "delivered") return { ok: true };
+
+    const runId = campaign.runId ?? campaign.campaignId;
+    const operationId = zaicodeAuditDeliveryOperationId(campaign.campaignId, runId);
+    const itemId = zaicodeAuditDeliveryItemId(campaign.campaignId, campaign.sourceIdentity ?? "unknown");
+    const persistedOperationId = existing?.producerOperationId ?? operationId;
+
+    const dir = this.campaignDir(campaign.campaignId);
+    const combinedPath = join(dir, campaign.combined.file);
+    if (!existsSync(combinedPath)) {
+      const failure = `the combined artifact ${campaign.combined.file} is not on disk`;
+      this.recordDeliveryFailure(campaign, persistedOperationId, itemId, "LAYER_MISSING", failure);
+      return { ok: false, reason: failure };
+    }
+    const combinedMarkdown = readFileSync(combinedPath, "utf8");
+    if (sha256Of(combinedMarkdown) !== campaign.combined.sha256) {
+      const failure = `the combined artifact ${campaign.combined.file} no longer matches the digest the campaign recorded`;
+      this.recordDeliveryFailure(campaign, persistedOperationId, itemId, "DIGEST_MISMATCH", failure);
+      return { ok: false, reason: failure };
+    }
+
+    const waves = campaign.waves.map((wave) => ({
+      waveId: wave.waveId,
+      ordinal: ZAICODE_AUDIT_PROFILE.waves.find((entry) => entry.id === wave.waveId)?.ordinal ?? 0,
+      title: zaicodeAuditQuick3Wave(wave.waveId)?.title ?? wave.waveId,
+      artifactSha256: wave.resultSha256 ?? sha256Of(""),
+    }));
+    const generatedAt = campaign.combined.synthesizedAt;
+    const body = buildZaicodeAuditDeliveryBody({
+      envelope: renderZaicodeAuditEnvelope({
+        producerVersion: ZAICODE_AUDIT_DELIVERY_VERSION,
+        producerItemId: itemId,
+        createdAt: generatedAt,
+        observedProject: campaign.projectName,
+        findings: campaign.findings ?? 0,
+      }),
+      combinedMarkdown,
+      projectName: campaign.projectName,
+      projectPath: campaign.workspacePath,
+      sourceIdentity: campaign.sourceIdentity ?? "unknown",
+      campaignId: campaign.campaignId,
+      runId,
+      iterationIdentity: `${runId} @ ${campaign.sourceIdentity ?? "unknown"}`,
+      profileId: campaign.profileId,
+      profileVersion: campaign.profileVersion ?? ZAICODE_AUDIT_PROFILE.version,
+      manifestHash: campaign.manifestHash ?? zaicodeAuditProfileManifestHash(),
+      modelIdentity: campaign.modelIdentity ?? "unknown",
+      waves,
+      findings: campaign.findings ?? 0,
+      owner,
+      generatedAt,
+    });
+    const bodyBytes = Buffer.byteLength(body, "utf8");
+    if (bodyBytes > ZAICODE_AUDIT_DELIVERY_MAX_BYTES) {
+      const failure = `the audit body is ${bodyBytes} bytes; SAIPEN's layer bound is ${ZAICODE_AUDIT_DELIVERY_MAX_BYTES}`;
+      this.recordDeliveryFailure(campaign, persistedOperationId, itemId, "OVERSIZE", failure);
+      return { ok: false, reason: `OVERSIZE: ${failure}` };
+    }
+    const bodySha256 = sha256Of(body);
+    const waveSha256: Record<string, string> = {};
+    for (const wave of campaign.waves) {
+      if (wave.resultSha256) waveSha256[wave.waveId] = wave.resultSha256;
+    }
+
+    const delivered = deliverSaipen0Handoff({
+      projectPath: campaign.workspacePath,
+      text: body,
+      title: `${campaign.projectName} audit ${runId}`,
+      at: new Date(generatedAt),
+    });
+    if (!delivered.ok) {
+      const failure = `SAIPEN 0.0.1 inbox delivery failed (${delivered.code}): ${delivered.detail}`;
+      this.recordDeliveryFailure(campaign, persistedOperationId, itemId, "SAIPEN_UNAVAILABLE", failure);
+      return { ok: false, reason: failure };
+    }
+
+    campaign.delivery = {
+      state: "delivered",
+      producerOperationId: persistedOperationId,
+      producerItemId: itemId,
+      producer: ZAICODE_AUDIT_DELIVERY_PRODUCER,
+      bodySha256,
+      layer: null,
+      layerSha256: null,
+      rel: delivered.rel,
+      idempotent: false,
+      attemptedAt: generatedAt,
+      deliveredAt: new Date().toISOString(),
+      failure: null,
+      failureClass: null,
+      attempts: (existing?.attempts ?? 0) + 1,
+      nextAttemptAt: null,
+      waveSha256,
+      combinedSha256: campaign.combined.sha256,
+      sourceIdentity: campaign.sourceIdentity ?? "unknown",
+    };
+    this.saveCampaign(campaign);
+    this.deps.logger?.info?.(
+      `ZAICODE audits: ${campaign.projectName} handoff delivered to the SAIPEN 0.0.1 inbox as ${delivered.rel} (sha256 ${bodySha256})`,
     );
     return { ok: true };
   }
@@ -1564,7 +1682,7 @@ export class ZaicodeAuditService implements IZaicodeAuditService {
       !campaign.archivedAt &&
       Boolean(campaign.combined) &&
       campaign.delivery?.state !== "delivered" &&
-      projectHasSaipen(campaign.workspacePath);
+      (projectHasSaipen(campaign.workspacePath) || projectHasSaipen0(campaign.workspacePath));
     for (const { campaignId } of this.loadCampaigns(true).filter(
       (campaign) => zaicodeAuditCampaignIsActive(campaign) || pendingDelivery(campaign),
     )) {

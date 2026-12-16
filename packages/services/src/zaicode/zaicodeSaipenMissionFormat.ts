@@ -110,6 +110,8 @@ export interface ZaicodeSaipenMissionSnapshot {
   ticketStates: Record<string, SaipenTicketSectionState>;
   /** SAIPEN 0.0.1 handoff inbox names (read-only; no competing scheduler). */
   inbox?: { pending: string[]; taken: string[] };
+  /** SAIPEN 0.0.1 session brief from the project's SessionStart hook. */
+  brief?: string | null;
   telemetry: SaipenMissionTelemetry;
 }
 
@@ -255,6 +257,7 @@ export function formatCompactSaipenMissionContext(
   const disp = classifySaipenMissionDisposition(snapshot);
   const lines: string[] = [
     `SAIPEN project identity: ${snapshot.projectIdentity ?? "unknown"} (protocol=${snapshot.runtime?.protocolVersion ?? "unknown"})`,
+    ...(snapshot.brief ? [`SAIPEN session brief: ${snapshot.brief.slice(0, 4000)}`] : []),
     `SAIPEN disposition: ${disp.kind}${
       disp.kind === "RUNNABLE"
         ? ` [${disp.verdict}/${disp.classification}] next=${disp.nextCommand}`
