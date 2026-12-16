@@ -30,3 +30,14 @@ test("workspace AGENTS.md / CLAUDE.md carry no 8.x SAIPEN protocol instruction",
     assert.doesNotMatch(text, /saipen start\b/, `${name} still points at the 8.x start command`);
   }
 });
+
+test("built-in agent templates carry no 8.x SAIPEN launcher/protocol instructions", () => {
+  const source = readFileSync(
+    resolve(repoRoot, "packages/services/src/zaicode/zaicodeTemplates.ts"),
+    "utf8",
+  );
+  assert.doesNotMatch(source, /\.saipen\/STATE\.md/);
+  assert.doesNotMatch(source, /SAIPEN launcher/);
+  assert.doesNotMatch(source, /SAIPEN board/);
+  assert.match(source, /saipen json/);
+});
