@@ -7,6 +7,7 @@ import {
   type ZaicodeSaipenFolderInfo,
   type ZaicodeSaipenWipeRefusal,
 } from "@zcode/shared";
+import { saipenStoreLayout } from "@zcode/shared/node";
 import { resolveZaicodeSaipenHome } from "./zaicodeSaipenProjection.js";
 
 /** Evidence folders can hold tens of thousands of files; the dialog must not wait for all of them. */
@@ -50,6 +51,10 @@ async function saipenFolderOf(
   const info = await lstat(path, { bigint: true }).catch(() => null);
   if (info?.isSymbolicLink()) return { path, identity: "", refusal: "link" };
   if (!info?.isDirectory()) return null;
+  // A `.saipen/` marked `saipen-rebirth 1` is a SAIPEN 0.x store (and one of
+  // another format is not ours to judge): only unmarked 8.x memory is offered.
+  const { layout } = saipenStoreLayout(project);
+  if (layout !== "legacy" && layout !== "both") return null;
   const identity = JSON.stringify([path, String(info.dev), String(info.ino), String(info.birthtimeNs)]);
   if (await isShared(project, path, world)) return { path, identity, refusal: "shared" };
   return { path, identity, refusal: (await isInUse(path, world)) ? "busy" : null };

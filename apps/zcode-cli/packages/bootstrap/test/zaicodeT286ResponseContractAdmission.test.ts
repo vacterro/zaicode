@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -111,9 +111,16 @@ test("T-286 D: the resolver reads the real documents, records their bytes and fo
     `---\nphase: BUILD\nsaipen_home: "${home.replace(/\\/g, "/")}"\n---\n`,
   );
 
-  // The canonical STATE field is resolved ahead of the environment.
-  const env = { SAIPEN_HOME: other } as NodeJS.ProcessEnv;
-  assert.equal(saipenContractHome(project, env), home.replace(/\\/g, "/"));
+  // SAIPEN 8.x is retired: the old STATE.md `saipen_home:` binds nothing; only
+  // the home the operator names in SAIPEN_HOME is read.
+  assert.equal(saipenContractHome(project, { SAIPEN_HOME: other } as NodeJS.ProcessEnv), other);
+  assert.equal(saipenContractHome(project, {} as NodeJS.ProcessEnv), null);
+  const env = { SAIPEN_HOME: home } as NodeJS.ProcessEnv;
+  assert.equal(saipenContractHome(project, env), home);
+  // A project a SAIPEN 0.x store governs has no 8.x contract home at all.
+  mkdirSync(join(project, ".saipen0"));
+  assert.equal(saipenContractHome(project, env), null);
+  rmSync(join(project, ".saipen0"), { recursive: true, force: true });
 
   const documents = readResponseContractDocuments({ projectRoot: project, env });
   assert.equal(documents.styleHash, hashResponseContractDocument(STYLE_PINNED));

@@ -31,3 +31,21 @@ export {
   type WorkspaceSourceIdentityOptions,
 } from "./node/workspaceSourceIdentity.js";
 export { managedSuitePaths, managedSuiteFromEnv, saipenChildEnvironment, resolveSaipenLauncher } from "./node/zaicodeManagedSuite.js";
+export {
+  SAIPEN_CANONICAL_STORE,
+  SAIPEN_REBIRTH_FORMAT,
+  SAIPEN_STORE_FORMAT_MARKER,
+  SAIPEN_TRANSITIONAL_STORE,
+  isLegacySaipenProject,
+  isSaipenUserHome,
+  locateSaipenStore,
+  nodeSaipenStoreProbe,
+  saipenRebirthGoverns,
+  saipenStoreLayout,
+  saipenStoreProbeFromExists,
+  type SaipenLayoutResult,
+  type SaipenStoreLayout,
+  type SaipenStoreLocation,
+  type SaipenStoreOptions,
+  type SaipenStoreProbe,
+} from "./node/saipenStore.js";

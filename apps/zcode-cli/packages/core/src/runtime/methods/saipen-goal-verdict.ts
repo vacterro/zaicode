@@ -207,9 +207,13 @@ const PROJECTION_TIMEOUT_MS = 20_000;
 const PROJECTION_MAX_BYTES = 4 * 1024 * 1024;
 const UNSAFE_CMD_PATH = /["%\r\n]/;
 
-/** `saipen status --json` through the SAIPEN launcher (SAIPEN_HOME, else the home STATE names); null when unavailable. */
-export function readSaipenGoalProjection(workspaceRoot: string, stateContent: string): Promise<SaipenGoalProjection | null> {
-  const home = process.env.SAIPEN_HOME?.trim() || frontMatterValue(stateContent, "saipen_home");
+/**
+ * `saipen status --json` through the SAIPEN 8.x launcher in the home the operator
+ * names in SAIPEN_HOME; null when unavailable. SAIPEN 8.x is retired: a
+ * `saipen_home:` line in the project's old STATE.md binds nothing any more.
+ */
+export function readSaipenGoalProjection(workspaceRoot: string, _stateContent: string): Promise<SaipenGoalProjection | null> {
+  const home = process.env.SAIPEN_HOME?.trim();
   if (!home) return Promise.resolve(null);
   const windows = process.platform === "win32";
   const launcher = join(home, "bin", windows ? "saipen.cmd" : "saipen");

@@ -14,6 +14,7 @@
  */
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
+import { saipenRebirthGoverns, saipenStoreProbeFromExists } from "@zcode/shared/node";
 import { homedir } from "node:os";
 import { delimiter, join } from "node:path";
 
@@ -305,11 +306,12 @@ export function decideSaipenV1(snapshot: SaipenV1Snapshot): SaipenV1Decision {
   }
 }
 
+/** A SAIPEN 0.x store governs this folder: `.saipen/` marked `saipen-rebirth 1` or `.saipen0/`, here or above. */
 export function hasSaipen0Store(
   workspacePath: string,
   exists: (path: string) => boolean = existsSync,
 ): boolean {
-  return exists(join(workspacePath, ".saipen0"));
+  return saipenRebirthGoverns(workspacePath, exists === existsSync ? {} : { probe: saipenStoreProbeFromExists(exists) });
 }
 
 /**

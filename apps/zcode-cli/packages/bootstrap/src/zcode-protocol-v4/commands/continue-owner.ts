@@ -23,10 +23,14 @@
 // process preserves declared carriers. Only classified real-user submissions
 // supply operatorText for a fresh request-local file; automatic/model calls
 // declare no new carrier.
-import { managedSuiteFromEnv, resolveSaipenLauncher, saipenChildEnvironment } from "@zcode/shared/node";
+import {
+  isLegacySaipenProject,
+  managedSuiteFromEnv,
+  resolveSaipenLauncher,
+  saipenChildEnvironment,
+  saipenRebirthGoverns,
+} from "@zcode/shared/node";
 import { spawn, execFile } from "node:child_process";
-import { existsSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
 import { applyWindowsPythonNoWindowEnv } from "@zcode/adapters";
 import { isRuntimeGeneratedGoalContinuationText } from "@zcode/shared";
 import type { ZaicodeOperatorIngressState } from "@zcode/shared/zaicode-operator-ingress";
@@ -166,32 +170,29 @@ export class SaipenContinueUnavailableError extends Error {
 }
 
 /**
- * Does this project carry SAIPEN 8.x memory? Necessary, never sufficient.
- * A project with a SAIPEN 0.0.1 store (`.saipen0/`) is not an 8.x project:
- * the retired protocol must not drive it, even when an old `.saipen/` folder
- * is still lying beside the 0.x store.
+ * Does this project carry SAIPEN 8.x memory alone? Necessary, never sufficient.
+ * Its own `.saipen/` must be unmarked 8.x memory and no SAIPEN 0.x store may
+ * govern it (SAIPEN's Discover table): a `.saipen/` marked `saipen-rebirth 1`
+ * is a 0.x store, and a 0.x store beside or above an old `.saipen/` wins.
  */
 export function hasSaipenProjectMemory(workspacePath: string): boolean {
-  if (!workspacePath) return false;
   try {
-    if (existsSync(join(workspacePath, ".saipen0"))) return false;
-    return existsSync(join(workspacePath, SAIPEN_PROJECT_MEMORY_DIR));
+    return isLegacySaipenProject(workspacePath);
   } catch {
     return false;
   }
 }
 
 /**
- * Does this project carry a SAIPEN 0.0.1 store (`.saipen0/`)? Then its bare
- * `cc` belongs to the 0.x hooks (`saipen hook claude`): UserPromptSubmit
- * authorizes it and Stop carries the work, so the host delivers it verbatim
- * (SAIHANDOFF XXVIII addendum 5). A store is a directory; a stray file of that
- * name is not one.
+ * Does a SAIPEN 0.x store govern this project (`.saipen/` marked
+ * `saipen-rebirth 1`, or `.saipen0/`, here or above, never the user's SAIPEN
+ * home)? Then its bare `cc` belongs to the 0.x hooks (`saipen hook claude`):
+ * UserPromptSubmit authorizes it and Stop carries the work, so the host
+ * delivers it verbatim (SAIHANDOFF XXVIII addendum 5).
  */
 export function hasSaipen0Store(workspacePath: string): boolean {
-  if (!workspacePath) return false;
   try {
-    return statSync(join(workspacePath, ".saipen0")).isDirectory();
+    return saipenRebirthGoverns(workspacePath);
   } catch {
     return false;
   }
@@ -221,22 +222,17 @@ export function isSessionGoalContinuable(target: { status?: string | null } | nu
   return target.status === "active";
 }
 
-/** SAIPEN_HOME from the environment, else the project's own STATE.md. */
+/** The SAIPEN 8.x home the operator names in SAIPEN_HOME, or null. */
 export function resolveSaipenHome(
-  projectPath: string,
+  _projectPath: string,
   env: NodeJS.ProcessEnv = process.env,
 ): string | null {
   // A managed suite carries SAIPEN 0.x only: it has no 8.x home.
   if (managedSuiteFromEnv(env)) return null;
-  const fromEnv = env.SAIPEN_HOME?.trim();
-  if (fromEnv) return fromEnv;
-  try {
-    const state = readFileSync(join(projectPath, SAIPEN_PROJECT_MEMORY_DIR, "STATE.md"), "utf8");
-    const match = /^saipen_home:\s*"?([^"\r\n]+)"?\s*$/m.exec(state);
-    return match?.[1]?.trim() || null;
-  } catch {
-    return null;
-  }
+  // SAIPEN 8.x is retired: its layer runs only for a project that carries 8.x
+  // memory alone and only against a home the operator names in SAIPEN_HOME. A
+  // `saipen_home:` line in the project's old STATE.md binds nothing any more.
+  return env.SAIPEN_HOME?.trim() || null;
 }
 
 export { resolveSaipenLauncher };
@@ -487,7 +483,7 @@ export async function runSaipenContinueLauncher(
   const launcher = resolveSaipenLauncher(resolveSaipenHome(projectPath, env), process.platform, env);
   if (!launcher) {
     throw new SaipenContinueUnavailableError(
-      "no SAIPEN launcher resolved: set SAIPEN_HOME or initialize .saipen/ with saipen_home",
+      "no SAIPEN 8.x launcher: SAIPEN 8.x is retired and runs only from the home named in SAIPEN_HOME",
       "SAIPEN_LAUNCHER_UNAVAILABLE",
     );
   }

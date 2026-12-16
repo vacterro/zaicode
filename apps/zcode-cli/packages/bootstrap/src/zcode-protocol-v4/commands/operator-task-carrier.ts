@@ -13,6 +13,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { isLegacySaipenProject } from "@zcode/shared/node";
 import {
   operatorIngressCacheDir,
   operatorIngressRevocationFencePath,
@@ -168,10 +169,8 @@ async function readExistingDelivery(path: string): Promise<OperatorTaskDeliveryR
 
 const writeAtomicJson = writeAtomicJsonFile;
 
-export function hasSaipenProjectMemory(projectPath: string): boolean {
-  // `.saipen0/` (SAIPEN 0.0.1) wins over the retired 8.x `.saipen/`.
-  return Boolean(projectPath?.trim()) && !existsSync(join(projectPath, ".saipen0")) && existsSync(join(projectPath, ".saipen"));
-}
+/** Only unmarked 8.x memory with no SAIPEN 0.x store over it (SAIPEN's Discover table). */
+export function hasSaipenProjectMemory(projectPath: string): boolean { return isLegacySaipenProject(projectPath); }
 
 /**
  * Publish the carrier for a REAL operator submission.

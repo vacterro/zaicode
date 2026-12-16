@@ -77,6 +77,25 @@ test("T815-D2: only the project's own .saipen goes to the bin", async () => {
   assert.deepEqual(trashed, [join(own, ".saipen")], "a linked project path names the real folder");
 });
 
+test("T12: a SAIPEN 0.x store named .saipen/ is never offered for the 8.x wipe", async () => {
+  const trashed: string[] = [];
+  const trash = async (path: string) => void trashed.push(path);
+  const canonical = withSaipen();
+  writeFileSync(join(canonical, ".saipen", "format"), "saipen-rebirth 1\n");
+  assert.equal(await inspectZaicodeSaipenFolder(canonical, world()), null);
+  await assert.rejects(trashZaicodeSaipenFolder(canonical, "", trash, world()), /No \.saipen folder/);
+  const foreign = withSaipen();
+  writeFileSync(join(foreign, ".saipen", "format"), "saipen-rebirth 9\n");
+  assert.equal(await inspectZaicodeSaipenFolder(foreign, world()), null);
+  assert.deepEqual(trashed, []);
+  assert.equal(existsSync(join(canonical, ".saipen", "format")), true);
+
+  // An 8.x `.saipen/` beside a `.saipen0/` store is still 8.x memory the person may drop.
+  const both = withSaipen();
+  mkdirSync(join(both, ".saipen0"));
+  assert.ok(await inspectZaicodeSaipenFolder(both, world()));
+});
+
 test("T815-D3: what other projects depend on is never deleted", async () => {
   const trash = async () => assert.fail("must not be deleted");
   const root = withSaipen();

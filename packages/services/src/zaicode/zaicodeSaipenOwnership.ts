@@ -101,24 +101,16 @@ export function parseBoardDoingTickets(boardText: string): ParsedBoardDoingTicke
 }
 
 /**
- * Resolve SAIPEN_HOME from process environment or `.saipen/STATE.md`.
+ * The SAIPEN 8.x home the operator names in SAIPEN_HOME, or null. SAIPEN 8.x is
+ * retired: a `saipen_home:` line in the project's old STATE.md binds nothing.
  */
 export async function resolveSaipenHome(
-  projectPath: string,
+  _projectPath: string,
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<string | null> {
   // A managed suite carries SAIPEN 0.x only: it has no 8.x home.
   if (managedSuiteFromEnv(env)) return null;
-  if (env.SAIPEN_HOME?.trim()) return env.SAIPEN_HOME.trim();
-  try {
-    const statePath = join(projectPath, ".saipen", "STATE.md");
-    if (!existsSync(statePath)) return null;
-    const state = readFileSync(statePath, "utf8");
-    const match = /^saipen_home:\s*"?([^"\r\n]+)"?\s*$/m.exec(state);
-    return match?.[1]?.trim() || null;
-  } catch {
-    return null;
-  }
+  return env.SAIPEN_HOME?.trim() || null;
 }
 
 export { resolveSaipenLauncher };

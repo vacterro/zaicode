@@ -52,12 +52,12 @@ function buildSaipenOffPrompt(): string {
 function buildSaipenPrompt(): string {
   return [
     "# SAIPEN 0.0.1",
-    "A project that carries a `.saipen0/` store is governed by SAIPEN 0.0.1 through its own per-project hooks (`saipen hook claude`, installed by `saipen init --claude`). They deliver the session brief and the `cc` continuation into this session; the retired 8.x protocol (`.saipen/`, `saipen continue`) is no longer injected.",
-    "- Read the state with `saipen json` (schema `saipen.v1`): goal, checkpoint, memory, checks, tasks, task_order, inbox. Never read `.saipen/` (8.x) for state.",
+    "A project that carries a SAIPEN 0.x store, here or in a folder above it (`.saipen0/`, or a `.saipen/` whose `format` file reads `saipen-rebirth 1`), is governed by SAIPEN 0.0.1 through its own per-project hooks (`saipen hook claude`, installed by `saipen init --claude`). They deliver the session brief and the `cc` continuation into this session; the retired 8.x protocol (an unmarked `.saipen/`, `saipen continue`) is no longer injected.",
+    "- Read the state with `saipen json` (schema `saipen.v1`; its `store` field names the store): goal, checkpoint, memory, checks, tasks, task_order, inbox. Never read a store folder yourself for state; an unmarked `.saipen/` is 8.x history.",
     "- A whole message of `cc` (or `сс`) resumes the goal: the 0.0.1 hook answers with the brief and the next step.",
     "- Writes go through the CLI (`saipen checkpoint --next ...`, `saipen goal ...`, `saipen task ...`); pass `--goal <id>` when acting for a goal you read earlier.",
     "- A handoff in `audit/ingest/` never replaces the open goal on its own.",
-    "- Without `.saipen0/` this is a plain project: work as usual and never wait for SAIPEN.",
+    "- Without such a store this is a plain project: work as usual and never wait for SAIPEN.",
     NEVER_STOP_ZAICODE,
     ...buildSaimailGuidanceLines(),
   ].join("\n");

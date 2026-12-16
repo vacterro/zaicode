@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { operatorTaskCarrierRelativePath } from "@zcode/shared";
+import { isLegacySaipenProject } from "@zcode/shared/node";
 import type { RuntimeMessageMetadata } from "../../agent/message-history.js";
 
 /**
@@ -52,7 +53,8 @@ export function resolveOperatorTaskTransportMetadata(
 } {
   const projectRoot = workingDirectory?.trim();
   if (!projectRoot) return {};
-  if (!existsSync(join(projectRoot, ".saipen"))) return {};
+  // Operator task carriers live in SAIPEN 8.x memory only: never in a 0.x store.
+  if (!isLegacySaipenProject(projectRoot)) return {};
   const carrier = join(projectRoot, ...operatorTaskCarrierRelativePath(messageId).split("/"));
   try {
     if (!existsSync(carrier)) {

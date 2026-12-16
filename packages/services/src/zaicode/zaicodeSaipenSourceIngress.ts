@@ -128,7 +128,7 @@ export async function captureSaipenSource(
 
   const home = await (deps.resolveHome ?? resolveSaipenHome)(workspacePath);
   if (!home) {
-    return { ok: false, code: "SAIPEN_HOME_UNAVAILABLE", detail: "saipen_home was not found for this project" };
+    return { ok: false, code: "SAIPEN_HOME_UNAVAILABLE", detail: "SAIPEN 8.x is retired and runs only from the home named in SAIPEN_HOME" };
   }
   const launcher = (deps.resolveLauncher ?? resolveSaipenLauncher)(home);
   if (!launcher) {

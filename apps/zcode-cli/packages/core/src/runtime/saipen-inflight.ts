@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ExecutionPort, HookStopAwait } from "@zcode/contracts";
+import { isLegacySaipenProject } from "@zcode/shared/node";
 
 /**
  * SAIHANDOFF XXVII: the host reads the canonical SAIPEN background-wait lane
@@ -22,16 +23,12 @@ export function resolveSaipenLauncher(
   cwd: string,
   env: Record<string, string | undefined> = process.env,
 ): SaipenLauncher | null {
-  let home = "";
-  try {
-    const state = readFileSync(join(cwd, ".saipen", "STATE.md"), "utf8");
-    const match = /^saipen_home:\s*"?([^"\r\n]+)"?\s*$/m.exec(state);
-    if (match?.[1]?.trim()) home = match[1].trim();
-  } catch {
-    // No governed project at this cwd: the host never probes an unrelated home.
-    return null;
-  }
-  if (!home) home = String(env.SAIPEN_HOME ?? "").trim();
+  // Only a project that carries SAIPEN 8.x memory alone (SAIPEN's Discover
+  // table: no 0.x store here or above); the host never probes an unrelated home.
+  if (!isLegacySaipenProject(cwd)) return null;
+  // SAIPEN 8.x is retired: only the home the operator names in SAIPEN_HOME;
+  // a `saipen_home:` line in the project's old STATE.md binds nothing any more.
+  const home = String(env.SAIPEN_HOME ?? "").trim();
   if (!home) return null;
   const launcher = join(home, "bin", process.platform === "win32" ? "saipen.cmd" : "saipen");
   return existsSync(launcher) ? { home, launcher } : null;

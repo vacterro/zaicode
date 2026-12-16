@@ -1,5 +1,10 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import {
+  isLegacySaipenProject,
+  saipenRebirthGoverns,
+  saipenStoreProbeFromExists,
+  type SaipenStoreOptions,
+} from "@zcode/shared/node";
 import {
   isZaicodeSaipenOn,
   normalizeZaicodeSaipenSwitch,
@@ -25,21 +30,30 @@ export function zaicodeSaipenSwitchNow(): ZaicodeSaipenSwitch {
   return readSwitch();
 }
 
-/** SAIPEN drives this project: its memory is there and the operator has not switched it off. */
+function storeOptions(exists: (path: string) => boolean): SaipenStoreOptions {
+  return exists === existsSync ? {} : { probe: saipenStoreProbeFromExists(exists) };
+}
+
+/**
+ * The retired SAIPEN 8.x layer may serve this project: its own `.saipen/` is
+ * unmarked 8.x memory, no SAIPEN 0.x store governs it (SAIPEN's Discover
+ * table, `@zcode/shared/node` saipenStore) and the operator has not switched
+ * SAIPEN off. A marked `.saipen/` is a SAIPEN 0.x store, never 8.x memory.
+ */
 export function projectHasSaipen(
   workspacePath: string,
   exists: (path: string) => boolean = existsSync,
 ): boolean {
   return (
     isZaicodeSaipenOn(readSwitch(), { workspaceKey: workspacePath }) &&
-    exists(join(workspacePath, ".saipen"))
+    isLegacySaipenProject(workspacePath, storeOptions(exists))
   );
 }
 
 /**
- * SAIPEN 0.0.1 governs this project: its own store `.saipen0/` is there and
- * the operator has not switched SAIPEN off. The 8.x store and the 0.x store
- * are separate folders; a project may carry both, and 0.x wins when it does.
+ * SAIPEN 0.x governs this project: the nearest store at or above it is a
+ * SAIPEN 0.x store (`.saipen/` marked `saipen-rebirth 1`, or `.saipen0/`) and
+ * the operator has not switched SAIPEN off. 0.x wins over an 8.x `.saipen/`.
  */
 export function projectHasSaipen0(
   workspacePath: string,
@@ -47,7 +61,7 @@ export function projectHasSaipen0(
 ): boolean {
   return (
     isZaicodeSaipenOn(readSwitch(), { workspaceKey: workspacePath }) &&
-    exists(join(workspacePath, ".saipen0"))
+    saipenRebirthGoverns(workspacePath, storeOptions(exists))
   );
 }
 

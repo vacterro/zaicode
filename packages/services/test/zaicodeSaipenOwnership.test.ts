@@ -333,8 +333,8 @@ test("16. real launcher batch script execution on Windows", { skip: process.plat
   const base = mkdtempSync(join(tmpdir(), "zaicode-real-launcher-test-"));
   const home = join(base, "home");
   const project = join(base, "project");
-  // The agent host that runs this suite exports its own SAIPEN_HOME; this case
-  // proves the STATE.md fallback, so the ambient value must not leak into it.
+  // SAIPEN 8.x runs only from the home the operator names in SAIPEN_HOME; the
+  // ambient value of the agent host that runs this suite must not leak into it.
   const savedSaipenHome = process.env.SAIPEN_HOME;
   delete process.env.SAIPEN_HOME;
   try {
@@ -360,6 +360,10 @@ test("16. real launcher batch script execution on Windows", { skip: process.plat
     ].join("\n");
     writeFileSync(join(saipenDir, "STATE.md"), stateContent, "utf8");
 
+    // The old STATE.md `saipen_home:` binds nothing any more.
+    const unbound = await querySaipenOwnership(project);
+    assert.equal(unbound.authoritative, false);
+    process.env.SAIPEN_HOME = home;
     const answer = await querySaipenOwnership(project);
     assert.equal(answer.authoritative, true);
     assert.equal(answer.foreign, false);

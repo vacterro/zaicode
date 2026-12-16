@@ -7,6 +7,7 @@ import type { ZaicodeSaipenSwitch } from "@zcode/shared";
 import {
   createZaicodeSaipenSwitchFileReader,
   projectHasSaipen,
+  projectHasSaipen0,
   setZaicodeSaipenSwitchReader,
 } from "../src/zaicode/zaicodeSaipenSwitch.js";
 import { collectSaipenProducer } from "../src/zaicode/zaicodeSaipenCollect.js";
@@ -45,6 +46,35 @@ test("T815-H1: the folder decides while SAIPEN is on, the switch wins when it is
   assert.equal(projectHasSaipen(join(root, "elsewhere")), false);
   setZaicodeSaipenSwitchReader(() => off(root));
   assert.equal(projectHasSaipen(root), false);
+});
+
+test("T12: the 8.x gate opens only for unmarked 8.x memory; a SAIPEN 0.x store (.saipen0/ or marked .saipen/) wins", () => {
+  const legacy = project();
+  assert.equal(projectHasSaipen(legacy), true);
+  assert.equal(projectHasSaipen0(legacy), false);
+
+  const both = project();
+  mkdirSync(join(both, ".saipen0"));
+  assert.equal(projectHasSaipen(both), false);
+  assert.equal(projectHasSaipen0(both), true);
+
+  // SAIPEN's canonical store: `.saipen/` marked `saipen-rebirth 1` is never 8.x memory.
+  const canonical = project();
+  writeFileSync(join(canonical, ".saipen", "format"), "saipen-rebirth 1\n");
+  assert.equal(projectHasSaipen(canonical), false);
+  assert.equal(projectHasSaipen0(canonical), true);
+
+  // An 8.x project below a SAIPEN 0.x workspace belongs to that workspace's store.
+  const nested = join(canonical, "old");
+  mkdirSync(join(nested, ".saipen"), { recursive: true });
+  assert.equal(projectHasSaipen(nested), false);
+  assert.equal(projectHasSaipen0(nested), true);
+
+  // A marker naming another format is damaged: neither generation drives it.
+  const damaged = project();
+  writeFileSync(join(damaged, ".saipen", "format"), "saipen-rebirth 9\n");
+  assert.equal(projectHasSaipen(damaged), false);
+  assert.equal(projectHasSaipen0(damaged), false);
 });
 
 test("T815-H2: ownership, grant, collect, source capture and the audit layer all stand down", async () => {

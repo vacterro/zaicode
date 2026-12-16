@@ -2,7 +2,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { runLauncherDefault } from "@zcode/services/zaicode/ownedRead";
 import { runSharedSaipenProjection } from "@zcode/services/zaicode/statusShare";
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { readdir, readFile, stat } from "node:fs/promises";
+import { readdir, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { normalizeZaicodeSaipenStatus, type ZaicodeSaipenProjection } from "@zcode/shared";
@@ -145,16 +145,12 @@ export function zaicodeSaipenCacheFresh(
   return true;
 }
 
-/** SAIPEN_HOME from the ZAICODE launcher, else the home STATE.md names. */
-export async function resolveZaicodeSaipenHome(projectPath: string, env: NodeJS.ProcessEnv = process.env): Promise<string | null> {
-  if (env.SAIPEN_HOME?.trim()) return env.SAIPEN_HOME.trim();
-  try {
-    const state = await readFile(join(projectPath, ".saipen", "STATE.md"), "utf8");
-    const match = /^saipen_home:\s*"?([^"\r\n]+)"?\s*$/m.exec(state);
-    return match?.[1]?.trim() || null;
-  } catch {
-    return null;
-  }
+/**
+ * The SAIPEN 8.x home the operator names in SAIPEN_HOME, or null. SAIPEN 8.x is
+ * retired: a `saipen_home:` line in the project's old STATE.md binds nothing.
+ */
+export async function resolveZaicodeSaipenHome(_projectPath: string, env: NodeJS.ProcessEnv = process.env): Promise<string | null> {
+  return env.SAIPEN_HOME?.trim() || null;
 }
 
 /** The first JSON object in the launcher output (it may print a banner before it). */

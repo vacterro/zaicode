@@ -8,7 +8,7 @@
 // (`resolveResponseContractAdmission`). It adds no rule of its own: a document it
 // cannot read stays unread, and the shared resolver reports the bounded
 // limitation instead of silence.
-import { managedSuiteFromEnv } from "@zcode/shared/node";
+import { isLegacySaipenProject, managedSuiteFromEnv } from "@zcode/shared/node";
 import { createHash } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -18,26 +18,18 @@ import {
   type ResponseContractDocuments,
 } from "@zcode/shared/zcode-protocol-v4";
 
-/** `<saipen_home>/saipen/STYLE.md` and `EXECUTION.md`; outside managed suites, STATE wins over env. */
+/** `<SAIPEN_HOME>/saipen/STYLE.md` and `EXECUTION.md`: the 8.x home the operator names, for an 8.x-only project. */
 export function saipenContractHome(
   projectRoot: string | undefined,
   env: NodeJS.ProcessEnv = process.env,
 ): string | null {
   // A managed suite carries SAIPEN 0.x only: no 8.x home with STYLE.md / EXECUTION.md.
   if (managedSuiteFromEnv(env)) return null;
-  const stateHome = projectRoot ? saipenHomeFromState(join(projectRoot, ".saipen", "STATE.md")) : null;
-  return stateHome ?? (env.SAIPEN_HOME?.trim() || null);
-}
-
-function saipenHomeFromState(statePath: string): string | null {
-  let text: string;
-  try {
-    text = readFileSync(statePath, "utf8");
-  } catch {
-    return null;
-  }
-  const match = /^saipen_home:[ \t]*["']?([^"'\r\n]+)["']?[ \t]*$/m.exec(text);
-  return match?.[1]?.trim() || null;
+  // SAIPEN 8.x is retired: its layer runs only for a project that carries 8.x
+  // memory alone and only against a home the operator names in SAIPEN_HOME. A
+  // `saipen_home:` line in the project's old STATE.md binds nothing any more.
+  if (!projectRoot || !isLegacySaipenProject(projectRoot)) return null;
+  return env.SAIPEN_HOME?.trim() || null;
 }
 
 /** A short content hash of exactly the bytes read, so a replay can compare them. */

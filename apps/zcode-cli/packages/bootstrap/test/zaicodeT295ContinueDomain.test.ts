@@ -779,11 +779,11 @@ test("T-295.P0: a paused goal in a non-SAIPEN project resumes on manual cc but r
 
 // ── the real boundary: resolution and the child environment ────────────────
 
-test("T-295: SAIPEN_HOME comes from the environment, then from the project's STATE.md", () => {
+test("T-295: SAIPEN_HOME comes from the environment only; the old STATE.md names no home", () => {
   const project = tempProject(true);
   writeFileSync(join(project, ".saipen", "STATE.md"), 'phase: DONE\nsaipen_home: "V:/somewhere/saipen"\n');
   assert.equal(resolveSaipenHome(project, { SAIPEN_HOME: "V:/env/saipen" } as never), "V:/env/saipen");
-  assert.equal(resolveSaipenHome(project, {} as never), "V:/somewhere/saipen");
+  assert.equal(resolveSaipenHome(project, {} as never), null);
   assert.equal(resolveSaipenLauncher("V:/definitely/not/here", "linux"), null);
   rmSync(project, { recursive: true, force: true });
 });
@@ -808,8 +808,7 @@ test(
       join(home, "bin", "saipen.cmd"),
       '@echo off\r\necho {"ok":true,"action":"PHASE SCOUT T-307","ticket":"T-307","detail":"%SAIPEN_TASK_SHA256%"}\r\n',
     );
-    const env = { ...process.env, SAIPEN_TASK_SHA256: carrier };
-    delete (env as Record<string, string | undefined>).SAIPEN_HOME;
+    const env = { ...process.env, SAIPEN_TASK_SHA256: carrier, SAIPEN_HOME: home };
     const answer = await runSaipenContinueLauncher(project, { env });
     assert.equal(answer.ok, true);
     assert.equal(answer.action, "PHASE SCOUT T-307");
@@ -850,7 +849,7 @@ const FAKE_LAUNCHER_SOURCE = [
   'process.exit(1);',
 ].join(String.fromCharCode(10));
 
-function fakeLauncherProject(): { root: string; project: string } {
+function fakeLauncherProject(): { root: string; project: string; home: string } {
   const root = mkdtempSync(join(tmpdir(), "zaicode-t295-live-"));
   const home = join(root, "home");
   const project = join(root, "project");
@@ -867,11 +866,11 @@ function fakeLauncherProject(): { root: string; project: string } {
   ].join(String.fromCharCode(13) + String.fromCharCode(10));
   writeFileSync(join(home, "bin", "saipen.cmd"), batch, "utf8");
   writeFileSync(join(home, "bin", "fake-launcher.mjs"), FAKE_LAUNCHER_SOURCE, "utf8");
-  return { root, project };
+  return { root, project, home };
 }
 
-/** Hermetic: no carrier and no host SAIPEN_HOME may leak into the child. */
-function liveChildEnv(mode: string): NodeJS.ProcessEnv {
+/** Hermetic: no carrier and no host SAIPEN_HOME may leak into the child; the fixture names its own home. */
+function liveChildEnv(mode: string, home: string): NodeJS.ProcessEnv {
   const env = Object.fromEntries(
     Object.entries(process.env).filter(
       ([key]) =>
@@ -881,6 +880,7 @@ function liveChildEnv(mode: string): NodeJS.ProcessEnv {
     ),
   ) as NodeJS.ProcessEnv;
   env.T295_MODE = mode;
+  env.SAIPEN_HOME = home;
   return env;
 }
 
@@ -888,8 +888,8 @@ test(
   "T-295.L1: the live launcher's canonical refusal on exit 1 is its verdict, not a transport failure",
   { skip: process.platform !== "win32" },
   async () => {
-    const { root, project } = fakeLauncherProject();
-    const answer = await runSaipenContinueLauncher(project, { env: liveChildEnv("refuse") });
+    const { root, project, home } = fakeLauncherProject();
+    const answer = await runSaipenContinueLauncher(project, { env: liveChildEnv("refuse", home) });
     assert.equal(answer.ok, false);
     assert.equal(answer.receipt, "refused");
     assert.equal(answer.exitStatus, 1);
@@ -907,10 +907,10 @@ test(
   "T-295.L2: a nonzero exit with no canonical receipt is an unavailable launcher carrying the exit status",
   { skip: process.platform !== "win32" },
   async () => {
-    const { root, project } = fakeLauncherProject();
+    const { root, project, home } = fakeLauncherProject();
     let caught;
     try {
-      await runSaipenContinueLauncher(project, { env: liveChildEnv("crash") });
+      await runSaipenContinueLauncher(project, { env: liveChildEnv("crash", home) });
     } catch (e) {
       caught = e;
     }
@@ -927,9 +927,9 @@ test(
   "T-295.L3: a real operator submission is declared to the launcher as the exact operator carrier",
   { skip: process.platform !== "win32" },
   async () => {
-    const { root, project } = fakeLauncherProject();
+    const { root, project, home } = fakeLauncherProject();
     const answer = await runSaipenContinueLauncher(project, {
-      env: liveChildEnv("refuse"),
+      env: liveChildEnv("refuse", home),
       operatorText: "cc",
       // T-749: only admission-proven operator origin may declare the carrier.
       provenance: { origin: "real_user", humanAuthored: true },
@@ -948,8 +948,8 @@ test(
   "T-295.L4: a continuation with no operator submission declares no carrier at all",
   { skip: process.platform !== "win32" },
   async () => {
-    const { root, project } = fakeLauncherProject();
-    const answer = await runSaipenContinueLauncher(project, { env: liveChildEnv("refuse") });
+    const { root, project, home } = fakeLauncherProject();
+    const answer = await runSaipenContinueLauncher(project, { env: liveChildEnv("refuse", home) });
     assert.ok(answer.detail.includes("file=<unset>"), answer.detail);
     assert.ok(answer.detail.includes("sha= "), "no digest was minted: " + answer.detail);
     rmSync(root, { recursive: true, force: true });
@@ -960,9 +960,9 @@ test(
   "T-295.L5: a digest carrier the session was launched with is never overwritten by a file one",
   { skip: process.platform !== "win32" },
   async () => {
-    const { root, project } = fakeLauncherProject();
+    const { root, project, home } = fakeLauncherProject();
     const carrier = "355b1bbfc96725cdce8f4a2708fda310a80e6d13315aec4e5eed2a75fe8032ce";
-    const env = liveChildEnv("refuse");
+    const env = liveChildEnv("refuse", home);
     env.SAIPEN_TASK_SHA256 = carrier;
     const answer = await runSaipenContinueLauncher(project, {
       env,

@@ -182,6 +182,7 @@ function launcher(script: string) {
       ([key]) => !/^SAIPEN_(TASK_FILE|TASK_SHA256|HOME)$/.test(key),
     ),
   ) as NodeJS.ProcessEnv;
+  env.SAIPEN_HOME = home;
   return { root, project, env, asked: () => Number(readFileSync(join(root, "count"), "utf8")) };
 }
 

@@ -40,7 +40,7 @@ import {
  * Integration Regression Matrix (24 Test Cases)
  */
 
-function makeFakeProject(homeBatContent: string, isJsonAnswer = false): { root: string; project: string } {
+function makeFakeProject(homeBatContent: string, isJsonAnswer = false): { root: string; project: string; home: string } {
   const root = mkdtempSync(join(tmpdir(), "zaicode-p0-matrix-"));
   const home = join(root, "home");
   const project = join(root, "project");
@@ -52,7 +52,7 @@ function makeFakeProject(homeBatContent: string, isJsonAnswer = false): { root: 
     "utf8",
   );
   writeFileSync(join(home, "bin", "saipen.cmd"), homeBatContent, "utf8");
-  return { root, project };
+  return { root, project, home };
 }
 
 // ---------------------------------------------------------------------------
@@ -180,9 +180,11 @@ test(
       '@echo off\r\nping -n 4 127.0.0.1 >nul\r\necho {"ok":true,"action":"PHASE TEST T-590","ticket":"T-590","detail":"slow launcher answered"}\r\n',
       "utf8",
     );
-    const baseEnv = Object.fromEntries(
-      Object.entries(process.env).filter(([key]) => key !== "SAIPEN_HOME"),
-    ) as NodeJS.ProcessEnv;
+    // SAIPEN 8.x runs only from the home the operator names in SAIPEN_HOME.
+    const baseEnv = {
+      ...Object.fromEntries(Object.entries(process.env).filter(([key]) => key !== "SAIPEN_HOME")),
+      SAIPEN_HOME: home,
+    } as NodeJS.ProcessEnv;
 
     const started = Date.now();
     await assert.rejects(
@@ -229,13 +231,12 @@ test("Case 05: Non-JSON output on exit 0 preserves stdoutExcerpt and throws SAIP
 });
 
 test("Case 06: Crash on nonzero exit throws SAIPEN_LAUNCHER_FAILED with exitStatus and stderrExcerpt", async () => {
-  const { root, project } = makeFakeProject(
+  const { root, project, home } = makeFakeProject(
     '@echo off\r\necho Crash traceback on line 42 >&2\r\nexit /b 7\r\n',
   );
   let caught: any;
   try {
-    const env = { ...process.env };
-    delete env.SAIPEN_HOME;
+    const env = { ...process.env, SAIPEN_HOME: home };
     await runSaipenContinueLauncher(project, { env });
   } catch (err) {
     caught = err;
