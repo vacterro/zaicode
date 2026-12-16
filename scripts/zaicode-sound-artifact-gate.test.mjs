@@ -15,11 +15,22 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { test } from "node:test";
+import { after, test } from "node:test";
+
+/** Every scratch folder this file makes is removed once its tests are done. */
+const scratchDirs = [];
+function scratch(prefix) {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  scratchDirs.push(dir);
+  return dir;
+}
+after(() => {
+  for (const dir of scratchDirs) rmSync(dir, { recursive: true, force: true });
+});
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const GATE = join(repoRoot, "scripts/audio/audit-release-artifact.mjs");
@@ -75,7 +86,7 @@ function writeAsar(path, entries) {
 
 /** A repo-shaped root: one allowlisted sound, one manifest line, one sanction. */
 function fixtureRoot() {
-  const root = mkdtempSync(join(tmpdir(), "zaicode-artifact-gate-"));
+  const root = scratch("zaicode-artifact-gate-");
   const sounds = join(root, "packages/ui/src/assets/fastprompter-sounds");
   mkdirSync(sounds, { recursive: true });
   writeFileSync(join(sounds, "blip_b.wav"), leakedWav(0));

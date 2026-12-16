@@ -13,7 +13,7 @@
  *   node scripts/audio/make-7z-fixture.mjs --out <file.exe> [--leak]
  */
 import { spawnSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -98,6 +98,7 @@ const written = spawnSync(
   ],
   { encoding: "utf8" },
 );
+rmSync(asar, { force: true });
 if (written.status !== 0) {
   console.error(written.stderr || `fixture writer exited ${written.status}`);
   process.exit(2);

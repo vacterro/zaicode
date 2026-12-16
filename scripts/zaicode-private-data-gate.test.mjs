@@ -19,8 +19,19 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import { scrubPackagedIdentity } from "./audio/scrub-packaged-identity.mjs";
+
+/** Every scratch folder this file makes is removed once its tests are done. */
+const scratchDirs = [];
+function scratch(prefix) {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  scratchDirs.push(dir);
+  return dir;
+}
+after(() => {
+  for (const dir of scratchDirs) rmSync(dir, { recursive: true, force: true });
+});
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const GATE = join(repoRoot, "scripts/audio/verify-private-data.mjs");
@@ -30,7 +41,7 @@ const CANARY_MACHINE = "canary-machine-id";
 
 /** A minimal root that satisfies the gate's source inputs. */
 function makeRoot(defaults) {
-  const root = mkdtempSync(join(tmpdir(), "zaicode-privacy-"));
+  const root = scratch("zaicode-privacy-");
   mkdirSync(join(root, "packages/ui/src/zaicode"), { recursive: true });
   mkdirSync(join(root, "packages/ui/src/assets/fastprompter-sounds"), { recursive: true });
   mkdirSync(join(root, "scripts/audio"), { recursive: true });
@@ -186,7 +197,7 @@ test("privacy gate fails closed on an unparsable defaults document", () => {
 });
 
 test("privacy gate fails closed when the defaults document is missing", () => {
-  const root = mkdtempSync(join(tmpdir(), "zaicode-privacy-"));
+  const root = scratch("zaicode-privacy-");
   mkdirSync(join(root, "packages/ui/src/zaicode"), { recursive: true });
   mkdirSync(join(root, "scripts/audio"), { recursive: true });
   writeFileSync(join(root, "scripts/audio/fallback-sounds.manifest"), "");

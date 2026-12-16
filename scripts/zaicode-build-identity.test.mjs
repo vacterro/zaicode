@@ -1,16 +1,27 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import {
   collectBuildMetadata,
   collectSourceIdentity,
 } from "../packages/desktop/scripts/build-metadata.mjs";
 
+/** Every scratch folder this file makes is removed once its tests are done. */
+const scratchDirs = [];
+function scratch(prefix) {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  scratchDirs.push(dir);
+  return dir;
+}
+after(() => {
+  for (const dir of scratchDirs) rmSync(dir, { recursive: true, force: true });
+});
+
 function fixture() {
-  const cwd = mkdtempSync(join(tmpdir(), "zaicode-source-identity-"));
+  const cwd = scratch("zaicode-source-identity-");
   const git = (...args) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
   git("init", "--quiet");
   mkdirSync(join(cwd, "packages"));
@@ -71,7 +82,7 @@ test("a build that rewrites a tracked file with other line endings leaves the tr
 });
 
 test("Git absence never manufactures clean source provenance", () => {
-  const cwd = mkdtempSync(join(tmpdir(), "zaicode-no-git-"));
+  const cwd = scratch("zaicode-no-git-");
   const identity = collectSourceIdentity(cwd);
   assert.equal(identity.sourceRevision, "unknown");
   assert.equal(identity.sourceFingerprint, "unknown");

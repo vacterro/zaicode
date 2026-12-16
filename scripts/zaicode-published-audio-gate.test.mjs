@@ -12,11 +12,22 @@
  */
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { test } from "node:test";
+import { after, test } from "node:test";
+
+/** Every scratch folder this file makes is removed once its tests are done. */
+const scratchDirs = [];
+function scratch(prefix) {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  scratchDirs.push(dir);
+  return dir;
+}
+after(() => {
+  for (const dir of scratchDirs) rmSync(dir, { recursive: true, force: true });
+});
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const GATE = join(repoRoot, "scripts/audio/verify-published-audio.mjs");
@@ -52,7 +63,7 @@ function git(cwd, args) {
  * identity so no test depends on this machine's git configuration.
  */
 function makeRepo(files) {
-  const root = mkdtempSync(join(tmpdir(), "zaicode-push-"));
+  const root = scratch("zaicode-push-");
   git(root, ["init", "--quiet"]);
   for (const [path, content] of Object.entries(files)) {
     const full = join(root, ...path.split("/"));
