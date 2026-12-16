@@ -1,11 +1,21 @@
-import { closeSync, existsSync, readFileSync, mkdirSync, openSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { createHash } from "node:crypto";
+import { closeSync, existsSync, readFileSync, mkdirSync, openSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { resolve, dirname, join, delimiter as pathDelimiter } from "node:path";
 import { fileURLToPath } from "node:url";
 import { withZaicodeEnv, assertZaicodeEnv } from "./zaicode-env.mjs";
 import { withPinnedNodePath } from "./mise-toolchain-env.mjs";
 import { runBootGate } from "./zaicode-boot-gate.mjs";
+import { findRcedit, settleExecutableIdentity } from "./zaicode-exe-metadata.mjs";
+import {
+  INSTALLER_PROVENANCE_FILE,
+  INSTALLER_REFUSED_FILE,
+  findSevenZip,
+  gateInstallerPayload,
+  listInstallers,
+  refuseInstallerArtifacts,
+  removeStaleInstallerArtifacts,
+  sha256File,
+} from "./zaicode-installer-payload.mjs";
 import {
   buildToolchainPreflight,
   formatToolchainPreflightLine,
@@ -26,97 +36,12 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const zaicodeEnv = withPinnedNodePath(withZaicodeEnv(process.env), process.execPath);
 assertZaicodeEnv(zaicodeEnv);
 
-/** Streaming digest so a 380 MB app.asar never lands in memory. */
-async function sha256File(file) {
-  const { createReadStream } = await import("node:fs");
-  return await new Promise((resolveHash, reject) => {
-    const hash = createHash("sha256");
-    const stream = createReadStream(file);
-    stream.on("data", (chunk) => hash.update(chunk));
-    stream.on("error", reject);
-    stream.on("end", () => resolveHash(hash.digest("hex")));
-  });
-}
-
-
 /**
- * Windows exe metadata + icon.
- *
- * Why this exists: electron-builder embeds the product icon and version strings
- * with rcedit at the END of packaging. When its winCodeSign tool extraction
- * fails on this machine (non-elevated account, darwin symlinks), the unpacked
- * build is still produced and boot-gated, but the exe keeps Electron's own icon
- * and "Electron / electron.exe" metadata -- the operator sees a generic Electron
- * taskbar icon. Applying the same resource edit here is idempotent, does not
- * touch app.asar, and works on the VERIFIED_UNPACKED_ONLY path too.
- *
- * It must run BEFORE the boot gate: the gate's receipt carries the SHA-256 of
- * the exe it booted, the launcher re-hashes the staged exe before swapping, and
- * an exe rewritten after the receipt was written never matches again. That is
- * T-655: the launcher called a complete staging "incomplete" and kept the
- * previous build.
+ * Windows exe identity (icon + version strings) is settled before the boot gate
+ * attests the exe, and never after an installer was built from it: see
+ * settleExecutableIdentity in zaicode-exe-metadata.mjs. The installer is then
+ * read back and compared with the gated tree file for file (gateInstallerPayload).
  */
-function findRcedit() {
-  if (!isWin) return null;
-  const local = process.env.LOCALAPPDATA;
-  if (!local) return null;
-  const cache = join(local, "electron-builder", "Cache", "winCodeSign");
-  let entries;
-  try {
-    entries = readdirSync(cache);
-  } catch {
-    return null;
-  }
-  for (const entry of entries) {
-    const candidate = join(cache, entry, "rcedit-x64.exe");
-    if (existsSync(candidate)) return candidate;
-  }
-  return null;
-}
-
-function applyWindowsIconMetadata(exePath, productVersion) {
-  if (!isWin) return "skipped";
-  if (!existsSync(exePath)) return "missing-exe";
-  const iconPath = resolve(repoRoot, "packages", "desktop", "build", "icon.ico");
-  if (!existsSync(iconPath)) {
-    console.warn(`[bundle:zaicode] windows icon source is missing: ${iconPath}`);
-    return "missing-icon";
-  }
-  const rcedit = findRcedit();
-  if (!rcedit) {
-    console.warn("[bundle:zaicode] rcedit was not found in the electron-builder cache; exe keeps Electron metadata");
-    return "no-rcedit";
-  }
-  const edit = spawnSync(
-    rcedit,
-    [
-      exePath,
-      "--set-icon",
-      iconPath,
-      "--set-version-string",
-      "ProductName",
-      "ZAICODE",
-      "--set-version-string",
-      "FileDescription",
-      "ZAICODE",
-      "--set-version-string",
-      "OriginalFilename",
-      "ZAICODE.exe",
-      "--set-file-version",
-      productVersion,
-      "--set-product-version",
-      productVersion,
-    ],
-    { windowsHide: true, stdio: "ignore" },
-  );
-  if (edit.status !== 0) {
-    console.warn(`[bundle:zaicode] windows icon/metadata edit failed (exit ${edit.status})`);
-    return "failed";
-  }
-  console.log(`[bundle:zaicode] windows icon + metadata applied to ${exePath}`);
-  return "applied";
-}
-
 const extra = process.argv.slice(2);
 const isWin = process.platform === "win32";
 // P0 (WAVE A): the pinned package manager is RESOLVED, not assumed.
@@ -256,6 +181,13 @@ writeFileSync(
 // T-660: a completion marker from the previous generation must never authorise
 // this one. The new marker is written only after every post-boot gate passed.
 rmSync(resolve(distRoot, "build-complete.json"), { force: true });
+rmSync(resolve(distRoot, INSTALLER_REFUSED_FILE), { force: true });
+// An installer left by an earlier or failed generation must never sit beside
+// this one: only the installer electron-builder writes now can be verified.
+const removedInstallerFiles = removeStaleInstallerArtifacts(distRoot);
+if (removedInstallerFiles.length > 0) {
+  console.log(`[bundle:zaicode] removed the previous generation's installer files: ${removedInstallerFiles.join(", ")}`);
+}
 
 let packaged = true;
 let packagingError = null;
@@ -298,16 +230,45 @@ if (staleOutcome) {
 }
 
 // Icon/product metadata for the exe itself, before the gate attests its bytes.
+// With an installer built, electron-builder's own edit is final and is only
+// checked; the fallback edit runs only for a generation without an installer.
+const builtExePath = join(builtRoot, "ZAICODE.exe");
+let builtAppVersion = "0.0.0";
 try {
-  const buildMeta = JSON.parse(
-    readFileSync(join(distRoot, "win-unpacked", "resources", "build-meta.json"), "utf8"),
-  );
-  applyWindowsIconMetadata(
-    join(distRoot, "win-unpacked", "ZAICODE.exe"),
-    typeof buildMeta.appVersion === "string" ? buildMeta.appVersion : "0.0.0",
-  );
+  const buildMeta = JSON.parse(readFileSync(join(builtRoot, "resources", "build-meta.json"), "utf8"));
+  if (typeof buildMeta.appVersion === "string") builtAppVersion = buildMeta.appVersion;
 } catch (error) {
-  console.warn(`[bundle:zaicode] windows icon step skipped: ${error instanceof Error ? error.message : String(error)}`);
+  console.warn(`[bundle:zaicode] build-meta unreadable: ${error instanceof Error ? error.message : String(error)}`);
+}
+function refuseInstaller(reason, details) {
+  const removed = refuseInstallerArtifacts(distRoot, reason, details);
+  console.error(
+    `[bundle:zaicode] INSTALLER_REFUSED: ${reason}. Removed ${removed.join(", ") || "nothing"}; ` +
+      "this generation is unpacked-only and must not be published.",
+  );
+}
+if (isWin && existsSync(builtExePath)) {
+  const identity = settleExecutableIdentity({
+    exePath: builtExePath,
+    iconPath: resolve(repoRoot, "packages", "desktop", "build", "icon.ico"),
+    productName: "ZAICODE",
+    companyName: "ZAICODE",
+    appVersion: builtAppVersion,
+    hasInstaller: packaged && listInstallers(distRoot).length > 0,
+    onRefuse: (reason) => refuseInstaller(reason),
+    rcedit: findRcedit(zaicodeEnv),
+    env: zaicodeEnv,
+  });
+  if (identity.edited) console.log(`[bundle:zaicode] fallback icon/metadata edit (no installer): ${identity.edited}`);
+  if (identity.problems.length > 0) {
+    console.warn(`[bundle:zaicode] ZAICODE.exe identity problems: ${identity.problems.join(", ")}`);
+  } else {
+    const info = identity.versionInfo;
+    console.log(
+      `[bundle:zaicode] ZAICODE.exe identity: ${info.productName} ${info.productVersion} ` +
+        `(file ${info.fileVersion}, company ${info.companyName}), product icon embedded.`,
+    );
+  }
 }
 
 // A build that cannot start must never be left where the launcher swaps it in.
@@ -331,9 +292,11 @@ if (!gate.ok || (!bootPassed && !nonWindowsWithoutSwap)) {
 }
 
 let receiptOk = false;
+let asarSha256 = null;
+let executableSha256 = null;
 if (bootPassed) {
-  const asarSha256 = await sha256File(stagedAsar);
-  const executableSha256 = await sha256File(resolve(builtRoot, "ZAICODE.exe"));
+  asarSha256 = await sha256File(stagedAsar);
+  executableSha256 = await sha256File(resolve(builtRoot, "ZAICODE.exe"));
   const verification = verifyBootReceipt(distRoot, {
     appAsarSha256: asarSha256,
     appAsarBytes: statSync(stagedAsar).size,
@@ -355,12 +318,38 @@ if (bootPassed) {
   );
 }
 
+// The installer is publishable only when its payload IS the gated tree.
+let installerVerified = false;
+if (isWin && bootPassed && receiptOk && listInstallers(distRoot).length > 0) {
+  const payload = await gateInstallerPayload({
+    distRoot,
+    unpackedRoot: builtRoot,
+    buildStartedMs,
+    expected: { executableSha256, appAsarSha256: asarSha256 },
+    sevenZip: findSevenZip({ env: zaicodeEnv }),
+  });
+  installerVerified = payload.ok;
+  if (payload.ok) {
+    const { installer, payload: tree } = payload.provenance;
+    console.log(
+      `[bundle:zaicode] installer payload equals the gated tree (${tree.files} files): ${installer.name} ` +
+        `sha256 ${installer.sha256}; ZAICODE.exe ${executableSha256}; app.asar ${asarSha256}. ` +
+        `Written to ${INSTALLER_PROVENANCE_FILE}.`,
+    );
+  } else {
+    console.error(
+      `[bundle:zaicode] INSTALLER_REFUSED: ${payload.reason}. Removed ${payload.removed.join(", ") || "nothing"}; ` +
+        "this generation is unpacked-only and must not be published.",
+    );
+  }
+}
+
 const outcome = classifyStagedOutcome({
   isWin,
   packaged,
   gateAction: gate.action,
   receiptOk,
-  publishableArtifacts: hasPublishableArtifacts(distRoot),
+  publishableArtifacts: installerVerified && hasPublishableArtifacts(distRoot),
 });
 if (outcome.status === "VERIFIED_UNPACKED_ONLY") {
   console.warn(
@@ -368,7 +357,7 @@ if (outcome.status === "VERIFIED_UNPACKED_ONLY") {
       `receipt and all gates (packaging ` +
       `${packaged ? "produced no installer+blockmap" : `failed: ${packagingError?.message ?? packagingError}`}). ` +
       "The launcher may swap it in locally; it is NOT a publishable release artifact. " +
-      "Installer files already in that directory belong to the previous build.",
+      "No installer of this generation is kept (stale ones were removed before packaging).",
   );
 } else if (outcome.status === "PUBLISHABLE_PACKAGE") {
   console.log(`[bundle:zaicode] PUBLISHABLE_PACKAGE: installer + blockmap present in ${distName}.`);

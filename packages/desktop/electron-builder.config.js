@@ -507,7 +507,8 @@ export default {
     zcodeProductFlavor: desktopProductIdentity.flavor,
     homepage: "https://zcode.z.ai",
     author: {
-      name: "ZCode",
+      // Windows shows author.name as the exe's CompanyName; ZAICODE ships its own.
+      name: desktopProductIdentity.flavor === "zaicode" ? "ZAICODE" : "ZCode",
       email: "dev@zcode.z.ai",
     },
   },
