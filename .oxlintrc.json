@@ -97,10 +97,11 @@
       // supervisor-observability repairs grew the helper set.
       // T-759 XXVI §2: + adaptiveCapacity pass-through and durable unlimited sync (re-measured).
       // T-798: re-measured at the current tree.
+      // T-784 (Wave V): + directorDirectReviewAdmitted: the first review is admitted before a grant.
       "files": ["packages/services/src/zaicode/zaicodeDirectorAutopilotHelpers.ts"],
       "rules": {
         // SAIHANDOFF XXVI: + the CUSTOM/UNLIMITED/ADAPTIVE budget validator.
-        "max-lines": ["error", { "max": 576, "skipBlankLines": true, "skipComments": true }]
+        "max-lines": ["error", { "max": 592, "skipBlankLines": true, "skipComments": true }]
       }
     },
     {
