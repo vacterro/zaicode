@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { createServer, type IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -43,7 +44,12 @@ process.env.APPDATA = appData;
 process.env.ZAICODE_ROUTER_URL = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 const { callZaicodeRouter, zaicodeRouterCliToken } = await import("../src/main/zaicodeRouterTransport.js");
 
-test.after(() => server.close());
+test.after(async () => {
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+  // The fixture holds a 9router CLI secret: it must not outlive the suite (T-876).
+  await rm(appData, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  assert.equal(existsSync(appData), false, "the router fixture is removed");
+});
 
 test("the CLI token is derived like 9router's own CLI", () => {
   assert.equal(zaicodeRouterCliToken(), expectedToken);

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { after, before, test } from "node:test";
@@ -52,14 +53,13 @@ before(async () => {
   setZaicodeRouterTarget({ url: URL, dataDir });
 });
 
-after(() => {
+after(async () => {
   router?.stop();
   setZaicodeRouterTarget(null);
-  try {
-    rmSync(dataDir, { recursive: true, force: true });
-  } catch {
-    // the server may still hold the database for a moment
-  }
+  // The server may still hold the database for a moment after stop; retry, then insist:
+  // the fixture holds router secrets and must not outlive the suite (T-876).
+  await rm(dataDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  assert.equal(existsSync(dataDir), false, "the router fixture is removed");
 });
 
 const skip = packageDir ? false : "no 9router package on this machine";
