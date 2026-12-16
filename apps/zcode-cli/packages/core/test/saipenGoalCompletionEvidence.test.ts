@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import {
   digestEvidenceRecord,
   saipenLogBoundary,
@@ -12,6 +12,16 @@ import {
   saipenGoalVerdict,
   type SaipenGoalProjection,
 } from "../src/runtime/methods/saipen-goal-verdict.js";
+
+// Every temp folder a test makes is removed when the file's tests end.
+const scratchDirs: string[] = [];
+function scratch(dir: string): string {
+  scratchDirs.push(dir);
+  return dir;
+}
+after(() => {
+  for (const dir of scratchDirs) rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+});
 
 // SAIHANDOFF F-05 (Q5): the completion verdict must carry a receipt an independent
 // reader can recompute, and must report UNVERIFIED -- never complete -- when the
@@ -25,7 +35,7 @@ const LOG = [
 ].join("\n");
 
 function workspace(input: { board: string; state?: string; log?: string | null; boardIsDir?: boolean }): string {
-  const root = mkdtempSync(join(tmpdir(), "saipen-evidence-"));
+  const root = scratch(mkdtempSync(join(tmpdir(), "saipen-evidence-")));
   mkdirSync(join(root, ".saipen"));
   if (input.boardIsDir) mkdirSync(join(root, ".saipen", "BOARD.md"));
   else writeFileSync(join(root, ".saipen", "BOARD.md"), input.board);

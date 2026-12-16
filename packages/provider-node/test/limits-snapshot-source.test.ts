@@ -7,10 +7,10 @@
  */
 
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import test from "node:test";
+import test, { after } from "node:test";
 
 import {
   formatSharedLimitsLine,
@@ -21,6 +21,16 @@ import {
   SHARED_LIMITS_SCHEMA,
   type SharedLimitsAccount,
 } from "../src/limits-snapshot-source.js";
+
+// Every temp folder a test makes is removed when the file's tests end.
+const scratchDirs: string[] = [];
+function scratch(dir: string): string {
+  scratchDirs.push(dir);
+  return dir;
+}
+after(() => {
+  for (const dir of scratchDirs) rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+});
 
 const NOW = 1_760_000_000;
 
@@ -45,7 +55,7 @@ function account(partial: Record<string, unknown>): Record<string, unknown> {
 }
 
 function writeSnapshot(payload: unknown): string {
-  const dir = mkdtempSync(join(tmpdir(), "zcode-limits-"));
+  const dir = scratch(mkdtempSync(join(tmpdir(), "zcode-limits-")));
   const path = join(dir, "snapshot.json");
   writeFileSync(path, JSON.stringify(payload), "utf8");
   return path;
@@ -67,7 +77,7 @@ test("absent producer is STANDALONE, not an error", () => {
 });
 
 test("malformed or wrong-schema documents are typed, never thrown", () => {
-  const dir = mkdtempSync(join(tmpdir(), "zcode-limits-"));
+  const dir = scratch(mkdtempSync(join(tmpdir(), "zcode-limits-")));
   const broken = join(dir, "broken.json");
   writeFileSync(broken, "{not json", "utf8");
   assert.equal(readSharedLimitsSnapshot({ path: broken }).state, "invalid");

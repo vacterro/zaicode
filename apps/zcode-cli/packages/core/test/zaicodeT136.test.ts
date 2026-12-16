@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync, appendFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync, appendFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import {
   ZAICODE_COMPACT_ECONOMY_PRESET_TOKENS,
   resolveZaicodeCompactCeiling,
@@ -19,6 +19,16 @@ import {
 } from "../src/tool/handlers/task-output-wait.js";
 import type { RuntimeTaskSnapshot } from "../src/runtime-task/registry.js";
 import type { ToolExecutionContext } from "../src/tool/types.js";
+
+// Every temp folder a test makes is removed when the file's tests end.
+const scratchDirs: string[] = [];
+function scratch(dir: string): string {
+  scratchDirs.push(dir);
+  return dir;
+}
+after(() => {
+  for (const dir of scratchDirs) rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+});
 
 /**
  * T-136 (SRC-100): token economy and the "Task output exec_... Wait timed out" hang.
@@ -117,7 +127,7 @@ function fakeClock(stepMs: number): () => number {
 }
 
 test("a background shell that writes nothing ends the wait long before the model's 600 s", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "zaicode-t136-"));
+  const dir = scratch(mkdtempSync(join(tmpdir(), "zaicode-t136-")));
   const outputFile = join(dir, "exec.output");
   writeFileSync(outputFile, "waiting for input> ");
   const task = {
@@ -145,7 +155,7 @@ test("a background shell that writes nothing ends the wait long before the model
 });
 
 test("a background shell that keeps writing is waited for up to the cap, not cut as silent", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "zaicode-t136-"));
+  const dir = scratch(mkdtempSync(join(tmpdir(), "zaicode-t136-")));
   const outputFile = join(dir, "exec.output");
   writeFileSync(outputFile, "");
   const task = {

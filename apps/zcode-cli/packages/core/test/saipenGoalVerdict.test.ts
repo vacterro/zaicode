@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import {
   isHumanOnlyBlocker,
   isSaipenContinuationObjective,
@@ -12,13 +12,23 @@ import {
   type SaipenGoalProjection,
 } from "../src/runtime/methods/saipen-goal-verdict.js";
 
+// Every temp folder a test makes is removed when the file's tests end.
+const scratchDirs: string[] = [];
+function scratch(dir: string): string {
+  scratchDirs.push(dir);
+  return dir;
+}
+after(() => {
+  for (const dir of scratchDirs) rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+});
+
 // The file-only tests below must not reach a real SAIPEN install on the test machine.
 delete process.env.SAIPEN_HOME;
 
 // SAIHANDOFF F-05 (Q5): a COMPLETE verdict now cites the memory records it read, so a
 // fixture that claims completion needs the LOG.md a real SAIPEN workspace always has.
 function workspace(board: string, state: string): string {
-  const root = mkdtempSync(join(tmpdir(), "saipen-goal-"));
+  const root = scratch(mkdtempSync(join(tmpdir(), "saipen-goal-")));
   mkdirSync(join(root, ".saipen"));
   writeFileSync(join(root, ".saipen", "BOARD.md"), board);
   writeFileSync(join(root, ".saipen", "STATE.md"), state);
@@ -33,7 +43,7 @@ const BOARD = (todo: string, blocked = "") =>
 const STATE = (phase: string, next = "none") => `---\nphase: ${phase}\nnext_action: "${next}"\n---\n`;
 
 test("no .saipen means no verdict", async () => {
-  const root = mkdtempSync(join(tmpdir(), "saipen-goal-none-"));
+  const root = scratch(mkdtempSync(join(tmpdir(), "saipen-goal-none-")));
   assert.equal(await saipenGoalVerdict({ workspaceRoot: root, objective: "cc all" }), null);
 });
 
@@ -486,7 +496,7 @@ test("T-309 (H): without a projection the board still decides, and a real no-op 
 test("T-309: the incident answer read through the real launcher path suspends too", { skip: process.platform !== "win32" }, async () => {
   resetSaipenGoalVerdictMemory();
   const root = workspace(INCIDENT_BOARD, INCIDENT_STATE);
-  const home = mkdtempSync(join(tmpdir(), "saipen-home-"));
+  const home = scratch(mkdtempSync(join(tmpdir(), "saipen-home-")));
   mkdirSync(join(home, "bin"));
   writeFileSync(join(home, "bin", "incident.json"), INCIDENT_BYTES);
   // The command shape `readSaipenGoalProjection` runs; the payload is the incident.

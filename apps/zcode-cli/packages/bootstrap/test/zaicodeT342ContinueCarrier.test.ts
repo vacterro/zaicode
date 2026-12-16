@@ -1,10 +1,20 @@
 // T-342：两个会话不能覆盖同项目尚未被 child 读取的 operator carrier。
 import assert from "node:assert/strict";
-import test from "node:test";
-import { chmodSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync } from "node:fs";
+import test, { after } from "node:test";
+import { chmodSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { runSaipenContinueLauncher, type SaipenContinueAnswer } from "../src/zcode-protocol-v4/commands/continue-owner.js";
+
+// Every temp folder a test makes is removed when the file's tests end.
+const scratchDirs: string[] = [];
+function scratch(dir: string): string {
+  scratchDirs.push(dir);
+  return dir;
+}
+after(() => {
+  for (const dir of scratchDirs) rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+});
 
 const readerSource = [
   "import{writeFileSync,readdirSync,readFileSync}from'node:fs';",
@@ -19,7 +29,7 @@ const readerSource = [
 ].join("\n");
 
 function fixture() {
-  const owned = mkdtempSync(path.join(tmpdir(), "zaicode-t342-carrier-"));
+  const owned = scratch(mkdtempSync(path.join(tmpdir(), "zaicode-t342-carrier-")));
   const project = path.join(owned, "project");
   const transport = path.join(owned, "transport-stub");
   const bin = path.join(transport, "bin");
@@ -65,6 +75,9 @@ test("T-342: simultaneous sessions retain their own exact continuation carrier b
     ),
   );
   const actual = answers.map(observed);
+  // The product keeps carriers for resume commands; this project's scope is the test's own.
+  const carrierRoot = path.join(tmpdir(), "zaicode-saipen-operator-carrier") + path.sep;
+  for (const row of actual) if (row.file.startsWith(carrierRoot)) scratch(path.dirname(path.dirname(row.file)));
   assert.deepEqual(
     actual.map((row) => row.text),
     inputs,

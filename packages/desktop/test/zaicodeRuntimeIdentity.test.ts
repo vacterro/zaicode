@@ -2,14 +2,25 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { collectSourceIdentity } from "../scripts/build-metadata.mjs";
 import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
+import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import {
   projectZaicodeRuntimeIdentity,
   readZaicodeRuntimeIdentity,
 } from "../src/main/zaicodeRuntimeIdentity.js";
 import { ZaicodeSubscriptionProxy } from "../src/main/zaicodeSubscriptionProxy.js";
+
+// Every temp folder a test makes is removed when the file's tests end.
+const scratchDirs: string[] = [];
+function scratch(dir: string): string {
+  scratchDirs.push(dir);
+  return dir;
+}
+after(() => {
+  for (const dir of scratchDirs) rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+});
 
 const revision = "a".repeat(40);
 const metadata = {
@@ -80,7 +91,7 @@ test("legacy short revision without package identity remains visibly unverified"
 });
 
 test("packaged reader uses immutable metadata file and reports missing source without launching anything", async () => {
-  const root = await mkdtemp(join(tmpdir(), "zaicode-identity-"));
+  const root = scratch(await mkdtemp(join(tmpdir(), "zaicode-identity-")));
   const metadataPath = join(root, "build-meta.json");
   await writeFile(metadataPath, JSON.stringify(metadata));
   const value = await readZaicodeRuntimeIdentity({ ...runtime, metadataPath, installRoot: null });
@@ -163,7 +174,7 @@ test("dirty source parity requires matching full source bytes, not just HEAD", (
 });
 
 test("malformed metadata stays readable and cannot claim parity", async () => {
-  const root = await mkdtemp(join(tmpdir(), "zaicode-bad-identity-"));
+  const root = scratch(await mkdtemp(join(tmpdir(), "zaicode-bad-identity-")));
   const metadataPath = join(root, "build-meta.json");
   await writeFile(
     metadataPath,
@@ -183,7 +194,7 @@ test("malformed metadata stays readable and cannot claim parity", async () => {
 });
 
 test("runtime async fingerprint equals builder fingerprint and notices edited bytes", async () => {
-  const root = await mkdtemp(join(tmpdir(), "zaicode-source-parity-"));
+  const root = scratch(await mkdtemp(join(tmpdir(), "zaicode-source-parity-")));
   const cwd = join(root, "zcode");
   await mkdir(join(cwd, "packages"), { recursive: true });
   const git = (...args: string[]) =>

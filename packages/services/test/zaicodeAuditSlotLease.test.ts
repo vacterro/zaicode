@@ -1,18 +1,28 @@
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import test from "node:test";
+import test, { after } from "node:test";
 import { zaicodeAuditAutopilotNewCampaign } from "@zcode/shared";
 import {
   createZaicodeAuditAutopilotStore,
   type ZaicodeAuditAutopilotStore,
 } from "../src/zaicode/zaicodeAuditAutopilotStore.js";
 
+// Every temp folder a test makes is removed when the file's tests end.
+const scratchDirs: string[] = [];
+function scratch(dir: string): string {
+  scratchDirs.push(dir);
+  return dir;
+}
+after(() => {
+  for (const dir of scratchDirs) rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+});
+
 const OLD = "2026-01-01T00:00:00.000Z";
 
 function freshStore(): ZaicodeAuditAutopilotStore {
-  const root = mkdtempSync(join(tmpdir(), "zcode-audit-slots-"));
+  const root = scratch(mkdtempSync(join(tmpdir(), "zcode-audit-slots-")));
   return createZaicodeAuditAutopilotStore({ rootDir: () => root });
 }
 

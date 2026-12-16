@@ -1,9 +1,19 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import test from "node:test";
+import test, { after } from "node:test";
 import { readZaicodeSharedLimits } from "../src/main/zaicodeSharedLimits.js";
+
+// Every temp folder a test makes is removed when the file's tests end.
+const scratchDirs: string[] = [];
+function scratch(dir: string): string {
+  scratchDirs.push(dir);
+  return dir;
+}
+after(() => {
+  for (const dir of scratchDirs) rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+});
 
 // T-371: the desktop's read side of the shared LIMISAW document. Hermetic:
 // synthetic files only, no vendor call, no credential.
@@ -11,7 +21,7 @@ import { readZaicodeSharedLimits } from "../src/main/zaicodeSharedLimits.js";
 const NOW = 1_760_000_000;
 
 function snapshot(accounts: readonly unknown[]): string {
-  const dir = mkdtempSync(join(tmpdir(), "zcode-shared-limits-"));
+  const dir = scratch(mkdtempSync(join(tmpdir(), "zcode-shared-limits-")));
   const path = join(dir, "snapshot.json");
   writeFileSync(
     path,
@@ -83,7 +93,7 @@ test("a missing document is absent, not an error", () => {
 });
 
 test("another schema is refused instead of guessed at", () => {
-  const dir = mkdtempSync(join(tmpdir(), "zcode-shared-limits-"));
+  const dir = scratch(mkdtempSync(join(tmpdir(), "zcode-shared-limits-")));
   const path = join(dir, "snapshot.json");
   writeFileSync(path, JSON.stringify({ schema: "other/1", accounts: [] }), "utf8");
   const result = readZaicodeSharedLimits({ path });
