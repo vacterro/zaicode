@@ -31,6 +31,12 @@ export function buildExecutionEnv(
     network?: NetworkEgressEnvPolicy;
     platform?: NodeJS.Platform;
     processEnv?: NodeJS.ProcessEnv;
+    /**
+     * The session the tool call belongs to. Exported as CLAUDE_CODE_SESSION_ID
+     * (same id the hooks get as session_id) so SAIPEN 0.x records the owner of
+     * a task the agent starts (handoff XXVIII B). The request's overlay wins.
+     */
+    sessionId?: string | null;
   } = {},
 ): NodeJS.ProcessEnv {
   const platform = options.platform ?? process.platform;
@@ -49,6 +55,10 @@ export function buildExecutionEnv(
   }
 
   applyExecutionTextEnv(env, platform);
+
+  // SAIPEN 0.x: the CLI says `CLAUDE_CODE_SESSION_ID`; without it a task an
+  // agent starts records no owner and any session could write it.
+  if (options.sessionId) setEnvKey(env, "CLAUDE_CODE_SESSION_ID", options.sessionId, platform);
 
   applyNetworkEgressEnv(env, {
     network: options.network,

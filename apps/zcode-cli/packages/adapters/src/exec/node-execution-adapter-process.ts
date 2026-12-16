@@ -64,6 +64,8 @@ export class NodeExecutionAdapterProcess extends NodeExecutionAdapterResults {
       network: this.options.network,
       platform: this.platform,
       processEnv: this.processEnv,
+      // same id the hooks receive as session_id (runtime root trace context)
+      sessionId: request.trace?.sessionId ? String(request.trace.sessionId) : null,
     });
     const resolvedCommand = resolveExecutionCommand(request.command, {
       cwd: request.cwd,
