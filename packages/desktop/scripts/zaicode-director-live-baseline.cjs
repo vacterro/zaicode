@@ -50,16 +50,19 @@ function gitInfo(path) {
     const head = execFileSync("git", ["-C", path, "rev-parse", "HEAD"], {
       encoding: "utf8",
       timeout: 15_000,
+      windowsHide: true,
     }).trim();
     const branch = execFileSync("git", ["-C", path, "rev-parse", "--abbrev-ref", "HEAD"], {
       encoding: "utf8",
       timeout: 15_000,
+      windowsHide: true,
     }).trim();
     let dirtyPaths = null;
     try {
       const status = execFileSync("git", ["-C", path, "status", "--porcelain"], {
         encoding: "utf8",
         timeout: 60_000,
+        windowsHide: true,
       });
       dirtyPaths = status.split(/\r?\n/).filter(Boolean).length;
     } catch {
@@ -105,6 +108,7 @@ function windowsProcesses() {
     const raw = execFileSync("powershell.exe", ["-NoProfile", "-Command", script], {
       encoding: "utf8",
       timeout: 30_000,
+      windowsHide: true,
     });
     return JSON.parse(raw);
   } catch (error) {

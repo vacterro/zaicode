@@ -56,7 +56,7 @@ export async function readSaipenPersistentGrant(
   const home = deps.resolveHome
     ? await deps.resolveHome(workspacePath)
     : await resolveSaipenHome(workspacePath);
-  const launcher = home ? resolveSaipenLauncher(home) : null;
+  const launcher = home ? (deps.resolveLauncher ?? resolveSaipenLauncher)(home) : null;
   if (!launcher) {
     return {
       granted: false,

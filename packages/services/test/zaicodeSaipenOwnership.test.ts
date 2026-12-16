@@ -114,6 +114,7 @@ test("4. launcher execution failure fails closed", async () => {
     writeSaipenFiles(saipenDir);
     const answer = await querySaipenOwnership(dir, {
       resolveHome: async () => "C:/fake/saipen",
+      resolveLauncher: (home: string) => `${home}/bin/saipen.cmd`,
       runLauncher: async () => {
         throw new Error("process spawn error: EACCES");
       },
@@ -132,6 +133,7 @@ test("5. launcher output containing invalid JSON fails closed", async () => {
     writeSaipenFiles(saipenDir);
     const answer = await querySaipenOwnership(dir, {
       resolveHome: async () => "C:/fake/saipen",
+      resolveLauncher: (home: string) => `${home}/bin/saipen.cmd`,
       runLauncher: async () => "Error: crash occurred before JSON output",
     });
     assert.equal(answer.authoritative, false);
@@ -148,6 +150,7 @@ test("6. SAIPEN reporting ok: false fails closed", async () => {
     writeSaipenFiles(saipenDir);
     const answer = await querySaipenOwnership(dir, {
       resolveHome: async () => "C:/fake/saipen",
+      resolveLauncher: (home: string) => `${home}/bin/saipen.cmd`,
       runLauncher: async () => JSON.stringify({ ok: false, code: "VALIDATION_FAILED", reason: "schema mismatch" }),
     });
     assert.equal(answer.authoritative, false);
@@ -164,6 +167,7 @@ test("7. SAIPEN reporting recovery_pending fails closed", async () => {
     writeSaipenFiles(saipenDir);
     const answer = await querySaipenOwnership(dir, {
       resolveHome: async () => "C:/fake/saipen",
+      resolveLauncher: (home: string) => `${home}/bin/saipen.cmd`,
       runLauncher: async () => JSON.stringify({ ok: true, recovery_pending: true }),
     });
     assert.equal(answer.authoritative, false);
@@ -180,6 +184,7 @@ test("8. SAIPEN reporting board_errors fails closed", async () => {
     writeSaipenFiles(saipenDir);
     const answer = await querySaipenOwnership(dir, {
       resolveHome: async () => "C:/fake/saipen",
+      resolveLauncher: (home: string) => `${home}/bin/saipen.cmd`,
       runLauncher: async () => JSON.stringify({ ok: true, board_errors: ["T-100 malformed field syntax"] }),
     });
     assert.equal(answer.authoritative, false);
@@ -196,6 +201,7 @@ test("9. stale snapshot (concurrent modification of files during query) fails cl
     writeSaipenFiles(saipenDir, { lastEvent: 100 });
     const answer = await querySaipenOwnership(dir, {
       resolveHome: async () => "C:/fake/saipen",
+      resolveLauncher: (home: string) => `${home}/bin/saipen.cmd`,
       runLauncher: async () => {
         // Deliberately modify STATE.md during query
         writeFileSync(join(saipenDir, "STATE.md"), "--- phase: BUILD\nlast_event: 101 ---\n", "utf8");
@@ -216,6 +222,7 @@ test("10. stale snapshot (log_tail_event does not match STATE.md last_event) fai
     writeSaipenFiles(saipenDir, { lastEvent: 200 });
     const answer = await querySaipenOwnership(dir, {
       resolveHome: async () => "C:/fake/saipen",
+      resolveLauncher: (home: string) => `${home}/bin/saipen.cmd`,
       runLauncher: async () => JSON.stringify({ ok: true, log_tail_event: 190, claimed_ticket: null }),
     });
     assert.equal(answer.authoritative, false);
@@ -232,6 +239,7 @@ test("11. unowned authorized SAIPEN project can proceed (no claimed ticket, empt
     writeSaipenFiles(saipenDir, { lastEvent: 50, doingTickets: [] });
     const answer = await querySaipenOwnership(dir, {
       resolveHome: async () => "C:/fake/saipen",
+      resolveLauncher: (home: string) => `${home}/bin/saipen.cmd`,
       runLauncher: async () => JSON.stringify({ ok: true, log_tail_event: 50, claimed_ticket: null }),
     });
     assert.equal(answer.authoritative, true);
@@ -251,6 +259,7 @@ test("12. foreign owner holding project refuses remediation (T-900 claimed by sa
     });
     const answer = await querySaipenOwnership(dir, {
       resolveHome: async () => "C:/fake/saipen",
+      resolveLauncher: (home: string) => `${home}/bin/saipen.cmd`,
       runLauncher: async () => JSON.stringify({ ok: true, log_tail_event: 50, claimed_ticket: "T-900" }),
     });
     assert.equal(answer.authoritative, true);
@@ -268,6 +277,7 @@ test("13. absence of BOARD row for claimed ticket fails closed (does not invent 
     writeSaipenFiles(saipenDir, { lastEvent: 50, doingTickets: [] });
     const answer = await querySaipenOwnership(dir, {
       resolveHome: async () => "C:/fake/saipen",
+      resolveLauncher: (home: string) => `${home}/bin/saipen.cmd`,
       runLauncher: async () => JSON.stringify({ ok: true, log_tail_event: 50, claimed_ticket: "T-900" }),
     });
     assert.equal(answer.authoritative, false);
@@ -287,6 +297,7 @@ test("14. contradiction between status and BOARD fails closed (status null, BOAR
     });
     const answer = await querySaipenOwnership(dir, {
       resolveHome: async () => "C:/fake/saipen",
+      resolveLauncher: (home: string) => `${home}/bin/saipen.cmd`,
       runLauncher: async () => JSON.stringify({ ok: true, log_tail_event: 50, claimed_ticket: null }),
     });
     assert.equal(answer.authoritative, false);
@@ -306,6 +317,7 @@ test("15. matching authorized owner allows remediation", async () => {
     });
     const answer = await querySaipenOwnership(dir, {
       resolveHome: async () => "C:/fake/saipen",
+      resolveLauncher: (home: string) => `${home}/bin/saipen.cmd`,
       authorizedOwner: "saipen-cli",
       runLauncher: async () => JSON.stringify({ ok: true, log_tail_event: 50, claimed_ticket: "T-291" }),
     });
@@ -395,6 +407,7 @@ test("18. ZaicodeAuditLoopService constructor wiring: production adapter integra
 
     const queryOwnership = createZaicodeSaipenOwnershipQuery({
       resolveHome: async () => "C:/fake/saipen",
+      resolveLauncher: (home: string) => `${home}/bin/saipen.cmd`,
       runLauncher: async () => JSON.stringify({ ok: true, log_tail_event: 10, claimed_ticket: null }),
     });
 

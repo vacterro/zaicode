@@ -39,6 +39,34 @@
       }
     },
     {
+      // T-860/T-865: packaged ArrowUp-recall acceptance (reload survival, sent-text checks); measured at 577 counted lines.
+      "files": ["packages/desktop/scripts/verify-t865-arrowup-recall.cjs"],
+      "rules": {
+        "max-lines": ["error", { "max": 577, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      // T-861/T-867: packaged reviewer-running acceptance (Stop while the reviewer runs); measured at 734 counted lines.
+      "files": ["packages/desktop/scripts/verify-t861-reviewer-running.cjs"],
+      "rules": {
+        "max-lines": ["error", { "max": 734, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      // T-861: packaged draft-promotion burst acceptance; measured at 658 counted lines.
+      "files": ["packages/desktop/scripts/verify-t861-promotion-burst.cjs"],
+      "rules": {
+        "max-lines": ["error", { "max": 658, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      // T-861: packaged held-queue acceptance (Enter with an attachment); measured at 677 counted lines.
+      "files": ["packages/desktop/scripts/verify-t861-held-enter.cjs"],
+      "rules": {
+        "max-lines": ["error", { "max": 677, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
       // SAIHANDOFF §14: the actual-executor acceptance harness grew with the
       // round timeouts, truth-source stub repair and converged-wait closure.
       "files": ["packages/desktop/scripts/verify-director-actual-executor-e2e.cjs"],

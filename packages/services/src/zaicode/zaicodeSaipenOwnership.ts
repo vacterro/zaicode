@@ -42,6 +42,8 @@ export interface ZaicodeSaipenOwnershipDeps {
   runLauncher?: (launcher: string, args: string[], projectPath: string) => Promise<string>;
   /** Test/custom hook to resolve SAIPEN_HOME. */
   resolveHome?: (projectPath: string) => Promise<string | null>;
+  /** Test/custom hook to find the launcher inside SAIPEN_HOME (default: on disk). */
+  resolveLauncher?: (home: string) => string | null;
   /** Timestamp provider. */
   now?: () => number;
   /** Logger for diagnostics. */
@@ -317,7 +319,7 @@ export async function querySaipenOwnership(
     ? await deps.resolveHome(workspacePath)
     : await resolveSaipenHome(workspacePath);
 
-  const launcher = home ? resolveSaipenLauncher(home) : null;
+  const launcher = home ? (deps.resolveLauncher ?? resolveSaipenLauncher)(home) : null;
   if (!launcher) {
     return {
       authoritative: false,

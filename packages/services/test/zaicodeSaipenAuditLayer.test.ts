@@ -94,6 +94,7 @@ test("9. a project with no SAIPEN at all is unknown, and never closed", async (t
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const observation = await readSaipenAuditLayer(root, LAYER, "git:aaa:1111", "2026-10-24T00:00:00.000Z", {
     resolveHome: async () => "/saipen",
+    resolveLauncher: (home: string) => `${home}/bin/saipen.cmd`,
     runStatus: async () => {
       throw new Error("the launcher must not be consulted for an ungoverned project");
     },
@@ -108,6 +109,7 @@ test("10. a launcher failure is unknown, and the observation keeps the identity 
   mkdirSync(join(root, ".saipen"), { recursive: true });
   const observation = await readSaipenAuditLayer(root, LAYER, "git:bbb:2222", "2026-10-24T00:00:00.000Z", {
     resolveHome: async () => "/saipen",
+    resolveLauncher: (home: string) => `${home}/bin/saipen.cmd`,
     runStatus: async () => {
       throw new Error("launcher exploded");
     },
@@ -122,6 +124,7 @@ test("11. an unparsable answer is unknown, not an empty inbox read as closure", 
   mkdirSync(join(root, ".saipen"), { recursive: true });
   const observation = await readSaipenAuditLayer(root, LAYER, "git:ccc:3333", "2026-10-24T00:00:00.000Z", {
     resolveHome: async () => "/saipen",
+    resolveLauncher: (home: string) => `${home}/bin/saipen.cmd`,
     runStatus: async () => "not json at all",
   });
   assert.equal(observation.phase, "unknown");
@@ -133,6 +136,7 @@ test("12. a real answer is mapped through to the observation", async (t) => {
   mkdirSync(join(root, ".saipen"), { recursive: true });
   const observation = await readSaipenAuditLayer(root, LAYER, "git:ddd:4444", "2026-10-24T00:00:00.000Z", {
     resolveHome: async () => "/saipen",
+    resolveLauncher: (home: string) => `${home}/bin/saipen.cmd`,
     runStatus: async () =>
       JSON.stringify({ ok: true, pending: [{ path: LAYER, state: "ACTIVE", work: "T-901" }] }),
   });

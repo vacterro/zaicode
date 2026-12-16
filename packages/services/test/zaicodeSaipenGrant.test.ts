@@ -53,6 +53,7 @@ test("1. a verified persistent grant is read, checkpoint due or not", async (t) 
   const root = workspace(t);
   const answer = await readSaipenPersistentGrant(root, {
     resolveHome: async () => "/saipen",
+    resolveLauncher: (home: string) => `${home}/bin/saipen.cmd`,
     runLauncher: launcher(PERSISTENT),
   });
   assert.equal(answer.granted, true);
@@ -68,6 +69,7 @@ test("2. a bounded grant covers nothing, however healthy the rest looks", async 
   const root = workspace(t);
   const answer = await readSaipenPersistentGrant(root, {
     resolveHome: async () => "/saipen",
+    resolveLauncher: (home: string) => `${home}/bin/saipen.cmd`,
     runLauncher: launcher({
       ...PERSISTENT,
       goal_authority: { state: "bounded", detail: "No persistent grant" },
@@ -81,6 +83,7 @@ test("3. protocol-home authority is not standing authority", async (t) => {
   const root = workspace(t);
   const answer = await readSaipenPersistentGrant(root, {
     resolveHome: async () => "/saipen",
+    resolveLauncher: (home: string) => `${home}/bin/saipen.cmd`,
     runLauncher: launcher({
       ...PERSISTENT,
       goal_authority: { state: "protocol_home", detail: "clears itself on cc" },
@@ -94,6 +97,7 @@ test("4. an invalid or revoked grant covers nothing", async (t) => {
   const root = workspace(t);
   const answer = await readSaipenPersistentGrant(root, {
     resolveHome: async () => "/saipen",
+    resolveLauncher: (home: string) => `${home}/bin/saipen.cmd`,
     runLauncher: launcher({
       ...PERSISTENT,
       goal_authority: { state: "invalid", detail: "Persistent authority invalid or revoked" },
@@ -107,6 +111,7 @@ test("5. a scope outside SAIPEN's own vocabulary covers nothing", async (t) => {
   const root = workspace(t);
   const answer = await readSaipenPersistentGrant(root, {
     resolveHome: async () => "/saipen",
+    resolveLauncher: (home: string) => `${home}/bin/saipen.cmd`,
     runLauncher: launcher({ ...PERSISTENT, authority_until: "until-friday" }),
   });
   assert.equal(answer.granted, false);
@@ -117,6 +122,7 @@ test("6. a forged authority source covers nothing", async (t) => {
   const root = workspace(t);
   const answer = await readSaipenPersistentGrant(root, {
     resolveHome: async () => "/saipen",
+    resolveLauncher: (home: string) => `${home}/bin/saipen.cmd`,
     runLauncher: launcher({ ...PERSISTENT, authority_source: "trust me" }),
   });
   assert.equal(answer.granted, false);
@@ -127,6 +133,7 @@ test("7. STATE.md without a valid goal ingress covers nothing", async (t) => {
   const root = workspace(t, STATE({ goal_ingress: "goal-not-hex" }));
   const answer = await readSaipenPersistentGrant(root, {
     resolveHome: async () => "/saipen",
+    resolveLauncher: (home: string) => `${home}/bin/saipen.cmd`,
     runLauncher: launcher(PERSISTENT),
   });
   assert.equal(answer.granted, false);
@@ -139,6 +146,7 @@ test("8. a stale status answer covers nothing", async (t) => {
   // about a STATE that no longer exists.
   const answer = await readSaipenPersistentGrant(root, {
     resolveHome: async () => "/saipen",
+    resolveLauncher: (home: string) => `${home}/bin/saipen.cmd`,
     runLauncher: launcher(PERSISTENT, 6822),
   });
   assert.equal(answer.granted, false);
@@ -149,6 +157,7 @@ test("9. an unfinished recovery covers nothing", async (t) => {
   const root = workspace(t);
   const answer = await readSaipenPersistentGrant(root, {
     resolveHome: async () => "/saipen",
+    resolveLauncher: (home: string) => `${home}/bin/saipen.cmd`,
     runLauncher: launcher({ ...PERSISTENT, recovery_pending: true }),
   });
   assert.equal(answer.granted, false);
@@ -159,6 +168,7 @@ test("10. board errors cover nothing", async (t) => {
   const root = workspace(t);
   const answer = await readSaipenPersistentGrant(root, {
     resolveHome: async () => "/saipen",
+    resolveLauncher: (home: string) => `${home}/bin/saipen.cmd`,
     runLauncher: launcher({ ...PERSISTENT, board_errors: ["duplicate ticket"] }),
   });
   assert.equal(answer.granted, false);
@@ -169,6 +179,7 @@ test("11. a failed query covers nothing, and says why", async (t) => {
   const root = workspace(t);
   const answer = await readSaipenPersistentGrant(root, {
     resolveHome: async () => "/saipen",
+    resolveLauncher: (home: string) => `${home}/bin/saipen.cmd`,
     runLauncher: async () => {
       throw new Error("launcher crashed");
     },
@@ -182,6 +193,7 @@ test("12. a workspace with no SAIPEN memory covers nothing", async (t) => {
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const answer = await readSaipenPersistentGrant(root, {
     resolveHome: async () => "/saipen",
+    resolveLauncher: (home: string) => `${home}/bin/saipen.cmd`,
     runLauncher: launcher(PERSISTENT),
   });
   assert.equal(answer.granted, false);
@@ -192,6 +204,7 @@ test("13. an unparsable answer covers nothing", async (t) => {
   const root = workspace(t);
   const answer = await readSaipenPersistentGrant(root, {
     resolveHome: async () => "/saipen",
+    resolveLauncher: (home: string) => `${home}/bin/saipen.cmd`,
     runLauncher: async () => "not json at all",
   });
   assert.equal(answer.granted, false);
@@ -202,6 +215,7 @@ test("14. a status answer that is not ok covers nothing", async (t) => {
   const root = workspace(t);
   const answer = await readSaipenPersistentGrant(root, {
     resolveHome: async () => "/saipen",
+    resolveLauncher: (home: string) => `${home}/bin/saipen.cmd`,
     runLauncher: async () => JSON.stringify({ ok: false, code: "BOARD_LOCKED" }),
   });
   assert.equal(answer.granted, false);
@@ -212,6 +226,7 @@ test("15. a recovery conflict covers nothing", async (t) => {
   const root = workspace(t);
   const answer = await readSaipenPersistentGrant(root, {
     resolveHome: async () => "/saipen",
+    resolveLauncher: (home: string) => `${home}/bin/saipen.cmd`,
     runLauncher: launcher({ ...PERSISTENT, recovery_conflict: true }),
   });
   assert.equal(answer.granted, false);
@@ -223,6 +238,7 @@ test("16. STATE.md rewritten during the query covers nothing", async (t) => {
   const statePath = join(root, ".saipen", "STATE.md");
   const answer = await readSaipenPersistentGrant(root, {
     resolveHome: async () => "/saipen",
+    resolveLauncher: (home: string) => `${home}/bin/saipen.cmd`,
     // Mutate the file while the launcher "thinks", then answer consistently
     // with the OLD content: the post-query check is the only thing that can
     // notice the answer no longer describes what is on disk.
@@ -239,6 +255,7 @@ test("17. a status answer with no goal_authority block covers nothing", async (t
   const root = workspace(t);
   const answer = await readSaipenPersistentGrant(root, {
     resolveHome: async () => "/saipen",
+    resolveLauncher: (home: string) => `${home}/bin/saipen.cmd`,
     runLauncher: async () => JSON.stringify({ ok: true, log_tail_event: 6823 }),
   });
   assert.equal(answer.granted, false);

@@ -111,7 +111,7 @@ export async function readSaipenAuditLayer(
     return unknown("the project is not governed by SAIPEN, so no executor can own this audit");
   }
   const home = deps.resolveHome ? await deps.resolveHome(projectPath) : await resolveSaipenHome(projectPath);
-  const launcher = home ? resolveSaipenLauncher(home) : null;
+  const launcher = home ? (deps.resolveLauncher ?? resolveSaipenLauncher)(home) : null;
   if (!launcher) return unknown(`SAIPEN launcher could not be resolved (home=${home ?? "none"})`);
 
   const runner = deps.runStatus ?? ((bin, args, cwd) => runLauncherDefault(bin, args, cwd));

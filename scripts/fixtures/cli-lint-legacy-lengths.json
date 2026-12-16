@@ -381,8 +381,8 @@
   },
   {
     "path": "apps/zcode-cli/packages/core/src/runtime/methods/target-completion-verification.ts",
-    "max": 415,
-    "blob": "a95267949c0eb31df439639988919a5e2af39786"
+    "max": 420,
+    "blob": "7bb2a1271b0197fc8371af9ca83c4d8f518431fa"
   },
   {
     "path": "apps/zcode-cli/packages/core/src/runtime/methods/turn-model-step.ts",
