@@ -1093,6 +1093,8 @@ async function main() {
     if (handoff.app || handoff.pid) await shutdown({ app: handoff.app, pid: handoff.pid });
     stub.server.close();
     fs.writeFileSync(receiptPath, JSON.stringify(result, null, 2));
+    // The receipt carries the evidence; the disposable profile goes unless --keep.
+    if (!process.argv.includes("--keep")) fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
   }
 
   console.log(`PASS T-427 audit autopilot -> ${receiptPath}`);

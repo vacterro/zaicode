@@ -122,6 +122,9 @@ function installFixtureSaipen(profile, projectA) {
   fs.writeFileSync(path.join(binDir, "saipen.cmd"), `@echo off\r\n"${process.execPath}" "${cliScript}" %*\r\n`, "utf8");
   fs.mkdirSync(path.join(projectA, ".saipen"), { recursive: true });
   fs.writeFileSync(path.join(projectA, ".saipen", "STATE.md"), `saipen_home: "${home}"\nlast_event: 1\ngoal_ingress: "goal-0123456789abcdef"\n`, "utf8");
+  // SAIPEN 8.x runs only from the home named in SAIPEN_HOME (T12): the
+  // STATE.md saipen_home line binds nothing, so the app inherits it here.
+  process.env.SAIPEN_HOME = home;
   return { home, layersFile };
 }
 
