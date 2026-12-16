@@ -3,7 +3,8 @@ import { keepZaicodeProcessAfterQuit } from "@zcode/shared/zaicode-owned-process
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { zaicodeRouterBaseUrl, zaicodeRouterCliToken, zaicodeRouterDataDir } from "./zaicodeRouterTransport.js";
-import { readZaicodeRouterExtraUpdateScript } from "./zaicodeRouterHost.js";
+import { managedSuiteFromEnv } from "@zcode/shared/node";
+import { readZaicodeRouterExtraUpdateScript, startZaicodeRouterHost } from "./zaicodeRouterHost.js";
 import {
   describeMissingZaicodeRouterExtraUpdateScript,
   resolveZaicodeRouterExtraUpdateScript,
@@ -58,8 +59,12 @@ export function getZaicodeRouterInfo(): ZaicodeRouterInfo {
 }
 
 /** Starts 9router in tray mode (`9router -t --skip-update`), the way 9router_extra's update does. */
-export function startZaicodeRouter(): { ok: boolean; message: string } {
+export async function startZaicodeRouter(): Promise<{ ok: boolean; message: string }> {
   try {
+    if (managedSuiteFromEnv()) {
+      const status = await startZaicodeRouterHost();
+      return { ok: status.running, message: status.running ? "Router ready." : status.lastError ?? "Router unavailable." };
+    }
     const child = keepZaicodeProcessAfterQuit(
       spawn("powershell.exe", ["-NoProfile", "-WindowStyle", "Hidden", "-Command", "9router -t --skip-update"], {
         detached: true,
@@ -75,6 +80,9 @@ export function startZaicodeRouter(): { ok: boolean; message: string } {
 }
 
 export async function openZaicodeRouterDashboard(page: string): Promise<{ ok: boolean; message: string }> {
+  if (managedSuiteFromEnv() && !(await startZaicodeRouterHost()).running) {
+    return { ok: false, message: "The private router is unavailable." };
+  }
   const safe = /^[a-z0-9/-]{0,60}$/.test(page) ? page : "";
   await shell.openExternal(`${zaicodeRouterBaseUrl()}/dashboard${safe ? `/${safe}` : ""}`);
   return { ok: true, message: "Opened the 9router dashboard" };

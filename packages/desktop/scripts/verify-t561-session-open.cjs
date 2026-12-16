@@ -200,13 +200,14 @@ async function taskIds(page) {
 /**
  * A project row may be collapsed, so its task list is not in the DOM. Expand
  * EVERY collapsed project row (each session row lives under its own project),
- * then wait until at least one task row exists.
+ * then wait until a task row other than `known` exists (the row of project A is
+ * in the sidebar from the start of the second launch).
  */
-async function expandAndWaitForTaskRows(page, timeoutMs = 60_000) {
+async function expandAndWaitForTaskRows(page, known = null, timeoutMs = 60_000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     const ids = await taskIds(page);
-    if (ids.length > 0) return ids;
+    if (ids.some((id) => id !== known)) return ids;
     const collapsed = page.locator('[data-testid^="workspace-item"][aria-expanded="false"]');
     const count = await collapsed.count();
     for (let index = 0; index < count; index += 1) {
@@ -342,7 +343,7 @@ async function main() {
     });
     await sendMessage(page, "T561-B-MARK the session of project B");
     await waitForMarker(page, "T561-B-MARK");
-    const rowsB = await expandAndWaitForTaskRows(page);
+    const rowsB = await expandAndWaitForTaskRows(page, idA);
     const freshB = rowsB.filter((id) => id !== idA);
     assert.equal(
       freshB.length,
@@ -430,7 +431,7 @@ async function main() {
     const resolvedBase = path.resolve(tempBase);
     const resolvedProfile = path.resolve(profile);
     if (resolvedProfile.startsWith(`${resolvedBase}${path.sep}`)) {
-      fs.rmSync(resolvedProfile, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
+      fs.rmSync(resolvedProfile, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
     }
   }
 }

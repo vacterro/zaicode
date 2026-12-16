@@ -24,6 +24,7 @@ import {
   type ZaicodeCustomWriteResult,
 } from "@zcode/shared";
 import { ZAICODE_SOUND_HEADER_WINDOW, parseZaicodeSoundLength, sniffZaicodeSoundFormat, zaicodeMp3TagLength } from "./zaicodeSoundHeader.js";
+import { ZaicodeSoundLengthCache } from "./zaicodeSoundLengthCache.js";
 
 /**
  * The customization folder (T-126, SRC-089): one place the operator can find, next to `zcode\`, with `sounds\`
@@ -134,44 +135,68 @@ async function fileFacts(path: string): Promise<{ bytes: number; mtimeMs: number
 
 // ---------------------------------------------------------------- sounds
 
-const lengthCache = new Map<string, number>();
+const lengthCaches = new Map<string, ZaicodeSoundLengthCache>();
 
-async function soundSeconds(path: string, bytes: number, mtimeMs: number): Promise<number> {
-  const key = `${path}|${mtimeMs}|${bytes}`;
-  const known = lengthCache.get(key);
-  if (known !== undefined) return known;
-  let seconds = -1;
-  try {
-    const handle = await open(path, "r");
-    try {
-      const window = Math.min(bytes, ZAICODE_SOUND_HEADER_WINDOW);
-      const head = new Uint8Array(window);
-      await handle.read(head, 0, window, 0);
-      const tail = new Uint8Array(window);
-      await handle.read(tail, 0, window, Math.max(0, bytes - window));
-      const format = sniffZaicodeSoundFormat(head);
-      const tag = format === "mp3" ? zaicodeMp3TagLength(head) : 0;
-      if (tag > 0 && tag > window - 4096 && tag < bytes) {
-        // Cover art can make the ID3 tag bigger than the window: read the frames where the tag ends.
-        const after = new Uint8Array(Math.min(window, bytes - tag));
-        await handle.read(after, 0, after.length, tag);
-        seconds = parseZaicodeSoundLength("mp3", after, tail, bytes, tag);
-      } else {
-        seconds = format ? parseZaicodeSoundLength(format, head, tail, bytes) : -1;
-      }
-    } finally {
-      await handle.close();
-    }
-  } catch {
-    seconds = -1;
+function lengthCacheFor(cachePath: string | undefined): ZaicodeSoundLengthCache {
+  const id = cachePath ?? "";
+  let cache = lengthCaches.get(id);
+  if (!cache) {
+    cache = new ZaicodeSoundLengthCache(cachePath, (file) => readZaicodeSoundSeconds(file.fullPath, file.bytes));
+    lengthCaches.set(id, cache);
   }
-  if (lengthCache.size > 20_000) lengthCache.clear();
-  lengthCache.set(key, seconds);
-  return seconds;
+  return cache;
+}
+
+/** The cache a cache file maps to in this process (tests and diagnostics read its counters). */
+export function zaicodeSoundLengthCache(cachePath?: string): ZaicodeSoundLengthCache {
+  return lengthCacheFor(cachePath);
+}
+
+/** Shutdown: stops background duration reads and writes what was measured. */
+export async function stopZaicodeSoundIndexing(): Promise<void> {
+  await Promise.all([...lengthCaches.values()].map((cache) => cache.stop()));
+  lengthCaches.clear();
+}
+
+export interface ListZaicodeCustomSoundsOptions {
+  /** Durable JSON file caching file duration headers across restarts so large sound folders open in milliseconds. */
+  cachePath?: string;
+  /** Exact cap on header reads this call makes before returning; the rest are measured in the background. */
+  maxUncachedHeaderReads?: number;
+  /** Called once background duration indexing finishes and updates the cache. */
+  onBackgroundIndexed?: () => void;
+}
+
+/** Reads a sound's length from its header and tail; -1 when it cannot. */
+async function readZaicodeSoundSeconds(path: string, bytes: number): Promise<number> {
+  const handle = await open(path, "r");
+  try {
+    const window = Math.min(bytes, ZAICODE_SOUND_HEADER_WINDOW);
+    const head = new Uint8Array(window);
+    await handle.read(head, 0, window, 0);
+    const tail = new Uint8Array(window);
+    await handle.read(tail, 0, window, Math.max(0, bytes - window));
+    const format = sniffZaicodeSoundFormat(head);
+    const tag = format === "mp3" ? zaicodeMp3TagLength(head) : 0;
+    if (tag > 0 && tag > window - 4096 && tag < bytes) {
+      // Cover art can make the ID3 tag bigger than the window: read the frames where the tag ends.
+      const after = new Uint8Array(Math.min(window, bytes - tag));
+      await handle.read(after, 0, after.length, tag);
+      return parseZaicodeSoundLength("mp3", after, tail, bytes, tag);
+    }
+    return format ? parseZaicodeSoundLength(format, head, tail, bytes) : -1;
+  } finally {
+    await handle.close();
+  }
 }
 
 /** Every sound under `sounds\` with its length; links are not followed, a huge folder is cut and says so. */
-export async function listZaicodeCustomSounds(info: ZaicodeCustomizationInfo): Promise<ZaicodeCustomSoundList> {
+export async function listZaicodeCustomSounds(
+  info: ZaicodeCustomizationInfo,
+  options: ListZaicodeCustomSoundsOptions = {},
+): Promise<ZaicodeCustomSoundList> {
+  const cache = lengthCacheFor(options.cachePath);
+  await cache.load();
   const found: { path: string; bytes: number; mtimeMs: number }[] = [];
   let truncated = false;
   const walk = async (dir: string, segments: string[]): Promise<void> => {
@@ -203,11 +228,34 @@ export async function listZaicodeCustomSounds(info: ZaicodeCustomizationInfo): P
   await walk(info.soundsDir, []);
   found.sort((left, right) => left.path.localeCompare(right.path, undefined, { sensitivity: "base" }));
   const sounds: ZaicodeCustomSoundEntry[] = [];
+  const facts = found.map((file) => ({ fullPath: absoluteOf(info.soundsDir, file.path), bytes: file.bytes, mtimeMs: file.mtimeMs }));
+  // A cut list did not see every file, so it cannot say which ones are gone.
+  if (!truncated) cache.prune(info.soundsDir, facts);
+  const uncached: typeof facts = [];
+  const budget = Math.max(0, options.maxUncachedHeaderReads ?? Number.POSITIVE_INFINITY);
+  let reads = 0;
   for (let at = 0; at < found.length; at += 16) {
     const batch = await Promise.all(
-      found.slice(at, at + 16).map(async (file) => ({ ...file, seconds: await soundSeconds(absoluteOf(info.soundsDir, file.path), file.bytes, file.mtimeMs) })),
+      found.slice(at, at + 16).map(async (file, offset) => {
+        const fact = facts[at + offset]!;
+        const cached = cache.get(fact);
+        if (cached !== undefined) return { ...file, seconds: cached };
+        // Counted before the first await, so a batch of 16 never overshoots the budget.
+        if (reads < budget) {
+          reads += 1;
+          return { ...file, seconds: await cache.measure(fact) };
+        }
+        uncached.push(fact);
+        return { ...file, seconds: -1 };
+      }),
     );
     sounds.push(...batch);
+  }
+  if (uncached.length > 0) {
+    // Remaining durations are measured gently in the background; startup sound never waits for them.
+    cache.enqueue(uncached, options.onBackgroundIndexed);
+  } else {
+    void cache.persist();
   }
   return { info, sounds, truncated };
 }

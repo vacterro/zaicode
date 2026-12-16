@@ -551,7 +551,7 @@ export function DirectorAuditsAndEvidencePanels({
       <p className="mt-1 font-mono">{fmt("zaicode.director.console.effectivePolicyLine", { kind: activePolicy.kind, version: activePolicy.version })}</p>
       <details className="mt-2 border border-border bg-background p-2">
         <summary className="cursor-pointer font-medium">{fmt("zaicode.director.console.showPolicyContract")}</summary>
-        <pre className="mt-2 whitespace-pre-wrap break-words font-mono text-[11px]">{`${ZAICODE_DIRECTOR_SAFETY_CONTRACT}\n\n${activePolicyText}`}</pre>
+        <pre className="mt-2 whitespace-pre-wrap break-words text-ui-sm leading-relaxed">{`${ZAICODE_DIRECTOR_SAFETY_CONTRACT}\n\n${activePolicyText}`}</pre>
       </details>
     </section>
   );

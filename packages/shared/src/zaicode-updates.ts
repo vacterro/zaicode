@@ -41,6 +41,82 @@ export interface ZaicodeUpdateComponent {
 
 export type ZaicodeUpdateAuto = Record<ZaicodeUpdateComponentId, boolean>;
 
+export type ZaicodeManagedSuitePhase =
+  | "not-checked"
+  | "checking"
+  | "current"
+  | "available"
+  | "downloading"
+  | "verifying"
+  | "ready-to-activate"
+  | "activation-pending"
+  | "updated"
+  | "rollback-completed"
+  | "offline"
+  | "service-unavailable"
+  | "failed";
+
+export interface ZaicodeManagedSuiteComponentInfo {
+  id: "zaicode" | "saipen" | "saimail" | "saifren" | "node" | "git" | "python";
+  title: string;
+  installedVersion: string;
+  availableVersion: string | null;
+  abi?: string | null;
+  capabilities?: string | null;
+}
+
+export interface ZaicodeManagedSuiteDownloadProgress {
+  downloadedBytes: number;
+  totalBytes: number | null;
+  percent: number | null;
+  resumed: boolean;
+}
+
+export interface ZaicodeManagedSuiteUpdateInfo {
+  phase: ZaicodeManagedSuitePhase;
+  installedVersion: string;
+  installedReleaseId: string | null;
+  installedGeneration: number;
+  latestVersion: string | null;
+  latestReleaseId: string | null;
+  latestGeneration: number | null;
+  channel: string;
+  feedUrl: string | null;
+  downloadProgress: ZaicodeManagedSuiteDownloadProgress | null;
+  canRollback: boolean;
+  rollbackVersion: string | null;
+  notes: string[];
+  detail: string | null;
+  components: ZaicodeManagedSuiteComponentInfo[];
+}
+
+export interface ZaicodeDoctorCheckResult {
+  id: string;
+  title: string;
+  status: "OK" | "FIXED" | "WARN" | "INFO" | "FAIL";
+  problem: string | null;
+  error: string | null;
+  seconds: number;
+}
+
+export interface ZaicodeDoctorReport {
+  ok: boolean;
+  repaired: boolean;
+  installRoot: string | null;
+  summary: string;
+  checks: ZaicodeDoctorCheckResult[];
+  logPath: string | null;
+  rawOutput: string | null;
+  error: string | null;
+}
+
+export interface ZaicodeDiagnosticsExportResult {
+  ok: boolean;
+  path: string | null;
+  schema: string | null;
+  error: string | null;
+}
+
 export interface ZaicodeUpdatesState {
   /** The folder with install\Update-ZAICODE.ps1, or null (a build without the workspace). */
   installRoot: string | null;
@@ -54,6 +130,8 @@ export interface ZaicodeUpdatesState {
   auto: ZaicodeUpdateAuto;
   error: string | null;
   log: string | null;
+  /** Present for consumer MANAGED_INSTALL suites using signed OTA release feeds. */
+  managedSuite?: ZaicodeManagedSuiteUpdateInfo | null;
 }
 
 /** First look a few minutes after the start (the app is busy starting), then every six hours. */

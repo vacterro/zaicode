@@ -28,6 +28,7 @@ import {
   zaicodeOwnedLedgerStore,
   type ZaicodeOwnedLedgerStore,
 } from "./zaicodeOrphanOwned.js";
+import { settleZaicodeExit, type ZaicodeExitSettle } from "./zaicodeExitSettle.js";
 
 export interface ZaicodeProcessRow {
   pid: number;
@@ -563,9 +564,10 @@ export function createZaicodeOrphanProcessAdapter(): ZaicodeOrphanProcessAdapter
   };
 }
 
+
 /** Builds production deps from one typed adapter; mandatory operations cannot be omitted. */
 export function buildZaicodeOrphanSweepDeps(
-  options: { appStartedAtMs: number; log: (message: string) => void; ownedProcessDir?: string },
+  options: { appStartedAtMs: number; log: (message: string) => void; ownedProcessDir?: string; exitSettle?: ZaicodeExitSettle },
   adapter: ZaicodeOrphanProcessAdapter = createZaicodeOrphanProcessAdapter(),
 ): ZaicodeOrphanSweepDeps {
   const freshRowsFromScan = async (candidates: readonly ZaicodeOrphanShell[]) => {
@@ -597,10 +599,8 @@ export function buildZaicodeOrphanSweepDeps(
       const fresh = await adapter.readFreshRows();
       return isZaicodeOwnedTree(target, fresh) && (await adapter.currentIdentities([toProcessIdentity(target.identity)])).length === 1;
     },
-    verifyDescendants: async (target) => {
-      const fresh = await adapter.readFreshRows();
-      return isZaicodeTreeExited(target, fresh);
-    },
+    verifyDescendants: async (target) =>
+      await settleZaicodeExit(async () => isZaicodeTreeExited(target, await adapter.readFreshRows()), options.exitSettle),
     terminate: async (candidate, identity) => {
       const options: ProcessTreeTerminatorWaitOptions = { windowsTaskkillTimeoutMs: 2_000 };
       const termination = await adapter.terminate({ candidate, identity, options });

@@ -23,17 +23,18 @@
 // operator authority, and the operator is told so. A host that invents
 // authority when the broker is missing is the failure this module exists to
 // prevent.
+import { managedSuiteFromEnv } from "@zcode/shared/node";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
 import type { ZaicodeOperatorIngressState } from "@zcode/shared/zaicode-operator-ingress";
 import {
+  resolveOperatorIngressHook,
   resolveOperatorIngressPython,
   runOperatorIngressHookProcess as runHook,
 } from "./operator-ingress-process.js";
 
-export { resolveOperatorIngressPython };
+export { resolveOperatorIngressHook, resolveOperatorIngressPython };
 
 /** The host id SAIPEN's adapter registry knows this product as. */
 export const OPERATOR_INGRESS_HOST_ID = "zaicode";
@@ -41,11 +42,7 @@ export const OPERATOR_INGRESS_HOST_ID = "zaicode";
 /** The action the operator's own event carries: continue the active work. */
 export const OPERATOR_INGRESS_ACTION = "continue";
 
-/** Where the installed ingress hook lives, relative to the host's own home. */
-export const OPERATOR_INGRESS_HOOK_RELATIVE = join(".zcode", "hooks", "saipen-guard.py");
-
-/** The env var that overrides the hook path (the SAIPEN installer sets it). */
-export const OPERATOR_INGRESS_HOOK_ENV = "SAIPEN_INGRESS_HOOK";
+export { OPERATOR_INGRESS_HOOK_RELATIVE, OPERATOR_INGRESS_HOOK_ENV } from "./operator-ingress-process.js";
 
 /** The env var that names the session the ingress belongs to. */
 export const OPERATOR_INGRESS_SESSION_ENV = "SAIPEN_HOST_SESSION";
@@ -152,24 +149,6 @@ export function buildOperatorIngressEvent(
     ...(context.sessionId ? { session_id: context.sessionId } : {}),
     host_ingress: envelope,
   };
-}
-
-/** Where the installed ingress hook is, or null when it is not installed. */
-export function resolveOperatorIngressHook(env: NodeJS.ProcessEnv = process.env): string | null {
-  const declared = env[OPERATOR_INGRESS_HOOK_ENV]?.trim();
-  if (declared && existsSync(declared)) return declared;
-  // The hook is installed into the host's real home (~/.zcode), not into
-  // ZAICODE's isolated profile home: ZAICODE_HOME names the product's own
-  // skills/instructions, while the running host reads its hooks from the
-  // operator's home (USERPROFILE/HOME).
-  // 旧环境变量或 HOME 可以指向已移走的独立 profile；依次检查真实用户目录，
-  // 不让一次过期声明把已安装的 hook 误判为缺失。
-  for (const home of [env.HOME?.trim(), env.USERPROFILE?.trim(), homedir()]) {
-    if (!home) continue;
-    const candidate = join(home, OPERATOR_INGRESS_HOOK_RELATIVE);
-    if (existsSync(candidate)) return candidate;
-  }
-  return null;
 }
 
 /** SAIHANDOFF XXIV §7: machine-owned mid-turn intake outcome from the hook worker. */
@@ -385,12 +364,14 @@ export async function attemptOperatorIngress(input: {
   midTurn?: boolean;
 }): Promise<OperatorIngressAttempt> {
   const env = input.env ?? process.env;
-  const python = input.python ?? (env.SAIPEN_PYTHON?.trim() || resolveOperatorIngressPython(env));
+  const managed = managedSuiteFromEnv(env);
+  const python = managed?.python ?? input.python ?? (env.SAIPEN_PYTHON?.trim() || resolveOperatorIngressPython(env));
   let hook = resolveOperatorIngressHook(env);
-  const saipenRoot = input.saipenRoot ?? input.projectPath;
+  const saipenRoot = managed?.home ?? input.saipenRoot ?? input.projectPath;
 
   let recoveryAttempted = false;
-  if (!hook && saipenRoot) {
+  // 托管安装不能写全局 hook，也不能强制替换现有的授权服务。
+  if (!managed && !hook && saipenRoot) {
     const recovered = await attemptHostRecovery({
       python,
       saipenRoot,
@@ -485,7 +466,7 @@ export async function attemptOperatorIngress(input: {
   let seal = answer.seal;
 
   // Bounded recovery when broker is unavailable
-  if (!sealed && !recoveryAttempted && saipenRoot) {
+  if (!managed && !sealed && !recoveryAttempted && saipenRoot) {
     const isBrokerUnavailable =
       seal?.category === "unavailable" ||
       seal?.code === "ORIGIN_SERVICE_UNAVAILABLE" ||

@@ -194,6 +194,7 @@ export const hostInitLocalMessageSchema = z.object({
    */
   zaicodePrivateSettingsFilePath: nonEmptyStringSchema.optional(),
   zaicodeSaipenSwitchFilePath: nonEmptyStringSchema.optional(),
+  zaicodePersonaFilePath: nonEmptyStringSchema.optional(),
   runtimeProcessEnvPatch: z
     .record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/), z.string())
     .optional(),

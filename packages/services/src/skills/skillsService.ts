@@ -26,6 +26,7 @@ import type {
   SkillsCapability,
 } from "@zcode/shared";
 import { DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS } from "@zcode/shared";
+import { managedSuiteFromEnv } from "@zcode/shared/node";
 import type { ISkillsService } from "./skills.js";
 import { SKILL_FILE_NAME, walkSkillMarkdownPaths } from "./skillDiscoveryWalk.js";
 import { readInstalledPluginRoots } from "#src/plugins/installedPluginRoots.js";
@@ -863,6 +864,17 @@ async function discoverSkills(params: {
       scope: "user" as const,
       rootPath: getUserAgentsSkillRoot(),
     });
+    const managed = managedSuiteFromEnv();
+    if (managed) {
+      roots.push({
+        scope: "user" as const,
+        rootPath: join(managed.profile, ".zcode", "skills"),
+      });
+      roots.push({
+        scope: "user" as const,
+        rootPath: join(managed.profile, ".agents", "skills"),
+      });
+    }
   }
   roots.push(...(await resolvePluginSkillRootDescriptors()));
 

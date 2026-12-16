@@ -150,6 +150,9 @@ function profileEnv(profile) {
     ZCODE_MODEL_RETRY_MAX_RETRIES: "0",
     ZAICODE_CUSTOMIZATION_DIR: path.join(profile, "customization"),
     ZAICODE_UPDATES: "off",
+    // No model router: the recovery would otherwise switch to the free models of the profile's own
+    // router, a real vendor, and the run under test would never reach the stub.
+    ZAICODE_ROUTER_URL: "http://router.invalid",
     ZCODE_DESKTOP_SKIP_MACHINE_STATE: "1",
   };
   delete env.TZ;
@@ -385,6 +388,7 @@ async function main() {
   fs.mkdirSync(workspace, { recursive: true });
   fs.writeFileSync(path.join(workspace, "README.md"), "T-521 fixture\n");
   fs.writeFileSync(path.join(profile, "zaicode-engines.json"), JSON.stringify({ keepWindowsRolling: false }));
+  fs.writeFileSync(path.join(profile, "zaicode-router-host.json"), JSON.stringify({ mode: "shared" }));
   if (outDir) fs.mkdirSync(outDir, { recursive: true });
 
   const report = {
@@ -529,17 +533,11 @@ async function main() {
         // evidence only
       }
     }
-    try {
-      report.logs = appLogTail(profile);
-    } catch {
-      // evidence only
-    }
+    try { report.logs = appLogTail(profile); } catch { /* evidence only */ }
     try {
       fs.mkdirSync(path.dirname(receiptPath), { recursive: true });
       fs.writeFileSync(receiptPath, `${JSON.stringify(report, null, 2)}\n`);
-    } catch {
-      // evidence only
-    }
+    } catch { /* evidence only */ }
     console.error(`FAIL host settlement: ${report.failure}`);
     if (outDir && handle) {
       const page = handle.app.windows().find((window) => !window.isClosed());
@@ -555,7 +553,7 @@ async function main() {
     const resolvedBase = path.resolve(tempBase);
     const resolvedProfile = path.resolve(profile);
     if (!keepProfile && resolvedProfile.startsWith(`${resolvedBase}${path.sep}`)) {
-      fs.rmSync(resolvedProfile, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
+      fs.rmSync(resolvedProfile, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
     } else {
       console.log(`kept profile: ${resolvedProfile}`);
     }

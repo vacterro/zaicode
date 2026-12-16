@@ -202,7 +202,7 @@ export function DirectorHandoffsPanel({
 
                 {isOpen ? (
                   <pre
-                    className="mt-2 max-h-96 overflow-auto whitespace-pre-wrap break-words border border-border bg-surface p-2 font-mono text-[11px]"
+                    className="mt-2 max-h-96 overflow-auto whitespace-pre-wrap break-words border border-border bg-surface p-2 text-ui-sm leading-relaxed"
                     data-testid="director-handoff-markdown"
                   >
                     {item.markdown}
@@ -217,7 +217,7 @@ export function DirectorHandoffsPanel({
                     {reportView.loading ? <p>{fmt("zaicode.director.handoffs.loadingA3")}</p> : null}
                     {reportView.error ? <p className="text-destructive">{reportView.error}</p> : null}
                     {reportView.combined ? (
-                      <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words font-mono text-[11px]">
+                      <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words text-ui-sm leading-relaxed">
                         {reportView.combined}
                       </pre>
                     ) : Object.keys(reportView.waves).length > 0 ? (
@@ -225,7 +225,7 @@ export function DirectorHandoffsPanel({
                         {Object.entries(reportView.waves).map(([waveId, body]) => (
                           <div key={waveId}>
                             <div className="font-mono font-medium">{fmt("zaicode.director.handoffs.wave", { id: waveId })}</div>
-                            <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words font-mono text-[11px]">
+                            <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words text-ui-sm leading-relaxed">
                               {body}
                             </pre>
                           </div>

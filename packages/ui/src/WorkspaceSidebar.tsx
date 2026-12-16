@@ -92,7 +92,6 @@ import {
   useZaicodeLiveRuns,
   zaicodeLiveRunIdsIn,
 } from "@/zaicode/zaicodeLiveRuns.js";
-import { ZaicodeAudioDirector } from "@/zaicode/ZaicodeAudioPanels.js";
 import { useZaicodeArchiveUndoShortcut } from "@/zaicode/zaicodeArchiveUndo.js";
 import {
   orderZaicodeProjectSections,
@@ -2012,7 +2011,6 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
       className="flex h-full flex-col overflow-hidden"
     >
       <div className="h-12 [app-region:drag]"></div>
-      {zaicodeMode ? <ZaicodeAudioDirector /> : null}
       <div className="relative flex-1 min-h-0 overflow-hidden">
         <div
           className={cn(

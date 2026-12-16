@@ -1,14 +1,18 @@
 import { useEffect } from "react";
 import { create } from "zustand";
-import type { ZaicodeUpdateComponent, ZaicodeUpdateComponentId, ZaicodeUpdatesState } from "@zcode/shared";
+import type {
+  ZaicodeDiagnosticsExportResult,
+  ZaicodeDoctorReport,
+  ZaicodeUpdateComponent,
+  ZaicodeUpdateComponentId,
+  ZaicodeUpdatesState,
+} from "@zcode/shared";
 import { playZaicodeSound } from "./zaicodeSoundBus.js";
 
 /**
- * T-134: the renderer's view of ZAICODE updates (the workspace, the app,
- * SAIPEN and SAIMAIL, each on its own). The desktop main process does the
- * work (zaicodeUpdatesHost.ts runs install\Update-ZAICODE.ps1); this keeps
- * its state, forwards the buttons and gives the moments a voice: something
- * new on GitHub, a part updated, an update that stopped.
+ * T-134 / T-837: Renderer store for ZAICODE updates (both managed signed OTA
+ * suites and developer checkouts), Repair ZAICODE (Doctor), and sanitized
+ * diagnostics export.
  */
 
 interface UpdatesBridge {
@@ -16,6 +20,9 @@ interface UpdatesBridge {
   checkZaicodeUpdates?(): Promise<ZaicodeUpdatesState>;
   applyZaicodeUpdates?(components: ZaicodeUpdateComponentId[]): Promise<ZaicodeUpdatesState>;
   setZaicodeUpdateAuto?(component: ZaicodeUpdateComponentId, enabled: boolean): Promise<ZaicodeUpdatesState>;
+  rollbackZaicodeUpdate?(): Promise<ZaicodeUpdatesState>;
+  runZaicodeDoctor?(options: { repair: boolean }): Promise<ZaicodeDoctorReport>;
+  exportZaicodeDiagnostics?(): Promise<ZaicodeDiagnosticsExportResult>;
   onZaicodeUpdatesChanged?(callback: (state: ZaicodeUpdatesState) => void): () => void;
 }
 
@@ -32,12 +39,20 @@ export function zaicodeUpdatesAvailable(): boolean {
 interface ZaicodeUpdatesStore {
   state: ZaicodeUpdatesState | null;
   error: string | null;
+  doctorBusy: boolean;
+  doctorReport: ZaicodeDoctorReport | null;
+  diagBusy: boolean;
+  diagResult: ZaicodeDiagnosticsExportResult | null;
   set: (state: ZaicodeUpdatesState) => void;
 }
 
 export const useZaicodeUpdates = create<ZaicodeUpdatesStore>((set) => ({
   state: null,
   error: null,
+  doctorBusy: false,
+  doctorReport: null,
+  diagBusy: false,
+  diagResult: null,
   set: (state) => set({ state, error: null }),
 }));
 
@@ -59,7 +74,6 @@ export function zaicodeUpdateCue(
 
 function accept(next: ZaicodeUpdatesState): void {
   const previous = useZaicodeUpdates.getState().state;
-  // The first answer after the start only fills the view: a part that was already waiting is no news.
   if (previous && !next.busy) {
     const cue = zaicodeUpdateCue(previous.components, next.components);
     if (cue) playZaicodeSound(cue);
@@ -82,6 +96,46 @@ export const checkZaicodeUpdates = () => run((value) => value.checkZaicodeUpdate
 export const applyZaicodeUpdates = (components: ZaicodeUpdateComponentId[]) => run((value) => value.applyZaicodeUpdates?.(components));
 export const setZaicodeUpdateAuto = (component: ZaicodeUpdateComponentId, enabled: boolean) =>
   run((value) => value.setZaicodeUpdateAuto?.(component, enabled));
+export const rollbackZaicodeUpdate = () => run((value) => value.rollbackZaicodeUpdate?.());
+
+export async function runZaicodeDoctor(repair: boolean): Promise<void> {
+  const value = bridge();
+  if (!value?.runZaicodeDoctor) return;
+  useZaicodeUpdates.setState({ doctorBusy: true });
+  try {
+    const report = await value.runZaicodeDoctor({ repair });
+    useZaicodeUpdates.setState({ doctorBusy: false, doctorReport: report });
+  } catch (error) {
+    useZaicodeUpdates.setState({
+      doctorBusy: false,
+      doctorReport: {
+        ok: false,
+        repaired: false,
+        installRoot: null,
+        summary: error instanceof Error ? error.message : String(error),
+        checks: [],
+        logPath: null,
+        rawOutput: null,
+        error: error instanceof Error ? error.message : String(error),
+      },
+    });
+  }
+}
+
+export async function exportZaicodeDiagnostics(): Promise<void> {
+  const value = bridge();
+  if (!value?.exportZaicodeDiagnostics) return;
+  useZaicodeUpdates.setState({ diagBusy: true });
+  try {
+    const result = await value.exportZaicodeDiagnostics();
+    useZaicodeUpdates.setState({ diagBusy: false, diagResult: result });
+  } catch (error) {
+    useZaicodeUpdates.setState({
+      diagBusy: false,
+      diagResult: { ok: false, path: null, schema: null, error: error instanceof Error ? error.message : String(error) },
+    });
+  }
+}
 
 let subscribed = false;
 

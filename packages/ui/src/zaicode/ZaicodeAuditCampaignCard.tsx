@@ -255,12 +255,12 @@ export function ZaicodeAuditCampaignCard({
       ) : null}
 
       {stopped ? (
-        <p className="text-[11px] text-red-300">
+        <p className="text-ui-sm text-red-300">
           {fmt("zaicode.auditCampaign.stoppedLine", { wave: currentWave?.waveId ?? "", reason: currentWave?.rejectReason ?? fmt("zaicode.auditCampaign.jobNotClean") })}
         </p>
       ) : null}
       {campaign.combined ? (
-        <p className="text-[11px] text-foreground-subtle">
+        <p className="text-ui-sm text-foreground-subtle">
           {fmt("zaicode.auditCampaign.handoffLine", { file: campaign.combined.file, sha: campaign.combined.sha256.slice(0, 12), findings: (campaign.findings ?? 0) === 1 ? fmt("zaicode.auditCampaign.findingsSoFar", { count: campaign.findings ?? 0 }) : fmt("zaicode.auditCampaign.findingsSoFarPlural", { count: campaign.findings ?? 0 }) })}
           {campaign.sourceDrift?.changed
             ? fmt("zaicode.auditCampaign.sourceMovedSuffix", { audited: campaign.sourceDrift.audited, atFix: campaign.sourceDrift.atFix })
@@ -307,7 +307,7 @@ export function ZaicodeAuditCampaignCard({
         </p>
       ) : null}
       {campaign.smartRunId && !campaign.combined && campaign.findings !== undefined ? (
-        <p className="text-[11px] text-foreground-subtle">
+        <p className="text-ui-sm text-foreground-subtle">
           {campaign.findings === 0
             ? fmt("zaicode.auditCampaign.noActionableFindings")
             : campaign.findings === 1
@@ -316,7 +316,7 @@ export function ZaicodeAuditCampaignCard({
         </p>
       ) : null}
       {report !== null ? (
-        <pre className="max-h-48 overflow-y-auto whitespace-pre-wrap break-words border-t border-border/40 pt-1 font-mono text-[10px] text-foreground-subtle">
+        <pre className="max-h-48 overflow-y-auto whitespace-pre-wrap break-words border-t border-border/40 pt-1 text-ui-sm leading-relaxed text-foreground-subtle">
           {report}
         </pre>
       ) : null}

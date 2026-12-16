@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -8,6 +8,7 @@ import {
   ZAICODE_UPDATE_SCRIPT,
   ZaicodeUpdatesController,
   isZaicodeManagedInstall,
+  isZaicodeManagedSuite,
   resolveZaicodeInstallRoot,
   type ZaicodeScriptRunner,
 } from "../src/main/zaicodeUpdates.js";
@@ -189,6 +190,63 @@ test("T-834: managed installs upgrade legacy all-false auto-update cache to enab
     for (const id of ["workspace", "app", "saipen", "saimail"] as const) upgraded.setAuto(id, false);
     const reloaded = new ZaicodeUpdatesController({ root: ROOT, managed: true, runner, storePath });
     assert.deepEqual(reloaded.state().auto, { workspace: false, app: false, saipen: false, saimail: false });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("T-836: managed offline suites read payload-meta.json without running Git branch updates or emitting exit-1 errors", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "zaicode-updates-t836-"));
+  const storePath = join(dir, "zaicode-updates.json");
+  let scriptCalls = 0;
+  const runner: ZaicodeScriptRunner = async () => {
+    scriptCalls++;
+    return { code: 1, stdout: '{"ok":false,"code":"SUITE_UPDATE_REQUIRED"}', stderr: "" };
+  };
+  try {
+    mkdirSync(join(dir, "install"), { recursive: true });
+    writeFileSync(join(dir, "install", "install-state.json"), JSON.stringify({ policy: "MANAGED_INSTALL" }));
+    writeFileSync(
+      join(dir, "install", "payload-meta.json"),
+      JSON.stringify({
+        schema: 2,
+        version: "0.0.3",
+        releaseId: "zaicode-0.0.3-0123456789abcdef0123456789abcdef",
+        commits: {
+          workspace: "a".repeat(40),
+          zcode: "b".repeat(40),
+          saipen: "c".repeat(40),
+          saimail: "d".repeat(40),
+        },
+        components: {
+          zaicode: { version: "0.0.3" },
+          saipen: { version: "8.1.1" },
+          saimail: { version: "0.0.2a3" },
+        },
+      }),
+    );
+    assert.equal(isZaicodeManagedSuite(dir), true);
+    const ctrl = new ZaicodeUpdatesController({
+      root: dir,
+      managed: true,
+      managedSuite: true,
+      runner,
+      storePath,
+      fetchFeed: async () => ({ ok: false, phase: "offline", error: "Network unavailable", feedUrl: null }),
+      now: () => 2000,
+    });
+    assert.equal(ctrl.state().error, null);
+    assert.equal(ctrl.state().managedSuite?.phase, "not-checked");
+    assert.equal(ctrl.state().components.length, 4);
+    assert.equal(ctrl.state().components.find((c) => c.id === "saipen")?.version, "8.1.1");
+    const checked = await ctrl.check();
+    assert.equal(checked.error, null);
+    assert.equal(checked.managedSuite?.phase, "offline");
+    assert.equal(checked.lastCheckAt, 2000);
+    const tickResult = await ctrl.tick();
+    assert.deepEqual(tickResult, { checked: true, updated: [] });
+    await ctrl.apply(["app"]);
+    assert.equal(scriptCalls, 0, "managed offline suite never invokes Git branch Update-ZAICODE.ps1");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

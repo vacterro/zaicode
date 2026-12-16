@@ -4,6 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import test from "node:test";
+import { initZaicodeSaimailWorkspace, localMailSetupDecision } from "../src/main/zaicodeSaimailInit.js";
 import { ZAICODE_SAIMAIL_DESK_SEAT } from "@zcode/shared";
 import {
   absoluteSaimailPath,
@@ -246,13 +247,37 @@ test("T-133 the test letter names the time on this PC's clock, not a UTC ISO sta
   }
 });
 
-test("T-833: fresh suite startup keeps SAIMAIL optional (off by default) and IPC supports one-click default opt-in", () => {
+test("first-use mail setup preserves OFF, a custom mailbox and unreadable preferences", async () => {
+  await scratch(async (root) => {
+    const file = join(root, "preferences.json");
+    assert.equal(await localMailSetupDecision(file), "initialize");
+    writeFileSync(file, "{}");
+    assert.equal(await localMailSetupDecision(file), "initialize");
+    for (const saimailWorkspace of [null, "existing"]) {
+      writeFileSync(file, JSON.stringify({ saimailWorkspace }));
+      assert.equal(await localMailSetupDecision(file), "preserve");
+    }
+    for (const invalid of ["{", "null", "[]"]) {
+      writeFileSync(file, invalid);
+      assert.equal(await localMailSetupDecision(file), "unreadable");
+    }
+  });
+});
+
+test("real CLI first-use initialization preserves the local mailbox identity on restart", real, async () => {
+  await scratch(async (root) => {
+    const operator = join(root, "local operator");
+    assert.equal((await initZaicodeSaimailWorkspace(operator)).ok, true);
+    const before = readSaimailWorkspaceFacts(operator);
+    assert.ok(before.recipientKid);
+    assert.equal((await initZaicodeSaimailWorkspace(operator)).ok, true);
+    assert.deepEqual(readSaimailWorkspaceFacts(operator), before);
+  });
+});
+
+test("only a managed first launch provisions local mail and settings keep one-click opt-in", () => {
   const mainIndex = readFileSync(join(import.meta.dirname, "../src/main/index.ts"), "utf8");
-  assert.equal(
-    mainIndex.includes("initializeZaicodeSaimailForFreshSuite"),
-    false,
-    "main/index.ts must not auto-enable SAIMAIL on fresh suite launch",
-  );
+  assert.match(mainIndex, /if \(gotTheLock && managedSuite\) \{[\s\S]*?initializeZaicodeSaimailForFreshSuite\(/);
   const ipcPlatform = readFileSync(join(import.meta.dirname, "../src/main/desktopMainIpcPlatform.ts"), "utf8");
   assert.match(ipcPlatform, /if\s*\(!trimmed\)\s*return\s+enableZaicodeSaimailDefault\(\)/);
   const settingsUi = readFileSync(join(import.meta.dirname, "../../ui/src/settings/ZaicodeSaimailSettings.tsx"), "utf8");

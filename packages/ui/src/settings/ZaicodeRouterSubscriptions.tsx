@@ -8,6 +8,8 @@ import { readZaicodeCurrentWorkspace } from "@/zaicode/zaicodeEngines.js";
 import { getZaicodeRouterBridge, useZaicodeRouter } from "@/zaicode/zaicodeRouter.js";
 import { ZaicodeReadinessBar, type ZaicodeReadinessView } from "@/zaicode/ZaicodeReadinessBar.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
+import { useZaicodeEngineBarPrefs } from "@/zaicode/zaicodeEngineBarPrefs.js";
+import { ZaicodePrefCheck } from "@/zaicode/ZaicodePrefControls.js";
 import {
   decorateZaicodeAccountGroups,
   refreshZaicodeSubscriptionReadiness,
@@ -29,6 +31,7 @@ export function ZaicodeRouterSubscriptions() {
 
   const router = useZaicodeRouter();
   const subscriptions = useZaicodeSubscriptions();
+  const barPrefs = useZaicodeEngineBarPrefs();
   const workspacePath = readZaicodeCurrentWorkspace()?.path ?? "";
   const { modelProviders } = useModelProviders({ workspacePath });
   const [open, setOpen] = useState<string | null>(null);
@@ -75,6 +78,13 @@ export function ZaicodeRouterSubscriptions() {
           <h2 className="text-ui-lg text-foreground">{fmt("zaicode.settings.routerSubscriptions.title")}</h2>
           <p className="mt-0.5 max-w-[720px] text-foreground-subtle">{fmt("zaicode.settings.routerSubscriptions.intro")}</p>
           <p className="mt-1 max-w-[720px] text-foreground-subtlest">{fmt("zaicode.settings.routerSubscriptions.choiceNote")}</p>
+          <div className="mt-2" data-zaicode-subscription-tiles-toggle>
+            <ZaicodePrefCheck
+              checked={barPrefs.showSubs}
+              onChange={(showSubs) => barPrefs.update({ showSubs })}
+              label={fmt("zaicode.engineModelRow.subscriptionTilesLabel")}
+            />
+          </div>
         </div>
         <Button size="sm" variant="outline" className="h-6 shrink-0 gap-1 px-2" disabled={subscriptions.busy} onClick={() => void syncNow()}>
           <RefreshCw className="size-3" />

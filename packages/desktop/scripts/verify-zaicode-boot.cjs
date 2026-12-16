@@ -68,9 +68,9 @@ if (outDir) fs.mkdirSync(outDir, { recursive: true });
 
 /** Text the two error boundaries render (en-US and zh-CN locale files). */
 const BOUNDARY_TEXT = /ran into a problem|出了点问题/i;
-/** Console errors that mean the code itself is broken, not the environment. */
+/** Console errors that mean the code or RPC protocol itself is broken, not the environment. */
 const FATAL_CONSOLE =
-  /before initialization|is not defined|Cannot read properties of (undefined|null)|is not a function|Maximum update depth/i;
+  /before initialization|is not defined|Cannot read properties of (undefined|null)|is not a function|Maximum update depth|Invalid params.*configScope|configScope.*Invalid option|UnhandledPromiseRejection/i;
 
 /** Kills only the process tree this script started, never by image name. */
 function killTree(pid) {
@@ -513,7 +513,7 @@ async function main() {
     const resolvedBase = path.resolve(tempBase);
     const resolvedProfile = path.resolve(profile);
     if (resolvedProfile.startsWith(`${resolvedBase}${path.sep}`)) {
-      fs.rmSync(resolvedProfile, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
+      fs.rmSync(resolvedProfile, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
     }
   }
 }

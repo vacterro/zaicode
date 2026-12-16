@@ -1,7 +1,35 @@
 import { spawn } from "node:child_process";
+import { homedir } from "node:os";
+import { managedSuiteFromEnv, saipenChildEnvironment } from "@zcode/shared/node";
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { applyExecutionTextEnv, applyWindowsPythonNoWindowEnv, prepareWindowsJobAttachment } from "@zcode/adapters";
+
+/** Where the installed ingress hook lives, relative to the host's own home. */
+export const OPERATOR_INGRESS_HOOK_RELATIVE = join(".zcode", "hooks", "saipen-guard.py");
+
+/** The env var that overrides the hook path (the SAIPEN installer sets it). */
+export const OPERATOR_INGRESS_HOOK_ENV = "SAIPEN_INGRESS_HOOK";
+
+/** Where the installed ingress hook is, or null when it is not installed. */
+export function resolveOperatorIngressHook(env: NodeJS.ProcessEnv = process.env): string | null {
+  const managed = managedSuiteFromEnv(env);
+  if (managed) return existsSync(managed.hook) ? managed.hook : null;
+  const declared = env[OPERATOR_INGRESS_HOOK_ENV]?.trim();
+  if (declared && existsSync(declared)) return declared;
+  // The hook is installed into the host's real home (~/.zcode), not into
+  // ZAICODE's isolated profile home: ZAICODE_HOME names the product's own
+  // skills/instructions, while the running host reads its hooks from the
+  // operator's home (USERPROFILE/HOME).
+  // 旧环境变量或 HOME 可以指向已移走的独立 profile；依次检查真实用户目录，
+  // 不让一次过期声明把已安装的 hook 误判为缺失。
+  for (const home of [env.HOME?.trim(), env.USERPROFILE?.trim(), homedir()]) {
+    if (!home) continue;
+    const candidate = join(home, OPERATOR_INGRESS_HOOK_RELATIVE);
+    if (existsSync(candidate)) return candidate;
+  }
+  return null;
+}
 
 export interface OperatorIngressHookOutcome {
   stdout: string;
@@ -10,6 +38,8 @@ export interface OperatorIngressHookOutcome {
 }
 
 export function resolveOperatorIngressPython(env: NodeJS.ProcessEnv = process.env): string {
+  const managed = managedSuiteFromEnv(env);
+  if (managed) return managed.python;
   const declared = env.SAIPEN_PYTHON?.trim();
   if (declared && existsSync(declared)) return declared;
   if (process.platform === "win32") {
@@ -52,7 +82,7 @@ export async function runOperatorIngressHookProcess(
     // emoji prompt is refused as INGRESS_TASK_MISMATCH forever. A child that
     // exists to read this payload must be told to decode it as UTF-8.
     const childEnv: Record<string, string> = {};
-    for (const [key, value] of Object.entries(env)) {
+    for (const [key, value] of Object.entries(saipenChildEnvironment(env))) {
       if (value !== undefined) childEnv[key] = value;
     }
     applyExecutionTextEnv(childEnv, process.platform);

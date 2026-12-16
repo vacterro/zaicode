@@ -207,7 +207,7 @@ async function main() {
     }
     const resolvedBase = path.resolve(tempBase);
     if (path.resolve(profile).startsWith(`${resolvedBase}${path.sep}`)) {
-      fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
+      fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
     }
   }
 }

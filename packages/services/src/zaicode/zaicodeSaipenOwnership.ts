@@ -1,4 +1,5 @@
 import { fileURLToPath } from "node:url";
+import { managedSuiteFromEnv, resolveSaipenLauncher, saipenChildEnvironment } from "@zcode/shared/node";
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -104,6 +105,8 @@ export async function resolveSaipenHome(
   projectPath: string,
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<string | null> {
+  const managed = managedSuiteFromEnv(env);
+  if (managed) return managed.home;
   if (env.SAIPEN_HOME?.trim()) return env.SAIPEN_HOME.trim();
   try {
     const statePath = join(projectPath, ".saipen", "STATE.md");
@@ -116,21 +119,7 @@ export async function resolveSaipenHome(
   }
 }
 
-/**
- * Locate the saipen launcher executable in SAIPEN_HOME.
- */
-export function resolveSaipenLauncher(home: string): string | null {
-  const launcherName = process.platform === "win32" ? "saipen.cmd" : "saipen";
-  const primary = join(home, "bin", launcherName);
-  if (existsSync(primary)) return primary;
-
-  // Well-known machine installation path fallback on Windows
-  if (process.platform === "win32") {
-    const machineFallback = "C:\\ProgramData\\SAI\\SAIPEN\\bin\\saipen.cmd";
-    if (existsSync(machineFallback)) return machineFallback;
-  }
-  return null;
-}
+export { resolveSaipenLauncher };
 
 const invocations = new Set<{ cancel?: () => void; closed: Promise<void> }>();
 const activeWrites = new Set<string>();
@@ -197,7 +186,7 @@ export function runLauncherDefault(
       managed ? helper : windows ? process.env.ComSpec || "cmd.exe" : launcher,
       managed ? [command] : windows ? ["/d", "/v:off", "/s", "/c", command] : args,
       {
-        cwd: projectPath, env, windowsHide: true,
+        cwd: projectPath, env: saipenChildEnvironment(env), windowsHide: true,
         windowsVerbatimArguments: windows && !managed,
         stdio: ["pipe", "pipe", "pipe"],
       },

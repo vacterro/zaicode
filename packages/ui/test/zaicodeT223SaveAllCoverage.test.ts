@@ -86,6 +86,9 @@ const EXPECTED_FAMILIES = [
   "zaicode-session-text-presets-v1",
   "zaicode-saipeggle-v1",
   "zaicode-presets-v1",
+  // T-837: optional editable conversational personality settings (defaults OFF;
+  // sessionOverrides stripped by captureZaicodeSettingsSnapshot).
+  "zaicode-persona-v1",
 ];
 
 function assertCoversAllFamilies(keys: readonly string[]): void {

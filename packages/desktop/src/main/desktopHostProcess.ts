@@ -84,6 +84,8 @@ export interface HostInitMessage {
   zaicodePrivateSettingsFilePath?: string;
   /** T-815: the operator's SAIPEN switch file; Main writes it, the Host reads it. */
   zaicodeSaipenSwitchFilePath?: string;
+  /** T-837: optional editable conversational personality file; Main writes it, Host reads it. */
+  zaicodePersonaFilePath?: string;
   /** Main 提前异步采集并过滤的本机 runtime 环境；只允许传给 InitLocal。 */
   runtimeProcessEnvPatch?: Record<string, string>;
 }

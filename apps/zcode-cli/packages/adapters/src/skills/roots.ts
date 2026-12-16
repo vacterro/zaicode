@@ -2,6 +2,7 @@ import { stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import type { SkillRoot, SkillSource } from "@zcode/contracts";
+import { managedSuiteFromEnv } from "@zcode/shared/node";
 
 const GIT_MARKER = ".git";
 const HOME_PREFIX = "~/";
@@ -44,6 +45,10 @@ export async function resolveDefaultSkillRoots(
 
   if (includeZcode) {
     roots.push(...skillRootsForBase(home, "user", nextPriority));
+    const managed = managedSuiteFromEnv();
+    if (managed && resolve(managed.profile).toLowerCase() !== resolve(home).toLowerCase()) {
+      roots.push(...skillRootsForBase(managed.profile, "user", nextPriority));
+    }
   }
 
   const projectDirectories = await resolveProjectSkillDirectories(resolvedWorkingDirectory);

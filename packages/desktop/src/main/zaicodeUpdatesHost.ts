@@ -10,17 +10,17 @@ import {
 import {
   ZaicodeUpdatesController,
   isZaicodeManagedInstall,
+  isZaicodeManagedSuite,
   resolveZaicodeInstallRoot,
   zaicodePowershellRunner,
 } from "./zaicodeUpdates.js";
 
 /**
- * Electron half of ZAICODE updates (T-134): answers Settings -> ZAICODE ->
- * Updates, tells every window when the state moves, and runs the schedule
- * (a first look a few minutes after the start, then every six hours; the
- * parts set to "update by itself" are updated right after a look finds
- * something). A new app build is staged while ZAICODE runs and starts with
- * the next start, so nothing here ever restarts the app.
+ * Electron half of ZAICODE updates, Doctor repair, and diagnostics export (T-134 / T-837):
+ * - Answers Settings -> ZAICODE -> Updates / Repair / Diagnostics.
+ * - Runs lightweight periodic checks for both managed consumer suites (signed OTA feed)
+ *   and developer checkouts (Git remotes).
+ * - Stages updates in the background and activates safely on the next launch.
  */
 
 function broadcast(state: ZaicodeUpdatesState): void {
@@ -38,13 +38,20 @@ export function registerZaicodeUpdatesIpc(options: { log?: (message: string) => 
     appPath = undefined;
   }
   const root = resolveZaicodeInstallRoot({ env: process.env, execPath: process.execPath, ...(appPath ? { appPath } : {}) });
+  const managedSuite = isZaicodeManagedSuite(root);
   const managed = isZaicodeManagedInstall(root);
-  log(root ? `install ${root} (${managed ? "installed: parts may update by themselves" : "developer checkout: report only by default"})` : "no install folder: updates off");
+  log(
+    root
+      ? `install ${root} (${managedSuite ? "managed suite: signed OTA updates" : managed ? "installed: parts may update by themselves" : "developer checkout: report only by default"})`
+      : "no install folder: updates off",
+  );
+  const userDataDir = app.getPath("userData");
   const controller = new ZaicodeUpdatesController({
     root,
     managed,
+    managedSuite,
     runner: zaicodePowershellRunner,
-    storePath: join(app.getPath("userData"), "zaicode-updates.json"),
+    storePath: join(userDataDir, "zaicode-updates.json"),
     onChange: broadcast,
     log,
   });
@@ -59,13 +66,21 @@ export function registerZaicodeUpdatesIpc(options: { log?: (message: string) => 
     if (!isZaicodeUpdateComponentId(value.component) || typeof value.enabled !== "boolean") throw new TypeError("Expected { component, enabled }");
     return controller.setAuto(value.component, value.enabled);
   });
+  ipcMain.handle(PlatformChannels.RollbackZaicodeUpdate, () => controller.rollback());
+  ipcMain.handle(PlatformChannels.RunZaicodeDoctor, (_event, request: unknown) => {
+    const repair = Boolean((request as { repair?: unknown } | null)?.repair);
+    return controller.runDoctor(repair);
+  });
+  ipcMain.handle(PlatformChannels.ExportZaicodeDiagnostics, () =>
+    controller.exportDiagnostics(join(userDataDir, "diagnostics")),
+  );
 
-  // ZAICODE_UPDATES=off keeps a gate run, a preview window or a test profile from ever asking GitHub.
+  // ZAICODE_UPDATES=off keeps a gate run, a preview window or a test profile from ever hitting the network.
   if (!root || process.env.ZAICODE_UPDATES === "off" || process.env.ZCODE_ZAICODE_PREVIEW === "1") return;
   const turn = () => {
     void controller.tick().then(
       (result) => {
-        if (result.updated.length > 0) log(`updated by itself: ${result.updated.join(", ")}`);
+        if (result.updated.length > 0) log(`updated/staged automatically: ${result.updated.join(", ")}`);
       },
       (error: unknown) => log(`scheduled update failed: ${error instanceof Error ? error.message : String(error)}`),
     );

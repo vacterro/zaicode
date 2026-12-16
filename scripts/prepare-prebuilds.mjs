@@ -16,6 +16,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { createHash } from "node:crypto";
+import { isBrowserSkillAsset } from "./browser-skill-assets.mjs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import process from "node:process";
@@ -484,7 +485,8 @@ function stageRemoteOfficialPlugins(glmDir) {
       if (!existsSync(sourcePath)) continue;
       cpSync(sourcePath, join(targetRoot, entryName), {
         recursive: true,
-        filter: shouldCopyOfficialPluginAsset,
+        filter: (path) => shouldCopyOfficialPluginAsset(path) &&
+          (plugin.packageName !== BROWSER_USE_PLUGIN_PACKAGE_NAME || isBrowserSkillAsset(sourceRoot, path)),
       });
     }
     for (const relativePath of remoteOfficialPluginRequiredPaths) {

@@ -141,6 +141,8 @@ export interface ZCodeProtocolAppRuntimePreferences {
   independentReviewByWorkspace?: Record<string, boolean>;
   /** T-815: the Host's SAIPEN switch per workspace, keyed the same way. A missing key means on. */
   saipenByWorkspace?: Record<string, ZaicodeSaipenSwitchMirror>;
+  /** T-837: optional editable conversational personality settings; null/disabled = off. */
+  persona?: import("@zcode/shared").ZaicodePersonaSettings | null;
 }
 
 /** The fail-closed initial projection; the Host may replace it through its methods. */

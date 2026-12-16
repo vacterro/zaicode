@@ -1,3 +1,4 @@
+import { managedSuite } from "./desktopEarlyManagedSuiteBootstrap.js";
 import { createLocalTtftExporter } from "./localTtftExporter.js";
 import { mkdir } from "node:fs/promises";
 /* eslint-disable max-lines */
@@ -273,6 +274,7 @@ import {
 import { mainMemoryDiagnosticsRegistry } from "./mainMemoryDiagnostics.js";
 import {
   applyZaicodeSaimailEnvironment,
+  initializeZaicodeSaimailForFreshSuite,
   readZaicodeLauncherPreferences,
 } from "./zaicodeLauncherPreferences.js";
 import {
@@ -296,6 +298,7 @@ import {
 import { applyZaicodeLocalTimeZone, shouldRelaunchForLocalTimeZone } from "./zaicodeTimeZone.js";
 import { zaicodePrivateSettingsPath } from "./zaicodePrivateSettings.js";
 import { zaicodeSaipenSwitchPath } from "./zaicodeSaipenSwitchIpc.js";
+import { zaicodePersonaPath } from "./zaicodePersonaIpc.js";
 
 registerLocalMediaPreviewScheme(protocol);
 const localMediaPreviewPathRegistry = createLocalMediaPreviewPathRegistry();
@@ -307,12 +310,15 @@ if (!app.isPackaged && process.env.ZCODE_DISABLE_FIXED_REMOTE_DEBUGGING_PORT !==
   app.commandLine.appendSwitch("remote-debugging-port", "9229");
 }
 
+// ZAICODE desktop audio (background ambience + Problip on launch) must not be blocked by web autoplay rules.
+app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");
+
 // ZAICODE：像素级清晰文本——100% 设备缩放 + 已安装的位图字体（Verdana_m1 / Terminus），
 // 必须在 app ready 之前设置；字体缺失时按用户级安装（启动器通常已先装好）。
 if (isZaicodeProductMode() && zaicodePixelExactAtStart(readZaicodeLauncherPreferences())) {
   applyZaicodePixelExactSwitches();
   try {
-    ensureZaicodeCrispFonts();
+    if (!managedSuite) ensureZaicodeCrispFonts();
   } catch {
     // 字体安装失败只影响清晰度，不能阻止启动。
   }
@@ -2059,6 +2065,7 @@ function createWindowInstance(startupBootstrap: StartupWindowBootstrap = {}) {
           // document; Main owns the Electron userData layout.
           zaicodePrivateSettingsFilePath: zaicodePrivateSettingsPath(),
           zaicodeSaipenSwitchFilePath: zaicodeSaipenSwitchPath(),
+          zaicodePersonaFilePath: zaicodePersonaPath(),
         },
         {
           hostProcessLocalEnv,
@@ -2232,11 +2239,18 @@ app.whenReady().then(async () => {
   if (ZCODE_PRODUCT_FLAVOR === "zaicode" || process.env.ZCODE_ZAICODE_MODE === "1") {
     // SRC-048: the picture first; the main window stays hidden until it is ready.
     showZaicodeSplash();
-    // T-833: SAIMAIL is installed automatically by the suite installer, but stays
-    // optional until the operator explicitly enables it in Settings -> ZAICODE -> SAIMAIL.
+    // 仅托管安装在首次启动建立本地邮箱。等配置就绪后再启动 Host，避免首个会话拿到空路径。
+    if (gotTheLock && managedSuite) {
+      try {
+        const setup = await initializeZaicodeSaimailForFreshSuite();
+        if (!setup.ok) logger.warn("[zaicode] Local mail setup failed. Retry in SAIMAIL settings.");
+      } catch {
+        logger.warn("[zaicode] Local mail setup failed. Retry in SAIMAIL settings.");
+      }
+    }
     startZaicodeEngines();
     // Zero-setup router (T-46): the operator's 9router, or ZAICODE's own isolated one, up before the first task.
-    void startZaicodeRouterHost();
+    if (!managedSuite) void startZaicodeRouterHost();
     // T-133: agent shells whose owner died (an earlier run, a crashed agent) are stopped; live ones are never touched.
     const stopOrphanShellSweeps = startZaicodeOrphanShellSweeps({
       appStartedAtMs: Date.now() - Math.round(process.uptime() * 1000),

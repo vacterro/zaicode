@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { expandZaicodeAdpcmWav } from "./zaicodeAdpcm.js";
 import {
   isZaicodeCustomSoundPath,
   zaicodeCustomSoundId,
@@ -207,7 +208,11 @@ export function resolveZaicodeCustomSoundUrl(id: string): Promise<string | null>
     .then((result) => {
       if (!result.ok) return null;
       dropUrl(id);
-      const url = URL.createObjectURL(new Blob([toArrayBuffer(result.bytes)], { type: soundMime(path) }));
+      const rawBuffer = toArrayBuffer(result.bytes);
+      const playableBuffer = path.toLowerCase().endsWith(".wav")
+        ? (expandZaicodeAdpcmWav(rawBuffer) ?? rawBuffer)
+        : rawBuffer;
+      const url = URL.createObjectURL(new Blob([playableBuffer], { type: soundMime(path) }));
       urlCache.set(id, { url, mtimeMs: result.mtimeMs });
       failedAt.delete(id);
       return url;
@@ -295,16 +300,27 @@ export function refreshZaicodeCustomSounds(): Promise<void> {
 }
 
 let started = false;
+let lastScanAt = 0;
+const FOCUS_RESCAN_MIN_INTERVAL_MS = 60_000;
 
-/** Starts the live list once: first scan, main's change notices, and a re-scan whenever the window gets focus. */
+/** Starts the live list once: first scan, main's change notices, and a throttled re-scan on focus. */
 export function startZaicodeCustomSounds(): void {
   if (started || typeof window === "undefined") return;
   started = true;
   const bridge = getZaicodeCustomizationBridge();
   bridge?.onZaicodeCustomizationChanged?.((change) => {
-    if (change === "sounds") void refreshZaicodeCustomSounds();
+    if (change === "sounds") {
+      lastScanAt = Date.now();
+      void refreshZaicodeCustomSounds();
+    }
   });
-  window.addEventListener("focus", () => void refreshZaicodeCustomSounds());
+  window.addEventListener("focus", () => {
+    const now = Date.now();
+    if (now - lastScanAt < FOCUS_RESCAN_MIN_INTERVAL_MS) return;
+    lastScanAt = now;
+    void refreshZaicodeCustomSounds();
+  });
+  lastScanAt = Date.now();
   void refreshZaicodeCustomSounds();
 }
 

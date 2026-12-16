@@ -1,9 +1,11 @@
 /* eslint-disable max-lines -- ZAICODE audio store owns problip counters, ambience playback and their settings in one module so each has a single owner. */
+import { createZaicodeProblipScheduler } from "./zaicodeProblipScheduler.js";
 import { notifyZaicode } from "./zaicodeNotifications.js";
 import { useSyncExternalStore } from "react";
 import { readZaicodeSetting } from "./zaicodeSettingsSnapshot.js";
 import { listZaicodeAllSoundEntries, zaicodeSoundDisplayName } from "./zaicodeSoundCatalog.js";
 import { playZaicodeSound } from "./zaicodeSoundBus.js";
+import { getTaskNotificationSoundUrl } from "@/lib/taskNotificationSound.js";
 import { isZaicodeCustomSoundPending, requestZaicodeCustomSoundUrl, personalOverrideIdFor, resolveZaicodeCustomSoundUrl, subscribeZaicodeCustomSounds } from "./zaicodeCustomSounds.js";
 import { zaicodeActiveText } from "../i18n/activeText.js";
 
@@ -103,14 +105,19 @@ const ambienceFiles = import.meta.glob("../assets/fastprompter-sounds/**/*.{wav,
 function ambienceUrl(id: string): string | null {
   // A file of the customization folder is read through main; the layer starts when the read lands.
   if (id.startsWith("customization:")) return requestZaicodeCustomSoundUrl(id, reconcileAmbience);
-  // The operator's own file answers a legacy id first (T-416), the packaged fallback only without one.
+  // The operator's own file answers a legacy id first (T-416); if it is still loading wait for it,
+  // otherwise fall back to the bundled sound so a failed personal read never silences ambience.
   const personal = personalOverrideIdFor(id);
-  if (personal !== null) return requestZaicodeCustomSoundUrl(personal, reconcileAmbience);
+  if (personal !== null) {
+    const custom = requestZaicodeCustomSoundUrl(personal, reconcileAmbience);
+    if (custom || isZaicodeCustomSoundPending(personal)) return custom;
+  }
   const rel = id.replace(/^fastprompter:/, "");
   const entry = Object.entries(ambienceFiles).find(([path]) =>
     path.toLowerCase().endsWith(`/fastprompter-sounds/${rel.toLowerCase()}`),
   );
-  return entry?.[1] ?? null;
+  if (entry?.[1]) return entry[1];
+  return getTaskNotificationSoundUrl(id) ?? null;
 }
 
 /** The layer's file is being read (the operator's own): not missing, just not ready yet. */
@@ -226,8 +233,9 @@ export function readZaicodeAudio(): ZaicodeAudioSettings {
   if (cached) return cached;
   try {
     cached = normalize(JSON.parse(readZaicodeSetting(STORAGE_KEY) ?? "null"));
-    // "Run on launch" decides whether a previous session's running state survives a restart.
-    if (!cached.problip.runOnLaunch) cached = { ...cached, problip: { ...cached.problip, running: false } };
+    // "Run on launch" starts Problip automatically on boot (even if snapshot stripped running=false)
+    // and keeps it off on boot when disabled.
+    cached = { ...cached, problip: { ...cached.problip, running: cached.problip.runOnLaunch } };
   } catch {
     cached = normalize(null);
   }
@@ -432,6 +440,7 @@ function retryOnNextGesture(): void {
     window.removeEventListener("keydown", retry, true);
     ambienceBlocked = false;
     reconcileAmbience();
+    syncZaicodeProblip();
   };
   window.addEventListener("pointerdown", retry, true);
   window.addEventListener("keydown", retry, true);
@@ -533,15 +542,20 @@ export function setZaicodeAmbienceActive(active: boolean): void {
   setZaicodeAmbienceWorking(active);
 }
 
-// Settings changes (sound, volume, enabled) apply immediately, even mid-playback.
+// Settings changes (sound, volume, enabled, problip) apply immediately, even mid-playback
+// and even when the sidebar is collapsed.
 if (typeof window !== "undefined") {
-  window.addEventListener(CHANGE_EVENT, () => reconcileAmbience());
+  window.addEventListener(CHANGE_EVENT, () => {
+    reconcileAmbience();
+    syncZaicodeProblip();
+  });
   // A customization sound that was replaced, removed or dropped in while the layer wants it.
   subscribeZaicodeCustomSounds(() => reconcileAmbience());
 }
 
 /** Plays one Problip cue now. Returns false when skipped (busy) or unplayable. */
 export async function playProblipCue(options: { test?: boolean } = {}): Promise<boolean> {
+  if (typeof Audio === "undefined") return false;
   const { problip } = readZaicodeAudio();
   if (!options.test && problip.skipWhileBusy && transientPlaying > 0) return false;
   const pool = PROBLIP_SOUNDS.filter((sound) => problip.sounds.includes(sound.id));
@@ -551,74 +565,42 @@ export async function playProblipCue(options: { test?: boolean } = {}): Promise<
   const audio = new Audio(url);
   audio.volume = problip.volume / 100;
   transientPlaying += 1;
+  let released = false;
+  let safetyTimer: number | null = null;
   const release = () => {
+    if (released) return;
+    released = true;
+    if (safetyTimer !== null) {
+      window.clearTimeout(safetyTimer);
+      safetyTimer = null;
+    }
     transientPlaying = Math.max(0, transientPlaying - 1);
   };
+  safetyTimer = window.setTimeout(release, 15_000);
   audio.addEventListener("ended", release, { once: true });
   audio.addEventListener("error", release, { once: true });
   try {
     await audio.play();
   } catch {
     release();
+    retryOnNextGesture();
     return false;
   }
   if (!options.test) recordBlip();
   return true;
 }
 
-function randomBetween(min: number, max: number): number {
-  return Math.round(min + Math.random() * (max - min));
-}
+export { nextProblipDelayMs } from "./zaicodeProblipScheduler.js";
 
-/** Next wait for the configured interval. `pulseShort` alternates in PULSE mode. */
-export function nextProblipDelayMs(settings: ZaicodeProblipSettings, pulseShort: boolean): number {
-  switch (settings.interval) {
-    case "FIXED_5S":
-      return 5_000;
-    case "FIXED_10S":
-      return 10_000;
-    case "FIXED_15S":
-      return 15_000;
-    case "FIXED_20S":
-      return 20_000;
-    case "FIXED_30S":
-      return 30_000;
-    case "PULSE":
-      return pulseShort ? 5_000 : randomBetween(10_000, 20_000);
-    case "MANUAL":
-      return randomBetween(settings.manualFrom * 1000, settings.manualTo * 1000);
-    default:
-      return randomBetween(4_000, 7_000);
-  }
-}
-
-/**
- * The single Problip scheduler: one single-shot timer re-armed after every
- * cue, never catching up on missed intervals. Driven by `running`.
- */
-let problipTimer: number | null = null;
-let problipPulseShort = true;
-
-function armProblip(initial: boolean): void {
-  const { problip } = readZaicodeAudio();
-  if (!problip.running) return;
-  const delay = initial ? 500 : nextProblipDelayMs(problip, problipPulseShort);
-  if (!initial && problip.interval === "PULSE") problipPulseShort = !problipPulseShort;
-  problipTimer = window.setTimeout(() => {
-    problipTimer = null;
-    void playProblipCue().finally(() => armProblip(false));
-  }, delay);
-}
+const problipScheduler = createZaicodeProblipScheduler({
+  read: () => readZaicodeAudio().problip,
+  playCue: () => playProblipCue(),
+  setTimer: (callback, ms) => window.setTimeout(callback, ms),
+  clearTimer: (timer) => window.clearTimeout(timer),
+});
 
 export function syncZaicodeProblip(): void {
-  const { problip } = readZaicodeAudio();
-  if (problip.running && problipTimer === null) {
-    problipPulseShort = true;
-    armProblip(true);
-  } else if (!problip.running && problipTimer !== null) {
-    window.clearTimeout(problipTimer);
-    problipTimer = null;
-  }
+  problipScheduler.sync();
 }
 
 /** Silences everything at once: ambience (work + preview) and Problip. */

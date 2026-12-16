@@ -19,6 +19,7 @@ import {
 import { bashOutputDisplaySchema } from "../bash-output-display.js";
 import { zaicodeQualityPolicySnapshotSchema } from "../zaicode-quality-policy.js";
 import { zaicodeSaipenSwitchMirrorSchema } from "../zaicode-saipen-switch.js";
+import { zaicodePersonaSettingsSchema } from "../zaicode-persona.js";
 // 后台详情共享精简的只读响应 schema，不携带命令或计时元数据。
 export * from "../background-bash-output.js";
 import { executionOutputPreviewSchema } from "../execution-output-preview.js";
@@ -2346,6 +2347,8 @@ export const zcodeWorkspaceUpdateQualityPolicyParamsSchema = z
     independentReview: z.boolean().optional(),
     /** T-815: the SAIPEN switch for this workspace and its sessions. Omitted = unchanged. */
     saipen: zaicodeSaipenSwitchMirrorSchema.optional(),
+    /** T-837: optional editable conversational personality settings. Omitted = unchanged. */
+    persona: zaicodePersonaSettingsSchema.optional(),
   })
   .strict();
 export type ZCodeWorkspaceUpdateQualityPolicyParams = z.infer<

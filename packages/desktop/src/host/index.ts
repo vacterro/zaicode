@@ -3105,6 +3105,9 @@ parentPort.on("message", async (e: Electron.MessageEvent) => {
               ...(msg.zaicodeSaipenSwitchFilePath
                 ? { zaicodeSaipenSwitchFilePath: msg.zaicodeSaipenSwitchFilePath }
                 : {}),
+              ...(msg.zaicodePersonaFilePath
+                ? { zaicodePersonaFilePath: msg.zaicodePersonaFilePath }
+                : {}),
               // T-653: the durable Auto Retry projection, read from Main's own
               // settings document (never a renderer store). It is mirrored when
               // the workspace client starts; a later operator change reaches the

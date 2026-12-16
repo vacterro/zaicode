@@ -72,6 +72,7 @@ export const ZAICODE_SAVE_ALL_SETTING_KEYS = [
   "zaicode-session-text-presets-v1",
   "zaicode-saipeggle-v1",
   "zaicode-presets-v1",
+  "zaicode-persona-v1",
 ] as const;
 
 type Snapshot = { version: 1; settings: Record<string, string>; cueAudio: Record<string, string> };
@@ -230,6 +231,7 @@ function asDataUrl(blob: Blob): Promise<string> {
 const ZAICODE_SNAPSHOT_EPHEMERAL_NAMES: readonly string[] = [
   "autoRetrySessions",
   "schedulerIneligible",
+  "sessionOverrides",
   "firedEvents",
   "lastRunAt",
   "lastResult",
@@ -247,6 +249,7 @@ const ZAICODE_SNAPSHOT_EPHEMERAL_NAMES: readonly string[] = [
 /** A family absent here ships verbatim — but only after the session scan passes it. */
 const ZAICODE_SNAPSHOT_EPHEMERAL_FIELDS: Record<string, readonly string[]> = {
   "zaicode-ui-prefs-v1": ["autoRetrySessions", "schedulerIneligible"],
+  "zaicode-persona-v1": ["sessionOverrides"],
   "zaicode-timer-prefs-v1": ["intervalRules", "missed", "lastFired", "lastFiredMinute"],
   "zaicode-dispatch-prefs-v1": ["lastProject"],
   "zaicode-home-v1": ["lastView"],

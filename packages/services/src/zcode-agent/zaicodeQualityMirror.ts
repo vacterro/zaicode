@@ -1,4 +1,8 @@
-import type { ZaicodeQualityPolicySnapshot, ZaicodeSaipenSwitchMirror } from "@zcode/shared";
+import type {
+  ZaicodePersonaSettings,
+  ZaicodeQualityPolicySnapshot,
+  ZaicodeSaipenSwitchMirror,
+} from "@zcode/shared";
 
 /** What the CLI's `workspace/updateQualityPolicy` receives. */
 export interface ZaicodeQualityMirrorPayload {
@@ -7,12 +11,15 @@ export interface ZaicodeQualityMirrorPayload {
   independentReview?: boolean;
   /** T-815: the SAIPEN switch of this workspace and its sessions. Absent = all on. */
   saipen?: ZaicodeSaipenSwitchMirror;
+  /** T-837: optional editable conversational personality settings. Absent = off/unchanged. */
+  persona?: ZaicodePersonaSettings;
 }
 
 export interface ZaicodeQualityMirrorOptions {
   resolvePolicy?: () => Promise<ZaicodeQualityPolicySnapshot | null | undefined>;
   resolveIndependentReview?: (workspaceKey: string) => Promise<boolean | undefined>;
   resolveSaipen?: (workspaceKey: string) => ZaicodeSaipenSwitchMirror;
+  resolvePersona?: () => ZaicodePersonaSettings;
   onReadError: (workspaceKey: string, error: unknown) => void;
   onPushError: (workspaceKey: string, error: unknown) => void;
 }
@@ -36,11 +43,12 @@ export function createZaicodeQualityMirror(options: ZaicodeQualityMirrorOptions)
       workspaceKey: string,
       push: (payload: ZaicodeQualityMirrorPayload) => Promise<unknown>,
     ): Promise<void> {
-      const { resolvePolicy, resolveIndependentReview, resolveSaipen } = options;
-      if (!resolvePolicy && !resolveIndependentReview && !resolveSaipen) return;
+      const { resolvePolicy, resolveIndependentReview, resolveSaipen, resolvePersona } = options;
+      if (!resolvePolicy && !resolveIndependentReview && !resolveSaipen && !resolvePersona) return;
       let policy: ZaicodeQualityPolicySnapshot | null;
       let independentReview: boolean | undefined;
       let saipen: ZaicodeSaipenSwitchMirror | undefined;
+      let persona: ZaicodePersonaSettings | undefined;
       try {
         const resolved = resolvePolicy ? await resolvePolicy() : null;
         policy = resolved && resolved.version === 1 ? resolved : null;
@@ -48,6 +56,7 @@ export function createZaicodeQualityMirror(options: ZaicodeQualityMirrorOptions)
           ? await resolveIndependentReview(workspaceKey)
           : undefined;
         saipen = resolveSaipen?.(workspaceKey);
+        persona = resolvePersona?.();
       } catch (error) {
         options.onReadError(workspaceKey, error);
         return;
@@ -55,10 +64,13 @@ export function createZaicodeQualityMirror(options: ZaicodeQualityMirrorOptions)
       // Nothing durable and no REV opinion: the CLI's built-in default stands (pre-T-813 behaviour).
       const saipenUntouched =
         !saipen || (saipen.project && Object.keys(saipen.sessions).length === 0);
+      const personaUntouched =
+        !persona || (!persona.enabled && Object.keys(persona.sessionOverrides).length === 0);
       if (
         !policy &&
         independentReview === undefined &&
         saipenUntouched &&
+        personaUntouched &&
         !accepted.has(workspaceKey)
       ) {
         return;
@@ -67,6 +79,7 @@ export function createZaicodeQualityMirror(options: ZaicodeQualityMirrorOptions)
         policy,
         independentReview: independentReview ?? null,
         saipen: saipenUntouched ? null : saipen,
+        persona: personaUntouched ? null : persona,
       });
       if (accepted.get(workspaceKey) === mirror) return;
       try {
@@ -75,6 +88,7 @@ export function createZaicodeQualityMirror(options: ZaicodeQualityMirrorOptions)
           ...(independentReview !== undefined ? { independentReview } : {}),
           // A CLI that was never told about the switch starts with everything on.
           ...(saipen && (!saipenUntouched || accepted.has(workspaceKey)) ? { saipen } : {}),
+          ...(persona && (!personaUntouched || accepted.has(workspaceKey)) ? { persona } : {}),
         });
         accepted.set(workspaceKey, mirror);
       } catch (error) {

@@ -8,6 +8,7 @@
 // (`resolveResponseContractAdmission`). It adds no rule of its own: a document it
 // cannot read stays unread, and the shared resolver reports the bounded
 // limitation instead of silence.
+import { managedSuiteFromEnv } from "@zcode/shared/node";
 import { createHash } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -17,11 +18,13 @@ import {
   type ResponseContractDocuments,
 } from "@zcode/shared/zcode-protocol-v4";
 
-/** `<saipen_home>/saipen/STYLE.md` and `EXECUTION.md`; the STATE field wins over env. */
+/** `<saipen_home>/saipen/STYLE.md` and `EXECUTION.md`; outside managed suites, STATE wins over env. */
 export function saipenContractHome(
   projectRoot: string | undefined,
   env: NodeJS.ProcessEnv = process.env,
 ): string | null {
+  const managed = managedSuiteFromEnv(env);
+  if (managed) return managed.home;
   const stateHome = projectRoot ? saipenHomeFromState(join(projectRoot, ".saipen", "STATE.md")) : null;
   return stateHome ?? (env.SAIPEN_HOME?.trim() || null);
 }
