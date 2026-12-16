@@ -22,7 +22,7 @@ import {
 } from "./zaicodeSaipenMissionFormat.js";
 import type { ZaicodeResourceLeaseManager } from "./zaicodeDirectorResourceLease.js";
 import type { ZaicodeDirectorTelemetryCollector } from "./zaicodeDirectorTelemetry.js";
-import { runSaipen0ClaudeHook, saipen0HookContext } from "./zaicodeSaipen0Hook.js";
+import { readSaipen0Brief } from "./zaicodeSaipen0Hook.js";
 import { projectHasSaipen0 } from "./zaicodeSaipenSwitch.js";
 
 /**
@@ -57,11 +57,18 @@ export async function observeSaipenMissionForProject(input: {
   if (!input.readSaipenMission) return null;
   const activeScopes =
     input.options?.activeScopes ?? input.leases.activeScopesForWorkspace(input.project.workspacePath, input.at);
+  // SAIPEN 0.x: a task the Director's own executor session started is its own
+  // work to resume (after a model switch or a restart), not another worker's.
+  const ownSessions =
+    input.options?.ownSessions ?? (input.project.lastExecutorSessionId ? [input.project.lastExecutorSessionId] : []);
   let snapshot = await input
-    .bounded("SAIPEN canonical mission card", input.readSaipenMission(input.project.workspacePath, { ...input.options, activeScopes }))
+    .bounded(
+      "SAIPEN canonical mission card",
+      input.readSaipenMission(input.project.workspacePath, { ...input.options, activeScopes, ownSessions }),
+    )
     .catch(() => null);
-  // SAIPEN 0.0.1: the per-project `saipen hook claude` SessionStart answer IS
-  // the session brief. The Director shows what the hook would tell a session.
+  // SAIPEN 0.0.1: the session brief (what the SessionStart hook would tell a
+  // session). The Director shows it; it never acts as a session itself.
   if (snapshot?.governed && projectHasSaipen0(input.project.workspacePath)) {
     const brief = await (input.saipen0SessionBrief
       ? input.saipen0SessionBrief(input.project.workspacePath)
@@ -72,10 +79,16 @@ export async function observeSaipenMissionForProject(input: {
   return snapshot;
 }
 
+/**
+ * The brief a session would be given, read with `saipen brief`: the same text
+ * the SessionStart hook injects (`brief::render`), without the hook's session
+ * bookkeeping and without taking the store lock a live session may be holding.
+ * The Director only observes; it is not a host session.
+ */
 async function readSaipen0SessionBrief(workspacePath: string): Promise<string | null> {
   try {
-    const hook = await runSaipen0ClaudeHook(workspacePath, "SessionStart", {});
-    return hook.ok ? saipen0HookContext(hook.output) : null;
+    const brief = await readSaipen0Brief(workspacePath);
+    return brief.ok && brief.text.trim() ? brief.text : null;
   } catch {
     return null;
   }

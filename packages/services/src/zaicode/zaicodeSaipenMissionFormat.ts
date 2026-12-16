@@ -119,6 +119,11 @@ export interface ReadSaipenMissionOptions {
   activeScopes?: Record<string, readonly string[]>;
   writePaths?: readonly string[];
   ownerId?: string | null;
+  /**
+   * SAIPEN 0.x: host sessions whose `active` tasks are this caller's own (the
+   * Director's executor session), so it resumes them instead of waiting on itself.
+   */
+  ownSessions?: readonly string[];
   ticketIds?: readonly string[];
   maxGuidanceItems?: number;
   fresh?: boolean;

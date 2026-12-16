@@ -315,7 +315,7 @@ export async function readSaipenMissionSnapshot(
   // The two stores are separate folders; a project that has `.saipen0/` is
   // read from 0.x, even when the 8.x folder is still lying beside it.
   if (projectHasSaipen0(workspacePath)) {
-    return readSaipen0MissionSnapshot(workspacePath, deps.saipen0);
+    return readSaipen0MissionSnapshot(workspacePath, deps.saipen0, { ownSessions: options.ownSessions });
   }
   if (!projectHasSaipen(workspacePath)) {
     return {

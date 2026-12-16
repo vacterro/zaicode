@@ -70,7 +70,9 @@ test("1. an open autonomous goal is RUNNABLE for the Director, with the v1 facts
   assert.equal(mission.missionCard?.verify, "fixtures 1-30 green\ntypecheck clean");
   assert.deepEqual(mission.missionCard?.completion_proof.required_checks, ["pnpm test"]);
   assert.equal(mission.autonomy?.next_action, "wire the lexer");
-  assert.deepEqual(mission.autonomy?.workable_work, ["T1", "T2"]);
+  // T1 is active in another session ("s") and T2 waits for T1: neither is
+  // workable here. task_order lists unfinished work, not executable work.
+  assert.deepEqual(mission.autonomy?.workable_work, []);
   assert.equal(mission.autonomy?.verdict, "RUN_WORK");
   assert.deepEqual(mission.inbox, { pending: ["h1", "h2"], taken: [] });
   const disp = classifySaipenMissionDisposition(mission);
@@ -85,21 +87,27 @@ test("2. task statuses map onto the Director ticket vocabulary", () => {
   assert.deepEqual(mission.ticketStates, { T1: "DOING", T2: "TODO", T3: "DONE" });
 });
 
-test("3. blocked goal is WAITING/blocked; paused and done and no-goal are honest terminals", () => {
-  const blocked = saipen0MissionSnapshotFrom("C:\\p", parse(json({ ...OPEN, status: "blocked", blocked: "API key from the owner" })));
+test("3. blocked goal is WAITING/blocked; paused stops; done and no-goal are terminal only with nothing left", () => {
+  const bare = { tasks: [], task_order: [], inbox: { pending: [], taken: [] } };
+  const blocked = saipen0MissionSnapshotFrom("C:\\p", parse(json({ ...OPEN, status: "blocked", blocked: "API key from the owner" }, bare)));
   const blockedDisp = classifySaipenMissionDisposition(blocked);
   assert.equal(blockedDisp.kind, "BLOCKED");
-  assert.equal(blockedDisp.kind === "BLOCKED" ? blockedDisp.reason : "", "API key from the owner");
+  assert.match(blockedDisp.kind === "BLOCKED" ? blockedDisp.reason : "", /API key from the owner/);
+  assert.equal(blockedDisp.kind === "BLOCKED" ? blockedDisp.requiresHuman : true, false);
+
+  // The same blocked goal while T1 is active in another session: that session's work, awaited.
+  const owned = saipen0MissionSnapshotFrom("C:\\p", parse(json({ ...OPEN, status: "blocked", blocked: "API key from the owner" })));
+  assert.equal(classifySaipenMissionDisposition(owned).kind, "AWAIT_WORKER");
 
   const paused = saipen0MissionSnapshotFrom("C:\\p", parse(json({ ...OPEN, auto: false })));
   const pausedDisp = classifySaipenMissionDisposition(paused);
   assert.equal(pausedDisp.kind, "BLOCKED");
   assert.equal(pausedDisp.kind === "BLOCKED" ? pausedDisp.requiresHuman : false, true);
 
-  const done = saipen0MissionSnapshotFrom("C:\\p", parse(json({ ...OPEN, status: "done" })));
+  const done = saipen0MissionSnapshotFrom("C:\\p", parse(json({ ...OPEN, status: "done" }, bare)));
   assert.equal(classifySaipenMissionDisposition(done).kind, "TERMINAL");
 
-  const noGoal = saipen0MissionSnapshotFrom("C:\\p", parse(json(null)));
+  const noGoal = saipen0MissionSnapshotFrom("C:\\p", parse(json(null, bare)));
   assert.equal(classifySaipenMissionDisposition(noGoal).kind, "TERMINAL");
 });
 
