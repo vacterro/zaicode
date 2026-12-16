@@ -41,6 +41,7 @@ import {
 import { inputIntentMetadata } from "./input-intent.js";
 import { startPromptTurn } from "./prompt-turn.js";
 import {
+  hasSaipen0Store,
   hasSaipenProjectMemory,
   isSessionGoalContinuable,
   resolveContinueOwner,
@@ -146,6 +147,42 @@ export async function admitRecognizedContinue(
     // Only this branch declares the operator carrier: it is the one place that
     // has BOTH the operator's real words and a proven `real_user` provenance.
     await admitSaipenProjectContinue(host, record, params);
+    return;
+  }
+  // SAIHANDOFF XXVIII addendum 5: in a SAIPEN 0.0.1 project (`.saipen0/`) the
+  // operator's bare `cc` is the 0.x hooks' command, not this host's. With no
+  // session goal, or only a complete one, it goes to the model verbatim as an
+  // ordinary operator turn: UserPromptSubmit (`saipen hook claude`) puts the
+  // session on the project's registered work and Stop carries it to the end.
+  // Refusing it as "no goal to continue" kept every desktop `cc` away from
+  // SAIPEN. Everything above still holds: only a classified real-user
+  // submission gets here (an automatic continuation never does), a busy
+  // session and plan mode were refused already, and a paused or
+  // budget-limited session goal keeps its own rules below. The text is the
+  // operator's own; this host adds no authority to it.
+  if (
+    owner === "none" &&
+    isOperator &&
+    (!target || target.status === "complete") &&
+    record.app.runtime?.getSaipenEnabled?.() !== false &&
+    hasSaipen0Store(record.workspace?.workspacePath ?? "")
+  ) {
+    const started = await startPromptTurn(host, record, {
+      content: params.operatorText ?? RECOGNIZED_CONTINUE_COMMAND_TEXT,
+      inputId: params.inputId,
+      intent: params.intent,
+      requireIdle: true,
+    });
+    if (started.admission.kind !== "started_turn") {
+      throw new V4RecognizedContinueRejectedError(
+        "guard.recognizedContinueSessionBusy",
+        "the session is busy: the continuation was not started",
+      );
+    }
+    host.logger?.info?.("recognized continue delivered to the SAIPEN 0.x hooks", {
+      sessionId: record.app.sessionId,
+      goalStatus: target?.status ?? null,
+    });
     return;
   }
   if (!target) {

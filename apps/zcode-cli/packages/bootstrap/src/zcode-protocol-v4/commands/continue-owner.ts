@@ -25,7 +25,7 @@
 // declare no new carrier.
 import { managedSuiteFromEnv, resolveSaipenLauncher, saipenChildEnvironment } from "@zcode/shared/node";
 import { spawn, execFile } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { applyWindowsPythonNoWindowEnv } from "@zcode/adapters";
 import { isRuntimeGeneratedGoalContinuationText } from "@zcode/shared";
@@ -176,6 +176,22 @@ export function hasSaipenProjectMemory(workspacePath: string): boolean {
   try {
     if (existsSync(join(workspacePath, ".saipen0"))) return false;
     return existsSync(join(workspacePath, SAIPEN_PROJECT_MEMORY_DIR));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Does this project carry a SAIPEN 0.0.1 store (`.saipen0/`)? Then its bare
+ * `cc` belongs to the 0.x hooks (`saipen hook claude`): UserPromptSubmit
+ * authorizes it and Stop carries the work, so the host delivers it verbatim
+ * (SAIHANDOFF XXVIII addendum 5). A store is a directory; a stray file of that
+ * name is not one.
+ */
+export function hasSaipen0Store(workspacePath: string): boolean {
+  if (!workspacePath) return false;
+  try {
+    return statSync(join(workspacePath, ".saipen0")).isDirectory();
   } catch {
     return false;
   }
