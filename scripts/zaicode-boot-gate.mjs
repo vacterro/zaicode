@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { tmpdir } from "node:os";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 
 /**
  * Boot gate for a freshly bundled ZAICODE.
@@ -174,20 +175,48 @@ function formatSmokeFailureDetail(result) {
   return parts.length > 0 ? parts.join(", ") : "status=null";
 }
 
+/**
+ * Where the boot gate copies the build: a temp folder outside the source tree with
+ * no node_modules on the way up, so a package app.asar lacks cannot be found by
+ * Node walking up from the copy.
+ */
+export function bootSmokeStagingBase({ repoRoot, env = process.env, fallbackTemp = tmpdir(), exists = existsSync }) {
+  const root = resolve(repoRoot);
+  const candidates = [env?.LOCALAPPDATA, env?.TEMP, env?.TMP, fallbackTemp].filter(Boolean);
+  for (const candidate of candidates) {
+    const base = resolve(candidate, "zaicode-boot-smoke");
+    const rel = relative(root, base);
+    if (rel === "" || (!rel.startsWith("..") && !isAbsolute(rel))) continue;
+    let dir = base;
+    let shadowed = false;
+    for (;;) {
+      if (exists(join(dir, "node_modules"))) {
+        shadowed = true;
+        break;
+      }
+      const up = dirname(dir);
+      if (up === dir) break;
+      dir = up;
+    }
+    if (!shadowed) return base;
+  }
+  throw new Error(
+    `boot gate: no temp folder outside the source tree ${root} without node_modules above it to stage the build in`,
+  );
+}
+
 function defaultSmoke({ repoRoot, executable, outDir, env }) {
-  const needsStaging = executable.toLowerCase().includes("___vac");
-  let targetExe = executable;
-  let tempDir = null;
   const originalDir = dirname(executable);
   const receiptPath = resolve(dirname(originalDir), "boot-receipt.json");
-
-  if (needsStaging) {
-    const tempBase = resolve(env?.LOCALAPPDATA ?? process.env.TEMP ?? "C:\\temp", "zaicode-boot-smoke");
-    mkdirSync(tempBase, { recursive: true });
-    tempDir = resolve(tempBase, `smoke-${Date.now()}`);
-    cpSync(originalDir, tempDir, { recursive: true });
-    targetExe = resolve(tempDir, "ZAICODE.exe");
-  }
+  // Always boot a copy outside the source tree. Started in place, Node resolves a
+  // package app.asar lacks by walking up into the build tree's node_modules, so a
+  // package that cannot start anywhere else passed this gate (zod/croner/smol-toml).
+  // Staging used to depend on the path containing "___vac", i.e. on one machine.
+  const tempBase = bootSmokeStagingBase({ repoRoot, env });
+  mkdirSync(tempBase, { recursive: true });
+  const tempDir = resolve(tempBase, `smoke-${Date.now()}`);
+  cpSync(originalDir, tempDir, { recursive: true });
+  const targetExe = resolve(tempDir, "ZAICODE.exe");
 
   try {
     return spawnSync(
@@ -200,7 +229,7 @@ function defaultSmoke({ repoRoot, executable, outDir, env }) {
         "--receipt",
         receiptPath,
       ],
-      { cwd: tempDir ?? repoRoot, stdio: "inherit", timeout: 420_000, env },
+      { cwd: tempDir, stdio: "inherit", timeout: 420_000, env },
     );
   } finally {
     if (tempDir) {

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { readFileSync } from "node:fs";
-import { runBootGate } from "../../../scripts/zaicode-boot-gate.mjs";
+import { bootSmokeStagingBase, runBootGate } from "../../../scripts/zaicode-boot-gate.mjs";
 
 /**
  * The launcher swaps whatever sits in dist-next\win-unpacked into place at the
@@ -377,5 +377,45 @@ test("the boot gate makes sure ProTrail comes up by itself on every monitor and 
     check,
     /SetCursorPos|setCursorPos|sendInput|robotjs|mouse\.move/i,
     "the operator's own cursor is never touched",
+  );
+});
+
+test("the boot smoke stages the build outside the source tree, wherever the checkout lives", () => {
+  const repoRoot = join("C:", "work", "zcode");
+  const none = () => false;
+  assert.equal(
+    bootSmokeStagingBase({ repoRoot, env: { LOCALAPPDATA: join("C:", "Users", "op", "AppData", "Local") }, exists: none }),
+    join("C:", "Users", "op", "AppData", "Local", "zaicode-boot-smoke"),
+  );
+  assert.equal(
+    bootSmokeStagingBase({
+      repoRoot,
+      env: { LOCALAPPDATA: join(repoRoot, "tmp"), TEMP: join("D:", "temp") },
+      exists: none,
+    }),
+    join("D:", "temp", "zaicode-boot-smoke"),
+    "a temp folder inside the checkout is skipped: Node would find the checkout's node_modules from there",
+  );
+  assert.equal(
+    bootSmokeStagingBase({ repoRoot, env: {}, fallbackTemp: join("E:", "t"), exists: none }),
+    join("E:", "t", "zaicode-boot-smoke"),
+  );
+});
+
+test("the boot smoke refuses a staging folder that has node_modules above it", () => {
+  const repoRoot = join("C:", "work", "zcode");
+  const shadow = join("D:", "proj", "node_modules");
+  const exists = (path: string) => path === shadow;
+  assert.equal(
+    bootSmokeStagingBase({
+      repoRoot,
+      env: { LOCALAPPDATA: join("D:", "proj", "cache"), TEMP: join("F:", "temp") },
+      exists,
+    }),
+    join("F:", "temp", "zaicode-boot-smoke"),
+  );
+  assert.throws(
+    () => bootSmokeStagingBase({ repoRoot, env: {}, fallbackTemp: join("D:", "proj", "t"), exists }),
+    /no temp folder outside the source tree/,
   );
 });
