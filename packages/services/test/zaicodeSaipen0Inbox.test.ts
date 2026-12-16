@@ -255,14 +255,17 @@ test("11. SAIPEN's own `handoff send` is preferred; a failing binary is a failur
   }
 });
 
-const REAL_EXE = resolveSaipen0Executable();
-test("12. with the installed 0.0.1 binary: verbatim bytes, and concurrent sends never collide", { skip: REAL_EXE ? false : "saipen 0.0.1 binary not installed" }, async () => {
+// The release acceptance names the shipped binary in SAIPEN0_TEST_EXE and sets
+// SAIPEN0_TEST_REQUIRED=1: then a missing binary fails instead of skipping.
+const REAL_EXE = process.env.SAIPEN0_TEST_EXE || resolveSaipen0Executable();
+test("12. with the installed 0.0.1 binary: verbatim bytes, and concurrent sends never collide", { skip: REAL_EXE || process.env.SAIPEN0_TEST_REQUIRED === "1" ? false : "saipen 0.0.1 binary not installed" }, async () => {
   const dir = project();
+  const exe = { exe: REAL_EXE ?? "saipen-binary-missing" };
   try {
-    const one = await deliverSaipen0HandoffPreferringSaipen({ projectPath: dir, text: AWKWARD.replace("\u0000", ""), title: "real" });
+    const one = await deliverSaipen0HandoffPreferringSaipen({ projectPath: dir, text: AWKWARD.replace("\u0000", ""), title: "real" }, exe);
     assert.equal(one.ok && one.via, "saipen", JSON.stringify(one));
     const burst = await Promise.all(
-      Array.from({ length: 6 }, (_, i) => deliverSaipen0HandoffPreferringSaipen({ projectPath: dir, text: `burst ${i}\n`, title: "burst" })),
+      Array.from({ length: 6 }, (_, i) => deliverSaipen0HandoffPreferringSaipen({ projectPath: dir, text: `burst ${i}\n`, title: "burst" }, exe)),
     );
     assert.ok(burst.every((r) => r.ok && r.via === "saipen"), JSON.stringify(burst));
     const names = new Set(burst.map((r) => (r.ok ? r.name : "")));

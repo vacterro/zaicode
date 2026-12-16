@@ -10,7 +10,8 @@
  * SAIPEN is optional. No binary, a failing binary, `present: false` or an
  * unparsable document is a plain project -- `absent` with the reason -- never
  * an error the Director has to handle specially. An unknown schema is refused
- * by name instead of guessed.
+ * by name instead of guessed. `present: false` in a folder a 0.x store
+ * governs is the binary's fault (an outdated build), and is named as such.
  */
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -409,6 +410,15 @@ export async function readSaipenV1(
   const parsed = parseSaipenV1(stdout);
   if (!parsed.ok) {
     return { decision: { kind: "absent", reason: parsed.reason }, reason: parsed.reason, snapshot: null };
+  }
+  if (!parsed.snapshot.present && hasSaipen0Store(projectPath)) {
+    // The binary does not see the store this folder has: an earlier 0.0.1
+    // build answers `present: false` for a canonical `.saipen/`. Say so
+    // instead of reading the project as a plain one.
+    const reason =
+      `the SAIPEN binary at ${exe} does not see the 0.x store in ${projectPath}: ` +
+      "an outdated or incompatible build (ZAICODE Doctor -Repair installs the pinned one)";
+    return { decision: { kind: "absent", reason }, reason, snapshot: null };
   }
   const decision = decideSaipenV1(parsed.snapshot);
   return {

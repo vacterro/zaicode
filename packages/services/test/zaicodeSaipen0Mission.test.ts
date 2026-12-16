@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import {
   parseSaipenV1,
@@ -145,4 +148,19 @@ test("5. the reader runs saipen json and maps it; a failure is ok:false with the
   assert.equal(failed.ok, false);
   assert.match(failed.error ?? "", /saipen json failed: exit 1/);
   assert.equal(classifySaipenMissionDisposition(failed).kind, "UNAVAILABLE");
+});
+
+test("6. an outdated binary in a 0.x project is UNAVAILABLE with the reason, not a plain project", async (t) => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "zaicode-saipen0-mission-")));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(join(root, ".saipen"));
+  writeFileSync(join(root, ".saipen", "format"), "saipen-rebirth 1\n");
+  const mission = await readSaipen0MissionSnapshot(root, {
+    exe: "C:\\old\\saipen.exe",
+    run: async () => JSON.stringify({ schema: SAIPEN_V1_SCHEMA, version: "0.0.1", present: false }),
+  });
+  assert.equal(mission.governed, true);
+  assert.equal(mission.ok, false);
+  assert.match(mission.error ?? "", /does not see the 0\.x store/);
+  assert.equal(classifySaipenMissionDisposition(mission).kind, "UNAVAILABLE");
 });

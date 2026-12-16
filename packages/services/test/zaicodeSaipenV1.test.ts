@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import {
   decideSaipenV1,
@@ -238,4 +241,29 @@ test("10. the 0.x executable is selected by its own path, never the 8.x saipen.c
     exists: exists(["C:\\ProgramData\\SAI\\SAIPEN\\bin\\saipen.cmd"]),
   });
   assert.equal(onlyLegacy, null, "an 8.x saipen.cmd is not the 0.0.1 binary");
+});
+
+test("11. a binary that does not see the store this folder has is named, never read as a plain project", async (t) => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "zaicode-saipenv1-")));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const canonical = join(root, "canonical");
+  mkdirSync(join(canonical, ".saipen"), { recursive: true });
+  writeFileSync(join(canonical, ".saipen", "format"), "saipen-rebirth 1\n");
+  const plain = join(root, "plain");
+  mkdirSync(plain);
+  // What the earlier 0.0.1 build (sha256 ae9ed871...) prints for a canonical store.
+  const outdated = async () => JSON.stringify({ schema: SAIPEN_V1_SCHEMA, version: "0.0.1", present: false });
+
+  const stale = await readSaipenV1(canonical, { exe: "C:\\old\\saipen.exe", run: outdated });
+  assert.equal(stale.decision.kind, "absent");
+  assert.equal(stale.snapshot, null);
+  assert.match(stale.reason ?? "", /saipen\.exe does not see the 0\.x store in .*canonical: an outdated or incompatible build/);
+
+  const nested = await readSaipenV1(join(canonical, "src"), { exe: "saipen.exe", run: outdated });
+  assert.equal(nested.snapshot, null, "a folder below the store is governed by it too");
+
+  const plainRead = await readSaipenV1(plain, { exe: "saipen.exe", run: outdated });
+  assert.equal(plainRead.decision.kind, "absent");
+  assert.equal(plainRead.reason, null, "present:false in a plain folder is just a plain project");
+  assert.equal(plainRead.snapshot?.present, false);
 });

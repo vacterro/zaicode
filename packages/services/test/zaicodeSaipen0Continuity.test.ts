@@ -16,9 +16,12 @@ import {
  * Stop -> {"decision":"block","reason":...} while the goal/tasks/inbox are
  * actionable, and silence once `saipen goal pause` withdraws the authorization.
  * The Stop answer is SAIPEN's whole contract; no ZAICODE loop on top.
+ * The release acceptance names the binary the candidate ships in
+ * SAIPEN0_TEST_EXE and sets SAIPEN0_TEST_REQUIRED=1: then a missing binary
+ * fails instead of skipping.
  */
 const EXE = process.env.SAIPEN0_TEST_EXE || join(homedir(), ".saipen0", "bin", "saipen.exe");
-const skip = existsSync(EXE) ? false : "SAIPEN 0.0.1 binary is not on this machine";
+const skip = existsSync(EXE) || process.env.SAIPEN0_TEST_REQUIRED === "1" ? false : "SAIPEN 0.0.1 binary is not on this machine";
 
 function saipen(cwd: string, args: string[]): string {
   return execFileSync(EXE, args, { cwd, encoding: "utf8" });

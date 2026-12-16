@@ -201,9 +201,11 @@ import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 
-const INSTALLED = join(process.env.SAIPEN0_HOME?.trim() || join(homedir(), ".saipen0"), "bin", process.platform === "win32" ? "saipen.exe" : "saipen");
+// The release acceptance names the shipped binary in SAIPEN0_TEST_EXE and sets
+// SAIPEN0_TEST_REQUIRED=1: then a missing binary fails instead of skipping.
+const INSTALLED = process.env.SAIPEN0_TEST_EXE || join(process.env.SAIPEN0_HOME?.trim() || join(homedir(), ".saipen0"), "bin", process.platform === "win32" ? "saipen.exe" : "saipen");
 
-test("the real `saipen init --claude` output: three hooks, each runnable once, same in runtime and trust review", { skip: existsSync(INSTALLED) ? false : "saipen 0.0.1 binary not installed" }, async () => {
+test("the real `saipen init --claude` output: three hooks, each runnable once, same in runtime and trust review", { skip: existsSync(INSTALLED) || process.env.SAIPEN0_TEST_REQUIRED === "1" ? false : "saipen 0.0.1 binary not installed" }, async () => {
   const p = project({});
   try {
     execFileSync(INSTALLED, ["init", "--claude"], { cwd: p.dir, windowsHide: true, stdio: "pipe" });
