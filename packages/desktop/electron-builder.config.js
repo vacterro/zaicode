@@ -652,6 +652,11 @@ export default {
     ...(targetPlatform.os === "win32"
       ? [{ from: "bundled-tools/owned-read.exe", to: "tools/owned-read.exe" }]
       : []),
+    // T-852: the native process-table reader; without it the app reads the table with PowerShell/CIM.
+    ...(targetPlatform.os === "win32" &&
+    existsSync(resolve(desktopPackageRoot, "bundled-tools/zaicode-process-list.exe"))
+      ? [{ from: "bundled-tools/zaicode-process-list.exe", to: "tools/zaicode-process-list.exe" }]
+      : []),
     { from: "out/metadata/build-meta.json", to: "build-meta.json" },
     { from: resolve(workspaceRoot, noticesFileName), to: noticesFileName },
     ...(targetPlatform.os === "darwin"

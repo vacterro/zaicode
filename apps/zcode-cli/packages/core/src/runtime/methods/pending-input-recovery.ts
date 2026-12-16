@@ -19,7 +19,6 @@
 import { SessionEventType, createSessionEvent } from "../deps.js";
 import type {
   MessageId,
-  PendingSteerInputInfo,
   SessionEvent,
   TraceContext,
   TurnId,
@@ -140,6 +139,13 @@ export function intentOf(record: SessionInputRecord): TurnInputIntentMetadata | 
     };
   }
   return resolved;
+}
+
+export async function promotedMessageForLedgerRow(
+  runtime: AgentRuntimeInternal,
+  record: SessionInputRecord,
+): Promise<MessageId | null> {
+  return promotedMessageOf(record, await indexPersistedUserMessages(runtime));
 }
 
 function sourceCommandIdOf(record: SessionInputRecord): string | undefined {
@@ -315,4 +321,73 @@ async function replayAdmittedInput(
   await this.appendEvent(event, traceContext);
   result.recovered += 1;
   return true;
+}
+
+
+/**
+ * Adopt ONE admitted ledger row into this runtime's pending inputs.
+ *
+ * The v4 Host can hold a projected queue row seeded from the durable ledger after
+ * the runtime already discarded its pending input (a promotion whose started turn
+ * failed before persisting the user prompt). Reservation and removal walk the
+ * runtime projection, so an admitted row must exist there again before it can be
+ * promoted or cancelled. Re-use the cold-resume replay path, not a second queue.
+ */
+export async function adoptAdmittedPendingInput(
+  runtime: AgentRuntimeInternal,
+  pendingInputId: string,
+  traceContext: TraceContext,
+): Promise<boolean> {
+  if (!runtime.sessionStore?.getSessionInputById) return false;
+  let record: SessionInputRecord | null;
+  try {
+    record = await runtime.sessionStore.getSessionInputById(pendingInputId);
+  } catch {
+    return false;
+  }
+  if (
+    !record ||
+    String(record.sessionID) !== String(runtime.sessionId) ||
+    record.status !== "admitted"
+  ) {
+    return false;
+  }
+  const sourceCommandId = intentOf(record)?.sourceCommandId;
+  if (sourceCommandId && runtime.activeTurn?.inputId === sourceCommandId) {
+    // The admitted row is the active turn's own input, still in its pre-persist window.
+    return false;
+  }
+  const promoted = await promotedMessageForLedgerRow(runtime, record);
+  if (promoted) {
+    // The transcript already carries this sourceCommandId: settle the row,
+    // never run the same accepted input a second time.
+    await runtime.sessionStore.markSessionInputPromoted?.({
+      id: record.id,
+      sessionID: runtime.sessionId,
+      promotedMessageID: promoted,
+    }).catch(() => undefined);
+    return false;
+  }
+  const live = (await runtime.rebuildProjection()).pendingSteerInputs.some(
+    (item) => item.pendingInputId === pendingInputId,
+  );
+  if (live) return true;
+  const result: RecoveredPendingInputs = {
+    recovered: 0,
+    alreadyPromoted: 0,
+    backgroundNotifications: 0,
+    failed: 0,
+  };
+  return await replayAdmittedInput.call(runtime, record, traceContext, result);
+}
+
+export async function recoverAdmittedPendingInput(
+  this: AgentRuntimeInternal,
+  options: { pendingInputId: string; traceContext?: TraceContext },
+): Promise<boolean> {
+  return await adoptAdmittedPendingInput(
+    this,
+    options.pendingInputId,
+    options.traceContext ?? this.rootTraceContext,
+  );
 }

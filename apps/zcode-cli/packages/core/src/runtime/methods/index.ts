@@ -80,7 +80,10 @@ import {
   endPendingInputEdit,
   setPendingInputDelivery,
 } from "./queue-delivery.js";
-import { recoverPersistedPendingSteerInputs } from "./pending-input-recovery.js";
+import {
+  recoverAdmittedPendingInput,
+  recoverPersistedPendingSteerInputs,
+} from "./pending-input-recovery.js";
 import { restorePersistedQueueAutoDrain } from "./queue-state-restore.js";
 import { createDefaultSubagentPort } from "./subagent.js";
 import { ensureContextInitialized, getSkillCatalog } from "./context.js";
@@ -286,6 +289,7 @@ export function installAgentRuntimeMethods(ctor: AgentRuntimeConstructor): void 
   proto.emitModelSelected = emitModelSelected;
   proto.emitModeChanged = emitModeChanged;
   proto.recoverPersistedPendingSteerInputs = recoverPersistedPendingSteerInputs;
+  proto.recoverAdmittedPendingInput = recoverAdmittedPendingInput;
   proto.restorePersistedQueueAutoDrain = restorePersistedQueueAutoDrain;
   proto.discardHeldPendingInputById = discardHeldPendingInputById;
   proto.clearAllPendingInputs = clearAllPendingInputs;

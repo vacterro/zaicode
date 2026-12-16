@@ -29,6 +29,8 @@ import {
 import { preemptActiveTurnAndWait } from "./session-flow.js";
 import { V4CommandNoopError } from "../../v4-gateway.js";
 import { commandExecutionContextOf } from "../executor.js";
+import { commitPromotionRemoval } from "./promotion-commit.js";
+import { watchPromotedInputConsumption } from "./promotion-consumption-watch.js";
 export { V4SessionIdleTimeoutError } from "./session-flow.js";
 
 const QUEUE_LEDGER_DISPOSITION_NOOP = {
@@ -452,6 +454,7 @@ async function sendQueuedNow(
   let startAdmitted = false;
   let leaseReleaseOwnedByBackground = false;
   let foregroundPromotionLeaseAcquired = false;
+  let promotedTurnCompletion: Promise<unknown> | undefined;
   try {
     const queueItem = host.getQueueItem?.(record.app.sessionId, payload.queueItemId) ?? null;
     if (queueItem === null) {
@@ -571,13 +574,13 @@ async function sendQueuedNow(
       if (started.admission.kind === "queued" || started.admission.kind === "rejected") {
         throw new V4QueuePromotionLeaseUnavailableError();
       }
+      promotedTurnCompletion = started.completion;
     }
     startAdmitted = true;
-    const removed = await record.app.removeQueueItem(payload.queueItemId, {
-      reason: "promoted",
-      reservationId,
-      ...traceOptions,
-    });
+    const removed = await commitPromotionRemoval(
+      () => record.app.removeQueueItem(payload.queueItemId, { reason: "promoted", reservationId, ...traceOptions }),
+      () => promotedItemLeftQueue(host, record.app.sessionId, payload.queueItemId),
+    );
     // T-804 (SRC-611): the started turn promotes its own input (SessionInputPromoted)
     // and that can land before this removal, which then finds nothing to remove.
     // An item that already left the queue is a committed promotion, not a fault:
@@ -590,6 +593,15 @@ async function sendQueuedNow(
       // 仍是 dispatch=promoting，无法继续消费下一条 typed intent。删除后再过一次 mutation
       // 边界可关闭这个竞态；正常慢 compact 因 active controller 存在不会重复 drain。
       await host.afterLegacyStateMutation?.(record, "queue_compact_promoted");
+    }
+    if (promotedTurnCompletion) {
+      watchPromotedInputConsumption({
+        host,
+        record,
+        queueItem,
+        completion: promotedTurnCompletion,
+        traceContext: record.traceContext,
+      });
     }
     return undefined;
   } finally {

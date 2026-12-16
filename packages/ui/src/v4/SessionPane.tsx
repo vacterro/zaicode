@@ -7,7 +7,12 @@ import { reportSessionCreate } from "@/lib/sessionCreateTelemetry.js";
 import { stopZaicodeAutoRetryForError } from "@/zaicode/zaicodeAutoRetry.js";
 import { getLocalTtftObserver } from "@/v4/telemetry/localTtftObserver.js";
 import { conversationUserTurnKey, sendUserTurnOnce } from "@/v4/conversationUserTurnIdempotency.js";
-import { selectNewestEditableQueuedItem } from "@/v4/queuedComposerEdit.js";
+import { selectNewestEditableQueuedItem, type EditableQueueItem } from "@/v4/queuedComposerEdit.js";
+import {
+  lastSentUserInputComposerContent,
+  queuedItemComposerContent,
+  type ComposerRestoreRequest,
+} from "@/v4/queueComposerRecall.js";
 import {
   queueEditAppliedInProjection,
   queueEditOutcome,
@@ -156,7 +161,7 @@ import { ConversationDraftEmptyState } from "@/v4/ConversationDraftEmptyState.js
 import { SaiasuiHost } from "@/zaicode/saiasui/SaiasuiHost.js";
 import { ConversationDraftSuggestedPromptsContainer } from "@/v4/ConversationDraftSuggestedPromptsContainer.js";
 import { ConversationHeader, type PaneWorkspaceBadge } from "@/v4/ConversationHeader.js";
-import { ConversationQueuePanel } from "@/v4/ConversationQueuePanel.js";
+import { ConversationQueuePanel, isQueueItemGuideable } from "@/v4/ConversationQueuePanel.js";
 import { useZaicodeClearQueue, type ZaicodeQueueCancelResult } from "@/v4/useZaicodeClearQueue.js";
 import {
   hasZaicodeNightHunt,
@@ -4045,9 +4050,51 @@ export function SessionPane({
     ],
   );
 
-  // ArrowUp on an empty composer opens the same inline editor on the newest
-  // queued message. Nothing is withdrawn and the composer stays empty; returning
-  // false lets the editor fall back to prompt-history navigation.
+  // ArrowUp on an empty composer (T-851) takes the newest queued message out of
+  // the queue and puts its text, attachments and settings back into the composer
+  // to be corrected and sent again. The queue row's pencil still edits in place
+  // (T-394). The composer is only written after the queue confirmed the removal;
+  // a message the queue already started is never duplicated. Returning false
+  // lets the editor fall back to prompt-history navigation.
+  const [composerRestoreRequest, setComposerRestoreRequest] = useState<ComposerRestoreRequest | null>(null);
+  const nextComposerRestoreIdRef = useRef(1);
+  const [queueRecall, setQueueRecall] = useState<{ sessionId: string; workspaceKey: string } | null>(null);
+  const queueRecallRef = useRef(queueRecall);
+  queueRecallRef.current = queueRecall;
+  const handleComposerRestoreApplied = useCallback((requestId: number) => {
+    setComposerRestoreRequest((current) => (current?.requestId === requestId ? null : current));
+  }, []);
+  const recallQueuedItemToComposer = useCallback(
+    async (item: EditableQueueItem): Promise<void> => {
+      if (!sessionId || queueRecallRef.current) return;
+      const content = queuedItemComposerContent(item, { stripAutoGoal: isZaicodeProductMode() });
+      if (!content) return;
+      const operation = { sessionId, workspaceKey };
+      queueRecallRef.current = operation;
+      setQueueRecall(operation);
+      try {
+        // cancelQueueItem reports refusals and lifecycle races (already sent) itself.
+        if ((await cancelQueueItem(item.queueItemId)) !== "cancelled") return;
+        const binding = composerBindingRef.current;
+        if (binding.sessionId !== sessionId || binding.workspaceKey !== workspaceKey) {
+          logger.warn("[v4-pane] queue recall not restored: the composer moved to another task", {
+            queueItemId: item.queueItemId,
+          });
+          return;
+        }
+        setComposerRestoreRequest({
+          requestId: nextComposerRestoreIdRef.current++,
+          sessionId,
+          workspaceKey,
+          ...content,
+        });
+      } finally {
+        queueRecallRef.current = null;
+        setQueueRecall(null);
+      }
+    },
+    [cancelQueueItem, sessionId, workspaceKey],
+  );
   const handleEmptyComposerArrowUp = useCallback((): boolean => {
     const current = snapshotRef.current;
     if (!sessionId || current === null) return false;
@@ -4055,10 +4102,26 @@ export function SessionPane({
       return false;
     }
     const candidate = selectNewestEditableQueuedItem(current.queue);
-    if (!candidate) return false;
-    handleOpenQueueEdit(candidate.queueItemId);
+    if (candidate) {
+      void recallQueuedItemToComposer(candidate);
+      return true;
+    }
+    // T-865: nothing queued: the last sent message comes back with its attachments. A text-only
+    // message stays with the text history (its up/down browsing is unchanged).
+    const sent = lastSentUserInputComposerContent(current.rows.window, {
+      stripAutoGoal: isZaicodeProductMode(),
+    });
+    if (!sent || sent.attachments.length === 0) return false;
+    setComposerRestoreRequest({
+      requestId: nextComposerRestoreIdRef.current++,
+      sessionId,
+      workspaceKey,
+      ...sent,
+    });
     return true;
-  }, [handleOpenQueueEdit, sessionId]);
+  }, [recallQueuedItemToComposer, sessionId, workspaceKey]);
+  const queueRecallActiveForCurrentComposer =
+    queueRecall?.sessionId === sessionId && queueRecall.workspaceKey === workspaceKey;
 
   // 保存完成的判据是权威投影，不是 ACK：投影里看到新文本才关编辑器。
   // 若该项在投影核对窗口内已终态退出队列（消费/取消），静默清掉过期编辑态，
@@ -4316,8 +4379,19 @@ export function SessionPane({
       if (!sessionId || current === null) return;
       // T-743 (M18): double-clicking Suuna must not send duplicate guide promotions.
       if (pendingGuideQueueItemIdsRef.current.has(queueItemId)) return;
-      pendingGuideQueueItemIdsRef.current.add(queueItemId);
       const existingItem = current.queue.items.find((item) => item.queueItemId === queueItemId);
+      // T-855: Core refuses a guide for a typed maintenance intent (/compact,
+      // a typed goal command such as cc). Never dispatch a promotion that can
+      // only come back as guard.queueItemNotGuideable; the row offers run-now.
+      if (existingItem && !isQueueItemGuideable(existingItem)) {
+        logger.info("[v4-pane] Suuna skipped for a typed queue item", {
+          sessionId,
+          queueItemId,
+          kind: existingItem.kind,
+        });
+        return;
+      }
+      pendingGuideQueueItemIdsRef.current.add(queueItemId);
       const sourceCommandId = existingItem?.sourceCommandId;
       // T-738: "Suuna" is non-preemptive. The item keeps its id, text,
       // attachments and position; only its delivery lane moves to guide.
@@ -6306,13 +6380,17 @@ export function SessionPane({
       listenAddToChatEvents={focused}
       externalTextInsertRequest={focused && sessionId === null ? composerTextInsertRequest : null}
       onExternalTextInsertApplied={handleExternalTextInsertApplied}
+      composerRestoreRequest={composerRestoreRequest}
+      onComposerRestoreApplied={handleComposerRestoreApplied}
       autoFocusEnabled={focused}
       disabled={
         connecting ||
         // 订阅失效时输入需要当前权威状态：保留只读历史，但不再接受新输入。
         errored ||
         draftRuntimeRebuilding ||
-        quotaBanner.state.blocksSubmit
+        quotaBanner.state.blocksSubmit ||
+        // T-851: typing while the recalled message leaves the queue would block its return.
+        queueRecallActiveForCurrentComposer
       }
       workspacePath={workspacePath}
       workspaceIdentity={workspaceIdentity}
@@ -6487,6 +6565,7 @@ export function SessionPane({
           sessionPaused={sessionPausedForQueue.sessionPaused}
           sessionPausedKind={sessionPausedForQueue.sessionPausedKind}
           sendNowPendingQueueItemId={pendingSendNowQueueItemId}
+          turnActive={snapshot.control.canStop}
           onMoveItem={handleReorderQueueItem}
           onResume={handleManualResumeQueue}
           autoResumeScheduled={queueAutoResume.autoResumeScheduled}

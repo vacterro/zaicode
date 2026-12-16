@@ -1,5 +1,15 @@
 /* eslint-disable max-lines -- ZAICODE audio store owns problip counters, ambience playback and their settings in one module so each has a single owner. */
-import { createZaicodeProblipScheduler } from "./zaicodeProblipScheduler.js";
+import {
+  adoptProblipStorageEvent,
+  claimProblipLead,
+  createZaicodeProblipScheduler,
+  PROBLIP_LAST_CUE_KEY,
+  PROBLIP_LAUNCH_KEY,
+  PROBLIP_SWITCH_KEY,
+  problipRunningAtWindowStart,
+  problipSwitchValue,
+} from "./zaicodeProblipScheduler.js";
+import { LAUNCH_MARKS_QUERY_KEY, parseLaunchMarks } from "@zcode/shared";
 import { notifyZaicode } from "./zaicodeNotifications.js";
 import { useSyncExternalStore } from "react";
 import { readZaicodeSetting } from "./zaicodeSettingsSnapshot.js";
@@ -227,6 +237,32 @@ function normalize(raw: Partial<ZaicodeAudioSettings> | null): ZaicodeAudioSetti
   };
 }
 
+function readLocal(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeLocal(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // The decision still applies in this window.
+  }
+}
+
+/** T-860: the main process creation time every window of one launch carries in its URL. */
+function currentLaunchKey(): string | null {
+  try {
+    const marks = parseLaunchMarks(new URLSearchParams(window.location.search).get(LAUNCH_MARKS_QUERY_KEY));
+    return marks ? String(marks.createdAt) : null;
+  } catch {
+    return null;
+  }
+}
+
 let cached: ZaicodeAudioSettings | null = null;
 
 export function readZaicodeAudio(): ZaicodeAudioSettings {
@@ -234,8 +270,20 @@ export function readZaicodeAudio(): ZaicodeAudioSettings {
   try {
     cached = normalize(JSON.parse(readZaicodeSetting(STORAGE_KEY) ?? "null"));
     // "Run on launch" starts Problip automatically on boot (even if snapshot stripped running=false)
-    // and keeps it off on boot when disabled.
-    cached = { ...cached, problip: { ...cached.problip, running: cached.problip.runOnLaunch } };
+    // and keeps it off on boot when disabled. T-860: once per app launch; a later window takes the
+    // app's current switch.
+    const launchKey = currentLaunchKey();
+    const start = problipRunningAtWindowStart({
+      runOnLaunch: cached.problip.runOnLaunch,
+      launchKey,
+      storedLaunchKey: readLocal(PROBLIP_LAUNCH_KEY),
+      storedSwitch: readLocal(PROBLIP_SWITCH_KEY),
+    });
+    if (start.claimLaunch && launchKey) {
+      writeLocal(PROBLIP_LAUNCH_KEY, launchKey);
+      writeLocal(PROBLIP_SWITCH_KEY, problipSwitchValue(start.running, Date.now()));
+    }
+    cached = { ...cached, problip: { ...cached.problip, running: start.running } };
   } catch {
     cached = normalize(null);
   }
@@ -272,6 +320,9 @@ export function setZaicodeAmbience(patch: Partial<ZaicodeAmbienceSettings>): voi
 export function setZaicodeProblip(patch: Partial<ZaicodeProblipSettings>): void {
   const current = readZaicodeAudio();
   write(normalize({ ...current, problip: { ...current.problip, ...patch } }));
+  if (typeof patch.running === "boolean") {
+    writeLocal(PROBLIP_SWITCH_KEY, problipSwitchValue(patch.running, Date.now()));
+  }
 }
 
 function subscribe(listener: () => void): () => void {
@@ -549,6 +600,18 @@ if (typeof window !== "undefined") {
     reconcileAmbience();
     syncZaicodeProblip();
   });
+  // T-856: another window wrote storage. Its settings and counters are adopted;
+  // the Problip switch comes only from the switch key, which only an operator
+  // toggle writes, so a stop in one window is a stop in every window and a
+  // counter write can never undo it.
+  window.addEventListener("storage", (event) => {
+    const next = adoptProblipStorageEvent(readZaicodeAudio(), event, STORAGE_KEY, (raw) =>
+      normalize(raw as Partial<ZaicodeAudioSettings> | null),
+    );
+    if (!next) return;
+    cached = next;
+    window.dispatchEvent(new Event(CHANGE_EVENT));
+  });
   // A customization sound that was replaced, removed or dropped in while the layer wants it.
   subscribeZaicodeCustomSounds(() => reconcileAmbience());
 }
@@ -597,6 +660,12 @@ const problipScheduler = createZaicodeProblipScheduler({
   playCue: () => playProblipCue(),
   setTimer: (callback, ms) => window.setTimeout(callback, ms),
   clearTimer: (timer) => window.clearTimeout(timer),
+  claimLead: () => claimProblipLead(typeof navigator === "undefined" ? undefined : navigator.locks),
+  lastCueAt: () => {
+    const at = Number(readLocal(PROBLIP_LAST_CUE_KEY));
+    return Number.isFinite(at) && at > 0 ? at : null;
+  },
+  recordCue: (at) => writeLocal(PROBLIP_LAST_CUE_KEY, String(at)),
 });
 
 export function syncZaicodeProblip(): void {

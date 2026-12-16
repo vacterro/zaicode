@@ -165,6 +165,7 @@ import { isAppleKeyboardPlatform } from "@/lib/keyboardShortcuts.js";
 import { usePrimaryFollowupModifier } from "@/v4/composer/usePrimaryFollowupModifier.js";
 import { consumeV4ComposerDraftWorkspaceTransferRequest } from "@/v4/composer/composerDraftWorkspaceTransfer.js";
 import { useComposerAttachments } from "@/v4/composer/useComposerAttachments.js";
+import { applyComposerRestoreRequest, type ComposerRestoreRequest } from "@/v4/queueComposerRecall.js";
 import type { ConversationDropTargetController } from "@/v4/composer/conversationDropTarget.js";
 import { CodeCommentAttachmentChip } from "@/v4/composer/CodeCommentAttachmentChip.js";
 import { removeCodeCommentPreview } from "@/v4/composer/codeCommentPreviewSync.js";
@@ -468,6 +469,9 @@ interface ConversationComposerProps {
    */
   externalTextInsertRequest?: ExternalTextInsertRequest | null;
   onExternalTextInsertApplied?: (requestId: number) => void;
+  /** T-851: a queued message taken back out of the queue (empty-composer ArrowUp), applied once. */
+  composerRestoreRequest?: ComposerRestoreRequest | null;
+  onComposerRestoreApplied?: (requestId: number) => void;
   /** 副屏会话不提供 goal 能力；协议层仍会拒绝直接调用。 */
   suppressGoalCommands?: boolean;
   /** App 层本地斜杠命令（如 `/side`），由 SessionPane 按门禁组装后透传。 */
@@ -533,6 +537,8 @@ function ConversationComposerImpl({
   listenAddToChatEvents = true,
   externalTextInsertRequest = null,
   onExternalTextInsertApplied,
+  composerRestoreRequest = null,
+  onComposerRestoreApplied,
   suppressGoalCommands = false,
   appSlashCommands,
   onDropTargetControllerChange,
@@ -1013,6 +1019,65 @@ function ConversationComposerImpl({
     requestComposerFocus,
     scheduleDraftPersist,
     updateText,
+  ]);
+
+  // T-851: the queued message the host took back is written into an EMPTY composer only (text, attachments
+  // and its own mode/model), once per request; a frame later if the editor is not mounted yet.
+  const appliedComposerRestoreRequestRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!composerRestoreRequest) return;
+    const applyRequest = () => {
+      const previous = appliedComposerRestoreRequestRef.current;
+      const next = applyComposerRestoreRequest(composerRestoreRequest, previous, {
+        currentSessionId: sessionId,
+        currentWorkspaceKey: workspaceKey,
+        hasDraftContent:
+          textRef.current.length > 0 ||
+          attachmentsApi.attachments.length > 0 ||
+          codeCommentContexts.length > 0 ||
+          webElementContexts.length > 0 ||
+          pptxElementReferences.length > 0 ||
+          conversationSelectionReferences.length > 0,
+        setText: inputApiRef.current ? (text) => inputApiRef.current?.setText(text) : null,
+        restoreAttachments: attachmentsApi.restoreSessionOwnedAttachments,
+        restoreConfig: (config, text) =>
+          replaceComposerDraft({
+            ...ownerDraftRef.current.draft,
+            ...config,
+            text,
+            editorStateJson: undefined,
+            mention: undefined,
+          }),
+        afterRestore: (text) => {
+          updateText(text);
+          scheduleDraftPersist();
+          requestComposerFocus();
+        },
+      });
+      appliedComposerRestoreRequestRef.current = next;
+      const applied = next === composerRestoreRequest.requestId;
+      if (applied && previous !== next) onComposerRestoreApplied?.(composerRestoreRequest.requestId);
+      return applied;
+    };
+    if (applyRequest()) return;
+    if (typeof requestAnimationFrame !== "function") return;
+    const frame = requestAnimationFrame(applyRequest);
+    return () => cancelAnimationFrame(frame);
+  }, [
+    attachmentsApi.attachments.length,
+    attachmentsApi.restoreSessionOwnedAttachments,
+    codeCommentContexts.length,
+    composerRestoreRequest,
+    conversationSelectionReferences.length,
+    onComposerRestoreApplied,
+    pptxElementReferences.length,
+    replaceComposerDraft,
+    requestComposerFocus,
+    scheduleDraftPersist,
+    sessionId,
+    updateText,
+    webElementContexts.length,
+    workspaceKey,
   ]);
 
   // 新建任务（含已在草稿态重复 Cmd/Ctrl+N，scope 未变）：startDraft 递增 nonce 即重新聚焦。

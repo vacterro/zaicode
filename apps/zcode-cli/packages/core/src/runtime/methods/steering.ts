@@ -1,4 +1,4 @@
-import { parseRuntimeInputPresentation } from "@zcode/contracts";
+import { parseRuntimeInputPresentation, type SessionInputRecord } from "@zcode/contracts";
 import {
   unpublishedPermissionGrants,
   recoverPendingPermissionGrant,
@@ -57,6 +57,11 @@ import {
   settleRemovedSessionInput,
   type QueueAutoDrainFence,
 } from "./queue-state-persistence.js";
+import {
+  adoptAdmittedPendingInput,
+  intentOf,
+  promotedMessageForLedgerRow,
+} from "./pending-input-recovery.js";
 
 function hasSteerInput(request: Pick<TurnSteerInput, "attachments" | "input">): boolean {
   return request.input.trim().length > 0 || Boolean(request.attachments?.length);
@@ -616,7 +621,13 @@ export async function reservePendingInputById(
   )
     return false;
   if (unpublishedPermissionGrants.has(this)) await recoverPendingPermissionGrant(this);
-  const targetTurnId = await pendingInputTargetTurnId(this, options.pendingInputId);
+  let targetTurnId = await pendingInputTargetTurnId(this, options.pendingInputId);
+  if (
+    !targetTurnId &&
+    (await adoptAdmittedPendingInput(this, options.pendingInputId, options.traceContext))
+  ) {
+    targetTurnId = await pendingInputTargetTurnId(this, options.pendingInputId);
+  }
   // rebuildProjection 上方有 await；落锁前必须复查，避免两端同时读到未占用或撞上正在编辑的修订。
   if (
     !targetTurnId ||
@@ -773,7 +784,9 @@ export async function discardHeldPendingInputById(
   const projection = await this.rebuildProjection();
   if ((this.pendingInputDrains ?? 0) > 0) return false;
   const held = projection.pendingSteerInputs.find((item) => item.pendingInputId === pendingInputId);
-  if (!held) return false;
+  if (!held) {
+    return await discardAdmittedLedgerGhost.call(this, pendingInputId, traceContext, reason);
+  }
   await settleRemovedSessionInput(this, pendingInputId, reason);
   const event = createSessionEvent(
     SessionEventType.TurnSteerDiscarded,
@@ -798,6 +811,63 @@ export async function discardHeldPendingInputById(
     status: "completed",
     targetTurnId: held.targetTurnId,
   });
+  return true;
+}
+
+/**
+ * An admitted ledger row the runtime no longer projects can still be cancelled:
+ * its queue item was removed before the started turn failed to persist the user
+ * prompt, and the Host re-seeded the row from the ledger. Cancelling settles the
+ * durable row and lets the projection drop the row instead of claiming an
+ * "unknown" disposition forever. Promotion never takes this path: a promotion
+ * that has not consumed its input still belongs to its owner.
+ */
+async function discardAdmittedLedgerGhost(
+  this: AgentRuntimeInternal,
+  pendingInputId: string,
+  traceContext: TraceContext,
+  reason: "user_removed" | "promoted",
+): Promise<boolean> {
+  if (reason !== "user_removed") return false;
+  const store = this.sessionStore;
+  if (!store?.getSessionInputById) return false;
+  let record: SessionInputRecord | null;
+  try {
+    record = await store.getSessionInputById(pendingInputId);
+  } catch {
+    return false;
+  }
+  if (
+    !record ||
+    String(record.sessionID) !== String(this.sessionId) ||
+    record.status !== "admitted"
+  ) {
+    return false;
+  }
+  const sourceCommandId = intentOf(record)?.sourceCommandId;
+  if (sourceCommandId && this.activeTurn?.inputId === sourceCommandId) {
+    // The active turn already owns this input; its pre-persist ledger row is not a ghost.
+    return false;
+  }
+  const promoted = await promotedMessageForLedgerRow(this, record);
+  if (promoted) {
+    await store.markSessionInputPromoted?.({
+      id: record.id,
+      sessionID: this.sessionId,
+      promotedMessageID: promoted,
+    }).catch(() => undefined);
+    return false;
+  }
+  await settleRemovedSessionInput(this, pendingInputId, "user_removed");
+  const targetTurnId = "deferred" as TurnId;
+  const event = createSessionEvent(
+    SessionEventType.TurnSteerDiscarded,
+    this.sessionId,
+    { pendingInputIds: [pendingInputId], reason: "user_removed", targetTurnId },
+    { traceId: traceContext.traceId, turnId: targetTurnId },
+  );
+  await this.appendEvent(event, traceContext);
+  this.pendingInputReservations.delete(pendingInputId);
   return true;
 }
 

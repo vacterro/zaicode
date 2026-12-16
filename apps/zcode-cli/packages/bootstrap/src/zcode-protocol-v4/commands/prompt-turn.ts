@@ -3,6 +3,7 @@
 // Core admission 只负责接受输入并建立 session-scoped reservation；本文件不再拥有
 // activeAbortController，也不等待 projection commit。这样 TurnStarted 之后的任意 Core
 // starting/active 状态都会继续挡住同一 session 的第二次 start。
+import { createModelExecutionContext } from "../../zcode-protocol/model-execution.js";
 import { type TurnBackgroundAttribution, type TurnInputIntentMetadata } from "@zcode/contracts";
 import type { TurnAttachment } from "@zcode/core";
 import type { SendInputOptions, SendInputResult } from "../../app/types.js";
@@ -82,11 +83,17 @@ export class V4PromptRejectedError extends Error {
  * 入口只做模型/持久化前置校验，然后调用 app -> Core admission。Core 返回 started 时，
  * 后台生命周期等待 completion 清理 turn 归因和广播状态；RPC 本身立即返回 admission receipt。
  */
-export async function startPromptTurn(
+/**
+ * T-859 (SAIHANDOFF XI A3): the checks a prompt turn makes before Core sees
+ * the input. "Clear queue and send" runs them BEFORE it clears, so a model
+ * that is not ready refuses the send with the held queue still in place
+ * instead of after the operator's earlier messages are gone.
+ */
+export async function preflightPromptTurn(
   host: V4CommandCoreHost,
   record: V4SessionRecordView,
-  params: StartPromptTurnParams,
-): Promise<PromptTurnStartResult> {
+  params: Pick<StartPromptTurnParams, "modelExecution">,
+): Promise<void> {
   const usesExecutionSelection = params.modelExecution?.selectionScope === "execution";
   if (!usesExecutionSelection && record.restoreWarning) {
     // app 重启后冷恢复可能跑在 provider registry 推送
@@ -109,6 +116,30 @@ export async function startPromptTurn(
   if (!usesExecutionSelection) {
     await host.ensureModelReady?.(record);
   }
+}
+
+/** T-859: a held-queue "clear and send" is refused before the clear, never after it. */
+export async function preflightHeldQueueClear(
+  host: V4CommandCoreHost,
+  record: V4SessionRecordView,
+  disposition: "clearQueueAndSend" | "keepQueueAndSend" | undefined,
+  routingMode: string | null,
+  modelExecution: Parameters<typeof createModelExecutionContext>[0] | undefined,
+): Promise<void> {
+  if (disposition !== "clearQueueAndSend" || routingMode !== "choice") return;
+  await preflightPromptTurn(
+    host,
+    record,
+    modelExecution ? { modelExecution: createModelExecutionContext(modelExecution) } : {},
+  );
+}
+
+export async function startPromptTurn(
+  host: V4CommandCoreHost,
+  record: V4SessionRecordView,
+  params: StartPromptTurnParams,
+): Promise<PromptTurnStartResult> {
+  await preflightPromptTurn(host, record, params);
   if (record.persistence === "deferred") record.persistence = "immediate";
 
   const previousAutomationId = record.activeAutomationId;

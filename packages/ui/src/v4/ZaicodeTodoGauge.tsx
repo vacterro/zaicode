@@ -75,10 +75,15 @@ export function ZaicodeTodoCells({
           <ZaicodeAnchoredCard
             anchor={hover.rect}
             anchorEl={hover.el}
-            width={Math.min(320, Math.max(160, hover.rect.width))}
+            width={Math.min(320, Math.max(240, hover.rect.width))}
             side={hover.side}
             ariaLabel={fmt("zaicode.todoGauge.cellAria", { index: hover.index + 1, total: items.length })}
-            className="px-2 py-1.5"
+            // The todo cells are 3px slivers: a 160px card wraps its own header
+            // and a long item overflows the viewport cap, so the card scrolls
+            // and its scrollbar flickers on every live todo update. Give the
+            // preview a readable width and hide the scrollbar (the card is
+            // pointer-events-none, so the bar was never a control).
+            className="scrollbar-hide px-2 py-1.5"
           >
             <div className="mb-0.5 flex items-center gap-2 tabular-nums">
               <span

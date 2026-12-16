@@ -500,6 +500,15 @@ export interface AgentRuntime {
     traceContext?: TraceContext;
   }): Promise<boolean>;
   /**
+   * Re-adopt one admitted ledger row into this runtime's pending inputs when a
+   * seeded queue row is no longer present in the projection. Returns whether the
+   * input is live in the runtime after the call.
+   */
+  recoverAdmittedPendingInput(options: {
+    pendingInputId: string;
+    traceContext?: TraceContext;
+  }): Promise<boolean>;
+  /**
    * v4 heldQueueDisposition=clearQueueAndSend 执行件：
    * 清空全部排队输入（active turn 内存项 + held 投影残留），返回丢弃条数。
    */

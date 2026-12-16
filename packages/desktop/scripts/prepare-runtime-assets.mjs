@@ -64,3 +64,4 @@ for (const scriptName of localRuntimeScripts) {
 }
 
 if (target.os === "win32") await import("./build-owned-read.mjs");
+if (target.os === "win32") await import("./build-process-list.mjs");

@@ -312,3 +312,41 @@ export function seedColdQueueFromLedger(
   }
   return seed.seeded;
 }
+
+type SettleGateway = {
+  dropSettledQueueItem(sessionId: string, queueItemId: string, promoted: boolean): void;
+};
+
+/**
+ * T-850: a queue head left "reserved"/"promoting" (a promotion whose commit failed) holds every
+ * later message, because the auto-drain promotes only a "queued" head. When the session is idle
+ * and the durable ledger says the input is already settled (promoted, cancelled, discarded or
+ * failed), the row is a leftover: drop it from the projection so the queue moves. An input the
+ * ledger still holds as admitted is never touched here (it may still be in flight).
+ */
+export async function settleLedgerSettledQueueHead(
+  context: Context & { v4Gateway?: SettleGateway },
+  sessionId: string,
+  queueItemId: string,
+): Promise<boolean> {
+  const store = context.deps.sessionStore;
+  if (!store?.getSessionInputById || !context.v4Gateway) return false;
+  let status: string;
+  try {
+    const row = await store.getSessionInputById(queueItemId);
+    if (!row || String(row.sessionID) !== sessionId) return false;
+    status = row.status;
+  } catch {
+    return false;
+  }
+  if (status === "admitted") return false;
+  context.v4Gateway.dropSettledQueueItem(sessionId, queueItemId, status === "promoted");
+  context.logger?.warn("v4 auto-drain dropped a queue head the ledger had already settled", {
+    event: "zcode_protocol.v4.auto_drain_settled_head",
+    module: "bootstrap.zcode_protocol",
+    sessionId,
+    queueItemId,
+    disposition: status,
+  });
+  return true;
+}

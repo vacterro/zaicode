@@ -29,7 +29,15 @@ import { runTargetCompletionVerificationWithTelemetry, targetVerifierMaxOutputTo
 import { saipenGoalVerdict } from "./saipen-goal-verdict.js";
 import { applyGoalCompletionVerdict } from "./target-completion-application.js";
 import { mergeSaipenAndModelVerification, qualityPromptFor } from "./completion-quality.js";
-import { runVerificationIndependentChallenger } from "./independent-challenger.js";
+import {
+  runVerificationIndependentChallenger,
+  type IndependentChallengerReceipt,
+} from "./independent-challenger.js";
+
+interface SettledVerification {
+  verification: GoalCompletionVerificationOutput;
+  challengerReceipt: IndependentChallengerReceipt | null;
+}
 
 export interface TargetCompletionVerificationResult {
   target: SessionGoal;
@@ -58,10 +66,22 @@ export async function verifyActiveTargetCompletionForContinuation(
 
   const execute = async (): Promise<TargetCompletionVerificationResult> => {
     const events: SessionEvent[] = [];
-    const rawVerification = await verifyTargetCompletion.call(this, { abortSignal: input.abortSignal, events, target: input.target, traceContext: input.traceContext });
-    const { verification, challengerReceipt } = await runVerificationIndependentChallenger(
-      this, input.target, rawVerification, mergeSaipenAndModelVerification, input.abortSignal,
-    );
+    // T-867: the independent challenger settles INSIDE the verifier lifecycle,
+    // before its terminal event. Until that event the projection keeps the
+    // goalVerifier work active, so the operator keeps Stop and Interrupt for the
+    // whole review (up to CHALLENGER_REVIEW_TIMEOUT_MS) instead of a queued
+    // message waiting behind an invisible, unstoppable reviewer; and the goal is
+    // not shown verified before the challenger has decided.
+    const { verification, challengerReceipt } = await verifyTargetCompletion.call(this, {
+      abortSignal: input.abortSignal,
+      events,
+      target: input.target,
+      traceContext: input.traceContext,
+      settle: (raw) =>
+        runVerificationIndependentChallenger(
+          this, input.target, raw, mergeSaipenAndModelVerification, input.abortSignal,
+        ),
+    });
 
     // SAIHANDOFF F-01 (Q1): completing the goal -- or parking it on a blocked
     // verdict -- belongs to the applied-disposition owner, never to `passed` alone.
@@ -80,10 +100,11 @@ async function verifyTargetCompletion(
   input: {
     abortSignal?: AbortSignal;
     events: SessionEvent[];
+    settle?: (verification: GoalCompletionVerificationOutput) => Promise<SettledVerification>;
     target: SessionGoal;
     traceContext: TraceContext;
   },
-): Promise<GoalCompletionVerificationOutput> {
+): Promise<SettledVerification> {
   // 目标验证期间也允许切换 session 默认模型；请求、重试和 usage 必须共用
   // 验证开始时的模型快照，不能在 provider 返回后重新读取 Session Selection。
   const requestedModelSelection = this.getSessionModelSelection();
@@ -102,6 +123,77 @@ async function verifyTargetCompletion(
     input.target.targetID,
   );
   const anchor = targetCompletionVerificationAnchor.call(this, input.traceContext);
+  const appendCancelled = async (): Promise<void> => {
+    const preserveQueueAutoDrainOnCancel =
+      this.activeForegroundExecution?.preserveQueueAutoDrainOnCancel === true;
+    await this.appendEvent(
+      this.createEvent(
+        SessionEventType.TargetCompletionVerification,
+        {
+          ...anchor,
+          ...(foregroundExecutionId ? { foregroundExecutionId } : {}),
+          goalIteration,
+          status: "cancelled",
+          targetId: input.target.targetID,
+          ...(preserveQueueAutoDrainOnCancel ? { preserveQueueAutoDrainOnCancel: true } : {}),
+          verification: failedGoalCompletionVerification(
+            "Completion verifier request was cancelled.",
+          ),
+          verificationId,
+        },
+        modelTraceContext,
+      ),
+      modelTraceContext,
+    );
+    // 用户 Stop 或队列“立即发送”打断 goal verifier 时，当前没有普通
+    // executeTurn 的取消收口路径会暂停 target。如果仍保持 active，后续
+    // resumeSession + sendPrompt 会被 agent 当成 goal continuation，普通用户消息会继续输出 checkpoint。
+    // CAMPAIGN XXVIII D4: that barrier is only the operator's decision when the
+    // operator actually stopped. A verifier abort from preemption, shutdown or
+    // compaction ends the attempt and leaves the durable goal active.
+    await this.pauseActiveTargetForCancellation(
+      modelTraceContext,
+      this.activeForegroundExecution?.operatorStopped === true ? "operator" : "system",
+    );
+  };
+  // T-867: the terminal event is written only after the challenger settled, and
+  // it carries the settled (merged) verdict. A Stop or preemption during the
+  // review ends the attempt the same way a cancelled model verifier does.
+  const finish = async (
+    status: "completed" | "failed_closed",
+    verification: GoalCompletionVerificationOutput,
+  ): Promise<SettledVerification> => {
+    let settled: SettledVerification = { verification, challengerReceipt: null };
+    if (input.settle) {
+      try {
+        settled = await input.settle(verification);
+      } catch (error) {
+        if (input.abortSignal?.aborted) await appendCancelled();
+        throw error;
+      }
+      if (input.abortSignal?.aborted) {
+        await appendCancelled();
+        throwIfTurnAborted(input.abortSignal);
+      }
+    }
+    await this.appendEvent(
+      this.createEvent(
+        SessionEventType.TargetCompletionVerification,
+        {
+          ...anchor,
+          ...(foregroundExecutionId ? { foregroundExecutionId } : {}),
+          goalIteration,
+          status,
+          targetId: input.target.targetID,
+          verification: settled.verification,
+          verificationId,
+        },
+        modelTraceContext,
+      ),
+      modelTraceContext,
+    );
+    return settled;
+  };
   await this.appendEvent(
     this.createEvent(
       SessionEventType.TargetCompletionVerification,
@@ -137,23 +229,7 @@ async function verifyTargetCompletion(
     this.config.resolveQualityPolicyForObjective?.(input.target.objective) ??
     this.config.qualityPolicy;
   if (saipenVerification && !effectiveQualityPolicy) {
-    await this.appendEvent(
-      this.createEvent(
-        SessionEventType.TargetCompletionVerification,
-        {
-          ...anchor,
-          ...(foregroundExecutionId ? { foregroundExecutionId } : {}),
-          goalIteration,
-          status: "completed",
-          targetId: input.target.targetID,
-          verification: saipenVerification,
-          verificationId,
-        },
-        modelTraceContext,
-      ),
-      modelTraceContext,
-    );
-    return saipenVerification;
+    return finish("completed", saipenVerification);
   }
   const providerMessages = buildRuntimeProviderRequestMessages(this, {
     entries: [
@@ -194,6 +270,7 @@ async function verifyTargetCompletion(
   input.events.push(modelRequestEvent);
   const modelStartedAt = Date.now();
   const networkEventStartIndex = input.events.length;
+  let modelOutcome: GoalCompletionVerificationOutput;
 
   try {
     const result = await generateTargetCompletionVerificationText.call(this, {
@@ -237,24 +314,7 @@ async function verifyTargetCompletion(
         : parseGoalCompletionVerificationText(result.text);
     // The board verdict keeps disposition/evidence; the model contributes the
     // evidenced obligation block the quality gate reads.
-    const verification = mergeSaipenAndModelVerification(saipenVerification, modelVerification);
-    await this.appendEvent(
-      this.createEvent(
-        SessionEventType.TargetCompletionVerification,
-        {
-          ...anchor,
-          ...(foregroundExecutionId ? { foregroundExecutionId } : {}),
-          goalIteration,
-          status: "completed",
-          targetId: input.target.targetID,
-          verification,
-          verificationId,
-        },
-        modelTraceContext,
-      ),
-      modelTraceContext,
-    );
-    return verification;
+    modelOutcome = mergeSaipenAndModelVerification(saipenVerification, modelVerification);
   } catch (error) {
     await recordModelUsageFact(this, {
       error,
@@ -267,37 +327,7 @@ async function verifyTargetCompletion(
       traceContext: modelTraceContext,
     });
     if (input.abortSignal?.aborted) {
-      const preserveQueueAutoDrainOnCancel =
-        this.activeForegroundExecution?.preserveQueueAutoDrainOnCancel === true;
-      await this.appendEvent(
-        this.createEvent(
-          SessionEventType.TargetCompletionVerification,
-          {
-            ...anchor,
-            ...(foregroundExecutionId ? { foregroundExecutionId } : {}),
-            goalIteration,
-            status: "cancelled",
-            targetId: input.target.targetID,
-            ...(preserveQueueAutoDrainOnCancel ? { preserveQueueAutoDrainOnCancel: true } : {}),
-            verification: failedGoalCompletionVerification(
-              "Completion verifier request was cancelled.",
-            ),
-            verificationId,
-          },
-          modelTraceContext,
-        ),
-        modelTraceContext,
-      );
-      // 用户 Stop 或队列“立即发送”打断 goal verifier 时，当前没有普通
-      // executeTurn 的取消收口路径会暂停 target。如果仍保持 active，后续
-      // resumeSession + sendPrompt 会被 agent 当成 goal continuation，普通用户消息会继续输出 checkpoint。
-      // CAMPAIGN XXVIII D4: that barrier is only the operator's decision when the
-      // operator actually stopped. A verifier abort from preemption, shutdown or
-      // compaction ends the attempt and leaves the durable goal active.
-      await this.pauseActiveTargetForCancellation(
-        modelTraceContext,
-        this.activeForegroundExecution?.operatorStopped === true ? "operator" : "system",
-      );
+      await appendCancelled();
       throw error;
     }
     this.logger?.warn("Goal completion verification failed", {
@@ -318,24 +348,9 @@ async function verifyTargetCompletion(
           ? `Completion verifier request failed: ${error.message}`
           : "The completion verifier could not confirm that every goal requirement is complete.",
       );
-    await this.appendEvent(
-      this.createEvent(
-        SessionEventType.TargetCompletionVerification,
-        {
-          ...anchor,
-          ...(foregroundExecutionId ? { foregroundExecutionId } : {}),
-          goalIteration,
-          status: "failed_closed",
-          targetId: input.target.targetID,
-          verification,
-          verificationId,
-        },
-        modelTraceContext,
-      ),
-      modelTraceContext,
-    );
-    return verification;
+    return finish("failed_closed", verification);
   }
+  return finish("completed", modelOutcome);
 }
 
 function targetCompletionVerificationAnchor(
