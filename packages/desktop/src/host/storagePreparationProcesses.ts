@@ -12,6 +12,7 @@ import {
   type DatabaseStartupState,
 } from "@zcode/shared";
 import { resolveDefaultZCodeAgentCommand } from "@zcode/services/storage-startup";
+import { watchFirstStatus, type StartupTimingSink } from "./startupStatusWatch.js";
 
 type Phase = NonNullable<DatabaseStartupState["databasePhase"]>;
 const workerMessageSchema = z.discriminatedUnion("type", [
@@ -58,10 +59,55 @@ const statusError = (
       databaseId && details?.migration ? { databaseId, migration: details.migration } : undefined,
   });
 
+/** Visibility for a preparation worker: a slow first status, and per-event timings. */
+export interface PreparationHooks {
+  /** The worker is alive but has not reported past the soft deadline. */
+  onSlow?: (waitedMs: number) => void;
+  timing?: StartupTimingSink;
+}
+
+/** Spawn-relative timings for one worker; also arms the first-status watch. */
+function trackWorker(
+  worker: Worker,
+  name: string,
+  hooks: PreparationHooks,
+  onLimit: () => void,
+): { firstStatus: () => void; exited: (code: number) => void } {
+  const timing = hooks.timing ?? (() => {});
+  const spawnedAt = Date.now();
+  const since = () => Date.now() - spawnedAt;
+  let reported = false;
+  timing(`${name}.spawned`);
+  worker.once("online", () => timing(`${name}.online`, { sinceSpawnMs: since() }));
+  const watch = watchFirstStatus({
+    onSlow: (waitedMs) => {
+      timing(`${name}.slow`, { waitedMs });
+      hooks.onSlow?.(waitedMs);
+    },
+    onLimit: (waitedMs) => {
+      timing(`${name}.status-limit`, { waitedMs });
+      onLimit();
+    },
+  });
+  return {
+    firstStatus: () => {
+      if (reported) return;
+      reported = true;
+      watch.received();
+      timing(`${name}.first-status`, { sinceSpawnMs: since() });
+    },
+    exited: (code) => {
+      watch.stop();
+      timing(`${name}.exit`, { sinceSpawnMs: since(), code });
+    },
+  };
+}
+
 export function prepareHostStorage(
   path: string,
   report: (phase: Phase, migration?: DatabaseMigrationFacts) => void,
   signal: AbortSignal,
+  hooks: PreparationHooks = {},
 ): Promise<void> {
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL("./tasksStorageWorker.js", import.meta.url), {
@@ -70,10 +116,11 @@ export function prepareHostStorage(
     let done = false;
     let failure: unknown;
     let firstState = false;
-    const firstStateTimer = setTimeout(() => {
+    // Slow is shown and waited out; only the hard limit ends the wait (retryable).
+    const tracked = trackWorker(worker, "tasks-worker", hooks, () => {
       failure = statusError("startup_status_timeout");
       void worker.terminate();
-    }, 30_000);
+    });
     const abort = () => {
       failure = statusError("transport_closed");
       void worker.terminate();
@@ -87,7 +134,7 @@ export function prepareHostStorage(
         return;
       }
       firstState = true;
-      clearTimeout(firstStateTimer);
+      tracked.firstStatus();
       const message = result.data;
       if (message.type === "progress") report(message.phase, message.migration);
       else if (message.type === "done") done = true;
@@ -97,7 +144,7 @@ export function prepareHostStorage(
       failure = error;
     });
     worker.once("exit", (code) => {
-      clearTimeout(firstStateTimer);
+      tracked.exited(code);
       signal.removeEventListener("abort", abort);
       if (done && code === 0 && !failure && firstState) resolve();
       else reject(failure ?? statusError("transport_closed"));
@@ -117,6 +164,9 @@ export async function prepareSessionStorage(options: {
   ) => void;
   preparedPaths?: Set<string>;
   observePath: (path: string) => Promise<void>;
+  hooks?: PreparationHooks;
+  /** Distinguishes several session databases in the timing log. */
+  timingName?: string;
 }): Promise<void> {
   const command = resolveDefaultZCodeAgentCommand({
     workspacePath: options.cwd,
@@ -148,10 +198,11 @@ export async function prepareSessionStorage(options: {
       failure ??= statusError("transport_closed");
       terminate();
     };
-    const firstStateTimer = setTimeout(() => {
+    // The CLI bundle is the largest file a cold start reads; slow is shown, not fatal.
+    const tracked = trackWorker(child, options.timingName ?? "session-worker", options.hooks ?? {}, () => {
       failure = statusError("startup_status_timeout");
       terminate();
-    }, 30_000);
+    });
     options.signal.addEventListener("abort", abort, { once: true });
     // stdout 只有有界控制帧，stderr 排空但不把可能含本地路径的原始文本上报。
     child.stderr.resume();
@@ -163,7 +214,7 @@ export async function prepareSessionStorage(options: {
       try {
         if (line.length > 65536) throw statusError("transport_closed");
         const frame = zcodeStoragePreparationFrameSchema.parse(JSON.parse(line));
-        clearTimeout(firstStateTimer);
+        tracked.firstStatus();
         if (frame.method === "startup/storagePath") {
           if (pathReceived) throw statusError("transport_closed");
           pathReceived = true;
@@ -208,7 +259,7 @@ export async function prepareSessionStorage(options: {
     });
     child.once("exit", (code) => {
       settled = true;
-      clearTimeout(firstStateTimer);
+      tracked.exited(code);
       options.signal.removeEventListener("abort", abort);
       lines.close();
       if (code === 0 && prepared && !failure) {

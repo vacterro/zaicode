@@ -24,6 +24,7 @@ import {
   InternalChannels,
   databaseStartupStateSchema,
   type DatabaseStartupControl,
+  type DatabaseStartupState,
   type ZaicodeDirectorHostStatusPayload,
   collectTelemetryRendererContext,
   parseLaunchMarks,
@@ -201,25 +202,41 @@ function enterAppIfPrepared(): void {
   const port = databaseStartupAdmission.takeReadyPort();
   if (port) initializeBusinessRoot(port);
 }
-const firstStartupStateTimer =
+/**
+ * No state from the host yet. 30 s: say so and keep waiting (a cold first start
+ * can spend that long just loading the host); any real state replaces this one
+ * (different startupId). 180 s: the host channel is treated as lost, which only
+ * exit and reopen can fix (no host to retry with).
+ */
+const HOST_STATE_SLOW_MS = 30_000;
+const HOST_STATE_LIMIT_MS = 180_000;
+function synthesizeStartupState(patch: Partial<DatabaseStartupState>, sequence: number): void {
+  if (databaseStartupAdmission.state && databaseStartupAdmission.state.startupId !== "unavailable")
+    return;
+  const now = Date.now();
+  databaseStartupAdmission.state = {
+    schemaVersion: 1,
+    startupId: "unavailable",
+    attemptId: "startup-channel-unavailable",
+    sequence,
+    startedAt: rendererStartedAt,
+    updatedAt: now,
+    phase: "starting",
+    disk: [],
+    ...patch,
+  };
+  renderDatabaseStartup();
+}
+const firstStartupStateTimers =
   windowKind === "update-status" || windowKind === "director-live-console"
-    ? undefined
-    : setTimeout(() => {
-        if (databaseStartupAdmission.state) return;
-        const now = Date.now();
-        databaseStartupAdmission.state = {
-          schemaVersion: 1,
-          startupId: "unavailable",
-          attemptId: "startup-channel-unavailable",
-          sequence: 0,
-          startedAt: rendererStartedAt,
-          updatedAt: now,
-          phase: "failed",
-          errorCode: "startup_status_timeout",
-          disk: [],
-        };
-        renderDatabaseStartup();
-      }, 30_000);
+    ? []
+    : [
+        setTimeout(() => synthesizeStartupState({ slowSince: Date.now() }, 0), HOST_STATE_SLOW_MS),
+        setTimeout(
+          () => synthesizeStartupState({ phase: "failed", errorCode: "transport_closed" }, 1),
+          HOST_STATE_LIMIT_MS,
+        ),
+      ];
 
 function registerRemoteWorkspaceServicePort(params: RemoteWorkspaceServicePortRegistration) {
   if (!baseServicesForRemoteSessions) {
@@ -313,7 +330,7 @@ function handleServicePortMessage(event: MessageEvent): void {
     windowKind === "director-live-console"
   ) {
     directorHostStatus = event.data.payload as ZaicodeDirectorHostStatusPayload;
-    if (firstStartupStateTimer) clearTimeout(firstStartupStateTimer);
+    for (const timer of firstStartupStateTimers) clearTimeout(timer);
     renderDirectorConsoleRoot();
     return;
   }
@@ -323,7 +340,7 @@ function handleServicePortMessage(event: MessageEvent): void {
     if (!result.success || appInitialized) return;
     const next = result.data;
     if (!databaseStartupAdmission.acceptState(next)) return;
-    if (firstStartupStateTimer) clearTimeout(firstStartupStateTimer);
+    for (const timer of firstStartupStateTimers) clearTimeout(timer);
     renderDatabaseStartup();
     enterAppIfPrepared();
     return;
@@ -351,7 +368,7 @@ function handleServicePortMessage(event: MessageEvent): void {
   const port = event.ports[0];
   if (!port) return;
   if (windowKind === "director-live-console") {
-    if (firstStartupStateTimer) clearTimeout(firstStartupStateTimer);
+    for (const timer of firstStartupStateTimers) clearTimeout(timer);
     if (appInitialized) {
       // Host restarted: swap RPC port in place without unmounting the console
       // so stale state remains visible during reconnect and immediately replays.

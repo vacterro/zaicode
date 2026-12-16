@@ -20,7 +20,9 @@ export function GlobalDatabaseStartupLoading({
   const [copyStatus, setCopyStatus] = useState<"copied" | "copyFailed" | null>(null);
   const failed = state?.phase === "failed";
   const showProgress = state?.migration !== undefined && state.migration.kind !== "none";
-  const visible = failed || showProgress;
+  // Alive but silent past the soft deadline (cold first start): shown, not failed.
+  const slow = !failed && state?.slowSince !== undefined;
+  const visible = failed || showProgress || slow;
   useEffect(() => {
     if (failed || !visible) return;
     const timer = setInterval(() => setNow(Date.now()), 1000);
@@ -63,6 +65,7 @@ export function GlobalDatabaseStartupLoading({
         data-phase={phase}
         data-database-phase={state?.databasePhase}
         data-error-code={state?.errorCode}
+        data-slow={slow ? "true" : undefined}
       >
         <h1 className="text-ui-lg font-medium" role={failed ? "alert" : undefined}>
           {label}
@@ -73,7 +76,9 @@ export function GlobalDatabaseStartupLoading({
               ? state.failedPhase === "starting_services"
                 ? "startup.global.servicesFailed"
                 : `startup.global.error.${errorCode}`
-              : "startup.global.help",
+              : slow
+                ? "startup.global.slowHelp"
+                : "startup.global.help",
           })}
         </p>
         {!failed && labelId === "startup.global.waiting" ? (
@@ -129,6 +134,8 @@ export function GlobalDatabaseStartupLoading({
 function startupLabelId(state: DatabaseStartupState | null, visible: boolean): string {
   if (state?.phase === "failed") return "startup.global.failed";
   if (!visible) return "startup.global.silent";
+  if (state?.slowSince !== undefined && !(state.migration && state.migration.kind !== "none"))
+    return "startup.global.slow";
   if (
     state?.phase === "starting_services" ||
     state?.phase === "ready" ||

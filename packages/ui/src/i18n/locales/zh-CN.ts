@@ -81,6 +81,8 @@ const zhCN: Record<string, string> = {
   "startup.global.failed": "无法完成启动准备",
   "startup.global.help":
     "准备完成后将自动进入 ZAICODE。历史记录较多时可能需要较长时间，请保持应用运行。",
+  "startup.global.slow": "仍在准备本地数据",
+  "startup.global.slowHelp": "安装或更新后的首次启动可能需要更长时间。ZAICODE 仍在运行；无需重新打开。",
   "startup.global.diagnostic": "诊断 ID",
   "startup.global.copy": "复制诊断信息",
   "startup.global.exit": "退出",
@@ -102,8 +104,7 @@ const zhCN: Record<string, string> = {
     "等待数据库写锁超时。请检查其他 ZAICODE 或 CLI 进程是否仍在更新数据，待其完成后点击重试。",
   "startup.global.error.sql_failed":
     "准备过程未完成。请复制诊断信息查看日志，排除问题后手动重试。应用不会自动重试。",
-  "startup.global.error.startup_status_timeout":
-    "未能收到启动状态。请退出并重新打开 ZAICODE；如果仍失败，请提供诊断信息。",
+  "startup.global.error.startup_status_timeout": "启动准备在 3 分钟内未发送状态，已被停止。ZAICODE 会自动重试；您也可以立即重试。如果持续失败，请复制诊断信息以联系支持。",
   "startup.global.error.transport_closed":
     "数据准备进程意外退出或连接中断。请退出并重新打开 ZAICODE，应用会重新检查迁移记录。",
   "startup.global.error.unsupported_runtime":

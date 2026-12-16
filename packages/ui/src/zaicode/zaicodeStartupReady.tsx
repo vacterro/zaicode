@@ -23,9 +23,13 @@ export function announceZaicodeAppInteractive(): void {
 
 /** Whether a start-up screen must be shown to the operator right away. */
 export function zaicodeStartupNeedsOperator(
-  state: { phase?: string; migration?: { kind: string } } | null | undefined,
+  state: { phase?: string; migration?: { kind: string }; slowSince?: number } | null | undefined,
 ): boolean {
-  return state?.phase === "failed" || (state?.migration !== undefined && state.migration.kind !== "none");
+  return (
+    state?.phase === "failed" ||
+    (state?.migration !== undefined && state.migration.kind !== "none") ||
+    state?.slowSince !== undefined
+  );
 }
 
 /** Mount to announce: a start-up error or migration screen the operator must see. */

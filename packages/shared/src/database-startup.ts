@@ -140,6 +140,10 @@ export const databaseStartupStateSchema = z
       )
       .optional(),
     finalDatabase: z.boolean().optional(),
+    // A preparation process is alive but has not reported yet past its soft
+    // deadline (a cold first start reading freshly installed files). Set by the
+    // host, cleared by the next real report; it is not a failure.
+    slowSince: z.number().finite().nonnegative().optional(),
     failedPhase: databaseStartupPhaseSchema.optional(),
     errorCode: databaseStartupErrorCodeSchema.optional(),
     ...databaseStartupErrorDetailsSchema.shape,
@@ -160,7 +164,12 @@ export const databaseStartupControlSchema = z.discriminatedUnion("action", [
 ]);
 export type DatabaseStartupControl = z.infer<typeof databaseStartupControlSchema>;
 
-/** 迁移可手动重试；已部分装配服务或损坏/失联时通过退出重开恢复，避免重复启动副作用。 */
+/**
+ * 迁移可手动重试；已部分装配服务或损坏/失联时通过退出重开恢复，避免重复启动副作用。
+ * startup_status_timeout is retryable: it is raised only after the preparation
+ * worker was terminated and has exited, so a retry starts from a clean process
+ * (a held SQLite lock shows up as waiting_for_lock, not as a second migrator).
+ */
 export function canRetryDatabaseStartup(
   state: Pick<DatabaseStartupState, "phase" | "failedPhase" | "errorCode">,
 ): boolean {
@@ -171,7 +180,6 @@ export function canRetryDatabaseStartup(
       "corrupt",
       "checksum_mismatch",
       "transport_closed",
-      "startup_status_timeout",
       "unsupported_runtime",
     ].includes(state.errorCode ?? "sql_failed")
   );

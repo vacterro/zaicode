@@ -85,6 +85,8 @@ const enUS: Record<string, string> = {
   "startup.global.failed": "Startup preparation failed",
   "startup.global.help":
     "ZAICODE will open when preparation finishes. Large histories may take longer. Please keep the app running.",
+  "startup.global.slow": "Still preparing local data",
+  "startup.global.slowHelp": "The first start after an install or update can take longer. ZAICODE is still working; there is no need to reopen it.",
   "startup.global.diagnostic": "Diagnostic ID",
   "startup.global.copy": "Copy diagnostics",
   "startup.global.exit": "Exit",
@@ -108,8 +110,7 @@ const enUS: Record<string, string> = {
     "Waiting for the database write lock timed out. Another ZAICODE or CLI process may be updating data. Retry after it finishes.",
   "startup.global.error.sql_failed":
     "Preparation did not finish. Copy the diagnostics and check the logs. Resolve the issue, then retry manually. The app will not retry automatically.",
-  "startup.global.error.startup_status_timeout":
-    "No startup status was received. Exit and reopen ZAICODE. If it fails again, provide the diagnostics to support.",
+  "startup.global.error.startup_status_timeout": "Startup preparation sent no status for 3 minutes and was stopped. ZAICODE retries automatically; you can also retry now. If it keeps failing, copy the diagnostics for support.",
   "startup.global.error.transport_closed":
     "The preparation process exited or disconnected. Exit and reopen ZAICODE to check the migration records again.",
   "startup.global.error.unsupported_runtime":

@@ -3,10 +3,12 @@ import {
   markTasksStoragePrepared,
   resolveZCodeAgentSpawnCwd,
 } from "@zcode/services/storage-startup";
+import { monitorEventLoopDelay } from "node:perf_hooks";
 import type { DatabaseStartupState } from "@zcode/shared";
 import { DatabaseStartupCoordinator } from "./databaseStartupCoordinator.js";
 import { StartupDiskSampler } from "./startupDiskSampler.js";
 import { prepareHostStorage, prepareSessionStorage } from "./storagePreparationProcesses.js";
+import type { StartupTimingSink } from "./startupStatusWatch.js";
 
 const BASELINE_BUDGET_MS = 250;
 export function createHostDatabaseStartup(options: {
@@ -17,13 +19,36 @@ export function createHostDatabaseStartup(options: {
   publish: (state: DatabaseStartupState) => void;
   initializeServices: () => Promise<void>;
   onFailure: (error: unknown) => void;
+  /** Host log line sink for "startup-timing" lines (cold-start diagnosis). */
+  log?: (line: string) => void;
 }) {
   const abort = new AbortController();
   let sampler: StartupDiskSampler | undefined;
+  let attempt = 0;
   const coordinator = new DatabaseStartupCoordinator({
     startupId: options.startupId,
     publish: options.publish,
     prepare: async (report) => {
+      attempt += 1;
+      const preparedAt = Date.now();
+      // Host main-thread stalls make a worker look silent; measure them alongside.
+      const loopDelay = monitorEventLoopDelay({ resolution: 20 });
+      loopDelay.enable();
+      const timing: StartupTimingSink = (event, fields = {}) => {
+        if (!options.log) return;
+        const extra = Object.entries(fields)
+          .map(([key, value]) => ` ${key}=${value}`)
+          .join("");
+        options.log(
+          `startup-timing ${event} attempt=${attempt} t=${Date.now() - preparedAt}ms ` +
+            `hostUptime=${Math.round(process.uptime() * 1000)}ms${extra}`,
+        );
+      };
+      const hooks = {
+        timing,
+        onSlow: () => coordinator.markSlow(),
+      };
+      timing("prepare.start");
       const preparedPaths = new Set<string>();
       sampler = new StartupDiskSampler({ onSample: (disk) => coordinator.updateDisk(disk) });
       const currentSampler = sampler;
@@ -52,7 +77,9 @@ export function createHostDatabaseStartup(options: {
           (phase, migration) =>
             report("preparing_host_storage", phase, { databaseId: "tasks-index", migration }),
           abort.signal,
+          hooks,
         );
+        timing("host-storage.prepared");
         markTasksStoragePrepared(tasksPath);
         report("preparing_session_storage", "checking");
         const candidates = options.workingDirectories?.length
@@ -83,9 +110,13 @@ export function createHostDatabaseStartup(options: {
                 finalDatabase: index === pendingDirectories.length - 1,
               }),
             observePath,
+            hooks,
+            timingName: `session-worker-${index}`,
           });
+        timing("session-storage.prepared", { databases: pendingDirectories.length });
         report("starting_services");
         await options.initializeServices();
+        timing("services.ready");
       } catch (error) {
         try {
           options.onFailure(error);
@@ -94,6 +125,11 @@ export function createHostDatabaseStartup(options: {
         }
         throw error;
       } finally {
+        loopDelay.disable();
+        timing("prepare.end", {
+          loopDelayMaxMs: Math.round(loopDelay.max / 1e6),
+          loopDelayP99Ms: Math.round(loopDelay.percentile(99) / 1e6),
+        });
         currentSampler.stop();
         coordinator.updateDisk(currentSampler.snapshot());
       }

@@ -98,6 +98,16 @@ export class DatabaseStartupCoordinator {
       /* 通知故障不能改变数据库执行结果。 */
     }
   }
+  /**
+   * A preparation worker is alive but silent past its soft deadline. Visible,
+   * not a failure: the next real report clears it.
+   */
+  markSlow(): void {
+    if (!this.running || this.state.slowSince !== undefined) return;
+    const now = Date.now();
+    this.state = { ...this.state, slowSince: now, sequence: this.state.sequence + 1, updatedAt: now };
+    this.publish();
+  }
   updateDisk(disk: StartupDiskSummary[]): void {
     this.state = { ...this.state, disk, sequence: this.state.sequence + 1, updatedAt: Date.now() };
     this.publish();
@@ -126,6 +136,7 @@ export class DatabaseStartupCoordinator {
       currentMigration: undefined,
       migrationBaselines: undefined,
       finalDatabase: undefined,
+      slowSince: undefined,
       attemptId: randomUUID(),
       startedAt: Date.now(),
       phase: "starting",
@@ -220,6 +231,7 @@ export class DatabaseStartupCoordinator {
         })),
         currentMigration: details?.migration,
         finalDatabase: details?.finalDatabase,
+        slowSince: undefined,
         sequence: this.state.sequence + 1,
         updatedAt: Date.now(),
       };

@@ -3035,6 +3035,7 @@ parentPort.on("message", async (e: Electron.MessageEvent) => {
       logger.error("init-local message missing MessagePort");
       return;
     }
+    logger.info(`startup-timing host.init-local hostUptime=${Math.round(process.uptime() * 1000)}ms`);
     if (databaseStartup) {
       port.close();
       databaseStartup.coordinator.publish();
@@ -3069,6 +3070,7 @@ parentPort.on("message", async (e: Electron.MessageEvent) => {
           `local database startup failed attempt=${databaseStartup?.coordinator.snapshot.attemptId}`,
           error,
         ),
+      log: (line) => logger.info(line),
       initializeServices: async () => {
         logger.info("initializing local services");
         activeSessionRealtimePort = createTaskRealtimeBridgeForHostInit(msg, parentPort);
