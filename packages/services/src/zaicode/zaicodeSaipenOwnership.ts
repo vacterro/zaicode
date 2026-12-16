@@ -107,8 +107,8 @@ export async function resolveSaipenHome(
   projectPath: string,
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<string | null> {
-  const managed = managedSuiteFromEnv(env);
-  if (managed) return managed.home;
+  // A managed suite carries SAIPEN 0.x only: it has no 8.x home.
+  if (managedSuiteFromEnv(env)) return null;
   if (env.SAIPEN_HOME?.trim()) return env.SAIPEN_HOME.trim();
   try {
     const statePath = join(projectPath, ".saipen", "STATE.md");

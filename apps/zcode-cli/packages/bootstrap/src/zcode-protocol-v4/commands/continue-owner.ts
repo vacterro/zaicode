@@ -226,8 +226,8 @@ export function resolveSaipenHome(
   projectPath: string,
   env: NodeJS.ProcessEnv = process.env,
 ): string | null {
-  const managed = managedSuiteFromEnv(env);
-  if (managed) return managed.home;
+  // A managed suite carries SAIPEN 0.x only: it has no 8.x home.
+  if (managedSuiteFromEnv(env)) return null;
   const fromEnv = env.SAIPEN_HOME?.trim();
   if (fromEnv) return fromEnv;
   try {

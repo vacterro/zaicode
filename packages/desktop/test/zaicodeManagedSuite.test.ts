@@ -47,14 +47,12 @@ test("direct launch binds each marked suite to its own private runtime", (t) => 
     assert.equal(applyManagedSuiteEnvironment(exe, env), true);
     assert.equal(env.ZAICODE_INSTALL_ROOT, root);
     assert.equal(env.ZAICODE_INSTALL_POLICY, "MANAGED_INSTALL");
-    assert.equal(env.SAIPEN_HOME, join(root, "saipen"));
-    assert.equal(env.SAIPEN_PYTHON, join(root, ".venv", "Scripts", "python.exe"));
     assert.equal(env.ZAICODE_SAIMAIL_CLI, join(root, ".venv", "Scripts", "saimail-local.exe"));
-    assert.equal(
-      env.SAIPEN_INGRESS_HOOK,
-      join(root, ".zaicode", "home", ".zcode", "hooks", "saipen-guard.py"),
-    );
+    // SAIPEN 0.x only: no 8.x home, Python or ingress hook variable, and an inherited one is dropped.
     for (const key of [
+      "SAIPEN_HOME",
+      "SAIPEN_PYTHON",
+      "SAIPEN_INGRESS_HOOK",
       "Saipen_Host_Session",
       "SAIPEN_TASK_FILE",
       "SAIMAIL_WORKSPACE",
@@ -66,7 +64,8 @@ test("direct launch binds each marked suite to its own private runtime", (t) => 
       assert.equal(env[key], undefined);
     }
     assert.equal(env.KEEP, "yes");
-    assert.equal(env.PATH?.split(";")[0], join(root, "saipen", "bin"));
+    assert.equal(env.PATH?.split(";")[0], join(root, ".venv", "Scripts"));
+    assert.ok(!env.PATH?.split(";").includes(join(root, "saipen", "bin")), "no SAIPEN 8.x bin on PATH");
     const profile = join(root, ".zaicode", "home");
     const child = saipenChildEnvironment({
       ...env,
@@ -80,11 +79,12 @@ test("direct launch binds each marked suite to its own private runtime", (t) => 
     assert.equal(child.SAIPEN_HOST_SESSION, "current");
     assert.equal(child.UserProfile, undefined);
     assert.equal(env.USERPROFILE, undefined);
-    const suite = managedSuiteFromEnv(env)!;
+    assert.ok(managedSuiteFromEnv(env));
     assert.equal(resolveSaipenLauncher("other", "win32", env), null);
+    // An 8.x launcher an older suite left behind is never used.
     mkdirSync(join(root, "saipen", "bin"), { recursive: true });
-    writeFileSync(suite.launcher, "");
-    assert.equal(resolveSaipenLauncher("other", "win32", env), suite.launcher);
+    writeFileSync(join(root, "saipen", "bin", "saipen.cmd"), "");
+    assert.equal(resolveSaipenLauncher(join(root, "saipen"), "win32", env), null);
     const first = { ...env };
     applyManagedSuiteEnvironment(exe, env);
     assert.deepEqual(env, first);

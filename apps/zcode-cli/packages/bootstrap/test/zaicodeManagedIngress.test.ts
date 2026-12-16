@@ -8,7 +8,7 @@ import { saipenContractHome } from "../src/zcode-protocol-v4/response-contract-a
 import { resolveSaipenHome } from "../src/zcode-protocol-v4/commands/continue-owner.js";
 import { createNodeSkillAdapter } from "@zcode/adapters/skills";
 
-test("managed ingress never falls back to external hooks or a project-selected engine", async (t) => {
+test("managed ingress never falls back to external hooks, a project-selected engine or an 8.x hook", async (t) => {
   const root = mkdtempSync(join(tmpdir(), "zaicode-ingress-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const foreign = join(root, ".zcode", "hooks", "saipen-guard.py");
@@ -19,18 +19,20 @@ test("managed ingress never falls back to external hooks or a project-selected e
   const env = { HOME: root, SAIPEN_HOME: "foreign", ZAICODE_INSTALL_ROOT: root, ZAICODE_INSTALL_POLICY: "MANAGED_INSTALL" };
   assert.equal(resolveOperatorIngressHook({ HOME: root }), foreign);
   assert.equal(resolveOperatorIngressHook(env), null);
-  assert.equal(resolveSaipenHome(root, env), join(root, "saipen"));
-  assert.equal(saipenContractHome(root, env), join(root, "saipen"));
+  // SAIPEN 0.x only: a managed suite has no 8.x home, whatever the project state or SAIPEN_HOME say.
+  assert.equal(resolveSaipenHome(root, env), null);
+  assert.equal(saipenContractHome(root, env), null);
   const result = await attemptOperatorIngress({ text: "hello", messageId: "m", sessionId: "s", projectPath: root, env });
   assert.equal(result.delivered, false);
   assert.equal(result.sealed, false);
   const local = join(root, ".zaicode", "home", ".zcode", "hooks");
   mkdirSync(local, { recursive: true });
   writeFileSync(join(local, "saipen-guard.py"), "");
-  assert.equal(resolveOperatorIngressHook(env), join(local, "saipen-guard.py"));
+  // A guard hook an older suite left in the agent home is not used either.
+  assert.equal(resolveOperatorIngressHook(env), null);
 });
 
-test("managed suite discovers bundled SAIPEN-activated skills (caveman) from private suite home without polluting user profile", async (t) => {
+test("managed suite discovers skills from the private suite home without polluting the user profile", async (t) => {
   const root = mkdtempSync(join(tmpdir(), "zaicode-managed-skills-"));
   const emptyHome = join(root, "empty-user-home");
   const project = join(root, "project");

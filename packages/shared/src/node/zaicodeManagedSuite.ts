@@ -1,21 +1,20 @@
 import { existsSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 
-/** Launcher contract. Compute every private path from one absolute install root. */
+/**
+ * Launcher contract. Compute every private path from one absolute install root.
+ * SAIPEN is the pinned 0.x saipen.exe in the per-user home (resolveSaipen0Executable):
+ * a managed suite has no SAIPEN 8.x home, launcher or guard hook of its own.
+ */
 export function managedSuitePaths(root: string) {
-  const home = join(root, "saipen");
   const scripts = join(root, ".venv", "Scripts");
   const profile = join(root, ".zaicode", "home");
   return {
     profile,
     routerData: join(root, ".zaicode", "router"),
-    home,
     python: join(scripts, "python.exe"),
-    hook: join(profile, ".zcode", "hooks", "saipen-guard.py"),
-    launcher: join(home, "bin", "saipen.cmd"),
     mail: join(scripts, "saimail-local.exe"),
     path: [
-      join(home, "bin"),
       scripts,
       join(root, ".tools", "git", "cmd"),
       join(root, ".tools", "node"),
@@ -55,15 +54,15 @@ export function saipenChildEnvironment(env: NodeJS.ProcessEnv = process.env): No
  * The legacy (8.x) launcher inside an explicit SAIPEN_HOME, or null.
  * SAIPEN 8.x is retired: there is no machine-wide fallback any more, so a
  * restored machine-wide 8.x install (ProgramData) is never picked up behind the operator's
- * back. SAIPEN 0.0.1 is reached by its own path (resolveSaipen0Executable).
+ * back, and a managed suite has none at all. SAIPEN 0.0.1 is reached by its own
+ * path (resolveSaipen0Executable).
  */
 export function resolveSaipenLauncher(
   home: string | null,
   platform: NodeJS.Platform = process.platform,
   env: NodeJS.ProcessEnv = process.env,
 ): string | null {
-  const managed = managedSuiteFromEnv(env);
-  if (managed) return existsSync(managed.launcher) ? managed.launcher : null;
+  if (managedSuiteFromEnv(env)) return null;
   const name = platform === "win32" ? "saipen.cmd" : "saipen";
   if (home) {
     const candidate = join(home, "bin", name);

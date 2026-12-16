@@ -23,8 +23,8 @@ export function saipenContractHome(
   projectRoot: string | undefined,
   env: NodeJS.ProcessEnv = process.env,
 ): string | null {
-  const managed = managedSuiteFromEnv(env);
-  if (managed) return managed.home;
+  // A managed suite carries SAIPEN 0.x only: no 8.x home with STYLE.md / EXECUTION.md.
+  if (managedSuiteFromEnv(env)) return null;
   const stateHome = projectRoot ? saipenHomeFromState(join(projectRoot, ".saipen", "STATE.md")) : null;
   return stateHome ?? (env.SAIPEN_HOME?.trim() || null);
 }

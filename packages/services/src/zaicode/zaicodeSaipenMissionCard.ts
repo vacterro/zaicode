@@ -47,7 +47,8 @@ export function resolveSaipenRuntimeFromLauncher(
   launcherPath: string,
   home: string | null,
 ): SaipenMissionRuntimeIdentity | null {
-  const managed = managedSuiteFromEnv();
+  // A managed suite carries SAIPEN 0.x only: no 8.x Python runtime to read a mission from.
+  if (managedSuiteFromEnv()) return null;
   const launcherDir = dirname(launcherPath);
   let pythonPath: string | null = null;
   let toolsDir: string | null = null;
@@ -70,12 +71,6 @@ export function resolveSaipenRuntimeFromLauncher(
     }
   } catch {
     // fall through
-  }
-  // 托管安装不采用启动脚本中可能过期的绝对路径，也不回退到机器级 Python。
-  if (managed) {
-    if (!existsSync(managed.python)) return null;
-    pythonPath = managed.python;
-    toolsDir = join(managed.home, "tools");
   }
   if (!toolsDir && home && existsSync(join(home, "tools", "saipen_engine", "context.py"))) {
     toolsDir = join(home, "tools");

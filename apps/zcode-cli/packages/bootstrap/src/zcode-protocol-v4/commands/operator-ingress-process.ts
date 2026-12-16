@@ -13,8 +13,8 @@ export const OPERATOR_INGRESS_HOOK_ENV = "SAIPEN_INGRESS_HOOK";
 
 /** Where the installed ingress hook is, or null when it is not installed. */
 export function resolveOperatorIngressHook(env: NodeJS.ProcessEnv = process.env): string | null {
-  const managed = managedSuiteFromEnv(env);
-  if (managed) return existsSync(managed.hook) ? managed.hook : null;
+  // A managed suite carries SAIPEN 0.x only: there is no 8.x ingress hook to find.
+  if (managedSuiteFromEnv(env)) return null;
   const declared = env[OPERATOR_INGRESS_HOOK_ENV]?.trim();
   if (declared && existsSync(declared)) return declared;
   // The hook is installed into the host's real home (~/.zcode), not into

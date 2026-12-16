@@ -181,7 +181,7 @@ export function readManagedSuiteUpdateComponents(
     {
       id: "saipen",
       title: "SAIPEN",
-      dir: join(root, "saipen"),
+      dir: join(root, "tools", "saipen0"),
       branch: available?.channel ?? "stable",
       version: compVersion("saipen", "unknown"),
       head: commit("saipen"),
