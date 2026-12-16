@@ -75,7 +75,7 @@ import {
   runLauncherDefault,
 } from "./zaicodeSaipenOwnership.js";
 import { projectHasSaipen, projectHasSaipen0 } from "./zaicodeSaipenSwitch.js";
-import { deliverSaipen0Handoff } from "./zaicodeSaipen0Inbox.js";
+import { deliverSaipen0HandoffPreferringSaipen } from "./zaicodeSaipen0Inbox.js";
 
 /**
  * ZAICODE A3 audit service (T-66, SRC-049; Wave 5 = the Quick3 contract).
@@ -1224,9 +1224,10 @@ export class ZaicodeAuditService implements IZaicodeAuditService {
    * SAIPEN 0.0.1 handoff delivery: the combined audit goes into the project's
    * 0.x inbox (`<project>/audit/ingest/`) as a new UTC-named Markdown file,
    * written atomically and never replacing an existing waiting/taken/archived
-   * name. 0.0.1 has no `audit enqueue` producer API.
+   * name, by SAIPEN's own `saipen handoff send` when the 0.0.1 binary is
+   * installed (0.0.1 has no `audit enqueue` producer API).
    */
-  private publishCombinedSaipen0(campaign: ZaicodeAuditCampaign): { ok: boolean; reason?: string } {
+  private async publishCombinedSaipen0(campaign: ZaicodeAuditCampaign): Promise<{ ok: boolean; reason?: string }> {
     if (!campaign.combined) return { ok: false, reason: "the combined artifact is not durable yet" };
     const owner = zaicodeAuditRemediationOwner(campaign.postAuditPolicy);
     campaign.remediationOwner = owner;
@@ -1295,7 +1296,9 @@ export class ZaicodeAuditService implements IZaicodeAuditService {
       if (wave.resultSha256) waveSha256[wave.waveId] = wave.resultSha256;
     }
 
-    const delivered = deliverSaipen0Handoff({
+    // SAIPEN's own `handoff send` when the 0.0.1 binary is installed; the
+    // standalone no-replace writer only without it.
+    const delivered = await deliverSaipen0HandoffPreferringSaipen({
       projectPath: campaign.workspacePath,
       text: body,
       title: `${campaign.projectName} audit ${runId}`,
@@ -1316,7 +1319,7 @@ export class ZaicodeAuditService implements IZaicodeAuditService {
       layer: null,
       layerSha256: null,
       rel: delivered.rel,
-      idempotent: false,
+      idempotent: delivered.existing === true,
       attemptedAt: generatedAt,
       deliveredAt: new Date().toISOString(),
       failure: null,

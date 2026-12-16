@@ -116,3 +116,160 @@ test("6. the default title comes from the text itself", () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// --- SAIHANDOFF ZAICODE COMPLETE REBIRTH, P1 "SAIHANDOFF producer" ---------
+
+import { spawn as spawnChild } from "node:child_process";
+import { pathToFileURL } from "node:url";
+import {
+  deliverSaipen0HandoffPreferringSaipen,
+  findWaitingSaipen0Handoff,
+} from "../src/zaicode/zaicodeSaipen0Inbox.js";
+import { resolveSaipen0Executable } from "../src/zaicode/zaicodeSaipenV1.js";
+
+const AWKWARD = "\uFEFF# Ülevaade — 監査 🚀\r\nline two\r\n\ttrailing  \n\u0000nul\n";
+
+function ingestFiles(dir: string): string[] {
+  return readdirSync(join(dir, "audit", "ingest")).sort();
+}
+
+test("7. the delivered bytes are the input's exactly (BOM, CRLF, non-ASCII, NUL)", () => {
+  const dir = project();
+  try {
+    const result = deliverSaipen0Handoff({ projectPath: dir, text: AWKWARD, title: "bytes", at: AT });
+    assert.equal(result.ok, true);
+    assert.ok(readFileSync(result.ok ? result.path : "").equals(Buffer.from(AWKWARD, "utf8")));
+    assert.deepEqual(ingestFiles(dir), ["20261215-223126-bytes.md"], "no temporary file survives");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("8. without hard links the exclusive copy never replaces a name another writer took", () => {
+  const dir = project();
+  try {
+    const noLinks = () => {
+      throw Object.assign(new Error("operation not permitted"), { code: "EPERM" });
+    };
+    // A competitor creates the first name between our check and our write.
+    const racing = (from: string, to: string) => {
+      writeFileSync(join(dir, "audit", "ingest", "20261215-223126-race.md"), "competitor");
+      noLinks();
+      void from;
+      void to;
+    };
+    const result = deliverSaipen0Handoff({ projectPath: dir, text: "mine\n", title: "race", at: AT, link: racing });
+    assert.equal(result.ok, true);
+    assert.equal(result.ok ? result.name : "", "20261215-223126-race-2");
+    assert.equal(readFileSync(join(dir, "audit", "ingest", "20261215-223126-race.md"), "utf8"), "competitor");
+    assert.equal(readFileSync(join(dir, "audit", "ingest", "20261215-223126-race-2.md"), "utf8"), "mine\n");
+    assert.deepEqual(ingestFiles(dir).filter((f) => f.startsWith(".")), []);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("9. a retry of a delivery that already happened is recognized, not repeated", () => {
+  const dir = project();
+  try {
+    const first = deliverSaipen0Handoff({ projectPath: dir, text: "same\n", title: "retry", at: AT });
+    const again = deliverSaipen0Handoff({ projectPath: dir, text: "same\n", title: "retry", at: AT });
+    assert.equal(again.ok && again.existing, true);
+    assert.equal(again.ok ? again.path : "", first.ok ? first.path : "x");
+    assert.deepEqual(ingestFiles(dir), ["20261215-223126-retry.md"]);
+    assert.equal(findWaitingSaipen0Handoff(dir, "other\n"), null);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("10. concurrent writers (separate processes, same name) each keep their own file, bytes intact", async () => {
+  const dir = project();
+  const moduleUrl = pathToFileURL(join(process.cwd(), "src", "zaicode", "zaicodeSaipen0Inbox.ts")).href;
+  try {
+    const writers = 8;
+    const runs = Array.from({ length: writers }, (_, i) =>
+      new Promise<string>((resolveRun, reject) => {
+        const code =
+          `const m = await import(${JSON.stringify(moduleUrl)});` +
+          `const r = m.deliverSaipen0Handoff({ projectPath: ${JSON.stringify(dir)}, text: "writer ${i}\\n", title: "burst", at: new Date(${AT.getTime()}) });` +
+          `process.stdout.write(JSON.stringify(r));`;
+        const child = spawnChild(process.execPath, ["--import", "tsx", "--input-type=module", "-e", code], { stdio: ["ignore", "pipe", "pipe"] });
+        let out = "";
+        let err = "";
+        child.stdout.on("data", (c) => (out += String(c)));
+        child.stderr.on("data", (c) => (err += String(c)));
+        child.once("close", (status) => (status === 0 ? resolveRun(out) : reject(new Error(err))));
+      }),
+    );
+    const results = (await Promise.all(runs)).map((out) => JSON.parse(out));
+    assert.ok(results.every((r) => r.ok), JSON.stringify(results));
+    const names = new Set(results.map((r) => r.name));
+    assert.equal(names.size, writers, "every writer got its own name");
+    const files = ingestFiles(dir);
+    assert.equal(files.length, writers, files.join(","));
+    const bodies = files.map((f) => readFileSync(join(dir, "audit", "ingest", f), "utf8")).sort();
+    assert.deepEqual(bodies, Array.from({ length: writers }, (_, i) => `writer ${i}\n`).sort());
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("11. SAIPEN's own `handoff send` is preferred; a failing binary is a failure, never a silent fallback", async () => {
+  const dir = project();
+  try {
+    const calls: string[][] = [];
+    const delivered = await deliverSaipen0HandoffPreferringSaipen(
+      { projectPath: dir, text: "via saipen\n", title: "pref" },
+      {
+        exe: "C:/x/saipen.exe",
+        run: async (_exe, args, _cwd, stdin) => {
+          calls.push(args);
+          const path = join(dir, "audit", "ingest", "20261216-000000-pref.md");
+          writeFileSync(path, stdin);
+          return `delivered: ${path}\n`;
+        },
+      },
+    );
+    assert.equal(delivered.ok && delivered.via, "saipen");
+    assert.deepEqual(calls[0]!.slice(0, 2), ["handoff", "send"]);
+    assert.deepEqual(calls[0]!.slice(3), ["-", "--title", "pref"]);
+
+    const failed = await deliverSaipen0HandoffPreferringSaipen(
+      { projectPath: dir, text: "lock timeout\n", title: "busy" },
+      { exe: "C:/x/saipen.exe", run: async () => { throw new Error("exited 1: audit/ingest/.lock is held"); } },
+    );
+    assert.equal(failed.ok, false);
+    assert.deepEqual(ingestFiles(dir), ["20261216-000000-pref.md"], "no fallback write behind a failing SAIPEN");
+
+    const lying = await deliverSaipen0HandoffPreferringSaipen(
+      { projectPath: dir, text: "the real text\n", title: "lie" },
+      { exe: "C:/x/saipen.exe", run: async () => `delivered: ${join(dir, "audit", "ingest", "20261216-000000-pref.md")}\n` },
+    );
+    assert.equal(lying.ok, false, "a claimed path holding other bytes is not a delivery");
+
+    const none = await deliverSaipen0HandoffPreferringSaipen({ projectPath: dir, text: "no binary\n", title: "nobin", at: AT }, { exe: null });
+    assert.equal(none.ok && none.via, "fallback");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+const REAL_EXE = resolveSaipen0Executable();
+test("12. with the installed 0.0.1 binary: verbatim bytes, and concurrent sends never collide", { skip: REAL_EXE ? false : "saipen 0.0.1 binary not installed" }, async () => {
+  const dir = project();
+  try {
+    const one = await deliverSaipen0HandoffPreferringSaipen({ projectPath: dir, text: AWKWARD.replace("\u0000", ""), title: "real" });
+    assert.equal(one.ok && one.via, "saipen", JSON.stringify(one));
+    const burst = await Promise.all(
+      Array.from({ length: 6 }, (_, i) => deliverSaipen0HandoffPreferringSaipen({ projectPath: dir, text: `burst ${i}\n`, title: "burst" })),
+    );
+    assert.ok(burst.every((r) => r.ok && r.via === "saipen"), JSON.stringify(burst));
+    const names = new Set(burst.map((r) => (r.ok ? r.name : "")));
+    assert.equal(names.size, 6);
+    const files = ingestFiles(dir).filter((f) => f.endsWith(".md"));
+    assert.equal(files.length, 7);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
