@@ -213,6 +213,16 @@ test("payload scan leaves no temporary extraction behind", { skip: !sevenZip && 
   assert.deepEqual(spawnSync(process.execPath, ["-e", `console.log(require('fs').readdirSync(${JSON.stringify(work)}).length)`], { encoding: "utf8" }).stdout.trim(), "0");
 });
 
+test("findSevenZip reads Windows variables case-insensitively from a copied env", () => {
+  const want = join("C:\\Program Files", "7-Zip", "7z.exe");
+  const exists = (file) => file === want;
+  // Git Bash exports PROGRAMFILES; a spread copy of process.env keeps that case.
+  assert.equal(findSevenZip({ env: { PROGRAMFILES: "C:\\Program Files" }, platform: "win32", exists }), want);
+  assert.equal(findSevenZip({ env: { ProgramFiles: "C:\\Program Files" }, platform: "win32", exists }), want);
+  assert.equal(findSevenZip({ env: { zaicode_7z: want }, platform: "win32", exists }), want);
+  assert.equal(findSevenZip({ env: {}, platform: "win32", exists }), null);
+});
+
 test("hashTree lists nested files with forward-slash paths", async (t) => {
   const root = scratch(t);
   writeTree(root, { "a/b/c.txt": "c", "d.txt": "d" });

@@ -89,10 +89,18 @@ export function findSevenZip({
   platform = process.platform,
   exists = existsSync,
 } = {}) {
+  // A copied env (bundle-zaicode passes one) is a plain object: its keys keep the
+  // case the parent shell gave them (Git Bash exports PROGRAMFILES), so look up
+  // Windows variable names case-insensitively as Windows itself does.
+  const read = (name) => {
+    if (platform !== "win32") return env[name];
+    const key = Object.keys(env).find((candidate) => candidate.toUpperCase() === name.toUpperCase());
+    return key === undefined ? undefined : env[key];
+  };
   const candidates = [];
-  if (env.ZAICODE_7Z) candidates.push(env.ZAICODE_7Z);
+  if (read("ZAICODE_7Z")) candidates.push(read("ZAICODE_7Z"));
   if (platform === "win32") {
-    for (const base of [env.ProgramFiles, env.ProgramW6432, env["ProgramFiles(x86)"]]) {
+    for (const base of [read("ProgramFiles"), read("ProgramW6432"), read("ProgramFiles(x86)")]) {
       if (base) candidates.push(join(base, "7-Zip", "7z.exe"));
     }
   } else {
