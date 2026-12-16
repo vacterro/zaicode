@@ -72,6 +72,7 @@ test("1. an open autonomous goal is RUNNABLE for the Director, with the v1 facts
   assert.equal(mission.autonomy?.next_action, "wire the lexer");
   assert.deepEqual(mission.autonomy?.workable_work, ["T1", "T2"]);
   assert.equal(mission.autonomy?.verdict, "RUN_WORK");
+  assert.deepEqual(mission.inbox, { pending: ["h1", "h2"], taken: [] });
   const disp = classifySaipenMissionDisposition(mission);
   assert.equal(disp.kind, "RUNNABLE");
   assert.equal(disp.kind === "RUNNABLE" ? disp.ticketId : "", "g1");

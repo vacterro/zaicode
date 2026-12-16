@@ -227,6 +227,7 @@ export function saipen0MissionSnapshotFrom(
     autonomy: saipen0AutonomyFrom(snapshot, decision),
     authority: authorityFrom(snapshot),
     ticketStates: saipenV1TicketStates(snapshot),
+    inbox: { pending: [...snapshot.inbox.pending], taken: [...snapshot.inbox.taken] },
     telemetry: { durationMs: options.durationMs ?? 0, payloadBytes: options.payloadBytes ?? 0, cacheHit: false },
   };
 }
