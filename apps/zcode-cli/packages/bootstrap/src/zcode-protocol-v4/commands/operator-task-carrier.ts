@@ -169,7 +169,8 @@ async function readExistingDelivery(path: string): Promise<OperatorTaskDeliveryR
 const writeAtomicJson = writeAtomicJsonFile;
 
 export function hasSaipenProjectMemory(projectPath: string): boolean {
-  return Boolean(projectPath?.trim()) && existsSync(join(projectPath, ".saipen"));
+  // `.saipen0/` (SAIPEN 0.0.1) wins over the retired 8.x `.saipen/`.
+  return Boolean(projectPath?.trim()) && !existsSync(join(projectPath, ".saipen0")) && existsSync(join(projectPath, ".saipen"));
 }
 
 /**

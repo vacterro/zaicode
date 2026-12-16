@@ -23,6 +23,7 @@
 // process preserves declared carriers. Only classified real-user submissions
 // supply operatorText for a fresh request-local file; automatic/model calls
 // declare no new carrier.
+import { managedSuiteFromEnv, resolveSaipenLauncher, saipenChildEnvironment } from "@zcode/shared/node";
 import { spawn, execFile } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -164,10 +165,16 @@ export class SaipenContinueUnavailableError extends Error {
   }
 }
 
-/** Does this project carry SAIPEN memory? Necessary, never sufficient. */
+/**
+ * Does this project carry SAIPEN 8.x memory? Necessary, never sufficient.
+ * A project with a SAIPEN 0.0.1 store (`.saipen0/`) is not an 8.x project:
+ * the retired protocol must not drive it, even when an old `.saipen/` folder
+ * is still lying beside the 0.x store.
+ */
 export function hasSaipenProjectMemory(workspacePath: string): boolean {
   if (!workspacePath) return false;
   try {
+    if (existsSync(join(workspacePath, ".saipen0"))) return false;
     return existsSync(join(workspacePath, SAIPEN_PROJECT_MEMORY_DIR));
   } catch {
     return false;
@@ -203,6 +210,8 @@ export function resolveSaipenHome(
   projectPath: string,
   env: NodeJS.ProcessEnv = process.env,
 ): string | null {
+  const managed = managedSuiteFromEnv(env);
+  if (managed) return managed.home;
   const fromEnv = env.SAIPEN_HOME?.trim();
   if (fromEnv) return fromEnv;
   try {
@@ -214,22 +223,7 @@ export function resolveSaipenHome(
   }
 }
 
-/** The launcher inside SAIPEN_HOME, with the machine installation as fallback. */
-export function resolveSaipenLauncher(
-  home: string | null,
-  platform: NodeJS.Platform = process.platform,
-): string | null {
-  const name = platform === "win32" ? "saipen.cmd" : "saipen";
-  if (home) {
-    const candidate = join(home, "bin", name);
-    if (existsSync(candidate)) return candidate;
-  }
-  if (platform === "win32") {
-    const machine = `C:\\ProgramData\\SAI\\SAIPEN\\bin\\${name}`;
-    if (existsSync(machine)) return machine;
-  }
-  return null;
-}
+export { resolveSaipenLauncher };
 
 /**
  * The launcher's `--json` answer, or a typed failure; never a fabricated verdict.
@@ -358,7 +352,7 @@ function runLauncherProcess(
     );
   }
   const isWindows = process.platform === "win32";
-  const childEnv: NodeJS.ProcessEnv = { ...env };
+  const childEnv: NodeJS.ProcessEnv = { ...saipenChildEnvironment(env) };
   applyWindowsPythonNoWindowEnv(childEnv);
   // A `.cmd` launcher is a shell script: Node refuses to start one directly
   // (shell-injection hardening), so cmd.exe gets it as its own argv entry and
@@ -474,7 +468,7 @@ export async function runSaipenContinueLauncher(
   } = {},
 ): Promise<SaipenContinueAnswer> {
   const env = options.env ?? process.env;
-  const launcher = resolveSaipenLauncher(resolveSaipenHome(projectPath, env));
+  const launcher = resolveSaipenLauncher(resolveSaipenHome(projectPath, env), process.platform, env);
   if (!launcher) {
     throw new SaipenContinueUnavailableError(
       "no SAIPEN launcher resolved: set SAIPEN_HOME or initialize .saipen/ with saipen_home",
