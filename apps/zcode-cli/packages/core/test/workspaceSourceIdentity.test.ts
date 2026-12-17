@@ -369,8 +369,16 @@ test("T32: a non-Git workspace obeys its own .gitignore files, root and nested",
     await differs("a nested negation brings the file back");
     write("tool/keep.tmp", "source\n");
     await same("back to the first tree");
+    rmSync(join(root, "src/cache.tmp"));
+    rmSync(join(root, "logs"), { recursive: true });
+    rmSync(join(root, "tool/state.json"));
+    const clean = await identity();
     write(".gitignore", "/logs/\n");
-    await differs("the ignore policy is itself source");
+    assert.notEqual(await identity(), clean, "the ignore policy is itself source, with the same files in scope");
+    write(".gitignore", ".*\n");
+    const selfIgnoring = await identity();
+    write(".gitignore", ".*\n# the same rule, another policy file\n");
+    assert.notEqual(await identity(), selfIgnoring, "a .gitignore that matches itself is still hashed");
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -403,5 +411,19 @@ test("T823: a workspace that cannot be authoritative is refused before any byte 
   } finally {
     rmSync(plain, { recursive: true, force: true });
     rmSync(tracked, { recursive: true, force: true });
+  }
+});
+
+test("T32: an ignored entry past the file cap does not make the scan incomplete", async () => {
+  const root = mkdtempSync(join(tmpdir(), "zcode-source-ignore-cap-"));
+  try {
+    writeFileSync(join(root, ".gitignore"), "z-*.log\n", "utf8");
+    writeFileSync(join(root, "a.py"), "VALUE = 1\n", "utf8");
+    writeFileSync(join(root, "z-run.log"), "noise\n", "utf8");
+    const scan = await collectWorkspaceSourceIdentity(root, { maxFiles: 2 });
+    assert.equal(scan.files, 2, "the policy and the one source file");
+    assert.equal(scan.authoritative, true, "every file in scope was hashed");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
   }
 });

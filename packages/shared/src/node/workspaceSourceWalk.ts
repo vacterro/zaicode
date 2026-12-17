@@ -68,11 +68,15 @@ export async function walkSourceFiles(
     for (const entry of entries) {
       signal?.throwIfAborted();
       if (options.stopAtLimitation && limitations.length > 0) return;
+      // The policy is source even when its own rules match it, and an entry it
+      // ignores is no file in scope, so it cannot be one past the cap either.
+      const policy = entry.isFile() && entry.name === ".gitignore";
+      if (!policy && scopes.length > 0 && isIgnoredByProject(scopes, join(directory, entry.name), entry.isDirectory()))
+        continue;
       if (files.length >= options.maxFiles) {
         limitations.push("file-cap-reached");
         return;
       }
-      if (scopes.length > 0 && isIgnoredByProject(scopes, join(directory, entry.name), entry.isDirectory())) continue;
       if (entry.isSymbolicLink()) {
         limitations.push(`symlink-skipped:${toPosix(relative(root, join(directory, entry.name)))}`);
         continue;
