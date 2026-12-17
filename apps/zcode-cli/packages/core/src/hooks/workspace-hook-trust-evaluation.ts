@@ -19,6 +19,12 @@ export function evaluateWorkspaceHookEntry(input: {
   persistentRecords: ReadonlyMap<string, WorkspaceHookTrustRecord>;
   revokedKeys: ReadonlySet<string>;
   storeStatus: WorkspaceHookTrustStoreStatus;
+  /**
+   * SAIPEN's own continuity hook (`isManagedSaipenHook`): admitted without a
+   * prompt under `user_decides`; deny, a corrupt store, `allow_trusted_only`
+   * and an explicit revoke still win.
+   */
+  managed?: boolean;
 }): WorkspaceHookEffectiveState {
   const { entry, snapshot, policy } = input;
   const key = trustKey(snapshot.workspaceIdentity, entry.hookDeclarationDigest);
@@ -35,6 +41,8 @@ export function evaluateWorkspaceHookEntry(input: {
     trustState = "trusted_persistent";
   } else if (input.revokedKeys.has(key)) {
     trustState = "revoked";
+  } else if (input.managed) {
+    trustState = "trusted_persistent";
   } else if (hasStaleSlotRecord(snapshot, entry, input.persistentRecords.values())) {
     trustState = "stale_digest";
   } else {

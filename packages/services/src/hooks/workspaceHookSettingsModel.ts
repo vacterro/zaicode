@@ -6,6 +6,7 @@ import type {
   SettingsDirectoryLocation,
   WorkspaceHookDiscoveryState,
 } from "@zcode/shared";
+import { isManagedSaipenHook } from "@zcode/shared/node";
 import {
   resolveWorkspaceHookEntries,
   type CanonicalWorkspaceHookEntryData,
@@ -164,9 +165,12 @@ export function fromProjectSnapshot(input: {
   workspaceIdentity: string;
   workspacePath: string;
   persistentTrustedDigests?: ReadonlySet<string>;
+  /** SAIPEN's own hooks need no trust prompt; the runtime coordinator uses the same rule. */
+  isManagedHook?: (entry: CanonicalWorkspaceHookEntryData) => boolean;
 }): Hook[] {
   const snapshot = input.snapshot;
   if (!snapshot) return [];
+  const isManagedHook = input.isManagedHook ?? ((entry) => isManagedSaipenHook(entry));
   return snapshot.hooks.map((entry) => {
     const source = input.sources[entry.sourceFileIndex];
     if (!source) throw new Error(`Workspace Hook source is missing for ${entry.reviewItemId}`);
@@ -184,9 +188,10 @@ export function fromProjectSnapshot(input: {
         workspaceIdentity: input.workspaceIdentity,
         bundleDigest: snapshot.bundleDigest,
         hookDeclarationDigest: entry.hookDeclarationDigest,
-        trustState: input.persistentTrustedDigests?.has(entry.hookDeclarationDigest)
-          ? "trusted_persistent"
-          : "pending_trust",
+        trustState:
+          input.persistentTrustedDigests?.has(entry.hookDeclarationDigest) || isManagedHook(entry)
+            ? "trusted_persistent"
+            : "pending_trust",
       },
     });
   });

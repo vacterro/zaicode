@@ -57,3 +57,9 @@ export {
   type SaipenV1ReadOptions,
   type SaipenV1ReadResult,
 } from "./node/saipenV1Reader.js";
+export {
+  isManagedSaipenHook,
+  SAIPEN_MANAGED_HOOK_EVENTS,
+  type SaipenManagedHookCandidate,
+  type SaipenManagedHookOptions,
+} from "./node/saipenManagedHook.js";

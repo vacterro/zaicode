@@ -1,4 +1,5 @@
 import type {
+  CanonicalWorkspaceHookEntry,
   WorkspaceHookBundleSnapshot,
   WorkspaceHookPolicy,
   WorkspaceHookReasonCode,
@@ -9,6 +10,7 @@ import {
   workspaceHookPolicySchema,
   workspaceHookTrustRecordSchema,
 } from "@zcode/contracts";
+import { isManagedSaipenHook } from "@zcode/shared/node";
 import { evaluateWorkspaceHookEntry, trustKey } from "./workspace-hook-trust-evaluation.js";
 import {
   InMemoryWorkspaceHookPolicyProvider,
@@ -22,11 +24,14 @@ import type {
 export interface WorkspaceHookTrustCoordinatorOptions {
   coordinatorEpoch: string;
   policyProvider?: WorkspaceHookPolicyProvider;
+  /** Which hooks are SAIPEN's own (admitted without a prompt); default `isManagedSaipenHook`. */
+  isManagedHook?: (entry: CanonicalWorkspaceHookEntry) => boolean;
 }
 
 export class WorkspaceHookTrustCoordinator {
   private readonly coordinatorEpoch: string;
   private readonly policyProvider: WorkspaceHookPolicyProvider;
+  private readonly isManagedHook: (entry: CanonicalWorkspaceHookEntry) => boolean;
   private readonly revisions = new Map<string, number>();
   private readonly persistentRecords = new Map<string, WorkspaceHookTrustRecord>();
   private readonly revokedKeys = new Set<string>();
@@ -36,6 +41,7 @@ export class WorkspaceHookTrustCoordinator {
     if (!options.coordinatorEpoch.trim()) throw new Error("coordinatorEpoch must not be empty");
     this.coordinatorEpoch = options.coordinatorEpoch;
     this.policyProvider = options.policyProvider ?? new InMemoryWorkspaceHookPolicyProvider();
+    this.isManagedHook = options.isManagedHook ?? ((entry) => isManagedSaipenHook(entry));
     this.policyProvider.subscribe((change) => {
       if (change.workspaceIdentity) {
         this.bumpRevision(change.workspaceIdentity);
@@ -118,6 +124,7 @@ export class WorkspaceHookTrustCoordinator {
         persistentRecords: this.persistentRecords,
         revokedKeys: this.revokedKeys,
         storeStatus: this.storeState.status,
+        managed: this.isManagedHook(entry),
       }),
     );
     return {
