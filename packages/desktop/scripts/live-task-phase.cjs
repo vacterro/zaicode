@@ -6,6 +6,7 @@ const path = require("node:path");
 const { STUB_MODEL_ID, STUB_PROVIDER_ID } = require("./verify-t427-audit-autopilot.cjs");
 const { openZaicodePage, storedAutopilot } = require("./director-operator-steps.cjs");
 const { check, open, until } = require("./live-session-harness.cjs");
+const { clickableAtCenter } = require("./zaicode-surface.cjs");
 
 const AGENT_ID = "zaicode-agent:live-implementer";
 
@@ -44,8 +45,31 @@ const jobsOf = (profile, word) =>
 
 const ENDED = ["completed", "failed", "cancelled"];
 
+/**
+ * Notifications stay until they are dismissed, and in a narrow window the inspector of
+ * the selected task lies over the queue: either can cover a button. As an operator
+ * would, the driver dismisses the notifications or closes the inspector first, then
+ * clicks the button itself.
+ */
+async function clickFree(locator, label) {
+  const page = locator.page();
+  const dismiss = page.getByRole("button", { name: "Dismiss all", exact: true }).first();
+  // A single card has no "Dismiss all", only its own close button.
+  const card = page.locator("[data-zaicode-toast-close]").first();
+  const inspector = page.locator('[data-zaicode-inspector-overlay="open"] > button').first();
+  const free = await until(`${label} is not covered`, async () => {
+    const hit = await clickableAtCenter(locator);
+    if (hit) return hit;
+    if (await dismiss.isVisible().catch(() => false)) await dismiss.click().catch(() => undefined);
+    else if (await card.isVisible().catch(() => false)) await card.click().catch(() => undefined);
+    else if (await inspector.isVisible().catch(() => false)) await inspector.click().catch(() => undefined);
+    return null;
+  }, 60_000);
+  await free.click();
+}
+
 async function addTask(page, text) {
-  await page.getByRole("button", { name: "New task", exact: true }).last().click();
+  await clickFree(page.getByRole("button", { name: "New task", exact: true }), "New task");
   await page.locator('textarea[placeholder^="What should be done?"]').fill(text);
   await page.getByRole("button", { name: "Add task", exact: true }).click();
 }
@@ -91,7 +115,7 @@ async function taskPhase(ctx) {
   const failed = await settled("ACC-FAIL");
   check("T31 A3 a refused task ends as failed, with its reason", failed.status === "failed" && Boolean(failed.error), failed);
   fs.writeFileSync(path.join(project, "repaired.txt"), "yes\n");
-  await rowButton(page, "ACC-FAIL", "Retry").click();
+  await clickFree(rowButton(page, "ACC-FAIL", "Retry"), "Retry of ACC-FAIL");
   await until("the retry is a task of its own or a second attempt", () => {
     const jobs = jobsOf(profile, "ACC-FAIL");
     return jobs.length > 1 || jobs[0].attempt > failed.attempt;
@@ -101,7 +125,7 @@ async function taskPhase(ctx) {
 
   await addTask(page, "ACC-HANG runs until it is stopped");
   const hanging = await until("the long task reaches the model", () => model.agent().find((request) => request.text.includes("ACC-HANG")), 60_000);
-  await rowButton(page, "ACC-HANG", "Stop").click();
+  await clickFree(rowButton(page, "ACC-HANG", "Stop"), "Stop of ACC-HANG");
   const stopped = await settled("ACC-HANG");
   await until("the stopped worker lets its request go", () => hanging.closed, 30_000);
   const asked = model.agent().filter((request) => request.text.includes("ACC-HANG")).length;
@@ -117,7 +141,7 @@ async function taskPhase(ctx) {
   await page.waitForTimeout(8_000);
   const waiting = jobsOf(profile, "ACC-WAIT")[0];
   check("T31 A3 with Autopilot off the operator's task waits", !waiting.startedAt && !ENDED.includes(waiting.status), waiting);
-  await rowButton(page, "ACC-WAIT", "Run").click();
+  await clickFree(rowButton(page, "ACC-WAIT", "Run"), "Run of ACC-WAIT");
   const byHand = await settled("ACC-WAIT");
   check("T31 A3 Run starts it all the same", byHand.status === "completed" && storedAutopilot(profile) === "0", byHand);
 }

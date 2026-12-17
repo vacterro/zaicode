@@ -34,12 +34,12 @@ const { STUB_MODEL_ID, STUB_PROVIDER_ID, shutdown, writeStubProviderConfig } =
 const { submitTurn } = require("./verify-director-actual-executor-e2e.cjs");
 const { openDirectorModelField, openZaicodePage } = require("./director-operator-steps.cjs");
 const { taskPhase, taskScript } = require("./live-task-phase.cjs");
+const { goalPhases } = require("./live-goal-phase.cjs");
 const {
   check,
   checks,
   clearChat,
   count,
-  crash,
   installSaipen,
   makeProfile,
   newSession,
@@ -57,6 +57,10 @@ const {
 const BRIEF = "# SAIPEN 0.0.1 | project ";
 const CC = "SAIPEN cc: resume the goal ";
 const STOP_HOOK = " is still open: ";
+/** Whether the request carries this operator message as a turn of the conversation. */
+const saidInChat = (request, text) =>
+  request.messages.some((message) => message.role === "user" &&
+    (typeof message.content === "string" ? message.content : (message.content ?? []).map((part) => part.text ?? "").join("")).trim() === text);
 async function saipenPhase(ctx) {
   const { profile, project, model } = ctx;
   const saipen = installSaipen(project);
@@ -90,9 +94,12 @@ async function saipenPhase(ctx) {
   check("T18 CONTINUE resumes this goal", cc.includes(CC + goal), { cc: count(cc, CC) });
 
   await clearChat(page);
-  const cleared = (await turn(page, model, () => resume.click(), "CONTINUE after CLEAR")).at(-1).text;
-  // The empty chat is read from the request itself: the first turn must be gone from it.
-  check("T18 cc after CLEAR resumes the same goal", cleared.includes(CC + goal) && count(cleared, BRIEF) === 1 && !cleared.includes("ACC-ONE"), { cc: count(cleared, CC), briefs: count(cleared, BRIEF), firstTurnKept: cleared.includes("ACC-ONE") });
+  const clearedRequest = (await turn(page, model, () => resume.click(), "CONTINUE after CLEAR")).at(-1);
+  const cleared = clearedRequest.text;
+  // The empty chat is read from the request itself: the first turn is gone from the
+  // conversation. (SAIPEN's brief may still quote it among the goal's operator messages.)
+  const firstTurnKept = saidInChat(clearedRequest, "ACC-ONE hello");
+  check("T18 cc after CLEAR resumes the same goal", cleared.includes(CC + goal) && count(cleared, BRIEF) === 1 && !firstTurnKept, { cc: count(cleared, CC), briefs: count(cleared, BRIEF), firstTurnKept });
 
   await shutdown(ctx.app);
   ctx.app = await open(profile, project);
@@ -105,6 +112,9 @@ async function saipenPhase(ctx) {
   // carries the summary (proof it ran) and the brief again, exactly once.
   const before = model.requests.length;
   await typeAndSend(page, "/compact");
+  // Enter on a slash command first turns it into the command chip; the next Enter sends it.
+  await page.waitForTimeout(1_500);
+  if (model.requests.length === before) await page.keyboard.press("Enter");
   await until("the compaction asks the model", () => model.requests.length > before, 60_000);
   await until("the compaction ends", async () =>
     model.requests.at(-1).closed && !(await stopButton(page).isVisible().catch(() => false)), 120_000);
@@ -154,8 +164,14 @@ async function hooksPhase(ctx) {
   ctx.app = await open(profile, project);
   const { page } = ctx.app;
   const plain = await turn(page, model, () => submitTurn(page, "ACC-PLAIN hello"), "untrusted hook");
-  const mentions = [...new Set(plain[0].text.match(/.{0,60}SAIPEN.{0,60}/g) ?? [])];
-  check("T18 plain project: one request, nothing of SAIPEN in it", plain.length === 1 && mentions.length === 0, { requests: plain.length, mentions: mentions.slice(0, 4) });
+  // The product's own system prompt explains SAIPEN in every ZAICODE session ("without such
+  // a store this is a plain project"); what must not reach a plain project is SAIPEN's brief,
+  // its continuation, or anything of it in the conversation.
+  const conversation = JSON.stringify(plain[0].messages.filter((message) => message.role !== "system"));
+  const mentions = [...new Set(conversation.match(/.{0,60}SAIPEN.{0,60}/g) ?? [])];
+  check("T18 plain project: one request, no brief, nothing of SAIPEN in the conversation",
+    plain.length === 1 && count(plain[0].text, BRIEF) === 0 && count(plain[0].text, STOP_HOOK) === 0 && mentions.length === 0,
+    { requests: plain.length, briefs: count(plain[0].text, BRIEF), mentions: mentions.slice(0, 4) });
   check("T18 plain project: no SAIPEN strip", (await page.locator("[data-zaicode-saipen-strip], [data-testid=zaicode-saipen-live-status-strip]").count()) === 0);
   check("order 9: an untrusted hook never runs", runs() === 0, { runs: runs() });
   check("order 9: the app says a hook waits for trust", (await page.getByTestId("v4-workspace-hook-pending-banner").count()) > 0);
@@ -254,70 +270,6 @@ async function timelinePhase(ctx) {
   check("T34 no jump while older rows load", jumps.length === 0, jumps.slice(0, 5));
 }
 
-/** The stored goals of the profile. */
-function storedGoals(profile) {
-  const { DatabaseSync } = require("node:sqlite");
-  const db = new DatabaseSync(path.join(profile, ".zcode", "cli", "db", "db.sqlite"), { readOnly: true });
-  try {
-    return db.prepare("SELECT target_id AS id, status, objective, pause_origin AS pausedBy FROM session_target").all()
-      .filter((row) => row.objective.includes("ACC-GOAL"));
-  } finally {
-    db.close();
-  }
-}
-
-const goalRequests = (model, from) => model.agent().slice(from).filter((request) => request.text.includes("ACC-GOAL"));
-
-async function goalPhase(ctx) {
-  const { profile, project, model } = ctx;
-  installSaipen(project)("init", "--claude");
-  ctx.app = await open(profile, project);
-  let { page } = ctx.app;
-  await turn(page, model, () => submitTurn(page, "ACC-SETUP hello"), "setup turn");
-  await power(page, "on").click();
-  await power(page, "off").waitFor({ timeout: 20_000 });
-  const from = model.agent().length;
-  await typeAndSend(page, "/goal ACC-GOAL finish the fixture");
-  await until("the goal turn reaches the model", () => goalRequests(model, from).length > 0);
-  // The operator's case: the app dies while the goal runs, and the next start parks it.
-  await crash(ctx.app);
-  ctx.app = await open(profile, project);
-  page = ctx.app.page;
-  await openLastSession(page);
-  const parked = await until("the goal is parked", () => storedGoals(profile).find((row) => row.status === "paused"));
-  check("T38 a goal cut by a crash is parked by the system", parked.pausedBy === "system", parked);
-  check("T38 SAIPEN is still off", (await power(page, "off").count()) > 0);
-  const before = model.agent().length;
-  await typeAndSend(page, "cc");
-  await until("cc reaches the model", () => model.agent().length > before);
-  const [row] = storedGoals(profile);
-  check("T38 cc with SAIPEN off takes the parked goal up", row.status === "active" && row.id === parked.id, row);
-}
-
-async function restartPhase(ctx) {
-  const { profile, project, model } = ctx;
-  ctx.app = await open(profile, project, { autoRetry: "on" });
-  let { page } = ctx.app;
-  await turn(page, model, () => submitTurn(page, "ACC-SETUP hello"), "setup turn");
-  let from = model.agent().length;
-  await typeAndSend(page, "/goal ACC-GOAL finish the fixture");
-  for (const [name, leave] of [["an exit", shutdown], ["a crash", crash]]) {
-    await until("the goal turn reaches the model", () => goalRequests(model, from).length > 0);
-    const [before] = storedGoals(profile);
-    await leave(ctx.app);
-    from = model.agent().length;
-    ctx.app = await open(profile, project, { autoRetry: "on" });
-    page = ctx.app.page;
-    const startedAt = Date.now();
-    const again = await until(`the goal goes on after ${name}`, () => goalRequests(model, from)[0], 120_000).catch(() => null);
-    await page.waitForTimeout(6_000);
-    const goals = storedGoals(profile);
-    const seen = { afterSeconds: again && Math.round((again.at - startedAt) / 1000), requests: goalRequests(model, from).length, before, goals };
-    check(`/goal goes on by itself after ${name}, once`, again && seen.requests === 1 && goals.length === 1 && goals[0].status === "active", seen);
-    if (!again) return;
-  }
-}
-
 /** The operator picks a model on the Director's page and starts nothing. */
 async function directorPhase(ctx) {
   const { profile, project } = ctx;
@@ -367,8 +319,7 @@ const PHASES = {
       return { say: "The long turn is done." };
     },
   },
-  goal: { run: goalPhase, script: (text) => (text.includes("ACC-GOAL") ? { stream: 400 } : null) },
-  restart: { run: restartPhase, script: (text) => (text.includes("ACC-GOAL") ? { stream: 400 } : null) },
+  ...goalPhases,
 };
 
 async function main() {
@@ -378,7 +329,7 @@ async function main() {
   const ctx = { profile, project, model: null, app: null };
   let failure = null;
   try {
-    const model = await startModel((text, request) => plan.script?.(text, Object.assign(request, { project })));
+    const model = await startModel((text, request) => plan.script?.(text, Object.assign(request, { project })), { verdict: plan.verdict });
     ctx.model = model;
     writeStubProviderConfig(profile, model.baseUrl);
     await Promise.race([

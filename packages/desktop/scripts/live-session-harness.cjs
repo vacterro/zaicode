@@ -26,8 +26,12 @@ async function until(label, probe, timeoutMs = 90_000) {
   }
 }
 
-/** A loopback model. `script(text, request)` may return { tool }, { stream } or { refuse }; else a short answer. */
-async function startModel(script = () => null) {
+/**
+ * A loopback model. `script(text, request)` may return { tool }, { stream } or { refuse }; else a short answer.
+ * With `verdict`, the goal's completion verifier -- one request, not streamed, that asks for
+ * `{"passed": boolean, ...}` -- gets that verdict back as a model would give it.
+ */
+async function startModel(script = () => null, { verdict } = {}) {
   const requests = [];
   const server = http.createServer((req, res) => {
     if (req.method === "GET") {
@@ -45,6 +49,12 @@ async function startModel(script = () => null) {
       requests.push(request);
       res.on("close", () => { request.closed = true; });
       const base = { id: `live-${requests.length}`, object: "chat.completion.chunk", created: 1, model: body.model };
+      if (verdict && !agent && body.stream !== true && text.includes('\\"passed\\": boolean')) {
+        res.setHeader("Content-Type", "application/json");
+        res.end(JSON.stringify({ ...base, object: "chat.completion",
+          choices: [{ index: 0, message: { role: "assistant", content: JSON.stringify(verdict) }, finish_reason: "stop" }] }));
+        return;
+      }
       const send = (delta, finish = null) =>
         res.write(`data: ${JSON.stringify({ ...base, choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`);
       const plan = agent ? script(text, request) : null;

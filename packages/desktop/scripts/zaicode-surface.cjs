@@ -107,9 +107,13 @@ async function openZaicodeAutomation(page) {
 
 /**
  * A fresh profile speaks the language of the machine. A check that reads words
- * off the screen says so here; the choice is kept for the restarts after it.
+ * off the screen says so here; the choice is kept for the restarts after it,
+ * which then start in English without a reload: a reloaded window is not a fresh
+ * start, and the crash resume, for one, rightly does nothing after a reload.
  */
 async function readZaicodeInEnglish(page) {
+  const already = await page.evaluate(() => localStorage.getItem("zcode-locale-preference") === "en-US");
+  if (already) return;
   await page.evaluate(() => localStorage.setItem("zcode-locale-preference", "en-US"));
   await page.reload();
   await page.waitForFunction(() => Boolean(document.querySelector('[data-workspace-shell="true"]')), null, {
