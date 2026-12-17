@@ -3,6 +3,7 @@ import {
   evaluateA3AutopilotPrecedence,
   zaicodeAuditAutopilotNewCampaign,
   zaicodeAuditAutopilotRollUp,
+  zaicodeDirectorMissionAuthority,
   type ZaicodeA3AutopilotEffectiveStatus,
   type ZaicodeAuditAutopilotCampaign,
   type ZaicodeDirectorChatRequest,
@@ -20,6 +21,7 @@ import type {
 } from "./zaicodeAuditAutopilotPorts.js";
 import { collectDirectorLiveEvents, runDirectorModelChatNonBlocking } from "./zaicodeDirectorChat.js";
 import { buildDirectorConversations } from "./zaicodeDirectorConversations.js";
+import { reopenProjectForDirectorReview } from "./zaicodeDirectorAutopilotHelpers.js";
 import { listDirectorHandoffArtifacts, loadDirectorHandoffArtifact } from "./zaicodeDirectorHandoff.js";
 import { queryDirectorHistoryStore } from "./zaicodeDirectorHistoryStore.js";
 
@@ -220,7 +222,21 @@ export async function toggleProjectAutopilotEnabled(
   let grantAnswer: ZaicodeAuditAutopilotGrantAnswer = { granted: false, detail: "not verified" };
   if (enabled) {
     try {
-      grantAnswer = await deps.readGrant(workspacePath);
+      // The switch itself is the authority, so judge the mission as it stands
+      // once this project is on.
+      grantAnswer = await deps.readGrant(
+        workspacePath,
+        zaicodeDirectorMissionAuthority(
+          {
+            ...campaign,
+            projects: campaign.projects.map((entry) =>
+              entry.workspaceKey === workspaceKey ? { ...entry, autopilotEnabled: true } : entry,
+            ),
+          },
+          workspaceKey,
+          at,
+        ),
+      );
     } catch (err) {
       grantAnswer = { granted: false, detail: errorText(err) };
     }
@@ -291,6 +307,10 @@ export async function toggleProjectAutopilotEnabled(
       // repair gate still verifies grant scope before any mutation.
       project.state = project.detachedState ?? (project.executorWait ? "WAITING_EXECUTOR" : "RUNNING");
       delete project.detachedState;
+      // A parked project has no observation to resume: OFF and ON again is the
+      // operator asking the Director to try once more.
+      if (project.state === "BLOCKED" || project.state === "NO_PROGRESS")
+        reopenProjectForDirectorReview(live, project, at);
     } else if (statusResult.effectiveStatus === "WAITING_AUTHORIZATION") {
       project.state = "WAITING_AUTHORIZATION";
     } else if (statusResult.effectiveStatus === "RUNNING") {

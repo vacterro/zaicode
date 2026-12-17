@@ -21,6 +21,7 @@ import { createHash, randomUUID } from "node:crypto";
 import {
   parseModelPickerValue,
   withSaifrenPersonaHead,
+  ZAICODE_DIRECTOR_MISSION_AUTHORITY,
   ZAICODE_DIRECTOR_SUPERVISORY_ACTIONS,
   type ZaicodeAuditAutopilotCampaign,
   type ZaicodeAuditAutopilotProject,
@@ -223,7 +224,11 @@ export function resolveMissionMode(
   );
   const hasCriteria = Boolean(projectCfg?.acceptanceCriteria?.trim());
   const hasGoal = Boolean(project.currentGoalSummary?.trim());
-  const hasGrantGoal = Boolean(campaign.grants?.[project.workspaceKey]?.goalIngress);
+  // DIRECTOR ON authorizes repair but names no goal of its own.
+  const grant = campaign.grants?.[project.workspaceKey];
+  const hasGrantGoal = Boolean(
+    grant?.goalIngress && grant.authoritySource !== ZAICODE_DIRECTOR_MISSION_AUTHORITY,
+  );
   return hasGoal || hasCriteria || hasGrantGoal || hasSaipenMissionObjective(saipenMission)
     ? "EXISTING_GOAL_SUPERVISION"
     : "GENERAL_QUALITY_SUPERVISION";

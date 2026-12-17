@@ -2,13 +2,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   zaicodeAuditAutopilotGrantCovers,
+  zaicodeDirectorMissionAuthority,
   type ZaicodeAuditAutopilotCampaign,
   type ZaicodeAuditAutopilotCode,
   type ZaicodeAuditAutopilotProject,
   type ZaicodeDirectorLifecycleStage,
 } from "@zcode/shared";
-import type { ZaicodeAuditAutopilotGrantAnswer } from "./zaicodeAuditAutopilotPorts.js";
+import type { ZaicodeAuditAutopilotDeps, ZaicodeAuditAutopilotGrantAnswer } from "./zaicodeAuditAutopilotPorts.js";
 import { errorText } from "./zaicodeAuditAutopilotObservation.js";
+import { DIRECTOR_SAME_SOURCE_LIMIT, directorSourceStrikes } from "./zaicodeDirectorExecutorLayer.js";
 import { loadDirectorHandoffArtifact } from "./zaicodeDirectorHandoff.js";
 import { directorReviewRequirements } from "./zaicodeDirectorConclusion.js";
 import { reopenProjectForDirectorReview } from "./zaicodeDirectorAutopilotHelpers.js";
@@ -159,6 +161,9 @@ export function tryReopenDormantFromSaipen(
 ): { action: string; decision: { workspaceKey: string; code: ZaicodeAuditAutopilotCode; reason: string } } | null {
   const disp = classifySaipenMissionDisposition(saipenMission);
   if (disp.kind !== "RUNNABLE") return null;
+  // Open SAIPEN work is no news about a source whose corrections changed nothing.
+  if (directorSourceStrikes(project, project.watchedSourceIdentity ?? "") >= DIRECTOR_SAME_SOURCE_LIMIT)
+    return null;
   reopenProjectForDirectorReview(campaign, project, at);
   project.watchedSourceIdentity = null;
   project.lastSourceWatchAt = null;
@@ -360,7 +365,7 @@ export async function fenceReplacedSessionLease(input: {
 }
 
 export async function verifySaipenGrantForRepair(input: {
-  readGrant: (workspacePath: string) => Promise<ZaicodeAuditAutopilotGrantAnswer>;
+  readGrant: ZaicodeAuditAutopilotDeps["readGrant"];
   recordGrantAnswer: (
     campaign: ZaicodeAuditAutopilotCampaign,
     workspaceKey: string,
@@ -380,7 +385,10 @@ export async function verifySaipenGrantForRepair(input: {
   const { readGrant, recordGrantAnswer, campaign, project, at } = input;
   let answer: ZaicodeAuditAutopilotGrantAnswer;
   try {
-    answer = await readGrant(project.workspacePath);
+    answer = await readGrant(
+      project.workspacePath,
+      zaicodeDirectorMissionAuthority(campaign, project.workspaceKey, at),
+    );
   } catch (error) {
     recordGrantAnswer(campaign, project.workspaceKey, { granted: false, detail: "query failed" }, at);
     return {
@@ -395,7 +403,8 @@ export async function verifySaipenGrantForRepair(input: {
   const covers = zaicodeAuditAutopilotGrantCovers(campaign, project.workspaceKey);
   return {
     covered: covers.covered,
-    reason: `repair needs authority, and ${covers.reason}`,
+    // A refusal says why in the reader's own words ("the operator paused ...").
+    reason: `repair needs authority, and ${answer.granted ? covers.reason : `${covers.reason} (${answer.detail})`}`,
     detail: answer.detail,
     checkpointDue: answer.grant?.checkpointDue === true,
     goalIngress: answer.grant?.goalIngress ?? null,

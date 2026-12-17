@@ -612,7 +612,34 @@ test("E2. Director findings reach the authoritative executor automatically on re
   assert.equal(delivery.sessionId, "executor-session-1");
   assert.match(delivery.text, /AI Director · Independent Audit/);
   assert.match(delivery.text, /CORE-1/);
-  assert.deepEqual(h.state.fixes, ["camp-1"], "SAIPEN still owns the single remediation");
+  // T43: the session holds the handoff, so a fix job would be a second writer.
+  assert.deepEqual(h.state.fixes, [], "no second implementer beside the executor session");
+  const waiting = (await h.service.load(campaign.autopilotId))!.projects[0]!;
+  assert.equal(waiting.state, "WAITING_EXECUTOR");
+  assert.match(waiting.executorWait!.layerRel, /^session-handoff:/);
+  assert.equal(waiting.directorLifecycle?.stage, "WAITING_FOR_EXECUTOR", "the console no longer says the audit runs");
+
+  await h.service.step(campaign.autopilotId);
+  assert.equal(h.state.generated.length, 1, "no new audit while the session works");
+  assert.deepEqual(h.state.layerReads, [], "SAIPEN's inbox is not asked about a session's handoff");
+
+  // The session ends its turn with a changed source: the fresh audit opens.
+  h.state.identity = "git:bbb:2222";
+  const handedBack = await h.service.admitDirectorLifecycle(campaign.autopilotId, {
+    kind: "EXECUTOR_HAND_BACK",
+    eventId: "e2-handback",
+    at: NOW,
+    sourceIdentity: h.state.identity,
+    workspaceKey: "wk",
+    executorSessionId: "executor-session-1",
+    evidence: ["executorInput cmd-1"],
+    outcome: "completed",
+  });
+  assert.equal(handedBack.admitted, true);
+  for (let i = 0; i < 3 && h.state.generated.length < 2; i += 1) await h.service.step(campaign.autopilotId);
+  assert.equal(h.state.generated.length, 2, "the handback opened the fresh audit");
+  assert.equal(h.state.generated[1]!.sourceIdentity, "git:bbb:2222");
+  assert.deepEqual(h.state.fixes, []);
 });
 
 test("F. a finished repair forces a fresh audit on the NEW revision", async (t) => {

@@ -126,8 +126,15 @@ export interface ZaicodeAuditAutopilotDeps {
   store: ZaicodeAuditAutopilotStore;
   audit: ZaicodeAuditAutopilotAuditPort;
   jobs: ZaicodeAuditAutopilotJobsPort;
-  /** Ask SAIPEN what standing authority this workspace has. Read-only. */
-  readGrant: (workspacePath: string) => Promise<ZaicodeAuditAutopilotGrantAnswer>;
+  /**
+   * Ask what repair authority this workspace has. Read-only. `mission` is the
+   * operator action the asking campaign stands on (DIRECTOR ON), or why it has
+   * none; the reader decides what it is worth.
+   */
+  readGrant: (
+    workspacePath: string,
+    mission?: { authorityId: string | null; reason: string },
+  ) => Promise<ZaicodeAuditAutopilotGrantAnswer>;
   /**
    * Canonical SAIPEN mission-card, routing, blocker and scope-ownership reader.
    * Consumes SAIPEN's `context.build_mission_card` and `supervisor.decide`.

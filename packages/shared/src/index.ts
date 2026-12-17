@@ -122,6 +122,7 @@ export * from "./zaicode-audit-validate.js";
 export * from "./zaicode-audit-campaign.js";
 export * from "./zaicode-audit-loop.js";
 export * from "./zaicode-audit-autopilot.js";
+export * from "./zaicode-audit-autopilot-authority.js";
 export * from "./zaicode-audit-autopilot-executor.js";
 export * from "./zaicode-audit-autopilot-transitions.js";
 export * from "./zaicode-audit-autopilot-wait.js";

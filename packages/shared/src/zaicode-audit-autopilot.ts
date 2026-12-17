@@ -389,6 +389,14 @@ export interface ZaicodeDirectorLifecycleState {
   blockerCode?: string | null;
 }
 
+export interface ZaicodeDirectorCorrectiveTurn {
+  decisionId: string;
+  sessionId: string;
+  /** Host ids of the dispatched message; its turn's handback names one of them. */
+  inputIds: string[];
+  at: string;
+}
+
 export interface ZaicodeAuditAutopilotProject {
   workspaceKey: string;
   workspacePath: string;
@@ -565,13 +573,20 @@ export interface ZaicodeAuditAutopilotProject {
    */
   expiredSupervisoryWaits?: Record<string, number> | null;
   /**
-   * Round 2: consecutive DIRECT REVIEW defect deliveries that were not
-   * deliverable, on the same review source. Mirrors the incomplete-review
-   * strikes; three consecutive park the project BLOCKED instead of
-   * re-delivering the identical findings every tick.
+   * Round 2 / T43: corrective handoffs (from a DIRECT REVIEW or from the
+   * Director's own decision) on the same source, whether the handoff was
+   * refused or left the source unchanged. Mirrors the incomplete-review
+   * strikes: three refusals, or three handoffs that changed nothing, park the
+   * project BLOCKED instead of paying for the identical review every tick. A
+   * moved source starts a new count.
    */
   directReviewDeliveryFailures?: number;
   directReviewDeliveryFailureSource?: string | null;
+  /**
+   * T43: corrective work the Director dispatched on its own decision, while the
+   * executor turn it started has not ended. Nothing audits that tree meanwhile.
+   */
+  directorCorrectiveTurn?: ZaicodeDirectorCorrectiveTurn | null;
   /**
    * Round 2: durable retry budget for the `fixWithSaipen` repair path.
    * `attempts` counts consecutive no-job/never-terminal outcomes for the
@@ -1164,47 +1179,6 @@ export function zaicodeAuditAutopilotStop(
   }
   campaign.updatedAt = at;
   return true;
-}
-
-/**
- * Whether the recorded grant covers this project. Purely a read: an absent or
- * unmatched grant covers nothing, and no caller may treat this answer as
- * permission to widen a scope.
- *
- * There is no expiry check because SAIPEN's grant carries a SCOPE, not a
- * deadline. Standing authority ends by SAIPEN no longer verifying it, which the
- * reader reports as no grant at all -- not by a clock this module invented.
- */
-export function zaicodeAuditAutopilotGrantCovers(
-  campaign: ZaicodeAuditAutopilotCampaign,
-  workspaceKey: string,
-): { covered: boolean; reason: string } {
-  if (!zaicodeAuditAutopilotProject(campaign, workspaceKey)) {
-    return { covered: false, reason: "no such project in this campaign" };
-  }
-  // Read defensively: this record comes from disk, so `grants` may be absent in
-  // a file written before authority became per-project. An absent map means no
-  // project is covered, which fails closed instead of throwing inside repair.
-  const grant = (campaign.grants ?? {})[workspaceKey];
-  if (!grant) return { covered: false, reason: "this campaign recorded no persistent grant" };
-  if (!/^goal-[0-9a-f]{16}$/.test(grant.goalIngress)) {
-    return { covered: false, reason: "the recorded grant carries no valid goal ingress" };
-  }
-  if (!/^(?:E|SRC)-0*[1-9][0-9]*$/.test(grant.authoritySource)) {
-    return {
-      covered: false,
-      reason: `the recorded authority source ${grant.authoritySource || "(none)"} is not an event id`,
-    };
-  }
-  if (!(ZAICODE_AUDIT_AUTOPILOT_GRANT_SCOPES as readonly string[]).includes(grant.scope)) {
-    // SAIPEN has exactly two grant scopes. Anything else is a value this module
-    // does not understand, which cannot be read as permission.
-    return {
-      covered: false,
-      reason: `the recorded grant scope ${grant.scope || "(none)"} is not a SAIPEN grant scope`,
-    };
-  }
-  return { covered: true, reason: `covered by ${grant.authoritySource} (${grant.scope})` };
 }
 
 // ---------------------------------------------------------------------------

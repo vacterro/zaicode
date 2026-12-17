@@ -461,21 +461,25 @@ test("R6/R7/R17/R18: multi-project closed-loop remediation (Project A repaired +
   const campB1 = h.state.generated.find((c) => c.workspaceKey === "wk-b")!;
 
   // Both find defects. Project A has grant -> safe delivery to SAIPEN inbox (R17: WAITING_EXECUTOR, no interruption).
-  // Project B has NO grant (hard-wait) -> BLOCKED without forged ingress or fix dispatch!
+  // Project B has NO grant (hard-wait) -> WAITING_AUTHORIZATION without forged ingress or fix dispatch!
   completeCampaign(h.state, campA1.campaignId, { coreFinding: "CORE-1 off-by-one bug", deliveredRel: ".saipen/audit/a1.md" });
   completeCampaign(h.state, campB1.campaignId, { coreFinding: "CORE-1 auth defect" });
   await h.service.step(campaign.autopilotId);
 
   let live = (await h.service.load(campaign.autopilotId))!;
   assert.equal(live.projects.find((p) => p.workspaceKey === "wk-a")?.state, "WAITING_EXECUTOR", "R17: A defers cleanly to executor");
-  assert.equal(live.projects.find((p) => p.workspaceKey === "wk-b")?.state, "BLOCKED", "Project B stops honestly on authority blocker");
+  assert.equal(
+    live.projects.find((p) => p.workspaceKey === "wk-b")?.state,
+    "WAITING_AUTHORIZATION",
+    "Project B waits honestly for the authority it lacks",
+  );
   assert.equal(h.state.jobs.size, 0, "no unauthorized fix job created for B and no duplicate fix job for delivered A");
 
   // Executor repairs Project A and moves source identity; step() opens re-audit campA2.
   h.state.identityByWorkspace.set("/repo-a", "git:a-fixed");
   await h.service.step(campaign.autopilotId);
   const campA2 = h.state.generated.find((c) => c.workspaceKey === "wk-a" && c.campaignId !== campA1.campaignId)!;
-  assert.ok(campA2, "Project A opens re-audit while Project B stays BLOCKED");
+  assert.ok(campA2, "Project A opens re-audit while Project B keeps waiting for authority");
   completeCampaign(h.state, campA2.campaignId);
   await h.service.step(campaign.autopilotId);
 
@@ -502,8 +506,9 @@ test("R6/R7/R17/R18: multi-project closed-loop remediation (Project A repaired +
   const projB = live.projects.find((p) => p.workspaceKey === "wk-b")!;
   assert.equal(projA.state, "CLEAN_VERIFIED");
   assert.equal(projA.directorConclusionStatus, "CLEAN_VERIFIED");
-  assert.equal(projB.state, "BLOCKED");
-  assert.match(projB.stop?.reason ?? "", /authority/);
+  assert.equal(projB.state, "WAITING_AUTHORIZATION");
+  assert.equal(projB.directorLifecycle?.blockerCode, "AUTHORITY_REQUIRED");
+  assert.match(projB.directorLifecycle?.detail ?? "", /operator authorization required/);
 });
 
 test("R6/D3 integration: two clean post-remediation passes WITHOUT passing test receipt downgrade CLEAN_VERIFIED to BLOCKED (VERIFICATION_PENDING)", async (t) => {

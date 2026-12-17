@@ -188,7 +188,10 @@ test("T-758 XXV §6: a voided wait settles instead of stalling forever", async (
 });
 
 test("T-758 XXV §6/§9: the Host wires producer refusal, meaningful lifecycle and audit dispatch", () => {
-  const source = readFileSync(join(import.meta.dirname, "../src/zaicode/zaicodeAuditAutopilotService.ts"), "utf8");
+  // The lifecycle stages are set through the service's own lifecycle module.
+  const source = ["zaicodeAuditAutopilotService.ts", "zaicodeDirectorLifecycle.ts"]
+    .map((file) => readFileSync(join(import.meta.dirname, "../src/zaicode", file), "utf8"))
+    .join("\n");
   assert.match(source, /no-producer-investigation:/, "refused waits fall through to a read-only investigation");
   assert.match(source, /"DISCOVERING_PROJECT"/);
   assert.match(source, /"INSPECTING_SOURCE"/);

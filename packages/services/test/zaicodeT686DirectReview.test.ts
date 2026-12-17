@@ -12,7 +12,13 @@ import {
 } from "@zcode/shared";
 import { createZaicodeAuditAutopilotStore } from "../src/zaicode/zaicodeAuditAutopilotStore.js";
 import { buildCleanConclusion, directorVerificationCycleKey } from "../src/zaicode/zaicodeDirectorConclusion.js";
-import { ZaicodeAuditAutopilotService } from "../src/zaicode/zaicodeAuditAutopilotService.js";
+import {
+  ZaicodeAuditAutopilotService,
+  type ZaicodeAuditAutopilotDeps,
+} from "../src/zaicode/zaicodeAuditAutopilotService.js";
+import { createDirectorMissionPolicy } from "../src/zaicode/zaicodeDirectorMission.js";
+import { loadDirectorHandoffArtifact } from "../src/zaicode/zaicodeDirectorHandoff.js";
+import { readDirectorMissionGrant } from "../src/zaicode/zaicodeDirectorMissionGrant.js";
 
 const NOW = "2026-12-03T10:00:00.000Z";
 const PROJECT = "Repo";
@@ -79,6 +85,10 @@ function makeHarness(rootDir: string, options: {
   grant?: boolean;
   /** SAIHANDOFF XXIX §4: a project with no bound executor; the Host create route is installed. */
   createExecutor?: boolean;
+  /** T43: the real grant reader, a moving clock and the Host's activity answer. */
+  readGrant?: ZaicodeAuditAutopilotDeps["readGrant"];
+  now?: () => string;
+  executorActive?: () => boolean;
 }) {
   const store = createZaicodeAuditAutopilotStore({ rootDir: () => rootDir });
   const generatedAudits: string[] = [];
@@ -88,7 +98,7 @@ function makeHarness(rootDir: string, options: {
   let reviewCounter = 0;
   const service = new ZaicodeAuditAutopilotService({
     store,
-    now: () => new Date(NOW),
+    now: () => new Date(options.now?.() ?? NOW),
     audit: {
       async settle() {},
       async generate(project) {
@@ -139,7 +149,14 @@ function makeHarness(rootDir: string, options: {
       async get(_jobId: string) { return { status: options.jobStatus(), filesRead: ["calc.js"] }; },
       async cancel(jobId) { options.cancelJob?.(jobId); return { status: "cancelled" }; },
     },
-    readGrant: async () => options.grant === false
+    ...(options.executorActive
+      ? {
+          readDirectorExecutorActivity: async (_path: string, sessionId: string | null) => ({
+            active: options.executorActive!(), sessionId, turnId: null,
+          }) as never,
+        }
+      : {}),
+    readGrant: options.readGrant ?? (async () => options.grant === false
       ? { granted: false, detail: "no repair", grant: null }
       : {
           granted: true,
@@ -151,7 +168,7 @@ function makeHarness(rootDir: string, options: {
             checkpointDue: false,
             detail: "authorized",
           },
-        },
+        }),
     readLayer: async (_path, _rel, sourceIdentity, at) => ({
       phase: "working", sourceIdentity, detail: "working", at,
     }) as never,
@@ -698,4 +715,299 @@ test("a source-bound explicit disposition can close a prior finding and implemen
   assert.equal(saved.directReviewPasses?.length, 2);
   assert.equal(saved.state, "BLOCKED");
   assert.equal(saved.directorConclusionStatus, "VERIFICATION_PENDING");
+});
+
+// ---------------------------------------------------------------------------
+// T43 -- DIRECTOR ON is the repair authority; a review that changes nothing is
+// bounded; a silent executor session does not hold the project forever.
+// ---------------------------------------------------------------------------
+
+const REVIEW_AGAIN = JSON.stringify({
+  action: "REQUEST_FOCUSED_VERIFICATION",
+  rationale: "verify the operators",
+  evidenceRefs: ["the last turn ended"],
+  verificationScope: "the add() operator in calc.js",
+});
+const missionGrant: ZaicodeAuditAutopilotDeps["readGrant"] = (workspacePath, mission) =>
+  readDirectorMissionGrant(workspacePath, mission, { governed: () => false });
+
+test("T43: DIRECTOR ON alone creates the executor session and delivers one corrective handoff", async (t) => {
+  const rootDir = mkdtempSync(join(tmpdir(), "zaicode-t43-authority-"));
+  t.after(() => rmSync(rootDir, { recursive: true, force: true }));
+  const h = makeHarness(rootDir, {
+    jobStatus: () => "completed", report: "valid", createExecutor: true, readGrant: missionGrant,
+  });
+  const { campaign } = runningCampaign();
+  campaign.missionPolicy = createDirectorMissionPolicy({
+    authorityId: "op-direct-review", config: directorConfig(), startedAt: NOW,
+  });
+  const project = campaign.projects[0]! as Partial<ZaicodeAuditAutopilotProject>;
+  delete project.lastExecutorSessionId;
+  delete project.bindingReconciliationStatus;
+  h.store.save(campaign);
+
+  for (let i = 0; i < 8; i += 1) await h.service.step(AUTOPILOT_ID);
+
+  const saved = (await h.service.load(AUTOPILOT_ID))!;
+  assert.equal(saved.grants?.wk?.authoritySource, "DIRECTOR-ON");
+  assert.equal(saved.projects[0]!.lastExecutorSessionId, "sess-created");
+  assert.equal(h.deliveredMessages.length, 1, "one handoff, however often the Director ticks");
+  assert.equal(h.directReviews.length, 1, "the reviewed source is not reviewed again while the session works");
+});
+
+test("T43: the first corrective decision is dispatched with the mission's own authority", async (t) => {
+  const rootDir = mkdtempSync(join(tmpdir(), "zaicode-t43-first-"));
+  t.after(() => rmSync(rootDir, { recursive: true, force: true }));
+  const h = makeHarness(rootDir, {
+    jobStatus: () => "running",
+    report: null,
+    readGrant: missionGrant,
+    decisions: [JSON.stringify({
+      action: "DISPATCH_CORRECTIVE_WORK",
+      rationale: "add() subtracts",
+      evidenceRefs: ["calc.js:1 returns a - b"],
+      directive: "make add() return a + b",
+    })],
+  });
+  const { campaign } = runningCampaign();
+  campaign.missionPolicy = createDirectorMissionPolicy({
+    authorityId: "op-direct-review", config: directorConfig(), startedAt: NOW,
+  });
+  h.store.save(campaign);
+  for (let i = 0; i < 4; i += 1) await h.service.step(AUTOPILOT_ID);
+  assert.equal(h.deliveredMessages.length, 1, "the decision reached the executor");
+  assert.match(h.deliveredMessages[0]!, /return a \+ b/);
+  assert.equal(h.generatedAudits.length, 0, "no audit of a tree the executor is editing");
+  const waiting = (await h.service.load(AUTOPILOT_ID))!.projects[0]!;
+  assert.equal(waiting.directorCorrectiveTurn?.sessionId, "sess-exec");
+  assert.equal(waiting.directorLifecycle?.stage, "WAITING_FOR_EXECUTOR");
+
+  // Another turn of the same session (the operator's own) does not end it.
+  const handback = (id: string, input: string) => h.service.admitDirectorLifecycle(AUTOPILOT_ID, {
+    kind: "EXECUTOR_HAND_BACK",
+    eventId: id,
+    at: NOW,
+    sourceIdentity: "sha256:rev-1",
+    workspaceKey: "wk",
+    executorSessionId: "sess-exec",
+    evidence: [`executorInput ${input}`],
+    outcome: "completed",
+  });
+  await handback("t43-operator-turn", "operator-message");
+  assert.ok((await h.service.load(AUTOPILOT_ID))!.projects[0]!.directorCorrectiveTurn);
+  await handback("t43-director-turn", h.deliveredInputs[0]!);
+  assert.equal((await h.service.load(AUTOPILOT_ID))!.projects[0]!.directorCorrectiveTurn, null);
+});
+
+const CORRECT_ADD = JSON.stringify({
+  action: "DISPATCH_CORRECTIVE_WORK",
+  rationale: "add() subtracts",
+  evidenceRefs: ["calc.js:1 returns a - b"],
+  directive: "make add() return a + b",
+});
+
+test("T43: the Director's own corrective work on an unmoved source is bounded and reopens with a new count", async (t) => {
+  const rootDir = mkdtempSync(join(tmpdir(), "zaicode-t43-corrective-"));
+  t.after(() => rmSync(rootDir, { recursive: true, force: true }));
+  let now = NOW;
+  const h = makeHarness(rootDir, {
+    jobStatus: () => "running",
+    report: null,
+    now: () => now,
+    decisions: Array.from({ length: 12 }, () => CORRECT_ADD),
+  });
+  const { campaign } = runningCampaign();
+  h.store.save(campaign);
+  let answered = 0;
+  const drive = async (ticks: number) => {
+    for (let i = 0; i < ticks; i += 1) {
+      now = new Date(Date.parse(now) + 61_000).toISOString();
+      await h.service.step(AUTOPILOT_ID);
+      if (h.deliveredInputs.length <= answered) continue;
+      answered += 1;
+      await h.service.admitDirectorLifecycle(AUTOPILOT_ID, {
+        kind: "EXECUTOR_HAND_BACK",
+        eventId: `t43-corrective-${answered}`,
+        at: now,
+        sourceIdentity: "sha256:rev-1",
+        workspaceKey: "wk",
+        executorSessionId: "sess-exec",
+        evidence: [`executorInput ${h.deliveredInputs[answered - 1]}`],
+        outcome: "completed",
+      });
+    }
+  };
+  await drive(30);
+  let project = (await h.service.load(AUTOPILOT_ID))!.projects[0]!;
+  assert.equal(h.deliveredMessages.length, 3);
+  assert.equal(project.state, "NO_PROGRESS", "parked until the source moves");
+  assert.match(project.stop!.reason, /left the source unchanged/);
+  assert.equal(h.generatedAudits.length, 0);
+
+  // Nothing reopens it by itself on the same bytes.
+  await drive(5);
+  assert.equal(h.deliveredMessages.length, 3, "no fourth handoff for the unmoved source");
+
+  // The operator's own OFF and ON for the project is the request to try again.
+  const toggle = (enabled: boolean) =>
+    h.service.setProjectAutopilotEnabled("wk", "/repo", PROJECT, enabled, "t43-again", AUTOPILOT_ID);
+  await toggle(false);
+  await toggle(true);
+  project = (await h.service.load(AUTOPILOT_ID))!.projects[0]!;
+  assert.equal(project.state, "RUNNING");
+  await drive(30);
+  project = (await h.service.load(AUTOPILOT_ID))!.projects[0]!;
+  assert.equal(h.deliveredMessages.length, 6, "the re-enabled project gets a fresh count of three");
+  assert.equal(project.state, "NO_PROGRESS", "and is bounded again on the same bytes");
+  assert.equal(h.generatedAudits.length, 0);
+});
+
+test("T43: an idle executor that dropped the Director's work does not hold the project", async (t) => {
+  const rootDir = mkdtempSync(join(tmpdir(), "zaicode-t43-dropped-"));
+  t.after(() => rmSync(rootDir, { recursive: true, force: true }));
+  let now = NOW;
+  const h = makeHarness(rootDir, {
+    jobStatus: () => "running", report: null, now: () => now, executorActive: () => false, decisions: [CORRECT_ADD],
+  });
+  const { campaign } = runningCampaign();
+  h.store.save(campaign);
+  for (let i = 0; i < 3; i += 1) await h.service.step(AUTOPILOT_ID);
+  assert.ok((await h.service.load(AUTOPILOT_ID))!.projects[0]!.directorCorrectiveTurn);
+  now = new Date(Date.parse(now) + 31 * 60_000).toISOString();
+  await h.service.step(AUTOPILOT_ID);
+  assert.equal((await h.service.load(AUTOPILOT_ID))!.projects[0]!.directorCorrectiveTurn, null);
+});
+
+test("T43: a campaign without a switched-on mission delivers nothing", async (t) => {
+  const rootDir = mkdtempSync(join(tmpdir(), "zaicode-t43-none-"));
+  t.after(() => rmSync(rootDir, { recursive: true, force: true }));
+  const h = makeHarness(rootDir, { jobStatus: () => "completed", report: "valid", readGrant: missionGrant });
+  // runningCampaign() carries no mission policy: nobody switched a Director on.
+  const { campaign } = runningCampaign();
+  h.store.save(campaign);
+  for (let i = 0; i < 4; i += 1) await h.service.step(AUTOPILOT_ID);
+  assert.equal(h.deliveredMessages.length, 0, "nothing is sent without authority");
+  const project = (await h.service.load(AUTOPILOT_ID))!.projects[0]!;
+  assert.equal(project.pendingFeedbackRetry?.lastState, "AUTHORITY_BLOCKED");
+  assert.match(project.pendingFeedbackRetry!.lastError, /no Director mission is switched on/);
+  assert.equal(project.directReviewDeliveryFailures, 1);
+});
+
+test("T43: a corrective handoff without authority waits for it, pays for no second review, and goes out once it stands", async (t) => {
+  const rootDir = mkdtempSync(join(tmpdir(), "zaicode-t43-refused-"));
+  t.after(() => rmSync(rootDir, { recursive: true, force: true }));
+  let now = NOW;
+  let granted = false;
+  const h = makeHarness(rootDir, {
+    jobStatus: () => "completed",
+    report: "valid",
+    now: () => now,
+    readGrant: async () =>
+      granted
+        ? {
+            granted: true,
+            detail: "authorized",
+            grant: {
+              authoritySource: "E-100",
+              scope: "goal_complete",
+              goalIngress: "goal-0123456789abcdef",
+              checkpointDue: false,
+              detail: "authorized",
+            },
+          }
+        : { granted: false, detail: "no repair", grant: null },
+    decisions: Array.from({ length: 12 }, () => REVIEW_AGAIN),
+  });
+  const { campaign } = runningCampaign();
+  h.store.save(campaign);
+  for (let i = 0; i < 30; i += 1) {
+    now = new Date(Date.parse(now) + 61_000).toISOString();
+    await h.service.step(AUTOPILOT_ID);
+  }
+  let project = (await h.service.load(AUTOPILOT_ID))!.projects[0]!;
+  assert.equal(project.state, "WAITING_AUTHORIZATION", "a finding is evidence, never permission");
+  assert.equal(project.directorLifecycle?.stage, "AUTHORIZATION_REQUIRED");
+  assert.match(project.directorLifecycle!.detail, /no repair/);
+  assert.equal(project.pendingFeedbackRetry?.lastState, "AUTHORITY_BLOCKED");
+  assert.equal(h.directReviews.length, 1, "the unchanged source is not reviewed again while authority is missing");
+  assert.equal(h.deliveredMessages.length, 0, "nothing is delivered without authority");
+
+  granted = true;
+  for (let i = 0; i < 6 && h.deliveredMessages.length === 0; i += 1) {
+    now = new Date(Date.parse(now) + 61_000).toISOString();
+    await h.service.step(AUTOPILOT_ID);
+  }
+  project = (await h.service.load(AUTOPILOT_ID))!.projects[0]!;
+  assert.equal(h.deliveredMessages.length, 1, "the waiting handoff goes out once the permission stands");
+  assert.equal(h.directReviews.length, 1, "without paying for a second review");
+  assert.notEqual(project.state, "WAITING_AUTHORIZATION");
+});
+
+test("T43: three handoffs that leave the source unchanged park the project", async (t) => {
+  const rootDir = mkdtempSync(join(tmpdir(), "zaicode-t43-unmoved-"));
+  t.after(() => rmSync(rootDir, { recursive: true, force: true }));
+  let now = NOW;
+  const h = makeHarness(rootDir, {
+    jobStatus: () => "completed",
+    report: "valid",
+    now: () => now,
+    decisions: Array.from({ length: 12 }, () => REVIEW_AGAIN),
+  });
+  const { campaign } = runningCampaign();
+  h.store.save(campaign);
+  let answered = 0;
+  for (let i = 0; i < 60; i += 1) {
+    now = new Date(Date.parse(now) + 61_000).toISOString();
+    await h.service.step(AUTOPILOT_ID);
+    if (h.deliveredInputs.length > answered) {
+      answered += 1;
+      await h.service.admitDirectorLifecycle(AUTOPILOT_ID, {
+        kind: "EXECUTOR_HAND_BACK",
+        eventId: `t43-handback-${answered}`,
+        at: now,
+        sourceIdentity: "sha256:rev-1",
+        workspaceKey: "wk",
+        executorSessionId: "sess-exec",
+        evidence: [`executorInput ${h.deliveredInputs[answered - 1]}`],
+        outcome: "completed",
+      });
+    }
+  }
+  const project = (await h.service.load(AUTOPILOT_ID))!.projects[0]!;
+  assert.equal(h.deliveredMessages.length, 3, "three handoffs for one unmoved source");
+  assert.equal(project.state, "NO_PROGRESS");
+  assert.equal(h.directReviews.length, 3, "no fourth review of the same source");
+  assert.match(project.stop!.reason, /left the source unchanged/);
+});
+
+test("T43: an executor session that went idle without answering does not hold the project", async (t) => {
+  const rootDir = mkdtempSync(join(tmpdir(), "zaicode-t43-silent-"));
+  t.after(() => rmSync(rootDir, { recursive: true, force: true }));
+  let now = NOW;
+  let active = false;
+  const h = makeHarness(rootDir, {
+    jobStatus: () => "completed",
+    report: "valid",
+    now: () => now,
+    executorActive: () => active,
+    decisions: [REVIEW_AGAIN, REVIEW_AGAIN],
+  });
+  const { campaign } = runningCampaign();
+  h.store.save(campaign);
+  for (let i = 0; i < 4; i += 1) await h.service.step(AUTOPILOT_ID);
+  assert.equal(h.deliveredMessages.length, 1);
+  const handoffId = (await h.service.load(AUTOPILOT_ID))!.projects[0]!.latestHandoffId!;
+  const state = () => loadDirectorHandoffArtifact(rootDir, AUTOPILOT_ID, handoffId)!.deliveryState;
+
+  // A working session keeps the wait however long it takes.
+  active = true;
+  now = new Date(Date.parse(now) + 3 * 60 * 60_000).toISOString();
+  await h.service.step(AUTOPILOT_ID);
+  assert.notEqual(state(), "REFUSED_TERMINAL");
+
+  active = false;
+  await h.service.step(AUTOPILOT_ID);
+  assert.equal(state(), "REFUSED_TERMINAL", "30 idle minutes end the wait");
+  for (let i = 0; i < 4 && h.directReviews.length < 2; i += 1) await h.service.step(AUTOPILOT_ID);
+  assert.equal(h.directReviews.length, 2, "the Director decides on the current source again");
 });

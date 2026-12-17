@@ -1,5 +1,4 @@
 import {
-  ZAICODE_DIRECTOR_CUSTOM_CONCURRENCY_MAX,
   cloneZaicodeDirectorConfig,
   directorConcurrencyCap,
   directorConcurrencyMode,
@@ -431,6 +430,9 @@ export function reopenProjectForDirectorReview(
   project: ZaicodeAuditAutopilotProject,
   at: string,
 ): void {
+  // A parked project is reopened by new work or by the operator: its source
+  // gets its corrective handoffs again instead of parking on the first one.
+  if (project.stop) project.directReviewDeliveryFailures = 0;
   project.state = "RUNNING";
   project.consecutiveClean = 0;
   // Reset per-task no-change recovery budget when independent new work begins (SAIHANDOFF §16).

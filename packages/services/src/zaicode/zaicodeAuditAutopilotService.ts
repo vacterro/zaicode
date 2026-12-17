@@ -6,7 +6,7 @@ import {
   directorVerificationCycleKey,
 } from "./zaicodeDirectorConclusion.js";
 import { enrichDirectorHandback } from "./zaicodeDirectorHandbackEnrichment.js";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { Emitter, type Event } from "@zcode/rpc";
 import {
   ZAICODE_AUDIT_QUICK3_PROFILE,
@@ -30,6 +30,7 @@ import {
   zaicodeAuditAutopilotStop,
   zaicodeAuditAutopilotWatchable,
   zaicodeAuditAutopilotWorkspaceConflict,
+  zaicodeDirectorMissionAuthority,
   ZAICODE_AUDIT_WAVE_ATTEMPT_LIMIT,
   applyDirectorConcurrencyPolicy,
   directorConcurrencyCap,
@@ -47,10 +48,8 @@ import {
   type ZaicodeAuditCampaign,
   type ZaicodeAuditAutopilotObservation,
   type ZaicodeAuditAutopilotProject,
-  type ZaicodeAuditValidatedFinding,
   type ZaicodeDirectorHandoffArtifact,
   type ZaicodeDirectorHandoffDeliveryState,
-  zaicodeAuditAutopilotMergeFindings,
   zaicodeAuditAutopilotRecordDirectReviewCleanPass,
   validateZaicodeAuditArtifact,
 } from "@zcode/shared";
@@ -128,7 +127,40 @@ import {
   validateDirectorStartConfig,
 } from "./zaicodeDirectorAutopilotHelpers.js";
 import { withDeadline } from "./asyncDeadline.js";
+import {
+  directReviewRetry,
+  directReviewSessionFinding,
+  mergeDirectReviewFindings,
+  saveDirectReviewHandoff,
+} from "./zaicodeDirectorDirectReviewEvidence.js";
+import {
+  DIRECTOR_SAME_SOURCE_LIMIT,
+  countDirectorSourceStrike,
+  directorCorrectiveTurnEnded,
+  directorCorrectiveTurnWentSilent,
+  directorExecutorWentSilent,
+  directorHandoffAwaitsExecutor,
+  directorSessionLayerHandoffId,
+  directorSessionLayerRel,
+  directorSourceStrikes,
+  noteDirectorCorrectiveTurn,
+  observeDirectorSessionLayer,
+} from "./zaicodeDirectorExecutorLayer.js";
 import { InFlightOperationSlot } from "./inflightOperationSlot.js";
+import {
+  cancelDirectReviewJobs,
+  cancelQueuedRepairJobs,
+  type DirectorJobCancellation,
+} from "./zaicodeDirectorJobCancellation.js";
+import {
+  noteDirectorDispatchGate,
+  noteDirectorWaitsForExecutor,
+  parkDirectorNoProgress,
+  parkDirectorUndeliverable,
+  resumeAuthorizedDirectorProjects,
+  setDirectorProjectLifecycle,
+  waitForDirectorAuthority,
+} from "./zaicodeDirectorLifecycle.js";
 import {
   deferredOutcome,
   settledOutcome,
@@ -422,8 +454,12 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
     workspaceKey: string,
     workspacePath: string,
   ): Promise<{ granted: boolean; detail: string } | null> {
-    const answer = await this.deps.readGrant(workspacePath);
     const at = this.now();
+    const asking = this.deps.store.load(autopilotId);
+    const answer = await this.deps.readGrant(
+      workspacePath,
+      asking ? zaicodeDirectorMissionAuthority(asking, workspaceKey, at) : undefined,
+    );
     const campaign = await this.mutate(autopilotId, (entry) => {
       this.recordGrantAnswer(entry, workspaceKey, answer, at);
     });
@@ -479,7 +515,8 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
       },
     );
     if (!enabled) {
-      await this.cancelDirectReviewJobs(toggled.campaign, workspaceKey);
+      await cancelDirectReviewJobs(this.jobCancellation, toggled.campaign, workspaceKey);
+      await cancelQueuedRepairJobs(this.jobCancellation, toggled.campaign, workspaceKey);
       // Handoff 33 (§2/§7): disabling a project's Director must cancel any
       // queued/pending one-shot admissions for that workspace and detach any
       // sibling live campaigns still holding it so OFF is authoritative.
@@ -515,7 +552,7 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
             step: (id) => this.step(id),
           },
         );
-        await this.cancelDirectReviewJobs(other, workspaceKey);
+        await cancelDirectReviewJobs(this.jobCancellation, other, workspaceKey);
       }
       await this.mutate(toggled.campaign.autopilotId, (entry) => {
         const p = entry.projects.find((item) => item.workspaceKey === workspaceKey);
@@ -556,58 +593,7 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
     if (changed) this.changedEmitter.fire({ autopilotId: `oneshot-off:${workspaceKey}`, at });
   }
 
-  private setProjectLifecycle(
-    project: ZaicodeAuditAutopilotProject,
-    stage: ZaicodeDirectorLifecycleStage,
-    detail: string,
-    at: string,
-    extra: { nextAction?: string | null; blockerCode?: string | null } = {},
-  ): void {
-    project.directorLifecycle = {
-      stage,
-      detail,
-      updatedAt: at,
-      ...(extra.nextAction !== undefined ? { nextAction: extra.nextAction } : {}),
-      ...(extra.blockerCode !== undefined ? { blockerCode: extra.blockerCode } : {}),
-    };
-  }
-
-  /** Expose why a dispatch gate refused, instead of a generic parked state. */
-  private noteDispatchGateLifecycle(
-    project: ZaicodeAuditAutopilotProject,
-    action: string,
-    at: string,
-  ): void {
-    if (action.includes("WAITING_FOR_AUDIT_SLOT")) {
-      this.setProjectLifecycle(
-        project,
-        "QUEUED_FOR_SLOT",
-        "No real audit admission is available right now; the scheduler will reconsider this project when capacity permits",
-        at,
-        { nextAction: "Wait for the next admitted audit slot" },
-      );
-      return;
-    }
-    if (action.includes("PROVIDER_COOLDOWN")) {
-      this.setProjectLifecycle(
-        project,
-        "WAITING_FOR_EXTERNAL_DEPENDENCY",
-        `Provider cooling down: ${action}`,
-        at,
-        { nextAction: "Retry after the provider's own cooldown" },
-      );
-      return;
-    }
-    if (action.includes("WAITING_FOR_EXECUTOR")) {
-      this.setProjectLifecycle(
-        project,
-        "WAITING_FOR_EXECUTOR",
-        "A bound executor turn must settle before the next audit dispatch",
-        at,
-        { nextAction: "Reconcile the executor handback on the next tick" },
-      );
-    }
-  }
+  private readonly setProjectLifecycle = setDirectorProjectLifecycle;
 
   /**
    * SAIHANDOFF XXVI §2: ADAPTIVE consumes the Host's live resource sample. The
@@ -1677,7 +1663,8 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
         this.cancelSupervisoryConsultations(autopilotId);
     });
     if (campaign?.state === "PAUSED") {
-      await this.cancelDirectReviewJobs(campaign);
+      await cancelDirectReviewJobs(this.jobCancellation, campaign);
+      await cancelQueuedRepairJobs(this.jobCancellation, campaign);
       await this.resourceLeases.release({ autopilotId });
     }
     return campaign;
@@ -2043,7 +2030,7 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
       }
     });
     if (campaign) {
-      await this.cancelDirectReviewJobs(campaign);
+      await cancelDirectReviewJobs(this.jobCancellation, campaign);
       await this.resourceLeases.release({ autopilotId });
     }
     this.deps.logger?.info?.(
@@ -2053,32 +2040,8 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
     return campaign;
   }
 
-  private async cancelDirectReviewJobs(
-    campaign: ZaicodeAuditAutopilotCampaign,
-    workspaceKey?: string,
-  ): Promise<void> {
-    const cancel = this.deps.jobs.cancel;
-    if (!cancel) return;
-    await Promise.all(
-      campaign.projects.map(async (project) => {
-        const review = project.directorDirectReview;
-        if (!review || (workspaceKey && workspaceKey !== project.workspaceKey)) return;
-        try {
-          const jobId =
-            review.jobId ??
-            (await this.deps.audit.readDirectReviewRecord?.(review.reviewId))?.jobId;
-          if (!jobId) return;
-          const job = await this.boundedObservation("Direct Review cancellation", cancel(jobId));
-          if (job?.status !== "running" && review.slotLeaseId)
-            this.deps.store.releaseAuditSlot({ leaseId: review.slotLeaseId });
-        } catch (error) {
-          this.deps.logger?.warn(
-            `ZAICODE autopilot: Direct Review cancellation not confirmed for ${review.reviewId}`,
-            error,
-          );
-        }
-      }),
-    );
+  private get jobCancellation(): DirectorJobCancellation {
+    return { deps: this.deps, bounded: (label, operation) => this.boundedObservation(label, operation) };
   }
 
   private async mutate(
@@ -2532,6 +2495,13 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
           );
         }
       }
+      actions.push(
+        ...(await resumeAuthorizedDirectorProjects(
+          campaign,
+          (project) => this.verifyGrantForRepair(campaign, project, at),
+          at,
+        )),
+      );
       // A SOURCE_DRIFT park is self-healing: the drifted iteration is
       // already closed (park() sealed it), so the next tick simply reopens
       // supervision and dispatches a fresh audit on the CURRENT source.
@@ -2839,11 +2809,14 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
     ) {
       await this.retryPendingDirectorFeedback(campaign, project, decisions, actions, at);
     }
+    const sessionHandoffId = directorSessionLayerHandoffId(wait.layerRel);
     const readLayer = (sourceIdentity: string) =>
-      this.boundedObservation(
-        "executor layer read",
-        this.deps.readLayer(project.workspacePath, wait.layerRel, sourceIdentity, at),
-      );
+      sessionHandoffId
+        ? this.observeSessionLayer(campaign, project, sessionHandoffId, sourceIdentity, at)
+        : this.boundedObservation(
+            "executor layer read",
+            this.deps.readLayer(project.workspacePath, wait.layerRel, sourceIdentity, at),
+          );
     let sourceIdentity = "unknown";
     let observation: Awaited<ReturnType<typeof this.deps.readLayer>>;
     try {
@@ -2939,6 +2912,59 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
     // `lastCheckAt` are the evidence that the campaign is alive, not wedged.
     if (decision.code !== "EXECUTOR_WORKING")
       actions.push(`${project.projectName}: ${decision.reason}`);
+  }
+
+  /**
+   * T43: the owner of an audit on a project without SAIPEN is the executor
+   * session the corrective handoff went to. A completion the Host never
+   * reported (restart, lost event) is read back from the session first.
+   */
+  private async observeSessionLayer(
+    campaign: ZaicodeAuditAutopilotCampaign,
+    project: ZaicodeAuditAutopilotProject,
+    handoffId: string,
+    sourceIdentity: string,
+    at: string,
+  ) {
+    const load = () =>
+      loadDirectorHandoffArtifact(this.deps.store.root(), campaign.autopilotId, handoffId);
+    const handoff = load();
+    const executorActive = await this.reconcileExecutorTurn(
+      campaign,
+      project,
+      handoff?.targetSessionId && directorHandoffAwaitsExecutor(handoff)
+        ? { sessionId: handoff.targetSessionId, at: handoff.createdAt }
+        : null,
+    );
+    return observeDirectorSessionLayer({
+      project,
+      handoffId,
+      handoff: load(),
+      executorActive,
+      sourceIdentity,
+      at,
+    });
+  }
+
+  /**
+   * Read back a completion for work the executor session still holds, and tell
+   * whether that session is working (null: not asked, or no answer).
+   */
+  private async reconcileExecutorTurn(
+    campaign: ZaicodeAuditAutopilotCampaign,
+    project: ZaicodeAuditAutopilotProject,
+    turn: { sessionId: string; at: string } | null,
+  ): Promise<boolean | null> {
+    const sessionId = turn?.sessionId;
+    if (!turn || !sessionId) return null;
+    await this.reconcileExecutorHandback(campaign, project, sessionId, Date.parse(turn.at));
+    if (!this.deps.readDirectorExecutorActivity) return null;
+    return this.boundedObservation(
+      "Director executor activity",
+      this.deps.readDirectorExecutorActivity(project.workspacePath, sessionId),
+    )
+      .then((activity) => activity.active && activity.sessionId === sessionId)
+      .catch(() => null);
   }
 
   /**
@@ -3292,6 +3318,19 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
         lifecycle.state === "DUPLICATE_RECONCILED" ||
         lifecycle.state === "MODEL_INPUT_COMMITTED" ||
         lifecycle.state === "EXECUTOR_REPLIED";
+      if (alreadyAdmitted && handoffId) {
+        // The record of the first delivery may have been lost with the Host;
+        // this handoff is the one the session holds, so name its command.
+        updateDirectorHandoffArtifact(this.deps.store.root(), input.autopilotId, handoffId, {
+          deliveryState: "QUEUED",
+          deliveryReason: lifecycle.reason,
+          lifecycleStage: "FEEDBACK_QUEUED",
+          targetSessionId: sessionId,
+          hostCommandId: lifecycle.commandId,
+          pendingInputId: lifecycle.commandId,
+          updatedAt: input.at,
+        });
+      }
       return {
         delivered: false,
         reason: `delivery ${lifecycle.state}: ${lifecycle.reason}`,
@@ -3521,10 +3560,16 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
           .release({
             autopilotId: campaign.autopilotId,
             workspacePath: project.workspacePath,
-            sessionId: event.executorSessionId,
+            // The lease of the Director's own turn may predate its session.
+            ...(directorCorrectiveTurnEnded(project.directorCorrectiveTurn, event)
+              ? {}
+              : { sessionId: event.executorSessionId }),
           })
           .catch(() => {});
       }
+    }
+    if (directorCorrectiveTurnEnded(project.directorCorrectiveTurn, event)) {
+      project.directorCorrectiveTurn = null;
     }
     if (
       event.kind === "EXECUTOR_HAND_BACK" &&
@@ -3609,7 +3654,9 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
         event.outcome !== "completed";
       if (
         event.kind === "EXECUTOR_HAND_BACK" &&
-        handoff?.auditCampaignId.startsWith("direct-review:") &&
+        handoff &&
+        (handoff.auditCampaignId.startsWith("direct-review:") ||
+          project.executorWait?.layerRel === directorSessionLayerRel(handoff.handoffId)) &&
         handoff.targetSessionId === event.executorSessionId &&
         [handoff.pendingInputId, handoff.hostCommandId].some(
           (id) => id && event.evidence.includes(`executorInput ${id}`),
@@ -4158,13 +4205,42 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
       latestHandoff.targetSessionId &&
       ["ADMITTED", "QUEUED", "MODEL_INPUT_COMMITTED"].includes(latestHandoff.deliveryState)
     ) {
-      await this.reconcileExecutorHandback(
+      const active = await this.reconcileExecutorTurn(campaign, project, {
+        sessionId: latestHandoff.targetSessionId,
+        at: latestHandoff.createdAt,
+      });
+      const silent = this.settleSilentDirectHandoff(
         campaign,
         project,
-        latestHandoff.targetSessionId,
-        Date.parse(latestHandoff.createdAt),
+        latestHandoff.handoffId,
+        active,
+        at,
+      );
+      if (silent) return silent;
+      noteDirectorWaitsForExecutor(
+        project,
+        `The executor session ${latestHandoff.targetSessionId} works on ${latestHandoff.handoffId}`,
+        at,
       );
       return `${project.projectName}: waiting for the bound Direct Review corrective turn`;
+    }
+    const corrective = project.directorCorrectiveTurn;
+    if (corrective) {
+      // Auditing a tree its executor is editing pays for a verdict about bytes
+      // that are already gone, so this turn ends first.
+      const active = await this.reconcileExecutorTurn(campaign, project, corrective);
+      if (
+        project.directorCorrectiveTurn &&
+        !directorCorrectiveTurnWentSilent(corrective, active, at)
+      ) {
+        noteDirectorWaitsForExecutor(
+          project,
+          `The executor session ${corrective.sessionId} works on the Director's decision ${corrective.decisionId}`,
+          at,
+        );
+        return `${project.projectName}: waiting for the executor turn of ${corrective.decisionId}`;
+      }
+      project.directorCorrectiveTurn = null;
     }
     const saipenMission = await this.observeSaipenMission(campaign, project, at);
     const saipenGate = evaluateSaipenTickGate(project, saipenMission, at, (p, s, m, t, o) =>
@@ -4304,7 +4380,7 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
           this.adaptiveCapacityFor(campaign),
         );
         if ("action" in admission) {
-          this.noteDispatchGateLifecycle(project, admission.action, at);
+          noteDirectorDispatchGate(project, admission.action, at);
           return admission.action;
         }
         this.cancelSupervisoryConsultations(campaign.autopilotId, project.workspaceKey);
@@ -4439,6 +4515,11 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
       }
       if (!sup && (!consult || consult.nextEligibleAt)) {
         if (operation?.request.inputKey !== inputKey) {
+          // The Director decides with the authority that stands now; without a
+          // recorded answer its first corrective decision would be refused.
+          if (!campaign.grants?.[project.workspaceKey]) {
+            await this.verifyGrantForRepair(campaign, project, at);
+          }
           operation?.controller.abort();
           this.supervisoryQueue.set(key, {
             autopilotId: campaign.autopilotId,
@@ -4722,6 +4803,12 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
           this.deps.postDirectorSessionMessage &&
           (project.lastExecutorSessionId || this.deps.resolveDirectorSession)
         ) {
+          const strikes = directorSourceStrikes(project, sup.sourceIdentity);
+          if (strikes >= DIRECTOR_SAME_SOURCE_LIMIT) {
+            sup.dispatchedActionId = `parked:${sup.decisionId}`;
+            const reason = parkDirectorNoProgress(campaign, project, sup.sourceIdentity, strikes, at);
+            return `${project.projectName}: ${reason}; parked`;
+          }
           const leaseGate = await acquireCorrectiveResourceLease({
             leases: this.resourceLeases,
             campaign,
@@ -4747,6 +4834,7 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
           });
           if (delivered.deliveryState === "QUEUED" || delivered.deliveryState === "ADMITTED") {
             sup.dispatchedActionId = delivered.commandId ?? delivered.messageId ?? sup.decisionId;
+            noteDirectorCorrectiveTurn(project, sup, delivered, at);
             return `${project.projectName}: Director dispatched ${sup.action} to executor session ${delivered.sessionId ?? "resolved"} (${sup.decisionId})`;
           }
           await this.resourceLeases.release({ leaseId: leaseGate.leaseId });
@@ -4852,6 +4940,14 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
         const cycleKey = directorVerificationCycleKey(campaign, project);
         let intent = project.directorDirectReview;
         if (!intent) {
+          // T43: corrective handoffs on this source already changed nothing;
+          // another review of the same bytes could only repeat itself.
+          const strikes = directorSourceStrikes(project, sup.sourceIdentity);
+          if (strikes >= DIRECTOR_SAME_SOURCE_LIMIT) {
+            sup.dispatchedActionId = `parked:${sup.decisionId}`;
+            const reason = parkDirectorNoProgress(campaign, project, sup.sourceIdentity, strikes, at);
+            return `${project.projectName}: ${reason}; parked`;
+          }
           // T-784: every DIRECT_REVIEW_ACTION here is a bounded READ-ONLY
           // examination. The campaign's mission policy plus the Director budget
           // already authorize the model call; requiring a SAIPEN repair grant
@@ -4866,7 +4962,7 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
             this.adaptiveCapacityFor(campaign),
           );
           if ("action" in admission) {
-            this.noteDispatchGateLifecycle(project, admission.action, at);
+            noteDirectorDispatchGate(project, admission.action, at);
             return admission.action;
           }
           const reviewId = `direct-${randomUUID()}`;
@@ -5000,7 +5096,7 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
       this.adaptiveCapacityFor(campaign),
     );
     if ("action" in decision) {
-      this.noteDispatchGateLifecycle(project, decision.action, at);
+      noteDirectorDispatchGate(project, decision.action, at);
       return decision.action;
     }
     return this.openIteration(campaign, project, at, decision.leaseId);
@@ -5212,80 +5308,15 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
       }
       return finish("the DIRECT REVIEW has no observed source reads in its investigation run");
     }
-    const canonicalFile = (file: string) => {
-      const path = resolve(project.workspacePath, file);
-      return process.platform === "win32" ? path.toLowerCase() : path;
-    };
-    const inspected = new Set(job.filesRead.map(canonicalFile));
-    const citesInspectedFile = (evidence: string): boolean =>
-      [...evidence.matchAll(/(?:^|[\s`(])([^\s`:]+\.[a-z][a-z0-9]*):\d+\b/gimu)].some(
-        (match) => match[1] !== undefined && inspected.has(canonicalFile(match[1])),
-      );
-    const normalize = (value: string) => value.toLowerCase().replace(/\s+/gu, " ").trim();
-    const defectKey = (finding: ZaicodeAuditValidatedFinding) =>
-      normalize(finding.fields.DEFECT?.join(" ") || finding.title);
-    const priorIds = new Set(
-      project.findings.filter((entry) => !entry.resolved).map((entry) => entry.id),
-    );
-    const currentFindings = new Map(
-      (validation.parsedFindings ?? []).map((finding) => {
-        const defect = defectKey(finding);
-        const matches = project.findings.filter((entry) =>
-          entry.directEvidence
-            ? defectKey(entry.directEvidence) === defect
-            : finding.title !== finding.ticketKey &&
-              normalize(entry.ticket.replace(/^[A-Z0-9]+-\d+[\s:\-–—]*/u, "")) ===
-                normalize(finding.title),
-        );
-        const id =
-          matches.length === 1
-            ? matches[0]!.id
-            : `direct:${createHash("sha256").update(defect).digest("hex")}`;
-        return [id, finding] as const;
-      }),
-    );
-    const found = [...currentFindings].map(([id, finding]) => ({
-      id,
-      waveId: "direct",
-      ticket: finding.ticket,
-    }));
-    zaicodeAuditAutopilotMergeFindings(project, project.iteration, found);
-    const dispositions = new Map<string, { disposition: string; evidence: string } | null>();
-    for (const match of report.matchAll(
-      /^PRIOR_FINDING\s+(\S+)\s+(CONFIRMED_FIXED|STILL_REPRODUCIBLE|NOT_REPRODUCED_WITH_APPLICABLE_EVIDENCE|NOT_EXAMINED|INSUFFICIENT_EVIDENCE|SUPERSEDED_BY_VERIFIED_REPLACEMENT):[ \t]+([^\r\n]+)$/gmu,
-    )) {
-      const [, id, disposition, evidence] = match;
-      if (id && disposition && evidence) {
-        dispositions.set(
-          id,
-          dispositions.has(id) ? null : { disposition, evidence: evidence.trim() },
-        );
-      }
-    }
-    for (const entry of project.findings) {
-      const current = currentFindings.get(entry.id);
-      if (current) {
-        entry.lastSightedSource = reviewSource;
-        entry.directEvidence = current;
-        continue;
-      }
-      const disposition = priorIds.has(entry.id) ? dispositions.get(entry.id) : null;
-      if (!disposition) continue;
-      entry.directVerification = {
-        runId: review.reviewId,
-        sourceIdentity: reviewSource,
-        scope: review.scope,
-        ...disposition,
-      };
-      if (
-        (disposition.disposition === "CONFIRMED_FIXED" ||
-          disposition.disposition === "NOT_REPRODUCED_WITH_APPLICABLE_EVIDENCE") &&
-        citesInspectedFile(disposition.evidence)
-      ) {
-        entry.resolved = true;
-        entry.resolution = `${disposition.disposition} on ${reviewSource}: ${disposition.evidence}`;
-      }
-    }
+    const { found, citesInspectedFile } = mergeDirectReviewFindings({
+      project,
+      reviewId: review.reviewId,
+      scope: review.scope,
+      report,
+      reviewSource,
+      parsedFindings: validation.parsedFindings ?? [],
+      filesRead: job.filesRead,
+    });
     if (found.length === 0) {
       const covered = new Set(
         [...report.matchAll(/^VERIFIED_REQUIREMENT\s+([1-9]\d*):[ \t]+([^\r\n]+)$/gmu)]
@@ -5377,82 +5408,48 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
     // The canonical delivery path below resolves the executor and CREATES one
     // through the authorized Host route on CREATE_ELIGIBLE; only genuinely
     // unresolvable cases end as a non-deliverable finding.
-    if (granted.covered && this.deps.postDirectorSessionMessage) {
-      const openFindings = project.findings.filter((entry) => !entry.resolved);
-      const evidence = openFindings.flatMap((entry) => entry.directEvidence ?? []);
-      const storeRoot = this.deps.store.root();
-      const previous = project.latestHandoffId
-        ? loadDirectorHandoffArtifact(storeRoot, campaign.autopilotId, project.latestHandoffId)
-        : null;
-      const auditCampaignId = `direct-review:${review.reviewId}`;
-      const modelIdentity = job.modelIdentity ?? record.modelId ?? "unknown";
-      const reportDigest = createHash("sha256").update(report).digest("hex");
-      const artifact =
-        previous?.auditRunId === review.reviewId
-          ? previous
-          : saveDirectorHandoffArtifact(
-              storeRoot,
-              buildDirectorSaihandoffArtifact(storeRoot, {
-                campaign,
-                project,
-                evidence: {
-                  kind: "audited",
-                  auditedSourceIdentity: reviewSource,
-                  findings: openFindings,
-                  verifiedFindings: openFindings.map((entry) => ({
-                    id: entry.id,
-                    waveId: entry.waveId,
-                    ticket: entry.ticket,
-                    severity: entry.directEvidence?.severity ?? "UNSPECIFIED",
-                    title: entry.directEvidence?.title ?? entry.ticket,
-                    evidence: entry.directEvidence?.evidence ?? [],
-                    affectedFiles: entry.directEvidence?.affectedFiles ?? [],
-                    reproduction: entry.directEvidence?.reproduction ?? [],
-                    requiredFixes: entry.directEvidence?.requiredFixes ?? [],
-                    acceptanceTests: entry.directEvidence?.acceptanceTests ?? [],
-                    classification: entry.directEvidence?.classification ?? null,
-                    investigationRequired: entry.directEvidence
-                      ? null
-                      : "Consult the original audit evidence for this unresolved finding.",
-                  })),
-                  waveArtifacts: { direct: reportDigest },
-                  waveReports: { direct: report },
-                  waveArtifactPaths: {},
-                  combinedSha256: reportDigest,
-                  combinedMarkdown: report,
-                  combinedArtifactPath: null,
-                },
-                auditCampaignId,
-                auditRunId: review.reviewId,
-                auditedSourceIdentity: reviewSource,
-                observedDeliverySourceIdentity: observedSource,
-                sourceDriftDetected: false,
-                modelIdentity,
-                policyVersion: campaign.directorConfig?.policy.version ?? "unknown",
-                policyFingerprint: null,
-                originalGoal: project.currentGoalSummary ?? null,
-                goalGeneration: campaign.grants?.[project.workspaceKey]?.goalIngress ?? null,
-                previousHandoff: previous,
-                previousExecutorReplyRef: project.lastExecutorReplyId ?? null,
-                previousExecutorReplySummary: project.lastExecutorReplySummary ?? null,
-                sourceDiffSummary: null,
-                verificationReceipt: project.verificationReceipt ?? null,
-                saipenLayerRel: null,
-                acceptanceCriteria: (
-                  campaign.directorConfig?.projects.find(
-                    (entry) => entry.workspaceKey === project.workspaceKey,
-                  )?.acceptanceCriteria ?? ""
-                )
-                  .split(/\r?\n/u)
-                  .map((line) => line.trim())
-                  .filter(Boolean),
-                linkedWorkIds: [],
-                sequenceNumber: nextDirectorHandoffSequence(storeRoot, campaign.autopilotId),
-                synthesizedNotes: `Direct Review scope: ${review.scope}`,
-                at,
-              }),
-            );
-      project.latestHandoffId = artifact.handoffId;
+    const failures = countDirectorSourceStrike(project, reviewSource);
+    if (failures > DIRECTOR_SAME_SOURCE_LIMIT) {
+      const reason = parkDirectorNoProgress(campaign, project, reviewSource, failures - 1, at);
+      return finish(`the DIRECT REVIEW found ${found.length} defect(s); ${reason}; parked`);
+    }
+    const auditCampaignId = `direct-review:${review.reviewId}`;
+    const modelIdentity = job.modelIdentity ?? record.modelId ?? "unknown";
+    const artifact = saveDirectReviewHandoff({
+      storeRoot: this.deps.store.root(),
+      campaign,
+      project,
+      reviewId: review.reviewId,
+      scope: review.scope,
+      auditCampaignId,
+      modelIdentity,
+      report,
+      reviewSource,
+      observedSource,
+      at,
+    });
+    project.latestHandoffId = artifact.handoffId;
+    const retry = { reviewId: review.reviewId, handoffId: artifact.handoffId, reviewSource, attempts: failures, at };
+    if (!granted.covered) {
+      // The handoff is ready and only the permission is missing: it is sent
+      // when that stands again, without paying for a second review.
+      project.pendingFeedbackRetry = directReviewRetry({
+        ...retry,
+        state: "AUTHORITY_BLOCKED",
+        reason: granted.reason,
+        nextRetryAt: null,
+        disabled: false,
+      });
+      waitForDirectorAuthority(campaign, project, granted.reason, at);
+      return finish(`the DIRECT REVIEW found ${found.length} defect(s); ${granted.reason}`);
+    }
+    // What keeps the corrective handoff out of the executor session, if anything.
+    let refusal: { state: ZaicodeDirectorHandoffDeliveryState; reason: string; retryable: boolean } = {
+      state: "NO_SESSION",
+      reason: "host has no Director session channel",
+      retryable: false,
+    };
+    if (this.deps.postDirectorSessionMessage) {
       const delivered = await this.deliverDirectorSessionFindingLocked({
         campaign,
         autopilotId: campaign.autopilotId,
@@ -5465,103 +5462,73 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
         handoff: artifact,
         auditedSourceIdentity: reviewSource,
         at,
-        finding: {
-          goalIdentity: project.currentGoalSummary ?? review.reviewId,
-          checkedSummary: `Director direct review of: ${review.scope}`,
-          // §8: ONE consolidated handoff whose corrective instruction is the
-          // review's OWN evidence -- the finding blocks the artifact gate
-          // already parsed (EVIDENCE/REPAIR/VERIFY), never the review scope
-          // sentence the executor cannot act on semantically.
-          findings: openFindings.map((f) => {
-            const structured = f.directEvidence;
-            return {
-              severity: structured?.severity ?? "UNSPECIFIED",
-              title: f.ticket,
-              evidence: structured?.evidence.length
-                ? structured.evidence
-                : [`Previously recorded finding ${f.id}`],
-              affectedFiles: structured?.affectedFiles ?? [],
-              reproduction: structured?.reproduction ?? [],
-            };
-          }),
-          requiredFixes: evidence.flatMap((p) => p.requiredFixes),
-          acceptanceTests: evidence.some((p) => p.acceptanceTests.length)
-            ? evidence.flatMap((p) => p.acceptanceTests)
-            : ["Run targeted regression checks and report objective verification evidence."],
-          linkedWork: null,
-          fullReportRef: review.reviewId,
-        },
+        finding: directReviewSessionFinding(project, review.reviewId, review.scope),
       });
       if (delivered.deliveryState === "QUEUED" || delivered.deliveryState === "ADMITTED") {
-        project.directReviewDeliveryFailures = 0;
-        project.directReviewDeliveryFailureSource = null;
         return finish(
           `the DIRECT REVIEW found ${found.length} defect(s) and delivered the corrective handoff to the executor (${delivered.sessionId ?? "resolved"})`,
         );
       }
-      // Round 2: mirror the corrective-work downgrade path -- a
-      // not-deliverable delivery is recorded durably (pendingFeedbackRetry
-      // keyed by this review, backoff honouring delivered.retryable) and
-      // counted as a strike on this source. Three consecutive
-      // not-deliverable outcomes on the same source park BLOCKED (the
-      // incomplete-review strike pattern above) instead of re-running the
-      // identical review + identical refusal every tick. The retry itself
-      // is the corrective path's: retryPendingDirectorFeedback re-delivers
-      // the persisted handoff on its bounded schedule, and tryOpen's gate
-      // below withholds re-consult until that schedule permits.
-      const sameSource = project.directReviewDeliveryFailureSource === reviewSource;
-      project.directReviewDeliveryFailures = sameSource
-        ? (project.directReviewDeliveryFailures ?? 0) + 1
-        : 1;
-      project.directReviewDeliveryFailureSource = reviewSource;
-      const failures = project.directReviewDeliveryFailures;
-      project.pendingFeedbackRetry = {
-        handoffId: artifact.handoffId,
-        deliveryKey: `direct-review-delivery:${review.reviewId}`,
-        auditCampaignId,
-        auditRunId: review.reviewId,
-        auditedSourceIdentity: reviewSource,
-        attempts: failures,
-        lastError: delivered.reason,
-        lastState: delivered.deliveryState,
-        lastAttemptAt: at,
-        nextRetryAt: delivered.retryable
-          ? new Date(Date.parse(at) + directorFeedbackRetryDelayMs(failures)).toISOString()
-          : null,
-        disabled: !delivered.retryable,
+      refusal = {
+        state: delivered.deliveryState,
+        reason: delivered.reason,
+        retryable: delivered.retryable,
       };
-      if (failures >= 3) {
-        project.state = "BLOCKED";
-        project.stop = {
-          by: "blocked",
-          code: "DIRECTOR_MISSION_BLOCKED",
-          reason: `three consecutive DIRECT REVIEWs on ${reviewSource} found defects whose corrective handoff was not deliverable (${delivered.reason})`,
-          at,
-        };
-        project.directorStopReason = "DIRECTOR_MISSION_BLOCKED";
-        this.setProjectLifecycle(
-          project,
-          "BLOCKED",
-          project.stop.reason,
-          at,
-          {
-            nextAction:
-              "Restore a deliverable executor session or authority for this source, then resume",
-            blockerCode: "DIRECTOR_MISSION_BLOCKED",
-          },
-        );
-        zaicodeAuditAutopilotRollUp(campaign, at);
-        return finish(
-          `the DIRECT REVIEW found ${found.length} defect(s); the corrective handoff was not deliverable (${delivered.reason}); parked after three consecutive not-deliverable outcomes on the same source`,
-        );
-      }
+    }
+    // Round 2: mirror the corrective-work downgrade path -- a not-deliverable
+    // handoff is recorded durably in pendingFeedbackRetry, keyed by this
+    // review, with backoff honouring `retryable`, and counted as a strike on
+    // this source. Three on the same source park BLOCKED instead of paying for
+    // the identical review every tick. retryPendingDirectorFeedback re-delivers
+    // it on that schedule, and tryOpen withholds the next consult until then.
+    project.pendingFeedbackRetry = directReviewRetry({
+      ...retry,
+      state: refusal.state,
+      reason: refusal.reason,
+      nextRetryAt: refusal.retryable
+        ? new Date(Date.parse(at) + directorFeedbackRetryDelayMs(failures)).toISOString()
+        : null,
+      disabled: !refusal.retryable,
+    });
+    if (failures >= DIRECTOR_SAME_SOURCE_LIMIT) {
+      parkDirectorUndeliverable(
+        campaign,
+        project,
+        `three consecutive DIRECT REVIEWs on ${reviewSource} found defects whose corrective handoff was not deliverable (${refusal.reason})`,
+        at,
+      );
       return finish(
-        `the DIRECT REVIEW found ${found.length} defect(s); the corrective handoff was not deliverable yet (${delivered.reason}); bounded feedback retry scheduled (attempt ${failures} of 3)`,
+        `the DIRECT REVIEW found ${found.length} defect(s); the corrective handoff was not deliverable (${refusal.reason}); parked after three consecutive not-deliverable outcomes on the same source`,
       );
     }
     return finish(
-      `the DIRECT REVIEW found ${found.length} defect(s); the corrective handoff was not deliverable yet`,
+      `the DIRECT REVIEW found ${found.length} defect(s); the corrective handoff was not deliverable yet (${refusal.reason}); bounded feedback retry scheduled (attempt ${failures} of ${DIRECTOR_SAME_SOURCE_LIMIT})`,
     );
+  }
+
+  /**
+   * T43: the executor session took the corrective handoff and then went idle
+   * without ever ending that turn (its Host died, the turn was dropped). The
+   * wait is over: the next review decides on the current source, and the strike
+   * already counted for this one bounds a session that never answers.
+   */
+  private settleSilentDirectHandoff(
+    campaign: ZaicodeAuditAutopilotCampaign,
+    project: ZaicodeAuditAutopilotProject,
+    handoffId: string,
+    executorActive: boolean | null,
+    at: string,
+  ): string | null {
+    const root = this.deps.store.root();
+    const handoff = loadDirectorHandoffArtifact(root, campaign.autopilotId, handoffId);
+    if (!handoff || !directorExecutorWentSilent(handoff, executorActive, at)) return null;
+    const reason = `the executor session ${handoff.targetSessionId} went idle without answering ${handoffId}`;
+    updateDirectorHandoffArtifact(root, campaign.autopilotId, handoffId, {
+      deliveryState: "REFUSED_TERMINAL",
+      deliveryReason: reason,
+      updatedAt: at,
+    });
+    return `${project.projectName}: ${reason}; the Director reviews the current source again`;
   }
 
   /**
@@ -5949,7 +5916,7 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
    * lock, and a wave that produced no findings never reaches it.
    */
   private verifyGrantForRepair(campaign: ZaicodeAuditAutopilotCampaign, project: ZaicodeAuditAutopilotProject, at: string) {
-    return verifySaipenGrantForRepair({ readGrant: (ws) => this.deps.readGrant(ws), recordGrantAnswer: (c, k, a, t) => this.recordGrantAnswer(c, k, a, t), campaign, project, at });
+    return verifySaipenGrantForRepair({ readGrant: (ws, mission) => this.deps.readGrant(ws, mission), recordGrantAnswer: (c, k, a, t) => this.recordGrantAnswer(c, k, a, t), campaign, project, at });
   }
 
   /**
@@ -5972,6 +5939,7 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
     deliveryState: ZaicodeDirectorHandoffDeliveryState;
     retryable: boolean;
     handoffId: string;
+    handoffSha256: string;
   }> {
     const auditedSourceIdentity =
       project.sourceIdentity ?? audit?.sourceIdentity ?? evidence.auditedSourceIdentity;
@@ -6120,6 +6088,7 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
         deliveryState: "SOURCE_DRIFT",
         retryable: false,
         handoffId: persisted.handoffId,
+        handoffSha256: persisted.contentSha256,
       };
     }
 
@@ -6223,6 +6192,7 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
       deliveryState: result.deliveryState,
       retryable: result.retryable,
       handoffId: persisted.handoffId,
+      handoffSha256: persisted.contentSha256,
     };
   }
 
@@ -6388,6 +6358,14 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
     // rather than trusting the campaign's memory, so an authorized campaign
     // continues with no operator interaction and a revoked one stops here.
     const granted = await this.verifyGrantForRepair(campaign, project, at);
+    if (!granted.covered && campaign.directorConfig?.enabled) {
+      // The iteration stays open with its reports; it is repaired when the
+      // permission stands again. A repair queued under the old permission waits
+      // for the new one too.
+      await cancelQueuedRepairJobs(this.jobCancellation, campaign, project.workspaceKey);
+      waitForDirectorAuthority(campaign, project, granted.reason, at);
+      return { action: `${project.projectName}: ${granted.reason}`, dispatchNext: false };
+    }
     if (!granted.covered) {
       // The findings stay recorded; nothing dispatches.
       return autopilotRecordResult(
@@ -6426,12 +6404,15 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
         reason: `audit campaign read did not answer (${errorText(error)}); delivery is unchanged`,
       });
     }
+    let feedback: Awaited<
+      ReturnType<ZaicodeAuditAutopilotService["deliverDirectorRepairFeedback"]>
+    > | null = null;
     if (
       campaign.directorConfig?.enabled &&
       this.deps.resolveDirectorSession &&
       this.deps.postDirectorSessionMessage
     ) {
-      const feedback = await this.deliverDirectorRepairFeedback(
+      feedback = await this.deliverDirectorRepairFeedback(
         campaign,
         project,
         evidence,
@@ -6486,6 +6467,7 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
         { rel: where, sha256: audit.delivery.bodySha256 },
         null,
       );
+      if (decision.recorded) noteDirectorWaitsForExecutor(project, `SAIPEN owns ${where}`, at);
       decisions.push({
         workspaceKey: project.workspaceKey,
         code: decision.code,
@@ -6493,6 +6475,34 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
       });
       return {
         action: `${project.projectName}: ${evidence.findings.length} finding(s) published as ${where}; waiting for the SAIPEN executor that owns them`,
+        dispatchNext: decision.dispatchNext,
+      };
+    }
+
+    // T43: with no SAIPEN store the executor session is the one implementer.
+    // Once it holds the handoff (or the bounded retry is still delivering it),
+    // a remediation job would be a second writer on the same tree, so the
+    // campaign waits for the session's handback like for any other owner.
+    if (
+      feedback &&
+      (feedback.retryable ||
+        feedback.deliveryState === "QUEUED" ||
+        feedback.deliveryState === "ADMITTED")
+    ) {
+      const decision = zaicodeAuditAutopilotDeferToExecutor(
+        campaign,
+        autopilotCompletedObservation(project, evidence, at),
+        { rel: directorSessionLayerRel(feedback.handoffId), sha256: feedback.handoffSha256 },
+        null,
+      );
+      if (decision.recorded)
+        noteDirectorWaitsForExecutor(project, `The executor session owns ${feedback.handoffId}`, at);
+      const reason = decision.recorded
+        ? `the executor session owns these findings through ${feedback.handoffId}; this campaign waits for its handback instead of starting a second implementer`
+        : decision.reason;
+      decisions.push({ workspaceKey: project.workspaceKey, code: decision.code, reason });
+      return {
+        action: `${project.projectName}: ${evidence.findings.length} finding(s) handed to the executor session; waiting for its handback`,
         dispatchNext: decision.dispatchNext,
       };
     }
@@ -6552,7 +6562,12 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
         dispatchNext: false,
       };
     }
-    const job = await this.deps.jobs.get(jobId);
+    let job = await this.deps.jobs.get(jobId);
+    if (job?.status === "queued") {
+      // T32/T43: the Director waits on this job, so it starts it even while the
+      // queue's own autopilot is off.
+      job = (await this.startOwnQueuedJob(jobId)) ?? job;
+    }
     const finished = job?.status === "completed";
     if (!job || (!finished && !TERMINAL_JOB_FAILURES.includes(job.status)))
       return { action: null, dispatchNext: false };
