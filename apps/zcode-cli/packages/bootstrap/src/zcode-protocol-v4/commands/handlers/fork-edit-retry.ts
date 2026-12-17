@@ -297,7 +297,20 @@ async function clearConversation(
     operatorGoalPause: { mutationReason: "clear_conversation_goal_paused" },
   });
   const goalCleared = await record.app.clearTarget();
-  const droppedQueueItems = await record.app.clearQueueItems({ traceContext: record.traceContext });
+  let droppedQueueItems = await record.app.clearQueueItems({ traceContext: record.traceContext });
+  // clearQueueItems walks the runtime's own queue. A row the Host re-seeded from
+  // an admitted ledger row the runtime no longer holds survived CLEAR and then
+  // could not be deleted either. Every queued row left in the projection goes
+  // through the one removal path: it settles such a ghost, and refuses (and
+  // logs) a row another dispatch owns.
+  const leftovers = [...(host.listQueueItems?.(record.app.sessionId) ?? [])];
+  for (const item of leftovers) {
+    if (item.dispatch.state !== "queued") continue;
+    const removed = await record.app.removeQueueItem(item.queueItemId, {
+      traceContext: record.traceContext,
+    });
+    if (removed) droppedQueueItems += 1;
+  }
   const result = await record.app.runtime.rewindConversationToStart({
     events: [],
     traceContext: record.traceContext,

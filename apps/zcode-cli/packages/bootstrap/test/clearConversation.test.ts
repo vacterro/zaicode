@@ -7,8 +7,17 @@ import { V4CommandExecutor } from "../src/zcode-protocol-v4/commands/executor.js
  * ZAICODE CLEAR (v4 clearConversation) against a fake host: the order of
  * effects is the contract (stop -> goal -> queue -> branch cut -> broadcast).
  */
-function fakeSession(options: { running?: boolean; goal?: boolean; queued?: number; rewind?: "cut" | "empty" | "unavailable"; activeAbortController?: AbortController }) {
+function fakeSession(options: {
+  running?: boolean;
+  goal?: boolean;
+  queued?: number;
+  rewind?: "cut" | "empty" | "unavailable";
+  activeAbortController?: AbortController;
+  /** Rows the Host projection still shows after clearQueueItems: [id, dispatch state, removable]. */
+  leftovers?: Array<[string, "queued" | "reserved" | "promoting", boolean]>;
+}) {
   const calls: string[] = [];
+  const infoLogs: Array<{ message: string; context: Record<string, unknown> }> = [];
   let foreground: string | undefined = options.running ? "exec-1" : undefined;
   let goal = options.goal ? { status: "active" as const } : null;
   const abortCtrl = options.activeAbortController;
@@ -32,6 +41,10 @@ function fakeSession(options: { running?: boolean; goal?: boolean; queued?: numb
       clearQueueItems: async () => {
         calls.push("queue:clear");
         return options.queued ?? 0;
+      },
+      removeQueueItem: async (queueItemId: string) => {
+        calls.push(`queue:remove:${queueItemId}`);
+        return options.leftovers?.find(([id]) => id === queueItemId)?.[2] ?? false;
       },
       runtime: {
         stopActiveForegroundExecution: () => {
@@ -60,7 +73,18 @@ function fakeSession(options: { running?: boolean; goal?: boolean; queued?: numb
     afterLegacyStateMutation: async (_record: unknown, reason: string) => {
       calls.push(`broadcast:${reason}`);
     },
-    logger: { info: () => undefined, warn: () => undefined },
+    ...(options.leftovers
+      ? {
+          listQueueItems: () =>
+            options.leftovers!.map(([queueItemId, state]) => ({ queueItemId, dispatch: { state } })),
+        }
+      : {}),
+    logger: {
+      info: (message: string, context: Record<string, unknown>) => {
+        infoLogs.push({ message, context });
+      },
+      warn: () => undefined,
+    },
   };
   const envelope = {
     commandId: "c1",
@@ -71,7 +95,7 @@ function fakeSession(options: { running?: boolean; goal?: boolean; queued?: numb
     issuedAt: 0,
   };
   const executor = new V4CommandExecutor(host as never);
-  return { calls, record, run: () => executor.execute(envelope as never) };
+  return { calls, infoLogs, record, run: () => executor.execute(envelope as never) };
 }
 
 test("CLEAR on a running goal session: stop, pause, drop goal and queue, cut, broadcast", async () => {
@@ -87,6 +111,30 @@ test("CLEAR on a running goal session: stop, pause, drop goal and queue, cut, br
     "rewind",
     "broadcast:session_rewound",
   ]);
+});
+
+test("CLEAR also drops a queued row the runtime no longer holds, and leaves a dispatched one", async () => {
+  // Live 2026-12-16 (sess_f8a0500b): CLEAR dropped 15 runtime items; the head the
+  // Host had re-seeded from an admitted ledger row stayed and could not be deleted.
+  const { calls, infoLogs, run } = fakeSession({
+    queued: 2,
+    leftovers: [
+      ["queue_ghost", "queued", true],
+      ["queue_in_flight", "promoting", true],
+      ["queue_owned", "queued", false],
+    ],
+  });
+  await run();
+  assert.deepEqual(calls, [
+    "goal:clear",
+    "queue:clear",
+    "queue:remove:queue_ghost",
+    "queue:remove:queue_owned",
+    "rewind",
+    "broadcast:session_rewound",
+  ]);
+  const completed = infoLogs.find((entry) => entry.message === "v4 clearConversation completed");
+  assert.equal(completed?.context.droppedQueueItems, 3, "two runtime items and the ghost");
 });
 
 test("CLEAR with activeAbortController aborts controller immediately even when runtime stopped", async () => {

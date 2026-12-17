@@ -70,6 +70,7 @@ import { appendBrowserTurnScreenshot } from "./browser-turn-screenshot.js";
 import { clearBrowserTurnState } from "../../repl/browser-turn-state.js";
 import { applySubmissionExecutionState, createTurnModel } from "./turn-model.js";
 import { rebuildContextPrefix } from "./context-refresh.js";
+import { promoteLedgerInputToSyntheticNotice } from "./pending-input-ledger.js";
 
 const TARGET_RUN_HEARTBEAT_MS = 15_000;
 
@@ -518,6 +519,14 @@ export async function executeTurnCommand(
             traceContext: turnTraceContext,
             visibility: "model-only",
           });
+          if (options.intent?.queueItemId) {
+            await promoteLedgerInputToSyntheticNotice.call(this, {
+              sessionInputId: options.intent.queueItemId,
+              messageID: userMessageId,
+              sourceCommandId: options.intent.sourceCommandId,
+              traceContext: turnTraceContext,
+            });
+          }
         } else if (options?.skipInputRecord !== true) {
           this.messageHistory.addEntries(
             buildRuntimeUserEntriesFromTurn(input, resolvedAttachments, {
