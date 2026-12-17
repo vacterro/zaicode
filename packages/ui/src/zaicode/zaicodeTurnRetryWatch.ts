@@ -25,6 +25,7 @@ import {
   zaicodeRetryLimit,
 } from "./zaicodeRetryPolicy.js";
 import { claimZaicodeRecovery, releaseZaicodeRecovery, zaicodeRecoveryClaimed } from "./zaicodeRetrySafety.js";
+import { zaicodeRecoveryProvenance } from "./zaicodeRecoveryProvenance.js";
 import { useZaicodeUiPrefs } from "./zaicodeUiPrefs.js";
 import { zaicodeEffectiveAutoRetryFor } from "./zaicodeRetryPolicy.js";
 import { useZaicodeAutoContinue } from "./zaicodeAutoContinue.js";
@@ -224,7 +225,9 @@ export function useZaicodeTurnRetryWatch(): void {
       const hasSaipen = project?.hasSaipen ?? false;
       const unfinishedGoal =
         current.goalObjective && (current.goalStatus === "active" || current.goalStatus === "paused");
-      const command = unfinishedGoal && !hasSaipen
+      // A paused goal goes out as the declared goal even with SAIPEN on: the host knows who paused
+      // it, takes up its own pause and refuses the operator's. An undeclared `cc` resumed both (T49).
+      const command = unfinishedGoal && (!hasSaipen || current.goalStatus === "paused")
         ? { kind: "goal" as const, objective: current.goalObjective! }
         : {
             kind: "text" as const,
@@ -291,6 +294,7 @@ export function useZaicodeTurnRetryWatch(): void {
         .send(current.sessionId, command, {
           idleOnly: true,
           commandId: `${kind === "cutoff" ? "auto-recover" : "auto-retry"}-${current.sessionId}-${current.updatedAt}`,
+          ...zaicodeRecoveryProvenance(command, { projectKey: current.projectKey, sessionId: current.sessionId, producerId: "zaicode-turn-retry-watch" }),
           canDispatch: () => {
             const latest = useZaicodeSessionBriefs.getState().sessions.find((item) => item.sessionId === current.sessionId);
             if (!latest || latest.updatedAt !== current.updatedAt || !isStillEligible(latest)) return false;

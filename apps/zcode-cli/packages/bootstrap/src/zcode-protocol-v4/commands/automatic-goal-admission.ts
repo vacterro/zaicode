@@ -23,7 +23,7 @@
 //     provably automatic, so nothing is merged on its behalf;
 //   * equal objective text alone is NOT an identity: the operation must also
 //     name the goal generation or a goal/intent lineage it was decided against.
-import type { TurnInputIntentMetadata, TurnInputProvenance } from "@zcode/contracts";
+import type { SessionGoal, TurnInputIntentMetadata, TurnInputProvenance } from "@zcode/contracts";
 import type { QueueItem } from "@zcode/shared/zcode-protocol-v4";
 import type { SteerTurnOptions } from "../../app/types.js";
 import { V4CommandNoopError } from "../v4-gateway.js";
@@ -323,6 +323,35 @@ export function alreadyOwnedAutomaticGoalRefusal(
   const boundGeneration = provenance?.goalGenerationId;
   if (boundGeneration !== undefined && boundGeneration !== target.targetID) return null;
   return `this goal is already open and running (${target.targetID}): nothing was restarted`;
+}
+
+/**
+ * T49: what an automatic /goal for the goal this session already holds does to it.
+ * It is the same goal going on, never a new generation: the target id, the budget
+ * and the accounting stay.
+ *
+ * - `resume`: the runtime parked the goal (a crash cut its run), or a recovery found
+ *   it active with nothing running, the crash having come between two turns;
+ * - `operatorPaused`: the operator paused it, or the row does not say who did. Only
+ *   the operator's own command takes it up;
+ * - null: not this goal (another objective, another generation, a terminal one), or
+ *   not an automatic command. The ordinary rules decide.
+ */
+export function automaticGoalTakeUp(
+  target: Pick<SessionGoal, "targetID" | "objective" | "status" | "pauseOrigin"> | null,
+  provenance: TurnInputProvenance | undefined,
+  objective: string,
+  provenIdle: boolean,
+): "resume" | "operatorPaused" | null {
+  if (!target) return null;
+  const operation = automaticGoalOperationOf({ objective, provenance });
+  if (!operation || target.objective.trim() !== operation.objective) return null;
+  if (operation.generation !== null && operation.generation !== target.targetID) return null;
+  if (target.status === "paused") return target.pauseOrigin === "system" ? "resume" : "operatorPaused";
+  // Only a recovery of a cut-off session: an idle re-dispatch of an open goal stays a no-op (T-558).
+  return target.status === "active" && provenIdle && provenance?.source === "background_automation"
+    ? "resume"
+    : null;
 }
 
 const LEDGERS = new WeakMap<object, AutomaticGoalAdmissionLedger>();

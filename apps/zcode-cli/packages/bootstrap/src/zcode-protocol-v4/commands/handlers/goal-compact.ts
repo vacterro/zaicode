@@ -27,9 +27,12 @@ import { goalCommandQueueText } from "../goal-command-text.js";
 import {
   admitBusyGoalCommand,
   alreadyOwnedAutomaticGoalRefusal,
+  automaticGoalTakeUp,
 } from "../automatic-goal-admission.js";
 import { V4CommandNoopError } from "../../v4-gateway.js";
 export { parseGoalObjectiveFromCommandText } from "../goal-command-text.js";
+import { V4GoalCompactRejectedError, resumeGoalInPlace } from "../goal-resume.js";
+export { V4GoalCompactRejectedError };
 import { requireRecord } from "../record-access.js";
 import type { V4CommandCoreHost, V4SessionRecordView } from "../types.js";
 import {
@@ -39,23 +42,6 @@ import {
   V4InputAdmissionRejectedError,
   requireAutomaticRetryIdle,
 } from "./session-flow.js";
-
-/** goal/compact 组的裁决拒绝（gateway 捕获后进 ACK failed，message 透传给客户端）。 */
-export class V4GoalCompactRejectedError extends Error {
-  constructor(
-    readonly reasonCode:
-      | "activeTurn"
-      | "compactOperationLock"
-      | "restoreWarning"
-      | "guard.planGoalMutuallyExclusive"
-      | "emptyObjective"
-      | "guard.goalGenerationTerminal",
-    message: string,
-  ) {
-    super(message);
-    this.name = "V4GoalCompactRejectedError";
-  }
-}
 
 // 手动 compact 在后台 turn 真正登记前，下一条 command 已可能完成 admission。
 // 仅看 runtime activeTurn 会留下一个极短的重复 compact 窗口；controller WeakSet 只补齐
@@ -360,7 +346,20 @@ export async function applyGoalCommand(
   // re-dispatch the operator sees as "cc 空转". The goal simply stays monitored.
   // Ordered after nothing and before every write: a terminal generation never
   // reaches here (status must be `active`), so the terminal fence keeps its say.
-  const alreadyOwned = alreadyOwnedAutomaticGoalRefusal(
+  const takeUp = automaticGoalTakeUp(
+    existingTarget,
+    params.intent?.provenance,
+    params.objective,
+    params.idleOnly === true,
+  );
+  // A sendQueuedNow promotion is the operator's own gesture, whoever wrote the item.
+  if (takeUp === "operatorPaused" && !params.heldQueuePromotion) {
+    throw new V4GoalCompactRejectedError(
+      "guard.goalPausedByOperator",
+      "the goal is paused and the runtime did not pause it: resume the goal to go on",
+    );
+  }
+  const alreadyOwned = takeUp ? null : alreadyOwnedAutomaticGoalRefusal(
     existingTarget,
     params.intent?.provenance,
     params.objective,
@@ -399,6 +398,7 @@ export async function applyGoalCommand(
     );
   }
   requireAutomaticRetryIdle(host, record, params.idleOnly);
+  if (existingTarget && takeUp) return await resumeGoalInPlace(host, record, existingTarget, params);
   // T-538 (SRC-384): an empty read is not an unconditional write. A human Goal B
   // committed between `readTarget()` and this call used to be replaced by this
   // automatic command, because "target was absent" reached the store as "no
@@ -515,30 +515,14 @@ async function resumeGoal(
   if (reactivationRefusal) {
     throw new V4GoalCompactRejectedError("guard.goalGenerationTerminal", reactivationRefusal);
   }
-  const target = await record.app.updateTargetStatus("active", undefined, currentTarget
-    ? {
-        targetID: currentTarget.targetID,
-        status: currentTarget.status,
-        updatedAt: currentTarget.time.updated,
-      }
-    : undefined);
-  if (!target) {
+  if (!currentTarget) {
     host.logger?.info?.("v4 resumeGoal without target, noop", {
       commandId: envelope.commandId,
       sessionId: record.app.sessionId,
     });
     return undefined;
   }
-  if (target.targetID !== currentTarget?.targetID || target.status !== "active") {
-    throw new V4GoalCompactRejectedError(
-      "guard.goalGenerationTerminal",
-      "the durable goal changed before resume: resend the command explicitly",
-    );
-  }
-  await continueGoalAfterChange(host, record, {
-    inputId: envelope.commandId,
-    reason: "goal_resumed",
-  });
+  await resumeGoalInPlace(host, record, currentTarget, { inputId: envelope.commandId });
   return undefined;
 }
 export const goalCompactHandlers = { compact, pauseGoal, resumeGoal, sendGoalCommand };

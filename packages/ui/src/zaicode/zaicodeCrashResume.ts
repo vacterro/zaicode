@@ -16,6 +16,7 @@ import { useZaicodeUiPrefs } from "./zaicodeUiPrefs.js";
 import { relaunchZaicodeWorkersAfterCrash } from "./zaicodeWorkerRecovery.js";
 import { useZaicodeAutoGoal, zaicodeAutoGoalEnabled } from "./zaicodeAutoGoal.js";
 import { claimZaicodeRecovery, releaseZaicodeRecovery } from "./zaicodeRetrySafety.js";
+import { zaicodeRecoveryProvenance } from "./zaicodeRecoveryProvenance.js";
 
 /**
  * Auto-continue after a crash (SRC-044): "between crashes the state must be
@@ -120,7 +121,7 @@ export function zaicodeGoalOwnsCrashResume(session: Pick<ZaicodeSessionBrief, "p
     zaicodeAutoGoalEnabled(useZaicodeAutoGoal.getState(), session.projectKey);
 }
 
-async function runSteps(steps: readonly ZaicodeCrashResumeStep[]): Promise<{ sent: string[]; failed: string[] }> {
+export async function runZaicodeCrashResumeSteps(steps: readonly ZaicodeCrashResumeStep[]): Promise<{ sent: string[]; failed: string[] }> {
   const sent: string[] = [];
   const failed: string[] = [];
   for (const [index, step] of steps.entries()) {
@@ -139,7 +140,8 @@ async function runSteps(steps: readonly ZaicodeCrashResumeStep[]): Promise<{ sen
     // owns cut-off sessions -- never sends a second time for the same start.
     if (!claimZaicodeRecovery(step.sessionId, step.updatedAt)) continue;
     try {
-      await handle.send(step.sessionId, step.command, { idleOnly: true, canDispatch: () => {
+      const provenance = zaicodeRecoveryProvenance(step.command, { projectKey: step.projectKey, sessionId: step.sessionId, producerId: "zaicode-crash-resume" });
+      await handle.send(step.sessionId, step.command, { idleOnly: true, ...provenance, canDispatch: () => {
         const current = useZaicodeSessionBriefs.getState().sessions.find((item) => item.sessionId === step.sessionId);
         return Boolean(current?.crashCut && current.updatedAt === step.updatedAt &&
           !zaicodeGoalOwnsCrashResume(current) && !current.running && !current.waiting && !current.manuallyStopped &&
@@ -191,7 +193,7 @@ export function useZaicodeCrashResume(): void {
         if (steps.length === 0) return;
         logger.info("[zaicode] auto-continue after a crash", { sessions: steps.map((step) => step.sessionId) });
         toast(zaicodeActiveText("zaicode.crashResume.autoContinueAfterACrash", { count: steps.length }), { durationMs: 6000 });
-        void runSteps(steps).then(({ sent, failed }) => {
+        void runZaicodeCrashResumeSteps(steps).then(({ sent, failed }) => {
           toast(
             [`Auto-continue after a crash: ${sent.length} continued${failed.length ? `, ${failed.length} failed` : ""}`, ...sent, ...failed].join("\n"),
             { durationMs: 12_000, ...(failed.length ? { variant: "warning" as const } : {}) },
