@@ -396,17 +396,6 @@
       }
     },
     {
-      // T-755: packaged ingress acceptance; the growable orchestration lives in
-      // this harness, re-measured at 722 counted lines after the Host-committed
-      // reminder shape was accepted.
-      "files": ["packages/desktop/scripts/verify-t749-operator-ingress.cjs"],
-      "rules": {
-        // T-831 quiet windows, T-802 sidebar on a low window; re-measured at 1330 counted lines.
-        // T-802: the check unfolds the queue summary first; re-measured at 1332 counted lines.
-        "max-lines": ["error", { "max": 1332, "skipBlankLines": true, "skipComments": true }]
-      }
-    },
-    {
       // Measured cap (campaign XXVIII): the file carries the persistent-goal and
       // cancellation-attribution work, so the guard tracks its real size.
       "files": ["packages/desktop/scripts/verify-t589-mistral-connectivity.cjs"],

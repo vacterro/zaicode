@@ -42,8 +42,6 @@ test("P0 AUTO-GOAL: classifier categorizes control commands, lifecycle controls,
 
   // Lifecycle stop commands
   const stopInputs = [
-    "saipen stop",
-    "saipen stop all",
     "st",
     "st all",
     "stop",
@@ -86,8 +84,6 @@ test("P0 AUTO-GOAL: classifier categorizes control commands, lifecycle controls,
     "ccc",
     "ссс",
     "step",
-    "saipen continue",
-    "saipen continue --json",
     "/continue",
     "/resume",
   ];
@@ -96,6 +92,15 @@ test("P0 AUTO-GOAL: classifier categorizes control commands, lifecycle controls,
     assert.equal(c.category, "zaicode_continuation", `${contInput} must be zaicode_continuation`);
     assert.equal(c.isContinuation, true);
     assert.equal(c.eligibleForAutoGoal, false, `${contInput} must not be eligible for auto-goal`);
+  }
+
+  // The retired SAIPEN 8.x verbs are plain SAIPEN control text: neither a stop nor a continuation.
+  for (const retired of ["saipen stop", "saipen stop all", "saipen continue", "saipen continue --json", "saipen cc"]) {
+    const c = classifyOutgoingInput(retired);
+    assert.equal(c.category, "saipen_control", `${retired} must be saipen_control`);
+    assert.equal(c.isStop, false, `${retired} is not a stop`);
+    assert.equal(c.isContinuation, false, `${retired} is not a continuation`);
+    assert.equal(c.eligibleForAutoGoal, false, `${retired} must not be eligible for auto-goal`);
   }
 
   // Explicit goal declarations
@@ -246,8 +251,8 @@ test("REQUIRED REGRESSION MATRIX: manual stop during active goal prevents automa
   assert.ok(reg.intent);
   assert.equal(reg.intent.stopped, false);
 
-  // Manual stop command arrives ("saipen stop")
-  const stopClass = classifyOutgoingInput("saipen stop");
+  // Manual stop command arrives ("stop")
+  const stopClass = classifyOutgoingInput("stop");
   assert.equal(stopClass.isStop, true);
   if (stopClass.isStop) {
     stopZaicodeGoalIntents(projectKey, sessionId);

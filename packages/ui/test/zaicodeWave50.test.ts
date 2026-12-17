@@ -49,10 +49,10 @@ test("hit and go: an empty task is /goal cc all; slash commands and bare shortcu
   assert.equal(ZAICODE_HIT_AND_GO_PROMPT, "/goal cc all");
   assert.equal(zaicodeJobTaskText("   "), "/goal cc all");
   assert.equal(zaicodeJobTaskText("fix the login"), "fix the login");
-  for (const command of ["/goal cc all", "cc", "сс", "saiwiki", "saipen crew", " /review "]) {
+  for (const command of ["/goal cc all", "cc", "сс", "saiwiki", " /review "]) {
     assert.equal(isZaicodeRawCommand(command), true, command);
   }
-  for (const text of ["fix all", "clean up the cc parser", "// not a command", ""]) {
+  for (const text of ["fix all", "clean up the cc parser", "// not a command", "", "saipen continue", "saipen crew"]) {
     assert.equal(isZaicodeRawCommand(text), false, text);
   }
 });

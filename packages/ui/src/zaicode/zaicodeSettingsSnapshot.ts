@@ -40,8 +40,6 @@ export const ZAICODE_SAVE_ALL_SETTING_KEYS = [
   "zaicode-sound-picker-v1",
   "zaicode-color-studio-v1",
   "zaicode-avatar-uploads",
-  "zaicode-saipen-log-order-v1",
-  "zaicode-saipen-ticket-order-v1",
   "zaicode-saipen-pane-open-v1",
   "zaicode-todo-window",
   "zaicode-lights-v1",

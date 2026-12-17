@@ -771,15 +771,8 @@ async function main() {
   result.profile = profile;
   result.workspace = workspace;
 
-  // A stand-in SAIPEN root so `refreshGrant` can be shown to answer from the
-  // engine's own state. The autopilot must still refuse to repair without a
-  // persistent grant -- no grant is written here on purpose.
-  const saipenDir = path.join(workspace, ".saipen");
-  fs.mkdirSync(saipenDir, { recursive: true });
-  fs.writeFileSync(
-    path.join(saipenDir, "STATE.md"),
-    ["saipen_home: V:\\nonexistent-saipen-home", "last_event: E-1", ""].join("\n"),
-  );
+  // No SAIPEN store: SAIPEN 0.x issues no standing repair grant, so the
+  // autopilot must refuse to repair without one -- none exists here on purpose.
 
   const stub = await startStubProvider({ askFirst: option("--proceed-fixture") !== undefined });
   result.stub = { baseUrl: stub.state.baseUrl, configFile: writeStubProviderConfig(profile, stub.state.baseUrl) };

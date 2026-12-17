@@ -176,33 +176,8 @@ export function classifyOutgoingInput(text: string): OutgoingInputClassification
   if (saipenMatch) {
     const rawArgs = saipenMatch[1]?.trim() ?? "";
     const subVerb = rawArgs.split(/\s+/)[0]?.toLowerCase() ?? "";
-
-    if (subVerb === "stop") {
-      return {
-        category: "lifecycle_control",
-        eligibleForAutoGoal: false,
-        isStop: true,
-        isContinuation: false,
-        isGoal: false,
-        isLifecycle: true,
-        commandToken: "saipen stop",
-        reason: "saipen stop lifecycle control",
-      };
-    }
-
-    if (subVerb === "continue" || subVerb === "cc" || subVerb === "ccc") {
-      return {
-        category: "zaicode_continuation",
-        eligibleForAutoGoal: false,
-        isStop: false,
-        isContinuation: true,
-        isGoal: false,
-        isLifecycle: false,
-        commandToken: "saipen continue",
-        reason: "saipen continuation command",
-      };
-    }
-
+    // The retired 8.x verbs (`saipen stop`, `saipen continue`) are no longer
+    // lifecycle or continuation commands: SAIPEN 0.x continues on a bare `cc`.
     return {
       category: "saipen_control",
       eligibleForAutoGoal: false,

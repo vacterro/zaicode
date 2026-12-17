@@ -157,7 +157,7 @@ export function classifySaipenMissionDisposition(
       kind: "BLOCKED",
       blockerCode: "SAIPEN_BOARD_ERROR",
       reason: `SAIPEN board errors: ${auto.board_errors.join("; ")}`,
-      nextCommand: auto.next_command || "saipen status --json",
+      nextCommand: auto.next_command || "saipen json",
       requiresHuman: true,
     };
   }
@@ -165,7 +165,7 @@ export function classifySaipenMissionDisposition(
     return {
       kind: "AWAIT_WORKER",
       reason: auto.reason || "SAIPEN reports an active healthy worker lease",
-      nextCommand: auto.next_command || "saipen autonomy --json",
+      nextCommand: auto.next_command || "saipen json",
     };
   }
   if (auto.verdict === "IDLE" || auto.quiescent) {
@@ -190,7 +190,7 @@ export function classifySaipenMissionDisposition(
       kind: "BLOCKED",
       blockerCode: auto.verdict,
       reason: blockerDetail,
-      nextCommand: auto.next_command || "saipen status --json",
+      nextCommand: auto.next_command || "saipen json",
       requiresHuman: auto.requires_human,
     };
   }
@@ -205,7 +205,7 @@ export function classifySaipenMissionDisposition(
       verdict: auto.verdict,
       classification: auto.classification ?? "ACTIVE_WORK",
       ticketId: cardTid && cardTid !== "none" ? cardTid : auto.active_work ?? auto.executable_work ?? null,
-      nextCommand: auto.next_command || "saipen continue --json",
+      nextCommand: auto.next_command || "saipen brief",
       reason: auto.reason || "SAIPEN reports authorized actionable work",
     };
   }
@@ -216,7 +216,7 @@ export function classifySaipenMissionDisposition(
         ? auto.classification
         : auto.verdict || "SAIPEN_NOT_RUNNABLE",
     reason: auto.stop_reason || auto.reason || `SAIPEN verdict ${auto.verdict} is not runnable`,
-    nextCommand: auto.next_command || "saipen status --json",
+    nextCommand: auto.next_command || "saipen json",
     requiresHuman: auto.requires_human,
   };
 }

@@ -2,7 +2,7 @@
 //
 //   node packages/desktop/scripts/verify-director-actual-executor-e2e.cjs <ZAICODE.exe> [--receipt FILE] [--keep]
 //
-// Unlike verify-director-remediation-e2e.cjs (state-machine fixture), this driver
+// Unlike the retired state-machine fixture driver, this driver
 // never repairs source or mints receipts from strings. The fixture driver
 // settles a correlated SAIPEN handoff after observing the genuine executor reply:
 //
@@ -32,6 +32,7 @@ const fs = require("node:fs");
 const http = require("node:http");
 const os = require("node:os");
 const path = require("node:path");
+const { installSaipen0Fixture } = require("./saipen0-fixture.cjs");
 const { pathToFileURL } = require("node:url");
 const {
   STUB_MODEL_ID,
@@ -177,56 +178,18 @@ function initWorkspace(profile) {
   return dir;
 }
 
-/** Disposable fixture SAIPEN launcher (never touches real user SAIPEN). */
+/**
+ * Disposable SAIPEN 0.x for the fixture project (saipen0-fixture.cjs; never
+ * touches the operator's SAIPEN). The app inherits SAIPEN0_HOME from here.
+ *
+ * SAIPEN 0.x takes a finished audit as an inbox handoff and reports no audit
+ * layer lifecycle (zaicodeAuditAutopilotRuntime: noLayerOwner), so there is no
+ * executor-owned layer for this driver to settle.
+ */
 function installFixtureSaipen(profile, project) {
-  const home = path.join(profile, "fixture-saipen");
-  const binDir = path.join(home, "bin");
-  fs.mkdirSync(binDir, { recursive: true });
-  const layersFile = path.join(home, "layers.json");
-  fs.writeFileSync(layersFile, JSON.stringify({ nextLayer: 1, layers: [] }, null, 2));
-  const cliScript = path.join(binDir, "saipen-fixture.cjs");
-  fs.writeFileSync(
-    cliScript,
-    [
-      'const crypto = require("node:crypto"), fs = require("node:fs");',
-      `const layersFile = ${JSON.stringify(layersFile)}, args = process.argv.slice(2);`,
-      "const flag = (n) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : null; };",
-      'if (args[0] === "status") {',
-      '  console.log(JSON.stringify({ ok: true, recovery_pending: false, recovery_conflict: false, board_errors: [], log_tail_event: 1, authority_until: "goal_complete", authority_source: "E-1", goal_authority: { state: "persistent_verified", checkpoint_due: false, detail: "disposable fixture grant" } }));',
-      "  process.exit(0);",
-      "}",
-      'if (args[0] === "audit" && args[1] === "enqueue") {',
-      '  const body = fs.readFileSync(flag("--file"), "utf8"), opId = flag("--operation-id") || "op";',
-      '  const sha = crypto.createHash("sha256").update(body, "utf8").digest("hex");',
-      '  const st = JSON.parse(fs.readFileSync(layersFile, "utf8"));',
-      "  let e = st.layers.find((l) => l.opId === opId);",
-      '  if (!e) { const layer = st.nextLayer++; e = { opId, layer, rel: `.saipen/audit/${layer}.md`, sha256: sha, state: "ACTIVE", work: "T-1" }; st.layers.push(e); fs.writeFileSync(layersFile, JSON.stringify(st, null, 2)); }',
-      '  console.log(JSON.stringify({ ok: true, layer: e.layer, rel: e.rel, sha256: e.sha256, present: true, idempotent: false }));',
-      "  process.exit(0);",
-      "}",
-      'if (args[0] === "audit" && args[1] === "status") {',
-      '  const st = JSON.parse(fs.readFileSync(layersFile, "utf8"));',
-      '  const pending = st.layers.filter((l) => l.state !== "CLOSED_PENDING_DELETE").map((l) => ({ path: l.rel, state: l.state, work: l.work }));',
-      '  const closed = st.layers.filter((l) => l.state === "CLOSED_PENDING_DELETE").map((l) => l.rel);',
-      '  console.log(JSON.stringify({ ok: true, clean: pending.length === 0, pending, closed_pending_delete: closed, orphans: [] }));',
-      "  process.exit(0);",
-      "}",
-      'if (args[0] === "collect") {',
-      '  const st = JSON.parse(fs.readFileSync(layersFile, "utf8"));',
-      '  console.log(JSON.stringify({ ok: true, consumed: 0 }));',
-      "  process.exit(0);",
-      "}",
-      'console.log(JSON.stringify({ ok: false, detail: "unsupported fixture command" })); process.exit(1);',
-    ].join("\n"),
-    "utf8",
-  );
-  fs.writeFileSync(path.join(binDir, "saipen.cmd"), `@echo off\r\n"${process.execPath}" "${cliScript}" %*\r\n`, "utf8");
-  fs.mkdirSync(path.join(project, ".saipen"), { recursive: true });
-  fs.writeFileSync(path.join(project, ".saipen", "STATE.md"), `saipen_home: "${home}"\nlast_event: 1\ngoal_ingress: "goal-0123456789abcdef"\n`, "utf8");
-  // SAIPEN 8.x runs only from the home named in SAIPEN_HOME (T12): the
-  // STATE.md saipen_home line binds nothing, so the app inherits it here.
-  process.env.SAIPEN_HOME = home;
-  return { home, layersFile };
+  const fixture = installSaipen0Fixture({ profile, project });
+  process.env.SAIPEN0_HOME = fixture.home;
+  return fixture;
 }
 
 /**
@@ -878,7 +841,7 @@ function readExecutorProviderCalls(profile) {
 }
 
 async function main() {
-  for (const key of ["ZCODE_SESSIONS_STORAGE_DIR", "ZCODE_SESSION_DB_PATH", "ZCODE_SESSION_DB", "ZCODE_INKWELL_DIR", "SAIPEN_HOME"]) {
+  for (const key of ["ZCODE_SESSIONS_STORAGE_DIR", "ZCODE_SESSION_DB_PATH", "ZCODE_SESSION_DB", "ZCODE_INKWELL_DIR", "SAIPEN0_HOME"]) {
     delete process.env[key];
   }
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), "zaicode-actual-executor-"));
@@ -1103,14 +1066,9 @@ async function main() {
       assert.ok(handoff, "Host persisted the corrective handoff");
       assert.equal(handoff.targetSessionId, executorSessionId);
       assert.ok(handoff.hostCommandId && handoff.pendingInputId, "handoff has an admitted Host command and input");
-      const layers = JSON.parse(fs.readFileSync(fixtureSaipen.layersFile, "utf8"));
-      const layer = layers.layers.find((entry) => entry.rel === observed.executorWait.layerRel &&
-        entry.sha256 === observed.executorWait.layerSha256);
-      assert.ok(layer, "the admitted handoff's executor wait identifies one exact fixture layer");
-      layer.state = "CLOSED_PENDING_DELETE";
-      layer.completedBy = { handoffId, sessionId: executorSessionId, handbackId: observed.lastExecutorHandbackId };
-      fs.writeFileSync(fixtureSaipen.layersFile, JSON.stringify(layers, null, 2));
-      return { ...layer.completedBy, layer: layer.rel, commandId: handoff.hostCommandId, inputId: handoff.pendingInputId };
+      // SAIPEN 0.x reports no audit layer lifecycle: nothing owns this layer, so
+      // the driver refuses to settle one by hand.
+      assert.fail(`SAIPEN 0.x has no executor-owned layer to settle for ${observed.executorWait.layerRel}`);
     };
 
     const rejectedAttempt = (all, previous) => {
@@ -1628,9 +1586,7 @@ async function main() {
     stub.server.close();
     receipt.finishedAt = new Date().toISOString();
     receipt.durationMs = Date.parse(receipt.finishedAt) - Date.parse(receipt.startedAt);
-    receipt.observations.fixtureSaipenLayers = fs.existsSync(fixtureSaipen.layersFile)
-      ? JSON.parse(fs.readFileSync(fixtureSaipen.layersFile, "utf8")).layers.length
-      : 0;
+    receipt.observations.fixtureSaipenStore = fixtureSaipen.store;
     fs.mkdirSync(path.dirname(receiptPath), { recursive: true });
     fs.writeFileSync(receiptPath, JSON.stringify(receipt, null, 2));
     console.log(JSON.stringify({ pass: receipt.pass, receiptPath, error: receipt.error ?? null }, null, 2));

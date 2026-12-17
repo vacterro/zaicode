@@ -12,7 +12,7 @@
 //   2. while A's model turn is still held open, an AUTOMATIC `/goal`
 //      (`auto-goal:` command id, agent_runtime provenance) is admitted against
 //      A and queued -- the admission ledger records binding A/active;
-//   3. the turn is released, the deterministic SAIPEN board verifier settles A
+//   3. the turn is released, the deterministic SAIPEN goal verifier settles A
 //      complete with NO further model request;
 //   4. the queued automatic goal is promoted (`sendQueuedNow`, the same path the
 //      queue's own auto-drain uses) and must be refused at the durable boundary
@@ -37,6 +37,7 @@ const fs = require("node:fs");
 const http = require("node:http");
 const os = require("node:os");
 const path = require("node:path");
+const { installSaipen0Fixture, saipen0FixtureHome } = require("./saipen0-fixture.cjs");
 
 const option = (name) => {
   const at = process.argv.indexOf(name);
@@ -407,28 +408,21 @@ function writeProviderConfig(profile, fixture) {
 }
 
 /**
- * A deterministic SAIPEN memory for the throw-away workspace: a clear board, an
- * idle state and one logged evidence event. With these, the runtime's own
- * SAIPEN goal verifier (`saipenGoalVerdict`) settles any `cc all` goal COMPLETE
- * without a model request -- which is exactly what makes generation A's
- * settlement deterministic and keeps the provider count meaningful.
+ * A deterministic SAIPEN 0.x store for the throw-away workspace, created by
+ * SAIPEN's own CLI with one goal recorded done. With it, the runtime's own
+ * SAIPEN goal verifier (`saipenGoalVerdict`, reading `saipen json`) settles any
+ * `cc all` goal COMPLETE without a model request -- which is what makes
+ * generation A's settlement deterministic and keeps the provider count
+ * meaningful. The binary is a copy inside the throw-away profile (its
+ * SAIPEN0_HOME), so neither this script nor the app reads the operator's SAIPEN.
  */
-function writeSaipenMemory(workspace) {
-  const memory = path.join(workspace, ".saipen");
-  fs.mkdirSync(memory, { recursive: true });
-  fs.writeFileSync(
-    path.join(memory, "BOARD.md"),
-    ["# Board", "", "## DONE", "", "- [x] T-0001 seed the disposable acceptance workspace", ""].join("\n"),
-  );
-  fs.writeFileSync(
-    path.join(memory, "STATE.md"),
-    ["---", "phase: idle", "next_action: none", "---", ""].join("\n"),
-  );
-  fs.writeFileSync(
-    path.join(memory, "LOG.md"),
-    ["# Log", "", "- [E-0001] seeded the T-532 disposable acceptance workspace", ""].join("\n"),
-  );
-  return memory;
+function writeSaipenMemory(workspace, profile) {
+  return installSaipen0Fixture({
+    profile,
+    project: workspace,
+    goal: "seed the disposable T-532 acceptance workspace",
+    done: "seeded by the T-532 acceptance fixture",
+  }).store;
 }
 
 function profileEnv(profile, extra = {}) {
@@ -453,10 +447,11 @@ function profileEnv(profile, extra = {}) {
   delete env.ELECTRON_RUN_AS_NODE;
   delete env.SAIMAIL_WORKSPACE;
   delete env.ZAICODE_INSTALL_ROOT;
-  // The verdict must come from the seeded board files, not from this machine's
-  // real SAIPEN home: a projection from the operator's own project would make
-  // the settlement depend on live SAIPEN state.
-  delete env.SAIPEN_HOME;
+  // The verdict must come from the seeded throw-away store, read by the
+  // profile's own copy of SAIPEN, never from this machine's SAIPEN home: a
+  // projection from the operator's own project would make the settlement depend
+  // on live SAIPEN state.
+  env.SAIPEN0_HOME = saipen0FixtureHome(profile);
   for (const key of Object.keys(env)) {
     if (/^(CLAUDE|CODEX|ANTHROPIC|OPENAI|GEMINI|GOOGLE_API|AI_AGENT|ZCODE_ZAICODE_PREVIEW)/i.test(key)) {
       delete env[key];
@@ -809,7 +804,7 @@ async function main() {
   const disposableWorkspace = path.join(profile, "workspace");
   fs.mkdirSync(disposableWorkspace, { recursive: true });
   fs.writeFileSync(path.join(disposableWorkspace, "README.md"), "T-532 disposable workspace\n");
-  const saipenMemory = writeSaipenMemory(disposableWorkspace);
+  const saipenMemory = writeSaipenMemory(disposableWorkspace, profile);
   evidence.profile = profile;
   evidence.saipenMemory = saipenMemory;
 

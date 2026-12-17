@@ -174,7 +174,7 @@ test("T-284.2: a rejected command never reaches the model", async () => {
 });
 
 test("T-284.3: ordinary prose containing cc stays ordinary prose", () => {
-  for (const prose of ["cc me the file", "/cc", "cc all", "acc", "cc!", "see cc above", ""]) {
+  for (const prose of ["cc me the file", "/cc", "cc all", "acc", "cc!", "see cc above", "", "saipen", "saipen continue"]) {
     assert.equal(isRecognizedContinueCommand(prose), false, JSON.stringify(prose));
   }
   assert.equal(isRecognizedContinueCommand("cc"), true);

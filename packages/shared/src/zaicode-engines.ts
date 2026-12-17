@@ -480,7 +480,7 @@ export const ZAICODE_ENGINES_DEFAULT_CONFIG: ZaicodeEnginesConfig = {
   readZcodeConfig: true,
   readFreebuff: true,
   hiddenAccounts: [],
-  workerPrompt: "saipen continue",
+  workerPrompt: "cc",
   workerYolo: true,
   keepWindowsRolling: true,
 };
@@ -504,7 +504,9 @@ export function normalizeZaicodeEnginesConfig(raw: unknown): ZaicodeEnginesConfi
   const hidden = Array.isArray(record.hiddenAccounts)
     ? record.hiddenAccounts.filter((value): value is string => typeof value === "string").slice(0, 64)
     : [];
-  const prompt = typeof record.workerPrompt === "string" ? record.workerPrompt.slice(0, ZAICODE_PROMPT_MAX_CHARS) : null;
+  const stored = typeof record.workerPrompt === "string" ? record.workerPrompt.slice(0, ZAICODE_PROMPT_MAX_CHARS) : null;
+  // The retired SAIPEN 8.x default; SAIPEN 0.x continues on a bare `cc`.
+  const prompt = stored?.trim().toLowerCase() === "saipen continue" ? ZAICODE_ENGINES_DEFAULT_CONFIG.workerPrompt : stored;
   return {
     intervalMinutes: (ZAICODE_ENGINE_INTERVAL_CHOICES as readonly number[]).includes(interval)
       ? interval

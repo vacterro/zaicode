@@ -27,6 +27,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { _electron } = require("playwright-core");
 const { QUIET_LAUNCH_ARGS, installQuietWindows } = require("./quiet-electron.cjs");
+const { installSaipen0Fixture, saipen0FixtureHome } = require("./saipen0-fixture.cjs");
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const exe = process.argv[2];
@@ -50,12 +51,7 @@ const workspacePath = process.env.T414_WORKSPACE || path.join(profile, "project"
 fs.mkdirSync(workspacePath, { recursive: true });
 if (!process.env.T414_WORKSPACE) {
   // The SAIPEN strip is half of what is measured, and it belongs to a SAIPEN project.
-  fs.mkdirSync(path.join(workspacePath, ".saipen"), { recursive: true });
-  fs.writeFileSync(
-    path.join(workspacePath, ".saipen", "STATE.md"),
-    "phase: IMPLEMENT\ntask: T-001 measure the message box\nnext_action: PHASE IMPLEMENT T-001\n",
-  );
-  fs.writeFileSync(path.join(workspacePath, ".saipen", "MANIFEST.json"), '{"schema_version":1}');
+  installSaipen0Fixture({ profile, project: workspacePath, goal: "T-001 measure the message box" });
 }
 
 // T-826: a fresh profile has no model and stops at the sign-in screen, where there is no
@@ -277,6 +273,8 @@ async function main() {
     USERPROFILE: profile,
     APPDATA: path.join(profile, "AppData", "Roaming"),
     LOCALAPPDATA: path.join(profile, "AppData", "Local"),
+    // The fixture's own SAIPEN 0.x, never the operator's.
+    SAIPEN0_HOME: saipen0FixtureHome(profile),
   };
   delete env.TZ;
   const app = await _electron.launch({

@@ -27,7 +27,7 @@ const NOT_TRANSLATED: readonly { file: string; text: RegExp; why: string }[] = [
   { file: "settings/ZaicodeRouterProviders.tsx", text: /^https:\/\/api\.example\.com\/v1$/, why: "sample URL" },
   { file: "settings/ZaicodeSaimailSettings.tsx", text: /^(C:\\mail\\operator|saimail-local init .*)$/, why: "sample path and command" },
   { file: "settings/ZaicodeTypographySettings.tsx", text: /^const answer = /, why: "code sample for judging a font" },
-  { file: "settings/ZaicodeWorkersSettings.tsx", text: /^(PS C:\\project> claude|● Bash\(saipen status\))/, why: "terminal sample for judging a font" },
+  { file: "settings/ZaicodeWorkersSettings.tsx", text: /^(PS C:\\project> claude|● Bash\(saipen brief\))/, why: "terminal sample for judging a font" },
   { file: "zaicode/ZaicodeMemoryExplainer.tsx", text: /^~\/\.zcode\//, why: "path" },
   { file: "zaicode/director/ZaicodeDirectorConsolePanels.tsx", text: /^\w+=$/, why: "log-style id row" },
   { file: "zaicode/director/ZaicodeDirectorInteractPanel.tsx", text: /^(· cmd=\$\{\}|OPERATOR_INGRESS · sendText)$/, why: "protocol ids" },

@@ -139,7 +139,7 @@ function runIndependentVerification(workspace) {
 }
 
 async function main() {
-  for (const key of ["ZCODE_SESSIONS_STORAGE_DIR", "ZCODE_SESSION_DB_PATH", "ZCODE_SESSION_DB", "ZCODE_INKWELL_DIR", "SAIPEN_HOME"]) {
+  for (const key of ["ZCODE_SESSIONS_STORAGE_DIR", "ZCODE_SESSION_DB_PATH", "ZCODE_SESSION_DB", "ZCODE_INKWELL_DIR", "SAIPEN0_HOME"]) {
     delete process.env[key];
   }
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), "zaicode-director-fleet-"));

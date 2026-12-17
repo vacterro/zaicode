@@ -348,7 +348,7 @@ export function saipen0AutonomyFrom(
       requires_human: true,
       reason,
       stop_reason: reason,
-      next_command: "saipen inbox",
+      next_command: "saipen handoff list",
     };
   }
   return {
@@ -356,7 +356,7 @@ export function saipen0AutonomyFrom(
     verdict: "IDLE",
     classification: decision.kind === "done" ? "DONE" : "NO_GOAL",
     quiescent: true,
-    reason: decision.kind === "done" ? "the goal is done and no registered work is left" : "no goal set and no registered work in .saipen0",
+    reason: decision.kind === "done" ? "the goal is done and no registered work is left" : "no goal set and no registered work in the SAIPEN store",
   };
 }
 

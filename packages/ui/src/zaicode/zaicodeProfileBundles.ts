@@ -42,7 +42,6 @@ export const ZAICODE_PROFILE_KEYS: readonly string[] = [
   "zaicode-timer-prefs-v1",
   "zaicode-sound-picker-v1",
   "zaicode-color-studio-v1",
-  "zaicode-saipen-log-order-v1",
   "zaicode-lights-v1",
   "zaicode-model-appearance-v1",
   "zaicode-composer-prefs-v1",

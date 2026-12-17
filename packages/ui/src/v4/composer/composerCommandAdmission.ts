@@ -1,8 +1,4 @@
 import { isRecognizedContinueCommand } from "@zcode/shared/zcode-protocol-v4";
-import {
-  describeZaicodeOperatorIngressState,
-  zaicodeOperatorIngressStateForReasonCode,
-} from "@zcode/shared/zaicode-operator-ingress";
 import type { ComposerSendReadiness } from "@/shortcuts/composerShortcuts.js";
 import {
   composerSubmissionBlockReadiness,
@@ -66,22 +62,10 @@ export function resolveComposerAdmission(input: {
 /**
  * The host's refusal reason, verbatim. The host already words its refusals as
  * the operator's next step; a generic sentence here would hide that.
- *
- * T-415: a refusal that crossed the TRUST boundaries is prefixed with the
- * state it means ("Trusted operator ingress is unavailable...", "The SAIPEN
- * authority broker is unhealthy..."), so the operator can tell "you did not
- * authorize this" from "the broker is down" from "the runtime is stale". The
- * host's own sentence stays in full: the state names the boundary, the host
- * says what it said.
  */
 export function describeCommandRefusal(error: unknown): string {
   const reasonCode = readReasonCode(error);
   const message = error instanceof Error && error.message.trim() ? error.message.trim() : "";
-  const state = zaicodeOperatorIngressStateForReasonCode(reasonCode);
-  if (state) {
-    const label = describeZaicodeOperatorIngressState(state).replace(/\.$/, "");
-    return message ? `${label}: ${message}` : label;
-  }
   return message || reasonCode || "The command was refused by the host.";
 }
 

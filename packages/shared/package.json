@@ -20,7 +20,6 @@
     "./zcode-protocol-v4": "./src/zcode-protocol-v4/index.ts",
     "./goal-completion-disposition": "./src/goal-completion-disposition.ts",
     "./goal-completion-evidence": "./src/goal-completion-evidence.ts",
-    "./zaicode-operator-ingress": "./src/zaicode-operator-ingress.ts",
     "./zaicode-owned-processes": "./src/zaicode-owned-processes.ts",
     "./zaicode-queue-failure": "./src/zaicode-queue-failure.ts",
     "./zaicode-tool-latency-ledger": "./src/zaicodeToolLatencyLedger.ts",

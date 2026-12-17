@@ -266,14 +266,10 @@ const ZAICODE_BARE_SHORTCUTS = new Set([
   "хх",
   "dd",
   "sc",
-  "saipen",
-  "saipen continue",
   "saiwiki",
   "saitranslate",
   "saitest",
   "saihunt",
-  "saipen clean",
-  "saipen crew",
 ]);
 
 /**

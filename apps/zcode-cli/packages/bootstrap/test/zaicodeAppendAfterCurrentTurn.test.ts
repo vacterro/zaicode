@@ -262,7 +262,7 @@ function heldContinuationSubject() {
 }
 
 test("T-853: a typed continuation on a held queue is admitted once and keeps the queue", async () => {
-  for (const token of ["cc", "сс", "ccc", "saipen continue"]) {
+  for (const token of ["cc", "сс", "ccc"]) {
     const run = heldContinuationSubject();
     try {
       const result: any = await sessionFlowHandlers.sendText(

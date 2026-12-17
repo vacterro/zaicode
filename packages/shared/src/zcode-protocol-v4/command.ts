@@ -45,8 +45,6 @@ export const RECOGNIZED_CONTINUE_TOKENS: ReadonlySet<string> = new Set([
   "сс",
   "ccc",
   "ссс",
-  "saipen",
-  "saipen continue",
 ]);
 
 /**

@@ -19,6 +19,7 @@ const fs = require("node:fs");
 const http = require("node:http");
 const os = require("node:os");
 const path = require("node:path");
+const { installSaipen0Fixture, saipen0FixtureHome } = require("./saipen0-fixture.cjs");
 const { _electron } = require("playwright-core");
 const { QUIET_LAUNCH_ARGS, installQuietWindows } = require("./quiet-electron.cjs");
 const { openZaicodeDirector } = require("./zaicode-surface.cjs");
@@ -93,6 +94,8 @@ function profileEnv(profile) {
     ZAICODE_CUSTOMIZATION_DIR: path.join(profile, "customization"),
     ZAICODE_UPDATES: "off",
     ZCODE_DESKTOP_SKIP_MACHINE_STATE: "1",
+    // The fixture's own SAIPEN 0.x, never the operator's.
+    SAIPEN0_HOME: saipen0FixtureHome(profile),
   };
   delete env.TZ;
   delete env.ELECTRON_RUN_AS_NODE;
@@ -832,21 +835,9 @@ async function scenarioHostRestart(name) {
 async function scenarioDirectorWatching(name) {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), "zaicode-perf-"));
   const workspace = path.join(profile, "Perf Director");
-  fs.mkdirSync(path.join(workspace, ".saipen"), { recursive: true });
+  fs.mkdirSync(workspace, { recursive: true });
   fs.writeFileSync(path.join(workspace, "README.md"), "# perf director fixture\n");
-  fs.writeFileSync(path.join(workspace, ".saipen", "STATE.md"), [
-    "---",
-    "phase: DONE",
-    "task: none",
-    "next_action: PHASE SCOUT T-1",
-    "blocker: none",
-    "agent: perf",
-    "updated: \"2026-12-05T00:00:00Z\"",
-    "---",
-    "",
-  ].join("\n"));
-  fs.writeFileSync(path.join(workspace, ".saipen", "BOARD.md"), "## DOING\n\n## TODO\n\n## DONE\n\n## BLOCKED\n");
-  fs.writeFileSync(path.join(workspace, ".saipen", "LOG.md"), "");
+  installSaipen0Fixture({ profile, project: workspace, goal: "perf director fixture", done: "perf fixture: nothing left to do" });
   prepareProfile(profile, [workspace]);
   const stub = await startStub({ delayFirstMs: 1_000 }).start();
   bindStubUrl(profile, stub.baseUrl);

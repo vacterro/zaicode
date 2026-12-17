@@ -356,8 +356,8 @@ export function ZaicodeWorkersSettings() {
           className="border border-border bg-background px-2 py-1 text-foreground"
           style={family ? { fontFamily: family, fontSize: prefs.fontSize, lineHeight: 1.15 } : undefined}
         >
-          PS C:\project&gt; claude --dangerously-skip-permissions &quot;saipen continue&quot;
-          <br />● Bash(saipen status) — 0O Il1 |{"{}"} ~ ✓
+          PS C:\project&gt; claude --dangerously-skip-permissions &quot;cc&quot;
+          <br />● Bash(saipen brief) — 0O Il1 |{"{}"} ~ ✓
         </div>
         <TerminalFontSetting />
       </section>

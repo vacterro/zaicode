@@ -188,7 +188,9 @@ test("engines config normalizes unknown values to safe defaults", () => {
   assert.equal(config.intervalMinutes, 5);
   assert.deepEqual(config.hiddenAccounts, ["a"]);
   assert.equal(config.workerYolo, true);
-  assert.equal(config.workerPrompt, "saipen continue");
+  assert.equal(config.workerPrompt, "cc");
+  assert.equal(normalizeZaicodeEnginesConfig({ workerPrompt: "saipen continue" }).workerPrompt, "cc", "the retired 8.x default migrates");
+  assert.equal(normalizeZaicodeEnginesConfig({ workerPrompt: "finish the docs" }).workerPrompt, "finish the docs");
 });
 
 test("autostart: at-time job fires once, then is done; late start is missed", () => {

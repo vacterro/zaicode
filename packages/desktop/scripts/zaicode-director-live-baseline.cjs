@@ -37,14 +37,6 @@ function readJson(path, fallback = null) {
   }
 }
 
-function readText(path) {
-  try {
-    return readFileSync(path, "utf8");
-  } catch {
-    return null;
-  }
-}
-
 function gitInfo(path) {
   try {
     const head = execFileSync("git", ["-C", path, "rev-parse", "HEAD"], {
@@ -74,23 +66,36 @@ function gitInfo(path) {
   }
 }
 
+/** The project's SAIPEN 0.x state from its own read-only `saipen json` (schema saipen.v1). */
 function saipenState(projectPath) {
-  const state = readText(join(projectPath, ".saipen", "STATE.md"));
-  if (!state) return null;
-  const fields = {};
-  for (const line of state.split(/\r?\n/)) {
-    const match = /^([a-z_]+):\s*(.*)$/.exec(line);
-    if (match) fields[match[1]] = match[2].replace(/^"|"$/g, "");
+  const name = process.platform === "win32" ? "saipen.exe" : "saipen";
+  const base = process.env.USERPROFILE || homedir();
+  const exe = [
+    process.env.SAIPEN0_HOME && join(process.env.SAIPEN0_HOME, "bin", name),
+    join(base, ".saipen", "bin", name),
+    join(base, ".saipen0", "bin", name),
+  ].find((candidate) => candidate && existsSync(candidate));
+  if (!exe || !existsSync(projectPath)) return null;
+  try {
+    const snapshot = JSON.parse(
+      execFileSync(exe, ["json"], { cwd: projectPath, encoding: "utf8", timeout: 15_000, windowsHide: true }),
+    );
+    if (!snapshot.present) return null;
+    const goal = snapshot.goal ?? null;
+    const tasks = Array.isArray(snapshot.tasks) ? snapshot.tasks : [];
+    return {
+      goal: goal?.id ?? null,
+      status: goal?.status ?? null,
+      objective: goal?.objective ?? null,
+      blocked: goal?.blocked ?? null,
+      next: snapshot.checkpoint?.next || null,
+      openTasks: tasks.filter((task) => task.status !== "done").length,
+      inbox: snapshot.inbox?.pending?.length ?? 0,
+      updated: snapshot.checkpoint?.updated || goal?.updated || null,
+    };
+  } catch {
+    return null;
   }
-  return {
-    phase: fields.phase ?? null,
-    task: fields.task ?? null,
-    next_action: fields.next_action ?? null,
-    blocker: fields.blocker ?? null,
-    execution_intent: fields.execution_intent ?? null,
-    continuation_authority: fields.continuation_authority ?? null,
-    updated: fields.updated ?? null,
-  };
 }
 
 function windowsProcesses() {

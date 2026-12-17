@@ -1,9 +1,5 @@
-// T-415: the operator reads the TRUST boundary, not a generic refusal.
-//
-// One `cc` can fail in four different places (no authorization, no ingress,
-// no broker, stale runtime) and the operator's next step differs for each.
-// These tests hold the UI to that: every trust refusal gets its own state and
-// its own sentence, and the host's own words are never lost.
+// T-415: the operator reads the host's own refusal, and a queued `cc` that a
+// persisted trust-boundary code paused still names that boundary.
 import assert from "node:assert/strict";
 import test from "node:test";
 import { describeCommandRefusal } from "../src/v4/composer/composerCommandAdmission.js";
@@ -16,33 +12,11 @@ function refusal(reasonCode: string, message: string): Error & { reasonCode: str
   return Object.assign(new Error(message), { reasonCode });
 }
 
-test("T-415: each trust refusal names its own boundary", () => {
-  const broker = describeCommandRefusal(
-    refusal("guard.recognizedContinueBrokerUnhealthy", "the broker did not answer"),
-  );
-  assert.match(broker, /authority broker is unhealthy/);
-  assert.match(broker, /the broker did not answer/);
-
-  const ingress = describeCommandRefusal(
-    refusal("guard.recognizedContinueTrustedIngressUnavailable", "no hook installed"),
-  );
-  assert.match(ingress, /Trusted operator ingress is unavailable/);
-  assert.match(ingress, /no hook installed/);
-
-  const stale = describeCommandRefusal(
-    refusal("guard.recognizedContinueRuntimeStale", "the runtime is another generation"),
-  );
-  assert.match(stale, /runtime is stale/);
-
-  const unauthorized = describeCommandRefusal(
-    refusal("guard.recognizedContinueOperatorAuthorizationRequired", "only you can clear this"),
-  );
-  assert.match(unauthorized, /Operator authorization is required/);
-});
-
-test("T-415: a refusal without a trust state keeps the host's own sentence", () => {
+test("T-415: a refusal keeps the host's own sentence", () => {
   const plain = describeCommandRefusal(refusal("guard.recognizedContinueSaipenValve", "valve reached"));
   assert.equal(plain, "valve reached");
+  const retired = describeCommandRefusal(refusal("guard.recognizedContinueBrokerUnhealthy", "the broker did not answer"));
+  assert.equal(retired, "the broker did not answer", "the retired 8.x trust states add no label");
 });
 
 test("T-415: the queue outcome tells the trust boundaries apart", () => {

@@ -59,8 +59,6 @@ const EXPECTED_FAMILIES = [
   "zaicode-sound-picker-v1",
   "zaicode-color-studio-v1",
   "zaicode-avatar-uploads",
-  "zaicode-saipen-log-order-v1",
-  "zaicode-saipen-ticket-order-v1",
   "zaicode-saipen-pane-open-v1",
   "zaicode-todo-window",
   "zaicode-lights-v1",
@@ -273,8 +271,7 @@ test("T-227: a captured Save All family reaches its own reader", async () => {
 test("T-227: no allowlisted family reads raw localStorage past the accessor", () => {
   const sites: Array<[string, string]> = [
     ["zaicodeIconSlots.tsx", "localStorage.getItem(PROFILES_KEY)"],
-    ["ZaicodeSaipenSidePane.tsx", "localStorage.getItem(LOG_ORDER_KEY)"],
-    ["ZaicodeSaipenSidePane.tsx", "localStorage.getItem(TICKET_ORDER_KEY)"],
+    ["ZaicodeSaipenSidePane.tsx", "localStorage.getItem(OPEN_KEY)"],
   ];
   for (const [file, needle] of sites) {
     const source = readFileSync(
