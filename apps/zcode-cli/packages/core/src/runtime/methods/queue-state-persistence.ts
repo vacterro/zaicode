@@ -199,11 +199,24 @@ export async function holdQueueAfterFailedTurn(
   this.queueExternalDrainActive = false;
   // SAIHANDOFF MODE-2-3 D4: the typed cause travels with the pause; "the response failed" alone made
   // recovery re-derive a classification from the banner.
-  const pause = zaicodeTurnFailurePause(
-    { ...projectExecutionErrorPayload(coreError, fallbackMessage), type: coreError.type },
+  const pause = describeFailedTurnPause.call(this, coreError, fallbackMessage);
+  await persistImplicitQueuePause.call(this, traceContext, pause);
+}
+
+/** The named cause and the count of unanswered turns, for every writer of a pause after a failed turn (T-40). */
+export function describeFailedTurnPause(
+  this: Pick<AgentRuntimeInternal, "unansweredTurns">,
+  error: unknown,
+  fallbackMessage: string,
+): { reasonCode: string; detail?: string } {
+  const type = (error as { type?: unknown } | null | undefined)?.type;
+  return zaicodeTurnFailurePause(
+    {
+      ...projectExecutionErrorPayload(error, fallbackMessage),
+      ...(typeof type === "string" ? { type } : {}),
+    },
     this.unansweredTurns,
   );
-  await persistImplicitQueuePause.call(this, traceContext, pause);
 }
 
 /** The model answered: the messages held back because it did not (T-826) go on, and only those. */

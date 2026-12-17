@@ -68,6 +68,7 @@ import type {
   TurnId,
 } from "./deps.js";
 import { installAgentRuntimeMethods } from "./methods/index.js";
+import type { AgentRuntimeQueueGate } from "./methods/queue-gate.js";
 import type { StartSavedWorkflowRunResult } from "./methods/dynamic-workflow-run-start.js";
 import type {
   AmendWorkflowRunSettingsInput,
@@ -346,7 +347,7 @@ export class AgentRuntime {
   }
 }
 
-export interface AgentRuntime {
+export interface AgentRuntime extends AgentRuntimeQueueGate {
   getExecutionLiveness(
     workIds: readonly string[],
   ): Promise<import("@zcode/shared").ExecutionLivenessSnapshot>;
@@ -504,38 +505,6 @@ export interface AgentRuntime {
     beforePendingInputId: string | null;
     traceContext?: TraceContext;
   }): Promise<boolean>;
-  /**
-   * Re-adopt one admitted ledger row into this runtime's pending inputs when a
-   * seeded queue row is no longer present in the projection. Returns whether the
-   * input is live in the runtime after the call.
-   */
-  recoverAdmittedPendingInput(options: {
-    pendingInputId: string;
-    traceContext?: TraceContext;
-  }): Promise<boolean>;
-  /**
-   * v4 heldQueueDisposition=clearQueueAndSend 执行件：
-   * 清空全部排队输入（active turn 内存项 + held 投影残留），返回丢弃条数。
-   */
-  clearAllPendingInputs(traceContext: TraceContext): Promise<number>;
-  setQueueAutoDrain(options: {
-    autoDrain: boolean;
-    traceContext?: TraceContext;
-    pauseReason?: "stopped" | "manual" | "error" | "system_error";
-    pauseOrigin?: "user" | "system";
-    pauseReasonCode?: string;
-    pauseReasonDetail?: string;
-    /** T-649 §8: durable pause episode the recovery decision was made from. */
-    expected?: {
-      pauseOrigin?: string;
-      pauseReason?: string;
-      pauseReasonCode?: string | null;
-      headItemId?: string;
-      pausedAt?: number;
-    };
-  }): Promise<void>;
-  /** 暂停队列外层 FIFO 已消费到空，恢复后续 running queue 的行内 drain。 */
-  completeExternalQueueDrain(): void;
   /** v4 setFollowupMode：翻转 followup 路由模式（queue/guide，会话级）。 */
   setFollowupMode(options: { mode: "queue" | "guide"; traceContext?: TraceContext }): Promise<void>;
   /** v4 switchModelConfig：模型选型变化后补发 ModelSelected（config/marker 投影）。 */

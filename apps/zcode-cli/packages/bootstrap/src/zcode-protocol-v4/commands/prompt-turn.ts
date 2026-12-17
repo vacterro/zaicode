@@ -31,11 +31,18 @@ interface StartPromptTurnParamsBase {
 
 type StartPromptTurnParams = StartPromptTurnParamsBase & TurnBackgroundAttribution;
 
+export interface PromptTurnSettlement {
+  failure: unknown;
+}
+
 interface PromptTurnStartResult {
   /** Core admission 已完成；不等待 TurnStarted 或 projection commit。 */
   turnStarted: Promise<void>;
-  /** Core 真实完成 promise，仅供生命周期清理使用，不属于 ACK 边界。 */
-  completion?: Promise<unknown>;
+  /**
+   * Core 真实完成 promise，仅供生命周期清理使用，不属于 ACK 边界。
+   * A failed turn resolves with its error: whoever restores the input needs the cause (T-40).
+   */
+  completion?: Promise<PromptTurnSettlement | undefined>;
   admission: SendInputResult;
   /** 兼容旧调用方；初始 ACK 不再依赖 messageId。 */
   messageId?: string;
@@ -216,10 +223,12 @@ export async function startPromptTurn(
 
   const completion = runWithSessionResidencyFinalization(record, async () => {
     let mutationReason = "prompt_completed";
+    let settlement: PromptTurnSettlement | undefined;
     try {
       await admission.completion;
     } catch (error) {
       mutationReason = "prompt_failed";
+      settlement = { failure: error };
       host.logger?.warn?.("v4 background turn failed", {
         error: error instanceof Error ? error.message : String(error),
         inputId: params.inputId,
@@ -229,6 +238,7 @@ export async function startPromptTurn(
       clearPromptRecordState(record, previousAutomationId, previousOffPeakTaskId);
       await host.afterLegacyStateMutation?.(record, mutationReason);
     }
+    return settlement;
   });
   void completion.catch(() => undefined);
   host.logger?.info?.("v4 prompt admitted", {

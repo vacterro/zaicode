@@ -26,6 +26,7 @@ import { V4CommandNoopError } from "../../v4-gateway.js";
 import { commandExecutionContextOf } from "../executor.js";
 import { commitPromotionRemoval } from "./promotion-commit.js";
 import { watchPromotedInputConsumption } from "./promotion-consumption-watch.js";
+import { withDeliverableModel } from "./queue-item-model.js";
 export { V4SessionIdleTimeoutError } from "./session-flow.js";
 
 const QUEUE_LEDGER_DISPOSITION_NOOP = {
@@ -374,10 +375,10 @@ async function sendQueuedNow(
   let startAdmitted = false;
   let leaseReleaseOwnedByBackground = false;
   let foregroundPromotionLeaseAcquired = false;
-  let promotedTurnCompletion: Promise<unknown> | undefined;
+  let promotedTurnCompletion: Awaited<ReturnType<typeof startPromptTurn>>["completion"];
   try {
-    const queueItem = host.getQueueItem?.(record.app.sessionId, payload.queueItemId) ?? null;
-    if (queueItem === null) {
+    const queued = host.getQueueItem?.(record.app.sessionId, payload.queueItemId) ?? null;
+    if (queued === null) {
       throw await buildAuthoritativeQueueItemNoop(
         host,
         record.app.sessionId,
@@ -385,6 +386,7 @@ async function sendQueuedNow(
         null,
       );
     }
+    const queueItem = await withDeliverableModel(host, record, queued);
     const acquirePromotionLease = (mode: "after-current" | "idle-only"): void => {
       const leaseResult = record.app.runtime.acquireForegroundPromotionLease({
         leaseId: foregroundPromotionLeaseId,

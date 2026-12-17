@@ -59,9 +59,6 @@ import {
 } from "./runtime-command-queue.js";
 import { hasResidencyBlockingWork, trackResidencyBlockingWork } from "./residency.js";
 import {
-  clearAllPendingInputs,
-  completeExternalQueueDrain,
-  discardHeldPendingInputById,
   discardPendingInput,
   editPendingInputById,
   emitModeChanged,
@@ -72,7 +69,6 @@ import {
   reorderPendingInput,
   reservePendingInputById,
   setFollowupMode,
-  setQueueAutoDrain,
 } from "./steering.js";
 import { replaceQueueItemAttachments } from "./queue-attachment-replace.js";
 import {
@@ -80,11 +76,8 @@ import {
   endPendingInputEdit,
   setPendingInputDelivery,
 } from "./queue-delivery.js";
-import {
-  recoverAdmittedPendingInput,
-  recoverPersistedPendingSteerInputs,
-} from "./pending-input-recovery.js";
-import { restorePersistedQueueAutoDrain } from "./queue-state-restore.js";
+import { recoverPersistedPendingSteerInputs } from "./pending-input-recovery.js";
+import { installQueueGateMethods } from "./queue-gate.js";
 import { createDefaultSubagentPort } from "./subagent.js";
 import { ensureContextInitialized, getSkillCatalog } from "./context.js";
 import { createContextBuilderFromSnapshot } from "./context.js";
@@ -283,16 +276,11 @@ export function installAgentRuntimeMethods(ctor: AgentRuntimeConstructor): void 
   proto.endPendingInputEdit = endPendingInputEdit;
   proto.reorderPendingInput = reorderPendingInput;
   proto.replaceQueueItemAttachments = replaceQueueItemAttachments;
-  proto.setQueueAutoDrain = setQueueAutoDrain;
-  proto.completeExternalQueueDrain = completeExternalQueueDrain;
   proto.setFollowupMode = setFollowupMode;
   proto.emitModelSelected = emitModelSelected;
   proto.emitModeChanged = emitModeChanged;
   proto.recoverPersistedPendingSteerInputs = recoverPersistedPendingSteerInputs;
-  proto.recoverAdmittedPendingInput = recoverAdmittedPendingInput;
-  proto.restorePersistedQueueAutoDrain = restorePersistedQueueAutoDrain;
-  proto.discardHeldPendingInputById = discardHeldPendingInputById;
-  proto.clearAllPendingInputs = clearAllPendingInputs;
+  installQueueGateMethods(proto);
   proto.createDefaultSubagentPort = createDefaultSubagentPort;
   proto.ensureContextInitialized = ensureContextInitialized;
   proto.getSkillCatalog = getSkillCatalog;

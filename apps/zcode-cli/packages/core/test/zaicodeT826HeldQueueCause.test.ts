@@ -15,6 +15,7 @@ import {
 } from "@zcode/shared/zaicode-queue-failure";
 import { ErrorPayloadRole, withErrorPayloadRole } from "../src/errors/error-payload.js";
 import {
+  describeFailedTurnPause,
   holdQueueAfterFailedTurn,
   releaseQueueAfterAnsweredTurn,
 } from "../src/runtime/methods/queue-state-persistence.js";
@@ -174,5 +175,40 @@ test("a wall that already waits keeps its own reason", () => {
   assert.equal(
     zaicodeTurnFailurePause({ type: "permission_denied" }, 5).reasonCode,
     "permission_denied",
+  );
+});
+
+// T-40 (live 2026-12-17, sess_51725644): after each failed delivery the promotion watch wrote its own system
+// pause, and that write set the count back to zero. The limit was never reached and 23 messages went out in a row.
+test("a system pause written between two failures does not start the count again, the operator's does", async () => {
+  const { self, writes } = answeringRuntime({ pending: 8 });
+  const pause = (pauseOrigin: "system" | "user") =>
+    self.setQueueAutoDrain({
+      autoDrain: false,
+      pauseReason: "error",
+      pauseOrigin,
+      pauseReasonCode: "promotion_failed",
+      traceContext: trace,
+    });
+  await fail(self);
+  await pause("system");
+  assert.equal(self.unansweredTurns, 1);
+  await fail(self);
+  assert.equal(writes.at(-1).data.pauseReasonCode, "turns_unanswered");
+  await pause("user");
+  assert.equal(self.unansweredTurns, 0);
+});
+
+test("whoever pauses after a failed turn gets the same named cause", () => {
+  const cause = describeFailedTurnPause.call(
+    { unansweredTurns: 1 },
+    modelCreationFailed(),
+    "Turn execution failed",
+  );
+  assert.equal(cause.reasonCode, "provider_not_found");
+  assert.match(cause.detail ?? "", /openai-3/);
+  assert.equal(
+    describeFailedTurnPause.call({ unansweredTurns: 2 }, modelCreationFailed(), "x").reasonCode,
+    "turns_unanswered",
   );
 });

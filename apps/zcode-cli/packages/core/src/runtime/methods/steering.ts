@@ -1114,8 +1114,9 @@ export async function setQueueAutoDrain(
     options.expected,
   );
   if (!written) throw new QueueAutoDrainFenceConflictError(this.sessionId);
-  // The operator's own Continue or Pause starts the count of unanswered messages again; a recovery probe does not.
-  if (!options.expected) this.unansweredTurns = 0;
+  // The operator's own Continue or Pause starts the count of unanswered messages again. A recovery probe does not,
+  // and neither does a system pause: resetting it there let a dead provider spend a whole queue (T-40).
+  if (!options.expected && options.pauseOrigin !== "system") this.unansweredTurns = 0;
   // false -> true 表示用户从暂停队列恢复。旧暂停项只存在于事件投影，不在新
   // activeTurn.pendingInputs 中；恢复期间改由 CLI 外层按完整投影 FIFO 逐项提升。
   if (options.autoDrain && !this.queueAutoDrain) {
