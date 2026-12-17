@@ -27,10 +27,13 @@ export function ZaicodeSaipenBlockerActions({
   saipen,
   workspacePath,
   workspaceIdentity,
+  onAsk,
 }: {
   saipen: ZaicodeSaipenSnapshot;
   workspacePath: string;
   workspaceIdentity?: string;
+  /** A popover lies above the question and would cover its buttons: its host closes it here. */
+  onAsk?: () => void;
 }) {
   const { intl } = useZCodeIntl();
   const text = (id: string, defaultMessage: string, values?: Record<string, string | number>) =>
@@ -49,6 +52,7 @@ export function ZaicodeSaipenBlockerActions({
     setBusy(true);
     try {
       if (action === "done") {
+        onAsk?.();
         const confirmed = await useConfirmDialogStore.getState().requestConfirmation({
           title: text("zaicode.saipenTasks.closeConfirm", "Close this goal as done?"),
           description: text(

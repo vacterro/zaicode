@@ -117,6 +117,7 @@ export function ZaicodeSaipenTasksButton({
                     saipen={saipen}
                     workspacePath={workspacePath}
                     workspaceIdentity={workspaceIdentity}
+                    onAsk={() => setOpen(false)}
                   />
                 </>
               ) : null}

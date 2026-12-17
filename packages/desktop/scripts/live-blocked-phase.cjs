@@ -69,6 +69,9 @@ async function blockedPhase(ctx) {
   const dialog = ctx.app.page.getByTestId("confirm-dialog-confirm");
   await ui.press("close");
   await dialog.waitFor({ timeout: 10_000 });
+  // The popover lies above a dialog: left open, it covers the question and its buttons.
+  const covering = await until("the popover closes", async () => (await ctx.app.page.locator("[data-zaicode-saipen-blocker-actions]").count()) === 0, 3_000).then(() => false, () => true);
+  check("Done asks in full view: the popover is closed", !covering);
   await ui.shot("3-confirm");
   await ctx.app.page.keyboard.press("Escape");
   await dialog.waitFor({ state: "detached", timeout: 10_000 });
