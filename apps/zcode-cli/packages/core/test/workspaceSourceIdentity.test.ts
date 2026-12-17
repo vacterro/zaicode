@@ -333,6 +333,49 @@ test("a non-Git workspace falls back to a bounded content walk", async () => {
   }
 });
 
+test("T32: a non-Git workspace obeys its own .gitignore files, root and nested", async () => {
+  const root = mkdtempSync(join(tmpdir(), "zcode-source-ignore-"));
+  const write = (name: string, text: string) => {
+    mkdirSync(join(root, name, ".."), { recursive: true });
+    writeFileSync(join(root, name), text, "utf8");
+  };
+  const identity = async () => (await collectWorkspaceSourceIdentity(root)).identity;
+  try {
+    write(".gitignore", "/logs/\n*.tmp\n");
+    write("src/app.py", "VALUE = 1\n");
+    write("src/logs/kept.py", "VALUE = 1\n");
+    write("tool/.gitignore", "state.json\n!keep.tmp\n");
+    write("tool/keep.tmp", "source\n");
+    const first = await collectWorkspaceSourceIdentity(root);
+    assert.equal(first.authoritative, true);
+    const same = async (message: string) => assert.equal(await identity(), first.identity, message);
+    const differs = async (message: string) => assert.notEqual(await identity(), first.identity, message);
+
+    write("logs/run/receipt.json", "{}\n");
+    await same("the project's own ignored logs are not source");
+    write("src/cache.tmp", "x\n");
+    await same("an ignored file name is not source at any depth");
+    write("tool/state.json", "{}\n");
+    await same("a nested .gitignore governs its own directory");
+
+    write("src/state.json", "{}\n");
+    await differs("a nested rule does not leak to a sibling");
+    rmSync(join(root, "src/state.json"));
+    await same("back to the first tree");
+    write("src/logs/kept.py", "VALUE = 2\n");
+    await differs("an anchored rule does not hide a deeper directory of the same name");
+    write("src/logs/kept.py", "VALUE = 1\n");
+    write("tool/keep.tmp", "changed\n");
+    await differs("a nested negation brings the file back");
+    write("tool/keep.tmp", "source\n");
+    await same("back to the first tree");
+    write(".gitignore", "/logs/\n");
+    await differs("the ignore policy is itself source");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("T823: a workspace that cannot be authoritative is refused before any byte is hashed", async () => {
   const plain = mkdtempSync(join(tmpdir(), "zcode-source-cap-"));
   const tracked = repo();

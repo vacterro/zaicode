@@ -34,6 +34,7 @@ function createUnavailableZaicodeJobService(): IZaicodeJobService {
     update: rejectZaicodeRemoteCall,
     reorder: rejectZaicodeRemoteCall,
     dispatch: rejectZaicodeRemoteCall,
+    dispatchForOwner: rejectZaicodeRemoteCall,
     pump: rejectZaicodeRemoteCall,
     cancel: rejectZaicodeRemoteCall,
     retry: rejectZaicodeRemoteCall,

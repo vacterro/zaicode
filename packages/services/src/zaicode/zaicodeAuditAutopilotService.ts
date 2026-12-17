@@ -4957,6 +4957,9 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
             { nextAction: `Await the direct review report (${dispatched.reviewId})` },
           );
           this.commit(campaign, at);
+          // T32: start it now, after the commit the queue's admission reads. Left
+          // to the next tick, every source change in between withdraws the review.
+          await this.startOwnQueuedJob(dispatched.jobId);
           return `${project.projectName}: Director dispatched ${sup.action} via DIRECT REVIEW (${dispatched.reviewId})`;
         }
         if (dispatched === undefined) {

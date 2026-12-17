@@ -57,6 +57,11 @@ export interface IZaicodeJobService {
   reorder(jobId: string, direction: "up" | "down"): Promise<boolean>;
   /** 显式派发单个任务；重复派发返回当前状态，不产生第二次执行。 */
   dispatch(jobId: string): Promise<ZaicodeJob | null>;
+  /**
+   * T32: the queued job's owner (a Director or audit autopilot waiting on it) starts
+   * that one job even with the queue's autopilot off; a disabled project still waits.
+   */
+  dispatchForOwner(jobId: string): Promise<ZaicodeJob | null>;
   /** 按并发上限派发可执行任务，返回本次实际派发的任务。 */
   pump(workspaceKey: string): Promise<ZaicodeJob[]>;
   cancel(jobId: string): Promise<ZaicodeJob | null>;

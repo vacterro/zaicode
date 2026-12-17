@@ -1,9 +1,11 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, statSync } from "node:fs";
-import { readdir, stat } from "node:fs/promises";
+import { readdir, readFile, stat } from "node:fs/promises";
 import { join, relative, resolve } from "node:path";
 import { promisify } from "node:util";
+import ignoreFactory from "ignore";
+import type { Ignore } from "ignore";
 import {
   hashSourceFile,
   MAX_CACHED_SOURCE_DIGESTS,
@@ -14,6 +16,7 @@ import {
   isExcludedFallbackDirectory,
   isExcludedTrackedSourcePath,
   REPOSITORY_DISCOVERY_EXCLUDED_DIRECTORY_NAMES,
+  WORKSPACE_NO_GIT_SOURCE_SCOPE_VERSION,
   WORKSPACE_SOURCE_SCOPE_VERSION,
 } from "./workspaceSourceScope.js";
 
@@ -40,8 +43,10 @@ export { WORKSPACE_SOURCE_ROOTS } from "./workspaceSourceScope.js";
  * the code being changed. Each nested repository contributes its own HEAD plus
  * its own content digest, keyed by its path inside the workspace.
  *
- * A workspace without Git falls back to a bounded content walk. The result is
- * explicitly NOT authoritative when the walk was truncated; callers that gate
+ * A workspace without Git falls back to a bounded content walk that still obeys
+ * the project's own .gitignore files (T32): a project that writes its ignored
+ * logs while a Director watches it must not look like changed source. The result
+ * is explicitly NOT authoritative when the walk was truncated; callers that gate
  * completion must fail closed rather than treat a partial scan as identity.
  */
 
@@ -363,16 +368,37 @@ interface WalkedFile {
   digest: string;
 }
 
+// The package's typings resolve the default import to a namespace under nodenext;
+// at run time it is the factory itself (same narrowing as workspaceFileIgnore.ts).
+const createIgnoreMatcher = ignoreFactory as unknown as () => Ignore;
+
+interface IgnoreScope {
+  /** The directory holding the .gitignore; its rules apply at and below it. */
+  directory: string;
+  matcher: Ignore;
+}
+
+/** Git's precedence: the deepest .gitignore with an opinion about the path decides. */
+function isIgnoredByProject(scopes: readonly IgnoreScope[], path: string, directory: boolean): boolean {
+  for (let index = scopes.length - 1; index >= 0; index--) {
+    const scope = scopes[index]!;
+    const verdict = scope.matcher.test(`${toPosix(relative(scope.directory, path))}${directory ? "/" : ""}`);
+    if (verdict.ignored) return true;
+    if (verdict.unignored) return false;
+  }
+  return false;
+}
+
 /** Deterministic bounded walk for a workspace with no Git at all. */
 async function walkSourceFiles(
   root: string,
   options: Required<Pick<WorkspaceSourceIdentityOptions, "fresh" | "maxFiles" | "maxFileBytes" | "maxWalkDepth">> &
-    { namesOnly?: boolean; stopAtLimitation?: boolean; work?: WorkspaceSourceScanWork },
+    { namesOnly?: boolean; stopAtLimitation?: boolean; honorIgnoreFiles?: boolean; work?: WorkspaceSourceScanWork },
   signal?: AbortSignal,
 ): Promise<{ files: WalkedFile[]; limitations: string[] }> {
   const files: WalkedFile[] = [];
   const limitations: string[] = [];
-  const walk = async (directory: string, depth: number): Promise<void> => {
+  const walk = async (directory: string, depth: number, inherited: readonly IgnoreScope[]): Promise<void> => {
     signal?.throwIfAborted();
     if (files.length >= options.maxFiles) {
       limitations.push("file-cap-reached");
@@ -386,6 +412,16 @@ async function walkSourceFiles(
       return;
     }
     entries.sort((left, right) => left.name.localeCompare(right.name));
+    let scopes = inherited;
+    if (options.honorIgnoreFiles && entries.some((entry) => entry.isFile() && entry.name === ".gitignore")) {
+      const ignorePath = join(directory, ".gitignore");
+      try {
+        scopes = [...inherited, { directory, matcher: createIgnoreMatcher().add(await readFile(ignorePath, "utf8")) }];
+      } catch {
+        // Unknown rules: hash everything and say the scan is not complete.
+        limitations.push(`unreadable-source:${toPosix(relative(root, ignorePath))}`);
+      }
+    }
     for (const entry of entries) {
       signal?.throwIfAborted();
       if (options.stopAtLimitation && limitations.length > 0) return;
@@ -393,6 +429,7 @@ async function walkSourceFiles(
         limitations.push("file-cap-reached");
         return;
       }
+      if (scopes.length > 0 && isIgnoredByProject(scopes, join(directory, entry.name), entry.isDirectory())) continue;
       if (entry.isSymbolicLink()) {
         limitations.push(`symlink-skipped:${toPosix(relative(root, join(directory, entry.name)))}`);
         continue;
@@ -405,7 +442,7 @@ async function walkSourceFiles(
           limitations.push(`directory-depth-reached:${relativeChild}`);
           continue;
         }
-        await walk(child, depth + 1);
+        await walk(child, depth + 1, scopes);
         continue;
       }
       if (!entry.isFile()) continue;
@@ -440,7 +477,7 @@ async function walkSourceFiles(
       }
     }
   };
-  await walk(root, 0);
+  await walk(root, 0, []);
   files.sort((left, right) => left.name.localeCompare(right.name));
   return { files, limitations };
 }
@@ -486,13 +523,13 @@ export async function collectWorkspaceSourceIdentity(
   if (repositories.length === 0) {
     if (authoritativeOnly) {
       const names = await walkSourceFiles(
-        root, { fresh, maxFiles, maxFileBytes, maxWalkDepth, namesOnly: true, stopAtLimitation: true, work }, signal,
+        root, { fresh, maxFiles, maxFileBytes, maxWalkDepth, namesOnly: true, stopAtLimitation: true, honorIgnoreFiles: true, work }, signal,
       );
       if (names.limitations.length > 0) return emptyIdentity(names.limitations);
     }
-    const walked = await walkSourceFiles(root, { fresh, maxFiles, maxFileBytes, maxWalkDepth, work }, signal);
+    const walked = await walkSourceFiles(root, { fresh, maxFiles, maxFileBytes, maxWalkDepth, honorIgnoreFiles: true, work }, signal);
     signal?.throwIfAborted();
-    const hash = createHash("sha256").update(`scope:${WORKSPACE_SOURCE_SCOPE_VERSION}\0`);
+    const hash = createHash("sha256").update(`scope:${WORKSPACE_NO_GIT_SOURCE_SCOPE_VERSION}\0`);
     for (const file of walked.files) hash.update(`\0${file.name}\0${file.digest}`);
     return {
       identity: `no-git:${hash.digest("hex")}`,

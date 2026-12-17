@@ -12,6 +12,7 @@ import {
   type ZaicodeAuditAutopilotDeps,
   type ZaicodeAuditAutopilotGrantAnswer,
 } from "./zaicodeAuditAutopilotService.js";
+import type { ZaicodeAuditAutopilotJobsPort } from "./zaicodeAuditAutopilotPorts.js";
 
 /**
  * SAIPEN 0.x issues no standing repair grant, so without an injected reader
@@ -91,7 +92,12 @@ export function auditPortOf(
   };
 }
 
-export function jobsPortOf(jobs: IZaicodeJobService) {
+/**
+ * `Required` is the contract here: the port's optional members exist for partial
+ * test ports, and a member this binding forgets is silently never called (T32
+ * shipped with `dispatchForOwner` unbound, so no Director review ever started).
+ */
+export function jobsPortOf(jobs: IZaicodeJobService): Required<ZaicodeAuditAutopilotJobsPort> {
   return {
     async get(jobId: string) {
       const job = await jobs.get(jobId);
@@ -103,6 +109,7 @@ export function jobsPortOf(jobs: IZaicodeJobService) {
         modelIdentity: formatModelPickerValue(job.actualModelSelection) || null };
     },
     cancel: (jobId: string) => jobs.cancel(jobId),
+    dispatchForOwner: (jobId: string) => jobs.dispatchForOwner(jobId),
   };
 }
 

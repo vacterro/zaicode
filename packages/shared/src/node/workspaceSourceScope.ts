@@ -9,8 +9,8 @@
  * B. operational runtime state: `.saipen/cache`, locks, gc and the state files
  *    STATE/BOARD/GC_STATE/MANIFEST/IDENTITY;
  * C. historical logs: `.saipen/LOG.md` and `.saipen/logs`;
- * D. generated build output: the project's own `.gitignore` for a Git repo. The
- *    no-Git fallback can only use unambiguous toolchain directory names.
+ * D. generated build output: the project's own `.gitignore`, with or without Git.
+ *    The no-Git fallback adds unambiguous toolchain directory names.
  *
  * Categories E (product source), F (acceptance and verification definitions)
  * and G (project configuration) are INCLUDED. In particular a tracked file
@@ -27,6 +27,12 @@
  * fingerprinted under a newer one.
  */
 export const WORKSPACE_SOURCE_SCOPE_VERSION = "tracked-source-v2";
+
+/**
+ * The no-Git fallback's own policy version: it started honouring `.gitignore`
+ * (T32), which changes nothing for a Git workspace, so only its receipts expire.
+ */
+export const WORKSPACE_NO_GIT_SOURCE_SCOPE_VERSION = "tracked-source-v2+ignore-files-v1";
 
 /** Source roots for the desktop build-metadata producer. */
 export const WORKSPACE_SOURCE_ROOTS = [
@@ -112,8 +118,8 @@ export const REPOSITORY_DISCOVERY_EXCLUDED_DIRECTORY_NAMES: ReadonlySet<string> 
 ]);
 
 /**
- * The no-Git fallback has no project ignore policy, so it can only classify
- * unambiguous toolchain output by name. Generic names such as `build`, `vendor`,
+ * A workspace without Git may carry no `.gitignore` at all, so the fallback also
+ * classifies unambiguous toolchain output by name. Generic names such as `build`, `vendor`,
  * `audit`, `work`, `release` and `target` are NOT excluded: without Git there
  * is no way to tell maintained source in them from output, and dropping source
  * is the worse error.
