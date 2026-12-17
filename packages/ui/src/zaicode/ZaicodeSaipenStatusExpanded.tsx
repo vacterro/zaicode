@@ -187,17 +187,6 @@ export function ZaicodeSaipenStatusExpanded({
         ) : null}
 
         <div className="text-[0.9em] text-foreground-subtlest md:col-span-2 pt-1 border-t border-border/40 flex flex-wrap items-center gap-x-4 gap-y-1">
-          {snapshot.owner ? (
-            <span>
-              {fmt("zaicode.saipenStatusExpanded.ownerLabel")} <span className="font-mono text-foreground-subtle">{snapshot.owner}</span>
-            </span>
-          ) : null}
-          {snapshot.generation ? (
-            <span>
-              {fmt("zaicode.saipenStatusExpanded.lastEventLabel")}{" "}
-              <span className="font-mono text-foreground-subtle">E-{snapshot.generation}</span>
-            </span>
-          ) : null}
           {snapshot.updated ? <span>{fmt("zaicode.saipenStatusExpanded.updatedLabel", { when: snapshot.updated })}</span> : null}
           {snapshot.projection?.readAt ? (
             <span>

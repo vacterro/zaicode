@@ -69,9 +69,6 @@ export function resolveZaicodeLiveStatus(
   if (snapshot.readError) {
     return known("UNAVAILABLE", "UNAVAILABLE", "danger");
   }
-  if (snapshot.projection?.recoveryPending) {
-    return known("RECOVERY", "RECOVERY", "danger");
-  }
   if (isZaicodeNeedUser(snapshot)) {
     return known("WAIT_OPERATOR", "WAIT_OPERATOR", "warning");
   }

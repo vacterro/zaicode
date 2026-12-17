@@ -1,7 +1,7 @@
 /* eslint-disable max-lines -- workspace 行同时承载折叠、远端状态和快捷操作，先保持同文件收口。 */
 import { ZaicodeProjectResourceIndicator } from "@/zaicode/ZaicodeProjectResourceIndicator.js";
 import {
-  ZAICODE_SAIPEN_START_COMMAND,
+  ZAICODE_SAIPEN_CONTINUE_COMMAND,
   useZaicodePendingCommand,
   useZaicodeSaipen,
 } from "@/zaicode/zaicodeSaipen.js";
@@ -569,7 +569,7 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
   const startFreshSaipen = useCallback(() => {
     // START 的新会话就是本项目的 MAIN（铁槽位）。
     armZaicodeMain(zaicodeMainKey);
-    queueZaicodeCommand(tab.workspacePath, ZAICODE_SAIPEN_START_COMMAND, { workspaceIdentity: tab.workspaceIdentity });
+    queueZaicodeCommand(tab.workspacePath, ZAICODE_SAIPEN_CONTINUE_COMMAND, { workspaceIdentity: tab.workspaceIdentity });
     onStartDraftInWorkspace(tab.workspacePath, tab.workspaceIdentity);
   }, [
     armZaicodeMain,
@@ -2526,7 +2526,7 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
                     ) : null}
                     {mountRowActions && isZaicodeProductMode() && !readOnlyReason ? (
                       <ControlHintTooltip
-                        title={fmt("zaicode.projectRow.startHint", { command: ZAICODE_SAIPEN_START_COMMAND })}
+                        title={fmt("zaicode.projectRow.startHint", { command: ZAICODE_SAIPEN_CONTINUE_COMMAND })}
                       >
                         <Button
                           type="button"
@@ -2538,7 +2538,7 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
                           )}
                           onMouseDown={handleActionMouseDown}
                           onClick={handleStartSaipenClick}
-                          aria-label={fmt("zaicode.projectRow.startAria", { command: ZAICODE_SAIPEN_START_COMMAND })}
+                          aria-label={fmt("zaicode.projectRow.startAria", { command: ZAICODE_SAIPEN_CONTINUE_COMMAND })}
                         >
                           <Play className="h-3.5 w-3.5" />
                         </Button>

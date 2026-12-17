@@ -6,11 +6,11 @@ import {
   ZAICODE_RUNTIME_STATE_COLOR,
   ZAICODE_WAITING_COLOR,
   isZaicodeHumanBlocker,
-  normalizeZaicodeSaipenStatus,
   zaicodeProjectRuntimeState,
   type ZaicodeProjectRuntimeSnapshot,
 } from "@zcode/shared";
-import { parseSaipenBoard, saipenBoardShares, type ZaicodeSaipenSnapshot } from "../src/zaicode/zaicodeSaipenModel.js";
+import { saipenBoardShares, zaicodeSaipenSnapshotFromV1 } from "../src/zaicode/zaicodeSaipenModel.js";
+import { saipenV1Fixture, saipenV1Task } from "./zaicodeSaipenV1Fixture.js";
 import { assembleZaicodeProjectRuntime } from "../src/zaicode/zaicodeProjectRuntime.js";
 
 // SRC-081: "let the BLOCKED strip be orange exactly when a HUMAN is awaited, and red only for
@@ -19,19 +19,15 @@ import { assembleZaicodeProjectRuntime } from "../src/zaicode/zaicodeProjectRunt
 
 const source = (path: string) => readFileSync(join(import.meta.dirname, "../src", path), "utf8");
 
-const BOARD = `# Board
-## DOING
-- [/] T-116 [P1] doing one | verify: x | owner: a
-## TODO
-- [ ] T-120 [P2] todo one | verify: y
-## DONE
-- [x] T-1 [P1] done one | verify: z
-## BLOCKED
-- [ ] T-9 [P3] interactive desktop E2E | verify: x | blocker: OPERATOR_REQUIRED: needs a human-run desktop session | blocker_scope: ticket
-- [ ] T-94 [P1] placement acceptance | verify: x | blocker: OPERATOR_REQUIRED: live multi-monitor acceptance | blocker_scope: ticket
-- [ ] T-113 [P1] wave 6 | verify: x | blocker: ACTIVE_DEPENDENCY:T-116 -- PAUSED | blocker_scope: ticket
-- [ ] T-200 [P2] failing gate | verify: x | blocker: gate stays red after two fix cycles
-`;
+const TASKS = [
+  saipenV1Task("T116", "active"),
+  saipenV1Task("T120", "todo"),
+  saipenV1Task("T1", "done"),
+  saipenV1Task("T9", "blocked", { blocked: "OPERATOR_REQUIRED: needs a human-run desktop session" }),
+  saipenV1Task("T94", "blocked", { blocked: "OPERATOR_REQUIRED: live multi-monitor acceptance" }),
+  saipenV1Task("T113", "blocked", { blocked: "ACTIVE_DEPENDENCY:T116 -- PAUSED" }),
+  saipenV1Task("T200", "blocked", { blocked: "gate stays red after two fix cycles" }),
+];
 
 test("only a blocker a person can lift counts as waiting for a human", () => {
   for (const human of ["OPERATOR_REQUIRED: needs a desktop session", "WAIT: operator", "WAIT: manual-verify -- run it", "HUMAN_REQUIRED", "awaiting human review"]) {
@@ -42,33 +38,34 @@ test("only a blocker a person can lift counts as waiting for a human", () => {
   }
 });
 
-test("the board parse separates tickets that wait for a person from tickets that are BLOCKED", () => {
-  const parsed = parseSaipenBoard(BOARD);
-  assert.deepEqual(parsed.counts, { doing: 1, todo: 1, done: 1, blocked: 4, humanBlocked: 2 });
-  const snapshot: ZaicodeSaipenSnapshot = {
-    phase: null, task: null, nextAction: null, blocker: null, updated: null, lastAction: null, lastActionTime: null,
-    doing: null, nextTicket: null, counts: parsed.counts,
-  };
+test("the task counts separate tasks that wait for a person from tasks that are BLOCKED", () => {
+  const snapshot = zaicodeSaipenSnapshotFromV1(saipenV1Fixture({ tasks: TASKS, task_order: ["T120"] }), 1);
+  assert.deepEqual(snapshot.counts, { doing: 1, todo: 1, done: 1, blocked: 4, humanBlocked: 2 });
   const shares = saipenBoardShares(snapshot)!;
   assert.equal(shares.total, 7);
   assert.ok(Math.abs(shares.human - 2 / 7) < 1e-9, "two of seven wait for a person");
   assert.ok(Math.abs(shares.blocked - 2 / 7) < 1e-9, "two of seven are blocked for real");
   assert.ok(Math.abs(shares.blocked + shares.human + shares.todo + shares.done - 1) < 1e-9, "the segments sum to 1");
-  // A snapshot without the split (older callers) still draws every blocked ticket red.
+  // Counts without the split still draw every blocked task red.
   const old = saipenBoardShares({ ...snapshot, counts: { doing: 1, todo: 1, done: 1, blocked: 4 } })!;
   assert.equal(old.human, 0);
   assert.ok(Math.abs(old.blocked - 4 / 7) < 1e-9);
 });
 
 function verdictFor(blocker: string | null, waiting = 0) {
-  const projection = normalizeZaicodeSaipenStatus(
-    { ok: true, phase: "BUILD", task: "T-1", blocker: blocker ?? "none", claimed_ticket: "T-1", board_errors: [], automation: {}, telegrams: { state: "NOT_CONFIGURED" } },
-    1,
-  )!;
-  const saipen: ZaicodeSaipenSnapshot = {
-    phase: "BUILD", task: "T-1", nextAction: null, blocker, updated: null, lastAction: null, lastActionTime: null,
-    doing: null, nextTicket: null, counts: { doing: 1, todo: 0, done: 0, blocked: 0 }, projection,
+  const goal = {
+    id: "g1",
+    status: blocker ? "blocked" : "open",
+    auto: true,
+    objective: "x",
+    constraints: [],
+    acceptance: [],
+    blocked: blocker,
+    closed: null,
+    closed_by: null,
+    evidence: null,
   };
+  const saipen = zaicodeSaipenSnapshotFromV1(saipenV1Fixture({ goal, tasks: [saipenV1Task("T1", "active")], task_order: [] }), 1);
   const at = (n: number) => Array.from({ length: n }, () => ({ workspacePath: "V:/proj/" }));
   const runtime: ZaicodeProjectRuntimeSnapshot = assembleZaicodeProjectRuntime({ projectPath: "V:/proj", saipen, running: [], waiting: at(waiting), workers: [] });
   return zaicodeProjectRuntimeState(runtime);

@@ -6,12 +6,12 @@ import {
   ZAICODE_SAIPEN_SWITCH_DEFAULT,
   type ZaicodeSaipenSwitch,
 } from "@zcode/shared";
-import { formatMegabytes } from "../src/zaicode/ZaicodeSaipenSwitchMenu.js";
 import { zaicodeProjectContinueHandle, registerZaicodeProjectContinue } from "../src/zaicode/zaicodeContinueRegistry.js";
 import {
   connectZaicodeSaipenSwitch,
   useZaicodeSaipenSwitch,
   zaicodeCommandForSaipenSwitch,
+  zaicodeSaipenTurnOffChanges,
   zaicodeSaipenTurnOnChange,
 } from "../src/zaicode/zaicodeSaipenSwitch.js";
 
@@ -61,10 +61,26 @@ test("T815-U3: the window reads main's state and follows its changes", async () 
   assert.deepEqual(useZaicodeSaipenSwitch.getState().state, ZAICODE_SAIPEN_SWITCH_DEFAULT);
 });
 
-test("T815-U4: the confirmation shows a readable size", () => {
-  assert.equal(formatMegabytes(0), "0.0 MB");
-  assert.equal(formatMegabytes(1.5 * 1024 * 1024), "1.5 MB");
-  assert.equal(formatMegabytes(123.4 * 1024 * 1024), "123 MB");
+test("T815-U4: the power button turns SAIPEN off here, whatever level held it on", () => {
+  const scope = { workspaceKey: "C:/a", sessionId: "s1" };
+  for (const byDefault of [true, false]) {
+    for (const own of [undefined, true, false]) {
+      for (const chat of [undefined, true, false]) {
+        const state: ZaicodeSaipenSwitch = {
+          byDefault,
+          projects: own === undefined ? { "c:/b": true } : { "c:/a": own, "c:/b": true },
+          sessions: chat === undefined ? {} : { s1: chat },
+        };
+        if (!isZaicodeSaipenOn(state, scope)) continue;
+        useZaicodeSaipenSwitch.setState({ state });
+        let next = state;
+        for (const change of zaicodeSaipenTurnOffChanges(scope)) next = applyZaicodeSaipenSwitchChange(next, change);
+        assert.equal(isZaicodeSaipenOn(next, scope), false, JSON.stringify(state));
+        assert.equal(isZaicodeSaipenOn(next, { workspaceKey: "C:/b" }), true, "another project keeps its choice");
+        assert.equal(next.byDefault, byDefault, "one button never changes the app default");
+      }
+    }
+  }
 });
 
 test("T815-U5: Turn SAIPEN on really turns it on, whatever level held it off", () => {

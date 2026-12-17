@@ -101,10 +101,11 @@ test("the renderer pollers back off on absence and keep their live cadence other
 
   const saipen = readFileSync(new URL("../src/zaicode/zaicodeSaipen.ts", import.meta.url), "utf8");
   assert.match(saipen, /export const ZAICODE_SAIPEN_MISSING_POLL_MS = 60_000;/);
+  // No store: the host answers neither a snapshot nor a reason; ask again in a minute.
   assert.match(
     saipen,
-    /isZaicodeSaipenMissingFileError\(error\)\) \{\s*if \(this\.snapshot !== null\) this\.emit\(null\);\s*delay = ZAICODE_SAIPEN_MISSING_POLL_MS;/,
+    /\} else \{\s*this\.lastReadAt = -1;\s*if \(this\.snapshot !== null\) this\.emit\(null\);\s*delay = ZAICODE_SAIPEN_MISSING_POLL_MS;/,
   );
   assert.match(saipen, /delay = READ_ERROR_POLL_MS;/);
-  assert.match(saipen, /const POLL_MS = 3000;/, "a live project keeps its 3 s STATE cadence");
+  assert.match(saipen, /const POLL_MS = 3000;/, "a live project keeps its 3 s cadence");
 });

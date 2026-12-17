@@ -11,7 +11,7 @@ import {
 import { Mail } from "lucide-react";
 import { setPendingSettingsSection } from "@/lib/settingsNavigation.js";
 import { useTabStore } from "@/store/TabStoreProvider.js";
-import { ZAICODE_SAIPEN_SHORTCUTS, useZaicodeSaipen } from "@/zaicode/zaicodeSaipen.js";
+import { ZAICODE_SAIPEN_CONTINUE_COMMAND, useZaicodeSaipen } from "@/zaicode/zaicodeSaipen.js";
 import { useZaicodeSaimailDesk } from "@/zaicode/zaicodeSaimail.js";
 import { saimailBriefPrompt } from "@/zaicode/zaicodeSaimailModel.js";
 import { openZaicodeSaipenView } from "./zaicodeActions.js";
@@ -40,7 +40,7 @@ export function ZaicodeSaipenMenu({
   const { mailbox, desk } = useZaicodeSaimailDesk(saipen?.task ?? null);
   const openSettingsTab = useTabStore((state) => state.openSettingsTab);
   const position = saipen
-    ? [saipen.task, saipen.phase].filter(Boolean).join(" · ") || "IDLE"
+    ? [saipen.task, saipen.phase].filter(Boolean).join(" · ") || "SAIPEN"
     : fmt(saipenOn ? "zaicode.saipenMenu.notInitialized" : "zaicode.saipenSwitch.offChip");
 
   return (
@@ -74,18 +74,18 @@ export function ZaicodeSaipenMenu({
                 {fmt("zaicode.saipenMenu.nextShort")} {saipen.nextAction ?? "—"}
               </DropdownMenuLabel>
               <DropdownMenuSeparator />
-              {ZAICODE_SAIPEN_SHORTCUTS.map((shortcut) => (
-                <DropdownMenuItem
-                  key={shortcut.command}
-                  title={fmt(shortcut.hintId)}
-                  onSelect={() => onInsertCommand(shortcut.command)}
-                >
-                  <span className="min-w-0 flex-1 truncate">{fmt(shortcut.labelId)}</span>
-                  <DropdownMenuShortcut className="font-mono">
-                    {shortcut.command.trim()}
-                  </DropdownMenuShortcut>
-                </DropdownMenuItem>
-              ))}
+              <DropdownMenuItem
+                title={intl.formatMessage({
+                  id: "zaicode.saipenContinue.title",
+                  defaultMessage: "cc: SAIPEN continues the open goal in THIS session. Shift+click: empties this session first.",
+                })}
+                onSelect={() => onInsertCommand(ZAICODE_SAIPEN_CONTINUE_COMMAND)}
+              >
+                <span className="min-w-0 flex-1 truncate">
+                  {intl.formatMessage({ id: "zaicode.saipenContinue.word", defaultMessage: "CONTINUE" })}
+                </span>
+                <DropdownMenuShortcut className="font-mono">{ZAICODE_SAIPEN_CONTINUE_COMMAND}</DropdownMenuShortcut>
+              </DropdownMenuItem>
               {mailbox && desk ? (
                 <>
                   <DropdownMenuSeparator />
@@ -126,13 +126,12 @@ export function ZaicodeSaipenMenu({
               )}
             </>
           ) : saipenOn ? (
-            <DropdownMenuItem
-              title={fmt("zaicode.saipenMenu.initTitle")}
-              onSelect={() => onInsertCommand("saipen set")}
-            >
-              <span className="min-w-0 flex-1 truncate">{fmt("zaicode.saipenMenu.initWord")}</span>
-              <DropdownMenuShortcut className="font-mono">{fmt("zaicode.saipenMenu.initCommand")}</DropdownMenuShortcut>
-            </DropdownMenuItem>
+            <DropdownMenuLabel className="text-ui-xs font-normal text-foreground-subtle">
+              {intl.formatMessage({
+                id: "zaicode.saipenMenu.noStore",
+                defaultMessage: "No SAIPEN store here. The project's owner opts in with saipen init --claude.",
+              })}
+            </DropdownMenuLabel>
           ) : (
             <DropdownMenuLabel className="text-ui-xs font-normal text-foreground-subtle">
               {fmt("zaicode.saipenSwitch.offNote")}

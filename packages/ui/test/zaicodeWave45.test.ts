@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { effectiveZaicodeWindows, type ZaicodeLimitWindow } from "@zcode/shared";
 import { zaicodeOverflowFit } from "../src/zaicode/zaicodeOverflow.js";
-import { sortZaicodeLogLines } from "../src/zaicode/zaicodeSaipenDetail.js";
 import type { ZaicodeSaipenLogLine } from "../src/zaicode/zaicodeSaipenModel.js";
 import { addToZaicodeAvatarUploads, normalizeZaicodeAvatarUploads, ZAICODE_AVATAR_UPLOADS_MAX } from "../src/zaicode/zaicodeAvatarUploads.js";
 import { normalizeZaicodeNotifySettings, zaicodeNotifyChannels } from "../src/zaicode/zaicodeNotifications.js";
@@ -37,15 +36,6 @@ const line = (key: string, date: string | null, time: string | null): ZaicodeSai
   agent: null,
   tag: "RUN",
   text: key,
-});
-
-test("LOG order flips both ways by time stamp; same minute keeps the Event Graph order", () => {
-  const lines = [line("E-1", "24.09.26", "23:59"), line("E-2", "25.09.26", "00:01"), line("E-3", "25.09.26", "00:01"), line("E-4", null, null)];
-  assert.deepEqual(sortZaicodeLogLines(lines, "oldest-first").map((entry) => entry.key), ["E-1", "E-2", "E-3", "E-4"]);
-  assert.deepEqual(sortZaicodeLogLines(lines, "newest-first").map((entry) => entry.key), ["E-4", "E-3", "E-2", "E-1"]);
-  // A stamp from an earlier day sorts before, whatever the file order.
-  const shuffled = [line("E-9", "25.09.26", "05:00"), line("E-8", "24.09.26", "05:00")];
-  assert.deepEqual(sortZaicodeLogLines(shuffled, "oldest-first").map((entry) => entry.key), ["E-8", "E-9"]);
 });
 
 test("uploaded photos: newest first, stored once, capped, junk dropped", () => {

@@ -2,7 +2,7 @@
  * ZAICODE fault-injection matrix (T-43, SRC-033 analysis 4).
  *
  * Each automatable scenario injects one fault into the real owner -- the
- * router supervisor and transport, the SAIPEN launcher and memory, the
+ * router supervisor and transport, the
  * SAIMAIL reader, the quota rules, the crash planners, the subscription
  * process transport -- and records what ZAICODE's own code answers. The
  * scenarios that need a live desktop, OS or network are listed with manual
@@ -10,13 +10,11 @@
  *
  * Run from packages/ui:
  *   node --import tsx test/e2e/zaicodeFaults.e2e.ts [--out DIR] [--outage-ms 30000] [--keep]
- * Needs SAIPEN (SAIPEN_HOME, else the home the ZAICODE workspace STATE names)
- * and git. Exit code 1 when any scenario FAILs.
+ * Needs git. Exit code 1 when any scenario FAILs.
  */
-import { cp, mkdir, mkdtemp, rename, rm, utimes, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join, resolve } from "node:path";
 import {
   effectiveZaicodeWindows,
   zaicodeEngineAvailability,
@@ -26,18 +24,15 @@ import {
 } from "@zcode/shared";
 import { callZaicodeRouter, setZaicodeRouterTarget } from "../../../desktop/src/main/zaicodeRouterTransport.js";
 import { ZaicodeRouterProcess, isZaicodeRouterHealthy } from "../../../desktop/src/main/zaicodeRouterProcess.js";
-import { resolveZaicodeSaipenHome } from "../../../desktop/src/main/zaicodeSaipenProjection.js";
 import { buildSaimailSnapshot, parseSaimailIndex } from "../../src/zaicode/zaicodeSaimailModel.js";
 import { planZaicodeCrashResume } from "../../src/zaicode/zaicodeCrashResume.js";
 import { normalizeZaicodeAliveWorkers } from "../../src/zaicode/zaicodeWorkerRecovery.js";
 import type { ZaicodeSessionBrief } from "../../src/zaicode/zaicodeContinue.js";
 import { freePort, writeStubRouterPackage, ZAICODE_MANUAL_FAULTS } from "./zaicodeFaultKit.js";
-import { SEAT, TICKET, createZaicodeE2eProject, projectionFacts, readZaicodeSaipen, saipen, saipenProtocolDir, startWorker, verdictOf, waitExit } from "./zaicodeSystemKit.js";
 
-const SCRIPT = fileURLToPath(import.meta.url);
-const SYSTEM_SCRIPT = join(dirname(SCRIPT), "zaicodeSystem.e2e.ts");
-const ZAICODE_ROOT = resolve(dirname(SCRIPT), "../../../../..");
 const FAIL_FAST_MS = 5000;
+const SEAT = "e2e-worker";
+const TICKET = "T-1";
 
 type Verdict = "PASS" | "FAIL" | "SKIP";
 interface Row {
@@ -280,97 +275,6 @@ async function matrix(argv: string[]): Promise<number> {
       resume: steps.map((step) => `${step.sessionId}:${step.command.kind}`),
       relaunchCap: alive.length,
     };
-  });
-
-  // SAIPEN-backed scenarios share one fresh project.
-  const home = (await resolveZaicodeSaipenHome(ZAICODE_ROOT)) ?? "";
-  const root = join(base, "project");
-  let projectReady = false;
-  await scenario("project-setup", "Fresh SAIPEN project for the protocol faults", async () => {
-    if (!home || !saipenProtocolDir(home)) throw new Skip("no SAIPEN home on this machine");
-    const facts = await createZaicodeE2eProject({ home, root, zaicodeRoot: ZAICODE_ROOT });
-    projectReady = true;
-    return facts;
-  });
-  const needProject = () => {
-    if (!projectReady) throw new Skip("no SAIPEN project (project-setup did not pass)");
-  };
-
-  await scenario("worker-kill-mid-write", "Worker killed mid-write: the next generation resumes the same Work", async () => {
-    needProject();
-    const gen1 = startWorker(SYSTEM_SCRIPT, root, "gen1");
-    cleanups.push(() => gen1.child.kill());
-    await gen1.ready;
-    gen1.child.kill("SIGKILL");
-    await waitExit(gen1.child);
-    const gen2 = startWorker(SYSTEM_SCRIPT, root, "gen2");
-    cleanups.push(() => gen2.child.kill());
-    const ready = await gen2.ready;
-    await waitExit(gen2.child);
-    const snapshot = await readZaicodeSaipen(root);
-    check(snapshot.projection?.phase === "VERIFY", `phase ${snapshot.projection?.phase}`);
-    return { gen2: ready, projection: projectionFacts(snapshot.projection) };
-  });
-
-  await scenario("foreign-ownership", "Another seat tries to move a claimed Work: SAIPEN refuses, ZAICODE still shows the owner's state", async () => {
-    needProject();
-    const refused = await saipen(home, root, ["checkpoint", "RUN", TICKET, "foreign seat writes", "--agent", "intruder"]);
-    const text = refused.stdout + refused.stderr;
-    check(refused.code !== 0 || /REFUSE/.test(text), `foreign checkpoint was accepted: ${text.slice(-300)}`);
-    const snapshot = await readZaicodeSaipen(root);
-    check(snapshot.projection?.claimedTicket === TICKET && snapshot.projection.phase === "VERIFY", "projection moved");
-    return {
-      refusal:
-        text
-          .trim()
-          .split(/\r?\n/)
-          .find((line) => /REFUSE|reason/i.test(line)) ?? `exit ${refused.code}`,
-    };
-  });
-
-  await scenario("stale-snapshot", "SAIPEN launcher unreachable, then back: ZAICODE falls back to the files and recovers without a file change", async () => {
-    needProject();
-    // A new file stamp: ZAICODE's projection cache must ask SAIPEN again (it keys on STATE/BOARD/LOG).
-    const touched = new Date();
-    await utimes(join(root, ".saipen", "BOARD.md"), touched, touched);
-    const saved = process.env.SAIPEN_HOME;
-    process.env.SAIPEN_HOME = join(base, "no-such-saipen-home");
-    const down = await readZaicodeSaipen(root);
-    if (saved === undefined) delete process.env.SAIPEN_HOME;
-    else process.env.SAIPEN_HOME = saved;
-    check(down.projection === null, "a projection came from a missing launcher");
-    const downVerdict = verdictOf(root, down, 0);
-    check(downVerdict.state !== "done", `without the launcher the verdict claimed ${downVerdict.state}`);
-    const back = await until("projection back", async () => (await readZaicodeSaipen(root)).projection?.source === "saipen", 12_000);
-    return { fallbackVerdict: downVerdict, recoveredMs: back };
-  });
-
-  await scenario("project-relocate", "Project renamed / moved while known: the new path reads the same Work; the old path reads nothing", async () => {
-    needProject();
-    const moved = join(base, "project-renamed");
-    await cp(root, moved, { recursive: true });
-    const there = await readZaicodeSaipen(moved);
-    check(there.projection?.claimedTicket === TICKET, `moved copy: ${JSON.stringify(projectionFacts(there.projection))}`);
-    const gone = join(base, "project-gone");
-    await rename(moved, gone);
-    const missing = await readZaicodeSaipen(moved).then(
-      () => "read",
-      (error: unknown) => (error instanceof Error ? error.message.split(":")[0] : "error"),
-    );
-    check(missing !== "read", "a vanished path still produced a snapshot");
-    return { movedProjection: projectionFacts(there.projection), oldPath: missing };
-  });
-
-  await scenario("project-switch", "Switching projects mid-run: each project keeps its own answer", async () => {
-    needProject();
-    const other = join(base, "other");
-    await createZaicodeE2eProject({ home, root: other, zaicodeRoot: ZAICODE_ROOT });
-    const [a, b] = await Promise.all([readZaicodeSaipen(root), readZaicodeSaipen(other)]);
-    const again = await readZaicodeSaipen(root);
-    check(a.projection?.phase === "VERIFY" && b.projection?.phase !== "VERIFY", "answers crossed between projects");
-    check(verdictOf(root, a, 1).state === "working" && verdictOf(other, b, 0).state !== "working", "worker count leaked across projects");
-    check(again.projection?.phase === "VERIFY", "switching back changed the first project");
-    return { a: projectionFacts(a.projection), b: projectionFacts(b.projection) };
   });
 
   for (const cleanup of cleanups) {

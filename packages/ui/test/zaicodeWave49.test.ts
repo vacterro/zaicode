@@ -158,9 +158,10 @@ test("pixel snap: a column on a half pixel moves to a whole one; repeated calls 
 });
 
 test("message box: compact off by default, every part on, unknown values ignored", () => {
-  const prefs = normalizeZaicodeComposerPrefs({ compact: true, showModes: false, bogus: 1, showNext: "yes" });
+  const prefs = normalizeZaicodeComposerPrefs({ compact: true, showPhase: false, showModes: false, bogus: 1, showNext: "yes" });
   assert.equal(prefs.compact, true);
-  assert.equal(prefs.showModes, false);
+  assert.equal(prefs.showPhase, false);
+  assert.equal("showModes" in prefs, false, "a part this build no longer has is dropped");
   assert.equal(prefs.showNext, true);
   assert.equal("bogus" in prefs, false);
   assert.equal(normalizeZaicodeComposerPrefs(null).compact, ZAICODE_COMPOSER_DEFAULT_PREFS.compact);

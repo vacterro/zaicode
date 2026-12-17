@@ -48,7 +48,6 @@ export interface ZaicodeHomeProjectRow extends ZaicodeHomeProjectInput {
   task: string | null;
   nextAction: string | null;
   blocker: string | null;
-  owner: string | null;
   sessionsRunning: number;
   sessionsWaiting: number;
   workersRunning: number;
@@ -114,7 +113,6 @@ function ProjectProbe({ project }: { project: ZaicodeHomeProjectInput }) {
     disabled,
     groups[project.key],
     mainSessionId,
-    saipen?.owner,
     saipen?.lastAction,
     saipen?.lastActionTime,
     saipen?.counts,
@@ -135,7 +133,6 @@ function ProjectProbe({ project }: { project: ZaicodeHomeProjectInput }) {
         task: headline?.task ?? null,
         nextAction: headline?.nextAction ?? null,
         blocker: headline?.blocker ?? null,
-        owner: saipen?.owner ?? null,
         sessionsRunning: runtime.snapshot.sessions.running,
         sessionsWaiting: runtime.snapshot.sessions.waiting,
         workersRunning: runtime.snapshot.workers.running,
@@ -253,7 +250,6 @@ export function ZaicodeHomeFleet({
                       {row.label} — {row.reason}
                     </span>
                     {row.nextAction ? <span className="truncate text-foreground-subtlest">{intl.formatMessage({ id: "zaicode.home.fleet.nextAction" }, { action: row.nextAction })}</span> : null}
-                    {row.owner ? <span className="text-foreground-subtlest">{intl.formatMessage({ id: "zaicode.home.fleet.owner" }, { owner: row.owner })}</span> : null}
                     {row.lastAction ? (
                       <span className="truncate text-foreground-subtlest" title={row.lastAction}>
                         {intl.formatMessage({ id: "zaicode.home.fleet.lastAction" }, { time: row.lastActionTime ? `${row.lastActionTime} ` : "", action: row.lastAction })}

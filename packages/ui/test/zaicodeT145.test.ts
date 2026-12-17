@@ -8,10 +8,6 @@ import {
   resolveZaicodeHelpChapters,
   zaicodeHelpOrderedTopics,
 } from "../src/settings/zaicodeHelpOrder.js";
-import {
-  describeZaicodeSaipenReadError,
-  isZaicodeSaipenMissingFileError,
-} from "../src/zaicode/zaicodeSaipenModel.js";
 
 const SRC = join(import.meta.dirname, "../src");
 
@@ -118,19 +114,4 @@ test("SRC-114 issue templates: the links point at templates that exist", () => {
     const path = join(import.meta.dirname, "../../../.github/ISSUE_TEMPLATE", template);
     assert.ok(readFileSync(path, "utf-8").includes("name:"), `${template} has no form`);
   }
-});
-
-test("SRC-114 saipen: a directory that cannot be read is not reported as absent", () => {
-  assert.equal(isZaicodeSaipenMissingFileError({ code: "ENOENT", message: "gone" }), true);
-  assert.equal(isZaicodeSaipenMissingFileError(new Error("ENOENT: no such file or directory")), true);
-  assert.equal(isZaicodeSaipenMissingFileError({ code: "EACCES", message: "permission denied" }), false);
-  assert.equal(isZaicodeSaipenMissingFileError(new Error("EPERM: operation not permitted")), false);
-  assert.equal(isZaicodeSaipenMissingFileError(undefined), false, "no error is not a missing file");
-
-  assert.equal(
-    describeZaicodeSaipenReadError(new Error("EACCES: permission denied")),
-    "EACCES: permission denied",
-  );
-  assert.equal(describeZaicodeSaipenReadError(new Error("   ")), "unknown error", "never an empty message");
-  assert.equal(describeZaicodeSaipenReadError(null), "unknown error");
 });

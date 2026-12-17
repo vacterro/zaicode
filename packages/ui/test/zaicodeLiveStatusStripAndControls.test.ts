@@ -284,7 +284,7 @@ test("Scenario 15: Responsive container query adapts at narrow viewport", () => 
   assert.ok(stripSource.includes("overflow-hidden"));
 });
 
-test("Scenario 16: Uninitialized projects without .saipen render explicit state", () => {
+test("Scenario 16: a project without a SAIPEN store fabricates no protocol strip", () => {
   {
     const r = resolveZaicodeLiveStatus(null, null);
     assert.equal(r.status, "NO SAIPEN");
@@ -292,8 +292,8 @@ test("Scenario 16: Uninitialized projects without .saipen render explicit state"
   }
 
   const stripSource = source("../src/zaicode/ZaicodeSaipenLiveStatusStrip.tsx");
-  assert.ok(stripSource.includes("!snapshot"));
-  assert.ok(stripSource.includes("zaicode.saipenStatus.uninitialized"));
+  assert.ok(stripSource.includes("if (!snapshot) return null;"));
+  assert.ok(!stripSource.includes("zaicode.saipenStatus.uninitialized"), "opting in is the owner's saipen init, not a strip offer");
 });
 
 test("Scenario 17: Project switching updates live status to new workspace", () => {
@@ -308,8 +308,11 @@ test("Scenario 17: Project switching updates live status to new workspace", () =
 
 test("Scenario 18: Stale async updates from previous project are discarded", () => {
   const saipenHook = source("../src/zaicode/zaicodeSaipen.ts");
-  assert.ok(saipenHook.includes("this.snapshot === snapshot"));
+  // One poller per project: a project switch unsubscribes the old one, so its
+  // late answers reach no listener; the same host answer is never re-emitted.
+  assert.ok(saipenHook.includes("const poller = acquirePoller(workspacePath, workspaceIdentity);"));
   assert.ok(saipenHook.includes("unsubscribe();"));
+  assert.ok(saipenHook.includes("read.readAt !== this.lastReadAt"));
 });
 
 test("Scenario 19: Subagent transcripts do not inherit parent or cross-project state", () => {

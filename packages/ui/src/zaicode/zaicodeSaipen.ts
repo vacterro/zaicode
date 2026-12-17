@@ -1,83 +1,55 @@
 /* oxlint-disable eslint(max-lines) -- saipen state, pending commands and fresh session coordinator */
 import { useCallback, useEffect, useState } from "react";
 import { create } from "zustand";
-import { resolveWorkspaceKey, type ZaicodeSaipenProjection } from "@zcode/shared";
-import { useWorkspaceServices } from "@/hooks/useWorkspaceServices.js";
+import { resolveWorkspaceKey, type ZaicodeSaipen0Read } from "@zcode/shared";
 import { toast, type ToastOptions } from "@/components/ui/toast.js";
 import { zaicodeMainKeyForm, type ZaicodeModeAction } from "./zaicodeMainSession.js";
 import { formatIntentFeedback, useZaicodeActionIntents } from "./zaicodeActionIntent.js";
 import { useZaicodeSaipenOn } from "./zaicodeSaipenSwitch.js";
 import {
-  describeZaicodeSaipenReadError,
-  isZaicodeSaipenMissingFileError,
-  parseSaipenBoard,
-  parseSaipenLastAction,
-  parseSaipenState,
+  zaicodeSaipenSnapshotFromV1,
+  zaicodeSaipenUnreadable,
   type ZaicodeSaipenSnapshot,
 } from "./zaicodeSaipenModel.js";
-import {
-  parseSaipenBoardTickets,
-  parseSaipenLogLines,
-  parseSaipenStateFields,
-} from "./zaicodeSaipenDetail.js";
 
-export { ZAICODE_SAIPEN_SHORTCUTS, type ZaicodeSaipenSnapshot } from "./zaicodeSaipenModel.js";
+export { type ZaicodeSaipenSnapshot } from "./zaicodeSaipenModel.js";
 
+/** The desktop host caches `saipen json` by the store's file stamps, so a 3 s ask is cheap. */
 const POLL_MS = 3000;
 /**
- * Projects without `.saipen/` are re-checked rarely (someone may run `saipen
- * set`). SRC-610:R009: every sidebar row subscribes, so a workspace list full
- * of non-SAIPEN projects paid one failed read per project every 15 s.
+ * Projects without a SAIPEN store are re-checked rarely (someone may run
+ * `saipen init`). SRC-610:R009: every sidebar row subscribes, so a workspace
+ * list full of plain projects must not pay a read each 3 s.
  */
 export const ZAICODE_SAIPEN_MISSING_POLL_MS = 60_000;
-/** An unreadable (not absent) `.saipen/` is retried sooner: it may be transient. */
+/** A store SAIPEN could not read is retried sooner: it may be transient. */
 const READ_ERROR_POLL_MS = 15000;
-/** Enough LOG tail for the SAIPEN side pane (~100 recent events). */
-const LOG_TAIL_BYTES = 24576;
-const BOARD_BYTES = 65536;
-const STATE_BYTES = 8192;
-/**
- * A projection that says "an operation is pending" is asked again this often
- * even when STATE did not move: the pending journal can clear without another
- * checkpoint, and RECOVERY then hung on a project with no chats (SRC-049).
- */
-export const ZAICODE_SAIPEN_PENDING_RECHECK_MS = 10_000;
 
-/** Whether a snapshot's projection must be asked again although STATE did not change. */
-export function zaicodeSaipenNeedsRecheck(
-  projection: ZaicodeSaipenProjection | null | undefined,
-  askedAt: number,
-  now: number,
-): boolean {
-  return Boolean(projection?.recoveryPending) && now - askedAt >= ZAICODE_SAIPEN_PENDING_RECHECK_MS;
+interface Saipen0Bridge {
+  getZaicodeSaipen0?(projectPath: string): Promise<ZaicodeSaipen0Read | null>;
 }
 
-type FileService = ReturnType<typeof useWorkspaceServices>["fileService"];
-
-interface ProjectionBridge {
-  getZaicodeSaipenProjection?(projectPath: string): Promise<ZaicodeSaipenProjection | null>;
+function saipen0Bridge(): Saipen0Bridge | undefined {
+  return typeof window === "undefined" ? undefined : (window as unknown as { zcode?: Saipen0Bridge }).zcode;
 }
+
 type Listener = (snapshot: ZaicodeSaipenSnapshot | null) => void;
 
 /**
  * One poller per project, shared by every consumer (composer strip, SAIPEN
- * menu, ...). STATE.md is the change signal: its `last_event` moves on every
- * SAIPEN checkpoint, so BOARD.md and the LOG tail are re-read only when STATE
- * changed. Paused while the window is hidden.
+ * pane, sidebar row). It asks the desktop host for `saipen json`; the host
+ * answers from its cache until a file in the store changes. Paused while the
+ * window is hidden. Without the desktop bridge (a remote workspace) the
+ * project reads as plain.
  */
 class SaipenPoller {
   private readonly listeners = new Set<Listener>();
   private snapshot: ZaicodeSaipenSnapshot | null = null;
-  private lastState: string | null = null;
-  private logSize = 0;
+  private lastReadAt = -1;
   private timer: number | null = null;
   private running = false;
-  private askedAt = 0;
 
-  constructor(
-    private readonly root: string,
-    private readonly fileService: FileService,
-  ) {}
+  constructor(private readonly projectPath: string) {}
 
   subscribe(listener: Listener): () => void {
     this.listeners.add(listener);
@@ -106,42 +78,6 @@ class SaipenPoller {
     for (const listener of this.listeners) listener(snapshot);
   }
 
-  private async readLogTail(): Promise<string> {
-    const path = `${this.root}/LOG.md`;
-    let slice = await this.fileService.readTextFile({
-      path,
-      offset: Math.max(0, this.logSize - LOG_TAIL_BYTES),
-      length: LOG_TAIL_BYTES,
-    });
-    if (slice.truncated) {
-      slice = await this.fileService.readTextFile({
-        path,
-        offset: Math.max(0, slice.totalBytes - LOG_TAIL_BYTES),
-        length: LOG_TAIL_BYTES,
-      });
-    }
-    this.logSize = slice.totalBytes;
-    return slice.content;
-  }
-
-  /** SAIPEN's own projection for the read model; the desktop main process runs and caches it. */
-  private async askProjection(snapshot: ZaicodeSaipenSnapshot) {
-    const bridge =
-      typeof window === "undefined"
-        ? undefined
-        : (window as unknown as { zcode?: ProjectionBridge }).zcode;
-    if (!bridge?.getZaicodeSaipenProjection) return;
-    this.askedAt = Date.now();
-    const projectPath = this.root.replace(/[\\/]\.saipen$/, "");
-    try {
-      const projection = await bridge.getZaicodeSaipenProjection(projectPath);
-      // A newer STATE may have arrived meanwhile: attach only to the snapshot it was asked for.
-      if (this.snapshot === snapshot) this.emit({ ...snapshot, projection: projection ?? null });
-    } catch {
-      if (this.snapshot === snapshot) this.emit({ ...snapshot, projection: null });
-    }
-  }
-
   private async tick() {
     this.timer = null;
     if (this.running || this.listeners.size === 0) return;
@@ -149,72 +85,47 @@ class SaipenPoller {
       this.schedule(POLL_MS);
       return;
     }
+    const bridge = saipen0Bridge();
+    if (!bridge?.getZaicodeSaipen0) {
+      if (this.snapshot !== null) this.emit(null);
+      return;
+    }
     this.running = true;
     let delay = POLL_MS;
     try {
-      const state = await this.fileService.readTextFile({
-        path: `${this.root}/STATE.md`,
-        length: STATE_BYTES,
-      });
-      if (state.content !== this.lastState || !this.snapshot) {
-        const [board, log] = await Promise.all([
-          this.fileService
-            .readTextFile({ path: `${this.root}/BOARD.md`, length: BOARD_BYTES })
-            .then((slice) => slice.content)
-            .catch(() => ""),
-          this.readLogTail().catch(() => ""),
-        ]);
-        this.lastState = state.content;
-        const previousProjection = this.snapshot?.projection;
-        this.emit({
-          // Keep the last projection until the new one arrives: no flicker to the file-only answer.
-          ...(previousProjection !== undefined ? { projection: previousProjection } : {}),
-          ...parseSaipenState(state.content),
-          ...parseSaipenBoard(board),
-          ...parseSaipenLastAction(log),
-          detail: {
-            state: parseSaipenStateFields(state.content),
-            tickets: parseSaipenBoardTickets(board),
-            log: parseSaipenLogLines(log),
-          },
-        });
-        if (this.snapshot) void this.askProjection(this.snapshot);
-      } else if (
-        this.snapshot &&
-        zaicodeSaipenNeedsRecheck(this.snapshot.projection, this.askedAt, Date.now())
-      ) {
-        void this.askProjection(this.snapshot);
-      }
-    } catch (error) {
-      this.lastState = null;
-      // SRC-114: a read failure and an absent directory used to be the same
-      // null, so a permissions error was shown as "no .saipen/ memory yet".
-      // Only a genuinely missing directory keeps that answer.
-      if (isZaicodeSaipenMissingFileError(error)) {
+      const read = await bridge.getZaicodeSaipen0(this.projectPath);
+      if (read?.snapshot) {
+        // The host answers from its cache: the same readAt is the same answer.
+        if (read.readAt !== this.lastReadAt || !this.snapshot?.v1) {
+          this.lastReadAt = read.readAt;
+          this.emit(zaicodeSaipenSnapshotFromV1(read.snapshot, read.readAt));
+        }
+      } else if (read?.reason) {
+        this.lastReadAt = -1;
+        delay = READ_ERROR_POLL_MS;
+        this.emit(zaicodeSaipenUnreadable(read.reason));
+      } else {
+        this.lastReadAt = -1;
         if (this.snapshot !== null) this.emit(null);
         delay = ZAICODE_SAIPEN_MISSING_POLL_MS;
-      } else {
-        delay = READ_ERROR_POLL_MS;
-        this.emit({
-          ...parseSaipenState(""),
-          ...parseSaipenBoard(""),
-          ...parseSaipenLastAction(""),
-          detail: { state: [], tickets: [], log: [] },
-          readError: describeZaicodeSaipenReadError(error),
-        });
       }
+    } catch (error) {
+      this.lastReadAt = -1;
+      delay = READ_ERROR_POLL_MS;
+      this.emit(zaicodeSaipenUnreadable(error instanceof Error ? error.message : String(error ?? "")));
     } finally {
       this.running = false;
       this.schedule(delay);
     }
   }
 
-  /** Ask again now: the RETRY in an unreadable-state pane, and nothing else. */
+  /** Ask again now: after a style change, and the RETRY of an unreadable store. */
   recheck(): void {
     if (this.timer !== null) {
       window.clearTimeout(this.timer);
       this.timer = null;
     }
+    this.lastReadAt = -1;
     void this.tick();
   }
 }
@@ -226,41 +137,33 @@ export function zaicodeSaipenPollerKey(workspacePath: string, workspaceIdentity?
 
 const pollers = new Map<string, SaipenPoller>();
 
-function acquirePoller(
-  workspacePath: string,
-  fileService: FileService,
-  workspaceIdentity?: string,
-): SaipenPoller {
-  const root = `${workspacePath.replace(/[\\/]+$/, "")}/.saipen`;
+function acquirePoller(workspacePath: string, workspaceIdentity?: string): SaipenPoller {
   const key = zaicodeSaipenPollerKey(workspacePath, workspaceIdentity);
   let poller = pollers.get(key);
   if (!poller) {
-    poller = new SaipenPoller(root, fileService);
+    poller = new SaipenPoller(workspacePath.replace(/[\\/]+$/, ""));
     pollers.set(key, poller);
   }
   return poller;
 }
 
 /**
- * The project's SAIPEN memory, or null when it has none. T-815: switched off
- * for the project (or for `sessionId`) reads as "none" too, so every consumer
- * falls back to its plain behaviour and nothing polls the folder.
+ * The project's SAIPEN state as the store says, whatever the switch says:
+ * null when it has no store. `enabled` false asks nothing and answers null.
  */
-export function useZaicodeSaipen(
+export function useZaicodeSaipenStore(
   workspacePath: string,
   workspaceIdentity?: string,
-  sessionId?: string | null,
+  enabled = true,
 ): ZaicodeSaipenSnapshot | null {
-  const on = useZaicodeSaipenOn(workspacePath, workspaceIdentity, sessionId);
-  const { fileService } = useWorkspaceServices(workspacePath, undefined, workspaceIdentity);
   const [snapshot, setSnapshot] = useState<ZaicodeSaipenSnapshot | null>(null);
 
   useEffect(() => {
-    if (!workspacePath || !on) {
+    if (!workspacePath || !enabled) {
       setSnapshot(null);
       return;
     }
-    const poller = acquirePoller(workspacePath, fileService, workspaceIdentity);
+    const poller = acquirePoller(workspacePath, workspaceIdentity);
     const unsubscribe = poller.subscribe(setSnapshot);
     return () => {
       unsubscribe();
@@ -268,25 +171,31 @@ export function useZaicodeSaipen(
         for (const [key, value] of pollers) if (value === poller) pollers.delete(key);
       }
     };
-  }, [fileService, on, workspacePath, workspaceIdentity]);
+  }, [enabled, workspacePath, workspaceIdentity]);
 
-  return on ? snapshot : null;
+  return enabled ? snapshot : null;
 }
 
 /**
- * Ask the shared poller for a fresh read now. Used by the SAIPEN pane's RETRY
- * when `.saipen/` exists but could not be read: without it the only way out of
- * that state was to wait for the next poll, with nothing on screen to press.
+ * The project's SAIPEN state, or null when it has none. T-815: switched off
+ * for the project (or for `sessionId`) reads as "none" too, so every consumer
+ * falls back to its plain behaviour and nothing asks SAIPEN.
  */
-export function useZaicodeSaipenRefresh(
+export function useZaicodeSaipen(
   workspacePath: string,
   workspaceIdentity?: string,
-): () => void {
-  const { fileService } = useWorkspaceServices(workspacePath, undefined, workspaceIdentity);
+  sessionId?: string | null,
+): ZaicodeSaipenSnapshot | null {
+  const on = useZaicodeSaipenOn(workspacePath, workspaceIdentity, sessionId);
+  return useZaicodeSaipenStore(workspacePath, workspaceIdentity, on);
+}
+
+/** Ask the shared poller for a fresh read now (style change, RETRY). */
+export function useZaicodeSaipenRefresh(workspacePath: string, workspaceIdentity?: string): () => void {
   return useCallback(() => {
     if (!workspacePath) return;
-    acquirePoller(workspacePath, fileService, workspaceIdentity).recheck();
-  }, [fileService, workspacePath]);
+    acquirePoller(workspacePath, workspaceIdentity).recheck();
+  }, [workspacePath, workspaceIdentity]);
 }
 
 /**
@@ -751,8 +660,8 @@ export const useZaicodeAfterClear = create<ZaicodeAfterClearState>((set, get) =>
   },
 }));
 
-/** The SAIPEN goal START sends: continue and close every ticket a human is not needed for. */
-export const ZAICODE_SAIPEN_START_COMMAND = "/goal cc all";
+/** What Continue sends: SAIPEN's plain resume of the open goal. */
+export const ZAICODE_SAIPEN_CONTINUE_COMMAND = "cc";
 
 /**
  * Request to open an existing session (the composer's "→ MAIN" jump, the

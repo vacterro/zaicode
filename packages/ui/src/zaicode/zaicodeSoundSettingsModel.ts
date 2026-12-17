@@ -89,7 +89,6 @@ export const ZAICODE_SOUND_EVENTS: readonly ZaicodeSoundEventDef[] = [
   // Composer / SAIPEN strip
   { id: "composer.send", group: "Composer", labelId: "zaicode.settings.soundEvent.composer.send.label", hintId: "zaicode.settings.soundEvent.composer.send.hint", glyph: "send", sound: fp("blip_c.wav"), enabled: false, gainDb: -8 },
   { id: "saipen.start", group: "Composer", labelId: "zaicode.settings.soundEvent.saipen.start.label", hintId: "zaicode.settings.soundEvent.saipen.start.hint", glyph: "play", sound: fp("menu_launch_select1.wav"), enabled: true, gainDb: -4 },
-  { id: "saipen.step", group: "Composer", labelId: "zaicode.settings.soundEvent.saipen.step.label", hintId: "zaicode.settings.soundEvent.saipen.step.hint", glyph: "step", sound: fp("menu_mnu_next.wav"), enabled: true, gainDb: -4 },
   { id: "saipen.clear", group: "Composer", labelId: "zaicode.settings.soundEvent.saipen.clear.label", hintId: "zaicode.settings.soundEvent.saipen.clear.hint", glyph: "cross", sound: fp("ui_clear.wav"), enabled: true, gainDb: -4 },
   { id: "saipen.mode", group: "Composer", labelId: "zaicode.settings.soundEvent.saipen.mode.label", hintId: "zaicode.settings.soundEvent.saipen.mode.hint", glyph: "grid", sound: fp("menu_launch_select1.wav"), enabled: true, gainDb: -4 },
   // Sidebar

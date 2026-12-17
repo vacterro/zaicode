@@ -15,7 +15,6 @@ import {
   shouldRecoverHungRenderer,
   ZAICODE_UNRESPONSIVE_RECOVERY_MS,
 } from "./zaicodeCrashRecovery.js";
-import { zaicodeSaipenProjections } from "./zaicodeSaipenProjection.js";
 import { shutdownSaipenLaunchers } from "@zcode/services/zaicode/ownedRead";
 import { armsInitPromise } from "./appARMSBootstrap.js";
 import {
@@ -1335,7 +1334,6 @@ async function prepareAppQuit(reason: string, kind: AppShutdownKind = "normal"):
   // T-820: Chromium writes localStorage to disk seconds after a change. A shutdown that
   // Windows cuts short would lose the last settings, so write them before the cleanup starts.
   session.defaultSession.flushStorageData();
-  const projectionShutdown = zaicodeSaipenProjections.shutdown();
   const launcherShutdown = shutdownSaipenLaunchers().catch((error) => {
     logger.warn("[app-quit] SAIPEN cleanup unverified", error);
   });
@@ -1367,7 +1365,6 @@ async function prepareAppQuit(reason: string, kind: AppShutdownKind = "normal"):
   );
 
   appQuitPreparationInFlight = Promise.all([
-    projectionShutdown,
     launcherShutdown,
     // 退出屏障结束后再启动窗口尺寸写入，可能在 app.exit 前留下 setting.json.lock。
     // 尺寸已在 resize 防抖或最大化状态变化时保存，退出屏障不再创建新的尺寸写入。
@@ -2717,7 +2714,6 @@ app.on("browser-window-created", (_, win) => {
     unresponsiveRendererWindowIds.delete(win.id);
     lastHungRendererRecoveryAt.delete(win.id);
     presentationProbeGenerations.delete(win.id);
-    zaicodeSaipenProjections.syncWindow(win.id, []);
     windowWorkspaceMap.delete(win.id);
     windowTaskRealtimeHostIdMap.delete(win.id);
     if (windowUnreadCountMap.delete(win.id)) {
@@ -2772,9 +2768,7 @@ app.on("browser-window-created", (_, win) => {
       plan.action === "safe-boot" ? 1500 : 750,
     );
   };
-  win.webContents.on("did-navigate", () => zaicodeSaipenProjections.syncWindow(win.id, []));
   win.webContents.on("render-process-gone", (_event, details) => {
-    zaicodeSaipenProjections.syncWindow(win.id, []);
     resetShortcutRecordingForWebContents(windowWebContentsId);
     // T-735: this death was requested by a presentation recovery; the delayed
     // reload after it is already scheduled, so it is not a crash to classify.

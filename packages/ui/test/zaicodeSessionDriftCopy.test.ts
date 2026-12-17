@@ -294,25 +294,22 @@ test("forensic scope copies the same 440 messages through the clipboard path, wi
   assert.match(text, /Entire session transcript/);
 });
 
-test("context reads the bound installed version and full Unicode documents with exact byte hashes", async () => {
+test("context reads the SAIPEN store and full Unicode documents with exact byte hashes", async () => {
   const long = `${"a".repeat(262_143)}界\r\n${"protocol ü\n".repeat(25_000)}`;
   const input = {
-    "/project/.saipen/STATE.md":
-      "---\nsaipen_home: /protocol\nsaipen_version: 8\nphase: BUILD\n---\n",
+    "/project/.saipen/format": "saipen-rebirth 1\n",
+    "/project/.saipen/goal.md": "---\nid: g1\nstatus: open\n---\nShip it\n",
+    "/project/.saipen/state.md": long,
     "/project/AGENTS.md": "project rules",
-    "/protocol/VERSION": "8.1.0\n",
-    "/protocol/saipen/BOOT.md": "router",
-    "/protocol/saipen/CORE.md": long,
   };
   const port = files(input);
   const context = await readSessionDriftContext(port.service, "/project", () => timestamp);
-  const core = context.find((doc) => doc.path.endsWith("/CORE.md"))!;
-  assert.equal(core.content, long);
-  assert.equal(core.sha256, createHash("sha256").update(long).digest("hex"));
-  assert.equal(context.find((doc) => doc.path.endsWith("/VERSION"))!.content, "8.1.0\n");
-  assert.ok(port.reads.filter((path) => path.endsWith("/CORE.md")).length > 1);
-  assert.ok(context.some((doc) => doc.path.endsWith("/STYLE.md") && doc.error));
-  assert.ok(port.reads.every((path) => !/BOARD|LOG|other-session|credentials/.test(path)));
+  const state = context.find((doc) => doc.path.endsWith("/.saipen/state.md"))!;
+  assert.equal(state.content, long);
+  assert.equal(state.sha256, createHash("sha256").update(long).digest("hex"));
+  assert.equal(context.find((doc) => doc.path.endsWith("/format"))!.content, "saipen-rebirth 1\n");
+  assert.ok(port.reads.filter((path) => path.endsWith("/state.md")).length > 1);
+  assert.ok(port.reads.every((path) => !/BOARD|LOG|STATE\.md|other-session|credentials/.test(path)));
   const result = formatSessionDriftEvidence({
     snapshot: snapshot(),
     target,
@@ -320,17 +317,17 @@ test("context reads the bound installed version and full Unicode documents with 
     capturedAt: timestamp,
     context,
   });
-  assert.match(result, /8\.1\.0/);
-  assert.ok(result.includes(core.sha256!));
+  assert.match(result, /saipen-rebirth 1/);
+  assert.ok(result.includes(state.sha256!));
   assert.match(result, /copy-time/i);
 });
 
 test("a changing context file is explicit unavailable evidence and never a partial success", async () => {
-  const port = files({ "/project/.saipen/STATE.md": "---\nphase: BUILD\n---\n" }, true);
+  const port = files({ "/project/.saipen/goal.md": "---\nid: g1\n---\n" }, true);
   const context = await readSessionDriftContext(port.service, "/project", () => timestamp);
-  const state = context.find((doc) => doc.path.endsWith("/STATE.md"))!;
-  assert.match(state.error!, /changed/i);
-  assert.equal(state.content, undefined);
+  const goal = context.find((doc) => doc.path.endsWith("/goal.md"))!;
+  assert.match(goal.error!, /changed/i);
+  assert.equal(goal.content, undefined);
 });
 
 test("capture uses the exact existing service target without a limit or delivery override, then copies once", async () => {

@@ -26,7 +26,7 @@ import {
   type ZaicodeScreenMode,
 } from "@zcode/shared";
 import { getInstalledEditors } from "./editors.js";
-import type { ZaicodeRouterCall } from "@zcode/shared";
+import type { ZaicodeRouterCall, ZaicodeSaipenStyleChange } from "@zcode/shared";
 import {
   callZaicodeRouter,
   getZaicodeRouterInfo,
@@ -34,7 +34,7 @@ import {
   runZaicodeRouterExtraUpdate,
   startZaicodeRouter,
 } from "./zaicodeRouter.js";
-import { getZaicodeSaipenProjection, zaicodeSaipenProjections } from "./zaicodeSaipenProjection.js";
+import { getZaicodeSaipen0, setZaicodeSaipenStyle } from "./zaicodeSaipen0Read.js";
 import { registerZaicodeSaipenSwitchIpc } from "./zaicodeSaipenSwitchIpc.js";
 import { registerZaicodePersonaIpc } from "./zaicodePersonaIpc.js";
 import { showZaicodeNotification } from "./zaicodeNotify.js";
@@ -413,7 +413,6 @@ export function registerPlatformIpcHandlers(options: {
     }
     const win = BrowserWindow.fromWebContents(event.sender);
     if (win) {
-      zaicodeSaipenProjections.syncWindow(win.id, result.data);
       options.windowWorkspaceMap.set(win.id, new Set(result.data));
       options.syncTaskRealtimeWorkspaceKeys(win.id, result.data);
     }
@@ -767,9 +766,21 @@ export function registerPlatformIpcHandlers(options: {
     if (path !== null && typeof path !== "string") throw new TypeError("Expected a path or null");
     return setZaicodeRouterExtraUpdateScript(path);
   });
-  ipcMain.handle(PlatformChannels.GetZaicodeSaipenProjection, (event, projectPath: unknown) => {
-    const win = BrowserWindow.fromWebContents(event.sender);
-    return win && typeof projectPath === "string" && projectPath ? getZaicodeSaipenProjection(projectPath, win.id) : null;
+  ipcMain.handle(PlatformChannels.GetZaicodeSaipen0, (_event, projectPath: unknown) =>
+    typeof projectPath === "string" && projectPath ? getZaicodeSaipen0(projectPath) : null,
+  );
+  ipcMain.handle(PlatformChannels.SetZaicodeSaipenStyle, (_event, change: unknown) => {
+    const value = change as Partial<ZaicodeSaipenStyleChange> | null;
+    if (
+      !value ||
+      typeof value.projectPath !== "string" ||
+      (value.scope !== "user" && value.scope !== "project") ||
+      typeof value.key !== "string" ||
+      (value.value !== null && typeof value.value !== "string")
+    ) {
+      throw new TypeError("Expected a SAIPEN style change");
+    }
+    return setZaicodeSaipenStyle(value as ZaicodeSaipenStyleChange);
   });
   registerZaicodeSaipenSwitchIpc();
   registerZaicodePersonaIpc();

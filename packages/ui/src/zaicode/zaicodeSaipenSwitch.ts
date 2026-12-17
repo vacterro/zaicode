@@ -5,7 +5,6 @@ import {
   resolveWorkspaceKey,
   zaicodeSaipenChoice,
   ZAICODE_SAIPEN_SWITCH_DEFAULT,
-  type ZaicodeSaipenFolderInfo,
   type ZaicodeSaipenSwitch,
   type ZaicodeSaipenSwitchChange,
 } from "@zcode/shared";
@@ -16,8 +15,6 @@ export interface ZaicodeSaipenSwitchBridge {
   getZaicodeSaipenSwitch?(): Promise<ZaicodeSaipenSwitch>;
   changeZaicodeSaipenSwitch?(change: ZaicodeSaipenSwitchChange): Promise<ZaicodeSaipenSwitch>;
   onZaicodeSaipenSwitchChanged?(callback: (state: ZaicodeSaipenSwitch) => void): () => void;
-  inspectZaicodeSaipenFolder?(projectPath: string): Promise<ZaicodeSaipenFolderInfo | null>;
-  trashZaicodeSaipenFolder?(projectPath: string, identity: string): Promise<void>;
 }
 
 export function zaicodeSaipenSwitchBridge(): ZaicodeSaipenSwitchBridge | undefined {
@@ -87,6 +84,24 @@ export function zaicodeSaipenTurnOnChange(scope: {
     return { scope: "session", sessionId, choice: projectOn ? "inherit" : "on" };
   }
   return { scope: "project", workspaceKey, choice: state.byDefault ? "inherit" : "on" };
+}
+
+/**
+ * The composer's power button: SAIPEN off in this project. A chat switched on
+ * by itself would keep it on, so that chat goes back to the project's choice.
+ * The store is never touched; switching on again finds everything as it was.
+ */
+export function zaicodeSaipenTurnOffChanges(scope: {
+  workspaceKey: string;
+  sessionId?: string | null;
+}): ZaicodeSaipenSwitchChange[] {
+  const { state } = useZaicodeSaipenSwitch.getState();
+  const { workspaceKey, sessionId } = scope;
+  const changes: ZaicodeSaipenSwitchChange[] = [{ scope: "project", workspaceKey, choice: "off" }];
+  if (sessionId && zaicodeSaipenChoice(state, { sessionId }) === "on") {
+    changes.push({ scope: "session", sessionId, choice: "inherit" });
+  }
+  return changes;
 }
 
 export async function changeZaicodeSaipen(change: ZaicodeSaipenSwitchChange): Promise<void> {

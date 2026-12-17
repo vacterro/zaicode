@@ -56,28 +56,6 @@ export const zaicodeSaipenSwitchChangeSchema = z.discriminatedUnion("scope", [
 ]);
 export type ZaicodeSaipenSwitchChange = z.infer<typeof zaicodeSaipenSwitchChangeSchema>;
 
-/** Why a `.saipen/` may not be removed from here. */
-export type ZaicodeSaipenWipeRefusal =
-  /** `.saipen` is a link or a junction: its content belongs to another folder. */
-  | "link"
-  /** The home folder or the SAIPEN installation itself: other projects depend on it. */
-  | "shared"
-  /** A SAIPEN command is writing right now. */
-  | "busy";
-
-/** What a wipe would remove, measured before the operator confirms it. */
-export interface ZaicodeSaipenFolderInfo {
-  identity: string;
-  /** The exact folder, links in the project path resolved. */
-  path: string;
-  files: number;
-  bytes: number;
-  /** The folder is too big to count to the end; `files` and `bytes` are lower bounds. */
-  partial: boolean;
-  openTickets: number | null;
-  refusal: ZaicodeSaipenWipeRefusal | null;
-}
-
 export const ZAICODE_SAIPEN_SWITCH_DEFAULT: ZaicodeSaipenSwitch = {
   byDefault: true,
   projects: {},

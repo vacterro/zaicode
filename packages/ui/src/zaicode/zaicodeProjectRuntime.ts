@@ -27,29 +27,11 @@ export function sameZaicodeProjectPath(
   return norm(left) === norm(right);
 }
 
-/** SAIPEN's projection when it answered, else a file-derived stand-in marked `source: "files"`. */
+/** SAIPEN's answer for the project; null when it has no store or the read failed. */
 export function zaicodeProtocolOf(
   saipen: ZaicodeSaipenSnapshot | null,
 ): ZaicodeSaipenProjection | null {
-  if (!saipen) return null;
-  if (saipen.projection) return saipen.projection;
-  return {
-    source: "files",
-    protocolVersion: null,
-    phase: saipen.phase,
-    task: saipen.task,
-    nextAction: saipen.nextAction,
-    blocker: saipen.blocker,
-    claimedTicket: saipen.doing?.id ?? null,
-    topWorkableTicket: saipen.nextTicket?.id ?? null,
-    closureComplete: null,
-    recoveryPending: false,
-    boardErrors: 0,
-    parkedWork: [],
-    unreadTelegrams: null,
-    readAt: 0,
-    error: null,
-  };
+  return saipen?.projection ?? null;
 }
 
 /** Sessions of `projectPath` in a published list (running / waiting). */
@@ -87,8 +69,6 @@ function zaicodeProjectRuntimeSnapshot(input: {
     },
     protocol: zaicodeProtocolOf(saipen),
     board: saipen ? { ...saipen.counts } : null,
-    owner: saipen?.owner ?? null,
-    generation: saipen?.generation ?? null,
     sessions: { running: input.running, waiting: input.waiting },
     workers: { running: input.workers },
     engines: null,
@@ -123,40 +103,21 @@ export interface ZaicodeSaipenHeadline {
 }
 
 /**
- * What the SAIPEN lines of a surface print: SAIPEN's projection when it
- * answered (its computed next action, its blocker, its top workable ticket),
- * else the STATE/BOARD parse. Titles still come from BOARD (display only).
+ * What the SAIPEN lines of a surface print: SAIPEN's next step, its blocker,
+ * the task being worked on and the task it would take next (with titles).
  */
 export function zaicodeSaipenHeadline(
   saipen: ZaicodeSaipenSnapshot | null,
 ): ZaicodeSaipenHeadline | null {
   if (!saipen) return null;
-  const projection = saipen.projection;
-  if (!projection || projection.source !== "saipen") {
-    return {
-      phase: saipen.phase,
-      task: saipen.task,
-      nextAction: saipen.nextAction,
-      blocker: saipen.blocker,
-      nextTicket: saipen.nextTicket
-        ? { id: saipen.nextTicket.id, title: saipen.nextTicket.title }
-        : null,
-    };
-  }
-  const titleOf = (id: string) =>
-    saipen.detail?.tickets.find((ticket) => ticket.id === id)?.title ??
-    [saipen.doing, saipen.nextTicket].find((ticket) => ticket?.id === id)?.title ??
-    "";
   const next =
-    projection.topWorkableTicket && projection.topWorkableTicket !== projection.claimedTicket
-      ? projection.topWorkableTicket
-      : null;
+    saipen.nextTicket && saipen.nextTicket.id !== saipen.doing?.id ? saipen.nextTicket : null;
   return {
-    phase: projection.phase,
-    task: projection.task,
-    nextAction: projection.nextAction,
-    blocker: projection.blocker,
-    nextTicket: next ? { id: next, title: titleOf(next) } : null,
+    phase: saipen.phase,
+    task: saipen.task,
+    nextAction: saipen.nextAction,
+    blocker: saipen.blocker,
+    nextTicket: next ? { id: next.id, title: next.title } : null,
   };
 }
 

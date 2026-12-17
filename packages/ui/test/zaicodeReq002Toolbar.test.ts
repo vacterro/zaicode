@@ -41,9 +41,12 @@ test("REQ-002: SAIPEN strip rows wrap or truncate, full and compact", () => {
   assert.equal(strip.match(/className=\{STRIP_CLASS\}/g)?.length, 3, "offer, compact and full");
   assert.doesNotMatch(strip, /border-t border-border/);
   const compact = source("prompt-editor/ZaicodeSaipenCompact.tsx");
-  assert.match(compact, /flex min-w-0 flex-wrap items-center gap-1/, "compact row wraps");
-  assert.match(compact, /min-w-0 flex-1 truncate/, "compact lines truncate instead of pushing");
-  assert.match(compact, /data-zaicode-saipen-modes/, "modes row is marked");
+  assert.match(compact, /min-w-0 flex-1 truncate/, "status lines truncate instead of pushing");
+  assert.equal(
+    strip.match(/flex min-w-0 flex-wrap items-center gap-1/g)?.length,
+    3,
+    "the quiet, off and live rows all wrap",
+  );
 });
 
 test("REQ-002: every collapsible toolbar control has a collapse priority", () => {

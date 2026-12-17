@@ -1,7 +1,6 @@
 import { join } from "node:path";
-import { app, BrowserWindow, ipcMain, shell } from "electron";
+import { app, BrowserWindow, ipcMain } from "electron";
 import { PlatformChannels, zaicodeSaipenSwitchChangeSchema } from "@zcode/shared";
-import { inspectZaicodeSaipenFolder, trashZaicodeSaipenFolder } from "./zaicodeSaipenFolder.js";
 import { changeZaicodeSaipenSwitch, readZaicodeSaipenSwitch } from "./zaicodeSaipenSwitchStore.js";
 
 export function zaicodeSaipenSwitchPath(): string {
@@ -23,14 +22,5 @@ export function registerZaicodeSaipenSwitchIpc(): void {
       }
     }
     return next;
-  });
-  ipcMain.handle(PlatformChannels.InspectZaicodeSaipenFolder, (_event, projectPath: unknown) => {
-    if (typeof projectPath !== "string") throw new TypeError("Expected a project path");
-    return inspectZaicodeSaipenFolder(projectPath);
-  });
-  ipcMain.handle(PlatformChannels.TrashZaicodeSaipenFolder, (_event, projectPath: unknown, identity: unknown) => {
-    if (typeof projectPath !== "string") throw new TypeError("Expected a project path");
-    if (typeof identity !== "string") throw new TypeError("Expected a confirmed folder");
-    return trashZaicodeSaipenFolder(projectPath, identity, (path) => shell.trashItem(path));
   });
 }

@@ -32,7 +32,7 @@ test("T-812 prefs: the context size and every ⋯ menu section are switchable, o
 
 test("T-812 wiring: the menu, the toolbar and the parts panel read the prefs", () => {
   const menu = source("../src/prompt-editor/ZaicodeComposerMoreMenu.tsx");
-  for (const key of ["menuSessionWork", "menuAutoSwitches", "showModes", "menuStateLink"]) {
+  for (const key of ["menuSessionWork", "menuAutoSwitches", "menuStateLink"]) {
     assert.ok(menu.includes(`state.${key}`), `the ⋯ menu reads ${key}`);
   }
   const toolbar = source("../src/v4/composer/V4ComposerToolbar.tsx");

@@ -1,10 +1,9 @@
 import { useCallback, type ReactNode } from "react";
-import { ChevronDown, ChevronRight, EyeOff, Info, UserCheck } from "lucide-react";
+import { ChevronDown, ChevronRight, EyeOff, UserCheck } from "lucide-react";
 import { useZaicodeSaipen } from "./zaicodeSaipen.js";
 import { useZaicodeSaipenOn } from "./zaicodeSaipenSwitch.js";
 import { useZaicodeProjectRuntime } from "./zaicodeProjectRuntime.js";
 import { useZaicodeUiPrefs } from "./zaicodeUiPrefs.js";
-import { useZaicodeComposerPrefs } from "./zaicodeComposerPrefs.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { openZaicodeSaipenView } from "./zaicodeActions.js";
 import { ZaicodeSaipenStatusShell } from "./ZaicodeSaipenStatusSettings.js";
@@ -44,7 +43,6 @@ export function ZaicodeSaipenLiveStatusStrip({
   const { intl } = useZCodeIntl();
   const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const prefs = useZaicodeUiPrefs();
-  const showOffer = useZaicodeComposerPrefs((state) => state.showSaipenOffer);
   const snapshot = useZaicodeSaipen(workspacePath ?? "", workspaceIdentity, sessionId);
   const saipenOn = useZaicodeSaipenOn(workspacePath ?? "", workspaceIdentity, sessionId);
   const runtime = useZaicodeProjectRuntime(workspacePath ?? "", workspaceIdentity, snapshot);
@@ -83,27 +81,8 @@ export function ZaicodeSaipenLiveStatusStrip({
     return null;
   }
 
-  // If project has no .saipen/ at all and no read error, do not fabricate protocol data
-  if (!snapshot) {
-    // T-802: with the offer moved into the ⋯ menu, a project without SAIPEN says nothing here.
-    if (!showOffer) return null;
-    return (
-      <ZaicodeSaipenStatusShell>
-        <div
-          data-testid="zaicode-saipen-live-status-strip"
-          data-zaicode-status-strip="true"
-          data-saipen-status="uninitialized"
-          className="w-full flex shrink-0 items-center justify-between border-b border-border bg-background px-3 py-1 text-[1em] text-foreground-subtle"
-          style={stripStyle}
-        >
-          <span className="flex items-center gap-1.5">
-            <Info className="size-3 text-foreground-subtlest" />
-            <span>{fmt("zaicode.saipenStatus.uninitialized")}</span>
-          </span>
-        </div>
-      </ZaicodeSaipenStatusShell>
-    );
-  }
+  // No SAIPEN store here: nothing to report, and opting in is the owner's `saipen init`.
+  if (!snapshot) return null;
 
   const needUser = isZaicodeNeedUser(snapshot);
   const result = extractZaicodeSaipenResult(snapshot, fmt);
@@ -287,7 +266,6 @@ export function ZaicodeSaipenLiveStatusStrip({
 
           {/* P3: Wide viewport details */}
           <span className="hidden @[900px]/status-strip:inline-flex shrink-0 items-center gap-1 text-[0.9em] text-foreground-subtlest font-mono">
-            {snapshot.owner ? <span>{snapshot.owner}</span> : null}
             {snapshot.lastActionTime || snapshot.projection?.readAt ? (
               <span>
                 · {formatFreshness(snapshot.projection?.readAt ?? snapshot.lastActionTime, fmt)}

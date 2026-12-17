@@ -97,14 +97,11 @@ const SIMPLE: ZaicodeInterfacePatch = {
   },
   composer: {
     compact: true,
-    showSlot: false,
-    compactPhase: true,
     compactNext: false,
     compactShell: true,
     showContextSize: false,
     showThinkingLevel: false,
     showModeSwitch: false,
-    showSaipenOffer: false,
     showNightHunt: false,
   },
   panels: {
@@ -148,14 +145,11 @@ const ADVANCED: ZaicodeInterfacePatch = {
   },
   composer: {
     compact: true,
-    showSlot: true,
-    compactPhase: true,
     compactNext: false,
     compactShell: true,
     showContextSize: true,
     showThinkingLevel: true,
     showModeSwitch: true,
-    showSaipenOffer: true,
     showNightHunt: true,
   },
   panels: {
@@ -230,14 +224,11 @@ const EXPERT: ZaicodeInterfacePatch = {
   },
   composer: {
     compact: false,
-    showSlot: true,
-    compactPhase: true,
     compactNext: true,
     compactShell: true,
     showContextSize: true,
     showThinkingLevel: true,
     showModeSwitch: true,
-    showSaipenOffer: true,
     showNightHunt: true,
   },
   panels: {

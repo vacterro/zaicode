@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -211,12 +211,4 @@ test("T-819: dead owner PID lock is recovered automatically", async () => {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
-});
-
-test("T-819: Desktop Main projection routes through runSharedSaipenProjection", () => {
-  const src = readFileSync(
-    new URL("../../desktop/src/main/zaicodeSaipenProjection.ts", import.meta.url),
-    "utf8",
-  );
-  assert.match(src, /runSharedSaipenProjection\(/);
 });

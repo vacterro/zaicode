@@ -49,7 +49,6 @@ export const ZAICODE_HOTKEY_ACTIONS: readonly ZaicodeHotkeyAction[] = [
   { id: "session.archiveUndo", group: "Sessions", scope: "app", labelId: "zaicode.settings.hotkeyAction.session.archiveUndo.label", hintId: "zaicode.settings.hotkeyAction.session.archiveUndo.hint", defaults: ["Ctrl+Z", ""] },
   // Composer
   { id: "saipen.start", group: "Composer", scope: "app", labelId: "zaicode.settings.hotkeyAction.saipen.start.label", hintId: "zaicode.settings.hotkeyAction.saipen.start.hint", defaults: ["", ""] },
-  { id: "saipen.step", group: "Composer", scope: "app", labelId: "zaicode.settings.hotkeyAction.saipen.step.label", hintId: "zaicode.settings.hotkeyAction.saipen.step.hint", defaults: ["", ""] },
   { id: "saipen.clear", group: "Composer", scope: "app", labelId: "zaicode.settings.hotkeyAction.saipen.clear.label", hintId: "zaicode.settings.hotkeyAction.saipen.clear.hint", defaults: ["", ""] },
   { id: "queue.clear", group: "Composer", scope: "app", labelId: "zaicode.settings.hotkeyAction.queue.clear.label", hintId: "zaicode.settings.hotkeyAction.queue.clear.hint", defaults: ["Alt+Delete", ""] },
   { id: "composer.nightHunt", group: "Composer", scope: "app", labelId: "zaicode.settings.hotkeyAction.composer.nightHunt.label", hintId: "zaicode.settings.hotkeyAction.composer.nightHunt.hint", defaults: ["", ""] },

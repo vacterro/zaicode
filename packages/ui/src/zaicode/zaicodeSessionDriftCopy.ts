@@ -5,7 +5,6 @@ import {
   type SessionDriftEvidence,
 } from "./zaicodeSessionDriftFormat.js";
 import { redactSecrets } from "./zaicodeDriftCaptureContract.js";
-import { parseSaipenStateFields } from "./zaicodeSaipenDetail.js";
 
 type Files = Pick<IFileService, "stat" | "readFileRange">;
 const CHUNK_BYTES = 256 * 1024;
@@ -52,7 +51,10 @@ async function readDocument(
 }
 
 /**
- * Copy-time protocol observations stay separate from the selected session transcript.
+ * Copy-time protocol observations stay separate from the selected session
+ * transcript: the SAIPEN store's format, goal and checkpoint, and the
+ * project's agent rules. Credentials never live there; the evidence is still
+ * redacted as a whole before it leaves.
  */
 export async function readSessionDriftContext(
   files: Files,
@@ -60,36 +62,11 @@ export async function readSessionDriftContext(
   now: () => number = Date.now,
 ): Promise<SessionDriftDocument[]> {
   const root = workspacePath.replace(/[\\/]+$/, "");
-  const project = await Promise.all([
-    readDocument(files, `${root}/.saipen/STATE.md`, now),
-    readDocument(files, `${root}/AGENTS.md`, now),
-  ]);
-  const fields = new Map(parseSaipenStateFields(project[0]?.content ?? ""));
-  const home = fields
-    .get("saipen_home")
-    ?.replace(/\\\\/g, "\\")
-    .replace(/[\\/]+$/, "");
-  if (!home || !/^(?:[A-Za-z]:[\\/]|\/|\\\\)/.test(home)) return project;
-  const version = await readDocument(files, `${home}/VERSION`, now);
-  let boot = await readDocument(files, `${home}/saipen/BOOT.md`, now);
-  let protocol = `${home}/saipen`;
-  if (boot.error) {
-    const flat = await readDocument(files, `${home}/BOOT.md`, now);
-    if (flat.content !== undefined) {
-      boot = flat;
-      protocol = home;
-    }
-  }
-  const paths = ["INDEX.md", "STYLE.md", "EXECUTION.md", "CORE.md"];
-  const phase = fields.get("phase");
-  if (phase && /^[A-Z][A-Z0-9_-]{0,32}$/.test(phase))
-    paths.push(`phases/${phase.toLowerCase()}.md`);
-  return [
-    ...project,
-    version,
-    boot,
-    ...(await Promise.all(paths.map((path) => readDocument(files, `${protocol}/${path}`, now)))),
-  ];
+  return Promise.all(
+    [".saipen/format", ".saipen/goal.md", ".saipen/state.md", "AGENTS.md"].map((path) =>
+      readDocument(files, `${root}/${path}`, now),
+    ),
+  );
 }
 
 export interface SessionDriftCopyRequest {

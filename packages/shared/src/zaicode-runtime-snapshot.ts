@@ -1,36 +1,49 @@
+import {
+  saipenV1Next,
+  saipenV1NextTask,
+  saipenV1ObjectiveLine,
+  type SaipenV1Snapshot,
+} from "./zaicode-saipen0.js";
+
 /**
  * ZAICODE System Read Model (T-41).
  *
  * One answer to "is this project working, waiting, blocked or done", built
- * from facts other owners hold: SAIPEN's own projection (`saipen status
- * --json`, the protocol's truth; ZAICODE does not re-derive it), the runtime
- * ZAICODE runs (sessions, workers), engine availability and SAIMAIL. Every
- * surface (sidebar tint, composer chip, SAIPEN pane) reads this snapshot and
- * this one state function, so they cannot disagree.
- *
- * Board counts parsed from BOARD.md stay display-only (progress bars); they
- * never decide the state when SAIPEN's projection is available.
+ * from facts other owners hold: SAIPEN's own snapshot (`saipen json`, schema
+ * `saipen.v1`; ZAICODE does not re-derive it), the runtime ZAICODE runs
+ * (sessions, workers), engine availability and SAIMAIL. Every surface
+ * (sidebar tint, composer chip, SAIPEN pane) reads this snapshot and this one
+ * state function, so they cannot disagree.
  */
 
+/** The goal as SAIPEN states it: open (auto), paused (open, auto off), blocked, done, or none. */
+export type ZaicodeSaipenGoalState = "active" | "paused" | "blocked" | "done" | "none";
+
 export interface ZaicodeSaipenProjection {
-  /** "saipen" = `saipen status --json`; "files" = STATE/BOARD read directly (projection unavailable). */
-  source: "saipen" | "files";
+  source: "saipen";
+  /** The SAIPEN version that answered. */
   protocolVersion: string | null;
+  goal: string | null;
+  goalState: ZaicodeSaipenGoalState;
+  /** The goal's first objective line. */
+  objective: string | null;
+  /** The goal state as one word (ACTIVE, PAUSED, BLOCKED, DONE, NO GOAL). */
   phase: string | null;
+  /** The task being worked on (status `active`). */
   task: string | null;
+  /** The checkpoint's next step, only when the checkpoint belongs to this goal. */
   nextAction: string | null;
-  /** null = no blocker ("none" in STATE). */
+  /** Why the goal is blocked; null when it is not. */
   blocker: string | null;
   claimedTicket: string | null;
+  /** The first task SAIPEN would take next (its own order, not waiting, not blocked). */
   topWorkableTicket: string | null;
-  /** SAIPEN automation says every human-free ticket is closed. null = not reported. */
+  /** The goal is done. null = no goal. */
   closureComplete: boolean | null;
-  recoveryPending: boolean;
-  boardErrors: number;
-  /** Parked (BLOCKED) Work lines as SAIPEN reports them. */
+  /** Blocked tasks, `T<n>: why`. */
   parkedWork: string[];
-  /** Unread telegrams at turn entry; null when SAIMAIL is not configured for SAIPEN. */
-  unreadTelegrams: number | null;
+  /** Handoffs waiting in `audit/ingest/` that nobody took yet. */
+  pendingHandoffs: number;
   /** Epoch ms of the read. */
   readAt: number;
   error: string | null;
@@ -38,45 +51,53 @@ export interface ZaicodeSaipenProjection {
 
 /**
  * A blocker that only a person can lift: the operator has to do or decide
- * something (SAIPEN's own OPERATOR_REQUIRED class, a WAIT on a human, a manual
- * verification). Every other blocker (a dependency, a failing gate, a board or
- * recovery error) is BLOCKED in the plain sense.
+ * something. Every other blocker (a dependency, a failing gate) is BLOCKED in
+ * the plain sense.
  */
 export function isZaicodeHumanBlocker(text: string | null | undefined): boolean {
   return /^\s*(?:OPERATOR_REQUIRED|HUMAN[_ -]?(?:REQUIRED|NEEDED|WAIT)?|AWAITING[_ -]HUMAN|WAIT:\s*(?:human|operator|manual-verify))(?![A-Za-z])/i.test(text ?? "");
 }
 
-function str(value: unknown): string | null {
-  return typeof value === "string" && value.trim() && value.trim().toLowerCase() !== "none" ? value.trim() : null;
+const GOAL_PHASE: Record<ZaicodeSaipenGoalState, string> = {
+  active: "ACTIVE",
+  paused: "PAUSED",
+  blocked: "BLOCKED",
+  done: "DONE",
+  none: "NO GOAL",
+};
+
+export function zaicodeSaipenGoalState(snapshot: Pick<SaipenV1Snapshot, "goal">): ZaicodeSaipenGoalState {
+  const goal = snapshot.goal;
+  if (!goal) return "none";
+  if (goal.status === "blocked") return "blocked";
+  if (goal.status === "done") return "done";
+  // An unknown status is never driven: it reads as paused.
+  return goal.status === "open" && goal.auto ? "active" : "paused";
 }
 
-/** `saipen status --json` -> the fields ZAICODE uses. Unknown shapes yield null, never a guess. */
-export function normalizeZaicodeSaipenStatus(raw: unknown, readAt: number): ZaicodeSaipenProjection | null {
-  if (!raw || typeof raw !== "object") return null;
-  const value = raw as Record<string, unknown>;
-  if (value.ok === false) return null;
-  const automation = (value.automation ?? {}) as Record<string, unknown>;
-  const telegrams = (value.telegrams ?? {}) as Record<string, unknown>;
-  const unread =
-    typeof telegrams.unread === "number"
-      ? telegrams.unread
-      : typeof telegrams.unread_count === "number"
-        ? telegrams.unread_count
-        : null;
+/** `saipen json` -> the fields every ZAICODE surface uses. */
+export function zaicodeSaipenProjectionFromV1(snapshot: SaipenV1Snapshot, readAt: number): ZaicodeSaipenProjection {
+  const goalState = zaicodeSaipenGoalState(snapshot);
+  const active = snapshot.tasks.find((task) => task.status === "active") ?? null;
+  const next = saipenV1NextTask(snapshot);
+  const nextAction = saipenV1Next(snapshot);
   return {
     source: "saipen",
-    protocolVersion: str(value.protocol_version),
-    phase: str(value.phase),
-    task: str(value.task),
-    nextAction: str(value.computed_next_action) ?? str(value.next_action),
-    blocker: str(value.blocker),
-    claimedTicket: str(value.claimed_ticket),
-    topWorkableTicket: str(value.top_workable_ticket),
-    closureComplete: typeof automation.closure_complete === "boolean" ? automation.closure_complete : null,
-    recoveryPending: value.recovery_pending === true || value.recovery_conflict === true,
-    boardErrors: Array.isArray(value.board_errors) ? value.board_errors.length : 0,
-    parkedWork: Array.isArray(value.parked_work) ? value.parked_work.filter((line): line is string => typeof line === "string") : [],
-    unreadTelegrams: telegrams.state === "NOT_CONFIGURED" ? null : unread,
+    protocolVersion: snapshot.version || null,
+    goal: snapshot.goal?.id ?? null,
+    goalState,
+    objective: snapshot.goal ? saipenV1ObjectiveLine(snapshot.goal) || null : null,
+    phase: GOAL_PHASE[goalState],
+    task: active?.id ?? null,
+    nextAction: nextAction || null,
+    blocker: goalState === "blocked" ? snapshot.goal?.blocked?.trim() || "blocked" : null,
+    claimedTicket: active?.id ?? null,
+    topWorkableTicket: next?.id ?? null,
+    closureComplete: snapshot.goal ? goalState === "done" : null,
+    parkedWork: snapshot.tasks
+      .filter((task) => task.status === "blocked")
+      .map((task) => (task.blocked ? `${task.id}: ${task.blocked}` : task.id)),
+    pendingHandoffs: snapshot.inbox.pending.length,
     readAt,
     error: null,
   };
@@ -91,13 +112,10 @@ export interface ZaicodeBoardCounts {
 
 export interface ZaicodeProjectRuntimeSnapshot {
   project: { path: string; identity?: string };
-  /** null = the project has no `.saipen/`. */
+  /** null = no SAIPEN store governs the project. */
   protocol: ZaicodeSaipenProjection | null;
-  /** Display only (progress); see the module comment. */
+  /** SAIPEN task counts (doing = active); display only (progress). */
   board: ZaicodeBoardCounts | null;
-  /** STATE `agent:` (the Work owner) and `last_event` (generation) when known. */
-  owner: string | null;
-  generation: number | null;
   sessions: { running: number; waiting: number };
   workers: { running: number };
   engines: { usable: number; blocked: number } | null;
@@ -117,25 +135,12 @@ export interface ZaicodeProjectRuntimeVerdict {
 /**
  * The one answer. Order matters: a human is needed (blocked / waiting) before
  * anything runs; running work before queued work; done only when SAIPEN says
- * so (or, without its projection, when no ticket is open).
+ * the goal is done.
  */
 export function zaicodeProjectRuntimeState(snapshot: ZaicodeProjectRuntimeSnapshot): ZaicodeProjectRuntimeVerdict {
   const protocol = snapshot.protocol;
-  const board = snapshot.board;
   const where = protocol ? [protocol.task, protocol.phase].filter(Boolean).join(" ") : "";
-  // A journal that exists while this project's own session or worker runs is that command in flight,
-  // not an interrupted one (SRC-049: RECOVERY showed up mid-run and then stuck).
   const running = snapshot.sessions.running > 0 || snapshot.workers.running > 0;
-  if (protocol?.recoveryPending && !running) {
-    return {
-      state: "blocked",
-      label: "RECOVERY",
-      reason: "SAIPEN has an unfinished operation; the next START (saipen continue) or `saipen recover` finishes it",
-    };
-  }
-  if (protocol && protocol.boardErrors > 0) {
-    return { state: "blocked", label: "BOARD ERROR", reason: `SAIPEN reports ${protocol.boardErrors} board error(s)` };
-  }
   if (protocol?.blocker) {
     // A person can lift this one: it is waiting for the operator, not stuck.
     if (isZaicodeHumanBlocker(protocol.blocker)) {
@@ -153,24 +158,29 @@ export function zaicodeProjectRuntimeState(snapshot: ZaicodeProjectRuntimeSnapsh
     ].filter(Boolean);
     return { state: "working", label: where || "WORKING", reason: `${parts.join(" and ")} running` };
   }
-  if (!protocol) return { state: "idle", label: "no SAIPEN", reason: "the project has no .saipen/ memory" };
-  const openWork = protocol.claimedTicket ?? protocol.topWorkableTicket;
-  if (protocol.source === "saipen") {
-    if (protocol.closureComplete === true || !openWork) {
+  if (!protocol) return { state: "idle", label: "no SAIPEN", reason: "the project has no SAIPEN store" };
+  switch (protocol.goalState) {
+    case "none":
+      return { state: "idle", label: "NO GOAL", reason: "SAIPEN has no goal for this project" };
+    case "done": {
       const parked = protocol.parkedWork.length;
       return {
         state: "done",
         label: parked > 0 ? `DONE · ${parked} parked` : "DONE",
-        reason: parked > 0 ? `every human-free ticket is closed; ${parked} wait for a human` : "every ticket is closed",
+        reason: parked > 0 ? `the goal is done; ${parked} task(s) stay blocked` : "the goal is done",
       };
     }
-    return { state: "pending", label: openWork, reason: `${openWork} is ready to run; nothing is running now` };
+    case "paused":
+      return { state: "waiting", label: "PAUSED", reason: "the goal is paused: nothing carries on until Continue" };
+    default: {
+      const open = protocol.claimedTicket ?? protocol.topWorkableTicket;
+      return {
+        state: "pending",
+        label: open ?? "GOAL",
+        reason: open ? `${open} is ready to run; nothing is running now` : "the goal is open; nothing is running now",
+      };
+    }
   }
-  // No projection: the board decides, conservatively.
-  const open = board ? board.doing + board.todo : 0;
-  if (open > 0) return { state: "pending", label: where || "OPEN", reason: `${open} open ticket(s); nothing is running now` };
-  if (board && board.done + board.blocked > 0) return { state: "done", label: "DONE", reason: "no open ticket" };
-  return { state: "idle", label: "SAIPEN idle", reason: "no tickets" };
 }
 
 /** Orange: a person is needed. Red stays for a project that is really BLOCKED. */

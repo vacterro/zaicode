@@ -8,6 +8,7 @@
   "exports": {
     "./zaicode/ownedRead": "./src/zaicode/zaicodeSaipenOwnership.ts",
     "./zaicode/statusShare": "./src/zaicode/zaicodeSaipenStatusShare.ts",
+    "./zaicode/saipenV1": "./src/zaicode/zaicodeSaipenV1.ts",
     "./storage-startup": "./src/storage-startup.ts",
     ".": "./src/index.ts",
     "./cua-permission-broker": "./src/cua-permission-broker/index.ts",
