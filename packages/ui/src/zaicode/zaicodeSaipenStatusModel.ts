@@ -57,6 +57,7 @@ export function resolveZaicodeLiveStatus(
   snapshot: ZaicodeSaipenSnapshot | null,
   verdict: ZaicodeProjectRuntimeVerdict | null,
   fmt?: (id: string, values?: Record<string, string | number>) => string,
+  blockerSeen = false,
 ): { status: string; statusId: string; variant: "default" | "running" | "warning" | "danger" | "success" } {
   const known = (en: string, idKey: string, variant: "default" | "running" | "warning" | "danger" | "success") => ({
     status: fmt ? fmt(`zaicode.saipenStatusModel.status.${idKey}`) : en,
@@ -68,6 +69,9 @@ export function resolveZaicodeLiveStatus(
   }
   if (snapshot.readError) {
     return known("UNAVAILABLE", "UNAVAILABLE", "danger");
+  }
+  if (snapshot.blocker && blockerSeen) {
+    return known("BLOCKED", "BLOCKED", "default");
   }
   if (isZaicodeNeedUser(snapshot)) {
     return known("WAIT_OPERATOR", "WAIT_OPERATOR", "warning");

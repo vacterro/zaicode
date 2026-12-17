@@ -9,6 +9,7 @@ import { useZaicodeSaipenOn } from "./zaicodeSaipenSwitch.js";
 import { useZaicodeSecondNow } from "./zaicodeSecondClock.js";
 import { useZaicodeProjectRuntime, zaicodeSaipenHeadline } from "./zaicodeProjectRuntime.js";
 import { saipenBoardShares } from "./zaicodeSaipenModel.js";
+import { ZaicodeSaipenBlockerActions } from "./ZaicodeSaipenBlockerActions.js";
 import { zaicodeSaipenTaskRows } from "./ZaicodeSaipenTasksButton.js";
 import { useZaicodeRunningSessions } from "./zaicodeSidebarPrefs.js";
 import { readZaicodeSetting } from "./zaicodeSettingsSnapshot.js";
@@ -280,7 +281,11 @@ export function ZaicodeSaipenSidePane({
           </span>
         </div>
         {headline?.blocker ? (
-          isZaicodeHumanBlocker(headline.blocker) ? (
+          runtime?.snapshot.blockerSeen ? (
+            <div className="border border-border px-1 text-foreground-subtle" title={headline.blocker}>
+              {fmt("zaicode.saipenPane.blockerLine", { blocker: headline.blocker })}
+            </div>
+          ) : isZaicodeHumanBlocker(headline.blocker) ? (
             <div
               className="border px-1"
               style={{ borderColor: ZAICODE_WAITING_COLOR, color: ZAICODE_WAITING_COLOR }}
@@ -295,6 +300,11 @@ export function ZaicodeSaipenSidePane({
             </div>
           )
         ) : null}
+        <ZaicodeSaipenBlockerActions
+          saipen={saipen}
+          workspacePath={workspacePath}
+          workspaceIdentity={workspaceIdentity}
+        />
         {shares ? (
           <div className="flex items-center gap-2">
             <span className="flex h-2 min-w-0 flex-1 border border-border" title={fmt("zaicode.saipenPane.sharesTitle")}>

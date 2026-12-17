@@ -537,6 +537,8 @@ export const PlatformChannels = {
   /** ZAICODE read model: SAIPEN's own projection (`saipen status --json`) for one project. */
   GetZaicodeSaipen0: "zaicode:get-saipen0",
   SetZaicodeSaipenStyle: "zaicode:set-saipen-style",
+  /** Renderer → Main: unblock or close the project's blocked SAIPEN goal (the operator's click). */
+  ChangeZaicodeSaipenGoal: "zaicode:change-saipen-goal",
   /** T-815: the SAIPEN switch per project and session; main owns the file and tells every window. */
   GetZaicodeSaipenSwitch: "zaicode:get-saipen-switch",
   ChangeZaicodeSaipenSwitch: "zaicode:change-saipen-switch",

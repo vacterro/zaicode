@@ -4,7 +4,9 @@ import { saipenV1ObjectiveLine, type SaipenV1Task } from "@zcode/shared";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { openZaicodeSaipenView } from "./zaicodeActions.js";
+import { ZaicodeSaipenBlockerActions } from "./ZaicodeSaipenBlockerActions.js";
 import type { ZaicodeSaipenSnapshot } from "./zaicodeSaipenModel.js";
+import { useZaicodeBlockerSeen } from "./zaicodeSeenBlockers.js";
 
 const STATUS_ORDER: Record<string, number> = { active: 0, todo: 1, blocked: 2, done: 3 };
 const STATUS_MARK: Record<string, string> = { active: "▶", todo: "○", blocked: "■", done: "✓" };
@@ -49,6 +51,7 @@ export function ZaicodeSaipenTasksButton({
   const text = (id: string, defaultMessage: string, values?: Record<string, string | number>) =>
     intl.formatMessage({ id, defaultMessage }, values);
   const [open, setOpen] = useState(false);
+  const blockerSeen = useZaicodeBlockerSeen(saipen);
   const v1 = saipen.v1;
   const total = saipen.counts.doing + saipen.counts.todo + saipen.counts.done + saipen.counts.blocked;
   const rows = v1 ? zaicodeSaipenTaskRows(v1.tasks, v1.taskOrder) : [];
@@ -106,9 +109,16 @@ export function ZaicodeSaipenTasksButton({
                 {objective || text("zaicode.saipenTasks.noGoal", "No goal. Set one with saipen goal set.")}
               </div>
               {saipen.blocker ? (
-                <div className="break-words text-destructive">
-                  {text("zaicode.saipenTasks.blocked", "Blocked: {reason}", { reason: saipen.blocker })}
-                </div>
+                <>
+                  <div className={`break-words ${blockerSeen ? "text-foreground-subtle" : "text-destructive"}`}>
+                    {text("zaicode.saipenTasks.blocked", "Blocked: {reason}", { reason: saipen.blocker })}
+                  </div>
+                  <ZaicodeSaipenBlockerActions
+                    saipen={saipen}
+                    workspacePath={workspacePath}
+                    workspaceIdentity={workspaceIdentity}
+                  />
+                </>
               ) : null}
               {saipen.nextAction ? (
                 <div className="break-words text-foreground-subtle">

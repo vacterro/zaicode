@@ -6,6 +6,7 @@ import {
 /* eslint-disable max-lines -- preload bridge 集中暴露桌面平台 IPC，拆散会让 contextBridge 权限边界更难审计。 */
 import type {
   ZaicodeSaipen0Read,
+  ZaicodeSaipenGoalChange,
   ZaicodeSaipenStyleChange,
   ZaicodeSaipenSwitch,
   ZaicodeSaipenSwitchChange,
@@ -935,6 +936,8 @@ contextBridge.exposeInMainWorld("zcode", {
     ipcRenderer.invoke(PlatformChannels.GetZaicodeSaipen0, projectPath),
   setZaicodeSaipenStyle: (change: ZaicodeSaipenStyleChange): Promise<ZaicodeSaipen0Read> =>
     ipcRenderer.invoke(PlatformChannels.SetZaicodeSaipenStyle, change),
+  changeZaicodeSaipenGoal: (change: ZaicodeSaipenGoalChange): Promise<ZaicodeSaipen0Read> =>
+    ipcRenderer.invoke(PlatformChannels.ChangeZaicodeSaipenGoal, change),
   getZaicodeSaipenSwitch: (): Promise<ZaicodeSaipenSwitch> =>
     ipcRenderer.invoke(PlatformChannels.GetZaicodeSaipenSwitch),
   changeZaicodeSaipenSwitch: (change: ZaicodeSaipenSwitchChange): Promise<ZaicodeSaipenSwitch> =>

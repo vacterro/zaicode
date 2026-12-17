@@ -13190,8 +13190,13 @@ const enUS: Record<string, string> = {
   "zaicode.saipenStyle.user": "all projects",
   "zaicode.saipenStyle.userTitle": "The user style.md: every project",
   "zaicode.saipenStyle.word": "STYLE",
+  "zaicode.saipenTasks.actionFailed": "SAIPEN did not change the goal: {reason}",
   "zaicode.saipenTasks.aria": "SAIPEN goal and tasks",
   "zaicode.saipenTasks.blocked": "Blocked: {reason}",
+  "zaicode.saipenTasks.close": "Done",
+  "zaicode.saipenTasks.closeConfirm": "Close this goal as done?",
+  "zaicode.saipenTasks.closeConfirmBody": "SAIPEN records that the operator closed the goal, even if its checks have not passed. Agents no longer continue it.",
+  "zaicode.saipenTasks.closeTitle": "Close this goal as done by your decision",
   "zaicode.saipenTasks.counts": "{active} active · {todo} todo · {blocked} blocked · {done} done",
   "zaicode.saipenTasks.goal": "Goal",
   "zaicode.saipenTasks.inbox": "Inbox: {count} handoff(s) waiting",
@@ -13201,7 +13206,12 @@ const enUS: Record<string, string> = {
   "zaicode.saipenTasks.none": "No tasks yet.",
   "zaicode.saipenTasks.openPane": "Open SAIPEN pane",
   "zaicode.saipenTasks.readError": "SAIPEN did not answer: {reason}",
+  "zaicode.saipenTasks.seen": "Seen",
+  "zaicode.saipenTasks.seenTitle": "I have seen it: no more red until the reason changes",
   "zaicode.saipenTasks.tasks": "Tasks",
+  "zaicode.saipenTasks.unblock": "Unblock",
+  "zaicode.saipenTasks.unblockTitle": "The reason is gone: SAIPEN opens the goal again and agents may continue it",
+  "zaicode.saipenTasks.unseenTitle": "Marked as seen. Click: show this block in red again",
 };
 
 export default enUS;

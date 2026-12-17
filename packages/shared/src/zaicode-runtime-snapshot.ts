@@ -120,6 +120,8 @@ export interface ZaicodeProjectRuntimeSnapshot {
   workers: { running: number };
   engines: { usable: number; blocked: number } | null;
   messages: { unread: number } | null;
+  /** The operator marked this goal's block as seen: it no longer raises an alarm. */
+  blockerSeen?: boolean;
 }
 
 export type ZaicodeProjectRuntimeState = "blocked" | "waiting" | "working" | "pending" | "done" | "idle";
@@ -141,7 +143,7 @@ export function zaicodeProjectRuntimeState(snapshot: ZaicodeProjectRuntimeSnapsh
   const protocol = snapshot.protocol;
   const where = protocol ? [protocol.task, protocol.phase].filter(Boolean).join(" ") : "";
   const running = snapshot.sessions.running > 0 || snapshot.workers.running > 0;
-  if (protocol?.blocker) {
+  if (protocol?.blocker && !snapshot.blockerSeen) {
     // A person can lift this one: it is waiting for the operator, not stuck.
     if (isZaicodeHumanBlocker(protocol.blocker)) {
       return { state: "waiting", label: "WAITING FOR YOU", reason: protocol.blocker };
@@ -159,6 +161,7 @@ export function zaicodeProjectRuntimeState(snapshot: ZaicodeProjectRuntimeSnapsh
     return { state: "working", label: where || "WORKING", reason: `${parts.join(" and ")} running` };
   }
   if (!protocol) return { state: "idle", label: "no SAIPEN", reason: "the project has no SAIPEN store" };
+  if (protocol.blocker) return { state: "idle", label: "BLOCKED · SEEN", reason: protocol.blocker };
   switch (protocol.goalState) {
     case "none":
       return { state: "idle", label: "NO GOAL", reason: "SAIPEN has no goal for this project" };

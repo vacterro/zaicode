@@ -1,11 +1,13 @@
+import { execFile } from "node:child_process";
 import { readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { readSaipenV1, resolveSaipenUserHome } from "@zcode/services/zaicode/saipenV1";
+import { readSaipenV1, resolveSaipen0Executable, resolveSaipenUserHome } from "@zcode/services/zaicode/saipenV1";
 import { locateSaipenStore } from "@zcode/shared/node";
 import {
   checkSaipenStyleValue,
   setSaipenStyleKeyInText,
   type ZaicodeSaipen0Read,
+  type ZaicodeSaipenGoalChange,
   type ZaicodeSaipenStyleChange,
 } from "@zcode/shared";
 
@@ -178,4 +180,59 @@ export async function setZaicodeSaipenStyle(change: ZaicodeSaipenStyleChange): P
   }
   zaicodeSaipen0Reader.forget(change.projectPath);
   return getZaicodeSaipen0(change.projectPath);
+}
+
+const OPERATOR_CLOSED_GOAL = "closed by the operator in ZAICODE";
+
+/** The `saipen` call behind one goal change; `--goal` makes SAIPEN refuse a goal that was replaced. */
+export function zaicodeSaipenGoalArgs(change: Pick<ZaicodeSaipenGoalChange, "goalId" | "action">): string[] {
+  if (!/^g[\w-]+$/.test(change.goalId)) throw new Error(`not a SAIPEN goal id: ${change.goalId}`);
+  const goal = ["--goal", change.goalId];
+  if (change.action === "unblock") return ["goal", "resume", ...goal];
+  // Both: SAIPEN uses the override (and records it as one) only when its own checks do not prove the goal.
+  return ["goal", "done", ...goal, "--evidence", OPERATOR_CLOSED_GOAL, "--override", OPERATOR_CLOSED_GOAL];
+}
+
+function runSaipenGoalCommand(exe: string, args: string[], cwd: string): Promise<void> {
+  // The click is the operator's, not an agent session's: never let SAIPEN tie it to one.
+  const { CLAUDE_CODE_SESSION_ID: _session, ...env } = process.env;
+  return new Promise((resolvePromise, reject) => {
+    execFile(exe, args, { cwd, env, timeout: 60_000, windowsHide: true }, (error, stdout, stderr) => {
+      // A refusal is explained on stdout (exit 3), an error on stderr.
+      if (error) reject(new Error(stdout.trim() || stderr.trim() || error.message));
+      else resolvePromise();
+    });
+  });
+}
+
+export interface ZaicodeSaipenGoalDeps {
+  exe: () => string | null;
+  run: (exe: string, args: string[], cwd: string) => Promise<void>;
+  read: (projectPath: string) => Promise<ZaicodeSaipen0Read>;
+}
+
+/**
+ * Unblock or close the project's goal through the `saipen` CLI, only while it
+ * is still the blocked goal the operator saw: a goal that was paused or
+ * replaced meanwhile keeps its state. Answers the fresh read.
+ */
+export async function changeZaicodeSaipenGoal(
+  change: ZaicodeSaipenGoalChange,
+  deps: ZaicodeSaipenGoalDeps = {
+    exe: () => resolveSaipen0Executable(),
+    run: runSaipenGoalCommand,
+    read: getZaicodeSaipen0,
+  },
+): Promise<ZaicodeSaipen0Read> {
+  const args = zaicodeSaipenGoalArgs(change);
+  const before = await deps.read(change.projectPath);
+  const goal = before.snapshot?.goal;
+  if (goal?.id !== change.goalId || goal.status !== "blocked") {
+    throw new Error(before.reason ?? `goal ${change.goalId} is no longer blocked`);
+  }
+  const exe = deps.exe();
+  if (!exe) throw new Error("saipen 0.0.1 binary not found");
+  await deps.run(exe, args, change.projectPath);
+  zaicodeSaipen0Reader.forget(change.projectPath);
+  return deps.read(change.projectPath);
 }

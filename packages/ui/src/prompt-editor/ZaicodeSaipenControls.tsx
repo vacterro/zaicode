@@ -384,7 +384,7 @@ export function ZaicodeSaipenControls({
     .filter(Boolean)
     .join("\n");
   const showsNext = composer.compact ? composer.compactNext : composer.showNext;
-  const blocker = composer.showBlocker ? headline.blocker : null;
+  const blocker = composer.showBlocker && !runtime?.snapshot.blockerSeen ? headline.blocker : null;
   const continueHint = text(
     "zaicode.saipenContinue.title",
     "cc: SAIPEN continues the open goal in THIS session. Shift+click: empties this session first.",

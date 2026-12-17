@@ -376,6 +376,20 @@ export interface ZaicodeSaipen0Read {
   readAt: number;
 }
 
+/**
+ * What the operator can do with a blocked goal from ZAICODE: `unblock` opens
+ * it again (`saipen goal resume`), `done` closes it as the operator's decision
+ * (`saipen goal done`).
+ */
+export type SaipenGoalAction = "unblock" | "done";
+
+export interface ZaicodeSaipenGoalChange {
+  projectPath: string;
+  /** The goal the operator saw; SAIPEN refuses when another one replaced it. */
+  goalId: string;
+  action: SaipenGoalAction;
+}
+
 /** The style keys ZAICODE may set, with the values SAIPEN accepts (SAIPEN src/brief.rs `check_key`). */
 export const SAIPEN_STYLE_CHOICES = {
   implementation: ["default", "minimal"],

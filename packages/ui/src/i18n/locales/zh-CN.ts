@@ -12852,8 +12852,13 @@ const zhCN: Record<string, string> = {
   "zaicode.saipenStyle.user": "所有项目",
   "zaicode.saipenStyle.userTitle": "用户 style.md：所有项目",
   "zaicode.saipenStyle.word": "风格",
+  "zaicode.saipenTasks.actionFailed": "SAIPEN 未更改目标：{reason}",
   "zaicode.saipenTasks.aria": "SAIPEN 目标与任务",
   "zaicode.saipenTasks.blocked": "已阻塞：{reason}",
+  "zaicode.saipenTasks.close": "完成",
+  "zaicode.saipenTasks.closeConfirm": "将此目标关闭为已完成？",
+  "zaicode.saipenTasks.closeConfirmBody": "SAIPEN 会记录操作员已关闭该目标，即使其检查尚未通过。agent 将不再继续。",
+  "zaicode.saipenTasks.closeTitle": "根据您的决定将此目标关闭为已完成",
   "zaicode.saipenTasks.counts": "{active} 进行中 · {todo} 待办 · {blocked} 已阻塞 · {done} 已完成",
   "zaicode.saipenTasks.goal": "目标",
   "zaicode.saipenTasks.inbox": "收件箱：{count} 个交接等待中",
@@ -12863,7 +12868,12 @@ const zhCN: Record<string, string> = {
   "zaicode.saipenTasks.none": "尚无任务。",
   "zaicode.saipenTasks.openPane": "打开 SAIPEN 面板",
   "zaicode.saipenTasks.readError": "SAIPEN 未响应：{reason}",
+  "zaicode.saipenTasks.seen": "已查看",
+  "zaicode.saipenTasks.seenTitle": "我已看到：在原因改变前不再标红",
   "zaicode.saipenTasks.tasks": "任务",
+  "zaicode.saipenTasks.unblock": "解除阻塞",
+  "zaicode.saipenTasks.unblockTitle": "原因已消失：SAIPEN 会重新打开目标，agent 可以继续",
+  "zaicode.saipenTasks.unseenTitle": "已标记为已查看。点击：再次以红色显示此阻塞",
 };
 
 export default zhCN;

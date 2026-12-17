@@ -33,6 +33,7 @@ export function zaicodeStatusVariantClasses(
 export function ZaicodeSaipenStatusExpanded({
   snapshot,
   verdict,
+  blockerSeen,
   workspacePath,
   workspaceIdentity,
   stripStyle,
@@ -42,6 +43,7 @@ export function ZaicodeSaipenStatusExpanded({
 }: {
   snapshot: ZaicodeSaipenSnapshot;
   verdict: ZaicodeProjectRuntimeVerdict | null;
+  blockerSeen: boolean;
   workspacePath: string;
   workspaceIdentity?: string;
   stripStyle: CSSProperties;
@@ -51,10 +53,10 @@ export function ZaicodeSaipenStatusExpanded({
 }): ReactNode {
   const { intl } = useZCodeIntl();
   const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
-  const needUser = isZaicodeNeedUser(snapshot);
+  const needUser = isZaicodeNeedUser(snapshot) && !blockerSeen;
   const result = extractZaicodeSaipenResult(snapshot, fmt);
   const refusal = extractZaicodeSaipenRefusal(snapshot);
-  const { status, variant } = resolveZaicodeLiveStatus(snapshot, verdict, fmt);
+  const { status, variant } = resolveZaicodeLiveStatus(snapshot, verdict, fmt, blockerSeen);
 
   const nextAction = snapshot.projection?.nextAction ?? snapshot.nextAction ?? fmt("zaicode.saipenStatus.noneWord");
   const activeTicket = snapshot.doing?.id ?? snapshot.projection?.claimedTicket;
@@ -173,7 +175,7 @@ export function ZaicodeSaipenStatusExpanded({
             <span className="text-foreground-subtlest font-mono text-[0.9em] uppercase block">
               {fmt("zaicode.saipenStatusExpanded.blockerLabel")}
             </span>
-            <span className="text-destructive font-mono">{blocker}</span>
+            <span className={`font-mono ${blockerSeen ? "text-foreground-subtle" : "text-destructive"}`}>{blocker}</span>
           </div>
         ) : null}
 

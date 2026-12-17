@@ -12,6 +12,7 @@
 //   restart   with Auto-retry on, a goal cut by an exit or by a crash goes on by itself
 //   director  the Director's model survives leaving its page, an app restart, and a
 //             stored reasoning level
+//   blocked   a blocked SAIPEN goal: seen, unblocked, blocked again, closed by the operator
 //   task      a worker's tasks: done, refused and retried, stopped, started by hand
 //
 // What the model was sent is read at the stub, not guessed from the screen.
@@ -35,6 +36,7 @@ const { submitTurn } = require("./verify-director-actual-executor-e2e.cjs");
 const { openDirectorModelField, openZaicodePage } = require("./director-operator-steps.cjs");
 const { taskPhase, taskScript } = require("./live-task-phase.cjs");
 const { goalPhases } = require("./live-goal-phase.cjs");
+const { blockedPhase } = require("./live-blocked-phase.cjs");
 const {
   check,
   checks,
@@ -305,6 +307,7 @@ const PHASES = {
   director: { run: directorPhase },
   task: { run: taskPhase, script: taskScript },
   saipen: { run: saipenPhase },
+  blocked: { run: blockedPhase },
   hooks: { run: hooksPhase },
   timeline: {
     run: timelinePhase,

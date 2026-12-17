@@ -84,10 +84,11 @@ export function ZaicodeSaipenLiveStatusStrip({
   // No SAIPEN store here: nothing to report, and opting in is the owner's `saipen init`.
   if (!snapshot) return null;
 
-  const needUser = isZaicodeNeedUser(snapshot);
+  const blockerSeen = runtime?.snapshot.blockerSeen === true;
+  const needUser = isZaicodeNeedUser(snapshot) && !blockerSeen;
   const result = extractZaicodeSaipenResult(snapshot, fmt);
   const refusal = extractZaicodeSaipenRefusal(snapshot);
-  const { status, variant } = resolveZaicodeLiveStatus(snapshot, runtime?.verdict ?? null, fmt);
+  const { status, variant } = resolveZaicodeLiveStatus(snapshot, runtime?.verdict ?? null, fmt, blockerSeen);
 
   const nextAction = snapshot.projection?.nextAction ?? snapshot.nextAction ?? fmt("zaicode.saipenStatus.noneWord");
   const activeTicket = snapshot.doing?.id ?? snapshot.projection?.claimedTicket;
@@ -164,6 +165,7 @@ export function ZaicodeSaipenLiveStatusStrip({
         <ZaicodeSaipenStatusExpanded
           snapshot={snapshot}
           verdict={runtime?.verdict ?? null}
+          blockerSeen={blockerSeen}
           workspacePath={workspacePath}
           workspaceIdentity={workspaceIdentity}
           stripStyle={stripStyle}

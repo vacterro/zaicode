@@ -606,20 +606,16 @@ async function main() {
     }
     stub.server.closeAllConnections?.();
     stub.server.close();
-    if (!keepProfile) {
-      const resolvedBase = path.resolve(tempBase);
-      const resolvedProfile = path.resolve(profile);
-      if (resolvedProfile.startsWith(`${resolvedBase}${path.sep}`)) {
-        try {
-          fs.rmSync(resolvedProfile, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
-        } catch (error) {
-          // An engine helper that outlived the app can still hold the folder. The verdict is
-          // already written: a leftover temp folder is reported, not turned into a failure.
-          console.warn(`profile left behind: ${resolvedProfile} (${error?.code ?? error})`);
-        }
+    const resolvedProfile = path.resolve(profile);
+    if (keepProfile) console.log(`profile kept: ${profile}`);
+    else if (resolvedProfile.startsWith(`${path.resolve(tempBase)}${path.sep}`)) {
+      try {
+        fs.rmSync(resolvedProfile, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
+      } catch (error) {
+        // An engine helper that outlived the app can still hold the folder. The verdict is
+        // already written: a leftover temp folder is reported, not turned into a failure.
+        console.warn(`profile left behind: ${resolvedProfile} (${error?.code ?? error})`);
       }
-    } else {
-      console.log(`profile kept: ${profile}`);
     }
   }
 }

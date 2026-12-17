@@ -10,6 +10,7 @@ import { useZaicodeSessionNav, type ZaicodeSessionRef } from "./zaicodeSessionNa
 import { useZaicodeRunningSessions, type ZaicodeRunningSession } from "./zaicodeSidebarPrefs.js";
 import { useZaicodeWorkersSelector, type ZaicodeWorker } from "./zaicodeWorkers.js";
 import { useZaicodeLiveRunIds } from "./zaicodeLiveRuns.js";
+import { useZaicodeBlockerSeen } from "./zaicodeSeenBlockers.js";
 
 /**
  * Renderer half of the System Read Model (T-41): one ProjectRuntimeSnapshot
@@ -60,6 +61,7 @@ function zaicodeProjectRuntimeSnapshot(input: {
   running: number;
   waiting: number;
   workers: number;
+  blockerSeen?: boolean;
 }): ZaicodeProjectRuntimeSnapshot {
   const { saipen } = input;
   return {
@@ -73,6 +75,7 @@ function zaicodeProjectRuntimeSnapshot(input: {
     workers: { running: input.workers },
     engines: null,
     messages: null,
+    ...(input.blockerSeen ? { blockerSeen: true } : {}),
   };
 }
 
@@ -83,6 +86,7 @@ export function assembleZaicodeProjectRuntime(input: {
   running: readonly Pick<ZaicodeRunningSession, "workspacePath">[];
   waiting: readonly Pick<ZaicodeSessionRef, "workspacePath">[];
   workers: readonly Pick<ZaicodeWorker, "projectPath" | "exitCode">[];
+  blockerSeen?: boolean;
 }): ZaicodeProjectRuntimeSnapshot {
   return zaicodeProjectRuntimeSnapshot({
     projectPath: input.projectPath,
@@ -91,6 +95,7 @@ export function assembleZaicodeProjectRuntime(input: {
     running: countZaicodeSessionsIn(input.running, input.projectPath),
     waiting: countZaicodeSessionsIn(input.waiting, input.projectPath),
     workers: countZaicodeWorkersIn(input.workers, input.projectPath),
+    ...(input.blockerSeen ? { blockerSeen: true } : {}),
   });
 }
 
@@ -156,6 +161,7 @@ export function useZaicodeProjectRuntime(
   const workers = useZaicodeWorkersSelector((state) =>
     countZaicodeWorkersIn(state.workers, projectPath),
   );
+  const blockerSeen = useZaicodeBlockerSeen(saipen);
   if (!projectPath) return null;
   return viewZaicodeProjectRuntime(
     zaicodeProjectRuntimeSnapshot({
@@ -165,6 +171,7 @@ export function useZaicodeProjectRuntime(
       running,
       waiting,
       workers,
+      blockerSeen,
     }),
   );
 }

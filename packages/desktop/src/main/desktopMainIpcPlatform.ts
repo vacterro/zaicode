@@ -26,7 +26,7 @@ import {
   type ZaicodeScreenMode,
 } from "@zcode/shared";
 import { getInstalledEditors } from "./editors.js";
-import type { ZaicodeRouterCall, ZaicodeSaipenStyleChange } from "@zcode/shared";
+import type { ZaicodeRouterCall, ZaicodeSaipenGoalChange, ZaicodeSaipenStyleChange } from "@zcode/shared";
 import {
   callZaicodeRouter,
   getZaicodeRouterInfo,
@@ -34,7 +34,7 @@ import {
   runZaicodeRouterExtraUpdate,
   startZaicodeRouter,
 } from "./zaicodeRouter.js";
-import { getZaicodeSaipen0, setZaicodeSaipenStyle } from "./zaicodeSaipen0Read.js";
+import { changeZaicodeSaipenGoal, getZaicodeSaipen0, setZaicodeSaipenStyle } from "./zaicodeSaipen0Read.js";
 import { registerZaicodeSaipenSwitchIpc } from "./zaicodeSaipenSwitchIpc.js";
 import { registerZaicodePersonaIpc } from "./zaicodePersonaIpc.js";
 import { showZaicodeNotification } from "./zaicodeNotify.js";
@@ -777,6 +777,19 @@ export function registerPlatformIpcHandlers(options: {
       throw new TypeError("Expected a SAIPEN style change");
     }
     return setZaicodeSaipenStyle(value as ZaicodeSaipenStyleChange);
+  });
+  ipcMain.handle(PlatformChannels.ChangeZaicodeSaipenGoal, (_event, change: unknown) => {
+    const value = change as Partial<ZaicodeSaipenGoalChange> | null;
+    if (
+      !value ||
+      typeof value.projectPath !== "string" ||
+      !value.projectPath ||
+      typeof value.goalId !== "string" ||
+      (value.action !== "unblock" && value.action !== "done")
+    ) {
+      throw new TypeError("Expected a SAIPEN goal change");
+    }
+    return changeZaicodeSaipenGoal(value as ZaicodeSaipenGoalChange);
   });
   registerZaicodeSaipenSwitchIpc();
   registerZaicodePersonaIpc();
