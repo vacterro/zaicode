@@ -9,7 +9,7 @@ import { goalVerdictContinues } from "./target-completion-application.js";
  * decisions at all -- the verifier failed, timed out (120 s on a slow model) or
  * could not read SAIPEN -- so a goal "stopped every few minutes" while it stayed
  * active. Now only a blocked verdict ends it (it includes the stall guard and
- * the continuation ceiling, both applied by the verdict owner); an undecided
+ * the long-range checkpoint, both applied by the verdict owner); an undecided
  * check continues the goal. Completion is handled before this is asked.
  */
 export function goalContinuationEnds(

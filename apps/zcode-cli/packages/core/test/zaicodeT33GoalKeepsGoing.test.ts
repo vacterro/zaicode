@@ -7,10 +7,10 @@ import { formatGoalContinuationPrompt } from "../src/runtime/deps.js";
 import type { GoalCompletionVerificationOutput, SessionGoal } from "../src/runtime/deps.js";
 import type { AgentRuntimeInternal } from "../src/runtime/internal.js";
 import {
-  GOAL_AUTOMATIC_CONTINUATION_LIMIT,
   applyGoalCompletionVerdict,
   goalVerdictContinues,
 } from "../src/runtime/methods/target-completion-application.js";
+import { GOAL_CHECKPOINT_INTERVAL } from "../src/runtime/methods/goal-checkpoint.js";
 import {
   continuationPromptVerification,
   goalContinuationEnds,
@@ -74,22 +74,26 @@ test("T33: the continuation command ends only on a blocked verdict and logs why"
   ]);
 });
 
-function harness(root: string, timelineIteration = 0) {
+/** `at` is the goal's continuation count; raise it to let continuations pass without running them. */
+function harness(root: string, at = 0) {
   const entries: Array<{ message: unknown }> = [];
-  const seen = { status: "active", events: [] as GoalCompletionVerificationOutput[] };
+  const seen = { status: "active", events: [] as GoalCompletionVerificationOutput[], at, source: "content:a", saipen: "goal:active" };
+  // The goal's durable timeline: what a restarted runtime reads back.
+  const timeline: Array<{ targetId: string; goalIteration: number; verification?: GoalCompletionVerificationOutput }> = [];
   let call = 0;
   const runtime = {
-    config: { resolveSourceFingerprint: () => "content:a", resolveSaipenProgressStamp: () => "goal:active" },
+    config: { resolveSourceFingerprint: () => seen.source, resolveSaipenProgressStamp: () => seen.saipen },
     workspaceRoot: root, workingDirectory: root, sessionId: "sess_t33",
     messageHistory: { borrowReadOnlyRuntimeEntries: () => entries },
     logger: { info: () => {}, warn: () => {} },
     rebuildProjection: async () => ({
-      targetCompletionVerificationTimeline: timelineIteration
-        ? [{ targetId: goal.targetID, goalIteration: timelineIteration }]
-        : [],
+      targetCompletionVerificationTimeline: seen.at ? [...timeline, { targetId: goal.targetID, goalIteration: seen.at }] : [],
     }),
     createEvent: (_type: string, payload: { verification: GoalCompletionVerificationOutput }) => payload,
-    appendEvent: async (payload: { verification: GoalCompletionVerificationOutput }) => { seen.events.push(payload.verification); },
+    appendEvent: async (payload: { verification: GoalCompletionVerificationOutput }) => {
+      seen.events.push(payload.verification);
+      timeline.push({ targetId: goal.targetID, goalIteration: seen.at, verification: payload.verification });
+    },
     readSessionTargetForContext: async () => ({ ...goal, status: seen.status }),
     recordTargetChanged: async () => {},
     sessionStore: { updateTargetStatus: async (input: { status: string }) => { seen.status = input.status; return { ...goal, status: input.status }; } },
@@ -138,19 +142,60 @@ test("T33: a goal that keeps working runs on undecided checks", async () => {
   });
 });
 
-test(`T33: a goal parks at its ceiling of ${GOAL_AUTOMATIC_CONTINUATION_LIMIT} automatic continuations, not before`, async () => {
-  assert.equal(GOAL_AUTOMATIC_CONTINUATION_LIMIT, 10_000);
+test("T35: reaching the checkpoint never stops a goal; it goes on with its next action", async () => {
+  assert.equal(GOAL_CHECKPOINT_INTERVAL, 10_000);
   await inWorkspace(async (root) => {
-    const below = harness(root, GOAL_AUTOMATIC_CONTINUATION_LIMIT - 1);
-    assert.equal(goalVerdictContinues(await below.turn("cargo build", CONTINUE)), true);
-    assert.equal(below.seen.status, "active");
+    const { seen, turn } = harness(root, GOAL_CHECKPOINT_INTERVAL - 1);
+    assert.equal(await turn("cargo build", CONTINUE), CONTINUE, "nothing happens before the checkpoint");
+    assert.equal(seen.events.length, 0);
 
-    const at = harness(root, GOAL_AUTOMATIC_CONTINUATION_LIMIT);
-    const parked = await at.turn("cargo build --release", CONTINUE);
+    seen.at = GOAL_CHECKPOINT_INTERVAL;
+    const passed = await turn("cargo build --release", CONTINUE);
+    assert.equal(goalVerdictContinues(passed), true, "pre-fix: the count alone parked the goal");
+    assert.equal(passed.nextAction, "Fix it", "the next action survives the checkpoint");
+    assert.match(passed.reason, /^1 open \[safety checkpoint 10000, state [0-9a-f]{16}: the goal continues\.\]$/);
+    assert.equal(seen.status, "active");
+    assert.equal(seen.events.length, 1, "the checkpoint is kept in the goal's own timeline");
+
+    seen.at += 1;
+    assert.equal(await turn("cargo test", CONTINUE), CONTINUE, "pre-fix: every later step parked the goal again");
+    assert.equal(seen.events.length, 1, "one checkpoint per interval");
+  });
+});
+
+test("T35: a goal that changed since its last checkpoint goes on; one that went in circles is parked and can resume", async () => {
+  await inWorkspace(async (root) => {
+    const { seen, turn } = harness(root, GOAL_CHECKPOINT_INTERVAL);
+    await turn("step 1", CONTINUE);
+
+    seen.at = 2 * GOAL_CHECKPOINT_INTERVAL;
+    seen.source = "content:b";
+    assert.equal(goalVerdictContinues(await turn("step 2", CONTINUE)), true, "the source moved");
+    seen.at = 3 * GOAL_CHECKPOINT_INTERVAL;
+    seen.saipen = "goal:active T2:done";
+    assert.equal(goalVerdictContinues(await turn("step 3", CONTINUE)), true, "SAIPEN moved");
+
+    // Each step of the interval looked busy to the stall guard, yet it all ended where it began.
+    seen.at = 4 * GOAL_CHECKPOINT_INTERVAL;
+    const parked = await turn("step 4", CONTINUE);
     assert.equal(parked.disposition, "blocked_human");
     assert.equal(parked.nextAction, undefined);
-    assert.match(parked.reason, /reached its limit of 10000 automatic continuations/);
-    assert.equal(at.seen.status, "paused", "parked, never completed: the goal stays open");
-    assert.equal(at.seen.events.at(-1)?.disposition, "blocked_human", "the operator sees why it stopped");
+    assert.match(parked.reason, /exactly as they were 10000 continuations ago\. The goal stays open; resume it to continue\./);
+    assert.equal(seen.status, "paused", "parked, never completed");
+
+    seen.status = "active"; // the operator's /goal resume
+    seen.at += 1;
+    assert.equal(goalVerdictContinues(await turn("step 5", CONTINUE)), true, "a resumed goal has a whole interval ahead");
+    assert.equal(seen.status, "active");
+  });
+});
+
+test("T35: a source that cannot be identified is never taken for an unchanged one", async () => {
+  await inWorkspace(async (root) => {
+    const { seen, turn } = harness(root, GOAL_CHECKPOINT_INTERVAL);
+    seen.source = "";
+    assert.match((await turn("step 1", CONTINUE)).reason, /state unknown: the goal continues/);
+    seen.at = 2 * GOAL_CHECKPOINT_INTERVAL;
+    assert.equal(goalVerdictContinues(await turn("step 2", CONTINUE)), true);
   });
 });
