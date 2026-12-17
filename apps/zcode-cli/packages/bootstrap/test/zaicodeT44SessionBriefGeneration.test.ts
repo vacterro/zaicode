@@ -242,10 +242,22 @@ test("T44: a failing SessionStart hook after compaction is logged, a cancelled o
   assert.equal(result.outcome, "compacted", "the compaction itself still succeeded");
   assert.deepEqual(warnings, ["session_start.compact_restore_failed"]);
   assert.equal(briefsIn(result.entries).length, 0, "no brief is invented when the hook failed");
+  hooks.state.fail = undefined;
+  await turnStart(runtime, sessionId);
+  assert.deepEqual(hooks.sources, ["compact", "compact"], "the next turn takes the owed brief up, no restart");
+  assert.equal(briefs(runtime).length, 1);
 
+  // Stop pressed while the hook runs after a compaction: nothing was delivered, so it is still owed.
   const controller = new AbortController();
   controller.abort(new Error("turn cancelled"));
+  hooks.state.fail = new Error("cut off");
   await assert.rejects(compact.call(runtime, undefined, trace, [], { abortSignal: controller.signal }));
+  assert.equal(briefs(runtime).length, 0, "the compacted history lost the old brief");
+  hooks.state.fail = undefined;
+  await turnStart(runtime, sessionId);
+  await turnStart(runtime, sessionId);
+  assert.deepEqual(hooks.sources, ["compact", "compact", "compact", "compact"]);
+  assert.equal(briefs(runtime).length, 1, "pre-review: a cut-off run left the generation without a brief");
 });
 
 test("T44: only the SessionStart entry is dropped from what a compaction keeps", () => {

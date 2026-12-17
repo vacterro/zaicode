@@ -35,21 +35,28 @@ export async function runSessionStartHooks(
   if (!this.hookRunner) return EMPTY_HOOK_RESULT;
 
   const selectedModel = model ?? this.getSessionModelSelection();
-  return this.hookRunner.run(
-    {
-      agentName: this.config.agentName,
-      cwd: this.workingDirectory,
-      hookEventName: HookEventName.SessionStart,
-      mode: this.getMode(),
-      model: selectedModel ? `${selectedModel.providerId}/${selectedModel.modelId}` : undefined,
-      sessionId: this.sessionId,
-      source: effectiveSource,
-      timestamp: new Date().toISOString(),
-      traceId: traceContext.traceId,
-      turnId: traceContext.turnId,
-    },
-    { matchValue: effectiveSource, signal },
-  );
+  try {
+    return await this.hookRunner.run(
+      {
+        agentName: this.config.agentName,
+        cwd: this.workingDirectory,
+        hookEventName: HookEventName.SessionStart,
+        mode: this.getMode(),
+        model: selectedModel ? `${selectedModel.providerId}/${selectedModel.modelId}` : undefined,
+        sessionId: this.sessionId,
+        source: effectiveSource,
+        timestamp: new Date().toISOString(),
+        traceId: traceContext.traceId,
+        turnId: traceContext.turnId,
+      },
+      { matchValue: effectiveSource, signal },
+    );
+  } catch (error) {
+    // A run cut off (a cancelled turn) delivered nothing: the next boundary owes it.
+    this.sessionStartHookRan = false;
+    if (effectiveSource !== "startup") this.pendingSessionStartSource = effectiveSource;
+    throw error;
+  }
 }
 
 export async function runUserPromptSubmitHooks(
