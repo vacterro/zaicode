@@ -118,12 +118,15 @@ export type ContextTriggerProps = ComponentProps<typeof Button> & {
   loading?: boolean;
   /** T-812: the readable size beside the ring ("43K/128K"); the ring alone was unreadable. */
   label?: string;
+  /** T22: reserved label width in monospace characters, so a longer readout does not shift the toolbar. */
+  labelWidthCh?: number;
 };
 
 export const ContextTrigger = ({
   children,
   loading = false,
   label,
+  labelWidthCh,
   ...props
 }: ContextTriggerProps) => {
   return (
@@ -147,7 +150,15 @@ export const ContextTrigger = ({
           ) : (
             <ContextIcon />
           )}
-          {label ? <span data-context-usage-label>{label}</span> : null}
+          {label ? (
+            <span
+              data-context-usage-label
+              className="text-left"
+              style={labelWidthCh ? { minWidth: `${labelWidthCh}ch` } : undefined}
+            >
+              {label}
+            </span>
+          ) : null}
         </Button>
       )}
     </HoverCardTrigger>

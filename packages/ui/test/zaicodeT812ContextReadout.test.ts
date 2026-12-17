@@ -26,3 +26,25 @@ test("T-812 context indicator: ZAICODE always renders it, with the readout besid
   const trigger = readFileSync(new URL("../src/components/ai-elements/context.tsx", import.meta.url), "utf8");
   assert.ok(trigger.includes("data-context-usage-label"));
 });
+
+test("T22 context readout: one reserved width for an empty and a filled session", () => {
+  for (const locale of ["en-US", "et", "ru", "de"]) {
+    const empty = formatContextUsageReadout({ used: 0, size: 1_000_000 }, locale);
+    const filled = formatContextUsageReadout({ used: 454_300, size: 1_000_000 }, locale);
+    const widest = formatContextUsageReadout({ used: 888_800, size: 1_000_000 }, locale);
+    assert.equal(empty.widthCh, filled.widthCh, locale);
+    assert.ok(empty.widthCh >= widest.text.length, `${locale}: ${widest.text} fits ${empty.widthCh}ch`);
+    assert.ok(empty.widthCh > empty.text.length, `${locale}: "${empty.text}" reserves room`);
+  }
+  // A small window never reserves room for values it cannot reach.
+  const small = formatContextUsageReadout({ used: 0, size: 8_000 }, "en-US");
+  assert.equal(small.widthCh, "888/8K".length);
+  // Unknown size: still one width whatever the session holds.
+  const unknownEmpty = formatContextUsageReadout(null, "en-US");
+  const unknownFilled = formatContextUsageReadout({ used: 454_300, size: 0 }, "en-US");
+  assert.equal(unknownEmpty.widthCh, unknownFilled.widthCh);
+  const usage = readFileSync(new URL("../src/chat-input-toolbar/contextUsage.tsx", import.meta.url), "utf8");
+  assert.ok(usage.includes("labelWidthCh={showReadout ? contextReadout?.widthCh : undefined}"));
+  const trigger = readFileSync(new URL("../src/components/ai-elements/context.tsx", import.meta.url), "utf8");
+  assert.ok(trigger.includes("minWidth: `${labelWidthCh}ch`"));
+});
