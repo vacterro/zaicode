@@ -23,6 +23,7 @@ import {
   sanitizeZCodeRuntimeEnv,
 } from "@zcode/shared";
 import {
+  findPackagedZCodeAgentRuntimeNodeBundle,
   findZCodeAgentRuntimeBinary,
   findZCodeAgentRuntimeNodeBundle,
 } from "../runtime-tools/providerRuntimeResolver.js";
@@ -421,6 +422,7 @@ function resolveDeployedZCodeAgentBinaryCommand(
 
 function resolveElectronRuntimeZCodeAgentCommand(
   context: ZCodeAgentCommandResolverContext,
+  findBundle: () => string | null = findZCodeAgentRuntimeNodeBundle,
 ): ZCodeAgentCommand | null {
   // 桌面打包态：host 跑在 Electron utility process 里，process.execPath 指向 Electron Helper，
   // 它内置的 Node runtime 与 zcode-cli 目标版本一致（Electron 41 = Node 24.x）。
@@ -431,7 +433,7 @@ function resolveElectronRuntimeZCodeAgentCommand(
   if (!process.versions.electron) {
     return null;
   }
-  const bundlePath = findZCodeAgentRuntimeNodeBundle();
+  const bundlePath = findBundle();
   if (!bundlePath) {
     return null;
   }
@@ -460,9 +462,13 @@ export function resolveDefaultZCodeAgentCommand(
     );
   }
 
-  // 顺序：env 显式覆盖 → monorepo dev 源码/dist（dev 改源码立刻生效，不会被远端历史装的 native binary
-  // 抢先匹配）→ 桌面打包态 Electron Node runtime 跑 zcode.cjs → 已部署 native binary（远端 SSH 兜底）。
+  // 顺序：env 显式覆盖 → 打包态自带的 resources/glm/zcode.cjs → monorepo dev 源码/dist（dev 改源码立刻生效，
+  // 不会被远端历史装的 native binary 抢先匹配）→ 其余 bundled-agents 候选 → 已部署 native binary（远端 SSH 兜底）。
+  // A packaged app runs the agent it was built and gated with. Its install may sit inside a
+  // checkout (dist/win-unpacked): walking up from cwd would otherwise pick that checkout's
+  // apps/zcode-cli dist, whatever an unrelated build last left there.
   const bundled =
+    resolveElectronRuntimeZCodeAgentCommand(context, findPackagedZCodeAgentRuntimeNodeBundle) ??
     resolveBundledWorkspaceZCodeAgentCommand(context) ??
     resolveElectronRuntimeZCodeAgentCommand(context);
   return applyPresentationSurfaceToCommand(

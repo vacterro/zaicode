@@ -69,6 +69,24 @@ export function findZCodeAgentRuntimeBinary(): string | null {
 }
 
 /**
+ * The packaged desktop's own agent bundle (`<resources>/glm/zcode.cjs`), the
+ * one its build gated and its provenance names; null outside a packaged app
+ * (a dev Electron's resources folder holds no glm bundle). `process.resourcesPath`
+ * is read on each call, not at module load.
+ */
+export function findPackagedZCodeAgentRuntimeNodeBundle(): string | null {
+  const resourcesPath = (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath;
+  if (typeof resourcesPath !== "string" || !resourcesPath) return null;
+  const runtime = ZCODE_AGENT_RUNTIME;
+  const candidate = resolvePath(
+    resourcesPath,
+    runtime.bundledResourceDir,
+    ...runtime.resolveNodeBundleSegments(),
+  );
+  return existsSync(candidate) ? candidate : null;
+}
+
+/**
  * 查找 agent 的 JS bundle（resources/glm/zcode.cjs）。
  * 桌面打包态用 app 内置的 Electron Node runtime 直接执行这个 bundle，不再随包内置独立 Node 二进制。
  * 候选目录与 findZCodeAgentRuntimeBinary 完全平行，只是入口换成平台无关的 nodeBundleEntryFile。
