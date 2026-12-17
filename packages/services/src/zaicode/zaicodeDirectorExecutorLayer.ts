@@ -77,31 +77,60 @@ export function directorHandoffAwaitsExecutor(handoff: ZaicodeDirectorHandoffArt
 
 /** How long an idle executor session may hold a handoff without ending its turn. */
 const EXECUTOR_SILENCE_MS = 30 * 60_000;
+/** How long the Director waits on a turn while the Host never says whether its session works. */
+const EXECUTOR_UNANSWERED_MS = 6 * 60 * 60_000;
+
+/** When the Host last reported this session working, as the project recorded it. */
+export function directorExecutorSeenActiveAt(
+  project: Pick<ZaicodeAuditAutopilotProject, "executorSeenActive">,
+  sessionId: string | null | undefined,
+): string | null {
+  const seen = project.executorSeenActive;
+  return seen && sessionId && seen.sessionId === sessionId ? seen.at : null;
+}
 
 /**
  * Whether the session that holds the handoff stopped working on it. A queued
  * handoff on a session that is briefly idle (a turn boundary, a cooling
- * provider) is not silence yet.
+ * provider) is not silence yet, and neither is the first idle moment of a
+ * session that worked long past the handoff: silence counts from the later of
+ * the handoff's last change and the last time the session was seen working.
  */
 export function directorExecutorWentSilent(
   handoff: ZaicodeDirectorHandoffArtifact | null,
   executorActive: boolean | null,
   at: string,
+  seenActiveAt: string | null = null,
 ): boolean {
-  return directorHandoffAwaitsExecutor(handoff) && silentSince(handoff!.updatedAt, executorActive, at);
+  return (
+    directorHandoffAwaitsExecutor(handoff) &&
+    silentSince(latest(handoff!.updatedAt, seenActiveAt), executorActive, at)
+  );
+}
+
+function latest(since: string, seenActiveAt: string | null): string {
+  return seenActiveAt && Date.parse(seenActiveAt) > Date.parse(since) ? seenActiveAt : since;
 }
 
 function silentSince(since: string, executorActive: boolean | null, at: string): boolean {
   return executorActive === false && Date.parse(at) - Date.parse(since) >= EXECUTOR_SILENCE_MS;
 }
 
-/** The same question for work the Director dispatched on its own decision. */
+/**
+ * The same question for work the Director dispatched on its own decision. This
+ * wait has no executor-wait bound of its own, so a Host that never answers
+ * about the session (no reader, or every read failed) ends it after a bound
+ * instead of holding the Director forever.
+ */
 export function directorCorrectiveTurnWentSilent(
   turn: ZaicodeDirectorCorrectiveTurn,
   executorActive: boolean | null,
   at: string,
+  seenActiveAt: string | null = null,
 ): boolean {
-  return silentSince(turn.at, executorActive, at);
+  const since = latest(turn.at, seenActiveAt);
+  if (executorActive === null) return Date.parse(at) - Date.parse(since) >= EXECUTOR_UNANSWERED_MS;
+  return silentSince(since, executorActive, at);
 }
 
 /** Whether this completion ends the turn the Director's own decision started. */
@@ -144,7 +173,7 @@ export function countDirectorSourceStrike(
  * check, so the ordinary bound parks the wait instead of keeping it forever.
  */
 export function observeDirectorSessionLayer(input: {
-  project: Pick<ZaicodeAuditAutopilotProject, "pendingFeedbackRetry">;
+  project: Pick<ZaicodeAuditAutopilotProject, "pendingFeedbackRetry" | "executorSeenActive">;
   handoffId: string;
   handoff: ZaicodeDirectorHandoffArtifact | null;
   /** False when the Host reports the session idle; null when it did not answer. */
@@ -166,7 +195,8 @@ export function observeDirectorSessionLayer(input: {
   }
   if (!handoff) return answer("unknown", `the handoff ${handoffId} is not on disk`);
   if (directorHandoffAwaitsExecutor(handoff)) {
-    return directorExecutorWentSilent(handoff, input.executorActive, at)
+    const seenActiveAt = directorExecutorSeenActiveAt(input.project, handoff.targetSessionId);
+    return directorExecutorWentSilent(handoff, input.executorActive, at, seenActiveAt)
       ? answer("unknown", `the executor session ${handoff.targetSessionId} is idle and has not answered ${handoffId}`)
       : answer("working", `the executor session ${handoff.targetSessionId} has ${handoffId}`);
   }

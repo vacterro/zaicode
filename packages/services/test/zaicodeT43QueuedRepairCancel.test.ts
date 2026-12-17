@@ -47,6 +47,9 @@ function setup(jobStates: Record<string, string>) {
       async getCampaign(campaignId: string) {
         return { campaignId, status: "complete", fixJobId: `fix-${campaignId}`, waves: [] } as never;
       },
+      async cancel(campaignId: string) {
+        return { campaignId, status: "complete", fixJobId: `fix-${campaignId}`, waves: [] } as never;
+      },
     } as never,
     jobs: {
       async get(jobId: string) {
@@ -75,7 +78,7 @@ function setup(jobStates: Record<string, string>) {
     project.campaignId = `camp-${project.projectName}`;
   }
   deps.store.save(campaign);
-  return { service: new ZaicodeAuditAutopilotService(deps), jobs, cancelled, root };
+  return { service: new ZaicodeAuditAutopilotService(deps), deps, jobs, cancelled, root };
 }
 
 test("T43: OFF for one project cancels that project's queued repair and nothing else", async (t) => {
@@ -93,4 +96,33 @@ test("T43: Pause cancels queued repairs and leaves running work to Stop", async 
   assert.equal(paused?.state, "PAUSED");
   assert.deepEqual(h.cancelled, ["fix-camp-A"]);
   assert.equal(h.jobs.get("fix-camp-B"), "running");
+});
+
+test("T43: Stop cancels the queued repairs of every project it stops", async (t) => {
+  const h = setup({ "fix-camp-A": "queued", "fix-camp-B": "running" });
+  t.after(() => rmSync(h.root, { recursive: true, force: true }));
+  const stopped = await h.service.stop(AUTOPILOT_ID);
+  assert.equal(stopped?.state, "STOPPED");
+  assert.deepEqual(h.cancelled, ["fix-camp-A"], "Stop clears each project's audit, yet its queued repair still ends");
+  assert.equal(h.jobs.get("fix-camp-B"), "running", "a running repair is stopped at its own boundary");
+});
+
+test("T43: OFF also cancels the queued repair a sibling campaign holds on that project", async (t) => {
+  const h = setup({ "fix-camp-A": "queued", "fix-camp-B": "queued", "fix-sib-A": "queued" });
+  t.after(() => rmSync(h.root, { recursive: true, force: true }));
+  const sibling = zaicodeAuditAutopilotNewCampaign({
+    autopilotId: "ap-t43-sibling",
+    operatorActionId: "op-t43-sibling",
+    mode: "UNTIL_CLEAN",
+    directorConfig: { ...directorConfig(), projects: [{ ...PROJECTS[0]!, watching: true, acceptanceCriteria: "" }] },
+    projects: [PROJECTS[0]!],
+    now: NOW,
+  });
+  sibling.state = "RUNNING";
+  sibling.projects[0]!.state = "RUNNING";
+  sibling.projects[0]!.campaignId = "sib-A";
+  h.deps.store.save(sibling);
+  await h.service.setProjectAutopilotEnabled("wk-a", "/repo-a", "A", false, "op-off", AUTOPILOT_ID);
+  assert.deepEqual([...h.cancelled].sort(), ["fix-camp-A", "fix-sib-A"]);
+  assert.equal(h.jobs.get("fix-camp-B"), "queued", "another project keeps its repair");
 });

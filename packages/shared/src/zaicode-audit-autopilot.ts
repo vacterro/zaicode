@@ -588,6 +588,12 @@ export interface ZaicodeAuditAutopilotProject {
    */
   directorCorrectiveTurn?: ZaicodeDirectorCorrectiveTurn | null;
   /**
+   * T43: when the Host last reported the executor session working. Silence is
+   * counted from here, so a session that worked for hours and pauses at a turn
+   * boundary is not silent yet.
+   */
+  executorSeenActive?: { sessionId: string; at: string } | null;
+  /**
    * Round 2: durable retry budget for the `fixWithSaipen` repair path.
    * `attempts` counts consecutive no-job/never-terminal outcomes for the
    * current campaignId; `nextRetryAt` gates `repair()` so a dead fix lane

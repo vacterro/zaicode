@@ -44,13 +44,15 @@ export function zaicodeDirectorMissionAuthority(
  * unmatched grant covers nothing, and no caller may treat this answer as
  * permission to widen a scope.
  *
- * There is no expiry check because SAIPEN's grant carries a SCOPE, not a
- * deadline. Standing authority ends by SAIPEN no longer verifying it, which the
- * reader reports as no grant at all -- not by a clock this module invented.
+ * A SAIPEN grant carries a SCOPE, not a deadline: its standing authority ends
+ * by SAIPEN no longer verifying it, which the reader reports as no grant at
+ * all. A DIRECTOR-ON grant stands on the mission, so it ends with the mission's
+ * own deadline when the caller says what time it is.
  */
 export function zaicodeAuditAutopilotGrantCovers(
   campaign: ZaicodeAuditAutopilotCampaign,
   workspaceKey: string,
+  at: string | null = null,
 ): { covered: boolean; reason: string } {
   if (!zaicodeAuditAutopilotProject(campaign, workspaceKey)) {
     return { covered: false, reason: "no such project in this campaign" };
@@ -66,7 +68,7 @@ export function zaicodeAuditAutopilotGrantCovers(
   if (grant.authoritySource === ZAICODE_DIRECTOR_MISSION_AUTHORITY) {
     // This source is the campaign's own mission, so a record that outlived the
     // mission (or was written into another campaign) covers nothing.
-    const mission = zaicodeDirectorMissionAuthority(campaign, workspaceKey);
+    const mission = zaicodeDirectorMissionAuthority(campaign, workspaceKey, at);
     if (!mission.authorityId) return { covered: false, reason: mission.reason };
   } else if (!/^(?:E|SRC)-0*[1-9][0-9]*$/.test(grant.authoritySource)) {
     return {

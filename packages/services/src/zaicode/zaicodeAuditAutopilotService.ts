@@ -138,6 +138,7 @@ import {
   countDirectorSourceStrike,
   directorCorrectiveTurnEnded,
   directorCorrectiveTurnWentSilent,
+  directorExecutorSeenActiveAt,
   directorExecutorWentSilent,
   directorHandoffAwaitsExecutor,
   directorSessionLayerHandoffId,
@@ -553,6 +554,7 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
           },
         );
         await cancelDirectReviewJobs(this.jobCancellation, other, workspaceKey);
+        await cancelQueuedRepairJobs(this.jobCancellation, other, workspaceKey);
       }
       await this.mutate(toggled.campaign.autopilotId, (entry) => {
         const p = entry.projects.find((item) => item.workspaceKey === workspaceKey);
@@ -2031,6 +2033,9 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
     });
     if (campaign) {
       await cancelDirectReviewJobs(this.jobCancellation, campaign);
+      // T43: Stop has cleared each project's audit, so the repairs it queued
+      // are found through the campaign as it stood before Stop.
+      if (current) await cancelQueuedRepairJobs(this.jobCancellation, current);
       await this.resourceLeases.release({ autopilotId });
     }
     this.deps.logger?.info?.(
@@ -2963,7 +2968,11 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
       "Director executor activity",
       this.deps.readDirectorExecutorActivity(project.workspacePath, sessionId),
     )
-      .then((activity) => activity.active && activity.sessionId === sessionId)
+      .then((activity) => {
+        const active = activity.active && activity.sessionId === sessionId;
+        if (active) project.executorSeenActive = { sessionId, at: this.now() };
+        return active;
+      })
       .catch(() => null);
   }
 
@@ -4231,7 +4240,12 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
       const active = await this.reconcileExecutorTurn(campaign, project, corrective);
       if (
         project.directorCorrectiveTurn &&
-        !directorCorrectiveTurnWentSilent(corrective, active, at)
+        !directorCorrectiveTurnWentSilent(
+          corrective,
+          active,
+          at,
+          directorExecutorSeenActiveAt(project, corrective.sessionId),
+        )
       ) {
         noteDirectorWaitsForExecutor(
           project,
@@ -5521,7 +5535,8 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
   ): string | null {
     const root = this.deps.store.root();
     const handoff = loadDirectorHandoffArtifact(root, campaign.autopilotId, handoffId);
-    if (!handoff || !directorExecutorWentSilent(handoff, executorActive, at)) return null;
+    const seenActiveAt = directorExecutorSeenActiveAt(project, handoff?.targetSessionId);
+    if (!handoff || !directorExecutorWentSilent(handoff, executorActive, at, seenActiveAt)) return null;
     const reason = `the executor session ${handoff.targetSessionId} went idle without answering ${handoffId}`;
     updateDirectorHandoffArtifact(root, campaign.autopilotId, handoffId, {
       deliveryState: "REFUSED_TERMINAL",

@@ -12,6 +12,7 @@ import {
   type ZaicodeDirectorHandoffArtifact,
 } from "@zcode/shared";
 import {
+  directorCorrectiveTurnWentSilent,
   observeDirectorSessionLayer,
   readSaipen0InboxLayer,
 } from "../src/zaicode/zaicodeDirectorExecutorLayer.js";
@@ -86,6 +87,15 @@ test("a DIRECTOR-ON grant covers only its own standing mission", () => {
   const named = mission();
   named.grants = { wk: { ...grant, authoritySource: "ANYTHING" } } as never;
   assert.equal(zaicodeAuditAutopilotGrantCovers(named, "wk").covered, false, "an unknown source");
+  const ending = mission();
+  ending.grants = { wk: grant } as never;
+  ending.missionPolicy!.until = "2026-12-17T11:00:00.000Z";
+  assert.equal(zaicodeAuditAutopilotGrantCovers(ending, "wk", NOW).covered, true, "before the deadline");
+  assert.equal(
+    zaicodeAuditAutopilotGrantCovers(ending, "wk", "2026-12-17T11:00:00.000Z").covered,
+    false,
+    "a grant ends with its mission's deadline",
+  );
 });
 
 test("the grant reader follows the mission and the project's SAIPEN goal", async () => {
@@ -159,10 +169,12 @@ test("the session layer closes on an answer and never on silence", () => {
     artifact: ZaicodeDirectorHandoffArtifact | null,
     executorActive: boolean | null = null,
     retry: { attempts: number; disabled: boolean } | null = null,
+    executorSeenActive: { sessionId: string; at: string } | null = null,
   ) =>
     observeDirectorSessionLayer({
       project: {
         pendingFeedbackRetry: retry ? ({ ...retry, handoffId: "h1", lastError: "busy", nextRetryAt: null } as never) : null,
+        executorSeenActive,
       },
       handoffId: "h1",
       handoff: artifact,
@@ -175,6 +187,10 @@ test("the session layer closes on an answer and never on silence", () => {
   assert.equal(phase(handoff(), null), "working", "no answer from the Host is not silence");
   assert.equal(phase(handoff(), false), "unknown", "idle for an hour");
   assert.equal(phase(handoff({ updatedAt: "2026-12-17T09:45:00.000Z" }), false), "working", "a turn boundary");
+  const workedUntil = (sessionId: string, at: string) => phase(handoff(), false, null, { sessionId, at });
+  assert.equal(workedUntil("sess", "2026-12-17T09:55:00.000Z"), "working", "first idle moment after hours of work");
+  assert.equal(workedUntil("sess", "2026-12-17T09:29:59.000Z"), "unknown", "idle for half an hour since it last worked");
+  assert.equal(workedUntil("other", "2026-12-17T09:55:00.000Z"), "unknown", "another session's work says nothing");
   assert.equal(phase(handoff({ deliveryState: "EXECUTOR_REPLIED" })), "closed");
   assert.equal(phase(handoff({ deliveryState: "REFUSED_TERMINAL" })), "closed", "its turn failed or was dropped");
   assert.equal(
@@ -187,4 +203,15 @@ test("the session layer closes on an answer and never on silence", () => {
   assert.equal(phase(handoff(), true, { attempts: 2, disabled: false }), "pending");
   assert.equal(phase(handoff(), true, { attempts: 10, disabled: false }), "unknown", "refused ten times");
   assert.equal(phase(handoff(), true, { attempts: 2, disabled: true }), "working", "a closed retry decides nothing");
+});
+
+test("a corrective turn ends on silence, and on a Host that never answers after a bound", () => {
+  const turn = { decisionId: "d1", sessionId: "sess", inputIds: ["i1"], at: "2026-12-17T09:00:00.000Z" };
+  const later = (hours: number) => new Date(Date.parse(turn.at) + hours * 3_600_000).toISOString();
+  assert.equal(directorCorrectiveTurnWentSilent(turn, true, later(8)), false, "working");
+  assert.equal(directorCorrectiveTurnWentSilent(turn, false, later(1)), true, "idle for an hour");
+  assert.equal(directorCorrectiveTurnWentSilent(turn, false, later(1), later(0.9)), false, "worked until minutes ago");
+  assert.equal(directorCorrectiveTurnWentSilent(turn, null, later(5)), false, "no answer yet is not silence");
+  assert.equal(directorCorrectiveTurnWentSilent(turn, null, later(6)), true, "six hours without any answer end the wait");
+  assert.equal(directorCorrectiveTurnWentSilent(turn, null, later(6), later(1)), false, "counted from the last sign of work");
 });

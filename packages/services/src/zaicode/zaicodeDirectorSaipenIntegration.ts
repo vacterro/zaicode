@@ -400,7 +400,7 @@ export async function verifySaipenGrantForRepair(input: {
     };
   }
   recordGrantAnswer(campaign, project.workspaceKey, answer, at);
-  const covers = zaicodeAuditAutopilotGrantCovers(campaign, project.workspaceKey);
+  const covers = zaicodeAuditAutopilotGrantCovers(campaign, project.workspaceKey, at);
   return {
     covered: covers.covered,
     // A refusal says why in the reader's own words ("the operator paused ...").

@@ -1005,7 +1005,14 @@ test("T43: an executor session that went idle without answering does not hold th
   await h.service.step(AUTOPILOT_ID);
   assert.notEqual(state(), "REFUSED_TERMINAL");
 
+  // Silence counts from the last time the session was seen working, not from the handoff.
   active = false;
+  await h.service.step(AUTOPILOT_ID);
+  assert.notEqual(state(), "REFUSED_TERMINAL", "pre-fix: the first idle moment after hours of work ended the wait");
+  now = new Date(Date.parse(now) + 29 * 60_000).toISOString();
+  await h.service.step(AUTOPILOT_ID);
+  assert.notEqual(state(), "REFUSED_TERMINAL", "29 idle minutes are a pause");
+  now = new Date(Date.parse(now) + 60_000).toISOString();
   await h.service.step(AUTOPILOT_ID);
   assert.equal(state(), "REFUSED_TERMINAL", "30 idle minutes end the wait");
   for (let i = 0; i < 4 && h.directReviews.length < 2; i += 1) await h.service.step(AUTOPILOT_ID);
