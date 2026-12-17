@@ -46,6 +46,7 @@ import type {
 } from "./zcodeAgent.js";
 import { ZCODE_AGENT_RUNTIME_UNAVAILABLE_CODE } from "./zcodeAgent.js";
 import { formatTaskMetaModelSelectionFromSnapshot } from "./zcodeConfigOptions.js";
+import { terminalFailureReason } from "./zcodeTerminalFailureReason.js";
 
 const logger = createServiceLogger("zcode-task-index-syncer");
 
@@ -83,6 +84,8 @@ export interface ZCodeTaskIndexTerminalEvent {
   target: ZCodeAgentSessionTarget;
   /** v4 phase 终态映射：completedSuccess/completedInterrupted → turn.completed；error → turn.failed。 */
   kind: "turn.completed" | "turn.failed";
+  /** Why a failed turn failed, from the summary's last failure; absent on success. */
+  error?: string;
 }
 
 export interface ZCodeTaskIndexReadyEvent {
@@ -563,6 +566,7 @@ export function createZCodeTaskIndexSyncer(
     terminalEventEmitter.fire({
       target,
       kind: failed ? "turn.failed" : "turn.completed",
+      ...(failed ? { error: terminalFailureReason(summary) } : {}),
     });
     readyEventEmitter.fire({
       target,

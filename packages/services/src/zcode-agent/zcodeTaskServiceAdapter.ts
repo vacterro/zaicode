@@ -3158,6 +3158,7 @@ export function createZCodeTaskServiceAdapter(
             taskId,
             ...(inputId ? { inputId } : {}),
             outcome: terminal.kind === "turn.failed" ? "failed" : "succeeded",
+            ...(terminal.error ? { error: terminal.error } : {}),
           });
         });
     },
