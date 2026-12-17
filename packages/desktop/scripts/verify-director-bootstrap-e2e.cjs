@@ -1,6 +1,10 @@
 // DIRECTOR-ON bootstrap acceptance (SAIHANDOFF XXIX §4).
 //
-//   node packages/desktop/scripts/verify-director-bootstrap-e2e.cjs <ZAICODE.exe> [--receipt FILE] [--keep]
+//   node packages/desktop/scripts/verify-director-bootstrap-e2e.cjs <ZAICODE.exe> [--receipt FILE] [--keep] [--autopilot-off]
+//
+// --autopilot-off first switches the job queue's Autopilot off by its button
+// (T32): the Director's own review must start all the same, and the operator's
+// switch must stay off.
 //
 // The existing actual-executor harness submits an executor task BEFORE Director
 // is enabled, so it proves supervision of a task the operator already started.
@@ -51,6 +55,7 @@ const {
   startActualExecutorStub,
 } = require("./verify-director-actual-executor-e2e.cjs");
 const { openZaicodeDirector } = require("./zaicode-surface.cjs");
+const { storedAutopilot, switchAutopilotOff } = require("./director-operator-steps.cjs");
 
 // initWorkspace (shared with the actual-executor harness) names its
 // disposable project ActualExecutorRepo; the Director panel lists that name.
@@ -62,6 +67,7 @@ const DIRECTOR_MODEL_OPTION = `${STUB_PROVIDER_ID}/${DIRECTOR_MODEL_ID}`;
 // genuinely in flight (its model answer is held by the stub for this long).
 const MID_REVIEW_RESTART = process.argv.includes("--mid-review-restart");
 const MID_REVIEW_RESTART_DELAY_MS = 60_000;
+const AUTOPILOT_OFF = process.argv.includes("--autopilot-off");
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const option = (name) => {
@@ -236,6 +242,7 @@ async function main() {
     assert.equal(sessionsBefore.filter((session) => !session.id.startsWith("director-a3-")).length, 0,
       "the visible conversation is empty: no ordinary session exists before Director is enabled");
 
+    if (AUTOPILOT_OFF) await switchAutopilotOff(page, profile);
     const panel = await openDirectorPanel(page);
     const projectLabel = panel.locator("label", { hasText: PROJECT_NAME });
     const labelDeadline = Date.now() + 60_000;
@@ -550,6 +557,8 @@ async function main() {
     receipt.checks.directorDiscoveredDefect = true;
     receipt.checks.directorDeliveredHandoffs = true;
     receipt.checks.directorEnteredVerifiedWatching = true;
+    receipt.observations.storedAutopilot = storedAutopilot(profile);
+    if (AUTOPILOT_OFF) assert.equal(receipt.observations.storedAutopilot, "0", "the operator's Autopilot: off is untouched");
     assert.deepEqual(appHandle.pageErrors ?? [], [], "zero uncaught page errors");
     receipt.pass = true;
   } catch (error) {
