@@ -1,7 +1,7 @@
 /** AI Director controls and reports backed by the durable A3 Quick3 service. */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { DesktopCommandIds } from "@zcode/shared";
+import { DesktopCommandIds, isZaicodeProductMode } from "@zcode/shared";
 import type {
   ZaicodeAuditAutopilotCampaign,
   ZaicodeAuditCampaign,
@@ -17,7 +17,6 @@ import {
 import { Button } from "@/components/ui/button.js";
 import { useServices } from "@/hooks/useServices.js";
 import { useSettings } from "@/hooks/useSettingService.js";
-import { isZaicodeProductMode } from "@zcode/shared";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { aiDirectorStrings } from "../../i18n/aiDirectorStrings.js";
 import { directorShownLifecycle, zaicodeAuditAutopilotIsLive } from "../zaicodeAuditAutopilotView.js";
