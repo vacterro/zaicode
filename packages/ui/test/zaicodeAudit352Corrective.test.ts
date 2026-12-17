@@ -13,11 +13,6 @@ import {
   getSessionClickStartedAt,
   clearSessionClick,
 } from "../src/lib/sessionOpenArmsTelemetry.js";
-import {
-  useZaicodePendingCommand,
-  useZaicodeFreshSession,
-} from "../src/zaicode/zaicodeSaipen.js";
-import { useZaicodeActionIntents } from "../src/zaicode/zaicodeActionIntent.js";
 import { pendingCommandRegistry } from "../src/v4/pendingCommandRegistry.js";
 import { useZaicodeMainSessions, zaicodeMainSessionIdOf } from "../src/zaicode/zaicodeMainSession.js";
 import type {
@@ -181,65 +176,6 @@ test("RED-05: Active pane survives LRU eviction while unheld prefetches are evic
 
   pane.release();
   layer.dispose();
-});
-
-test("RED-06: Helper timeout removes residue from useZaicodePendingCommand and isolates subsequent intents", async () => {
-  useZaicodeFreshSession.getState().reset();
-  useZaicodeActionIntents.getState().reset();
-
-  const wsPath = "/test/workspace/helper-timeout";
-
-  // 1. Create helper intent SAIWIKI
-  const intentWiki = useZaicodeActionIntents.getState().createIntent({
-    workspacePath: wsPath,
-    destination: "helper",
-    action: { command: "wiki", role: "WIKI" },
-    command: "saipen sub saiwiki",
-  });
-
-  useZaicodeFreshSession.getState().open(
-    wsPath,
-    undefined,
-    "saipen sub saiwiki",
-    { command: "wiki", role: "WIKI" },
-    null,
-    intentWiki.id,
-  );
-
-  assert.equal(useZaicodeFreshSession.getState().currentId, 1);
-  assert.equal(useZaicodePendingCommand.getState().peek(wsPath)?.command, "saipen sub saiwiki");
-
-  // 2. Queue SAIHUNT before timeout
-  const intentHunt = useZaicodeActionIntents.getState().createIntent({
-    workspacePath: wsPath,
-    destination: "helper",
-    action: { command: "hunt", role: "HUNT" },
-    command: "saipen sub saihunt",
-  });
-
-  useZaicodeFreshSession.getState().open(
-    wsPath,
-    undefined,
-    "saipen sub saihunt",
-    { command: "hunt", role: "HUNT" },
-    null,
-    intentHunt.id,
-  );
-
-  // 3. Trigger timeout on current fresh session (SAIWIKI)
-  useZaicodeFreshSession.getState().advance();
-
-  // SAIWIKI intent must be rejected
-  const wikiAfter = useZaicodeActionIntents.getState().intents[intentWiki.id];
-  assert.equal(wikiAfter.state, "REJECTED");
-
-  // Next session (SAIHUNT) should be current
-  assert.equal(useZaicodeFreshSession.getState().currentId, 2);
-
-  // CRITICAL: The pending command for SAIWIKI must NOT be handed out to SAIHUNT!
-  const huntCommand = useZaicodePendingCommand.getState().peek(wsPath);
-  assert.notEqual(huntCommand?.command, "saipen sub saiwiki");
-  assert.equal(huntCommand?.command, "saipen sub saihunt");
 });
 
 test("RED-07: Clean slate correctness: already_running is not counted as cancelledCommands", async () => {

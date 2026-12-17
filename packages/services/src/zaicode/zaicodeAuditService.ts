@@ -190,8 +190,6 @@ interface SmartSettings {
   /** T-737: explicit global Reviewer mode; null keeps the legacy autoAudits rung. */
   reviewerMode: ZaicodeReviewerMode | null;
   reviewerLastEnabledMode: ZaicodeReviewerEnabledMode | null;
-  /** T-628: automatic SubSAIPEN collect; OFF unless the operator turns it on. */
-  autoCollect: boolean;
   maxCycles: number;
   runId: string | null;
   /**
@@ -609,8 +607,6 @@ export class ZaicodeAuditService implements IZaicodeAuditService {
       autoAudits: raw?.autoAudits !== false,
       reviewerMode: normalizeZaicodeReviewerMode(raw?.reviewerMode) ?? null,
       reviewerLastEnabledMode: normalizeZaicodeReviewerEnabledMode(raw?.reviewerLastEnabledMode) ?? null,
-      // T-628: an older settings file has no such field and means OFF.
-      autoCollect: (raw as { autoCollect?: unknown } | null)?.autoCollect === true,
       maxCycles,
       runId: typeof raw?.runId === "string" && raw.runId ? raw.runId : null,
       autoWaves: (raw as { autoWaves?: unknown } | null)?.autoWaves !== false,
@@ -1731,7 +1727,6 @@ export class ZaicodeAuditService implements IZaicodeAuditService {
     autoAudits: boolean;
     reviewerMode: ZaicodeReviewerMode | null;
     reviewerLastEnabledMode: ZaicodeReviewerEnabledMode | null;
-    autoCollect: boolean;
     maxCycles: number;
     runId: string | null;
     autoWaves: boolean;
@@ -2359,13 +2354,6 @@ export class ZaicodeAuditService implements IZaicodeAuditService {
     return { autoAudits: enabled };
   }
 
-  async setAutoCollect(enabled: boolean): Promise<{ autoCollect: boolean }> {
-    // T-628: Collect has its own switch. Turning AUTO off, or turning this off,
-    // never touches goal continuation, retry or the A3 admission above.
-    ZaicodeAuditService.writeJsonAtomic(this.settingsPath(), { ...this.readSmartSettings(), autoCollect: enabled });
-    return { autoCollect: enabled };
-  }
-
   async setProjectAutoSettings(
     workspaceKey: string,
     patch: Partial<ZaicodeAutoPolicy> | null,
@@ -2377,7 +2365,7 @@ export class ZaicodeAuditService implements IZaicodeAuditService {
         field === "maxCycles" ? typeof value !== "number" || !Number.isInteger(value) :
           field === "reviewerMode" ? normalizeZaicodeReviewerMode(value) === undefined :
             field === "reviewerLastEnabledMode" ? normalizeZaicodeReviewerEnabledMode(value) === undefined :
-              !["smartMode", "autoAudits", "autoCollect"].includes(field) || typeof value !== "boolean")))
+              !["smartMode", "autoAudits"].includes(field) || typeof value !== "boolean")))
       throw new Error("Invalid project AUTO settings.");
     const current = this.readSmartSettings();
     if (patch && !Object.hasOwn(current.autoProjects, key) && Object.keys(current.autoProjects).length >= 200)

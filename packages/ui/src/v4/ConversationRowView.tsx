@@ -761,9 +761,6 @@ const UserInputAttachmentList = memo(function UserInputAttachmentList({
           openInFileManager: platform?.openInFileManager
             ? (path) => platform.openInFileManager(path)
             : undefined,
-          registerSaipenSource: platform?.registerSaipenSource
-            ? (request) => platform.registerSaipenSource!(request)
-            : undefined,
           notify: (message, variant) => toast(message, { variant }),
         },
         (id, values) => intl.formatMessage({ id }, values),

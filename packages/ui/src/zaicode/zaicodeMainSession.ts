@@ -1,16 +1,13 @@
 import { create } from "zustand";
-import type { ZaicodePersistentRole } from "./zaicodeSessionRoles.js";
 
 /**
  * ZAICODE MAIN session ("iron slot") per project.
  *
  * Every project has one MAIN session: the place where the work starts and is
- * planned (START / STEP / planning commands). Other sessions of the project
- * are side slots — parallel helpers such as subSaipens (WIKI, TRANSL, TEST,
- * HUNT) that can run next to MAIN without touching its work.
+ * planned. Other sessions of the project are side slots that can run next to
+ * MAIN without touching its work.
  *
- * - START (from a draft or a running session) makes the session it runs in
- *   the MAIN session; so does the first STEP/INIT in a project without MAIN.
+ * - The project row START makes the fresh session it opens the MAIN session.
  * - "Make MAIN" / "Unset MAIN" in the session context menu changes it by hand.
  * - The sidebar pins MAIN first in the project list with a ◆ marker; the
  *   project row's ◆ button opens it (or starts a new MAIN when there is none).
@@ -209,186 +206,6 @@ if (typeof window !== "undefined") {
     useZaicodeMainSessions.setState({ byWorkspace: load().byWorkspace });
   });
 }
-
-interface ModeAction {
-  command: string;
-  description: string;
-  hint: string;
-}
-
-export type ZaicodeModeAction = ModeAction &
-  (
-    | { kind: "core"; ownership: "main"; parallel: false; role?: never }
-    | { kind: "subSaipen"; ownership: "helper"; parallel: boolean; role: ZaicodePersistentRole }
-  );
-
-/**
- * SubSaipen and Core modes offered in the composer strip.
- * Normal click triggers the canonical Core command in MAIN;
- * Shift+Click triggers the persistent subSaipen role in a helper session
- * when a supported role exists.
- */
-export interface ZaicodeSaipenMode {
-  label: string;
-  defaultAction: ZaicodeModeAction;
-  shiftAction?: ZaicodeModeAction;
-}
-
-export function resolveZaicodeModeAction(
-  mode: { defaultAction: ZaicodeModeAction; shiftAction?: ZaicodeModeAction },
-  shiftKey: boolean,
-): ZaicodeModeAction {
-  if (shiftKey && mode.shiftAction) {
-    return mode.shiftAction;
-  }
-  return mode.defaultAction;
-}
-
-export function formatZaicodeModeTooltip(
-  mode: {
-    label: string;
-    defaultAction: ZaicodeModeAction;
-    shiftAction?: ZaicodeModeAction;
-  },
-  fmt?: (id: string, values?: Record<string, string | number>) => string,
-): string {
-  if (mode.shiftAction) {
-    if (fmt) {
-      return fmt("zaicode.modeTooltip.withShift", {
-        label: mode.label,
-        core: mode.defaultAction.description,
-        command: mode.defaultAction.command,
-        helper: mode.shiftAction.description,
-        helperCommand: mode.shiftAction.command,
-      });
-    }
-    return `${mode.label}\nClick: ${mode.defaultAction.description} (${mode.defaultAction.command}; MAIN)\nShift+Click: ${mode.shiftAction.description} (${mode.shiftAction.command}; helper, OUTBOX)`;
-  }
-  if (fmt) {
-    return fmt("zaicode.modeTooltip.coreOnly", {
-      label: mode.label,
-      core: mode.defaultAction.description,
-      command: mode.defaultAction.command,
-    });
-  }
-  return `${mode.label}\nClick: ${mode.defaultAction.description} (${mode.defaultAction.command}; MAIN)`;
-}
-
-export const ZAICODE_SAIPEN_MODES: readonly ZaicodeSaipenMode[] = [
-  {
-    label: "WIKI",
-    defaultAction: {
-      command: "qq",
-      kind: "core",
-      description: "Core WIKI",
-      hint: "Core WIKI — prepare saiwiki package",
-      parallel: false,
-      ownership: "main",
-    },
-    shiftAction: {
-      command: "saiwiki",
-      kind: "subSaipen",
-      role: "WIKI",
-      description: "persistent SAIWIKI",
-      hint: "Wikier — saiwiki: write and refresh documentation",
-      parallel: true,
-      ownership: "helper",
-    },
-  },
-  {
-    label: "TRANSL",
-    defaultAction: {
-      command: "saipen translate",
-      kind: "core",
-      description: "Core TRANSLATE",
-      hint: "Core TRANSLATE — saipen translate",
-      parallel: false,
-      ownership: "main",
-    },
-    shiftAction: {
-      command: "saitranslate",
-      kind: "subSaipen",
-      role: "TRANSL",
-      description: "persistent SAITRANSLATE",
-      hint: "Translator — saitranslate: translate docs and UI strings",
-      parallel: true,
-      ownership: "helper",
-    },
-  },
-  {
-    label: "TEST",
-    defaultAction: {
-      command: "tt",
-      kind: "core",
-      description: "Core TEST",
-      hint: "Core TEST — tt: run the declared suite, read-only",
-      parallel: false,
-      ownership: "main",
-    },
-    shiftAction: {
-      command: "saitest",
-      kind: "subSaipen",
-      role: "TEST",
-      description: "persistent SAITEST",
-      hint: "Tester — saitest: independently reproduce and verify",
-      parallel: true,
-      ownership: "helper",
-    },
-  },
-  {
-    label: "HUNT",
-    defaultAction: {
-      command: "hh",
-      kind: "core",
-      description: "Core HUNT",
-      hint: "Hunter — hh: autonomous defect/improvement scan",
-      parallel: false,
-      ownership: "main",
-    },
-    shiftAction: {
-      command: "saihunt",
-      kind: "subSaipen",
-      role: "HUNT",
-      description: "persistent SAIHUNT",
-      hint: "Hunter — saihunt: find bugs and weak spots",
-      parallel: true,
-      ownership: "helper",
-    },
-  },
-  {
-    label: "AUDIT",
-    defaultAction: {
-      command: "aa",
-      kind: "core",
-      description: "Core AUDIT",
-      hint: "Auditor — aa: dry audit, records findings, never fixes",
-      parallel: false,
-      ownership: "main",
-    },
-  },
-  {
-    label: "CLEAN",
-    defaultAction: {
-      command: "saipen clean",
-      kind: "core",
-      description: "Core CLEAN",
-      hint: "Cleaner — saipen clean: remove junk, tidy the tree",
-      parallel: false,
-      ownership: "main",
-    },
-  },
-  {
-    label: "CREW",
-    defaultAction: {
-      command: "sc",
-      kind: "core",
-      description: "Core CREW",
-      hint: "Crew — sc: serial full-platoon convergence circuit",
-      parallel: false,
-      ownership: "main",
-    },
-  },
-];
 
 /** Moves the MAIN session (when present) to the front of a project's session list. */
 export function pinZaicodeMainFirst<T extends { taskId: string }>(

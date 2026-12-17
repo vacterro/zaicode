@@ -33,7 +33,6 @@ import { useComposerToolbarFit } from "@/prompt-editor/useComposerToolbarFit.js"
 import { useComposerDensity } from "@/prompt-editor/useComposerDensity.js";
 import { ZaicodeSaipenControls } from "@/prompt-editor/ZaicodeSaipenControls.js";
 import { ZaicodeComposerMenuProvider } from "@/prompt-editor/zaicodeComposerMenuEntries.js";
-import { ZaicodeSubOutboxChip } from "@/zaicode/ZaicodeSubOutboxChip.js";
 import { ZaicodeDirectorComposerChip } from "@/zaicode/ZaicodeDirectorComposerChip.js";
 import { readZaicodeActiveEngine, readZaicodeEnginesState } from "@/zaicode/zaicodeEngines.js";
 import { routeZaicodeSubscriptionPrompt } from "@/zaicode/zaicodeSubscriptionRoute.js";
@@ -285,8 +284,7 @@ export function ChatPromptEditor({
     [onSubmit, resolvedInputApiRef, routeToSubscriptionEngine],
   );
 
-  // SRC-112: the one way the SAIPEN strip and the SubSaipen OUTBOX send a
-  // command into this composer. A draft the person is already typing into is
+  // SRC-112: the one way the SAIPEN strip sends a command into this composer. A draft the person is already typing into is
   // never overwritten.
   const sendProjectCommand = useCallback(
     (command: string) => {
@@ -514,28 +512,16 @@ export function ChatPromptEditor({
                   onDirectCommand={onDirectCommand}
                   queueCount={queueCount}
                   quietMenuSlot={quietMenuSlot}
-                  // OUTBOX 跟随 SAIPEN 动作排列，不能在发送工具栏中独占一条空白行。
                   endActions={
-                    <>
-                      <ZaicodeDirectorComposerChip
-                        workspacePath={workspacePath}
-                        workspaceIdentity={workspaceIdentity}
-                        sessionId={taskId}
-                        disabled={
-                          disabled ||
-                          (onDirectCommand ? false : submitDisabled || submitting || hasEditorText)
-                        }
-                      />
-                      <ZaicodeSubOutboxChip
-                        workspacePath={workspacePath}
-                        workspaceIdentity={workspaceIdentity}
-                        disabled={
-                          disabled ||
-                          (onDirectCommand ? false : submitDisabled || submitting || hasEditorText)
-                        }
-                        onCommand={handleProjectCommand}
-                      />
-                    </>
+                    <ZaicodeDirectorComposerChip
+                      workspacePath={workspacePath}
+                      workspaceIdentity={workspaceIdentity}
+                      sessionId={taskId}
+                      disabled={
+                        disabled ||
+                        (onDirectCommand ? false : submitDisabled || submitting || hasEditorText)
+                      }
+                    />
                   }
                 />
               </>

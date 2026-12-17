@@ -20,10 +20,8 @@ import {
 } from "./zaicodeRetryPolicy.js";
 import { useZaicodeLiveRuns } from "./zaicodeLiveRuns.js";
 import { useZaicodeUiPrefs } from "./zaicodeUiPrefs.js";
-import { type ZaicodeSubOutboxSnapshot } from "./useZaicodeSubOutbox.js";
 import {
   resolveWorkspaceKey,
-  resolveZaicodeAutoPolicy,
   getRouteHealth,
   permitHalfOpenProbe,
   relinquishHalfOpenProbe,
@@ -39,7 +37,6 @@ import {
   type ZaicodeHostExecutionLeaseState,
 } from "@zcode/shared";
 import { useOptionalBaseWorkspaceServices } from "@/hooks/useWorkspaceServices.js";
-import { zaicodeOutboxCollectGuard, type ZaicodeOutboxCollectGuard } from "./zaicodeSubOutbox.js";
 import {
   claimZaicodeRecovery,
   releaseZaicodeRecovery,
@@ -106,8 +103,6 @@ import { readZaicodeLocalServices } from "./home/zaicodeHomeFeed.js";
 import {
   pickZaicodeBackgroundInvalidRequestSessions,
 } from "./zaicodeInvalidRequestRecovery.js";
-import { acquireHostOutboxReadModel, zaicodeCanDispatchCollect } from "./zaicodeHostOutbox.js";
-import { useZaicodeAuditStore } from "./zaicodeAuditStore.js";
 
 /**
  * T-505: Single canonical background supervisor for ALL automatic dispatches.
@@ -118,7 +113,6 @@ import { useZaicodeAuditStore } from "./zaicodeAuditStore.js";
  * - P2: Resume interrupted current MAIN work when safely eligible (turn retry & crash recovery)
  * - P3: Execute previously accepted user queue items in FIFO (queue retry)
  * - P4/P5: Auto Goal continuation
- * - P6: Collect ready SubSAIPEN OUTBOX packages
  * - P7: Other eligible maintenance or discovery work
  * - P8: QUIESCENT, no pointless token consumption
  */
@@ -150,13 +144,6 @@ export interface ZaicodeProjectIdleClassification {
   recoveryInProgress: boolean;
   autoGoalEligible: boolean;
   queueReady: boolean;
-  collectReady: boolean;
-  /**
-   * T-628: a ready OUTBOX package may be dispatched right now (no primary work,
-   * no recovery, no known blocker). Explicitly separate from `collectReady`,
-   * which stays a "packages wait in the OUTBOX" fact and never project work.
-   */
-  collectEligible?: boolean;
 }
 
 export type ZaicodeSessionRecoveryStatus =
@@ -689,7 +676,6 @@ export function classifyZaicodeProjectIdle(
   projectDisabled: boolean,
   autoGoalOn: boolean,
   haltAll: boolean,
-  outbox: ZaicodeSubOutboxSnapshot | null,
 ): ZaicodeProjectIdleClassification {
   const ownSessions = sessions.filter((s) => s.projectKey === projectKey);
   if (ownSessions.length === 0) {
@@ -702,7 +688,6 @@ export function classifyZaicodeProjectIdle(
       recoveryInProgress: false,
       autoGoalEligible: false,
       queueReady: false,
-      collectReady: false,
     };
   }
 
@@ -718,7 +703,6 @@ export function classifyZaicodeProjectIdle(
       recoveryInProgress: false,
       autoGoalEligible: false,
       queueReady: false,
-      collectReady: false,
     };
   }
 
@@ -733,7 +717,6 @@ export function classifyZaicodeProjectIdle(
       recoveryInProgress: false,
       autoGoalEligible: false,
       queueReady: false,
-      collectReady: false,
     };
   }
   if (haltAll) {
@@ -746,7 +729,6 @@ export function classifyZaicodeProjectIdle(
       recoveryInProgress: false,
       autoGoalEligible: false,
       queueReady: false,
-      collectReady: false,
     };
   }
   if (mainSession.manuallyStopped || isZaicodeAutoRetryStoppedForSession(mainSession.sessionId)) {
@@ -759,7 +741,6 @@ export function classifyZaicodeProjectIdle(
       recoveryInProgress: false,
       autoGoalEligible: false,
       queueReady: false,
-      collectReady: false,
     };
   }
 
@@ -775,7 +756,6 @@ export function classifyZaicodeProjectIdle(
       recoveryInProgress: false,
       autoGoalEligible: false,
       queueReady: false,
-      collectReady: false,
     };
   }
 
@@ -794,7 +774,6 @@ export function classifyZaicodeProjectIdle(
       recoveryInProgress: false,
       autoGoalEligible: false,
       queueReady: false,
-      collectReady: false,
     };
   }
 
@@ -823,7 +802,6 @@ export function classifyZaicodeProjectIdle(
       recoveryInProgress: false,
       autoGoalEligible: false,
       queueReady: false,
-      collectReady: false,
     };
   }
 
@@ -841,8 +819,7 @@ export function classifyZaicodeProjectIdle(
           recoveryInProgress: false,
           autoGoalEligible: false,
           queueReady: false,
-          collectReady: false,
-        };
+          };
       }
       if (plan?.action === "block") {
         const state: ZaicodeProjectIdleState =
@@ -864,8 +841,7 @@ export function classifyZaicodeProjectIdle(
           recoveryInProgress: false,
           autoGoalEligible: false,
           queueReady: false,
-          collectReady: false,
-        };
+          };
       }
       if (plan?.action === "wait") {
         const isQuota = isZaicodeQuotaWall(recoverableSession.sessionId);
@@ -878,8 +854,7 @@ export function classifyZaicodeProjectIdle(
           recoveryInProgress: false,
           autoGoalEligible: false,
           queueReady: false,
-          collectReady: false,
-        };
+          };
       }
       if (!zaicodeReplayRecoveryAllowsContinuation(recoverableSession)) {
         return {
@@ -891,8 +866,7 @@ export function classifyZaicodeProjectIdle(
           recoveryInProgress: false,
           autoGoalEligible: false,
           queueReady: false,
-          collectReady: false,
-        };
+          };
       }
     }
 
@@ -906,7 +880,6 @@ export function classifyZaicodeProjectIdle(
       recoveryInProgress,
       autoGoalEligible: false,
       queueReady: false,
-      collectReady: false,
     };
   }
 
@@ -924,7 +897,6 @@ export function classifyZaicodeProjectIdle(
       recoveryInProgress: false,
       autoGoalEligible: false,
       queueReady: true,
-      collectReady: false,
     };
   }
 
@@ -946,28 +918,8 @@ export function classifyZaicodeProjectIdle(
         recoveryInProgress: false,
         autoGoalEligible: true,
         queueReady: false,
-        collectReady: false,
       };
     }
-  }
-
-  // P6: SubSAIPEN collect eligible
-  const collectReady = Boolean(outbox && outbox.counts.ready > 0);
-  if (collectReady) {
-    return {
-      projectKey,
-      state: "QUIESCENT_ELIGIBLE",
-      reason: "SubSAIPEN packages ready for collection",
-      mainSessionId: mainSession.sessionId,
-      hasExecutablePrimaryWork: false,
-      recoveryInProgress: false,
-      autoGoalEligible: false,
-      queueReady: false,
-      // T-628: a READY OUTBOX package is an explicit user action, not
-      // evidence that this project is running background work.
-      collectReady: false,
-      collectEligible: true,
-    };
   }
 
   // No work
@@ -980,7 +932,6 @@ export function classifyZaicodeProjectIdle(
     recoveryInProgress: false,
     autoGoalEligible: false,
     queueReady: false,
-    collectReady: false,
   };
 }
 
@@ -1354,69 +1305,6 @@ export async function dispatchBackgroundRecovery(options: DispatchBackgroundReco
     await admission.release();
     inFlight.delete(brief.sessionId);
   }
-}
-
-export interface DispatchCollectOptions {
-  projectKey: string;
-  project: { path: string; identity?: string; hasSaipen?: boolean; disabled: boolean };
-  outbox: ZaicodeSubOutboxSnapshot;
-  mainSessionId: string | null;
-  handle?: Pick<ZaicodeProjectContinueHandle, "send"> | null;
-  guard?: ZaicodeOutboxCollectGuard;
-  signal?: AbortSignal;
-  sweepGeneration?: number;
-}
-
-/**
- * P6: SubSAIPEN collect.
- * GUARANTEE: Never reports success without host ACK; preserves generations on refusal.
- */
-export async function dispatchCollect(options: DispatchCollectOptions): Promise<string[]> {
-  const { projectKey, project, outbox, mainSessionId } = options;
-  if (!mainSessionId) {
-    logger.warn("[zaicode] background collect: no main session for project", { projectKey });
-    return [];
-  }
-  const handle = options.handle ?? zaicodeContinueHandleFor({
-    key: projectKey,
-    path: project.path,
-    ...(project.identity ? { identity: project.identity } : {}),
-  });
-  if (!handle) {
-    logger.warn("[zaicode] background collect: no continue handle for project", { projectKey });
-    return [];
-  }
-  const workspaceKey = resolveWorkspaceKey({ workspacePath: project.path, workspaceIdentity: project.identity });
-  const guard = options.guard ?? zaicodeOutboxCollectGuard;
-
-  const send = async (command: string): Promise<boolean> => {
-    const commandId = `collect-${workspaceKey}-${Date.now()}`;
-    const admission = await admitHostExecutionLease(projectKey, mainSessionId, commandId, options.sweepGeneration ?? 0);
-    if (!admission) {
-      logger.warn("[zaicode] background collect held: host execution admission refused", { projectKey });
-      return false;
-    }
-    try {
-      await handle.send(mainSessionId, { kind: "text", text: command }, {
-        idleOnly: true,
-        commandId,
-        inputProvenance: {
-          origin: "agent_runtime",
-          source: "subsaipen_collect",
-          producerId: "zaicode-background-supervisor",
-        },
-      });
-      await admission.accepted();
-      return true;
-    } catch (error) {
-      logger.warn("[zaicode] background collect send rejected or failed", { projectKey, command, error });
-      return false;
-    } finally {
-      await admission.release();
-    }
-  };
-
-  return guard.collect(workspaceKey, outbox.packages, send);
 }
 
 export interface DispatchQueueRetryOptions {
@@ -2305,19 +2193,6 @@ export function useZaicodeBackgroundSupervisor(): void {
                 if (sweepController?.signal.aborted) return;
                 const autoGoalOn = zaicodeAutoGoalEnabled(autoGoalState, projectKey);
                 const ownSessions = briefs.filter((s) => s.projectKey === projectKey);
-                // T-565: discover OUTBOX from a Host-owned read model driven by
-                // this sweep -- no mounted ChatPromptEditor, no visibility gate.
-                let outbox: ZaicodeSubOutboxSnapshot | null = null;
-                try {
-                  const model = acquireHostOutboxReadModel(project.path, fileService, globalThis, project.identity);
-                  outbox = await model.readOnce();
-                } catch (error) {
-                  logger.warn("[zaicode] background supervisor: host OUTBOX read failed", {
-                    projectKey,
-                    error,
-                  });
-                }
-
                 // Verified Probe execution: check if any session in cooldown has reached its scheduled probe time.
                 // If a failed session lacks a scheduled probe, schedule it headlessly without requiring component mount.
                 const now = Date.now();
@@ -2364,7 +2239,6 @@ export function useZaicodeBackgroundSupervisor(): void {
                   project.disabled,
                   autoGoalOn,
                   retryLedger.halted,
-                  outbox,
                 );
 
                 // P0/P1: Primary work running or waiting
@@ -2420,30 +2294,6 @@ export function useZaicodeBackgroundSupervisor(): void {
                     autoGoalOn,
                     halted: retryLedger.halted,
                     liveRuns,
-                    signal: sweepController?.signal,
-                    sweepGeneration: sweepGen,
-                  });
-                  return;
-                }
-
-                // P6: SubSAIPEN collect. T-628: automatic collect has its own
-                // persisted preference (default OFF, per-project override) and
-                // is independent of Auto Goal / Auto Retry / AUTO continuation.
-                // The context-menu COLLECT button stays the explicit route.
-                const autoSettings = useZaicodeAuditStore.getState();
-                const autoPolicy = resolveZaicodeAutoPolicy(autoSettings, projectKey);
-                const collectAllowed = zaicodeCanDispatchCollect({
-                  workspaceKey: projectKey,
-                  smartMode: autoPolicy.smartMode,
-                  autoCollect: autoPolicy.autoCollect,
-                  manual: false,
-                });
-                if (classification.collectEligible === true && outbox && collectAllowed) {
-                  await dispatchCollect({
-                    projectKey,
-                    project,
-                    outbox,
-                    mainSessionId: classification.mainSessionId,
                     signal: sweepController?.signal,
                     sweepGeneration: sweepGen,
                   });

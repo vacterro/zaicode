@@ -10,7 +10,10 @@ import {
   isZaicodeClearInFlight,
   useZaicodeAfterClear,
   useZaicodeClearSession,
+  deliverZaicodePendingCommand,
+  hasZaicodePendingCommand,
   useZaicodeFreshSession,
+  useZaicodePendingCommand,
   useZaicodeSaipenRefresh,
   useZaicodeSaipenStore,
   zaicodeClearFailureCopy,
@@ -124,6 +127,19 @@ export function ZaicodeSaipenControls({
     const command = takeAfterClear(sessionId);
     if (command) sendWork(command);
   }, [afterClear, disabled, sendWork, sessionId, takeAfterClear]);
+
+  // The project row START opens a fresh draft and queues `cc` for it: this
+  // composer sends it once it can submit and the shell has finished the switch.
+  // A refused send puts the command back for the next attempt.
+  const pendingTarget = { workspaceIdentity, sessionId: sessionId ?? null };
+  const hasPending = useZaicodePendingCommand((state) =>
+    hasZaicodePendingCommand(state, workspacePath, pendingTarget),
+  );
+  const freshRequestOpen = useZaicodeFreshSession((state) => state.request !== null);
+  useEffect(() => {
+    if (!hasPending || disabled || freshRequestOpen) return;
+    deliverZaicodePendingCommand(workspacePath, { workspaceIdentity, sessionId: sessionId ?? null }, onCommand);
+  }, [disabled, freshRequestOpen, hasPending, onCommand, sessionId, workspaceIdentity, workspacePath]);
 
   const clearMode = useZaicodeUiPrefs((state) => state.clearMode);
   const requestClear = useZaicodeClearSession((state) => state.clear);

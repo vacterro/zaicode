@@ -89,10 +89,6 @@ import type {
   SaveCliMcpToUserDirectoryRequest,
   SaveFileRequest,
   SaveFileResult,
-  RegisterSaipenSourceRequest,
-  RegisterSaipenSourceResult,
-  CollectSaipenProducerRequest,
-  CollectSaipenProducerResult,
   WriteClipboardFilesResult,
   PrintPageToPdfResult,
   SSHConfigAliasOption,
@@ -344,16 +340,6 @@ contextBridge.exposeInMainWorld("zcode", {
   /** 通过 main process 的原生另存为对话框明确落盘 */
   saveFile: (payload: SaveFileRequest): Promise<SaveFileResult> =>
     ipcRenderer.invoke(PlatformChannels.SaveFile, payload),
-  /** T-640: 把操作员的文件注册为项目 SAIPEN 收据（原始字节，固定 argv） */
-  registerSaipenSource: (
-    request: RegisterSaipenSourceRequest,
-  ): Promise<RegisterSaipenSourceResult> =>
-    ipcRenderer.invoke(PlatformChannels.RegisterSaipenSource, request),
-  /** T-635: 运行项目规范 collect 并返回机器可读终态 */
-  collectSaipenProducer: (
-    request: CollectSaipenProducerRequest,
-  ): Promise<CollectSaipenProducerResult> =>
-    ipcRenderer.invoke(PlatformChannels.CollectSaipenProducer, request),
   writeClipboardText: (text: string): Promise<void> =>
     ipcRenderer.invoke(PlatformChannels.WriteClipboardText, text),
   pasteIntoFocused: (): Promise<void> => ipcRenderer.invoke(PlatformChannels.PasteIntoFocused),

@@ -71,10 +71,6 @@ import type {
   CreateTempTextAttachmentResult,
   SaveFileRequest,
   SaveFileResult,
-  RegisterSaipenSourceRequest,
-  RegisterSaipenSourceResult,
-  CollectSaipenProducerRequest,
-  CollectSaipenProducerResult,
   WriteClipboardFilesResult,
   PrintPageToPdfResult,
   OpenInEditorOptions,
@@ -215,10 +211,6 @@ export const PlatformChannels = {
   CreateTempTextAttachment: "zcode:create-temp-text-attachment",
   /** Renderer → Main：通过原生另存为对话框保存文件 */
   SaveFile: "zcode:save-file",
-  /** T-640: Renderer → Main：把操作员的文件注册为项目 SAIPEN 收据（原始字节） */
-  RegisterSaipenSource: "zcode:register-saipen-source",
-  /** T-635: Renderer → Main：运行项目规范 collect 并返回机器可读终态 */
-  CollectSaipenProducer: "zcode:collect-saipen-producer",
   WriteClipboardText: "zcode:write-clipboard-text",
   /** T-826: Renderer → Main: the browser's own paste into the focused field of the sender. */
   PasteIntoFocused: "zcode:paste-into-focused",
@@ -905,14 +897,6 @@ export interface PlatformChannelMap {
   [PlatformChannels.SaveFile]: {
     request: SaveFileRequest;
     response: SaveFileResult;
-  };
-  [PlatformChannels.RegisterSaipenSource]: {
-    request: RegisterSaipenSourceRequest;
-    response: RegisterSaipenSourceResult;
-  };
-  [PlatformChannels.CollectSaipenProducer]: {
-    request: CollectSaipenProducerRequest;
-    response: CollectSaipenProducerResult;
   };
   [PlatformChannels.WriteClipboardText]: {
     request: string;

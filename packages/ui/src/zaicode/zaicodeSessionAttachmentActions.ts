@@ -23,8 +23,7 @@ export type ZaicodeAttachmentActionId =
   | "saveAs"
   | "copyFile"
   | "reveal"
-  | "copyPath"
-  | "registerSaipen";
+  | "copyPath";
 
 /** The text preview is capped the same way the file viewer caps a file. */
 export const ZAICODE_ATTACHMENT_PREVIEW_MAX_BYTES = 256 * 1024;
@@ -83,10 +82,6 @@ export function zaicodeAttachmentActions(
   // Bytes can always be written out through the native Save As dialog.
   if (input.bytes > 0 || hasPath) actions.push("saveAs");
   if (hasPath) actions.push("reveal");
-  // T-640: an operator file that lives on the Host and belongs to a project can
-  // be registered with that project's SAIPEN authority through the original-byte
-  // transport. A pasted artifact has no path, so the action is absent, not broken.
-  if (hasPath && input.workspacePath) actions.push("registerSaipen");
   return actions;
 }
 
@@ -112,11 +107,6 @@ export interface ZaicodeAttachmentActionDeps {
   writeClipboardFiles?: (paths: readonly string[]) => Promise<{ success: boolean; files?: number; error?: string }>;
   writeClipboardText?: (text: string) => Promise<void>;
   openInFileManager?: (path: string) => Promise<{ success: boolean; error?: string }>;
-  /** T-640: the Host runs the fixed SAIPEN capture argv; absent on Web. */
-  registerSaipenSource?: (request: {
-    workspacePath: string;
-    filePath: string;
-  }) => Promise<{ ok: boolean; receipt?: string; code?: string; detail?: string }>;
   notify?: (message: string, variant: "info" | "warning") => void;
 }
 
@@ -260,34 +250,6 @@ export async function dispatchZaicodeAttachmentAction(
         }
         return done(true, `Opened the folder for ${name}`, "zaicode.attachmentAction.folderOpened", { name });
       }
-      case "registerSaipen": {
-        const workspacePath = input.workspacePath;
-        if (
-          !workspacePath ||
-          !isZaicodeLocalAttachmentPath(input.localPath) ||
-          !deps.registerSaipenSource
-        )
-          return done(false, "SAIPEN registration needs a local file and a project", "zaicode.attachmentAction.registerNeedsLocal");
-        const result = await deps.registerSaipenSource({
-          workspacePath,
-          filePath: input.localPath!,
-        });
-        if (!result.ok) {
-          const reason = result.code ?? "UNKNOWN";
-          // A refusal is spoken with the Host's own reason; half-success would be
-          // indistinguishable from "nothing happened".
-          say(
-            `SAIPEN refused ${name}: ${reason}${result.detail ? ` — ${result.detail}` : ""}`,
-            "warning",
-            result.detail ? "zaicode.attachmentAction.saipenRefusedDetail" : "zaicode.attachmentAction.saipenRefused",
-            result.detail ? { name, reason, detail: result.detail } : { name, reason },
-          );
-          return done(false, reason);
-        }
-        const receipt = result.receipt ?? "receipt";
-        say(`${name} registered as SAIPEN ${receipt}`, "info", "zaicode.attachmentAction.registered", { name, receipt });
-        return done(true, `Registered as SAIPEN ${receipt}`, "zaicode.attachmentAction.registeredResult", { receipt });
-      }
       default:
         return done(false, "Unknown attachment action", "zaicode.attachmentAction.unknownAction");
     }
@@ -312,7 +274,6 @@ export const ZAICODE_ATTACHMENT_ACTION_LABELS: Record<ZaicodeAttachmentActionId,
   copyFile: "Copy file",
   copyPath: "Copy path",
   reveal: "Show in folder",
-  registerSaipen: "Register with SAIPEN",
 };
 
 export const ZAICODE_ATTACHMENT_ACTION_LABEL_IDS: Record<ZaicodeAttachmentActionId, string> = {
@@ -321,5 +282,4 @@ export const ZAICODE_ATTACHMENT_ACTION_LABEL_IDS: Record<ZaicodeAttachmentAction
   copyFile: "zaicode.attachmentAction.copyFile.label",
   copyPath: "zaicode.attachmentAction.copyPath.label",
   reveal: "zaicode.attachmentAction.reveal.label",
-  registerSaipen: "zaicode.attachmentAction.registerSaipen.label",
 };

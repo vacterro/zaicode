@@ -104,47 +104,13 @@ test("T628: the sidebar renders background work as its own compact indicator", (
   assert.doesNotMatch(state, /zaicodeSessionWorking\(task, now\)/);
 });
 
-test("T628: Auto Collect defaults OFF, normalizes, and resolves per project", () => {
-  const global: ZaicodeAutoPolicy = { smartMode: true, autoAudits: true, maxCycles: 10, autoCollect: false };
-  assert.equal(resolveZaicodeAutoPolicy(global, "").autoCollect, false);
-  assert.equal(
-    resolveZaicodeAutoPolicy({ ...global, autoCollect: true }, "").autoCollect,
-    true,
-  );
-  // An old settings object without the field resolves to OFF, never to AUTO's value.
-  const legacy = { smartMode: true, autoAudits: true, maxCycles: 10 } as ZaicodeAutoPolicy;
-  assert.equal(resolveZaicodeAutoPolicy(legacy, "").autoCollect, false);
+test("T24: the AUTO policy has no SubSAIPEN collect any more; an old override is dropped", () => {
+  const global = { smartMode: true, autoAudits: true, maxCycles: 10 } as ZaicodeAutoPolicy;
+  assert.deepEqual(resolveZaicodeAutoPolicy(global, "p"), { smartMode: true, autoAudits: true, maxCycles: 10 });
   assert.deepEqual(normalizeZaicodeAutoProjects({ p: { autoCollect: true, smartMode: false } }), {
-    p: { autoCollect: true, smartMode: false },
+    p: { smartMode: false },
   });
-  assert.deepEqual(
-    normalizeZaicodeAutoProjects({ p: { autoCollect: "yes" } }),
-    {},
-    "a non-boolean override is not persisted",
-  );
-  assert.deepEqual(
-    resolveZaicodeAutoPolicy(global, "p"),
-    { smartMode: true, autoAudits: true, maxCycles: 10, autoCollect: false },
-  );
-  assert.equal(
-    resolveZaicodeAutoPolicy(
-      { ...global, autoCollect: true, autoProjects: { p: { autoCollect: false } } },
-      "p",
-    ).autoCollect,
-    false,
-    "a project can keep collect OFF while the global default is ON",
-  );
-});
-
-test("T628: Auto Collect is exposed as its own context-menu preference and dispatch gate", () => {
-  const panel = source("zaicode/ZaicodeAutoSettings.tsx");
-  assert.match(panel, /fmt\("zaicode\.autoSettings\.collectPackages"\)/);
-  assert.match(panel, /setAutoCollect/);
-  const service = source("../../services/src/zaicode/zaicodeAuditService.ts");
-  assert.match(service, /autoCollect: \(raw as \{ autoCollect\?: unknown \} \| null\)\?\.autoCollect === true/);
-  assert.match(service, /async setAutoCollect\(/);
-  const supervisor = source("zaicode/zaicodeBackgroundSupervisor.ts");
-  assert.match(supervisor, /resolveZaicodeAutoPolicy\(autoSettings, projectKey\)/);
-  assert.match(supervisor, /autoCollect: autoPolicy\.autoCollect/);
-  assert.match(supervisor, /classification\.collectEligible === true/);
+  assert.doesNotMatch(source("zaicode/ZaicodeAutoSettings.tsx"), /autoCollect|collectPackages/);
+  assert.doesNotMatch(source("zaicode/zaicodeBackgroundSupervisor.ts"), /dispatchCollect|collectEligible|OUTBOX/);
+  assert.doesNotMatch(source("../../services/src/zaicode/zaicodeAuditService.ts"), /autoCollect/);
 });

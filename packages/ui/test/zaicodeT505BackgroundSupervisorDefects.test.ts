@@ -24,7 +24,6 @@ import test, { beforeEach } from "node:test";
 import {
   classifyZaicodeProjectIdle,
   dispatchBackgroundRecovery,
-  dispatchCollect,
   dispatchQueueRetry,
   dispatchAutoGoalContinuation,
   getZaicodeRecoveryStatus,
@@ -49,12 +48,7 @@ import {
 } from "../src/zaicode/zaicodeAutoRetry.js";
 import { useZaicodeUiPrefs } from "../src/zaicode/zaicodeUiPrefs.js";
 import { restoreRoute } from "@zcode/shared";
-import {
-  ZaicodeOutboxCollectGuard,
-  type ZaicodeOutboxPackage,
-} from "../src/zaicode/zaicodeSubOutbox.js";
 import type { ZaicodeSessionBrief, ZaicodeSessionFailureBrief } from "../src/zaicode/zaicodeSessionBrief.js";
-import type { ZaicodeSubOutboxSnapshot } from "../src/zaicode/useZaicodeSubOutbox.js";
 import {
   clearZaicodeRetrySafety,
   zaicodeRecoveryClaimed,
@@ -530,107 +524,6 @@ test("T19: Auto Goal handback accepted results in no repeat continuation", async
 // T20 - T22: SUBSAIPEN COLLECT & PRIORITY
 // ----------------------------------------------------------------
 
-test("T20: Ready SubSAIPEN package while MAIN busy produces NO automatic collect", () => {
-  const pkg: ZaicodeOutboxPackage = {
-    id: "PKG-01",
-    title: "Security audit",
-    status: "ready",
-    summary: "Found vulnerability",
-    producer: "saihunt",
-    severity: "high",
-    critical: true,
-    generation: "gen-1",
-  };
-
-  const outbox: ZaicodeSubOutboxSnapshot = {
-    workspacePath: "/workspace",
-    readError: null,
-    counts: { ready: 1, draft: 0, blocked: 0, reviewed: 0, stale: 0, actionable: 1 },
-    producers: ["saihunt"],
-    packages: [pkg],
-  };
-
-  const runningBrief = baseBrief({ running: true });
-  const classification = classifyZaicodeProjectIdle(
-    "p1",
-    [runningBrief],
-    false,
-    false,
-    false,
-    outbox,
-  );
-
-  assert.equal(classification.state, "PRIMARY_RUNNING");
-  assert.equal(classification.collectReady, false, "T20: No automatic collect while MAIN actively executing");
-});
-
-test("T21, T22: MAIN quiescent collects with real host command; failure does not consume generation", async () => {
-  const pkg: ZaicodeOutboxPackage = {
-    id: "PKG-02",
-    title: "Wiki docs",
-    status: "ready",
-    summary: "Updated docs",
-    producer: "saiwiki",
-    severity: "low",
-    critical: false,
-    generation: "gen-wiki-1",
-  };
-
-  const outbox: ZaicodeSubOutboxSnapshot = {
-    workspacePath: "/workspace",
-    readError: null,
-    counts: { ready: 1, draft: 0, blocked: 0, reviewed: 0, stale: 0, actionable: 1 },
-    producers: ["saiwiki"],
-    packages: [pkg],
-  };
-
-  const idleBrief = baseBrief({ running: false, failed: false });
-  const classification = classifyZaicodeProjectIdle(
-    "p1",
-    [idleBrief],
-    false,
-    false,
-    false,
-    outbox,
-  );
-
-  assert.equal(classification.state, "QUIESCENT_ELIGIBLE");
-  assert.equal(classification.collectReady, false, "T-628: OUTBOX readiness is not project work");
-
-  // T22: Host submission failure preserves generation
-  let failHost = true;
-  const sentCommands: string[] = [];
-  const mockHandle = {
-    send: async (_sid: string, cmd: { text?: string }) => {
-      if (failHost) throw new Error("Host timeout");
-      sentCommands.push(cmd.text ?? "");
-    },
-  };
-
-  const failedResult = await dispatchCollect({
-    projectKey: "p1",
-    project: { path: "/workspace", disabled: false },
-    outbox,
-    mainSessionId: "s1",
-    handle: mockHandle,
-  });
-
-  assert.deepEqual(failedResult, [], "T22: Rejected host command does not report delivered");
-
-  // T21: Quiescent MAIN succeeds on valid host submission
-  failHost = false;
-  const successResult = await dispatchCollect({
-    projectKey: "p1",
-    project: { path: "/workspace", disabled: false },
-    outbox,
-    mainSessionId: "s1",
-    handle: mockHandle,
-  });
-
-  assert.deepEqual(successResult, ["saiwiki"]);
-  assert.equal(sentCommands[0], "saipen collect saiwiki", "T21: Canonical saipen collect command dispatched to host");
-});
-
 // ----------------------------------------------------------------
 // T25: PROJECT ISOLATION
 // ----------------------------------------------------------------
@@ -657,8 +550,8 @@ test("T25: Two independent projects, one provider-blocked; the other progresses 
 
   const allBriefs = [blockedProjectBrief, healthyProjectBrief];
 
-  const classA = classifyZaicodeProjectIdle("projA", allBriefs, false, false, false, null);
-  const classB = classifyZaicodeProjectIdle("projB", allBriefs, false, false, false, null);
+  const classA = classifyZaicodeProjectIdle("projA", allBriefs, false, false, false);
+  const classB = classifyZaicodeProjectIdle("projB", allBriefs, false, false, false);
 
   assert.ok(classA.state === "WAITING_PROVIDER" || classA.state === "WAITING_QUOTA_RESET");
   assert.equal(classB.state, "DONE");
@@ -697,7 +590,7 @@ test("R01: Canonical goal registered using zaicodeGoalIntentId(); exactly one co
     updatedAt: 12345,
   });
 
-  const classification = classifyZaicodeProjectIdle(projectKey, [brief], false, true, false, null);
+  const classification = classifyZaicodeProjectIdle(projectKey, [brief], false, true, false);
   assert.equal(classification.state, "PRIMARY_READY_TO_CONTINUE");
   assert.equal(classification.autoGoalEligible, true);
 
@@ -1126,8 +1019,8 @@ test("R11: Supervisor project sweep isolation; failing or hanging project does n
   });
 
   const allBriefs = [blockedProjectBrief, healthyProjectBrief];
-  const classA = classifyZaicodeProjectIdle("projA", allBriefs, false, false, false, null);
-  const classB = classifyZaicodeProjectIdle("projB", allBriefs, false, false, false, null);
+  const classA = classifyZaicodeProjectIdle("projA", allBriefs, false, false, false);
+  const classB = classifyZaicodeProjectIdle("projB", allBriefs, false, false, false);
 
   assert.ok(classA.state === "WAITING_PROVIDER" || classA.state === "WAITING_QUOTA_RESET");
   assert.equal(classB.state, "DONE");
@@ -1146,253 +1039,6 @@ test("R14: Two windows, one goal generation; atomic claim allows only one dispat
   if (!claim2.claimed) {
     assert.match(claim2.reason, /already in flight/);
   }
-});
-
-test("R15: Ready SubSAIPEN package while MAIN running produces NO automatic collect", () => {
-  const pkg: ZaicodeOutboxPackage = {
-    id: "PKG-R15",
-    title: "Sec audit",
-    status: "ready",
-    summary: "Findings",
-    producer: "saihunt",
-    severity: "high",
-    critical: true,
-    generation: "gen-r15",
-  };
-
-  const outbox: ZaicodeSubOutboxSnapshot = {
-    workspacePath: "/workspace",
-    readError: null,
-    counts: { ready: 1, draft: 0, blocked: 0, reviewed: 0, stale: 0, actionable: 1 },
-    producers: ["saihunt"],
-    packages: [pkg],
-  };
-
-  const runningBrief = baseBrief({ running: true });
-  const classification = classifyZaicodeProjectIdle("p1", [runningBrief], false, false, false, outbox);
-  assert.equal(classification.state, "PRIMARY_RUNNING");
-  assert.equal(classification.collectReady, false);
-});
-
-test("R16: MAIN quiescent collects with real host command", async () => {
-  const pkg: ZaicodeOutboxPackage = {
-    id: "PKG-R16",
-    title: "Doc update",
-    status: "ready",
-    summary: "Update",
-    producer: "saiwiki",
-    severity: "low",
-    critical: false,
-    generation: "gen-r16",
-  };
-
-  const outbox: ZaicodeSubOutboxSnapshot = {
-    workspacePath: "/workspace",
-    readError: null,
-    counts: { ready: 1, draft: 0, blocked: 0, reviewed: 0, stale: 0, actionable: 1 },
-    producers: ["saiwiki"],
-    packages: [pkg],
-  };
-
-  const idleBrief = baseBrief({ running: false, failed: false });
-  const classification = classifyZaicodeProjectIdle("p1", [idleBrief], false, false, false, outbox);
-  assert.equal(classification.state, "QUIESCENT_ELIGIBLE");
-  assert.equal(classification.collectReady, false, "T-628: OUTBOX readiness is not project work");
-
-  const guard = new ZaicodeOutboxCollectGuard();
-  guard.resetForTest();
-
-  const sent: string[] = [];
-  const mockHandle = {
-    send: async (_sid: string, cmd: { text?: string }) => {
-      sent.push(cmd.text ?? "");
-    },
-  };
-
-  const res = await dispatchCollect({
-    projectKey: "p1",
-    project: { path: "/workspace", disabled: false },
-    outbox,
-    mainSessionId: "s1",
-    handle: mockHandle,
-    guard,
-  });
-
-  assert.deepEqual(res, ["saiwiki"]);
-  assert.equal(sent[0], "saipen collect saiwiki");
-});
-
-test("R17: Collect host rejection leaves generation available", async () => {
-  const pkg: ZaicodeOutboxPackage = {
-    id: "PKG-R17",
-    title: "Bug fix",
-    status: "ready",
-    summary: "Patch",
-    producer: "saihunt",
-    severity: "medium",
-    critical: false,
-    generation: "gen-r17",
-  };
-
-  const outbox: ZaicodeSubOutboxSnapshot = {
-    workspacePath: "/workspace",
-    readError: null,
-    counts: { ready: 1, draft: 0, blocked: 0, reviewed: 0, stale: 0, actionable: 1 },
-    producers: ["saihunt"],
-    packages: [pkg],
-  };
-
-  const guard = new ZaicodeOutboxCollectGuard();
-  guard.resetForTest();
-
-  let shouldFail = true;
-  const mockHandle = {
-    send: async () => {
-      if (shouldFail) throw new Error("Host timeout");
-    },
-  };
-
-  const failedResult = await dispatchCollect({
-    projectKey: "p1",
-    project: { path: "/workspace", disabled: false },
-    outbox,
-    mainSessionId: "s1",
-    handle: mockHandle,
-    guard,
-  });
-
-  assert.deepEqual(failedResult, []);
-  assert.equal(guard.isGenerationCollected("workspaceKey", "saihunt", "gen-r17"), false);
-
-  shouldFail = false;
-  const successResult = await dispatchCollect({
-    projectKey: "p1",
-    project: { path: "/workspace", disabled: false },
-    outbox,
-    mainSessionId: "s1",
-    handle: mockHandle,
-    guard,
-  });
-
-  assert.deepEqual(successResult, ["saihunt"]);
-});
-
-test("R18: Application restart after successful collect; generation is not recollected", async () => {
-  const pkg: ZaicodeOutboxPackage = {
-    id: "PKG-R18",
-    title: "Security patch",
-    status: "ready",
-    summary: "Fixed CVE",
-    producer: "saihunt",
-    severity: "high",
-    critical: true,
-    generation: "gen-r18-durable",
-  };
-
-  const outbox: ZaicodeSubOutboxSnapshot = {
-    workspacePath: "/workspace",
-    readError: null,
-    counts: { ready: 1, draft: 0, blocked: 0, reviewed: 0, stale: 0, actionable: 1 },
-    producers: ["saihunt"],
-    packages: [pkg],
-  };
-
-  const guardWindow1 = new ZaicodeOutboxCollectGuard();
-  guardWindow1.resetForTest();
-
-  let sendCount = 0;
-  const mockHandle = {
-    send: async () => {
-      sendCount++;
-    },
-  };
-
-  // Window 1 collects successfully:
-  const res1 = await dispatchCollect({
-    projectKey: "p1",
-    project: { path: "/workspace", disabled: false },
-    outbox,
-    mainSessionId: "s1",
-    handle: mockHandle,
-    guard: guardWindow1,
-  });
-  assert.deepEqual(res1, ["saihunt"]);
-  assert.equal(sendCount, 1);
-
-  // Cold app restart: new guard instance created with clean memory
-  const guardWindow2 = new ZaicodeOutboxCollectGuard();
-  const res2 = await dispatchCollect({
-    projectKey: "p1",
-    project: { path: "/workspace", disabled: false },
-    outbox,
-    mainSessionId: "s1",
-    handle: mockHandle,
-    guard: guardWindow2,
-  });
-
-  assert.deepEqual(res2, [], "R18: Second instance/window skips already admitted generation");
-  assert.equal(sendCount, 1, "R18: Zero duplicate host commands");
-});
-
-test("R19: New OUTBOX generation is eligible for fresh collect", async () => {
-  const guard = new ZaicodeOutboxCollectGuard();
-  guard.resetForTest();
-
-  const pkg1: ZaicodeOutboxPackage = {
-    id: "PKG-01",
-    title: "Gen 1",
-    status: "ready",
-    summary: "Summary",
-    producer: "saiwiki",
-    severity: "low",
-    critical: false,
-    generation: "gen-alpha",
-  };
-
-  const outbox1: ZaicodeSubOutboxSnapshot = {
-    workspacePath: "/workspace",
-    readError: null,
-    counts: { ready: 1, draft: 0, blocked: 0, reviewed: 0, stale: 0, actionable: 1 },
-    producers: ["saiwiki"],
-    packages: [pkg1],
-  };
-
-  let dispatches = 0;
-  const mockHandle = {
-    send: async () => {
-      dispatches++;
-    },
-  };
-
-  await dispatchCollect({
-    projectKey: "p1",
-    project: { path: "/workspace", disabled: false },
-    outbox: outbox1,
-    mainSessionId: "s1",
-    handle: mockHandle,
-    guard,
-  });
-  assert.equal(dispatches, 1);
-
-  // New package with different generation
-  const pkg2: ZaicodeOutboxPackage = {
-    ...pkg1,
-    generation: "gen-beta",
-  };
-  const outbox2: ZaicodeSubOutboxSnapshot = {
-    ...outbox1,
-    packages: [pkg2],
-  };
-
-  await dispatchCollect({
-    projectKey: "p1",
-    project: { path: "/workspace", disabled: false },
-    outbox: outbox2,
-    mainSessionId: "s1",
-    handle: mockHandle,
-    guard,
-  });
-  assert.equal(dispatches, 2, "R19: Genuinely new generation is collected");
 });
 
 test("R23: Route cooldown displays authoritative fixed probe time without floating", () => {

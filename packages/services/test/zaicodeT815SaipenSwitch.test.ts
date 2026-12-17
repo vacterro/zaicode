@@ -10,10 +10,8 @@ import {
   projectHasSaipen0,
   setZaicodeSaipenSwitchReader,
 } from "../src/zaicode/zaicodeSaipenSwitch.js";
-import { collectSaipenProducer } from "../src/zaicode/zaicodeSaipenCollect.js";
 import { readSaipenPersistentGrant } from "../src/zaicode/zaicodeSaipenGrant.js";
 import { querySaipenOwnership } from "../src/zaicode/zaicodeSaipenOwnership.js";
-import { captureSaipenSource } from "../src/zaicode/zaicodeSaipenSourceIngress.js";
 import { readSaipenAuditLayer } from "../src/zaicode/zaicodeSaipenAuditLayer.js";
 import { readSaipenMissionSnapshot } from "../src/zaicode/zaicodeSaipenMissionCard.js";
 import {
@@ -78,7 +76,7 @@ test("T12: the 8.x gate opens only for unmarked 8.x memory; a SAIPEN 0.x store (
   assert.equal(projectHasSaipen0(damaged), false);
 });
 
-test("T815-H2: ownership, grant, collect, source capture and the audit layer all stand down", async () => {
+test("T815-H2: ownership, grant and the audit layer all stand down", async () => {
   const root = project();
   setZaicodeSaipenSwitchReader(() => off(root));
   const launched: string[] = [];
@@ -90,12 +88,6 @@ test("T815-H2: ownership, grant, collect, source capture and the audit layer all
 
   assert.equal((await querySaipenOwnership(root, deps)).authoritative, true);
   assert.equal((await readSaipenPersistentGrant(root, deps)).granted, false);
-  const collected = await collectSaipenProducer({ workspacePath: root, producer: "saihunt" }, deps);
-  assert.equal(collected.ok === false && collected.code, "NOT_SAIPEN_PROJECT");
-  const source = join(root, "task.md");
-  writeFileSync(source, "task");
-  const captured = await captureSaipenSource({ workspacePath: root, filePath: source } as never, deps);
-  assert.equal(captured.ok === false && captured.code, "NOT_SAIPEN_PROJECT");
   const layer = await readSaipenAuditLayer(root, "audit/a.md", "0".repeat(64), "2026-12-12T00:00:00Z", deps);
   assert.match(JSON.stringify(layer), /not governed by SAIPEN/);
   assert.deepEqual(launched, []);

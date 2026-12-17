@@ -132,13 +132,13 @@ test("Auto Retry off holds the background host, for the app, the project and the
     ["project", { autoRetryProjects: { p1: false } }],
     ["chat", { autoRetrySessions: { s1: false } }],
   ];
-  assert.equal(classifyZaicodeProjectIdle("p1", [dropped()], false, true, false, null).state, "PRIMARY_READY_TO_CONTINUE");
+  assert.equal(classifyZaicodeProjectIdle("p1", [dropped()], false, true, false).state, "PRIMARY_READY_TO_CONTINUE");
   for (const [where, patch] of states) {
     useZaicodeUiPrefs.setState({ autoRetry: true, autoRetryProjects: {}, autoRetrySessions: {} });
     useZaicodeUiPrefs.setState(patch);
     assert.equal(zaicodeRecoveryHold(dropped()), "auto-retry-off", where);
     assert.equal(zaicodeRecoveryHold(brief({ crashCut: true })), "auto-retry-off", where);
-    const idle = classifyZaicodeProjectIdle("p1", [dropped()], false, true, false, null);
+    const idle = classifyZaicodeProjectIdle("p1", [dropped()], false, true, false);
     assert.notEqual(idle.state, "PRIMARY_READY_TO_CONTINUE", where);
     assert.equal(getZaicodeRecoveryStatus(dropped()).status, "DONE", `${where}: no recovery is promised`);
   }
@@ -151,7 +151,7 @@ test("a session a crash cut off obeys its switch and its age", () => {
   assert.equal(zaicodeRecoveryHold(cut(1), now), null);
   assert.equal(zaicodeRecoveryHold(cut(13), now), "cut-too-old");
   assert.equal(
-    classifyZaicodeProjectIdle("p1", [cut(13)], false, true, false, null).state,
+    classifyZaicodeProjectIdle("p1", [cut(13)], false, true, false).state,
     "DONE",
     "an old cut does not keep the project busy either",
   );
@@ -166,7 +166,7 @@ test("a session a crash cut off obeys its switch and its age", () => {
 
 test("a held session does not hide the next one", () => {
   useZaicodeUiPrefs.setState({ autoRetrySessions: { s1: false } });
-  const idle = classifyZaicodeProjectIdle("p1", [dropped(), dropped({ sessionId: "s2" })], false, true, false, null);
+  const idle = classifyZaicodeProjectIdle("p1", [dropped(), dropped({ sessionId: "s2" })], false, true, false);
   assert.equal(idle.state, "PRIMARY_READY_TO_CONTINUE");
 });
 

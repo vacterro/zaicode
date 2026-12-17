@@ -54,8 +54,6 @@ interface ZaicodeAuditStoreState {
   /** T-737: explicit global Reviewer mode; null keeps the legacy autoAudits rung. */
   reviewerMode: ZaicodeReviewerMode | null;
   reviewerLastEnabledMode: ZaicodeReviewerEnabledMode | null;
-  /** T-628: automatic SubSAIPEN collect; independent of smartMode, default OFF. */
-  autoCollect: boolean;
   maxCycles: number;
   runId: string | null;
   /** SRC-151:R008: the global "generate the next wave by itself" switch. */
@@ -108,7 +106,6 @@ interface ZaicodeAuditStoreState {
   /** T-737: OFF/ADVISORY/AUTO for one project (or global when no key). */
   setReviewerMode: (audits: IZaicodeAuditService, mode: ZaicodeReviewerMode | null, workspaceKey?: string) => Promise<void>;
   setAutoAudits: (audits: IZaicodeAuditService, enabled: boolean) => Promise<void>;
-  setAutoCollect: (audits: IZaicodeAuditService, enabled: boolean) => Promise<void>;
   /** SRC-151:R008: turn automatic wave generation on or off for every audit. */
   setAutoWaves: (audits: IZaicodeAuditService, enabled: boolean) => Promise<void>;
   setMaxCycles: (audits: IZaicodeAuditService, maxCycles: number) => Promise<void>;
@@ -277,7 +274,6 @@ export const useZaicodeAuditStore = create<ZaicodeAuditStoreState>((set, get) =>
     autoAudits: boolean;
     reviewerMode: ZaicodeReviewerMode | null;
     reviewerLastEnabledMode: ZaicodeReviewerEnabledMode | null;
-    autoCollect: boolean;
     maxCycles: number;
     runId: string | null;
     autoWaves: boolean;
@@ -311,7 +307,6 @@ export const useZaicodeAuditStore = create<ZaicodeAuditStoreState>((set, get) =>
     autoAudits: true,
     reviewerMode: null,
     reviewerLastEnabledMode: null,
-    autoCollect: false,
     maxCycles: 10,
     runId: null,
     autoWaves: true,
@@ -396,7 +391,6 @@ export const useZaicodeAuditStore = create<ZaicodeAuditStoreState>((set, get) =>
               autoAudits: state.autoAudits !== false,
               reviewerMode: state.reviewerMode ?? null,
               reviewerLastEnabledMode: state.reviewerLastEnabledMode ?? null,
-              autoCollect: state.autoCollect === true,
               maxCycles: state.maxCycles,
               runId: state.runId,
               autoWaves: state.autoWaves !== false,
@@ -426,7 +420,6 @@ export const useZaicodeAuditStore = create<ZaicodeAuditStoreState>((set, get) =>
             autoAudits: state.autoAudits !== false,
             reviewerMode: state.reviewerMode ?? null,
             reviewerLastEnabledMode: state.reviewerLastEnabledMode ?? null,
-            autoCollect: state.autoCollect === true,
             maxCycles: state.maxCycles,
             runId: state.runId,
             autoWaves: state.autoWaves !== false,
@@ -492,7 +485,6 @@ export const useZaicodeAuditStore = create<ZaicodeAuditStoreState>((set, get) =>
     setProjectAutoSettings: async (audits, key, patch) => { await policyAfter(audits, () => audits.setProjectAutoSettings(key, patch)); },
     setReviewerMode: async (audits, mode, key) => { await policyAfter(audits, () => audits.setReviewerMode(mode, key)); },
     setAutoAudits: async (audits, enabled) => { await policyAfter(audits, () => audits.setAutoAudits(enabled)); },
-    setAutoCollect: async (audits, enabled) => { await policyAfter(audits, () => audits.setAutoCollect(enabled)); },
     setAutoWaves: async (audits, enabled) => { await after(audits, () => audits.setAutoWaves(enabled)); },
     setMaxCycles: async (audits, maxCycles) => { await policyAfter(audits, () => audits.setSmartMaxCycles(maxCycles)); },
 

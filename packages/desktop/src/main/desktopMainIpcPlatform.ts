@@ -80,8 +80,6 @@ import {
 } from "./mcpUserDirectory/index.js";
 import { createTempTextAttachment } from "./tempTextAttachment.js";
 import { registerDesktopSaveFileIpcHandler } from "./desktopSaveFile.js";
-import { registerDesktopSaipenSourceIpcHandler } from "./desktopSaipenSourceIngress.js";
-import { registerDesktopSaipenCollectIpcHandler } from "./desktopSaipenCollect.js";
 import { registerDesktopPrintToPdfIpcHandler } from "./desktopPrintToPdf.js";
 import { registerDesktopClipboardFileDropIpcHandler } from "./desktopClipboardFileDrop.js";
 import { registerCuaPipActiveSessionIpc } from "./desktopCuaPipIpc.js";
@@ -225,8 +223,6 @@ export function registerPlatformIpcHandlers(options: {
   });
 
   registerDesktopSaveFileIpcHandler(options.logger);
-  registerDesktopSaipenSourceIpcHandler(options.logger);
-  registerDesktopSaipenCollectIpcHandler(options.logger);
   ipcMain.handle(PlatformChannels.WriteClipboardText, (event, text: unknown) => {
     if (!BrowserWindow.fromWebContents(event.sender) || typeof text !== "string") {
       throw new Error("Invalid clipboard text request");

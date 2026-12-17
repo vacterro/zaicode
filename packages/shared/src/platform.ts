@@ -279,50 +279,6 @@ export interface SaveFileResult {
   success: boolean;
 }
 
-/** T-640: an operator file becomes a SAIPEN receipt in the named project. */
-export interface RegisterSaipenSourceRequest {
-  /** Canonical project root that owns the receipt; must have `.saipen/`. */
-  workspacePath: string;
-  /** Absolute Host path of the operator's file. */
-  filePath: string;
-}
-
-export interface RegisterSaipenSourceResult {
-  ok: boolean;
-  receipt?: string;
-  sourceSha256?: string;
-  code?: string;
-  detail?: string;
-}
-
-/**
- * T-635: the closed collect-outcome vocabulary. `INTEGRATED` and
- * `ALREADY_CONSUMED` are terminal for that package generation; `STALE` waits for
- * a new generation; the rest are failures the operator may retry by hand.
- */
-export type SaipenCollectOutcome =
-  | "INTEGRATED"
-  | "ALREADY_CONSUMED"
-  | "STALE"
-  | "NOT_READY"
-  | "ROLE_NOT_RUN"
-  | "AUTHORITY_BLOCKED"
-  | "RETRYABLE_FAILURE"
-  | "UNKNOWN_OUTCOME";
-
-export interface CollectSaipenProducerRequest {
-  workspacePath: string;
-  /** A producer the installed CLI's grammar admits; unknown names are refused. */
-  producer: string;
-}
-
-export interface CollectSaipenProducerResult {
-  ok: boolean;
-  outcome: SaipenCollectOutcome;
-  code?: string;
-  detail?: string;
-}
-
 export interface PrintPageToPdfResult {
   success: boolean;
   /** PDF 字节；success 时存在 */
@@ -637,22 +593,6 @@ export interface IPlatformService {
    * 多选也能一次投递；普通 Web 端不实现。
    */
   writeClipboardFiles?(paths: readonly string[]): Promise<WriteClipboardFilesResult>;
-
-  /**
-   * T-640: register the operator's own file with the project's SAIPEN authority
-   * through the launcher's original-byte transport (`source capture --file`).
-   * Only Desktop implements it; the renderer passes a real absolute path and the
-   * owning project, never a command line.
-   */
-  registerSaipenSource?(request: RegisterSaipenSourceRequest): Promise<RegisterSaipenSourceResult>;
-
-  /**
-   * T-635: run the project's canonical collect for one producer and return the
-   * launcher's own terminal classification. Only Desktop implements it.
-   */
-  collectSaipenProducer?(
-    request: CollectSaipenProducerRequest,
-  ): Promise<CollectSaipenProducerResult>;
 
   /**
    * 用 Chromium 打印引擎把当前 webContents 的 print 媒体版面输出为 PDF（矢量文本）。

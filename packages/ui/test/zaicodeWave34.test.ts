@@ -5,7 +5,6 @@ import { zaicodeRoleForCommand, zaicodeRoleFromTitle } from "../src/zaicode/zaic
 import { zaicodeDigitOf, zaicodeKeyIs } from "../src/zaicode/zaicodeKeys.js";
 import { shouldResetHorizontalScroll } from "../src/zaicode/zaicodeScrollGuard.js";
 import { healFancyZone, normalizeZaicodeFancyZonesSettings } from "../src/zaicode/zaicodeFancyZones.js";
-import { ZAICODE_SAIPEN_MODES } from "../src/zaicode/zaicodeMainSession.js";
 
 test("empty SAIMAIL desk grows from 'someone one day' to 'another one?'", () => {
   const day = new Date(2026, 8, 24);
@@ -33,10 +32,11 @@ test("a letter counts as opened once, when it leaves the unread folder", () => {
 });
 
 test("helper roles come from the launch command, never from a word inside a title", () => {
-  for (const mode of ZAICODE_SAIPEN_MODES) {
-    assert.equal(zaicodeRoleForCommand(mode.defaultAction.command), null);
-    if (mode.shiftAction) assert.equal(zaicodeRoleForCommand(mode.shiftAction.command), mode.shiftAction.role);
-  }
+  assert.equal(zaicodeRoleForCommand("saiwiki"), "WIKI");
+  assert.equal(zaicodeRoleForCommand("saitranslate"), "TRANSL");
+  assert.equal(zaicodeRoleForCommand("saitest"), "TEST");
+  assert.equal(zaicodeRoleForCommand("saihunt"), "HUNT");
+  assert.equal(zaicodeRoleForCommand("cc"), null);
   assert.equal(zaicodeRoleForCommand("hh"), null);
   assert.equal(zaicodeRoleForCommand("qq"), null);
   assert.equal(zaicodeRoleForCommand("tt"), null);

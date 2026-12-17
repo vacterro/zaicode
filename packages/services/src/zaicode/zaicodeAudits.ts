@@ -37,8 +37,6 @@ export interface IZaicodeAuditService {
     /** T-737: explicit global independent-Reviewer mode; null = legacy autoAudits rung. */
     reviewerMode: ZaicodeReviewerMode | null;
     reviewerLastEnabledMode: ZaicodeReviewerEnabledMode | null;
-    /** T-628: automatic SubSAIPEN collect, independent of the AUTO switch and OFF by default. */
-    autoCollect: boolean;
     maxCycles: number;
     runId: string | null;
     /** SRC-151:R008: global "generate the next wave by itself" switch; true unless turned off. */
@@ -141,8 +139,6 @@ export interface IZaicodeAuditService {
     reviewerLastEnabledMode: ZaicodeReviewerEnabledMode | null;
   }>;
   setAutoAudits(enabled: boolean): Promise<{ autoAudits: boolean }>;
-  /** T-628: automatic collect preference; the explicit COLLECT action never asks. */
-  setAutoCollect(enabled: boolean): Promise<{ autoCollect: boolean }>;
   /**
    * SRC-151:R008: the global wave switch. Off, a validated wave does not generate
    * the next one — the campaign parks in the review queue and only the

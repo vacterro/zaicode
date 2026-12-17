@@ -2,9 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { create } from "zustand";
 import { resolveWorkspaceKey, type ZaicodeSaipen0Read } from "@zcode/shared";
-import { toast, type ToastOptions } from "@/components/ui/toast.js";
-import { zaicodeMainKeyForm, type ZaicodeModeAction } from "./zaicodeMainSession.js";
-import { formatIntentFeedback, useZaicodeActionIntents } from "./zaicodeActionIntent.js";
+import { zaicodeMainKeyForm } from "./zaicodeMainSession.js";
 import { useZaicodeSaipenOn } from "./zaicodeSaipenSwitch.js";
 import {
   zaicodeSaipenSnapshotFromV1,
@@ -199,11 +197,11 @@ export function useZaicodeSaipenRefresh(workspacePath: string, workspaceIdentity
 }
 
 /**
- * One-shot command queued for a workspace's next composer (e.g. the project
- * row START button: open a fresh chat, then send `cc`). The SAIPEN strip in
- * that composer consumes it once the composer can submit.
+ * One-shot command queued for a workspace's next composer (the project row
+ * START button: open a fresh chat, then send `cc`). The SAIPEN strip in that
+ * composer consumes it once the composer can submit.
  */
-interface PendingTarget {
+export interface ZaicodePendingTarget {
   workspaceIdentity?: string;
   /** null means a fresh draft, never an arbitrary existing session. */
   sessionId?: string | null;
@@ -211,8 +209,6 @@ interface PendingTarget {
 
 export interface ZaicodePendingCommandItem {
   command: string;
-  action?: ZaicodeModeAction;
-  intentId?: string | null;
 }
 
 interface ZaicodePendingCommandState {
@@ -220,31 +216,24 @@ interface ZaicodePendingCommandState {
   queue: (
     workspacePath: string,
     command: string,
-    target?: PendingTarget,
-    action?: ZaicodeModeAction,
-    intentId?: string | null,
+    target?: ZaicodePendingTarget,
   ) => void;
   take: (
     workspacePath: string,
-    target?: PendingTarget,
+    target?: ZaicodePendingTarget,
   ) => ZaicodePendingCommandItem | null;
   peek: (
     workspacePath: string,
-    target?: PendingTarget,
+    target?: ZaicodePendingTarget,
   ) => ZaicodePendingCommandItem | null;
   restore: (
     workspacePath: string,
     item: ZaicodePendingCommandItem,
-    target?: PendingTarget,
+    target?: ZaicodePendingTarget,
   ) => void;
-  removeByIntent: (
-    workspacePath: string,
-    intentId: string,
-    target?: PendingTarget,
-  ) => boolean;
 }
 
-function workspaceCommandKey(workspacePath: string, target?: PendingTarget): string {
+function workspaceCommandKey(workspacePath: string, target?: ZaicodePendingTarget): string {
   return JSON.stringify([
     zaicodeMainKeyForm(target?.workspaceIdentity?.trim() || workspacePath),
     target?.sessionId ?? null,
@@ -253,62 +242,27 @@ function workspaceCommandKey(workspacePath: string, target?: PendingTarget): str
 
 export const useZaicodePendingCommand = create<ZaicodePendingCommandState>((set, get) => ({
   byWorkspace: {},
-  queue: (workspacePath, command, target, action, intentId) =>
+  queue: (workspacePath, command, target) =>
     set((state) => ({
       byWorkspace: {
         ...state.byWorkspace,
         [workspaceCommandKey(workspacePath, target)]: [
           ...(state.byWorkspace[workspaceCommandKey(workspacePath, target)] ?? []),
-          { command, ...(action ? { action } : {}), ...(intentId ? { intentId } : {}) },
+          { command },
         ],
       },
     })),
   take: (workspacePath, target) => {
     const key = workspaceCommandKey(workspacePath, target);
-    const entries = get().byWorkspace[key] ?? [];
-    let validIndex = -1;
-    for (let i = 0; i < entries.length; i++) {
-      const item = entries[i];
-      if (!item) continue;
-      if (item.intentId) {
-        const intent = useZaicodeActionIntents.getState().intents[item.intentId];
-        if (intent && (intent.state === "REJECTED" || intent.state === "CANCELLED")) {
-          continue;
-        }
-      }
-      validIndex = i;
-      break;
-    }
-    if (validIndex === -1) {
-      if (entries.length > 0) {
-        const next = { ...get().byWorkspace };
-        delete next[key];
-        set({ byWorkspace: next });
-      }
-      return null;
-    }
-    const command = entries[validIndex] ?? null;
-    const nextEntries = entries.filter((_, idx) => idx !== validIndex);
+    const [first, ...rest] = get().byWorkspace[key] ?? [];
+    if (!first) return null;
     const next = { ...get().byWorkspace };
-    if (nextEntries.length > 0) next[key] = nextEntries;
+    if (rest.length > 0) next[key] = rest;
     else delete next[key];
     set({ byWorkspace: next });
-    return command;
+    return first;
   },
-  peek: (workspacePath, target) => {
-    const key = workspaceCommandKey(workspacePath, target);
-    const entries = get().byWorkspace[key] ?? [];
-    for (const item of entries) {
-      if (item.intentId) {
-        const intent = useZaicodeActionIntents.getState().intents[item.intentId];
-        if (intent && (intent.state === "REJECTED" || intent.state === "CANCELLED")) {
-          continue;
-        }
-      }
-      return item;
-    }
-    return null;
-  },
+  peek: (workspacePath, target) => get().byWorkspace[workspaceCommandKey(workspacePath, target)]?.[0] ?? null,
   restore: (workspacePath, item, target) => {
     const key = workspaceCommandKey(workspacePath, target);
     set((state) => ({
@@ -318,71 +272,75 @@ export const useZaicodePendingCommand = create<ZaicodePendingCommandState>((set,
       },
     }));
   },
-  removeByIntent: (workspacePath, intentId, target) => {
-    const key = workspaceCommandKey(workspacePath, target);
-    const entries = get().byWorkspace[key] ?? [];
-    const filtered = entries.filter((e) => e.intentId !== intentId);
-    if (filtered.length !== entries.length) {
-      const next = { ...get().byWorkspace };
-      if (filtered.length > 0) next[key] = filtered;
-      else delete next[key];
-      set({ byWorkspace: next });
-      return true;
-    }
-    return false;
-  },
 }));
+
+/**
+ * Hands the next queued command for this composer to `send`, once. A refusal
+ * (`false`, a rejected promise or a throw) puts it back at the head, so the
+ * command is never lost and never sent twice by one attempt.
+ */
+export function deliverZaicodePendingCommand(
+  workspacePath: string,
+  target: ZaicodePendingTarget,
+  send: (command: string) => boolean | void | Promise<boolean | void>,
+): string | null {
+  const taken = useZaicodePendingCommand.getState().take(workspacePath, target);
+  if (!taken) return null;
+  const restore = () => useZaicodePendingCommand.getState().restore(workspacePath, taken, target);
+  try {
+    const result = send(taken.command);
+    if (result instanceof Promise) {
+      void result.then((ok) => {
+        if (ok === false) restore();
+      }, restore);
+    } else if (result === false) {
+      restore();
+    }
+  } catch {
+    restore();
+  }
+  return taken.command;
+}
 
 export function hasZaicodePendingCommand(
   state: ZaicodePendingCommandState,
   workspacePath: string,
-  target?: PendingTarget,
+  target?: ZaicodePendingTarget,
 ): boolean {
   return Boolean(state.byWorkspace[workspaceCommandKey(workspacePath, target)]?.length);
 }
 
 /**
  * Request for a brand-new session in a project (CLEAR in "open a new session"
- * mode, the helper-mode buttons of the strip, the sidebar project START). The
- * shell layout owns draft creation, so the request is published here and
- * consumed there once; an optional command is queued for the fresh composer to
- * send. The composer's own START button does NOT come through here any more: a
- * plain click sends the goal in the session that has focus (T-318).
+ * mode, the sidebar project START). The shell layout owns draft creation, so
+ * the request is published here and consumed there once; an optional command
+ * is queued for the fresh composer to send. The composer's own CONTINUE does
+ * NOT come through here: it sends in the session that has focus (T-318).
  */
 export interface ZaicodeFreshSessionRequest {
   id: number;
   workspacePath: string;
   workspaceIdentity?: string;
   command: string | null;
-  action?: ZaicodeModeAction;
   originSessionId?: string | null;
-  intentId?: string | null;
-  generation?: number;
-  destination?: "main" | "helper";
 }
 
 export interface ZaicodeSessionCreationAck {
   sessionId: string;
   requestId?: number;
-  intentId?: string | null;
   workspacePath?: string;
   workspaceIdentity?: string;
-  destination?: "main" | "helper";
-  generation?: number;
 }
 
 interface ZaicodeFreshSessionState {
   request: ZaicodeFreshSessionRequest | null;
   queue: ZaicodeFreshSessionRequest[];
   currentId: number | null;
-  generationCounter: number;
   open: (
     workspacePath: string,
     workspaceIdentity: string | undefined,
     command: string | null,
-    action?: ZaicodeModeAction,
     originSessionId?: string | null,
-    intentId?: string | null,
   ) => void;
   consume: (id: number) => void;
   confirmSession: (ack: string | ZaicodeSessionCreationAck) => boolean;
@@ -390,15 +348,8 @@ interface ZaicodeFreshSessionState {
   reset: () => void;
 }
 
-function safeToast(message: string, options?: ToastOptions): void {
-  if (typeof document !== "undefined") {
-    try {
-      toast(message, options);
-    } catch {
-      // Ignore in non-DOM or test environment
-    }
-  }
-}
+/** A draft the shell never confirmed frees the queue after this long. */
+const FRESH_SESSION_SAFETY_MS = 10_000;
 
 export const useZaicodeFreshSession = create<ZaicodeFreshSessionState>((set, get) => {
   let safetyTimer: ReturnType<typeof setTimeout> | null = null;
@@ -411,187 +362,84 @@ export const useZaicodeFreshSession = create<ZaicodeFreshSessionState>((set, get
     }
   };
 
+  const armSafetyTimer = (id: number) => {
+    clearSafetyTimer();
+    safetyTimer = setTimeout(() => {
+      if (get().currentId === id) advanceNext(true);
+    }, FRESH_SESSION_SAFETY_MS);
+  };
+
   const advanceNext = (timedOut = false) => {
     clearSafetyTimer();
     const state = get();
     if (timedOut && state.currentId !== null) {
+      // The draft never came: its queued command must not land in a later composer.
       const timedOutReq = state.queue.find((r) => r.id === state.currentId);
-      if (timedOutReq?.intentId) {
-        const intent = useZaicodeActionIntents.getState().intents[timedOutReq.intentId];
-        if (intent && (intent.state === "CREATED" || intent.state === "ADMISSION_PENDING")) {
-          const rejected = useZaicodeActionIntents.getState().transitionState(intent.id, "REJECTED", {
-            rejectionReason: "Helper session creation timed out",
-          });
-          if (rejected) safeToast(formatIntentFeedback(rejected), { variant: "warning" });
-          useZaicodeActionIntents.getState().advanceHelperQueue(intent.id);
-        }
-        useZaicodePendingCommand.getState().removeByIntent(
-          timedOutReq.workspacePath,
-          timedOutReq.intentId,
-          { workspaceIdentity: timedOutReq.workspaceIdentity },
-        );
-      } else {
-        const helperIntent = useZaicodeActionIntents.getState().peekHelperQueue();
-        if (helperIntent && (helperIntent.state === "CREATED" || helperIntent.state === "ADMISSION_PENDING")) {
-          const rejected = useZaicodeActionIntents.getState().transitionState(helperIntent.id, "REJECTED", {
-            rejectionReason: "Helper session creation timed out",
-          });
-          if (rejected) safeToast(formatIntentFeedback(rejected), { variant: "warning" });
-          useZaicodeActionIntents.getState().advanceHelperQueue(helperIntent.id);
-        }
-        if (timedOutReq?.command) {
-          useZaicodePendingCommand.getState().take(timedOutReq.workspacePath, { workspaceIdentity: timedOutReq.workspaceIdentity });
-        }
+      if (timedOutReq?.command) {
+        useZaicodePendingCommand.getState().take(timedOutReq.workspacePath, { workspaceIdentity: timedOutReq.workspaceIdentity });
       }
     }
-
     const remaining = state.queue.filter((r) => r.id !== state.currentId);
     const nextReq = remaining[0] ?? null;
-    set({
-      queue: remaining,
-      currentId: nextReq ? nextReq.id : null,
-      request: nextReq,
-    });
-    if (nextReq) {
-      safetyTimer = setTimeout(() => {
-        if (get().currentId === nextReq.id) {
-          advanceNext(true);
-        }
-      }, 10_000);
-    }
+    set({ queue: remaining, currentId: nextReq ? nextReq.id : null, request: nextReq });
+    if (nextReq) armSafetyTimer(nextReq.id);
   };
 
   return {
     request: null,
     queue: [],
     currentId: null,
-    generationCounter: 0,
-    open: (workspacePath, workspaceIdentity, command, action, originSessionId, intentId) => {
+    open: (workspacePath, workspaceIdentity, command, originSessionId) => {
       const state = get();
       const lastId =
         state.queue.length > 0
           ? (state.queue.at(-1)?.id ?? 0)
           : (state.currentId ?? state.request?.id ?? 0);
       const nextId = lastId + 1;
-      const nextGeneration = (state.generationCounter ?? 0) + 1;
       const newReq: ZaicodeFreshSessionRequest = {
         id: nextId,
         workspacePath,
         workspaceIdentity,
         command,
-        ...(action ? { action } : {}),
         originSessionId: originSessionId ?? null,
-        intentId: intentId ?? null,
-        generation: nextGeneration,
-        destination: action?.ownership === "main" ? "main" : "helper",
       };
-
       if (command) {
-        useZaicodePendingCommand
-          .getState()
-          .queue(workspacePath, command, { workspaceIdentity }, action, intentId);
+        useZaicodePendingCommand.getState().queue(workspacePath, command, { workspaceIdentity });
       }
-
       const nextQueue = [...state.queue, newReq];
-
       if (state.currentId === null && state.request === null) {
-        set({
-          queue: nextQueue,
-          currentId: nextId,
-          request: newReq,
-          generationCounter: nextGeneration,
-        });
-        clearSafetyTimer();
-        safetyTimer = setTimeout(() => {
-          if (get().currentId === nextId) {
-            advanceNext(true);
-          }
-        }, 10_000);
+        set({ queue: nextQueue, currentId: nextId, request: newReq });
+        armSafetyTimer(nextId);
       } else {
-        set({
-          queue: nextQueue,
-          generationCounter: nextGeneration,
-        });
+        set({ queue: nextQueue });
       }
     },
     consume: (id) => {
-      const state = get();
-      if (state.request?.id === id) {
-        set({ request: null });
-      }
+      if (get().request?.id === id) set({ request: null });
     },
     confirmSession: (ack) => {
       const state = get();
       if (!state.currentId) return false;
       const currentReq = state.queue.find((r) => r.id === state.currentId);
       if (!currentReq) return false;
-
-      // 1. Generic session-mount confirmation is rejected for helper requests.
-      // Helper requests require an authoritative creation ACK with matching intentId/requestId.
-      if (typeof ack === "string") {
-        if (currentReq.intentId || currentReq.action?.ownership === "helper") {
-          return false;
-        }
-        if (currentReq.originSessionId && currentReq.originSessionId === ack) {
-          return false;
-        }
-        if (confirmedSessionIds.has(ack)) return false;
-        confirmedSessionIds.add(ack);
-        advanceNext(false);
-        return true;
-      }
-
-      // 2. Authoritative creation ACK validation
-      const { sessionId, requestId, intentId, workspacePath, workspaceIdentity, generation } = ack;
+      const sessionId = typeof ack === "string" ? ack : ack.sessionId;
       if (!sessionId) return false;
-
-      // Unrelated origin session cannot confirm helper
-      if (currentReq.originSessionId && currentReq.originSessionId === sessionId) {
-        return false;
-      }
-
-      // Delayed ACK must not confirm next request
-      if (requestId !== undefined && requestId !== currentReq.id) {
-        return false;
-      }
-
-      // IntentId must match
-      if (currentReq.intentId) {
-        if (!intentId || currentReq.intentId !== intentId) {
+      // The session the request was opened from cannot confirm its successor.
+      if (currentReq.originSessionId && currentReq.originSessionId === sessionId) return false;
+      if (typeof ack !== "string") {
+        // A delayed ACK must not confirm the next request, nor one of another project.
+        if (ack.requestId !== undefined && ack.requestId !== currentReq.id) return false;
+        if (ack.workspaceIdentity && currentReq.workspaceIdentity && ack.workspaceIdentity !== currentReq.workspaceIdentity) {
           return false;
         }
+        if (ack.workspacePath && currentReq.workspacePath) {
+          const keyA = zaicodeMainKeyForm(currentReq.workspaceIdentity?.trim() || currentReq.workspacePath);
+          const keyB = zaicodeMainKeyForm(ack.workspaceIdentity?.trim() || ack.workspacePath);
+          if (keyA !== keyB) return false;
+        }
       }
-
-      // Generation must match if provided
-      if (generation !== undefined && currentReq.generation !== undefined && generation !== currentReq.generation) {
-        return false;
-      }
-
-      // Workspace match
-      if (workspaceIdentity && currentReq.workspaceIdentity && workspaceIdentity !== currentReq.workspaceIdentity) {
-        return false;
-      }
-      if (workspacePath && currentReq.workspacePath) {
-        const keyA = zaicodeMainKeyForm(currentReq.workspaceIdentity?.trim() || currentReq.workspacePath);
-        const keyB = zaicodeMainKeyForm(workspaceIdentity?.trim() || workspacePath);
-        if (keyA !== keyB) return false;
-      }
-
       if (confirmedSessionIds.has(sessionId)) return false;
       confirmedSessionIds.add(sessionId);
-
-      // Advance action intents for helper
-      const targetIntentId = currentReq?.intentId ?? intentId;
-      const helperIntent = targetIntentId
-        ? useZaicodeActionIntents.getState().intents[targetIntentId]
-        : useZaicodeActionIntents.getState().peekHelperQueue();
-      if (helperIntent) {
-        useZaicodeActionIntents.getState().transitionState(helperIntent.id, "RUNNING", {
-          targetSessionId: sessionId,
-        });
-        useZaicodeActionIntents.getState().advanceHelperQueue(helperIntent.id);
-      }
-
       advanceNext(false);
       return true;
     },
@@ -601,12 +449,7 @@ export const useZaicodeFreshSession = create<ZaicodeFreshSessionState>((set, get
     reset: () => {
       clearSafetyTimer();
       confirmedSessionIds.clear();
-      set({
-        request: null,
-        queue: [],
-        currentId: null,
-        generationCounter: 0,
-      });
+      set({ request: null, queue: [], currentId: null });
     },
   };
 });

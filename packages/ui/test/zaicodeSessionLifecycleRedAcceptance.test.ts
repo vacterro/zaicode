@@ -9,10 +9,6 @@ import {
   type ZaicodeSessionBrief,
 } from "../src/zaicode/zaicodeContinue.js";
 import { useZaicodeMainSessions } from "../src/zaicode/zaicodeMainSession.js";
-import {
-  useZaicodeFreshSession,
-} from "../src/zaicode/zaicodeSaipen.js";
-import { useZaicodeActionIntents } from "../src/zaicode/zaicodeActionIntent.js";
 import { SessionDataLayer } from "../src/v4/sessionDataLayer.js";
 import { adaptivePrefetchCoordinator } from "../src/v4/adaptivePrefetchCoordinator.js";
 import { retireSessions } from "../src/zaicode/zaicodeCleanupFence.js";
@@ -185,102 +181,6 @@ test("RED-3: Successful cleanup invalidates warm cache and blocks resurrection w
 // =========================================================================
 // 4. HELPER SESSION IDENTITY CONFIRMATION
 // =========================================================================
-test("RED-4: Helper session creation binds strictly to matching creation ACK; unrelated mounts rejected", () => {
-  useZaicodeFreshSession.getState().reset();
-  useZaicodeActionIntents.setState({ intents: {}, helperQueue: [], mainQueue: [] });
-
-  // A. Start SAIHUNT helper creation
-  const intent1 = useZaicodeActionIntents.getState().createIntent({
-    workspacePath: "V:/code/hunt-ws",
-    workspaceIdentity: "ws-hunt",
-    destination: "helper",
-    command: "saihunt",
-  });
-  useZaicodeActionIntents.getState().transitionState(intent1.id, "ADMISSION_PENDING");
-
-  useZaicodeFreshSession.getState().open(
-    "V:/code/hunt-ws",
-    "ws-hunt",
-    "saihunt",
-    { kind: "subSaipen", role: "HUNT", ownership: "helper", command: "saihunt" },
-    "origin-sess-1",
-    intent1.id,
-  );
-
-  const req = useZaicodeFreshSession.getState().request;
-  assert.ok(req);
-  assert.equal(req.intentId, intent1.id);
-
-  // B & C. Mount existing session from same project -> must NOT confirm and must NOT advance FIFO
-  const confirmedSameProjectMount = useZaicodeFreshSession.getState().confirmSession("existing-sess-1");
-  assert.equal(confirmedSameProjectMount, false);
-  assert.equal(useZaicodeFreshSession.getState().currentId, req.id);
-  assert.equal(useZaicodeActionIntents.getState().intents[intent1.id]?.state, "ADMISSION_PENDING");
-
-  // D & E. Mount session from another workspace -> must NOT confirm
-  const confirmedOtherWsMount = useZaicodeFreshSession.getState().confirmSession({
-    sessionId: "other-sess",
-    workspaceIdentity: "other-ws",
-    intentId: "unrelated-intent",
-  });
-  assert.equal(confirmedOtherWsMount, false);
-  assert.equal(useZaicodeFreshSession.getState().currentId, req.id);
-
-  // F & G. Deliver matching creation ACK -> must confirm and transition to RUNNING with exact session ID
-  const confirmedMatching = useZaicodeFreshSession.getState().confirmSession({
-    sessionId: "created-hunt-session-42",
-    requestId: req.id,
-    intentId: intent1.id,
-    workspaceIdentity: "ws-hunt",
-  });
-  assert.equal(confirmedMatching, true);
-  assert.equal(useZaicodeActionIntents.getState().intents[intent1.id]?.state, "RUNNING");
-  assert.equal(useZaicodeActionIntents.getState().intents[intent1.id]?.targetSessionId, "created-hunt-session-42");
-
-  // H, I, J. Rapid helper queueing and delayed late ACK handling
-  useZaicodeFreshSession.getState().reset();
-  const intent2 = useZaicodeActionIntents.getState().createIntent({
-    workspacePath: "V:/code/hunt-ws",
-    destination: "helper",
-    command: "saiwiki",
-  });
-  useZaicodeFreshSession.getState().open("V:/code/hunt-ws", undefined, "saiwiki", undefined, null, intent2.id);
-  const req2 = useZaicodeFreshSession.getState().request!;
-
-  const intent3 = useZaicodeActionIntents.getState().createIntent({
-    workspacePath: "V:/code/hunt-ws",
-    destination: "helper",
-    command: "saitest",
-  });
-  useZaicodeFreshSession.getState().open("V:/code/hunt-ws", undefined, "saitest", undefined, null, intent3.id);
-
-  // Advance req2 by timeout
-  useZaicodeFreshSession.getState().advance(true);
-  assert.equal(useZaicodeActionIntents.getState().intents[intent2.id]?.state, "REJECTED");
-
-  // Current active request is now req3 (saitest)
-  const currentReq = useZaicodeFreshSession.getState().queue.find((r) => r.id === useZaicodeFreshSession.getState().currentId);
-  assert.equal(currentReq?.intentId, intent3.id);
-
-  // A delayed late ACK for req2 (saiwiki) must NOT hijack req3
-  const lateAckResult = useZaicodeFreshSession.getState().confirmSession({
-    sessionId: "late-wiki-session",
-    requestId: req2.id,
-    intentId: intent2.id,
-  });
-  assert.equal(lateAckResult, false);
-  assert.equal(useZaicodeActionIntents.getState().intents[intent3.id]?.state, "CREATED");
-
-  // Deliver correct ACK for req3 -> confirms cleanly
-  const correctReq3Ack = useZaicodeFreshSession.getState().confirmSession({
-    sessionId: "saitest-session-88",
-    requestId: currentReq!.id,
-    intentId: intent3.id,
-  });
-  assert.equal(correctReq3Ack, true);
-  assert.equal(useZaicodeActionIntents.getState().intents[intent3.id]?.state, "RUNNING");
-  assert.equal(useZaicodeActionIntents.getState().intents[intent3.id]?.targetSessionId, "saitest-session-88");
-});
 
 // =========================================================================
 // 5. PREFETCH FAILURE COOLDOWN

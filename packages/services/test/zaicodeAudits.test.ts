@@ -1410,24 +1410,6 @@ test("AUTO audit opt-out persists independently and manual audits still complete
   } finally { await h.dispose(); }
 });
 
-test("T-628: Auto Collect persists independently and defaults OFF", async () => {
-  const h = await createHarness(null);
-  try {
-    assert.equal((await h.audits.getState()).autoCollect, false, "an existing profile has no Auto Collect");
-    await h.audits.setSmartMode(true);
-    await h.audits.setAutoCollect(true);
-    await h.audits.setProjectAutoSettings("host-A/project", { autoCollect: false });
-    const reopened = new ZaicodeAuditService({ jobService: h.jobService, agentService: h.agentService, rootDir: () => h.auditRoot });
-    const state = await reopened.getState();
-    assert.equal(state.smartMode, true, "Auto is untouched by the collect switch");
-    assert.equal(state.autoCollect, true, "Auto Collect survives reopening");
-    assert.equal(state.autoAudits, true, "Auto audits stay independent");
-    assert.deepEqual(state.autoProjects, { "host-A/project": { autoCollect: false } });
-    await reopened.setAutoCollect(false);
-    assert.equal((await h.audits.getState()).autoCollect, false);
-  } finally { await h.dispose(); }
-});
-
 test("AUTO audit opt-out admits no campaigns and re-enabling starts exactly one", async () => {
   const h = await createHarness(allValid(), undefined, () => "## DOING\n\n## TODO\n\n## DONE\n\n## BLOCKED\n");
   try {
@@ -1600,4 +1582,18 @@ test("T-737: switching REV OFF cancels an already running automatic review", asy
   } finally {
     await h.dispose();
   }
+});
+
+test("T24: an AUTO settings file from an older build keeps its other fields and loses the retired collect switch", async () => {
+  const h = await createHarness(null);
+  try {
+    await h.audits.setSmartMode(true);
+    await assert.rejects(
+      h.audits.setProjectAutoSettings("host-A/project", { autoCollect: true } as never),
+      /Invalid project AUTO settings/,
+    );
+    const state = await h.audits.getState();
+    assert.equal(state.smartMode, true);
+    assert.equal("autoCollect" in state, false);
+  } finally { await h.dispose(); }
 });

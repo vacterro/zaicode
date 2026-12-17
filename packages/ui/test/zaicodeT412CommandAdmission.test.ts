@@ -16,7 +16,6 @@ import {
   readReasonCode,
   resolveComposerAdmission,
 } from "../src/v4/composer/composerCommandAdmission.js";
-import { ZaicodeOutboxCollectGuard } from "../src/zaicode/zaicodeSubOutbox.js";
 
 /**
  * T-412: the composer and the host disagreed about one text.
@@ -204,42 +203,6 @@ test("T-412: a refusal keeps the host's own reason", () => {
   assert.equal(readReasonCode(new Refusal("x")), "guard.recognizedContinueAuthorizationExpired");
   assert.equal(readReasonCode(new Error("plain")), null);
   assert.equal(describeCommandRefusal("plain"), "The command was refused by the host.");
-});
-
-test("T-412: the collect command is only sent when the host accepted it", async () => {
-  const packages = [
-    { status: "ready", producer: "saihunt", generation: "g1" },
-  ] as never;
-  const guard = new ZaicodeOutboxCollectGuard();
-  const sent: string[] = [];
-  // The host refuses: the generation stays deliverable.
-  const refused = await guard.collect("ws", packages, (command) => {
-    sent.push(command);
-    return Promise.resolve(false);
-  });
-  assert.deepEqual(refused, []);
-  assert.equal(sent.length, 1);
-  const again = await guard.collect("ws", packages, (command) => {
-    sent.push(command);
-    return Promise.resolve(false);
-  });
-  assert.deepEqual(again, []);
-  assert.equal(sent.length, 2, "a refused generation must be offered again");
-
-  // The host accepts: the generation is delivered once.
-  const accepting = new ZaicodeOutboxCollectGuard();
-  const acceptedCommands: string[] = [];
-  const first = await accepting.collect("ws", packages, (command) => {
-    acceptedCommands.push(command);
-    return Promise.resolve(true);
-  });
-  assert.deepEqual(first, ["saihunt"]);
-  const second = await accepting.collect("ws", packages, (command) => {
-    acceptedCommands.push(command);
-    return Promise.resolve(true);
-  });
-  assert.deepEqual(second, []);
-  assert.equal(acceptedCommands.length, 1, "an accepted generation is never sent twice");
 });
 
 test("T-412: the composer exempts a command from the model gate", () => {

@@ -21,14 +21,6 @@ export function createDesktopPlatform(options: {
     writeClipboardFiles: window.zcode.writeClipboardFiles
       ? (paths) => window.zcode.writeClipboardFiles!(paths)
       : undefined,
-    // T-640: conditional like printPageToPdf — the UI detects the capability by
-    // presence, so an older preload must leave it undefined rather than fail late.
-    registerSaipenSource: window.zcode.registerSaipenSource
-      ? (request) => window.zcode.registerSaipenSource!(request)
-      : undefined,
-    collectSaipenProducer: window.zcode.collectSaipenProducer
-      ? (request) => window.zcode.collectSaipenProducer!(request)
-      : undefined,
     selectFile: () => window.zcode.selectFile(),
     selectFiles: () => window.zcode.selectFiles?.() ?? Promise.resolve([]),
     createTempTextAttachment: (payload) => window.zcode.createTempTextAttachment(payload),

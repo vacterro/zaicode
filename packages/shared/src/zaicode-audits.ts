@@ -370,13 +370,6 @@ export interface ZaicodeAutoPolicy {
   autoAudits: boolean;
   maxCycles: number;
   /**
-   * T-628: automatic `saipen collect` for ready SubSAIPEN OUTBOX packages.
-   * Independent of `smartMode` and OFF by default, so enabling AUTO does not
-   * submit translation/wiki jobs by itself. An automatic dispatch needs BOTH
-   * `smartMode` and `autoCollect`; the explicit COLLECT action never asks.
-   */
-  autoCollect: boolean;
-  /**
    * T-737: explicit independent Reviewer mode. Absent or null means the legacy
    * `autoAudits` boolean decides (true -> AUTO, false -> OFF), so an existing
    * settings file keeps its current behaviour until the operator sets REV.
@@ -408,7 +401,6 @@ export function normalizeZaicodeAutoProjects(value: unknown): ZaicodeAutoProject
     const policy: Partial<ZaicodeAutoPolicy> = {};
     if (typeof fields.smartMode === "boolean") policy.smartMode = fields.smartMode;
     if (typeof fields.autoAudits === "boolean") policy.autoAudits = fields.autoAudits;
-    if (typeof fields.autoCollect === "boolean") policy.autoCollect = fields.autoCollect;
     const reviewerMode = normalizeZaicodeReviewerMode(fields.reviewerMode);
     if (reviewerMode) policy.reviewerMode = reviewerMode;
     const reviewerLastEnabledMode = normalizeZaicodeReviewerEnabledMode(fields.reviewerLastEnabledMode);
@@ -432,9 +424,6 @@ export function resolveZaicodeAutoPolicy(
     smartMode: project?.smartMode ?? settings.smartMode,
     autoAudits: project?.autoAudits ?? settings.autoAudits,
     maxCycles: project?.maxCycles ?? settings.maxCycles,
-    // T-628: no inheritance from smartMode -- an old settings file without the
-    // field means OFF, and a project override only replaces its own field.
-    autoCollect: project?.autoCollect ?? settings.autoCollect ?? false,
     ...(project?.reviewerMode !== undefined || settings.reviewerMode !== undefined
       ? { reviewerMode: project?.reviewerMode ?? settings.reviewerMode }
       : {}),

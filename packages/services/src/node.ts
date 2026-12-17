@@ -318,21 +318,6 @@ export { createZaicodAuditInteractionJournal } from "./zaicode/zaicodeAuditInter
 export { AUDIT_LOOP_JOB_PREFIX, ZaicodeAuditLoopService } from "./zaicode/zaicodeAuditLoopService.js";
 export { createZaicodeAuditGateRunner } from "./zaicode/zaicodeAuditGates.js";
 export { createZaicodeSaipenOwnershipQuery } from "./zaicode/zaicodeSaipenOwnership.js";
-export {
-  captureSaipenSource,
-  saipenSourceCaptureArgv,
-  type SaipenSourceCaptureRequest,
-  type SaipenSourceCaptureResult,
-} from "./zaicode/zaicodeSaipenSourceIngress.js";
-export {
-  collectSaipenProducer,
-  mapSaipenCollectAnswer,
-  saipenCollectArgv,
-  ZAICODE_SAIPEN_COLLECT_PRODUCERS,
-  ZAICODE_SUB_COLLECT_ROLES,
-  type SaipenCollectOutcome,
-  type SaipenCollectResult,
-} from "./zaicode/zaicodeSaipenCollect.js";
 export { DeadlineExceededError, withDeadline } from "./zaicode/asyncDeadline.js";
 export { ZaicodeSessionHealthService } from "./zaicode/zaicodeSessionHealthService.js";
 export { ZaicodeRouteHealthStorage } from "./zaicode/zaicodeRouteHealthStorage.js";
