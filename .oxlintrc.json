@@ -534,7 +534,8 @@
       "rules": {
         // SAIHANDOFF XXVI §3: + the multi-campaign live concurrency save path.
         // T-802: a parked project shows its recorded state, not the last Director stage; re-measured at 568 counted lines.
-        "max-lines": ["error", { "max": 568, "skipBlankLines": true, "skipComments": true }]
+        // T37: + model picks saved in the order they were made (570).
+        "max-lines": ["error", { "max": 570, "skipBlankLines": true, "skipComments": true }]
       }
     },
     {

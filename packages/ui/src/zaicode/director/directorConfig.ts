@@ -54,6 +54,11 @@ export function directorModelChoiceId(models: readonly DirectorModelChoice[], st
   }
 }
 
+/** Whether two stored model values name the same list entry, whatever reasoning level each carries. */
+export function directorSameModel(models: readonly DirectorModelChoice[], left: string, right: string): boolean {
+  return Boolean(left && right && directorModelChoiceId(models, left) === directorModelChoiceId(models, right));
+}
+
 /** The list for one field: a stored model the list no longer offers stays visible, never a blank field. */
 export function directorModelOptions(models: readonly DirectorModelChoice[], stored: string): DirectorModelChoice[] {
   const id = directorModelChoiceId(models, stored);
@@ -248,6 +253,20 @@ export function buildDirectorConfig(projects: readonly DirectorProject[], form: 
 }
 
 export type DirectorModelFields = Pick<DirectorForm, "modelId" | "projectModels" | "fallbackAllowed" | "fallbackModelId">;
+
+/**
+ * The model fields after one pick. A fallback that is the primary model is no fallback
+ * (its list leaves the primary out, so the field showed blank while the policy kept it),
+ * so picking the fallback as the primary drops it.
+ */
+export function pickDirectorModels(
+  models: readonly DirectorModelChoice[],
+  current: DirectorModelFields,
+  picked: Partial<DirectorModelFields>,
+): DirectorModelFields {
+  const chosen = { ...current, ...picked };
+  return directorSameModel(models, chosen.modelId, chosen.fallbackModelId) ? { ...chosen, fallbackModelId: "" } : chosen;
+}
 
 /**
  * The policy to keep once a model is picked: the saved one with only its models

@@ -26,9 +26,10 @@ import { DirectorModelSelect } from "./DirectorModelSelect.js";
 import { ZaicodeAIDirectorDashboard } from "./ZaicodeAIDirectorDashboard.js";
 import {
   buildDirectorConfig,
-  directorModelChoiceId,
+  directorSameModel,
   modelChoicesFrom,
   newOperationId,
+  pickDirectorModels,
   projectChoicesFrom,
   rememberedDirectorConfig,
   restoreConfig,
@@ -92,6 +93,7 @@ export function ZaicodeAIDirectorPage({ workspace, onClose, onStarted }: Directo
   const [lastRefreshedAt, setLastRefreshedAt] = useState<string | null>(null);
   const hydrated = useRef(false);
   const refreshSeq = useRef(0);
+  const modelSaves = useRef<Promise<unknown>>(Promise.resolve());
 
   const refresh = useCallback(async () => {
     const seq = ++refreshSeq.current;
@@ -188,7 +190,7 @@ export function ZaicodeAIDirectorPage({ workspace, onClose, onStarted }: Directo
     () => new Map(auditCampaigns.map((campaign) => [campaign.campaignId, campaign])),
     [auditCampaigns],
   );
-  const sameAsDefault = Boolean(modelId && defaultModelId && directorModelChoiceId(models, modelId) === defaultModelId);
+  const sameAsDefault = directorSameModel(models, modelId, defaultModelId);
 
   const form = {
     modelId, mode, maxIterations, concurrencyMode, maxConcurrency, maxModelCalls, unlimitedModelCalls, costCeiling, projectModels, criteria,
@@ -199,14 +201,15 @@ export function ZaicodeAIDirectorPage({ workspace, onClose, onStarted }: Directo
   // Save whose projects matched a live campaign, so leaving the page lost it. A running
   // campaign still keeps its own model until "save for the next iteration".
   const rememberModels = async (picked: Partial<DirectorModelFields>) => {
-    const chosen = { modelId, projectModels, fallbackAllowed, fallbackModelId, ...picked };
+    const chosen = pickDirectorModels(models, { modelId, projectModels, fallbackAllowed, fallbackModelId }, picked);
     setModelId(chosen.modelId);
     setProjectModels(chosen.projectModels);
     setFallbackAllowed(chosen.fallbackAllowed);
     setFallbackModelId(chosen.fallbackModelId);
     const config = rememberedDirectorConfig(settings?.zaicodeDirectorPreferences, selectedProjects, { ...form, ...chosen });
     try {
-      if (config) await updateSettings({ zaicodeDirectorPreferences: config });
+      // Picks are written in the order they were made: an earlier write landing last undid a later pick.
+      if (config) await (modelSaves.current = modelSaves.current.catch(() => {}).then(() => updateSettings({ zaicodeDirectorPreferences: config })));
     } catch (saveError) {
       setError(saveError instanceof Error ? saveError.message : String(saveError));
     }

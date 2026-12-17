@@ -6,6 +6,8 @@ import {
   buildDirectorConfig,
   directorModelChoiceId,
   directorModelOptions,
+  directorSameModel,
+  pickDirectorModels,
   rememberedDirectorConfig,
   restoreConfig,
 } from "../src/zaicode/director/directorConfig.js";
@@ -73,4 +75,25 @@ test("T37: every model field of the page saves on pick and reads through the lis
   assert.equal([...page.matchAll(/onPick=\{\(id\) => void rememberModels\(/g)].length, 3);
   assert.match(page, /checked=\{fallbackAllowed\} onChange=\{\(event\) => void rememberModels\(/);
   assert.match(read("DirectorModelSelect.tsx"), /value=\{directorModelChoiceId\(props\.models, props\.value\)\}/);
+});
+
+test("T37: picking the fallback as the primary model drops the fallback", () => {
+  const current = { modelId: models[0]!.id, projectModels: {}, fallbackAllowed: true, fallbackModelId: LISTED };
+  assert.deepEqual(pickDirectorModels(models, current, { modelId: STORED }), { ...current, modelId: STORED, fallbackModelId: "" },
+    "pre-fix: the saved policy fell back to the primary model itself");
+  assert.deepEqual(pickDirectorModels(models, current, { fallbackModelId: models[0]!.id }).fallbackModelId, "");
+  assert.deepEqual(pickDirectorModels(models, current, { modelId: "other/model" }), { ...current, modelId: "other/model" });
+});
+
+test("T37: the same model with and without its reasoning level is the default", () => {
+  assert.equal(directorSameModel(models, STORED, STORED), true, "pre-fix: a stored default with its level never matched");
+  assert.equal(directorSameModel(models, LISTED, STORED), true);
+  assert.equal(directorSameModel(models, models[0]!.id, STORED), false);
+  assert.equal(directorSameModel(models, "", ""), false, "no model is no default");
+});
+
+test("T37: model picks are saved one after another, in the order they were made", () => {
+  const page = readFileSync(join(import.meta.dirname, "../src/zaicode/director/ZaicodeAIDirectorPage.tsx"), "utf8");
+  assert.match(page, /modelSaves\.current = modelSaves\.current\.catch\(\(\) => \{\}\)\.then\(\(\) => updateSettings\(/);
+  assert.match(page, /const sameAsDefault = directorSameModel\(models, modelId, defaultModelId\);/);
 });
