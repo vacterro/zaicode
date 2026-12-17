@@ -1,28 +1,21 @@
 // ============================================================
-// workflow 并发天花板：CPU 推导值的唯一实现
+// workflow 并发天花板：默认不按机器设限
 // ============================================================
-// `max(1, min(16, availableParallelism() − 2))`
-// 既是每个 run 自己的并发上界（提交时定、落 dwf_run、resume 照用），也是进程级治理器每个
-// provider 桶的**起点与天花板**。公式必须收敛成单一函数：复制在 run service / snippet
-// service / legacy `Workflow` 工具三处时各自漂移，会让「run 上界」与「桶天花板」对不上。
+// 操作员 2026-12-17：ZAICODE 默认要用多少子代理就用多少。天花板就是协议的
+// maxConcurrencyCeiling（只挡坏载荷），不再按 `min(16, availableParallelism() − 2)`
+// 给脚本的大小设一个机器上限。默认不设限后，脚本要多少个子代理同时跑就给多少；
+// 运行时按 provider 的 429 / 过载信号回退与恢复的自适应并发控制器仍在（见
+// `ConcurrencyController`），provider 的额度由它自己守着。
+// 公式仍收在一个函数里：run 上界与治理器桶天花板必须对得上。
 
-import { availableParallelism as osAvailableParallelism } from "node:os";
-
-/** 并发上界的硬顶（沿用 legacy 并发式）。 */
-const WORKFLOW_CONCURRENCY_CEILING_MAX = 16;
-/** 给主代理与宿主进程留出的核数。 */
-const RESERVED_PARALLELISM = 2;
-/** 地板：双核机器上 parallelism − 2 == 0，必须至少留一个探针在跑。 */
-const WORKFLOW_CONCURRENCY_FLOOR = 1;
+/** 与 shared `WORKFLOW_RUNS_LIMITS.maxConcurrencyCeiling` 同值：不按机器设限，只挡坏载荷。 */
+export const WORKFLOW_CONCURRENCY_CEILING_MAX = 1_024;
 
 /**
- * CPU 推导的并发天花板。`availableParallelism` 可注入，供测试固定核数（地板/硬顶两条用例）。
+ * 并发天花板。`availableParallelism` 参数保留给旧调用方，不再参与计算。
  */
 export function resolveWorkflowConcurrencyCeiling(
-  availableParallelism: () => number = osAvailableParallelism,
+  _availableParallelism?: () => number,
 ): number {
-  return Math.max(
-    WORKFLOW_CONCURRENCY_FLOOR,
-    Math.min(WORKFLOW_CONCURRENCY_CEILING_MAX, availableParallelism() - RESERVED_PARALLELISM),
-  );
+  return WORKFLOW_CONCURRENCY_CEILING_MAX;
 }

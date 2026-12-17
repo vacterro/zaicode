@@ -48,7 +48,7 @@ export const WORKFLOW_RUNS_LIMITS = {
    */
   maxSubagentModelLength: 256,
   /**
-   * `run.concurrencyCeiling` 的上界。天花板按 `min(16, cores − 2)` 推导，这条界只挡坏载荷
+   * `run.concurrencyCeiling` 的上界：默认不按机器设限的天花板就是它，这条界只挡坏载荷
    * （reducer 读到界外的值当作读不出，沿用已知值）。
    */
   maxConcurrencyCeiling: 1_024,

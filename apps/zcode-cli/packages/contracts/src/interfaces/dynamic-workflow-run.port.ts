@@ -614,7 +614,8 @@ export interface DynamicWorkflowRunPort {
     options?: DynamicWorkflowRunSubmitOptions,
   ): Promise<DynamicWorkflowRunAmendResult>;
   /**
-   * run 自己并发上界的天花板（`max(1, min(16, availableParallelism() − 2))`，每进程一个值）。同步、无副作用。
+   * run 自己并发上界的天花板：默认不按机器设限（= 协议 `maxConcurrencyCeiling`，脚本要多少
+   * 子代理同时跑就给多少；自适应控制器按 provider 的 429/过载信号回退与恢复）。同步、无副作用。
    *
    * 工具层的两个读者：`CreateWorkflow` / `AmendWorkflow` 的 `resolveInput` 把模型给的
    * `max_concurrency` 钳到它之下（确认窗显示的必须是将要生效的值），`GetWorkflowRun` 据它决定
