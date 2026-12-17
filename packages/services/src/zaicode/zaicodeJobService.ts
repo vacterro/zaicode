@@ -434,6 +434,23 @@ export class ZaicodeJobService implements IZaicodeJobService {
     }
   }
 
+  /**
+   * T32: a job's owner -- a running Director or audit autopilot awaiting the
+   * review or wave it queued -- starts that one job the way the operator's Run
+   * does. "Autopilot: off" stops the queue from draining ITSELF; it never meant
+   * that work the operator explicitly started (a Director mission) waits
+   * forever, which is what left a watching Director doing nothing. Everything
+   * else still governs: a project the operator switched off waits, and the
+   * dispatch filter, the concurrency limits and the single-flight claim apply.
+   */
+  async dispatchForOwner(jobId: string): Promise<ZaicodeJob | null> {
+    await this.ensureRepoReady();
+    const current = await this.deps.repo.get(jobId);
+    if (!current || (current.status !== "queued" && current.status !== "ready")) return current;
+    if (isZaicodeWorkspaceDisabled(await this.getDisabledWorkspaces(), current.workspaceKey)) return current;
+    return this.dispatch(jobId);
+  }
+
   async pump(workspaceKey: string): Promise<ZaicodeJob[]> {
     await this.ensureRepoReady();
     // A project the operator switched off is invisible to automatic work; its jobs wait.

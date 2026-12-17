@@ -2127,6 +2127,18 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
     return withDeadline(operation, this.deps.observationTimeoutMs ?? 30_000, label);
   }
 
+  /**
+   * T32: start a job this autopilot queued and is waiting on. The queue's
+   * single-flight claim makes a repeat (or a race with the queue's own pump)
+   * harmless. Null when the port cannot start jobs or the attempt failed.
+   */
+  private async startOwnQueuedJob(jobId: string): Promise<{ status: string } | null> {
+    if (!this.deps.jobs.dispatchForOwner) return null;
+    return this.boundedObservation("own queued job start", this.deps.jobs.dispatchForOwner(jobId)).catch(
+      () => null,
+    );
+  }
+
   private async observeSourceIdentity(
     label: string,
     workspacePath: string,
@@ -5068,10 +5080,43 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
         return null;
       }
     }
-    const job = await this.boundedObservation(
+    let job = await this.boundedObservation(
       "direct review job read",
       this.deps.jobs.get(review.jobId),
     ).catch(() => null);
+    if (job?.status === "queued") {
+      // T32: the Director starts the review it queued; with the queue's own
+      // autopilot off nothing else ever would, and the Director only watched.
+      job = (await this.startOwnQueuedJob(review.jobId)) ?? job;
+      if (job.status === "queued") {
+        // The queue refuses a review of a source that has since changed, so
+        // such a review can never start. Withdraw it; the Director decides
+        // again on the current source instead of waiting on it forever.
+        const observed = await this.observeSourceIdentity(
+          "Direct Review start source identity",
+          project.workspacePath,
+          true,
+        ).catch(() => null);
+        if (observed && review.sourceIdentity && observed !== review.sourceIdentity) {
+          const withdrawn = await this.boundedObservation(
+            "direct review withdrawal",
+            this.deps.jobs.cancel?.(review.jobId) ?? Promise.resolve(null),
+          ).catch(() => null);
+          if (withdrawn?.status === "cancelled") {
+            project.directorDirectReview = null;
+            if (review.slotLeaseId) this.deps.store.releaseAuditSlot({ leaseId: review.slotLeaseId });
+            if (campaign.directorBudget)
+              settleDirectorSingleReservation(campaign.directorBudget, review.reviewId, 0, at, false);
+            const detail = `the source changed before the queued DIRECT REVIEW could start (reviewed ${review.sourceIdentity}, now ${observed}); withdrawn so the Director decides again on the current source`;
+            project.lastDirectReviewOutcome = { reviewId: review.reviewId, detail };
+            campaign.updatedAt = at;
+            this.commit(campaign, at);
+            return `${project.projectName}: ${detail}`;
+          }
+        }
+        return `${project.projectName}: the DIRECT REVIEW is queued; the Director starts it as soon as the queue admits it`;
+      }
+    }
     if (!job || job.status === "draft" || job.status === "queued" || job.status === "running") {
       return `${project.projectName}: waiting for the DIRECT REVIEW (${review.scope.slice(0, 60)})`;
     }
@@ -5772,7 +5817,18 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
           }
         : {}),
     });
-    if (evidence.kind === "waiting") return { action: null, dispatchNext: false };
+    if (evidence.kind === "waiting") {
+      // T32: a wave this autopilot queued starts now, not when the queue's
+      // own autopilot happens to be on.
+      for (const wave of audit.waves) {
+        if (wave.status !== "running" || !wave.jobId) continue;
+        const job = await this.boundedObservation("audit wave job read", this.deps.jobs.get(wave.jobId)).catch(
+          () => null,
+        );
+        if (job?.status === "queued") await this.startOwnQueuedJob(wave.jobId);
+      }
+      return { action: null, dispatchNext: false };
+    }
     // The audit is over in every remaining branch: release its global slot before
     // repair/review work, which is not an audit dispatch and must not hold one.
     this.deps.store.releaseAuditSlot({ auditCampaignId: project.campaignId! });

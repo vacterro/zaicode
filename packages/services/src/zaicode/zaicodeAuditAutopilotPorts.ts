@@ -115,6 +115,11 @@ export interface ZaicodeAuditAutopilotJobsPort {
   get(jobId: string): Promise<{ status: string; finishedAt?: number; modelCalls?: number | null; modelIdentity?: string | null;
     filesRead?: readonly string[] | null } | null>;
   cancel?(jobId: string): Promise<{ status: string } | null>;
+  /**
+   * T32: start the one queued job this autopilot is waiting on, as the
+   * operator's Run would, even when the queue's own autopilot is off.
+   */
+  dispatchForOwner?(jobId: string): Promise<{ status: string } | null>;
 }
 
 export interface ZaicodeAuditAutopilotDeps {
