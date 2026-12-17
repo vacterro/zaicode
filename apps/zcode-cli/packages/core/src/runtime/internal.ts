@@ -149,6 +149,8 @@ export interface AgentRuntimeInternal
   backgroundTaskNotificationSealReason?: BackgroundTaskNotificationSealReason;
   pendingModelChangeTimeline?: PendingModelChangeTimeline;
   sessionStartHookRan: boolean;
+  /** T44: why the current context generation began, until its SessionStart runs. */
+  pendingSessionStartSource?: "clear" | "compact" | "resume";
   sessionTitleGenerationAttempted: boolean;
   agentTelemetry: RuntimeTelemetryFacade;
 }

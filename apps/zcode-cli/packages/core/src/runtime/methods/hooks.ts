@@ -25,8 +25,13 @@ export async function runSessionStartHooks(
   model?: Pick<Model, "providerId" | "modelId">,
 ): Promise<HookRunResult> {
   if (this.sessionStartHookRan) return EMPTY_HOOK_RESULT;
-  await this.workspaceHookAdmission?.activate(source, signal);
+  // T44: a CLEAR, a rewind or a compaction began a new context generation
+  // (session-start-generation.ts); its one SessionStart names why, whichever
+  // boundary reaches it first.
+  const effectiveSource = this.pendingSessionStartSource ?? source;
+  await this.workspaceHookAdmission?.activate(effectiveSource, signal);
   this.sessionStartHookRan = true;
+  this.pendingSessionStartSource = undefined;
   if (!this.hookRunner) return EMPTY_HOOK_RESULT;
 
   const selectedModel = model ?? this.getSessionModelSelection();
@@ -38,12 +43,12 @@ export async function runSessionStartHooks(
       mode: this.getMode(),
       model: selectedModel ? `${selectedModel.providerId}/${selectedModel.modelId}` : undefined,
       sessionId: this.sessionId,
-      source,
+      source: effectiveSource,
       timestamp: new Date().toISOString(),
       traceId: traceContext.traceId,
       turnId: traceContext.turnId,
     },
-    { matchValue: source, signal },
+    { matchValue: effectiveSource, signal },
   );
 }
 
@@ -134,13 +139,18 @@ export function shouldContinueAfterStopHooks(
   return continuationCount < MAX_STOP_HOOK_CONTINUATIONS;
 }
 
+/** The first line of every lifecycle hook context entry; it names the event. */
+export function lifecycleHookContextHeader(eventName: HookEventNameType): string {
+  return `${eventName} hook additional context: `;
+}
+
 function formatLifecycleHookAdditionalContextBody(
   eventName: HookEventNameType,
   additionalContexts: readonly string[],
 ): string {
   const body = additionalContexts.map((context, index) => `#${index + 1}\n${context}`).join("\n\n");
   return truncateForHook(
-    [`${eventName} hook additional context: `, body].join("\n"),
+    [lifecycleHookContextHeader(eventName), body].join("\n"),
     HOOK_CONTEXT_MAX_CHARS,
   );
 }

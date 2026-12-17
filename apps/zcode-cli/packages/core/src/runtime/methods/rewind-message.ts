@@ -41,6 +41,7 @@ import type {
 import type { AgentRuntimeInternal } from "../internal.js";
 import { rebuildContextPrefix } from "./context-refresh.js";
 import { mainTurnCacheHitAggregateFromMessages } from "./turn-model-step-usage.js";
+import { beginSessionContextGeneration } from "./session-start-generation.js";
 
 export async function rewindToMessage(
   this: AgentRuntimeInternal,
@@ -675,6 +676,7 @@ async function applyConversationRewindPlan(
 
   await rebuildConversationDerivedState.call(this, {
     branchCutAfterMessageId,
+    contextSource: evaluation.reason === "conversation_cleared" ? "clear" : "resume",
     keptMessageIds: keptMessages.map((message) => message.info.id as MessageId),
     persistedMessages,
     targetMessageId: options.targetMessageId,
@@ -769,6 +771,8 @@ async function rebuildConversationDerivedState(
   this: AgentRuntimeInternal,
   options: {
     branchCutAfterMessageId: MessageId;
+    /** T44: CLEAR empties the conversation; any other cut rebuilds it from the store. */
+    contextSource: "clear" | "resume";
     keptMessageIds: MessageId[];
     persistedMessages: MessageWithParts[];
     targetMessageId: MessageId;
@@ -800,6 +804,8 @@ async function rebuildConversationDerivedState(
   this.injectTargetStateIntoMessageHistory(
     await this.readSessionTargetForContext(options.traceContext),
   );
+  // The rebuilt history no longer carries the SessionStart context.
+  beginSessionContextGeneration(this, options.contextSource);
 
   const activeMessages = activeSessionMessages(options.persistedMessages, branchOptions);
   const timelineActiveMessages = activeSessionMessages(options.persistedMessages, {
