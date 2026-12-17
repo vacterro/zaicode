@@ -3,7 +3,7 @@ import { ZaicodeChangeFloaterSettings } from "@/settings/ZaicodeChangeFloaterSet
 import { ZaicodeModelAppearanceSettings } from "@/zaicode/ZaicodeModelAppearanceSettings.js";
 import { useZaicodeSessionBriefs } from "@/zaicode/zaicodeContinue.js";
 import { useMemo } from "react";
-import { useZaicodePoolGroups } from "@/zaicode/ZaicodePoolPicker.js";
+import { useZaicodeProviderModelGroups } from "@/zaicode/ZaicodeAgentModelPicker.js";
 import { parseZaicodeModelIdentity, resolveZaicodeModelHighlight, setZaicodeGlobalAppearance, setZaicodeModelAppearance, useZaicodeModelAppearancePrefs, zaicodeModelIdentityKey } from "@/zaicode/zaicodeModelAppearance.js";
 import { ZaicodeChatFloaterSettings } from "@/settings/ZaicodeChatFloaterSettings.js";
 import { cn } from "@/components/lib/utils.js";
@@ -160,7 +160,7 @@ export function ZaicodeLightsSettings() {
   const { intl } = useZCodeIntl();
   const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const [model, setModel] = useState<string | null>(null);
-  const { groups } = useZaicodePoolGroups();
+  const { groups } = useZaicodeProviderModelGroups();
   // The models that actually did work, not the ones a picker is highlighting:
   // that is the same distinction the appearance resolver makes, taken from
   // the same source, so the settings list and the runtime cannot disagree.

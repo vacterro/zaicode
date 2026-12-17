@@ -234,21 +234,18 @@ test("home screen: the Empty marker and the empty SAIMAIL line move to off once"
   assert.equal(chosen.showEmptyMarker, true, "after the move, the operator's choice sticks");
 });
 
-test("team presets map to templates and pools; a missing pool leaves the agent without one", () => {
+test("T51 team presets keep templates without choosing a model", () => {
   const templates = [
     { id: "zaicode-template:saipen-operator", name: "SAIPEN Operator", role: "implementer" as const, description: "", instructions: "build", toolPolicy: { permissionMode: "yolo" as const } },
     { id: "zaicode-template:auditor", name: "Auditor", role: "auditor" as const, description: "", instructions: "review", toolPolicy: {} },
   ];
-  const groups = [
-    { providerId: "sairoute", providerLabel: "SAIRoute", isRouter: true, options: [{ providerId: "sairoute", providerLabel: "SAIRoute", modelId: "SAIOPP", reasoningLevels: [], hintId: null }] },
-  ];
   const preset = ZAICODE_TEAM_PRESETS.find((item) => item.id === "builder-reviewer")!;
-  const [builder, reviewer] = preset.members.map((member) => zaicodeTeamMemberInput(member, templates, groups));
+  const [builder, reviewer] = preset.members.map((member) => zaicodeTeamMemberInput(member, templates));
   assert.equal(builder?.name, "Builder");
-  assert.deepEqual(builder?.modelSelection, { providerId: "sairoute", modelId: "SAIOPP" });
-  assert.equal(builder?.backend, "sairoute");
-  assert.equal(reviewer?.modelSelection, undefined, "SAIFREN is not configured here");
-  assert.equal(zaicodeTeamMemberInput({ templateId: "nope", name: "X", pool: "SAIOPP" }, templates, groups), null);
+  assert.equal(builder?.modelSelection, undefined);
+  assert.equal(builder?.backend, undefined);
+  assert.equal(reviewer?.modelSelection, undefined);
+  assert.equal(zaicodeTeamMemberInput({ templateId: "nope", name: "X" }, templates), null);
 });
 
 test("worker hotkeys exist and the defaults stay conflict-free", () => {

@@ -16,8 +16,8 @@ import { cn } from "@/components/lib/utils.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { buildZaicodeAgentEditorRoutingFields } from "./zaicodeAgentEditorPolicy.js";
 import { routePlanStatusMessageId } from "./zaicodeStatus.js";
-import { backendForPool, findLegacyPoolOption, formatPoolLabel } from "./zaicodeRoutingModel.js";
-import { ZaicodePoolPicker, useZaicodePoolGroups } from "./ZaicodePoolPicker.js";
+import { backendForProvider, findLegacyModelOption, formatProviderModelLabel } from "./zaicodeRoutingModel.js";
+import { ZaicodeAgentModelPicker, useZaicodeProviderModelGroups } from "./ZaicodeAgentModelPicker.js";
 import { readZaicodeDefaultModel } from "./zaicodeDefaultModel.js";
 
 const ROLES: ZaicodeAgentRole[] = ["coordinator", "implementer", "auditor", "researcher", "custom"];
@@ -70,7 +70,7 @@ export function ZaicodeAgentEditor({
 
   // Pool = provider/model selection (e.g. SAIRoute / SAIFREN). Legacy agents that
   // only stored backend "saifren" get the matching pool preselected once.
-  const { groups: poolGroups, loading: poolsLoading } = useZaicodePoolGroups();
+  const { groups: poolGroups, loading: poolsLoading } = useZaicodeProviderModelGroups();
   const selectedPool = poolGroups.flatMap((group) => group.options).find(
     (option) => option.providerId === providerId && option.modelId === modelId,
   );
@@ -89,11 +89,11 @@ export function ZaicodeAgentEditor({
     // 同一次提交里上一个 effect 的 setState 尚未生效，所以直接看 agent 本身的引用字段。
     if (!agent || agent.modelSelection || agent.providerRef || agent.modelRef) return;
     if (providerId || modelId) return;
-    const legacy = findLegacyPoolOption(agent.backend, poolGroups);
+    const legacy = findLegacyModelOption(agent.backend, poolGroups);
     if (!legacy) return;
     setProviderId(legacy.providerId);
     setModelId(legacy.modelId);
-    setBackend(backendForPool(legacy.providerId, legacy.providerLabel));
+    setBackend(backendForProvider(legacy.providerId, legacy.providerLabel));
     setReasoningLevel(legacy.reasoningLevels.at(-1) ?? "");
     // 只在池列表或编辑对象变化时尝试一次迁移预选。
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -197,10 +197,10 @@ export function ZaicodeAgentEditor({
 
       <div className="flex flex-col gap-1">
         <span className="text-ui-xs text-foreground-subtle">
-          {intl.formatMessage({ id: "zaicode.field.pool" })}
-          {providerId && modelId ? ` — ${formatPoolLabel(providerId, modelId)}` : ""}
+          {intl.formatMessage({ id: "settings.subagents.form.model.label" })}
+          {providerId && modelId ? ` — ${formatProviderModelLabel(providerId, modelId)}` : ""}
         </span>
-        <ZaicodePoolPicker
+        <ZaicodeAgentModelPicker
           groups={poolGroups}
           loading={poolsLoading}
           providerId={providerId}
@@ -209,12 +209,9 @@ export function ZaicodeAgentEditor({
             setProviderId(selection.providerId);
             setModelId(selection.modelId);
             setReasoningLevel(selection.reasoningLevels.at(-1) ?? "");
-            setBackend(backendForPool(selection.providerId, selection.providerLabel));
+            setBackend(backendForProvider(selection.providerId, selection.providerLabel));
           }}
         />
-        <p className="text-ui-xs text-foreground-subtlest">
-          {intl.formatMessage({ id: "zaicode.field.poolHint" })}
-        </p>
       </div>
       <label className="flex flex-col gap-1">
         <span className="text-ui-xs text-foreground-subtle">

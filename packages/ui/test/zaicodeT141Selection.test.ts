@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildPoolGroups } from "../src/zaicode/zaicodeRoutingModel.js";
+import { buildProviderModelGroups } from "../src/zaicode/zaicodeRoutingModel.js";
 import { resolveZaicodeSubscriptionGroup, zaicodePoolSubscription, zaicodeSchedulerWatchNote } from "../src/zaicode/zaicodeSubscriptionSelection.js";
 import type { ZaicodeSubscriptionAccount } from "@zcode/shared";
 
-const groups = buildPoolGroups([
+const groups = buildProviderModelGroups([
   { providerId: "router", providerName: "SAIRoute", enabled: true, models: ["SAIFREN", "SAIOPP"].map((modelId) => ({ modelId, selectable: true })) },
   { providerId: "account-a", providerName: "Custom name", enabled: true, models: [{ modelId: "model", selectable: true }, { modelId: "disabled", selectable: false }] },
   { providerId: "account-b", providerName: "Codex 2", enabled: true, models: [{ modelId: "model", selectable: true }] },

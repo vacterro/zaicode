@@ -1,5 +1,4 @@
 import { create } from "zustand";
-import { zaicodeActiveText } from "../i18n/activeText.js";
 
 /**
  * Renderer half of the zero-setup router (SRC-035, T-46): what the main
@@ -199,55 +198,4 @@ export async function addZaicodeFreeKeyFromUi(providerId: string, apiKey: string
   } finally {
     useZaicodeRouterSetup.setState({ busy: null });
   }
-}
-
-/** "Today free model X added to SAIFREN" (one card for a batch). */
-export function describeZaicodeFreeModelsAdded(
-  added: readonly { id: string; provider: string }[],
-): { title: string; body: string } | null {
-  if (added.length === 0) return null;
-  const first = added[0]!;
-  const list = added
-    .slice(0, 6)
-    .map((entry) => `${entry.id} (${entry.provider})`)
-    .join(", ");
-  return {
-    title:
-      added.length === 1
-        ? zaicodeActiveText("zaicode.freeModels.addedOne", { model: first.id })
-        : zaicodeActiveText("zaicode.freeModels.addedMany", { count: added.length }),
-    body:
-      added.length > 6
-        ? zaicodeActiveText("zaicode.freeModels.more", { list, count: added.length - 6 })
-        : list,
-  };
-}
-
-/**
- * SRC-038: a pool is many models behind one name, several with 1M-token windows;
- * 128k was an artificial ceiling. The router falls over to the next model when
- * one of them cannot take a request that long.
- */
-export const ZAICODE_POOL_CONTEXT_WINDOW = 1_000_000;
-export const ZAICODE_POOL_MAX_OUTPUT = 131_072;
-/** The ceiling ZAICODE itself wrote before SRC-038; only that exact value is raised. */
-const LEGACY_POOL_CONTEXT_WINDOW = 128_000;
-
-/** Model settings of a SAIROUTE pool: 1M context, 131k output (SRC-038 "1kk/131k"). */
-export function zaicodePoolModelConfig() {
-  return {
-    enabled: true,
-    properties: { contextWindow: ZAICODE_POOL_CONTEXT_WINDOW },
-    optionSpecs: { maxOutputTokens: { max: ZAICODE_POOL_MAX_OUTPUT } },
-  };
-}
-
-/**
- * Whether a pool model still carries the 128k ceiling ZAICODE wrote earlier.
- * A value the operator typed (anything else) is theirs and stays.
- */
-export function zaicodePoolNeedsRaise(personalConfig: unknown): boolean {
-  const properties = (personalConfig as { properties?: { contextWindow?: unknown } } | null)
-    ?.properties;
-  return properties?.contextWindow === LEGACY_POOL_CONTEXT_WINDOW;
 }

@@ -259,13 +259,11 @@ export class ZaicodeSubscriptionProxy {
     const key = route?.key ?? await this.#options.routerKey();
     if (!key) return sendError(response, 503, "9router has no ZAICODE key yet: open Settings -> Router and run Autotroubleshoot");
     const url = route?.url ?? this.#options.routerUrl();
-    if (generic || route?.fallback) {
-      let outgoing = body;
-      if (route?.fallback && request.method === "POST") {
-        const parsed = JSON.parse(body.toString("utf8")) as Record<string, unknown>;
-        outgoing = Buffer.from(JSON.stringify({ ...parsed, model: "SAIFREN" }));
-      }
-      this.#forward(request, response, target?.rest ?? request.url!.replace(/^\/router/, ""), outgoing, key, () => {}, url);
+    // 备用路由器不代表用户授权切换模型；保留原请求，等待首选路由恢复。
+    if (route?.fallback && (!generic || request.method !== "GET" || !request.url?.startsWith("/router/v1/models")))
+      return sendError(response, 503, "Preferred router unavailable. No authorized fallback model.");
+    if (generic) {
+      this.#forward(request, response, request.url!.replace(/^\/router/, ""), body, key, () => {}, url);
       return;
     }
     if (!target) return;

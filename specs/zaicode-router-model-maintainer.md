@@ -1,3 +1,18 @@
+# T51 — Router model discovery and ownership
+
+9router owns every combo, including historical SAIFREN and SAIOPP entries.
+Setup may establish provider nodes and connections. Startup, key admission,
+repair and discovery must never create, update or delete a combo. Discovery
+reports newly observed free models and only retires catalogue entries it
+previously added after two confirmed live absences. Preserve original
+model IDs, limits, defaults and session references. Ignore the obsolete
+limits revision. The renderer lists ordinary provider models without inferring
+price or capabilities from combo names. Preserve persona lookup for existing
+SAIFREN references. A fallback router cannot authorize an inference request.
+Hold inference until the preferred route recovers. No automatic token probe.
+
+## Historical behavior superseded by T51
+
 # Router model maintenance
 
 SRC-169 R001, R002 and R007. The selected 9router owns connections, its

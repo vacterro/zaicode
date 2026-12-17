@@ -1,18 +1,10 @@
 import { useEffect } from "react";
-import { ZAICODE_FREE_POOL, ZAICODE_OWN_POOL } from "@zcode/shared";
 import { useServices } from "@/hooks/useServices.js";
 import { logger } from "@/logger.js";
 import { projectProviderSettingsViewToFormProviders } from "@/lib/providerSettingsFormProjection.js";
-import { notifyZaicode } from "./zaicodeNotifications.js";
 import { useZaicodeRouter } from "./zaicodeRouter.js";
-import { playZaicodeSound } from "./zaicodeSoundBus.js";
-import { readZaicodeDefaultModel, setZaicodeDefaultModel } from "./zaicodeDefaultModel.js";
 import { findZaicodeRouterProvider } from "./zaicodeRoutingModel.js";
 import {
-  ZAICODE_POOL_CONTEXT_WINDOW,
-  ZAICODE_POOL_MAX_OUTPUT,
-  zaicodePoolModelConfig,
-  zaicodePoolNeedsRaise,
   getZaicodeRouterSetupBridge,
   refreshZaicodeRouterHost,
   scanZaicodeFreeModelsFromUi,
@@ -27,20 +19,9 @@ import {
 } from "./zaicodeSubscriptionSync.js";
 import { zaicodeActiveText } from "../i18n/activeText.js";
 
-/**
- * Zero setup, app side (SRC-035, T-46): once per start the main process makes
- * the router answer (SAIFREN filled, first token checked) and this adds the
- * one thing only the app can: a "SAIRoute" provider in the model list that
- * points at that router, with SAIFREN and SAIOPP as models and SAIFREN as the
- * default for new tasks when nothing else was chosen. Then the free-model
- * scan runs hourly, without a card or a sound.
- */
-
 type ProviderSettingsService = ReturnType<typeof useServices>["providerSettingsService"];
 
 const ROUTER_PROVIDER_NAME = "SAIRoute";
-const POOL_LIMITS_REV_KEY = "zaicode-pool-limits-rev";
-const POOL_LIMITS_REV = 1;
 const SCAN_EVERY_MS = 60 * 60 * 1000;
 const SCAN_CHECK_MS = 10 * 60 * 1000;
 
@@ -54,44 +35,6 @@ function baseUrlOf(provider: { config: unknown }): string {
   return String((provider.config as { api?: { baseUrl?: unknown } }).api?.baseUrl ?? "");
 }
 
-/** Once per machine: SAIFREN / SAIOPP created with 128k get 1M / 131k. */
-async function raiseLegacyPoolLimits(service: ProviderSettingsService, providerId: string): Promise<void> {
-  try {
-    if (Number(localStorage.getItem(POOL_LIMITS_REV_KEY) ?? 0) >= POOL_LIMITS_REV) return;
-  } catch {
-    // no storage: try every start, the check below is idempotent
-  }
-  const view = await service.getView();
-  const provider = projectProviderSettingsViewToFormProviders(view).find((entry) => entry.providerId === providerId);
-  for (const model of provider?.models ?? []) {
-    if (model.modelId !== ZAICODE_FREE_POOL && model.modelId !== ZAICODE_OWN_POOL) continue;
-    if (!zaicodePoolNeedsRaise(model.personalConfig)) continue;
-    const current = model.personalConfig as { properties?: object; optionSpecs?: { maxOutputTokens?: object } };
-    const latest = await service.getView();
-    await service.savePersonalModelDraft({
-      providerId,
-      originalModelId: model.modelId,
-      nextModelId: model.modelId,
-      personalConfig: {
-        ...current,
-        properties: { ...current.properties, contextWindow: ZAICODE_POOL_CONTEXT_WINDOW },
-        optionSpecs: {
-          ...current.optionSpecs,
-          maxOutputTokens: { ...current.optionSpecs?.maxOutputTokens, max: ZAICODE_POOL_MAX_OUTPUT },
-        },
-      } as never,
-      ...(model.useRecommendedConfig === undefined ? {} : { useRecommendedConfig: model.useRecommendedConfig }),
-      basedOnRevision: latest.revision,
-    });
-  }
-  try {
-    localStorage.setItem(POOL_LIMITS_REV_KEY, String(POOL_LIMITS_REV));
-  } catch {
-    // preference only
-  }
-}
-
-/** The app-side link: the SAIRoute provider exists, points at the router, lists both pools. */
 async function ensureRouterProvider(service: ProviderSettingsService, result: ZaicodeRouterBootstrapResult): Promise<ZaicodeRouterSetupStep> {
   const url = result.host.url;
   const proxy = await getZaicodeRouterSetupBridge()?.getZaicodeSubscriptionProxy?.();
@@ -119,32 +62,17 @@ async function ensureRouterProvider(service: ProviderSettingsService, result: Za
     } as never);
   }
   if (!provider) return { id: "app", label: zaicodeActiveText("zaicode.routerAutoSetup.modelList"), status: "failed", detail: zaicodeActiveText("zaicode.routerAutoSetup.sairouteCouldNotBeCreated") };
-  const listed = new Set(provider.models.map((model) => model.modelId));
-  for (const pool of [ZAICODE_FREE_POOL, ZAICODE_OWN_POOL]) {
-    if (!listed.has(pool)) {
-      await service.addPersonalModel(provider.providerId, pool, zaicodePoolModelConfig(), true);
-    }
-  }
-  await raiseLegacyPoolLimits(service, provider.providerId);
-  // A default that names no existing model (none yet, or the operator's bundled one on a fresh machine) becomes SAIFREN.
-  const chosen = readZaicodeDefaultModel();
-  const after = projectProviderSettingsViewToFormProviders(await service.getView());
-  const resolves = chosen && after.some((entry) => entry.providerId === chosen.providerId && entry.models.some((model) => model.modelId === chosen.modelId));
-  if (!resolves) setZaicodeDefaultModel({ providerId: provider.providerId, modelId: ZAICODE_FREE_POOL });
-  if (created) {
-    playZaicodeSound("free.ready");
-    notifyZaicode("router.ready", {
-      title: zaicodeActiveText("zaicode.routerAutoSetup.saifrenIsReady"),
-      body: zaicodeActiveText("zaicode.routerAutoSetup.freeModelsNothingToSet"),
-      status: zaicodeActiveText("zaicode.routerAutoSetup.ready"),
-      key: "router.ready",
-    });
+  // T51：保留用户的模型、额度和默认选择。只移除旧版初始化标记。
+  try {
+    localStorage.removeItem("zaicode-pool-limits-rev");
+  } catch {
+    // Storage can be disabled.
   }
   return {
     id: "app",
     label: zaicodeActiveText("zaicode.routerAutoSetup.modelList"),
     status: created ? "fixed" : "ok",
-    detail: created ? zaicodeActiveText("zaicode.routerAutoSetup.addedWithAnd", { provider: ROUTER_PROVIDER_NAME, pool: ZAICODE_FREE_POOL, pool2: ZAICODE_OWN_POOL }) : zaicodeActiveText("zaicode.routerAutoSetup.pointsAt", { provider: provider.providerName || ROUTER_PROVIDER_NAME, url }),
+    detail: zaicodeActiveText("zaicode.routerAutoSetup.pointsAt", { provider: provider.providerName || ROUTER_PROVIDER_NAME, url }),
   };
 }
 

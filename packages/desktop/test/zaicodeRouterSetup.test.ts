@@ -4,30 +4,19 @@ import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { after, before, test } from "node:test";
-import { ZAICODE_FREE_POOL, ZAICODE_OWN_POOL, ZAICODE_KEYLESS_API_KEY } from "@zcode/shared";
+import { ZAICODE_KEYLESS_API_KEY } from "@zcode/shared";
 import {
   addZaicodeFreeKeyProvider,
-  ensureZaicodeFreePool,
+  ensureZaicodeFreeProviders,
   ensureZaicodeRouterKey,
   findZaicodeRouterKey,
   proposeZaicodeRouterKeyCleanup,
-  probeZaicodeRouterModel,
   readZaicodeRouterState,
   scanZaicodeFreeModels,
   type ZaicodeRouterCaller,
 } from "../src/main/zaicodeRouterSetup.js";
 import { callZaicodeRouterInternal, setZaicodeRouterTarget } from "../src/main/zaicodeRouterTransport.js";
 import { ZaicodeRouterProcess, isZaicodeRouterHealthy } from "../src/main/zaicodeRouterProcess.js";
-
-/**
- * Zero-setup router against a REAL, fresh 9router (T-46): an empty data folder,
- * the server run by the same supervisor ZAICODE's router host uses (here with
- * node instead of ZAICODE's own executable), then the setup chain -- pool,
- * key, first token through SAIFREN, scan, free key -- and the repairs:
- * a crashed router comes back by itself, a stopped one and a deleted pool are
- * repaired. Skipped when no 9router package is on this machine.
- * The first-token step talks to the real free providers (network).
- */
 
 const PORT = 20149;
 const URL = `http://127.0.0.1:${PORT}`;
@@ -63,31 +52,14 @@ after(async () => {
 });
 
 const skip = packageDir ? false : "no 9router package on this machine";
-let apiKey = "";
-
-test("an empty router gets the keyless free providers, SAIFREN and SAIOPP; a second run changes nothing", { skip }, async () => {
-  assert.ok(await healthy(), "the fresh router answers");
-  const first = await ensureZaicodeFreePool(callZaicodeRouterInternal);
-  assert.ok(first.steps.some((step) => step.id === "pool:free" && step.status === "fixed"));
-  assert.ok(first.steps.some((step) => step.id === "pool:own" && step.status === "fixed"));
+test("T51 keyless setup is idempotent and never creates combos", { skip }, async () => {
+  assert.ok(await healthy());
+  const before = await readZaicodeRouterState(callZaicodeRouterInternal);
+  await ensureZaicodeFreeProviders(callZaicodeRouterInternal);
   const state = await readZaicodeRouterState(callZaicodeRouterInternal);
-  const pool = state.combos.find((combo) => combo.name === ZAICODE_FREE_POOL);
-  assert.deepEqual(pool?.models.slice(0, 2), ["kilo/kilo-auto/free", "pol/openai-fast"]);
-  assert.ok(state.combos.some((combo) => combo.name === ZAICODE_OWN_POOL));
+  assert.deepEqual(state.combos, before.combos);
   assert.equal(state.connections.length, 3);
-  const second = await ensureZaicodeFreePool(callZaicodeRouterInternal, first.added);
-  assert.ok(second.steps.every((step) => step.status === "ok"), JSON.stringify(second.steps));
-  assert.equal((await readZaicodeRouterState(callZaicodeRouterInternal)).connections.length, 3);
-});
-
-test("a starter the operator removed from SAIFREN is not put back", { skip }, async () => {
-  const state = await readZaicodeRouterState(callZaicodeRouterInternal);
-  const pool = state.combos.find((combo) => combo.name === ZAICODE_FREE_POOL)!;
-  const trimmed = pool.models.filter((model) => model !== "llm7/codestral-latest");
-  await callZaicodeRouterInternal({ method: "PUT", path: `/api/combos/${pool.id}`, body: { models: trimmed } });
-  await ensureZaicodeFreePool(callZaicodeRouterInternal, pool.models);
-  const after = (await readZaicodeRouterState(callZaicodeRouterInternal)).combos.find((combo) => combo.name === ZAICODE_FREE_POOL)!;
-  assert.equal(after.models.includes("llm7/codestral-latest"), false);
+  assert.deepEqual(await ensureZaicodeFreeProviders(callZaicodeRouterInternal), []);
 });
 
 test("ZAICODE's key is created once and reused while 9router has it", { skip }, async () => {
@@ -97,26 +69,16 @@ test("ZAICODE's key is created once and reused while 9router has it", { skip }, 
   assert.deepEqual(reused, { key: created.key, created: false });
   const replaced = await ensureZaicodeRouterKey(callZaicodeRouterInternal, "sk-not-in-this-router");
   assert.equal(replaced.created, true);
-  apiKey = replaced.key;
 });
 
-test("first token through SAIFREN with no key, account or provider set up (real free providers)", { skip }, async () => {
-  const probe = await probeZaicodeRouterModel(URL, apiKey, ZAICODE_FREE_POOL);
-  assert.ok(probe.ok, probe.detail);
-});
-
-test("the daily scan appends a newly free model once, says so, and respects a removal", { skip }, async () => {
+test("the daily scan discovers free models once without creating combos", { skip }, async () => {
   const listing = { data: [{ id: "kilo-auto/free" }, { id: "brand/new-model:free" }, { id: "paid/model", pricing: { prompt: "0.1", completion: "0.2" } }] };
   const fetchJson = async (url: string) => (url.includes("kilo") ? listing : url.includes("pollinations") ? [{ name: "openai-fast", tier: "anonymous" }] : { data: [] });
   const first = await scanZaicodeFreeModels(callZaicodeRouterInternal, fetchJson, { added: [], lastScanAt: null }, 1);
-  assert.deepEqual(first.added.map((entry) => entry.id), ["kilo/brand/new-model:free"]);
+  assert.ok(first.added.some(({ id }) => id === "kilo/brand/new-model:free"));
   const again = await scanZaicodeFreeModels(callZaicodeRouterInternal, fetchJson, first.memory, 2);
   assert.equal(again.added.length, 0);
-  // The operator takes it out: the next scan leaves it out.
-  const pool = (await readZaicodeRouterState(callZaicodeRouterInternal)).combos.find((combo) => combo.name === ZAICODE_FREE_POOL)!;
-  await callZaicodeRouterInternal({ method: "PUT", path: `/api/combos/${pool.id}`, body: { models: pool.models.filter((model) => !model.includes("brand/new-model")) } });
-  const respected = await scanZaicodeFreeModels(callZaicodeRouterInternal, fetchJson, again.memory, 3);
-  assert.equal(respected.added.length, 0);
+  assert.deepEqual((await readZaicodeRouterState(callZaicodeRouterInternal)).combos, []);
 });
 
 test("a bad free key is refused and leaves nothing behind", { skip }, async () => {
@@ -140,20 +102,16 @@ test("a crashed router comes back by itself (supervisor restart with backoff)", 
   process.kill(pid);
   assert.ok(await waitFor(async () => router!.restarts > 0, 10_000), "the crash was noticed");
   assert.ok(await waitFor(async () => (await healthy()) && router!.pid !== pid, 45_000), "a new process answers");
-  assert.equal((await readZaicodeRouterState(callZaicodeRouterInternal)).combos.some((combo) => combo.name === ZAICODE_FREE_POOL), true, "data survived");
+  assert.equal((await readZaicodeRouterState(callZaicodeRouterInternal)).connections.length, 3);
 });
 
-test("Autotroubleshoot repairs: a stopped router is started again, a deleted pool is rebuilt", { skip }, async () => {
+test("Autotroubleshoot repairs: a stopped router is started again, no combos are created", { skip }, async () => {
   router!.stop();
   assert.equal(await waitFor(async () => !(await healthy()), 10_000), true, "stopped for real");
   assert.equal(router!.restarts > 1, false, "a clean stop is not treated as a crash");
   assert.equal(await router!.restart(), true);
-  const pool = (await readZaicodeRouterState(callZaicodeRouterInternal)).combos.find((combo) => combo.name === ZAICODE_FREE_POOL)!;
-  await callZaicodeRouterInternal({ method: "DELETE", path: `/api/combos/${pool.id}` });
-  const repaired = await ensureZaicodeFreePool(callZaicodeRouterInternal);
-  assert.ok(repaired.steps.some((step) => step.id === "pool:free" && step.status === "fixed"));
-  const probe = await probeZaicodeRouterModel(URL, apiKey, ZAICODE_FREE_POOL);
-  assert.ok(probe.ok, `first token after the repair: ${probe.detail}`);
+  await ensureZaicodeFreeProviders(callZaicodeRouterInternal);
+  assert.deepEqual((await readZaicodeRouterState(callZaicodeRouterInternal)).combos, []);
 });
 
 /**

@@ -13,11 +13,11 @@ import { toast } from "@/components/ui/toast.js";
 import { setPendingSettingsSection } from "@/lib/settingsNavigation.js";
 import { useTabStore } from "@/store/TabStoreProvider.js";
 import type { ZaicodeEngineAccount } from "@zcode/shared";
-import { projectZaicodePoolGroups, useZaicodePoolGroups } from "./ZaicodePoolPicker.js";
+import { projectZaicodeProviderModelGroups, useZaicodeProviderModelGroups } from "./ZaicodeAgentModelPicker.js";
 import { requestZaicodeComposerModel, useZaicodeDefaultModel } from "./zaicodeDefaultModel.js";
 import { syncZaicodeSubscriptionModels, useZaicodeSubscriptions } from "./zaicodeSubscriptionSync.js";
 import { resolveZaicodeSubscriptionGroup } from "./zaicodeSubscriptionSelection.js";
-import type { ZaicodePoolOption } from "./zaicodeRoutingModel.js";
+import type { ZaicodeProviderModelOption } from "./zaicodeRoutingModel.js";
 import {
   readZaicodeCurrentWorkspace,
   readZaicodeEngine,
@@ -51,7 +51,7 @@ export function ZaicodeEngineBar() {
   const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const { providerSettingsService } = useServices();
   const selectionGeneration = useRef(0);
-  const { groups } = useZaicodePoolGroups();
+  const { groups } = useZaicodeProviderModelGroups();
   const selectedModel = useZaicodeDefaultModel();
   const activeEngine = useZaicodeActiveEngine();
   const engines = useZaicodeEngines();
@@ -64,7 +64,7 @@ export function ZaicodeEngineBar() {
   useZaicodeFreshVersion();
   const glowRules = useZaicodeNotifySettings().glow;
   const subscriptions = useZaicodeSubscriptions();
-  const selectModel = (option: ZaicodePoolOption, reasoningLevel?: string) => {
+  const selectModel = (option: ZaicodeProviderModelOption, reasoningLevel?: string) => {
     selectionGeneration.current += 1;
     const level = reasoningLevel ?? (option.reasoningLevels.includes(selectedModel?.reasoningLevel ?? "") ? selectedModel?.reasoningLevel : option.reasoningLevels.includes("medium") ? "medium" : option.reasoningLevels[0]);
     const applied = requestZaicodeComposerModel({ providerId: option.providerId, modelId: option.modelId, ...(level ? { reasoningLevel: level } : {}) });
@@ -76,7 +76,7 @@ export function ZaicodeEngineBar() {
     const generation = ++selectionGeneration.current;
     try {
     await syncZaicodeSubscriptionModels({ force: true });
-    const freshGroups = projectZaicodePoolGroups(await providerSettingsService.getView());
+    const freshGroups = projectZaicodeProviderModelGroups(await providerSettingsService.getView());
     if (selectionGeneration.current !== generation) return;
     const state = useZaicodeSubscriptions.getState();
     const available = resolveZaicodeSubscriptionGroup(account, state.accounts, state.providerAccount, freshGroups);

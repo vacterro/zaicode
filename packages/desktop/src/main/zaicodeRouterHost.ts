@@ -8,7 +8,7 @@ import { managedSuiteFromEnv } from "@zcode/shared/node";
 import { availableManagedRouterPort, ZaicodeRouterProcess, zaicodeRouterServerScript, isZaicodeRouterHealthy as probeHealth } from "./zaicodeRouterProcess.js";
 import { ZaicodeRouterSupervisor, type RouterSupervisorState } from "./zaicodeRouterSupervisor.js";
 import { ZaicodeRouterHealthProbe, localRouterListenerPid } from "./zaicodeRouterHealth.js";
-import { ensureZaicodeFreePool, ensureZaicodeRouterKey } from "./zaicodeRouterSetup.js";
+import { ensureZaicodeFreeProviders, ensureZaicodeRouterKey } from "./zaicodeRouterSetup.js";
 import { ZaicodeRouteHealthStorage } from "@zcode/services/node";
 
 const managedSuite = managedSuiteFromEnv();
@@ -99,7 +99,7 @@ async function ensureInternalFallback(): Promise<boolean> {
     if (generation !== supervisorGeneration) return false;
     if (!fallbackKey) {
       const call = (request: Parameters<typeof callZaicodeRouterAt>[0]) => callZaicodeRouterAt(request, route);
-      await ensureZaicodeFreePool(call).catch(() => null);
+      await ensureZaicodeFreeProviders(call).catch(() => null);
       if (generation !== supervisorGeneration) return false;
       const key = (await ensureZaicodeRouterKey(call, null, route.url)).key;
       if (generation !== supervisorGeneration) return false;

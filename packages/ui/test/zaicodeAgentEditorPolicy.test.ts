@@ -4,10 +4,9 @@ import { resolveZaicodRoutePlan } from "@zcode/shared";
 import { buildZaicodeAgentEditorRoutingFields } from "../src/zaicode/zaicodeAgentEditorPolicy.js";
 import { routePlanStatusMessageId } from "../src/zaicode/zaicodeStatus.js";
 import {
-  backendForPool,
-  buildPoolGroups,
-  findLegacyPoolOption,
-  poolHintId,
+  backendForProvider,
+  buildProviderModelGroups,
+  findLegacyModelOption,
 } from "../src/zaicode/zaicodeRoutingModel.js";
 
 const restrictedPolicy = {
@@ -84,7 +83,7 @@ const providers = [
 ];
 
 test("pool groups list router providers first and drop disabled/unselectable entries", () => {
-  const groups = buildPoolGroups(providers);
+  const groups = buildProviderModelGroups(providers);
   assert.deepEqual(
     groups.map((group) => [group.providerLabel, group.isRouter]),
     [
@@ -98,21 +97,17 @@ test("pool groups list router providers first and drop disabled/unselectable ent
   );
 });
 
-test("known pools carry their description", () => {
-  assert.equal(poolHintId("SAIFREN"), "zaicode.pool.hint.saifren");
-  assert.equal(poolHintId("saiopp"), "zaicode.pool.hint.saiopp");
-  assert.equal(poolHintId("gpt-x"), null);
-});
+
 
 test("backend intent label follows the provider kind", () => {
-  assert.equal(backendForPool("custom-1", "SAIRoute"), "sairoute");
-  assert.equal(backendForPool("openai-compat", "Other"), "direct");
+  assert.equal(backendForProvider("custom-1", "SAIRoute"), "sairoute");
+  assert.equal(backendForProvider("openai-compat", "Other"), "direct");
 });
 
 test("legacy saifren agents get the SAIFREN pool preselected", () => {
-  const groups = buildPoolGroups(providers);
-  const legacy = findLegacyPoolOption("saifren", groups);
+  const groups = buildProviderModelGroups(providers);
+  const legacy = findLegacyModelOption("saifren", groups);
   assert.equal(legacy?.providerId, "custom-1");
   assert.equal(legacy?.modelId, "SAIFREN");
-  assert.equal(findLegacyPoolOption("direct", groups), null);
+  assert.equal(findLegacyModelOption("direct", groups), null);
 });

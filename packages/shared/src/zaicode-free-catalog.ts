@@ -1,7 +1,5 @@
 /**
- * ZAICODE free-model catalog (SRC-035, T-46): the legitimate free tiers
- * SAIFREN is built from, and the pure rules that keep the SAIFREN pool in
- * 9router filled from them.
+ * ZAICODE provider catalogue for free-model discovery.
  *
  * Keyless providers publish an anonymous tier on purpose (their docs and
  * model lists mark it); ZAICODE uses exactly that and nothing that imitates
@@ -27,8 +25,6 @@ export interface ZaicodeFreeProvider {
   infoUrl: string;
   /** One line for people: what you get. */
   blurb: string;
-  /** Models known to answer on the free tier, first = preferred. */
-  starterModels: readonly string[];
 }
 
 /** Placeholder bearer for keyless providers; 9router always sends some key. */
@@ -45,7 +41,6 @@ export const ZAICODE_FREE_PROVIDERS: readonly ZaicodeFreeProvider[] = [
     keyUrl: "https://app.kilo.ai",
     infoUrl: "https://kilo.ai/docs",
     blurb: "Free models without an account (rate-limited per IP); a free key raises the limits.",
-    starterModels: ["kilo-auto/free"],
   },
   {
     id: "pollinations",
@@ -56,7 +51,6 @@ export const ZAICODE_FREE_PROVIDERS: readonly ZaicodeFreeProvider[] = [
     keyless: true,
     infoUrl: "https://pollinations.ai",
     blurb: "Anonymous tier of Pollinations' open text API.",
-    starterModels: ["openai-fast"],
   },
   {
     id: "llm7",
@@ -68,7 +62,6 @@ export const ZAICODE_FREE_PROVIDERS: readonly ZaicodeFreeProvider[] = [
     keyUrl: "https://token.llm7.io",
     infoUrl: "https://llm7.io",
     blurb: "Anonymous allowance on some models (checked ones only); a free token opens the rest.",
-    starterModels: ["GLM-5.3-Flash", "codestral-latest"],
   },
   {
     id: "openrouter",
@@ -80,7 +73,6 @@ export const ZAICODE_FREE_PROVIDERS: readonly ZaicodeFreeProvider[] = [
     keyUrl: "https://openrouter.ai/keys",
     infoUrl: "https://openrouter.ai/models?max_price=0",
     blurb: "Free key, no card: dozens of `:free` models from many labs.",
-    starterModels: [],
   },
   {
     id: "gemini",
@@ -92,7 +84,6 @@ export const ZAICODE_FREE_PROVIDERS: readonly ZaicodeFreeProvider[] = [
     keyUrl: "https://aistudio.google.com/apikey",
     infoUrl: "https://ai.google.dev/gemini-api/docs/pricing",
     blurb: "Free key with a Google account: Gemini Flash models, very long context.",
-    starterModels: [],
   },
   {
     id: "groq",
@@ -104,7 +95,6 @@ export const ZAICODE_FREE_PROVIDERS: readonly ZaicodeFreeProvider[] = [
     keyUrl: "https://console.groq.com/keys",
     infoUrl: "https://console.groq.com/docs/rate-limits",
     blurb: "Free key, no card: very fast open models.",
-    starterModels: [],
   },
   {
     id: "nvidia",
@@ -116,7 +106,6 @@ export const ZAICODE_FREE_PROVIDERS: readonly ZaicodeFreeProvider[] = [
     keyUrl: "https://build.nvidia.com",
     infoUrl: "https://build.nvidia.com",
     blurb: "Free developer key: a large catalogue of open-weight models.",
-    starterModels: [],
   },
   {
     id: "cerebras",
@@ -128,7 +117,6 @@ export const ZAICODE_FREE_PROVIDERS: readonly ZaicodeFreeProvider[] = [
     keyUrl: "https://cloud.cerebras.ai",
     infoUrl: "https://inference-docs.cerebras.ai",
     blurb: "Free key, no card: fast open models.",
-    starterModels: [],
   },
   {
     id: "mistral",
@@ -140,7 +128,6 @@ export const ZAICODE_FREE_PROVIDERS: readonly ZaicodeFreeProvider[] = [
     keyUrl: "https://console.mistral.ai/api-keys",
     infoUrl: "https://docs.mistral.ai",
     blurb: "Free experiment plan key: Mistral and Codestral models.",
-    starterModels: [],
   },
   {
     id: "opencode",
@@ -152,7 +139,6 @@ export const ZAICODE_FREE_PROVIDERS: readonly ZaicodeFreeProvider[] = [
     keyUrl: "https://opencode.ai/auth",
     infoUrl: "https://opencode.ai/docs/zen/",
     blurb: "Free OpenCode key: the rotating `-free` coding models of OpenCode Zen.",
-    starterModels: [],
   },
 ];
 
@@ -234,56 +220,26 @@ export function zaicodeFreeModelsFromListing(providerId: string, listing: unknow
   return ids;
 }
 
-/** `<prefix>/<model>` as 9router addresses it. */
-export function zaicodePoolModelId(
-  provider: Pick<ZaicodeFreeProvider, "prefix">,
-  modelId: string,
-): string {
-  return `${provider.prefix}/${modelId}`;
-}
-
-/** Models a scan found that the pool does not have yet (and were not removed by the operator). */
-export function zaicodeNewFreeModels(
-  found: readonly string[],
-  pool: readonly string[],
-  removedByOperator: readonly string[] = [],
-): string[] {
-  const have = new Set(pool);
-  const removed = new Set(removedByOperator);
-  return [...new Set(found)].filter((id) => !have.has(id) && !removed.has(id));
-}
-
-export interface ZaicodeFreePoolPlanInput {
+export interface ZaicodeFreeProviderPlanInput {
   /** 9router nodes: prefix + base URL. */
   nodes: readonly { id: string; prefix: string; baseUrl?: string | null }[];
   /** 9router connections: which node, active or not. */
   connections: readonly { id: string; provider: string; isActive?: boolean }[];
-  /** Current SAIFREN models, or null when the pool does not exist. */
-  pool: readonly string[] | null;
 }
 
-export type ZaicodeFreePoolStep =
+export type ZaicodeFreeProviderStep =
   | { kind: "create-node"; provider: ZaicodeFreeProvider }
-  | { kind: "create-connection"; provider: ZaicodeFreeProvider; nodeId: string | null }
-  | { kind: "create-pool"; models: string[] }
-  | { kind: "add-models"; models: string[] };
+  | { kind: "create-connection"; provider: ZaicodeFreeProvider; nodeId: string | null };
 
 function sameUrl(left: string | null | undefined, right: string): boolean {
   return (left ?? "").replace(/\/+$/, "").toLowerCase() === right.replace(/\/+$/, "").toLowerCase();
 }
 
-/**
- * The idempotent plan that makes SAIFREN answer with no setup: every keyless
- * provider has a node and a connection, the pool exists, and it holds the
- * starter models (appended after the operator's own, never reordered or
- * removed). Running the plan twice does nothing the second time.
- */
-export function planZaicodeFreePool(
-  input: ZaicodeFreePoolPlanInput,
+export function planZaicodeFreeProviders(
+  input: ZaicodeFreeProviderPlanInput,
   providers: readonly ZaicodeFreeProvider[] = ZAICODE_FREE_PROVIDERS,
-): ZaicodeFreePoolStep[] {
-  const steps: ZaicodeFreePoolStep[] = [];
-  const wanted: string[] = [];
+): ZaicodeFreeProviderStep[] {
+  const steps: ZaicodeFreeProviderStep[] = [];
   for (const provider of providers.filter((candidate) => candidate.keyless)) {
     const node = input.nodes.find(
       (candidate) =>
@@ -295,19 +251,11 @@ export function planZaicodeFreePool(
     } else if (!input.connections.some((connection) => connection.provider === node.id)) {
       steps.push({ kind: "create-connection", provider, nodeId: node.id });
     }
-    const prefix = node?.prefix ?? provider.prefix;
-    for (const model of provider.starterModels) wanted.push(`${prefix}/${model}`);
-  }
-  if (input.pool === null) {
-    steps.push({ kind: "create-pool", models: wanted });
-  } else {
-    const missing = wanted.filter((model) => !input.pool!.includes(model));
-    if (missing.length > 0) steps.push({ kind: "add-models", models: missing });
   }
   return steps;
 }
 
-/** Pool names ZAICODE provisions: SAIFREN = free, SAIOPP = the operator's own best. */
+/** Historical references remain valid for persona lookup. */
 export const ZAICODE_FREE_POOL = "SAIFREN";
 export const ZAICODE_OWN_POOL = "SAIOPP";
 

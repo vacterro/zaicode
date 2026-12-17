@@ -5,15 +5,12 @@ import { toast } from "@/components/ui/toast.js";
 import { usePlatform } from "@/hooks/usePlatform.js";
 import { useServices } from "@/hooks/useServices.js";
 import {
-  ZAICODE_FREE_POOL,
   ZAICODE_FREE_PROVIDERS,
-  ZAICODE_OWN_POOL,
   formatZaicodeDuration,
 } from "@zcode/shared";
-import { getZaicodeRouterBridge, useZaicodeRouter } from "@/zaicode/zaicodeRouter.js";
+import { useZaicodeRouter } from "@/zaicode/zaicodeRouter.js";
 import {
   addZaicodeFreeKeyFromUi,
-  describeZaicodeFreeModelsAdded,
   refreshZaicodeRouterHost,
   scanZaicodeFreeModelsFromUi,
   checkZaicodeRouterModelsFromUi,
@@ -25,13 +22,6 @@ import {
 import { runZaicodeRouterSetup } from "@/zaicode/useZaicodeRouterAutoSetup.js";
 import { ZaicodeRouterStatus } from "@/zaicode/ZaicodeRouterStatus.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
-
-/**
- * Router -> Overview, top: SAIFREN without setup (SRC-035, T-46). What runs,
- * whether the first token came, one Autotroubleshoot button that repairs the
- * chain, the free-model scan, free keys in one paste, and where SAIOPP (your
- * own best: subscriptions, paid keys) is filled.
- */
 
 const MODES: readonly { value: ZaicodeRouterMode; labelId: string; hintId: string }[] = [
   { value: "auto", labelId: "zaicode.settings.quickstart.modeAuto", hintId: "zaicode.settings.quickstart.modeAutoHint" },
@@ -143,17 +133,16 @@ export function ZaicodeRouterQuickStart() {
     void refreshRouter();
     toast(
       result?.ok
-        ? fmt("zaicode.settings.quickstart.worksToast", { pool: ZAICODE_FREE_POOL, detail: result.firstToken?.detail ?? fmt("zaicode.settings.quickstart.okWord") })
+        ? fmt("zaicode.settings.quickstart.okWord")
         : fmt("zaicode.settings.quickstart.someStepsNeedYou"),
     );
   };
   const scan = async () => {
     const result = await scanZaicodeFreeModelsFromUi();
-    const card = result ? describeZaicodeFreeModelsAdded(result.added) : null;
     toast(
       result
         ? [
-            card?.title ?? fmt("zaicode.settings.quickstart.modelScanComplete"),
+            fmt("zaicode.settings.quickstart.modelScanComplete"),
             fmt("zaicode.settings.quickstart.providersChecked", { checked: result.checked }),
             result.removed.length ? fmt("zaicode.settings.quickstart.removedUnsupported", { count: result.removed.length }) : "",
             result.errors.length ? fmt("zaicode.settings.quickstart.providerErrors", { count: result.errors.length }) : "",
@@ -184,8 +173,7 @@ export function ZaicodeRouterQuickStart() {
       <ZaicodeRouterStatus />
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
-          <h2 className="text-ui-lg text-foreground">{fmt("zaicode.settings.quickstart.title", { pool: ZAICODE_FREE_POOL })}</h2>
-          <p className="max-w-[680px] text-foreground-subtle">{fmt("zaicode.settings.quickstart.intro", { free: ZAICODE_FREE_POOL, own: ZAICODE_OWN_POOL })}</p>
+          <h2 className="text-ui-lg text-foreground">{fmt("zaicode.backend.9router")}</h2>
         </div>
         <div className="flex shrink-0 flex-col items-end gap-1">
           <Button
@@ -199,7 +187,6 @@ export function ZaicodeRouterQuickStart() {
               ? fmt("zaicode.settings.quickstart.checking")
               : fmt("zaicode.settings.quickstart.autotroubleshoot")}
           </Button>
-          <span className="text-foreground-subtlest">{fmt("zaicode.settings.quickstart.checksRepairsNote")}</span>
         </div>
       </div>
 
@@ -232,22 +219,6 @@ export function ZaicodeRouterQuickStart() {
               ? `${host.mode === "isolated" ? fmt("zaicode.settings.quickstart.ownWord") : fmt("zaicode.settings.quickstart.yoursWord")} · ${host.url}${host.managed ? (host.running ? fmt("zaicode.settings.quickstart.runningSuffix") : fmt("zaicode.settings.quickstart.stoppedSuffix")) : ""}${host.restarts > 0 ? fmt("zaicode.settings.quickstart.restartedSuffix", { count: host.restarts }) : ""}`
               : "…"}
           </span>
-        </span>
-        <span className="text-foreground-subtle">{fmt("zaicode.settings.quickstart.firstToken")}</span>
-        <span
-          className={cn(
-            last?.firstToken
-              ? last.firstToken.ok
-                ? "text-[var(--color-success)]"
-                : "text-destructive"
-              : "text-foreground-subtlest",
-          )}
-        >
-          {last?.firstToken
-            ? last.firstToken.ok
-              ? fmt("zaicode.settings.quickstart.answeredLine", { pool: ZAICODE_FREE_POOL, detail: `${last.firstToken.detail.replace(new RegExp(`^${fmt("zaicode.settings.quickstart.answeredPrefix")}`), "")}${last.firstToken.servedBy ? ` (${last.firstToken.servedBy})` : ""}` })
-              : last.firstToken.detail
-            : fmt("zaicode.settings.quickstart.notCheckedRun")}
         </span>
         <span className="text-foreground-subtle">{fmt("zaicode.settings.quickstart.freeScanWord")}</span>
         <span className="flex flex-wrap items-center gap-2">
@@ -344,9 +315,6 @@ export function ZaicodeRouterQuickStart() {
         ))}
       </div>
 
-      <div className="border-t border-border/60 pt-1 text-foreground-subtle">
-        {fmt("zaicode.settings.quickstart.ownPoolNote", { own: ZAICODE_OWN_POOL, link: fmt("zaicode.settings.quickstart.providersPageLink") })}
-      </div>
     </section>
   );
 }

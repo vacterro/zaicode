@@ -1,17 +1,11 @@
 import {
-  ZAICODE_FREE_POOL,
   ZAICODE_KEYLESS_API_KEY,
-  ZAICODE_OWN_POOL,
   findZaicodeFreeProvider,
-  planZaicodeFreePool,
-  zaicodeFreeModelsFromListing,
-  zaicodeNewFreeModels,
-  zaicodePoolModelId,
+  planZaicodeFreeProviders,
   type ZaicodeFreeProvider,
 } from "@zcode/shared";
 import {
   readZaicodeRouterState,
-  setPoolModels,
   type ZaicodeRouterCaller,
 } from "./zaicodeRouterState.js";
 export {
@@ -32,15 +26,6 @@ export interface ZaicodeSetupStep {
   status: "ok" | "fixed" | "failed" | "skipped";
   detail: string;
 }
-
-/**
- * Router setup without the operator (SRC-035, T-46), Electron-free so it runs
- * against a real or fake 9router in tests: SAIFREN filled from the keyless
- * free providers, SAIOPP present, ZAICODE's own API key, a first-token probe,
- * the daily free-model scan and one-step free-key providers.
- */
-
-const PROBE_TIMEOUT_MS = 60_000;
 
 async function createNode(
   call: ZaicodeRouterCaller,
@@ -80,24 +65,11 @@ async function createConnection(
   return id;
 }
 
-/**
- * SAIFREN answers with no setup: keyless providers wired in, pool created or
- * topped up with their checked models (after the operator's own, never
- * reordered), SAIOPP present for the operator's own best. Idempotent.
- */
-export async function ensureZaicodeFreePool(
-  call: ZaicodeRouterCaller,
-  previouslyAdded: readonly string[] = [],
-): Promise<{ steps: ZaicodeSetupStep[]; added: string[] }> {
+// T51：只配置供应商连接，组合及其顺序完全由用户管理。
+export async function ensureZaicodeFreeProviders(call: ZaicodeRouterCaller): Promise<ZaicodeSetupStep[]> {
   const steps: ZaicodeSetupStep[] = [];
-  const added: string[] = [];
-  let state = await readZaicodeRouterState(call);
-  const pool = () => state.combos.find((combo) => combo.name === ZAICODE_FREE_POOL) ?? null;
-  const plan = planZaicodeFreePool({
-    nodes: state.nodes,
-    connections: state.connections,
-    pool: pool()?.models ?? null,
-  });
+  const state = await readZaicodeRouterState(call);
+  const plan = planZaicodeFreeProviders(state);
   const createdNodes = new Map<string, string>();
   for (const step of plan) {
     if (step.kind === "create-node") {
@@ -119,125 +91,14 @@ export async function ensureZaicodeFreePool(
           status: "fixed",
           detail: "connection restored",
         });
-    } else if (step.kind === "create-pool") {
-      const created = await call({
-        method: "POST",
-        path: "/api/combos",
-        body: { name: ZAICODE_FREE_POOL, models: step.models },
-      });
-      if (!created.ok) throw new Error(`${ZAICODE_FREE_POOL}: ${created.message}`);
-      added.push(...step.models);
-      steps.push({
-        id: "pool:free",
-        label: ZAICODE_FREE_POOL,
-        status: "fixed",
-        detail: `created with ${step.models.length} free models`,
-      });
-    } else if (step.kind === "add-models") {
-      // A starter the operator took out of the pool stays out.
-      const current = pool();
-      const models = current
-        ? step.models.filter(
-            (model) => !previouslyAdded.includes(model) || current.models.includes(model),
-          )
-        : [];
-      if (current && models.length > 0) {
-        await setPoolModels(call, current, [...current.models, ...models]);
-        added.push(...models);
-        steps.push({
-          id: "pool:free",
-          label: ZAICODE_FREE_POOL,
-          status: "fixed",
-          detail: `${models.length} free model(s) added`,
-        });
-      }
     }
   }
-  if (!steps.some((step) => step.id === "pool:free"))
-    steps.push({
-      id: "pool:free",
-      label: ZAICODE_FREE_POOL,
-      status: "ok",
-      detail: "free providers and pool in place",
-    });
-  state = await readZaicodeRouterState(call);
-  if (!state.combos.some((combo) => combo.name === ZAICODE_OWN_POOL)) {
-    const created = await call({
-      method: "POST",
-      path: "/api/combos",
-      body: { name: ZAICODE_OWN_POOL, models: [] },
-    });
-    steps.push({
-      id: "pool:own",
-      label: ZAICODE_OWN_POOL,
-      status: created.ok ? "fixed" : "failed",
-      detail: created.ok
-        ? "created (empty: add your subscriptions and best keys)"
-        : created.message,
-    });
-  }
-  return { steps, added };
+  return steps;
 }
 
 export { ensureZaicodeRouterKey, findZaicodeRouterKey, proposeZaicodeRouterKeyCleanup } from "./zaicodeRouterCredentials.js";
 export type { ZaicodeRouterKeyEntry, ZaicodeRouterKeyCleanupCandidate } from "./zaicodeRouterCredentials.js";
 
-/** One tiny request through a pool (or a single `<prefix>/<model>`): the first-token check. */
-export async function probeZaicodeRouterModel(
-  url: string,
-  key: string,
-  model: string,
-  timeoutMs = PROBE_TIMEOUT_MS,
-): Promise<{ ok: boolean; ms: number; detail: string; servedBy: string | null }> {
-  const started = Date.now();
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const response = await fetch(`${url}/v1/chat/completions`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
-      body: JSON.stringify({
-        model,
-        messages: [{ role: "user", content: "Reply with: OK" }],
-        max_tokens: 16,
-        stream: false,
-      }),
-      signal: controller.signal,
-    });
-    const text = await response.text();
-    let servedBy: string | null = null;
-    try {
-      servedBy = (JSON.parse(text) as { model?: string }).model ?? null;
-    } catch {
-      // not JSON: the detail below carries the text
-    }
-    return {
-      ok: response.ok,
-      ms: Date.now() - started,
-      detail: response.ok
-        ? `answered in ${((Date.now() - started) / 1000).toFixed(1)} s`
-        : `${response.status}: ${text.slice(0, 200)}`,
-      servedBy,
-    };
-  } catch (error) {
-    return {
-      ok: false,
-      ms: Date.now() - started,
-      detail: controller.signal.aborted
-        ? `no answer in ${Math.round(timeoutMs / 1000)} s`
-        : String(error),
-      servedBy: null,
-    };
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-/**
- * A free-key provider in one step: node (or the existing one), the key as a
- * connection (another key for an existing provider = key rotation), 9router's
- * connection test, then its free models appended to SAIFREN.
- */
 export async function addZaicodeFreeKeyProvider(
   call: ZaicodeRouterCaller,
   providerId: string,
@@ -261,24 +122,7 @@ export async function addZaicodeFreeKeyProvider(
       added: 0,
     };
   }
-  const listing = (
-    (await call({ method: "GET", path: `/api/providers/${connectionId}/models` })).data as {
-      models?: unknown;
-    } | null
-  )?.models;
-  const models = zaicodeFreeModelsFromListing(provider.id, listing).map((model) =>
-    zaicodePoolModelId(provider, model),
-  );
-  const pool = (await readZaicodeRouterState(call)).combos.find(
-    (combo) => combo.name === ZAICODE_FREE_POOL,
-  );
-  const fresh = pool ? zaicodeNewFreeModels(models, pool.models) : [];
-  if (pool && fresh.length > 0) await setPoolModels(call, pool, [...pool.models, ...fresh]);
-  return {
-    ok: true,
-    message: `${provider.name}: key saved, ${fresh.length} free model(s) added to ${ZAICODE_FREE_POOL}`,
-    added: fresh.length,
-  };
+  return { ok: true, message: `${provider.name}: key saved`, added: 0 };
 }
 
 /**

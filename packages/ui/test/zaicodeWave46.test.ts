@@ -2,36 +2,27 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   ZAICODE_FREE_PROVIDERS,
-  planZaicodeFreePool,
+  planZaicodeFreeProviders,
   zaicodeFreeModelsFromListing,
-  zaicodeNewFreeModels,
 } from "@zcode/shared";
-import { describeZaicodeFreeModelsAdded } from "../src/zaicode/zaicodeRouterSetup.js";
-
-test("free pool plan: an empty router gets every keyless provider and SAIFREN; a complete one gets nothing", () => {
-  const empty = planZaicodeFreePool({ nodes: [], connections: [], pool: null });
+test("provider plan: an empty router gets every keyless provider only; a complete one gets nothing", () => {
+  const empty = planZaicodeFreeProviders({ nodes: [], connections: [] });
   const keyless = ZAICODE_FREE_PROVIDERS.filter((provider) => provider.keyless);
   assert.equal(empty.filter((step) => step.kind === "create-node").length, keyless.length);
   assert.equal(empty.filter((step) => step.kind === "create-connection").length, keyless.length);
-  const pool = empty.find((step) => step.kind === "create-pool");
-  assert.ok(pool && pool.kind === "create-pool");
-  assert.equal(pool.models[0], "kilo/kilo-auto/free", "the most reliable keyless route comes first");
+  assert.equal(empty.length, keyless.length * 2);
   const nodes = keyless.map((provider, index) => ({ id: `n${index}`, prefix: provider.prefix, baseUrl: provider.baseUrl }));
   const connections = nodes.map((node, index) => ({ id: `c${index}`, provider: node.id }));
-  assert.deepEqual(planZaicodeFreePool({ nodes, connections, pool: pool.models }), []);
+  assert.deepEqual(planZaicodeFreeProviders({ nodes, connections }), []);
 });
 
-test("free pool plan: the operator's own node for the same URL is reused, missing starters are appended", () => {
+test("provider plan: the operator's own node for the same URL is reused", () => {
   const kilo = ZAICODE_FREE_PROVIDERS.find((provider) => provider.id === "kilo")!;
-  const plan = planZaicodeFreePool({
+  const plan = planZaicodeFreeProviders({
     nodes: [{ id: "mine", prefix: "kilopass", baseUrl: `${kilo.baseUrl}/` }],
     connections: [{ id: "c", provider: "mine" }],
-    pool: ["xjy/glm", "kilopass/kilo-auto/free"],
   });
-  assert.equal(plan.some((step) => step.kind === "create-node" && step.provider.id === "kilo"), false);
-  const add = plan.find((step) => step.kind === "add-models");
-  assert.ok(add && add.kind === "add-models");
-  assert.equal(add.models.includes("kilopass/kilo-auto/free"), false, "already in the pool under the operator's prefix");
+  assert.ok(!plan.some(step => step.kind === "create-node" && step.provider.id === kilo.id));
 });
 
 test("free models from each provider's own list; paid and non-chat models are never picked", () => {
@@ -53,19 +44,7 @@ test("free models from each provider's own list; paid and non-chat models are ne
   assert.deepEqual(zaicodeFreeModelsFromListing("kilo", "junk"), []);
 });
 
-test("new free models: not in the pool and not removed by the operator", () => {
-  assert.deepEqual(zaicodeNewFreeModels(["a", "b", "c"], ["a"], ["c"]), ["b"]);
-});
-
-test("the notice says what was added: 'Today free model X added to SAIFREN'", () => {
-  assert.equal(describeZaicodeFreeModelsAdded([]), null);
-  assert.equal(describeZaicodeFreeModelsAdded([{ id: "kilo/x:free", provider: "Kilo" }])?.title, "Today free model kilo/x:free added to SAIFREN");
-  const many = describeZaicodeFreeModelsAdded(Array.from({ length: 8 }, (_, index) => ({ id: `m${index}`, provider: "P" })));
-  assert.equal(many?.title, "Today 8 free models added to SAIFREN");
-  assert.match(many?.body ?? "", /\+2 more$/);
-});
-
-test("app side of zero setup: an empty model list gets SAIRoute -> router, SAIFREN + SAIOPP, SAIFREN as default", async () => {
+test("T51 setup links the router without injecting models or replacing defaults", async () => {
   const storage = new Map<string, string>();
   const g = globalThis as Record<string, unknown>;
   g.localStorage = {
@@ -127,11 +106,15 @@ test("app side of zero setup: an empty model list gets SAIRoute -> router, SAIFR
       initialConfig: { access: { type: "api-key", apiKey: "fixture-proxy-key" }, api: { type: "openai-chat-completions", baseUrl: "http://127.0.0.1:20200/router/v1" } },
     },
   ]);
-  assert.deepEqual(models, ["p1/SAIFREN", "p1/SAIOPP"]);
-  assert.deepEqual(JSON.parse(storage.get("zaicode-default-model") ?? "null"), { providerId: "p1", modelId: "SAIFREN" });
+  assert.deepEqual(models, []);
+  assert.equal(storage.has("zaicode-default-model"), false);
+  providers[0]!.models.push({ modelId: "SAIFREN" });
+  storage.set("zaicode-default-model", "existing");
   // Second start: the provider is there and points at the router -> no key asked, nothing created.
   asked.length = 0;
   await runZaicodeRouterSetup(service as never, "setup");
   assert.deepEqual(asked, [{ needKey: false }]);
   assert.equal(created.length, 1);
+  assert.equal(storage.get("zaicode-default-model"), "existing");
+  assert.deepEqual(providers[0]!.models, [{ modelId: "SAIFREN" }]);
 });

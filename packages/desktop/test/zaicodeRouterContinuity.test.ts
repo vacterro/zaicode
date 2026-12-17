@@ -91,7 +91,7 @@ test("killed router recovers on attempt four with one real replacement process",
   assert.equal(manager.state.failure, null);
 });
 
-test("ten real outage probes fail open with unchanged work, persist across restart, and restore only after an in-flight response", { timeout: 25_000 }, async (t) => {
+test("ten real outage probes hold inference without rewriting work, persist across restart, and restore only after an in-flight response", { timeout: 25_000 }, async (t) => {
   let fixture = await router(t);
   const probe = new ZaicodeRouterHealthProbe(fixture.url, async () => alive(fixture.child));
   const directory = await mkdtemp(join(tmpdir(), "zaicode-continuity-"));
@@ -103,11 +103,10 @@ test("ten real outage probes fail open with unchanged work, persist across resta
   let arrived: (() => void) | null = null;
   const fallback = createServer(async (request, response) => {
     if (request.url === "/api/health") { response.end("{}"); return; }
-    let raw = ""; for await (const chunk of request) raw += chunk;
-    const body = JSON.parse(raw);
-    if (body.hold) await new Promise<void>((resolve) => { held = resolve; arrived?.(); });
+    assert.equal(request.method, "GET");
+    await new Promise<void>((resolve) => { held = resolve; arrived?.(); });
     response.setHeader("content-type", "application/json");
-    response.end(JSON.stringify({ route: "fallback", body }));
+    response.end(JSON.stringify({ route: "fallback" }));
   });
   const fallbackUrl = await listen(t, fallback);
   const ports = { probe: () => probe.probe(), now: () => now, wait: async (ms: number) => { now += ms; }, persist: (state: RouterSupervisorState) => writeFile(statePath, JSON.stringify(state)), recover: async () => { attempts++; }, fallback: async () => (await fetch(`${fallbackUrl}/api/health`)).ok };
@@ -122,16 +121,14 @@ test("ten real outage probes fail open with unchanged work, persist across resta
   t.after(() => proxy.close());
   const work = { model: "preferred-model", messages: [{ role: "user", content: "Continue the existing objective" }], metadata: { project: "A", session: "canonical-main", schedulerOwner: "saipen", pendingContinuation: "continuation-123", objective: "keep this task" }, reasoning_effort: "high" };
   const answer = await post(proxyUrl, work);
-  assert.equal(answer.status, 200);
-  assert.equal(answer.data.route, "fallback");
-  assert.deepEqual(answer.data.body, { ...work, model: "SAIFREN" });
+  assert.equal(answer.status, 503);
   assert.equal(attempts, 10);
   assert.equal(manager.state.status, "fallback-active");
   manager = new ZaicodeRouterSupervisor(ports, JSON.parse(await readFile(statePath, "utf8")));
-  assert.equal((await post(proxyUrl, work)).data.route, "fallback");
+  assert.equal((await post(proxyUrl, work)).status, 503);
   assert.equal(attempts, 10, "restart must retain the exhausted recovery budget");
   const received = new Promise<void>((resolve) => { arrived = resolve; });
-  const inFlight = post(proxyUrl, { ...work, hold: true });
+  const inFlight = fetch(`${proxyUrl}/router/v1/models`, { headers: { authorization: "Bearer fixture-token" } });
   await received;
   fixture = await router(t, fixture.port);
   now += 60_000;
@@ -141,7 +138,7 @@ test("ten real outage probes fail open with unchanged work, persist across resta
   assert.equal(manager.state.route, "fallback", "healthy probes cannot move the active stream");
   assert.ok(held);
   (held as () => void)();
-  assert.equal((await inFlight).data.route, "fallback");
+  assert.equal((await (await inFlight).json() as { route: string }).route, "fallback");
   assert.equal((await post(proxyUrl, work)).data.route, "preferred");
   assert.equal(manager.state.status, "restored");
   assert.equal(attempts, 10);

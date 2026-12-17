@@ -19,12 +19,6 @@ import {
 } from "../src/zaicode/zaicodeSoundBus.js";
 import { zaicodeSnapOffset } from "../src/zaicode/zaicodePixelSnap.js";
 import { ZAICODE_COMPOSER_DEFAULT_PREFS, normalizeZaicodeComposerPrefs } from "../src/zaicode/zaicodeComposerPrefs.js";
-import {
-  ZAICODE_POOL_CONTEXT_WINDOW,
-  ZAICODE_POOL_MAX_OUTPUT,
-  zaicodePoolModelConfig,
-  zaicodePoolNeedsRaise,
-} from "../src/zaicode/zaicodeRouterSetup.js";
 import { normalizeZaicodeSidebarPrefs } from "../src/zaicode/zaicodeSidebarPrefs.js";
 import { clampZaicodeWindowRect } from "../src/zaicode/zaicodeWorkerLayout.js";
 
@@ -165,17 +159,6 @@ test("message box: compact off by default, every part on, unknown values ignored
   assert.equal(prefs.showNext, true);
   assert.equal("bogus" in prefs, false);
   assert.equal(normalizeZaicodeComposerPrefs(null).compact, ZAICODE_COMPOSER_DEFAULT_PREFS.compact);
-});
-
-test("SAIROUTE pools: 1M context and 131k output; only ZAICODE's old 128k is raised", () => {
-  const config = zaicodePoolModelConfig();
-  assert.equal(config.properties.contextWindow, 1_000_000);
-  assert.equal(config.optionSpecs.maxOutputTokens.max, 131_072);
-  assert.equal(ZAICODE_POOL_CONTEXT_WINDOW, 1_000_000);
-  assert.equal(ZAICODE_POOL_MAX_OUTPUT, 131_072);
-  assert.equal(zaicodePoolNeedsRaise({ properties: { contextWindow: 128_000 } }), true);
-  assert.equal(zaicodePoolNeedsRaise({ properties: { contextWindow: 200_000 } }), false, "the operator's own value stays");
-  assert.equal(zaicodePoolNeedsRaise({}), false);
 });
 
 test("title position: projects and sessions keep their own alignment, bad values fall back to left", () => {

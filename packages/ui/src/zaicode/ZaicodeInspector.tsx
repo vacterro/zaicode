@@ -15,10 +15,10 @@ import {
   jobStatusLabelId,
   routePlanStatusMessageId,
 } from "@/zaicode/zaicodeStatus.js";
-import { formatPoolLabel } from "@/zaicode/zaicodeRoutingModel.js";
+import { formatProviderModelLabel } from "@/zaicode/zaicodeRoutingModel.js";
 import { ZaicodeAgentEditor } from "@/zaicode/ZaicodeAgentEditor.js";
 import { ZaicodeAgentSchedules } from "./ZaicodeSchedulerBits.js";
-import { useZaicodePoolGroups } from "./ZaicodePoolPicker.js";
+import { useZaicodeProviderModelGroups } from "./ZaicodeAgentModelPicker.js";
 import { uiLocale } from "@/i18n/activeText.js";
 
 export interface ZaicodeInspectorProps {
@@ -58,7 +58,7 @@ function agentPoolLabel(agent: ZaicodeAgentDefinition | undefined | null): strin
   const providerId = agent?.modelSelection?.providerId ?? agent?.providerRef;
   const modelId = agent?.modelSelection?.modelId ?? agent?.modelRef;
   if (!providerId || !modelId) return "—";
-  return formatPoolLabel(providerId, modelId);
+  return formatProviderModelLabel(providerId, modelId);
 }
 
 function formatTime(value: number | undefined): string {
@@ -89,7 +89,7 @@ export function ZaicodeInspector({
 }: ZaicodeInspectorProps) {
   const { intl } = useZCodeIntl();
   const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
-  const { groups: poolGroups, loading: poolsLoading } = useZaicodePoolGroups();
+  const { groups: poolGroups, loading: poolsLoading } = useZaicodeProviderModelGroups();
   // A pool the agent names but this machine does not have (a fresh machine whose
   // router is not set up yet) is not "selected": its tasks would fail at dispatch.
   const poolMissing = (candidate: ZaicodeAgentDefinition): boolean => {

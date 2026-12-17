@@ -2,20 +2,12 @@ import type { ZaicodeRouteBackend } from "@zcode/shared";
 import { selectableThoughtLevels } from "@zcode/shared";
 
 /**
- * ZAICODE pool model.
- *
- * SAIFREN / SAIOPP are 9router combos (model pools). 9router is reached through
- * one ordinary custom provider (named e.g. "SAIRoute"), and each combo shows up
- * as a model of that provider. Picking a pool is therefore one complete
- * provider/model selection: `SAIRoute / SAIFREN`, `SAIRoute / SAIOPP`, ...
- * Any other provider model can be picked the same way (a single-model "pool").
- *
  * The persisted backend enum (direct|saifren|sairoute|9router) is kept only as
  * an intent label: 9router-backed providers save `sairoute`, everything else
  * saves `direct`. Execution always goes through the selected provider/model.
  */
 
-export interface ZaicodePoolProviderInput {
+export interface ZaicodeProviderModelProviderInput {
   providerId: string;
   providerName?: string | null;
   enabled: boolean;
@@ -29,35 +21,23 @@ export interface ZaicodePoolProviderInput {
   }[];
 }
 
-export interface ZaicodePoolOption {
+export interface ZaicodeProviderModelOption {
   providerId: string;
   providerLabel: string;
   modelId: string;
   displayName?: string;
   reasoningLevels: readonly string[];
-  /** i18n id of a short pool description, only for well-known pools. */
-  hintId: string | null;
 }
 
-export interface ZaicodePoolGroup {
+export interface ZaicodeProviderModelGroup {
   providerId: string;
   providerLabel: string;
-  /** true when this provider fronts 9router (SAIRoute style pool provider). */
+  /** true when this provider fronts 9router (SAIRoute). */
   isRouter: boolean;
-  options: ZaicodePoolOption[];
+  options: ZaicodeProviderModelOption[];
 }
 
 const ROUTER_PROVIDER_PATTERN = /sairoute|9router|sai-route/i;
-
-/** Known 9router combos; keys are lower-case model ids. */
-const KNOWN_POOL_HINTS: Readonly<Record<string, string>> = {
-  saifren: "zaicode.pool.hint.saifren",
-  saiopp: "zaicode.pool.hint.saiopp",
-};
-
-export function poolHintId(modelId: string): string | null {
-  return KNOWN_POOL_HINTS[modelId.trim().toLowerCase()] ?? null;
-}
 
 export function isRouterProvider(providerId: string, providerLabel?: string | null): boolean {
   return (
@@ -65,10 +45,10 @@ export function isRouterProvider(providerId: string, providerLabel?: string | nu
   );
 }
 
-/** Router providers first (they carry the named pools), then the rest in given order. */
-export function buildPoolGroups(
-  providers: readonly ZaicodePoolProviderInput[],
-): ZaicodePoolGroup[] {
+/** Router providers first (they carry the combos), then the rest in given order. */
+export function buildProviderModelGroups(
+  providers: readonly ZaicodeProviderModelProviderInput[],
+): ZaicodeProviderModelGroup[] {
   const groups = providers
     .filter((provider) => provider.enabled)
     .map((provider) => {
@@ -87,7 +67,6 @@ export function buildPoolGroups(
             reasoningLevels: selectableThoughtLevels(
               model.config?.optionSpecs?.reasoningLevel?.values ?? [],
             ),
-            hintId: poolHintId(model.modelId),
           })),
       };
     })
@@ -98,8 +77,8 @@ export function buildPoolGroups(
   ];
 }
 
-/** Backend intent label saved with the agent for a chosen pool. */
-export function backendForPool(
+/** Backend intent label saved with the agent for a chosen provider. */
+export function backendForProvider(
   providerId: string,
   providerLabel?: string | null,
 ): ZaicodeRouteBackend {
@@ -108,18 +87,18 @@ export function backendForPool(
 
 /**
  * Legacy agents saved `saifren` as backend with no selection. Suggest the
- * matching pool so the editor can preselect it instead of showing nothing.
+ * matching model so the editor can preselect it instead of showing nothing.
  */
-export function legacyPoolModelId(backend: ZaicodeRouteBackend): string | null {
+export function legacyBackendModelId(backend: ZaicodeRouteBackend): string | null {
   return backend === "saifren" ? "SAIFREN" : null;
 }
 
-/** Find the pool option matching a legacy backend inside the available groups. */
-export function findLegacyPoolOption(
+/** Find the model option matching a legacy backend inside the available groups. */
+export function findLegacyModelOption(
   backend: ZaicodeRouteBackend,
-  groups: readonly ZaicodePoolGroup[],
-): ZaicodePoolOption | null {
-  const modelId = legacyPoolModelId(backend);
+  groups: readonly ZaicodeProviderModelGroup[],
+): ZaicodeProviderModelOption | null {
+  const modelId = legacyBackendModelId(backend);
   if (!modelId) return null;
   for (const group of groups) {
     const match = group.options.find(
@@ -131,7 +110,7 @@ export function findLegacyPoolOption(
 }
 
 /** "SAIRoute / SAIFREN" style label for a configured selection. */
-export function formatPoolLabel(providerLabel: string, modelId: string): string {
+export function formatProviderModelLabel(providerLabel: string, modelId: string): string {
   return `${providerLabel} / ${modelId}`;
 }
 

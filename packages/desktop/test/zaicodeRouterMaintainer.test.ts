@@ -52,6 +52,10 @@ function fixture() {
           };
         data = { models: rows, ...(warning ? { warning } : {}) };
         break;
+      case "/api/models/custom?providerAlias=acme&id=gone&type=llm":
+        assert.equal(request.method, "DELETE");
+        data = {};
+        break;
       case "/api/combos":
         data = { combos: structuredClone(combos) };
         break;
@@ -99,7 +103,7 @@ function fixture() {
   };
 }
 
-test("native keyless oc/exo-free is appended without a zen node or connection", async () => {
+test("native keyless oc/exo-free is discovered without a zen node or connection", async () => {
   const f = fixture();
   const result = await setup.scanZaicodeFreeModels(
     f.call,
@@ -108,7 +112,7 @@ test("native keyless oc/exo-free is appended without a zen node or connection", 
     100,
   );
   assert.ok(result.added.some((entry) => entry.id === "oc/exo-free"));
-  assert.deepEqual(f.models(), ["manual/first", "oc/exo-free", "acme/free-model"]);
+  assert.deepEqual(f.models(), ["manual/first"]);
   assert.ok(f.custom.some((model) => model.providerAlias === "oc" && model.id === "exo-free"));
 });
 
@@ -122,7 +126,7 @@ test("Add models discovers configured providers outside starter list but never t
   );
   assert.ok(f.requests.some((request) => request.path === "/api/providers/acme-key/models"));
   assert.ok(result.added.some((entry) => entry.id === "acme/free-model"));
-  assert.equal(f.models()!.includes("acme/paid-free"), false);
+  assert.equal(result.added.some(({ id }) => id === "acme/paid-free"), false);
   assert.ok(
     f.custom.some((model) => model.id === "paid-free"),
     "supported paid models are selectable but not auto-added to a pool",
@@ -151,7 +155,7 @@ test("two live absences retire, transient errors and static fallbacks do not, a 
   const f = fixture();
   f.setModels(["manual/first", "acme/gone"]);
   f.setRows([]);
-  let memory: setup.ZaicodeFreeScanMemory = { added: ["acme/gone"], lastScanAt: null };
+  let memory: setup.ZaicodeFreeScanMemory = { added: ["acme/gone"], catalogued: ["acme/gone"], lastScanAt: null };
   const scan = async (now: number) => {
     const result = await setup.scanZaicodeFreeModels(f.call, f.fetchJson, memory, now);
     memory = result.memory;
@@ -169,7 +173,8 @@ test("two live absences retire, transient errors and static fallbacks do not, a 
   f.warn();
   const removed = await scan(400);
   assert.ok(removed.removed.includes("acme/gone"));
-  assert.equal(f.models()!.includes("acme/gone"), false);
+  assert.ok(f.models()!.includes("acme/gone"));
+  assert.ok(!f.requests.some(r => r.method !== "GET" && r.path.startsWith("/api/combos")));
   f.setRows([{ id: "gone", pricing: { prompt: "0", completion: "0" } }]);
   const revived = await scan(500);
   assert.ok(revived.added.some((entry) => entry.id === "acme/gone"));
@@ -271,7 +276,7 @@ test("an alive model excluded from chat recommendations is retained, and one acc
   );
   first = await setup.scanZaicodeFreeModels(f.call, f.fetchJson, first.memory, 200);
   assert.ok(f.models()!.includes("acme/audio-live"));
-  assert.equal(f.models()!.includes("acme/other-plan"), false);
+  assert.ok(f.models()!.includes("acme/other-plan"), "operator combos remain intact");
   f.setModels(["acme/other-plan"]);
   const multi: setup.ZaicodeRouterCaller = async (request) =>
     request.path === "/api/providers"

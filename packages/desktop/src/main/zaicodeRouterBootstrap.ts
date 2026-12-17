@@ -1,7 +1,6 @@
 import { app } from "electron";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { ZAICODE_FREE_POOL } from "@zcode/shared";
 import {
   findZaicodeRouterPackage,
   getZaicodeRouterHostStatus,
@@ -14,9 +13,8 @@ import {
 import {
   addZaicodeFreeKeyProvider,
   applyZaicodeTokenSaverDefaults,
-  ensureZaicodeFreePool,
+  ensureZaicodeFreeProviders,
   ensureZaicodeRouterKey,
-  probeZaicodeRouterModel,
   readZaicodeRouterState,
   scanZaicodeFreeModels,
   checkZaicodeRouterModels,
@@ -31,7 +29,7 @@ import {
 } from "./zaicodeRouterTransport.js";
 
 /**
- * One call from "nothing configured" to "SAIFREN answers" (SRC-035, T-46),
+ * One call from "nothing configured" to "router ready" (SRC-035, T-46),
  * and the Autotroubleshoot that repairs the same chain step by step. The
  * renderer only adds its half (the SAIRoute provider in the app's model list).
  */
@@ -132,7 +130,7 @@ function scanMemory(): ZaicodeFreeScanMemory {
 }
 
 /**
- * Router up, SAIFREN filled, (optionally) ZAICODE's key, first token. The
+ * Router up, providers linked, (optionally) ZAICODE's key. The
  * operator's own 9router (shared) is only topped up, never rebuilt.
  */
 let inflight: Promise<ZaicodeRouterBootstrapResult> | null = null;
@@ -165,7 +163,7 @@ async function runBootstrap(options: { needKey: boolean }): Promise<ZaicodeRoute
     const route = await acquireZaicodeRouterRoute();
     if (route?.fallback)
       return {
-        ok: true,
+        ok: false,
         host: getZaicodeRouterHostStatus(),
         apiKey: route.key,
         firstToken: null,
@@ -173,8 +171,8 @@ async function runBootstrap(options: { needKey: boolean }): Promise<ZaicodeRoute
           {
             id: "router:fallback",
             label: "Router",
-            status: "fixed",
-            detail: "Preferred router unavailable; internal SAIFREN fallback active",
+            status: "failed",
+            detail: "Preferred router unavailable; internal router available for diagnostics only",
           },
         ],
       };
@@ -195,15 +193,11 @@ async function runBootstrap(options: { needKey: boolean }): Promise<ZaicodeRoute
     detail: `${host.mode === "isolated" ? "ZAICODE's own" : "your"} 9router answers at ${host.url}`,
   });
   try {
-    const memory = scanMemory();
-    const pool = await ensureZaicodeFreePool(callZaicodeRouterInternal, memory.added);
-    steps.push(...pool.steps);
-    if (pool.added.length > 0)
-      writeJson(SCAN_FILE, { ...memory, added: [...new Set([...memory.added, ...pool.added])] });
+    steps.push(...await ensureZaicodeFreeProviders(callZaicodeRouterInternal));
   } catch (error) {
     steps.push({
-      id: "pool:free",
-      label: ZAICODE_FREE_POOL,
+      id: "providers",
+      label: "Providers",
       status: "failed",
       detail: error instanceof Error ? error.message : String(error),
     });
@@ -227,20 +221,10 @@ async function runBootstrap(options: { needKey: boolean }): Promise<ZaicodeRoute
     });
   }
   let apiKey: string | null = null;
-  let firstToken: ZaicodeRouterBootstrapResult["firstToken"] = null;
+  const firstToken: ZaicodeRouterBootstrapResult["firstToken"] = null;
   if (options.needKey) {
     try {
       apiKey = (await ensureKey(host.url)).key;
-      const probe = await probeZaicodeRouterModel(host.url, apiKey, ZAICODE_FREE_POOL);
-      firstToken = { ok: probe.ok, detail: probe.detail, servedBy: probe.servedBy };
-      steps.push({
-        id: "token",
-        label: "First token",
-        status: probe.ok ? "ok" : "failed",
-        detail: probe.ok
-          ? `${probe.detail}${probe.servedBy ? ` by ${probe.servedBy}` : ""}`
-          : probe.detail,
-      });
     } catch (error) {
       steps.push({
         id: "key",
@@ -330,26 +314,10 @@ export async function troubleshootZaicodeRouter(): Promise<ZaicodeRouterBootstra
   const result = await bootstrapZaicodeRouter({ needKey: true });
   const seen = new Set(steps.map((step) => step.id));
   steps.push(...result.steps.filter((step) => !seen.has(step.id)));
-  if (result.firstToken && !result.firstToken.ok && result.apiKey) {
-    // Which free provider is the broken link: one probe each.
-    const state = await readZaicodeRouterState(callZaicodeRouterInternal);
-    const pool = state.combos.find((combo) => combo.name === ZAICODE_FREE_POOL)?.models ?? [];
-    for (const model of pool.slice(0, 6)) {
-      const probe = await probeZaicodeRouterModel(host.url, result.apiKey, model);
-      steps.push({
-        id: `probe:${model}`,
-        label: model,
-        status: probe.ok ? "ok" : "failed",
-        detail: probe.detail,
-      });
-    }
-  }
   return {
     ...result,
     steps,
-    ok:
-      steps.every((step) => step.status !== "failed" || step.id.startsWith("probe:")) &&
-      Boolean(result.firstToken?.ok),
+    ok: result.ok && steps.every((step) => step.status !== "failed"),
   };
 }
 
