@@ -35,6 +35,8 @@ export class WorkspaceHookTrustCoordinator {
   private readonly revisions = new Map<string, number>();
   private readonly persistentRecords = new Map<string, WorkspaceHookTrustRecord>();
   private readonly revokedKeys = new Set<string>();
+  /** Written revokes of hooks that need no record; `undefined` = unreadable, no hook is managed. */
+  private managedRevocations: ReadonlySet<string> | undefined = new Set<string>();
   private storeState: WorkspaceHookTrustStoreState = { status: "missing" };
 
   constructor(options: WorkspaceHookTrustCoordinatorOptions) {
@@ -99,6 +101,26 @@ export class WorkspaceHookTrustCoordinator {
     for (const workspaceIdentity of previousWorkspaces) this.bumpRevision(workspaceIdentity);
   }
 
+  /**
+   * Revokes kept on disk, as loaded with the trust store. They only take the
+   * managed default away (SAIPEN's own hooks): the hook then waits for trust
+   * like any project hook, and an explicit grant admits it again.
+   */
+  replaceManagedRevocations(
+    revocations:
+      | readonly { workspaceIdentity: string; hookDeclarationDigest: string }[]
+      | undefined,
+  ): void {
+    this.managedRevocations =
+      revocations &&
+      new Set(
+        revocations.map((item) => trustKey(item.workspaceIdentity, item.hookDeclarationDigest)),
+      );
+    for (const workspaceIdentity of this.listKnownWorkspaceIdentities()) {
+      this.bumpRevision(workspaceIdentity);
+    }
+  }
+
   revoke(input: {
     workspaceIdentity: string;
     hookDeclarationDigests: readonly string[];
@@ -124,7 +146,10 @@ export class WorkspaceHookTrustCoordinator {
         persistentRecords: this.persistentRecords,
         revokedKeys: this.revokedKeys,
         storeStatus: this.storeState.status,
-        managed: this.isManagedHook(entry),
+        managed:
+          this.managedRevocations !== undefined &&
+          !this.managedRevocations.has(trustKey(workspaceIdentity, entry.hookDeclarationDigest)) &&
+          this.isManagedHook(entry),
       }),
     );
     return {

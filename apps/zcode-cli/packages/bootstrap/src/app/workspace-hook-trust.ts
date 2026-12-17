@@ -204,7 +204,9 @@ async function loadWorkspaceHookTrustStore(input: {
   store: ReturnType<typeof createDefaultFileWorkspaceHookTrustStore>;
 }): Promise<void> {
   try {
-    const loaded = await (await input.store).load();
+    const store = await input.store;
+    const loaded = await store.load();
+    input.coordinator.replaceManagedRevocations(await store.loadRevocations());
     input.coordinator.replacePersistentTrustRecords(loaded.records, {
       status: loaded.status,
       ...(loaded.status === "corrupt" ? { recoveredCorruptPath: loaded.recoveredCorruptPath } : {}),

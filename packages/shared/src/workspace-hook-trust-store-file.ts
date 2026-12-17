@@ -97,3 +97,47 @@ export function parseWorkspaceHookTrustStoreContent(
   if (!result.success) return { status: "invalid" };
   return { status: "ok", file: result.data };
 }
+
+/**
+ * Revocations that must outlive the process. Deleting a trust record is enough
+ * for an ordinary hook (no record = not trusted), but SAIPEN's own hooks
+ * (`isManagedSaipenHook`) are admitted without a record, so a revoke of one has
+ * to be written down. It lives in a sibling file: the trust store is strict, and
+ * an older build would read an unknown field there as a corrupt store.
+ *
+ * A revoked hook only loses the managed default and becomes an ordinary project
+ * hook: a later explicit grant admits it again.
+ */
+export const WORKSPACE_HOOK_REVOCATIONS_FILE = "workspace-hook-revocations-v1.json";
+
+const workspaceHookRevocationSchema = z
+  .object({
+    workspaceIdentity: nonEmptyStringSchema,
+    hookDeclarationDigest: sha256DigestSchema,
+    revokedAt: z.string().datetime(),
+  })
+  .strict();
+export type WorkspaceHookRevocation = z.infer<typeof workspaceHookRevocationSchema>;
+
+const workspaceHookRevocationsFileSchema = z
+  .object({ schemaVersion: z.literal(1), records: z.array(workspaceHookRevocationSchema) })
+  .strict();
+
+/** `undefined` = unreadable: then no hook may use the managed default (fail closed). */
+export function parseWorkspaceHookRevocations(
+  content: string,
+): WorkspaceHookRevocation[] | undefined {
+  try {
+    const result = workspaceHookRevocationsFileSchema.safeParse(JSON.parse(content));
+    return result.success ? result.data.records : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function serializeWorkspaceHookRevocations(
+  records: readonly WorkspaceHookRevocation[],
+): string {
+  const file = workspaceHookRevocationsFileSchema.parse({ schemaVersion: 1, records });
+  return `${JSON.stringify(file, null, 2)}\n`;
+}

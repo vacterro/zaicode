@@ -8,11 +8,15 @@
  * contracts 内部的 zod3 schema 组合引用。
  */
 export {
+  WORKSPACE_HOOK_REVOCATIONS_FILE,
   WORKSPACE_HOOK_TRUST_STORE_SCHEMA_VERSION,
+  parseWorkspaceHookRevocations,
+  serializeWorkspaceHookRevocations,
   workspaceHookTrustRecordSchema,
   workspaceHookTrustStoreFileSchema,
 } from "@zcode/shared/workspace-hook-trust-store-file";
 export type {
+  WorkspaceHookRevocation,
   WorkspaceHookTrustRecord,
   WorkspaceHookTrustStoreFile,
 } from "@zcode/shared/workspace-hook-trust-store-file";

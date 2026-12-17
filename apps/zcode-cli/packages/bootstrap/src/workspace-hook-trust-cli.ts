@@ -15,6 +15,7 @@ import {
   workspaceHooksConfigSchema,
   type WorkspaceHooksConfig,
 } from "@zcode/shared/workspace-hook-discovery";
+import { isManagedSaipenHook } from "@zcode/shared/node";
 
 export interface WorkspaceHookTrustCliTarget {
   workspacePath: string;
@@ -54,7 +55,7 @@ export async function inspectWorkspaceHookTrust(
   input: WorkspaceHookTrustCliTarget,
 ): Promise<WorkspaceHookTrustCliStatus> {
   const target = normalizeTarget(input);
-  const snapshot = await discoverSnapshot(target);
+  const snapshot = await discoverWorkspaceHookSnapshot(target);
   const store = await createDefaultFileWorkspaceHookTrustStore({
     userConfigPath: target.userConfigPath,
   });
@@ -87,6 +88,19 @@ export async function inspectWorkspaceHookTrust(
       .filter((record) => record.workspaceIdentity === target.workspaceIdentity)
       .map((record) => record.hookDeclarationDigest),
   );
+  // SAIPEN's own hooks run without a record until they are revoked; the runtime
+  // coordinator applies the same rule, so the status must not call them pending.
+  const revocations = await store.loadRevocations();
+  for (const entry of snapshot?.hooks ?? []) {
+    const revoked =
+      !revocations ||
+      revocations.some(
+        (item) =>
+          item.workspaceIdentity === target.workspaceIdentity &&
+          item.hookDeclarationDigest === entry.hookDeclarationDigest,
+      );
+    if (!revoked && isManagedSaipenHook(entry)) trusted.add(entry.hookDeclarationDigest);
+  }
   if (!snapshot) {
     return {
       workspacePath: target.workspacePath,
@@ -180,14 +194,17 @@ export async function revokeWorkspaceHookTrustCli(
   const store = await createDefaultFileWorkspaceHookTrustStore({
     userConfigPath: target.userConfigPath,
   });
+  const currentDigests = input.all
+    ? unique((await discoverWorkspaceHookSnapshot(target))?.hooks.map((hook) => hook.hookDeclarationDigest) ?? [])
+    : [];
   await store.revoke({
     workspaceIdentity: target.workspaceIdentity,
-    ...(input.all ? {} : { hookDeclarationDigests: digests }),
+    ...(input.all ? { currentDigests } : { hookDeclarationDigests: digests }),
   });
   return inspectWorkspaceHookTrust(target);
 }
 
-async function discoverSnapshot(
+export async function discoverWorkspaceHookSnapshot(
   target: Required<Pick<WorkspaceHookTrustCliTarget, "workspacePath">> &
     WorkspaceHookTrustCliTarget & {
       workspaceIdentity: string;
@@ -217,7 +234,7 @@ async function discoverSnapshot(
 async function requireSnapshot(
   target: ReturnType<typeof normalizeTarget>,
 ): Promise<WorkspaceHookBundleSnapshot> {
-  const snapshot = await discoverSnapshot(target);
+  const snapshot = await discoverWorkspaceHookSnapshot(target);
   if (!snapshot) throw new Error("No Workspace Hook declarations were discovered.");
   return snapshot;
 }

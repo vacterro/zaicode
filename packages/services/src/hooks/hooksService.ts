@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { isAbsolute, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import type {
   Hook,
   HookEvent,
@@ -18,7 +18,12 @@ import {
   type WorkspaceHookSourceInput,
   type WorkspaceHooksConfig,
 } from "@zcode/shared/workspace-hook-discovery";
-import { parseWorkspaceHookTrustStoreContent } from "@zcode/shared/workspace-hook-trust-store-file";
+import { isManagedSaipenHook } from "@zcode/shared/node";
+import {
+  WORKSPACE_HOOK_REVOCATIONS_FILE,
+  parseWorkspaceHookRevocations,
+  parseWorkspaceHookTrustStoreContent,
+} from "@zcode/shared/workspace-hook-trust-store-file";
 import { createServiceLogger, type ServiceLogger } from "#src/logger/serviceLogger.js";
 import type { IHooksService } from "./hooks.js";
 import { atomicWriteWorkspaceHookConfig } from "./workspaceHookConfigMutation.js";
@@ -154,7 +159,7 @@ async function loadLegacyHooksFromLocation(
 async function readPersistentWorkspaceHookTrustDigests(
   workspaceIdentity: string,
   logger: ServiceLogger,
-): Promise<{ digests: Set<string>; corrupt: boolean }> {
+): Promise<{ digests: Set<string>; corrupt: boolean; trustFilePath: string }> {
   const userConfig = (await readJsonFile<Record<string, unknown>>(getConfigPath("zcode"))) ?? {};
   const storage = isRecord(userConfig.storage) ? userConfig.storage : {};
   const configured = typeof storage.dir === "string" ? storage.dir.trim() : "";
@@ -177,7 +182,7 @@ async function readPersistentWorkspaceHookTrustDigests(
   } catch (error) {
     if (isNodeError(error, "ENOENT")) {
       // 文件不存在 ⇒ 合理无记录，返回空集且不标记 corrupt。
-      return { digests: new Set<string>(), corrupt: false };
+      return { digests: new Set<string>(), corrupt: false, trustFilePath };
     }
     // services 层曾直接 console.warn，无法进入统一服务日志文件，也无法在
     // 测试中注入 sink。改用可注入 ServiceLogger；此为低频可恢复降级，使用 warn。
@@ -189,7 +194,7 @@ async function readPersistentWorkspaceHookTrustDigests(
         error: error instanceof Error ? error.message : String(error),
       },
     );
-    return { digests: new Set<string>(), corrupt: true };
+    return { digests: new Set<string>(), corrupt: true, trustFilePath };
   }
 
   // JSON 语法错误与 schema 校验失败统一判 corrupt（与 runtime/adapters 同判）。
@@ -200,7 +205,7 @@ async function readPersistentWorkspaceHookTrustDigests(
       "Workspace Hook Trust store 结构不符合 schema，已 fail-closed 忽略全部持久信任记录",
       { path: trustFilePath },
     );
-    return { digests: new Set<string>(), corrupt: true };
+    return { digests: new Set<string>(), corrupt: true, trustFilePath };
   }
 
   const digests = new Set<string>(
@@ -208,7 +213,32 @@ async function readPersistentWorkspaceHookTrustDigests(
       .filter((record) => record.workspaceIdentity === workspaceIdentity)
       .map((record) => record.hookDeclarationDigest),
   );
-  return { digests, corrupt: false };
+  return { digests, corrupt: false, trustFilePath };
+}
+
+/**
+ * Digests of this workspace whose SAIPEN hooks lost the managed default (a
+ * written revoke). `undefined` = the file is unreadable: then no hook is
+ * managed, as in the runtime coordinator.
+ */
+async function readRevokedWorkspaceHookDigests(
+  trustFilePath: string,
+  workspaceIdentity: string,
+): Promise<Set<string> | undefined> {
+  try {
+    const path = join(dirname(trustFilePath), WORKSPACE_HOOK_REVOCATIONS_FILE);
+    const records = parseWorkspaceHookRevocations(await readFile(path, "utf8"));
+    return (
+      records &&
+      new Set(
+        records
+          .filter((record) => record.workspaceIdentity === workspaceIdentity)
+          .map((record) => record.hookDeclarationDigest),
+      )
+    );
+  } catch (error) {
+    return isNodeError(error, "ENOENT") ? new Set<string>() : undefined;
+  }
 }
 
 async function loadHooksImpl(
@@ -240,6 +270,9 @@ async function loadHooksImpl(
   });
   const persistentTrust = await readPersistentWorkspaceHookTrustDigests(workspaceIdentity, logger);
   const persistentTrustedDigests = persistentTrust.digests;
+  const revokedDigests = persistentTrust.corrupt
+    ? undefined
+    : await readRevokedWorkspaceHookDigests(persistentTrust.trustFilePath, workspaceIdentity);
   const hooks = [
     ...fromProjectSnapshot({
       sources: projectSources,
@@ -247,6 +280,10 @@ async function loadHooksImpl(
       workspaceIdentity,
       workspacePath,
       persistentTrustedDigests,
+      isManagedHook: (entry) =>
+        revokedDigests !== undefined &&
+        !revokedDigests.has(entry.hookDeclarationDigest) &&
+        isManagedSaipenHook(entry),
     }),
     ...(await loadLegacyHooksFromLocation("agents", workspacePath)),
     ...(await loadLegacyHooksFromLocation("claude", workspacePath)),

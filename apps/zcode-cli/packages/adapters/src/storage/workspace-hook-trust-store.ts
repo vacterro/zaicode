@@ -4,14 +4,23 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { randomUUID } from "node:crypto";
 import { homedir, uptime } from "node:os";
-import { basename, dirname, isAbsolute, join, resolve } from "node:path";
-import { setTimeout as sleep } from "node:timers/promises";
-import type { WorkspaceHookTrustRecord, WorkspaceHookTrustStoreFile } from "@zcode/contracts";
+import { dirname, isAbsolute, join, resolve } from "node:path";
+import type {
+  WorkspaceHookRevocation,
+  WorkspaceHookTrustRecord,
+  WorkspaceHookTrustStoreFile,
+} from "@zcode/contracts";
 import {
+  WORKSPACE_HOOK_REVOCATIONS_FILE,
   WORKSPACE_HOOK_TRUST_STORE_SCHEMA_VERSION,
   workspaceHookTrustRecordSchema,
   workspaceHookTrustStoreFileSchema,
 } from "@zcode/contracts";
+import { writePrivateFileAtomically } from "./private-file-write.js";
+import {
+  readWorkspaceHookRevocations,
+  writeWorkspaceHookRevocations,
+} from "./workspace-hook-revocations.js";
 
 const DEFAULT_LOCK_TIMEOUT_MS = 5_000;
 const DEFAULT_STALE_LOCK_MS = 30_000;
@@ -120,6 +129,11 @@ export interface WorkspaceHookTrustStoreCompactOptions {
 export interface WorkspaceHookTrustStoreRevokeOptions {
   workspaceIdentity: string;
   hookDeclarationDigests?: readonly string[];
+  /**
+   * The workspace's current hooks, for a revoke of everything: a hook admitted
+   * without a record (SAIPEN's own) is only revoked by its written digest.
+   */
+  currentDigests?: readonly string[];
 }
 
 export interface WorkspaceHookTrustStorePathOptions {
@@ -160,6 +174,7 @@ export function createFileWorkspaceHookTrustStore(
 export class FileWorkspaceHookTrustStore {
   private readonly filePath: string;
   private readonly lockPath: string;
+  private readonly revocationsPath: string;
   private readonly now: () => number;
   private readonly lockTimeoutMs: number;
   private readonly staleLockMs: number;
@@ -176,6 +191,7 @@ export class FileWorkspaceHookTrustStore {
   constructor(options: FileWorkspaceHookTrustStoreOptions) {
     this.filePath = resolve(options.filePath);
     this.lockPath = `${this.filePath}.lock`;
+    this.revocationsPath = join(dirname(this.filePath), WORKSPACE_HOOK_REVOCATIONS_FILE);
     this.now = options.now ?? Date.now;
     this.lockTimeoutMs = options.lockTimeoutMs ?? DEFAULT_LOCK_TIMEOUT_MS;
     this.staleLockMs = options.staleLockMs ?? DEFAULT_STALE_LOCK_MS;
@@ -191,6 +207,11 @@ export class FileWorkspaceHookTrustStore {
       await this.ensureSecurityDirectory();
       return this.withLock(() => this.readCurrent(true));
     });
+  }
+
+  /** Written revocations; `undefined` when the file cannot be trusted (fail closed). */
+  loadRevocations(): Promise<WorkspaceHookRevocation[] | undefined> {
+    return this.enqueue(() => readWorkspaceHookRevocations(this.revocationsPath));
   }
 
   grant(records: readonly WorkspaceHookTrustRecord[]): Promise<WorkspaceHookTrustStoreFile> {
@@ -217,14 +238,25 @@ export class FileWorkspaceHookTrustStore {
     const selected = options.hookDeclarationDigests
       ? new Set(options.hookDeclarationDigests)
       : undefined;
-    return this.mutate((current) => ({
-      schemaVersion: WORKSPACE_HOOK_TRUST_STORE_SCHEMA_VERSION,
-      records: current.records.filter(
-        (record) =>
-          record.workspaceIdentity !== options.workspaceIdentity ||
-          (selected !== undefined && !selected.has(record.hookDeclarationDigest)),
-      ),
-    }));
+    const written = options.hookDeclarationDigests ?? options.currentDigests ?? [];
+    return this.mutate(
+      (current) => ({
+        schemaVersion: WORKSPACE_HOOK_TRUST_STORE_SCHEMA_VERSION,
+        records: current.records.filter(
+          (record) =>
+            record.workspaceIdentity !== options.workspaceIdentity ||
+            (selected !== undefined && !selected.has(record.hookDeclarationDigest)),
+        ),
+      }),
+      () =>
+        writeWorkspaceHookRevocations({
+          path: this.revocationsPath,
+          workspaceIdentity: options.workspaceIdentity,
+          digests: written,
+          revokedAt: new Date(this.now()).toISOString(),
+          write: (path, content) => this.atomicWrite(path, content),
+        }),
+    );
   }
 
   touch(input: {
@@ -281,17 +313,19 @@ export class FileWorkspaceHookTrustStore {
 
   private mutate(
     update: (current: WorkspaceHookTrustStoreFile) => WorkspaceHookTrustStoreFile,
+    before?: () => Promise<void>,
   ): Promise<WorkspaceHookTrustStoreFile> {
     return this.enqueue(async () => {
       await this.ensureSecurityDirectory();
       return this.withLock(async () => {
+        await before?.();
         const loaded = await this.readCurrent(true);
         const current: WorkspaceHookTrustStoreFile = {
           schemaVersion: WORKSPACE_HOOK_TRUST_STORE_SCHEMA_VERSION,
           records: loaded.status === "ok" ? loaded.records : [],
         };
         const next = workspaceHookTrustStoreFileSchema.parse(update(current));
-        await this.atomicWrite(next);
+        await this.atomicWrite(this.filePath, `${JSON.stringify(next, null, 2)}\n`);
         return next;
       });
     });
@@ -473,59 +507,13 @@ export class FileWorkspaceHookTrustStore {
     }
   }
 
-  private async atomicWrite(store: WorkspaceHookTrustStoreFile): Promise<void> {
-    const directory = dirname(this.filePath);
-    const tempPath = join(
-      directory,
-      `.${basename(this.filePath)}.${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2)}.tmp`,
-    );
-    let handle: Awaited<ReturnType<typeof open>> | undefined;
-    try {
-      handle = await open(tempPath, "wx", 0o600);
-      await handle.writeFile(`${JSON.stringify(store, null, 2)}\n`, "utf8");
-      await handle.sync();
-      await handle.close();
-      handle = undefined;
-      await this.beforeRename?.();
-      await renameWithRetry(
-        this.renameFile,
-        tempPath,
-        this.filePath,
-        this.renameRetryDelaysMs,
-      );
-      await chmod(this.filePath, 0o600);
-    } catch (error) {
-      await handle?.close().catch(() => undefined);
-      await rm(tempPath, { force: true }).catch(() => undefined);
-      throw error;
-    }
+  private atomicWrite(filePath: string, content: string): Promise<void> {
+    return writePrivateFileAtomically(filePath, content, {
+      beforeRename: this.beforeRename,
+      renameFile: this.renameFile,
+      renameRetryDelaysMs: this.renameRetryDelaysMs,
+    });
   }
-}
-
-async function renameWithRetry(
-  renameFile: typeof rename,
-  tempPath: string,
-  filePath: string,
-  retryDelaysMs: readonly number[],
-): Promise<void> {
-  for (let attempt = 0; ; attempt += 1) {
-    try {
-      await renameFile(tempPath, filePath);
-      return;
-    } catch (error) {
-      const delayMs = retryDelaysMs[attempt];
-      if (delayMs === undefined || !isRetryableRenameError(error)) throw error;
-      // Windows 杀软/索引器可能短暂占用目标文件，单次 rename 会让已完成
-      // fsync 的 Trust mutation 误报失败。仅对已知短暂占用错误做有界异步重试。
-      await sleep(delayMs);
-    }
-  }
-}
-
-function isRetryableRenameError(error: unknown): boolean {
-  if (!(error instanceof Error) || !("code" in error)) return false;
-  const code = (error as NodeJS.ErrnoException).code;
-  return code === "EPERM" || code === "EBUSY" || code === "EACCES";
 }
 
 async function readUserConfig(path: string): Promise<Record<string, unknown>> {
