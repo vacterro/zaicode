@@ -111,7 +111,7 @@ function harness(root: string, at = 0) {
     entries.push({ message: { role: "tool", toolCallId: id, toolName: tool, content: command, isError: false } });
     return (await applyGoalCompletionVerdict.call(runtime, { target: goal, traceContext: {} as never, verification })).verification;
   };
-  return { seen, turn };
+  return { seen, turn, timeline };
 }
 
 async function inWorkspace(run: (root: string) => Promise<void>) {
@@ -247,6 +247,34 @@ test("Wave D: an unreadable SAIPEN store and a throwing resolver are unknown, an
     const passed = await turn("step 3", CONTINUE);
     assert.match(passed.reason, /state unknown: the goal continues/, "pre-fix: the throw escaped the checkpoint");
     assert.equal(seen.status, "active");
+  });
+});
+
+test("T35: an unreadable checkpoint between two equal states does not buy the circling goal an interval", async () => {
+  await inWorkspace(async (root) => {
+    const { seen, turn } = harness(root, 1);
+    await turn("step 1", CONTINUE);
+    seen.at = 1 + GOAL_CHECKPOINT_INTERVAL;
+    seen.saipen = "?";
+    assert.match((await turn("step 2", CONTINUE)).reason, /state unknown: the goal continues/);
+    seen.at = 1 + 2 * GOAL_CHECKPOINT_INTERVAL;
+    seen.saipen = "goal:active";
+    const parked = await turn("step 3", CONTINUE);
+    assert.equal(parked.disposition, "blocked_human", "pre-fix: the unknown mark reset the comparison");
+    assert.match(parked.reason, /exactly as they were 20000 continuations ago/);
+  });
+});
+
+test("T35: a checkpoint mark inside the verifier's own words is not a checkpoint", async () => {
+  await inWorkspace(async (root) => {
+    const { seen, turn, timeline } = harness(root, 1);
+    await turn("step 1", CONTINUE);
+    // A later verdict whose words quote a mark, kept in the timeline like every verdict.
+    const reason = "1 open, quoting [safety checkpoint 999999999, state 0000000000000000: x]";
+    timeline.push({ targetId: goal.targetID, goalIteration: 2, verification: { ...CONTINUE, reason } });
+    seen.at = 1 + GOAL_CHECKPOINT_INTERVAL;
+    const parked = await turn("step 3", CONTINUE);
+    assert.equal(parked.disposition, "blocked_human", "pre-fix: the quoted mark postponed every later checkpoint");
   });
 });
 

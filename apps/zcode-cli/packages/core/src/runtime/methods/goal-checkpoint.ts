@@ -18,7 +18,7 @@ import { resolveRuntimeSourceFingerprint } from "./independent-challenger.js";
  */
 export const GOAL_CHECKPOINT_INTERVAL = 10_000;
 
-const CHECKPOINT = /\[safety checkpoint (\d+), state ([0-9a-f]{16}|unknown)\b/;
+const CHECKPOINT = /\[safety checkpoint (\d+), state ([0-9a-f]{16}|unknown)\b/g;
 
 /**
  * The goal's state as one token, and "unknown" -- never equal to anything -- where the
@@ -46,16 +46,25 @@ export async function passGoalCheckpoint(
 ): Promise<GoalCompletionVerificationOutput> {
   let iteration = 0;
   let last: { iteration: number; state: string } | null = null;
+  // The last checkpoint whose state was read: an unknown one in between keeps the count
+  // going but compares with nothing, so it cannot buy a goal in circles another interval.
+  let known: { iteration: number; state: string } | null = null;
   try {
     const projection = await runtime.rebuildProjection();
     const timeline = projection.targetCompletionVerificationTimeline.filter(
       (item) => item.targetId === target.targetID,
     );
-    timeline.forEach((item, index) => {
-      iteration = Math.max(iteration, item.goalIteration ?? index + 1);
-      const found = CHECKPOINT.exec(item.verification?.reason ?? "");
-      if (found && (!last || Number(found[1]) > last.iteration)) last = { iteration: Number(found[1]), state: found[2]! };
-    });
+    for (const [index, item] of timeline.entries()) {
+      const at = item.goalIteration ?? index + 1;
+      iteration = Math.max(iteration, at);
+      // The runtime appends its mark after the verifier's words: a mark quoted earlier in
+      // them, or one naming a later continuation than this verdict's own, is no checkpoint.
+      const found = [...(item.verification?.reason ?? "").matchAll(CHECKPOINT)].at(-1);
+      if (!found || Number(found[1]) > at) continue;
+      const mark = { iteration: Number(found[1]), state: found[2]! };
+      if (!last || mark.iteration > last.iteration) last = mark;
+      if (mark.state !== "unknown" && (!known || mark.iteration > known.iteration)) known = mark;
+    }
   } catch {
     return verification;
   }
@@ -73,7 +82,7 @@ export async function passGoalCheckpoint(
 
   const state = await goalStateToken(runtime);
   const mark = `[safety checkpoint ${iteration}, state ${state}`;
-  const circled = state !== "unknown" && state === last.state;
+  const circled = state !== "unknown" && state === known?.state;
   runtime.logger?.[circled ? "warn" : "info"]("Goal passed a continuation checkpoint", {
     event: "target.continuation.checkpoint",
     module: "core.runtime",
@@ -82,7 +91,7 @@ export async function passGoalCheckpoint(
     iteration,
     previousCheckpoint: last.iteration,
     progressed: !circled,
-    stateKnown: state !== "unknown" && last.state !== "unknown",
+    stateKnown: state !== "unknown" && known !== null,
   });
   if (!circled) return { ...verification, reason: `${verification.reason} ${mark}: the goal continues.]` };
   const { nextAction: _unused, ...rest } = verification;
@@ -92,6 +101,6 @@ export async function passGoalCheckpoint(
     disposition: GoalCompletionDisposition.BlockedHuman,
     reason:
       `${verification.reason} ${mark}: automatic continuation stopped, the source and SAIPEN are exactly as they were ` +
-      `${iteration - last.iteration} continuations ago. The goal stays open; resume it to continue.]`,
+      `${iteration - known!.iteration} continuations ago. The goal stays open; resume it to continue.]`,
   };
 }
