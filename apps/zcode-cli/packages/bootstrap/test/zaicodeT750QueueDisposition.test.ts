@@ -1,7 +1,4 @@
 import assert from "node:assert/strict";
-import { mkdirSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import test from "node:test";
 import { NATIVE_HANDLERS } from "../src/zcode-protocol-v4/commands/handlers/index.js";
 import type { QueueItemLedgerDisposition } from "../src/zcode-protocol-v4/commands/types.js";
@@ -30,25 +27,16 @@ function harness(options: {
   dispatch?: "queued" | "reserved" | "promoting" | null;
   disposition?: QueueItemLedgerDisposition | null;
 }) {
-  const project = mkdtempSync(join(tmpdir(), "zcode-t750-disposition-"));
-  const carrier = join(
-    project,
-    ".saipen",
-    "cache",
-    "operator-task",
-    "queue_01a24bd1",
-    "operator-task.txt",
-  );
-  mkdirSync(join(project, ".saipen", "cache", "operator-task", "queue_01a24bd1"), {
-    recursive: true,
-  });
-  writeFileSync(carrier, "pending message");
+  const removals: string[] = [];
   const record = {
     app: {
       sessionId: "sess_t750",
-      removeQueueItem: async () => options.removed,
+      removeQueueItem: async (queueItemId: string) => {
+        removals.push(queueItemId);
+        return options.removed;
+      },
     },
-    workspace: { workspacePath: project },
+    workspace: { workspacePath: "V:/fixture" },
   };
   const host: Record<string, unknown> = {
     getRecord: () => record,
@@ -58,12 +46,7 @@ function harness(options: {
   if (options.disposition !== null) {
     host.getSessionInputDisposition = async () => options.disposition ?? "missing";
   }
-  return {
-    host,
-    project,
-    carrier,
-    cleanup: () => rmSync(project, { recursive: true, force: true }),
-  };
+  return { host, removals, cleanup: () => undefined };
 }
 
 async function cancel(host: unknown): Promise<string> {
@@ -83,11 +66,11 @@ async function cancel(host: unknown): Promise<string> {
   }
 }
 
-test("T-750: a real removal is accepted and revokes the carrier", async () => {
+test("T-750: a real removal is accepted", async () => {
   const f = harness({ removed: true });
   try {
     assert.equal(await cancel(f.host), "accepted");
-    assert.equal(existsSync(f.carrier), false, "the transport carrier is revoked");
+    assert.deepEqual(f.removals, ["queue_01a24bd1"], "the item itself was removed, once");
   } finally {
     f.cleanup();
   }
@@ -106,7 +89,7 @@ test("T-750: repeated cancellation is an idempotent silent success", async () =>
   const f = harness({ removed: false, disposition: "cancelled" });
   try {
     assert.equal(await cancel(f.host), "queue.alreadyCancelled");
-    assert.equal(existsSync(f.carrier), true, "no second destructive effect is invented");
+    assert.deepEqual(f.removals, ["queue_01a24bd1"], "no second destructive effect is invented");
   } finally {
     f.cleanup();
   }

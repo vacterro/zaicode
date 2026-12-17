@@ -14,9 +14,12 @@ async function bridge(t: { after(fn: () => void | Promise<void>): void }) {
   const root = mkdtempSync(join(tmpdir(), "zcode-t825-bridge-"));
   const ws = join(root, "project");
   mkdirSync(join(ws, ".saipen"), { recursive: true });
-  const board = (box: string) =>
-    writeFileSync(join(ws, ".saipen", "BOARD.md"), `- [${box}] T-001 wait for it\n- [ ] T-002 b\n`);
-  writeFileSync(join(ws, ".saipen", "STATE.md"), "phase: BUILD\ntask: T-002\nblocker: none\n");
+  writeFileSync(join(ws, ".saipen", "format"), "saipen-rebirth 1\n");
+  // What `saipen json` shows for the project: T1 waits for another agent, T2 is open.
+  let stamp = "";
+  const board = (box: string) => {
+    stamp = `g1:active:|T1:${box === "x" ? "done" : "blocked"}:waiting|T2:open:`;
+  };
   board(" ");
   const store = new SqliteSessionStore({ dbPath: join(root, "db.sqlite") });
   const sessionId = "sess_t825" as never;
@@ -32,7 +35,7 @@ async function bridge(t: { after(fn: () => void | Promise<void>): void }) {
   const runs: string[] = [];
   const model = { ready: true };
   const context: any = {
-    deps: { cwd: ws, env: {}, sessionStore: store },
+    deps: { cwd: ws, env: {}, sessionStore: store, saipenProgressStamp: async () => stamp },
     sessions: new Map(),
     v4Interactions: { hasPendingForSession: () => false },
     appRuntimePreferences: createDefaultAppRuntimePreferences(),

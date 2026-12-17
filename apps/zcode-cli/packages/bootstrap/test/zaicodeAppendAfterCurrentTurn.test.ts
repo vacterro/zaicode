@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -233,6 +233,7 @@ test("APPEND: Send Now on an idle session still starts immediately and is not do
 function heldContinuationSubject() {
   const project = mkdtempSync(join(tmpdir(), "zaicode-t853-"));
   mkdirSync(join(project, ".saipen"), { recursive: true });
+  writeFileSync(join(project, ".saipen", "format"), "saipen-rebirth 1\n");
   const held = subject("choice");
   held.record.workspace = { workspacePath: project };
   held.record.app.runtime.hasActiveOrQueuedTurnWork = () => false;
@@ -243,17 +244,6 @@ function heldContinuationSubject() {
   held.host.getQueueLength = () => 1;
   held.host.getQueueItem = (_sessionId: string, id: string) =>
     id === "qi-held" ? { queueItemId: "qi-held" } : null;
-  const launcherCalls: Array<{ text: unknown; messageId: unknown }> = [];
-  held.host.continueSaipenProject = async (_record: any, text: unknown, binding: any) => {
-    launcherCalls.push({ text, messageId: binding?.messageId });
-    return {
-      ok: true,
-      action: "PHASE BUILD T-1",
-      ticket: "T-1",
-      ingressDelivered: true,
-      ingressSealed: true,
-    };
-  };
   let cleared = 0;
   held.record.app.clearQueueItems = async () => {
     cleared += 1;
@@ -265,7 +255,6 @@ function heldContinuationSubject() {
   };
   return {
     held,
-    launcherCalls,
     autoDrain,
     cleared: () => cleared,
     dispose: () => rmSync(project, { recursive: true, force: true }),
@@ -282,16 +271,9 @@ test("T-853: a typed continuation on a held queue is admitted once and keeps the
       );
       assert.equal(result?.type, "inputAccepted", `${token} is admitted, not refused`);
       assert.equal(result.inputId, `cmd-${token}`, `${token} keeps its own command identity`);
-      assert.equal(run.launcherCalls.length, 1, `${token} reaches the SAIPEN boundary exactly once`);
-      assert.equal(run.launcherCalls[0]!.text, token, "the operator's own token is the carrier");
-      assert.equal(run.launcherCalls[0]!.messageId, `cmd-${token}`);
       assert.equal(run.held.deliveries.length, 1, `${token} starts exactly one turn`);
       const [delivery] = run.held.deliveries;
-      assert.ok(
-        delivery!.text.startsWith("saipen continue\n"),
-        `${token} runs the routed SAIPEN work, never a model prompt of the bare token`,
-      );
-      assert.notEqual(delivery!.text.trim(), token);
+      assert.equal(delivery!.text, token, `${token} reaches the SAIPEN 0.x hooks verbatim`);
       assert.equal(run.cleared(), 0, `${token} never clears the held queue`);
       assert.deepEqual(run.autoDrain, [], `${token} does not release the held queue`);
       assert.deepEqual(run.held.preemptions, [], `${token} aborts nothing`);

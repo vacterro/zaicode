@@ -37,7 +37,6 @@ import {
   measureUtf8Bytes,
   MAX_TURN_STEER_INPUT_BYTES,
   previewInput,
-  resolveOperatorTaskTransportMetadata,
   resolveTurnAttachments,
 } from "../helpers/index.js";
 import type {
@@ -1354,19 +1353,9 @@ async function drainPendingInputUnlocked(
       delivery === "guide" && !pendingInput.source && !pendingInput.attachments?.length
         ? parseRuntimeInputPresentation(pendingInput.inputPresentation)
         : undefined;
-    // T-749: name the Host-owned carrier for this exact message. The path is
-    // deterministic from the canonical queue item id, so the Host (which wrote
-    // the bytes) and this projection agree without a new protocol field.
-    const operatorTaskTransport = resolveOperatorTaskTransportMetadata(
-      this.config.saipenEnabled === false ? undefined : this.workingDirectory,
-      pendingInput.intent?.queueItemId ?? pendingInput.id,
-    );
     const runtimeEntry = createRuntimeUserEntry(
       buildUserContentFromTurn(pendingInput.input, resolvedAttachments),
-      {
-        ...(runtimeInputMetadata(inputPresentation) ?? realUserRuntimeMetadata()),
-        ...operatorTaskTransport,
-      },
+      runtimeInputMetadata(inputPresentation) ?? realUserRuntimeMetadata(),
     );
     this.messageHistory.addEntries([runtimeEntry]);
     runtimeEntries.push(runtimeEntry);

@@ -384,4 +384,3 @@ export * from "./zaicodeToolAdmission.js";
 export * from "./zaicode-project-resources.js";
 export * from "./zaicode-project-resource-history.js";
 
-export * from "./zaicode-operator-task-carrier.js";

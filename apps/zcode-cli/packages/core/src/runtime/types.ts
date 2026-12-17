@@ -159,6 +159,8 @@ export interface AgentRuntimeConfig {
   independentChallenger?: IndependentChallengerPort;
   /** Optional current source-fingerprint resolver (defaults to git HEAD+status hash). */
   resolveSourceFingerprint?: () => Promise<string | undefined> | string | undefined;
+  /** Optional SAIPEN progress stamp resolver (T-825; defaults to the project's `saipen json`). */
+  resolveSaipenProgressStamp?: (workspaceRoot: string) => Promise<string> | string;
   /** Distinct executor identity for rejecting self-certified independent reviews. */
   executorIdentity?: string;
   midConversationSystem?: {

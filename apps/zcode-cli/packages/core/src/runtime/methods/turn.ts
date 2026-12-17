@@ -36,7 +36,6 @@ import {
   buildRuntimeUserEntriesFromTurn,
   buildUserContentFromTurn,
   logResolvedTurnAttachments,
-  resolveOperatorTaskTransportMetadata,
   resolveTurnAttachments,
   summarizeTurnAttachmentsForEvent,
   runtimeMetadataForSyntheticUserMessageSource,
@@ -520,18 +519,6 @@ export async function executeTurnCommand(
             visibility: "model-only",
           });
         } else if (options?.skipInputRecord !== true) {
-          const operatorTaskTransport = resolveOperatorTaskTransportMetadata(
-            this.config.saipenEnabled === false ? undefined : this.workingDirectory,
-            options?.intent?.queueItemId ?? userMessageId,
-          );
-          const { operatorTaskFile, operatorTaskDelivery } = operatorTaskTransport;
-          const operatorTaskMetadata =
-            operatorTaskFile !== undefined
-              ? {
-                  operatorTaskFile,
-                  ...(operatorTaskDelivery ? { operatorTaskDelivery } : {}),
-                }
-              : {};
           this.messageHistory.addEntries(
             buildRuntimeUserEntriesFromTurn(input, resolvedAttachments, {
               browserAmbientContext: options?.browserAmbientContext,
@@ -543,7 +530,6 @@ export async function executeTurnCommand(
               const metadata: RuntimeMessageMetadata = {
                 ...baseMetadata,
                 ...runtimeMetadata,
-                ...operatorTaskMetadata,
               };
               return { ...entry, metadata };
             }),

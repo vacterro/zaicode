@@ -30,7 +30,7 @@ export {
   type WorkspaceSourceIdentity,
   type WorkspaceSourceIdentityOptions,
 } from "./node/workspaceSourceIdentity.js";
-export { managedSuitePaths, managedSuiteFromEnv, saipenChildEnvironment, resolveSaipenLauncher } from "./node/zaicodeManagedSuite.js";
+export { managedSuitePaths, managedSuiteFromEnv } from "./node/zaicodeManagedSuite.js";
 export {
   SAIPEN_CANONICAL_STORE,
   SAIPEN_REBIRTH_FORMAT,
@@ -49,3 +49,11 @@ export {
   type SaipenStoreOptions,
   type SaipenStoreProbe,
 } from "./node/saipenStore.js";
+export {
+  hasSaipen0Store,
+  readSaipenV1,
+  resolveSaipen0Executable,
+  resolveSaipenUserHome,
+  type SaipenV1ReadOptions,
+  type SaipenV1ReadResult,
+} from "./node/saipenV1Reader.js";

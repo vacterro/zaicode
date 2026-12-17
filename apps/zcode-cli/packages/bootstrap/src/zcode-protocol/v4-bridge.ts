@@ -47,11 +47,6 @@ import {
 import type { TurnInputProvenance } from "@zcode/contracts";
 import { V4CommandExecutor } from "../zcode-protocol-v4/commands/executor.js";
 import { materializeAttachmentRefsForQueue } from "../zcode-protocol-v4/commands/attachment-materialization.js";
-import { runSaipenContinueLauncher } from "../zcode-protocol-v4/commands/continue-owner.js";
-import {
-  publishOperatorTaskCarrier,
-  removeOperatorTaskCarrier,
-} from "../zcode-protocol-v4/commands/operator-task-carrier.js";
 import { V4QueuePromotionLeaseUnavailableError } from "../zcode-protocol-v4/commands/handlers/queue.js";
 import {
   V4RecognizedContinueRejectedError,
@@ -1034,41 +1029,6 @@ export function createConversationV4Gateway(
           sourceCommandType: envelope.type,
         },
       });
-      // T-749 / MODE2-38: a REAL operator submission in a SAIPEN project gets a
-      // Host-owned carrier with its exact bytes plus a sealed ingress that names
-      // it. The model must never reconstruct a task from the provider-facing
-      // reminder; the deterministic carrier is the supported transport. Failure
-      // to seal is honest (no authority minted) and never blocks admission.
-      if (
-        record &&
-        kind === "sendText" &&
-        record.app.runtime?.getSaipenEnabled?.() !== false &&
-        canonicalProvenance.origin === "real_user" &&
-        canonicalProvenance.humanAuthored === true
-      ) {
-        const isMidTurn = conversationInputIntent.delivery.admitted !== "startNow";
-        try {
-          await publishOperatorTaskCarrier({
-            projectPath: record.workspace.workspacePath,
-            text: conversationInputIntent.text,
-            messageId: admission.queueItemId,
-            sessionId,
-            provenance: canonicalProvenance,
-            // SAIHANDOFF XXVII §7: the accepted message's exact attachments
-            // travel with the carrier's delivery identity, never a model summary.
-            attachments: durableAttachmentRefs,
-            autoIntake: isMidTurn,
-            midTurn: isMidTurn,
-            logger: context.logger,
-          });
-        } catch (error) {
-          context.logger?.warn("operator task carrier publish failed", {
-            sessionId,
-            queueItemId: admission.queueItemId,
-            error: error instanceof Error ? error.message : String(error),
-          });
-        }
-      }
       // §10: durable admission clears the idle gate so the next interval sees
       // it. Deliberately NOT an immediate pass: this admission turn still owns
       // the item's reservation, and a concurrent promotion from the sweep would
@@ -1135,22 +1095,6 @@ export function createConversationV4Gateway(
         status: "cancelled",
         reason,
       });
-      const record = context.sessions.get(sessionId);
-      if (record?.workspace?.workspacePath) {
-        const removal = await removeOperatorTaskCarrier(
-          record.workspace.workspacePath,
-          queueItemId,
-        ).catch(() => null);
-        if (!removal?.revocation?.admissionAuthoritative) {
-          context.logger?.warn?.("cancelInputCommand cancellation authority incomplete", {
-            event: "v4.cancel_input.revocation_incomplete",
-            sessionId,
-            queueItemId,
-            revocationStatus: removal?.revocation?.status ?? null,
-            failures: removal?.revocation?.failures ?? [],
-          });
-        }
-      }
       const store = context.deps.sessionStore;
       const entries = await store?.sessionEntries?.({
         sessionID: sessionId as SessionId,
@@ -1381,25 +1325,6 @@ export function createConversationV4Gateway(
       });
     },
     // ── 过渡钩子──────────────────────────────
-    // T-295: the trusted SAIPEN project boundary. The canonical launcher is the
-    // authority for a project-domain `cc`; running it here keeps that decision
-    // out of the model's hands and passes the child environment through
-    // untouched (a launch-time SAIPEN_TASK_* carrier stays the launcher's to read).
-    // `operatorText` is the operator's own submitted token, forwarded only by the
-    // real-user admission branch: the boundary declares it as the SAIPEN_TASK_FILE
-    // carrier when the session launched with none, which is what lets SAIPEN verify
-    // the valve reset instead of accepting bare CLI spelling. The file sits at its
-    // frozen inherited `max-lines` cap, so the delegation stays ONE counted line.
-    // T-415: the delivering session's name and the operator's submission id travel
-    // with it, because SAIPEN binds an ingress envelope to the session that
-    // delivered it; without them the engine cannot match the envelope to this turn.
-    continueSaipenProject: (record, operatorText, context) =>
-      runSaipenContinueLauncher(record.workspace.workspacePath, {
-        operatorText,
-        sessionId: context?.sessionId ?? record.app.sessionId,
-        messageId: context?.messageId ?? null,
-        provenance: context?.provenance ?? null,
-      }),
     ensureModelReady: (record) =>
       ensureSessionModelAvailableForNextTurn(context, record as ZCodeProtocolSessionRecord),
     // 切模型前确认目标 Provider 已存在于当前 Environment Registry。普通模型命令只提交
@@ -2266,7 +2191,7 @@ export function createConversationV4Gateway(
         ? record.workspace.workspacePath
         : undefined;
     },
-    readStamp: saipenProgressStamp,
+    readStamp: (folder) => (context.deps.saipenProgressStamp ?? saipenProgressStamp)(folder),
     isBusy: isSessionBusy,
     resume: async (sessionId, targetId) => {
       if (!(await isEligibleSession(sessionId))) return false;

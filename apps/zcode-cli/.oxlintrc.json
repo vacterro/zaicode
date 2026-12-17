@@ -15,12 +15,6 @@
       }
     },
     {
-      "files": ["packages/bootstrap/src/zcode-protocol-v4/commands/operator-ingress.ts"],
-      "rules": {
-        "max-lines": ["error", { "max": 402, "skipBlankLines": true, "skipComments": true }]
-      }
-    },
-    {
       "files": ["packages/bootstrap/src/zcode-protocol-v4/conversation-telemetry-facts.ts"],
       "rules": {
         "max-lines": ["error", { "max": 696, "skipBlankLines": true, "skipComments": true }]

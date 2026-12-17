@@ -1,13 +1,8 @@
 // Run: node --import tsx --test test/zaicodeT826PausedQueueReason.test.ts
 import assert from "node:assert/strict";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { test } from "node:test";
 import { SessionEventType, type SessionEvent } from "@zcode/contracts";
 import { zaicodeTurnFailurePause } from "@zcode/shared/zaicode-queue-failure";
-import { runSaipenContinueLauncher } from "../src/zcode-protocol-v4/commands/continue-owner.js";
-import { saipenRefusalOperatorDetail } from "../src/zcode-protocol-v4/commands/continue-diagnostics.js";
 import { ProductProjection } from "../src/zcode-protocol-v4/product-projection.js";
 import {
   decideAutoDrainFailure,
@@ -131,21 +126,13 @@ test("only a cause the operator acts on replaces the wrapper; an unmapped code k
   assert.equal(zaicodeTurnFailurePause({}).reasonCode, "unknown_error");
 });
 
-test("a pause sentence is one bounded line, and SAIPEN's own words win over the wrapper", () => {
+test("a pause sentence is one bounded line, and the refusal's own words win over the wrapper", () => {
   const refusal = Object.assign(new Error("guard text"), {
     diagnostics: { operatorDetail: "choose\n  the channel" },
   });
   assert.equal(queuePauseDetail(refusal), "choose the channel");
   assert.equal(queuePauseDetail(new Error("x".repeat(900)))!.length, 360);
   assert.equal(queuePauseDetail("nothing"), undefined);
-  assert.equal(
-    saipenRefusalOperatorDetail({
-      code: "WAIT",
-      detail: "WAIT — pick one of two",
-      action: null,
-    } as never),
-    "pick one of two",
-  );
 });
 
 test("a continuation whose goal was paused or replaced leaves the queue; every other refusal holds it", () => {
@@ -158,60 +145,4 @@ test("a continuation whose goal was paused or replaced leaves the queue; every o
   assert.equal(decide(code), "pause");
   assert.equal(decide(code, "revoked"), "pause");
   assert.equal(decide("guard.recognizedContinueSaipenOperator", "goal_paused"), "pause");
-});
-
-// The spawned child is a fixture, not the SAIPEN engine. 2026-12-12: the first `continue` admitted a task
-// (GOAL_TASK_REPLENISHED, ok:true) and exited nonzero; the queue stopped on an accepted receipt.
-function launcher(script: string) {
-  const root = mkdtempSync(join(tmpdir(), "zaicode-t826-"));
-  const home = join(root, "home");
-  const project = join(root, "project");
-  mkdirSync(join(home, "bin"), { recursive: true });
-  mkdirSync(join(project, ".saipen"), { recursive: true });
-  writeFileSync(join(project, ".saipen", "STATE.md"), `saipen_home: ${JSON.stringify(home)}\n`);
-  writeFileSync(
-    join(home, "child.cjs"),
-    script.replaceAll("COUNT_FILE", JSON.stringify(join(root, "count"))),
-  );
-  writeFileSync(join(home, "bin", "saipen.cmd"), `@"${process.execPath}" "%~dp0..\\child.cjs"\r\n`);
-  const posix = join(home, "bin", "saipen");
-  writeFileSync(posix, `#!/bin/sh\nexec "${process.execPath}" "$(dirname "$0")/../child.cjs"\n`);
-  chmodSync(posix, 0o755);
-  const env = Object.fromEntries(
-    Object.entries(process.env).filter(
-      ([key]) => !/^SAIPEN_(TASK_FILE|TASK_SHA256|HOME)$/.test(key),
-    ),
-  ) as NodeJS.ProcessEnv;
-  env.SAIPEN_HOME = home;
-  return { root, project, env, asked: () => Number(readFileSync(join(root, "count"), "utf8")) };
-}
-
-const COUNTED = `const fs=require("fs");let n=0;try{n=Number(fs.readFileSync(COUNT_FILE,"utf8"))}catch{}
-n+=1;fs.writeFileSync(COUNT_FILE,String(n));`;
-
-test("an accepted receipt on a failing exit is asked once more, and the second answer is the answer", async () => {
-  const f = launcher(`${COUNTED}
-if(n===1){console.log(JSON.stringify({ok:true,code:"GOAL_TASK_REPLENISHED",message:"task admitted"}));process.exitCode=1}
-else console.log(JSON.stringify({ok:true,code:"CONTINUE",action:"PHASE BUILD",load_path:"phases/build.md"}));`);
-  try {
-    const answer = await runSaipenContinueLauncher(f.project, { env: f.env });
-    assert.equal(f.asked(), 2);
-    assert.equal(answer.ok, true);
-    assert.equal(answer.action, "PHASE BUILD");
-  } finally {
-    rmSync(f.root, { recursive: true, force: true });
-  }
-});
-
-test("a contradiction that repeats is reported in words and never asked a third time", async () => {
-  const f = launcher(`${COUNTED}
-console.log(JSON.stringify({ok:true,code:"HALF",message:"half an answer"}));process.exitCode=1;`);
-  try {
-    const answer = await runSaipenContinueLauncher(f.project, { env: f.env });
-    assert.equal(f.asked(), 2);
-    assert.equal(answer.ok, false);
-    assert.match(saipenRefusalOperatorDetail(answer), /exited 1 after an accepted receipt/);
-  } finally {
-    rmSync(f.root, { recursive: true, force: true });
-  }
 });

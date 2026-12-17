@@ -14,7 +14,7 @@ import {
   admitRecognizedContinue,
   V4RecognizedContinueRejectedError,
 } from "../src/zcode-protocol-v4/commands/continue-command.js";
-import { hasSaipen0Store } from "../src/zcode-protocol-v4/commands/continue-owner.js";
+import { hasSaipen0Store } from "@zcode/shared/node";
 import {
   inputIntentMetadataFromCanonical,
   inputIntentMetadataFromQueueItem,

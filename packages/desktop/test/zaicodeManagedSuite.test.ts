@@ -3,11 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import {
-  managedSuiteFromEnv,
-  saipenChildEnvironment,
-  resolveSaipenLauncher,
-} from "@zcode/shared/node";
+import { managedSuiteFromEnv } from "@zcode/shared/node";
 import { applyManagedSuiteEnvironment } from "../src/main/zaicodeManagedSuite.js";
 
 test("direct launch binds each marked suite to its own private runtime", (t) => {
@@ -66,25 +62,8 @@ test("direct launch binds each marked suite to its own private runtime", (t) => 
     assert.equal(env.KEEP, "yes");
     assert.equal(env.PATH?.split(";")[0], join(root, ".venv", "Scripts"));
     assert.ok(!env.PATH?.split(";").includes(join(root, "saipen", "bin")), "no SAIPEN 8.x bin on PATH");
-    const profile = join(root, ".zaicode", "home");
-    const child = saipenChildEnvironment({
-      ...env,
-      UserProfile: "elsewhere",
-      HOME: "other",
-      SAIPEN_HOST_SESSION: "current",
-    });
-    assert.equal(child.USERPROFILE, profile);
-    assert.equal(child.HOME, profile);
-    assert.equal(child.ZAICODE_HOME, profile);
-    assert.equal(child.SAIPEN_HOST_SESSION, "current");
-    assert.equal(child.UserProfile, undefined);
     assert.equal(env.USERPROFILE, undefined);
     assert.ok(managedSuiteFromEnv(env));
-    assert.equal(resolveSaipenLauncher("other", "win32", env), null);
-    // An 8.x launcher an older suite left behind is never used.
-    mkdirSync(join(root, "saipen", "bin"), { recursive: true });
-    writeFileSync(join(root, "saipen", "bin", "saipen.cmd"), "");
-    assert.equal(resolveSaipenLauncher(join(root, "saipen"), "win32", env), null);
     const first = { ...env };
     applyManagedSuiteEnvironment(exe, env);
     assert.deepEqual(env, first);

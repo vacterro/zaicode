@@ -235,16 +235,6 @@
       // Measured cap (campaign XXVIII): the file carries the persistent-goal and
       // cancellation-attribution work, so the guard tracks its real size.
       "files": [
-        "apps/zcode-cli/packages/bootstrap/src/zcode-protocol-v4/commands/operator-ingress.ts"
-      ],
-      "rules": {
-        "max-lines": ["error", { "max": 402, "skipBlankLines": true, "skipComments": true }]
-      }
-    },
-    {
-      // Measured cap (campaign XXVIII): the file carries the persistent-goal and
-      // cancellation-attribution work, so the guard tracks its real size.
-      "files": [
         "apps/zcode-cli/packages/bootstrap/src/zcode-protocol-v4/conversation-telemetry-facts.ts"
       ],
       "rules": {
@@ -717,13 +707,6 @@
       "files": ["packages/ui/src/zaicode/zaicodeContinue.ts"],
       "rules": {
         "max-lines": ["error", { "max": 426, "skipBlankLines": true, "skipComments": true }]
-      }
-    },
-    {
-      // T-798: measured at the current tree; cap equals the counted lines.
-      "files": ["packages/services/src/zaicode/zaicodeSaipenOwnership.ts"],
-      "rules": {
-        "max-lines": ["error", { "max": 411, "skipBlankLines": true, "skipComments": true }]
       }
     },
     {

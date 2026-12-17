@@ -25,4 +25,3 @@ export * from "./model-tool-call-validation.js";
 export * from "./runtime-provider-request-messages.js";
 export * from "./plan-file-continuity.js";
 export * from "./turn-file-changes.js";
-export * from "./operator-task-transport.js";

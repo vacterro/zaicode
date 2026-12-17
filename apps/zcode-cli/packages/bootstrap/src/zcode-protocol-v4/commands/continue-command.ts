@@ -21,16 +21,13 @@
 //    from transcript/model memory, so refusal receipts state durable facts.
 //
 // T-295 (SRC-208) adds the missing half of rule 1's claim: "recognized" was
-// being read as "belongs to this session's goal", so a bare `cc` in a SAIPEN
-// project answered with `guard.recognizedContinueWithoutGoal` /
-// `guard.recognizedContinueGoalComplete` whenever the unrelated local goal was
-// absent or done. Recognition now names the OWNER first (continue-owner.ts):
-// a continuable session goal keeps the T-284 route untouched, an operator `cc`
-// in a SAIPEN project goes to the project's canonical continuation boundary
-// (that launcher's own answer is the authority -- `.saipen/` alone grants
-// nothing), and neither owner refuses explicitly. No branch here reaches a
-// model turn on a refused command; actionable project work uses Core admission.
+// being read as "belongs to this session's goal". Recognition now names the
+// OWNER first: a continuable session goal keeps the T-284
+// route untouched, an operator `cc` in a SAIPEN 0.x project goes to the 0.x
+// hooks verbatim, and anything else is refused explicitly. No branch here
+// reaches a model turn on a refused command.
 import type { TurnInputIntentMetadata } from "@zcode/contracts";
+import { hasSaipen0Store } from "@zcode/shared/node";
 import {
   RECOGNIZED_CONTINUE_COMMAND_TEXT,
   isRecognizedContinueCommand,
@@ -40,23 +37,12 @@ import {
 } from "@zcode/shared/zcode-protocol-v4";
 import { inputIntentMetadata } from "./input-intent.js";
 import { startPromptTurn } from "./prompt-turn.js";
-import {
-  hasSaipen0Store,
-  hasSaipenProjectMemory,
-  isSessionGoalContinuable,
-  resolveContinueOwner,
-  SaipenContinueUnavailableError,
-  type SaipenContinueAnswer,
-} from "./continue-owner.js";
 import type { SteerTurnOptions, SubmitPromptOptions } from "../../app/types.js";
 import { runWithSessionResidencyFinalization } from "../../zcode-protocol/session-residency.js";
 import type { V4CommandCoreHost, V4SessionRecordView } from "./types.js";
 import {
   V4RecognizedContinueRejectedError,
   isSessionBusyForContinue,
-  describeSaipenRefusal,
-  saipenRefusalCode,
-  saipenRefusalOperatorDetail,
 } from "./continue-diagnostics.js";
 
 export {
@@ -132,24 +118,8 @@ export async function admitRecognizedContinue(
   }
   // Durable goal state, read live: transcript/model memory is never consulted.
   const target = await record.app.readTarget();
-  // T-295: which domain owns this command, decided once and deterministically.
-  // Only a real operator command may be handed to the project boundary: an
-  // automatic goal-continuation carrier keeps the goal-domain semantics below,
-  // so a continuation the model machinery minted can never acquire SAIPEN
-  // authority of its own.
-  const owner = resolveContinueOwner({
-    sessionGoalContinuable: isSessionGoalContinuable(target),
-    saipenProject:
-      record.app.runtime?.getSaipenEnabled?.() !== false &&
-      hasSaipenProjectMemory(record.workspace?.workspacePath ?? ""),
-  });
-  if (owner === "saipen-project" && isOperator) {
-    // Only this branch declares the operator carrier: it is the one place that
-    // has BOTH the operator's real words and a proven `real_user` provenance.
-    await admitSaipenProjectContinue(host, record, params);
-    return;
-  }
-  // SAIHANDOFF XXVIII addendum 5: in a SAIPEN 0.0.1 project (`.saipen0/`) the
+  // SAIHANDOFF XXVIII addendum 5: in a SAIPEN 0.x project (`.saipen/` marked
+  // `saipen-rebirth 1`, or `.saipen0/`) the
   // operator's bare `cc` is the 0.x hooks' command, not this host's. With no
   // session goal, or only a complete one, it goes to the model verbatim as an
   // ordinary operator turn: UserPromptSubmit (`saipen hook claude`) puts the
@@ -161,7 +131,6 @@ export async function admitRecognizedContinue(
   // budget-limited session goal keeps its own rules below. The text is the
   // operator's own; this host adds no authority to it.
   if (
-    owner === "none" &&
     isOperator &&
     (!target || target.status === "complete") &&
     record.app.runtime?.getSaipenEnabled?.() !== false &&
@@ -250,166 +219,6 @@ export async function admitRecognizedContinue(
 }
 
 /**
- * T-295: the SAIPEN project owns this recognized command. The project's
- * canonical continuation boundary answers with its own disposition -- there is
- * no goal row to read here. `.saipen/` selected this domain; the launcher's
- * answer is what GRANTS the route, and its refusal is
- * what the operator is told (never `goalComplete` / `withoutGoal`, which
- * describe a session goal this project command never had).
- */
-async function admitSaipenProjectContinue(
-  host: V4CommandCoreHost,
-  record: V4SessionRecordView,
-  params: { inputId: string; intent?: TurnInputIntentMetadata; operatorText?: string },
-): Promise<void> {
-  if (typeof host.continueSaipenProject !== "function") {
-    throw new V4RecognizedContinueRejectedError(
-      "guard.recognizedContinueNoOwner",
-      "this project has SAIPEN memory but this host exposes no trusted SAIPEN continuation boundary: run `saipen continue` in the project root",
-    );
-  }
-  let answer: SaipenContinueAnswer;
-  try {
-    // T-415: the delivering session and the submission id travel with the
-    // command. SAIPEN binds a host-ingress envelope to the session that
-    // delivered it, so without them the engine cannot match the envelope to
-    // this turn and the operator's own submission stays unverifiable.
-    answer = await host.continueSaipenProject(record, params.operatorText, {
-      sessionId: record.app.sessionId,
-      messageId: params.inputId,
-      // T-749: the boundary that seals bytes must see the same provenance the
-      // admission already classified; it never trusts the caller's word.
-      provenance: params.intent?.provenance ?? null,
-    });
-  } catch (error) {
-    if (error instanceof SaipenContinueUnavailableError) {
-      const guardCode =
-        error.code === "SAIPEN_LAUNCHER_TIMEOUT"
-          ? ("guard.recognizedContinueSaipenTimeout" as const)
-          : error.code === "SAIPEN_LAUNCHER_FAILED"
-            ? ("guard.recognizedContinueSaipenFailed" as const)
-            : error.code === "SAIPEN_LAUNCHER_UNREADABLE_ANSWER"
-              ? ("guard.recognizedContinueSaipenUnreadableAnswer" as const)
-              : ("guard.recognizedContinueSaipenUnavailable" as const);
-      throw new V4RecognizedContinueRejectedError(
-        guardCode,
-        error.message,
-        error.diagnostics as any,
-      );
-    }
-    throw new V4RecognizedContinueRejectedError(
-      "guard.recognizedContinueSaipenUnavailable",
-      error instanceof Error ? error.message : String(error),
-    );
-  }
-  // A mechanical remediation route: the gate refused the primary route, but named an
-  // executable machine command to resolve the condition, without requiring human/operator intervention.
-  const isActionableRemediation =
-    !answer.ok &&
-    typeof answer.action === "string" &&
-    answer.action.trim().length > 0 &&
-    !answer.operatorActionDue &&
-    !answer.safetyValveTripped &&
-    !answer.terminal &&
-    !/^WAIT\b/i.test(answer.action);
-
-  if (
-    (!answer.ok && !isActionableRemediation) ||
-    !answer.action ||
-    answer.operatorActionDue ||
-    answer.safetyValveTripped ||
-    /^WAIT\b/i.test(answer.action)
-  ) {
-    throw new V4RecognizedContinueRejectedError(
-      saipenRefusalCode(answer),
-      describeSaipenRefusal(answer),
-      { operatorDetail: saipenRefusalOperatorDetail(answer) },
-    );
-  }
-  // 路由成功只说明选中了工作；旧路径在这里返回 ACK，实际没有启动任何执行。
-  // 复用 Core admission，保持原命令身份并用 requireIdle 拒绝路由期间出现的并发执行。
-  const promptLines = isActionableRemediation
-    ? [
-        "saipen continue",
-        "",
-        "The canonical router reported a gate condition requiring machine remediation:",
-        `Remediation action: ${answer.action}`,
-        ...(answer.code ? [`Gate Code: ${answer.code}`] : []),
-        ...(answer.ticket ? [`Ticket: ${answer.ticket}`] : []),
-        ...(answer.detail ? [`Detail: ${answer.detail}`] : []),
-        ...(answer.loadPath ? [`Load path: ${answer.loadPath}`] : []),
-        ...(answer.ingressDelivered && answer.ingressSealed
-          ? []
-          : [
-              `Operator ingress: ${answer.ingressState ?? "trusted-ingress-unavailable"} — this continuation carries no operator authority.`,
-            ]),
-        "",
-        "Execute the remediation action in this turn to restore conformance and project health. Routing alone is not completion. Respect canonical WAIT and actual refusals.",
-      ]
-    : [
-        "saipen continue",
-        "",
-        "The canonical router already selected this work for the current project:",
-        `Action: ${answer.action}`,
-        ...(answer.ticket ? [`Ticket: ${answer.ticket}`] : []),
-        ...(answer.loadPath ? [`Load path: ${answer.loadPath}`] : []),
-        // T-415: the operator's own provenance crossed the ingress boundary, or
-        // it did not. The turn says which, because a continuation that ran
-        // WITHOUT operator authority must not be read as an authorized one. A
-        // hook that wrote the envelope but never earned a broker seal delivered
-        // bytes without authority, so it is named here too.
-        ...(answer.ingressDelivered && answer.ingressSealed
-          ? []
-          : [
-              `Operator ingress: ${answer.ingressState ?? "trusted-ingress-unavailable"} — this continuation carries no operator authority.`,
-            ]),
-        "Read the current project memory and the returned load path, then execute the action in this turn. Routing alone is not completion. Respect canonical WAIT and actual refusals.",
-      ];
-
-  const started = await startPromptTurn(host, record, {
-    content: promptLines.join("\n"),
-    inputId: params.inputId,
-    intent: params.intent,
-    requireIdle: true,
-  });
-  if (started.admission.kind !== "started_turn") {
-    throw new V4RecognizedContinueRejectedError(
-      "guard.recognizedContinueSessionBusy",
-      "the routed SAIPEN work could not start in this session",
-    );
-  }
-  host.logger?.info?.(
-    isActionableRemediation
-      ? "recognized continue routed to SAIPEN machine remediation"
-      : "recognized continue routed to the SAIPEN project boundary",
-    {
-      sessionId: record.app.sessionId,
-      action: answer.action,
-      ...(answer.code ? { code: answer.code } : {}),
-      ...(answer.ticket ? { ticket: answer.ticket } : {}),
-      // T-415: the ingress state travels with the routing, so the transcript can
-      // say whether the operator's own authority crossed the boundary.
-      ...(answer.ingressState ? { ingressState: answer.ingressState } : {}),
-      ...(answer.ingressDelivered ? { ingressDelivered: true } : {}),
-    },
-  );
-  // Core 已接受 turn；后续广播/队列钩子失败不能撤销 durable input 或把 ACK 变成未执行。
-  try {
-    await host.afterLegacyStateMutation?.(record, "saipen_project_continue");
-  } catch (error) {
-    try {
-      host.logger?.warn?.("v4 SAIPEN continuation hook failed after admission", {
-        error: error instanceof Error ? error.message : String(error),
-        inputId: params.inputId,
-        sessionId: record.app.sessionId,
-      });
-    } catch {
-      // 诊断观察器也可能失败；它不能反向改变 Core 已提交的 admission。
-    }
-  }
-}
-
-/**
  * The `sendText` entry point for a recognized continuation (T-284): an idle
  * session admits the bare token through the real goal machinery here -- or
  * receives the authoritative refusal -- instead of a model turn. Returns the
@@ -441,8 +250,7 @@ export async function admitRecognizedContinueFromSendText(
   await admitRecognizedContinue(host, record, {
     inputId: envelope.commandId,
     intent,
-    // The operator's own submitted token, bound to this command: the project
-    // boundary declares it as the SAIPEN_TASK_FILE carrier (T-295 TASK 3).
+    // The operator's own submitted token: a SAIPEN 0.x project receives it verbatim.
     operatorText: payload.text,
   });
   return {

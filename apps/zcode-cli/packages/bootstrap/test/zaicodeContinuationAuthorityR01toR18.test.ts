@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -8,14 +8,6 @@ import {
   isRecognizedContinueCommand,
   V4RecognizedContinueRejectedError,
 } from "../src/zcode-protocol-v4/commands/continue-command.js";
-import {
-  hasSaipen0Store,
-  hasSaipenProjectMemory,
-  isSessionGoalContinuable,
-  resolveContinueOwner,
-  SaipenContinueUnavailableError,
-  type SaipenContinueAnswer,
-} from "../src/zcode-protocol-v4/commands/continue-owner.js";
 import {
   admittedInputProvenance,
   rebuiltInputProvenance,
@@ -28,9 +20,11 @@ const OBJECTIVE = "verify task 113";
 const PROJECT_KEY = "test_project";
 const SESSION_ID = "sess_r01_r18";
 
-function tempProject(withSaipen: boolean): string {
+/** A project a SAIPEN 0.x store governs (`.saipen/` marked `saipen-rebirth 1`). */
+function tempSaipen0Project(): string {
   const root = mkdtempSync(join(tmpdir(), "zaicode-r01-r18-"));
-  if (withSaipen) mkdirSync(join(root, ".saipen"), { recursive: true });
+  mkdirSync(join(root, ".saipen"), { recursive: true });
+  writeFileSync(join(root, ".saipen", "format"), "saipen-rebirth 1\n");
   return root;
 }
 
@@ -52,12 +46,11 @@ function mockSubject(options: {
   workspacePath?: string;
   target?: any;
   busy?: boolean;
-  launcher?: () => Promise<SaipenContinueAnswer>;
   sessionId?: string;
 } = {}): any {
   const sessionId = options.sessionId ?? SESSION_ID;
   const target = options.target === undefined ? goalOf("active", OBJECTIVE, sessionId) : options.target;
-  const counters = { router: 0, modelReady: 0, launcher: 0, executions: 0 };
+  const counters = { router: 0, modelReady: 0, executions: 0 };
   const record: any = {
     app: {
       sessionId,
@@ -87,12 +80,6 @@ function mockSubject(options: {
     },
     afterLegacyStateMutation: async () => undefined,
   };
-  if (options.launcher) {
-    host.continueSaipenProject = async () => {
-      counters.launcher += 1;
-      return options.launcher!();
-    };
-  }
   return { counters, host, record };
 }
 
@@ -122,26 +109,9 @@ test("R01: Genuine manual cc promoted from queue preserves authenticated user pr
   assert.equal(intent.provenance?.humanAuthored, true);
   assert.equal(intent.provenance?.originalUserIntentId, "cmd-r01");
 
-  const projectPath = tempProject(true);
+  const projectPath = tempSaipen0Project();
   try {
-    const { counters, host, record } = mockSubject({
-      workspacePath: projectPath,
-      target: goalOf("paused"),
-      launcher: async () => ({
-        ok: true,
-        receipt: "accepted",
-        action: "PHASE VERIFY T-113",
-        ticket: "T-113",
-        detail: "",
-        code: null,
-        remediation: null,
-        nextAction: null,
-        operatorActionDue: false,
-        safetyValveTripped: false,
-        canonicalNextCommand: null,
-        exitStatus: 0,
-      }),
-    });
+    const { counters, host, record } = mockSubject({ workspacePath: projectPath, target: null });
 
     await admitRecognizedContinue(host, record, {
       inputId: queueItem.sourceCommandId,
@@ -149,8 +119,8 @@ test("R01: Genuine manual cc promoted from queue preserves authenticated user pr
       operatorText: "cc",
     });
 
-    assert.equal(counters.launcher, 1, "real operator cc admitted to SAIPEN project boundary");
-    assert.equal(counters.executions, 1, "executed continuation work");
+    assert.equal(counters.executions, 1, "the operator's cc reached the SAIPEN 0.x hooks as a turn");
+    assert.equal(counters.router, 0, "no session goal was consulted");
   } finally {
     rmSync(projectPath, { recursive: true, force: true });
   }
@@ -299,101 +269,6 @@ test("R06: Paused goal requires real operator action; automated restart is refus
   );
 });
 
-test("R07: SAIPEN project operator decision required refuses continuation", async () => {
-  const projectPath = tempProject(true);
-  try {
-    const { host, record } = mockSubject({
-      workspacePath: projectPath,
-      target: goalOf("paused"),
-      launcher: async () => ({
-        ok: false,
-        receipt: "refused",
-        action: null,
-        ticket: null,
-        detail: "operator decision required",
-        code: "OPERATOR_REQUIRED",
-        remediation: "OPERATOR_DECISION",
-        nextAction: null,
-        operatorActionDue: true,
-        safetyValveTripped: false,
-        canonicalNextCommand: null,
-        exitStatus: 1,
-      }),
-    });
-
-    const opIntent = {
-      sourceCommandId: "cmd-op-2",
-      provenance: {
-        sourceCommandId: "cmd-op-2",
-        origin: "real_user" as const,
-        source: "operator_ingress" as const,
-        humanAuthored: true,
-      },
-    };
-
-    await assert.rejects(
-      () =>
-        admitRecognizedContinue(host, record, {
-          inputId: "cmd-op-2",
-          intent: opIntent as any,
-          operatorText: "cc",
-        }),
-      (err: any) => {
-        assert.ok(err instanceof V4RecognizedContinueRejectedError);
-        assert.equal(err.reasonCode, "guard.recognizedContinueSaipenOperator");
-        return true;
-      },
-    );
-  } finally {
-    rmSync(projectPath, { recursive: true, force: true });
-  }
-});
-
-test("R08: SAIPEN valid continuation grant executes project command", async () => {
-  const projectPath = tempProject(true);
-  try {
-    const { counters, host, record } = mockSubject({
-      workspacePath: projectPath,
-      target: goalOf("paused"),
-      launcher: async () => ({
-        ok: true,
-        receipt: "accepted",
-        action: "PHASE VERIFY T-113",
-        ticket: "T-113",
-        detail: "",
-        code: null,
-        remediation: null,
-        nextAction: null,
-        operatorActionDue: false,
-        safetyValveTripped: false,
-        canonicalNextCommand: null,
-        exitStatus: 0,
-      }),
-    });
-
-    const opIntent = {
-      sourceCommandId: "cmd-op-3",
-      provenance: {
-        sourceCommandId: "cmd-op-3",
-        origin: "real_user" as const,
-        source: "operator_ingress" as const,
-        humanAuthored: true,
-      },
-    };
-
-    await admitRecognizedContinue(host, record, {
-      inputId: "cmd-op-3",
-      intent: opIntent as any,
-      operatorText: "cc",
-    });
-
-    assert.equal(counters.launcher, 1);
-    assert.equal(counters.executions, 1);
-  } finally {
-    rmSync(projectPath, { recursive: true, force: true });
-  }
-});
-
 test("R09-R10: Rebuilt provenance maintains monotone boundary for unclassified items", () => {
   const autoRebuilt = rebuiltInputProvenance({
     inherited: undefined,
@@ -508,7 +383,7 @@ test("R11: Transport network outage retains retry-eligibility independent of aut
   const { isContinueReasonRecoveryEligible } = await import(
     "../src/zcode-protocol-v4/commands/continue-diagnostics.js"
   );
-  assert.equal(isContinueReasonRecoveryEligible("guard.recognizedContinueSaipenTimeout"), true);
+  assert.equal(isContinueReasonRecoveryEligible("guard.recognizedContinueResumeFailed"), true);
   assert.equal(isContinueReasonRecoveryEligible("guard.recognizedContinueSessionBusy"), true);
   assert.equal(isContinueReasonRecoveryEligible("guard.recognizedContinueAuthorizationExpired"), false);
 });
@@ -549,23 +424,6 @@ test("R13: Competing supervisors race resolved through single lease and command 
   assert.equal(tryReserve("continue-turn-1"), false);
   assert.equal(tryReserve("continue-turn-1"), false);
   assert.equal(reservationSet.size, 1);
-});
-
-test("R15: BZ_REA Work identity preserved in VERIFY T-113", () => {
-  const bzReaPath = "V:/___VAC/__K/__CODE/_MISC/_BZ_REA";
-  if (!existsSync(bzReaPath)) return;
-  // _BZ_REA was migrated to the canonical 0.x store on 2026-12-17: its 8.x
-  // memory test no longer claims it, the 0.x store does. Identity is kept.
-  if (existsSync(join(bzReaPath, ".saipen", "format"))) {
-    assert.equal(hasSaipenProjectMemory(bzReaPath), false);
-    assert.equal(hasSaipen0Store(bzReaPath), true);
-  } else {
-    assert.equal(hasSaipenProjectMemory(bzReaPath), true);
-  }
-  assert.equal(
-    resolveContinueOwner({ sessionGoalContinuable: false, saipenProject: true }),
-    "saipen-project",
-  );
 });
 
 test("R17: Provider switch cannot repair or bypass invalid continuation authorization", async () => {

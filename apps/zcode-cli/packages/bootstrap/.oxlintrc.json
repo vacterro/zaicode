@@ -342,51 +342,6 @@
     },
     {
       "files": [
-        "src/zcode-protocol-v4/commands/operator-ingress.ts"
-      ],
-      "rules": {
-        "max-lines": [
-          "error",
-          {
-            "max": 403,
-            "skipBlankLines": true,
-            "skipComments": true
-          }
-        ]
-      }
-    },
-    {
-      "files": [
-        "src/zcode-protocol-v4/commands/operator-ingress-revocation.ts"
-      ],
-      "rules": {
-        "max-lines": [
-          "error",
-          {
-            "max": 326,
-            "skipBlankLines": true,
-            "skipComments": true
-          }
-        ]
-      }
-    },
-    {
-      "files": [
-        "src/zcode-protocol-v4/commands/operator-task-carrier.ts"
-      ],
-      "rules": {
-        "max-lines": [
-          "error",
-          {
-            "max": 461,
-            "skipBlankLines": true,
-            "skipComments": true
-          }
-        ]
-      }
-    },
-    {
-      "files": [
         "src/zcode-protocol-v4/commands/handlers/queue.ts"
       ],
       "rules": {

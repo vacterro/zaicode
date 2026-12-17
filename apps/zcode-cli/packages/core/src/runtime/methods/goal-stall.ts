@@ -8,7 +8,7 @@
  * reach the same loop. It parks the goal, it never completes one.
  *
  * What counts:
- * - PROOF of progress: a file edit this goal has not made yet, or a SAIPEN ticket, phase
+ * - PROOF of progress: a file edit this goal has not made yet, or a SAIPEN goal, task
  *   or blocker in a state it has not been in yet. It clears everything.
  * - A NEW ANSWER: a tool result not seen before. Another command with the same answer is
  *   not one, and neither is the same answer with another clock time, duration or hash.
@@ -150,7 +150,10 @@ export async function stopStalledGoal(
           : Math.min(state.repeats + 1, GOAL_STALL_REPEAT_LIMIT - 1);
 
   const edited = steps.some((step) => step.edited);
-  const transition = remember(state, "saipen", saipenProgressStamp(workspaceRoot));
+  const stamp = runtime.config?.resolveSaipenProgressStamp
+    ? await runtime.config.resolveSaipenProgressStamp(workspaceRoot)
+    : await saipenProgressStamp(workspaceRoot);
+  const transition = remember(state, "saipen", stamp);
   if (state === known && (edited || transition)) {
     state.baseline = null;
     state.repeats = 0;

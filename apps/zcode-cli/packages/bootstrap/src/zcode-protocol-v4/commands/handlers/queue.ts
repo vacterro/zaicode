@@ -13,11 +13,6 @@ import { materializeAttachmentRefsForQueue } from "../attachment-materialization
 import { admitRecognizedContinue, isRecognizedContinueCommand } from "../continue-command.js";
 import { inputIntentMetadataFromQueueItem } from "../input-intent.js";
 import { startPromptTurn } from "../prompt-turn.js";
-import {
-  publishOperatorTaskCarrier,
-  revokeOperatorIngressReceipts,
-} from "../operator-task-carrier.js";
-import { cancelOperatorTask } from "../operator-task-cancellation.js";
 import { requireRecord } from "../record-access.js";
 import type { V4CommandCoreHost } from "../types.js";
 import {
@@ -204,28 +199,7 @@ async function deleteQueueItem(
   const record = requireRecord(host, envelope.sessionId);
   // T-750: read the projection BEFORE the mutation so a lost race is classifiable.
   const before = host.getQueueItem?.(record.app.sessionId, payload.queueItemId) ?? null;
-  // T-749 / T-755 / T-756 / T-757: cancellation records the operator's intent
-  // first, then the local removal, then the authority fence. Any interruption
-  // between them leaves a durable obligation a trusted boundary settles.
-  const cancellation = await cancelOperatorTask(
-    record.workspace.workspacePath,
-    payload.queueItemId,
-    () => record.app.removeQueueItem(payload.queueItemId),
-  );
-  if (cancellation.removed) {
-    if (!cancellation.revocation?.admissionAuthoritative) {
-      host.logger?.warn?.(
-        "v4 deleteQueueItem local cancellation without authoritative revocation",
-        {
-          queueItemId: payload.queueItemId,
-          sessionId: record.app.sessionId,
-          revocationStatus: cancellation.revocation?.status ?? null,
-          obligationPath: cancellation.revocation?.obligationPath ?? null,
-        },
-      );
-    }
-    return undefined;
-  }
+  if (await record.app.removeQueueItem(payload.queueItemId)) return undefined;
   host.logger?.info?.("v4 deleteQueueItem settled without removal", {
     queueItemId: payload.queueItemId,
     sessionId: record.app.sessionId,
@@ -323,60 +297,6 @@ async function editQueueItem(
           sessionId: record.app.sessionId,
         });
         throw new V4QueueItemNotEditableError(payload.queueItemId);
-      }
-    }
-    // T-749 / T-752: the carrier is per-message transport, so an edit must
-    // supersede prior ingress receipts and replace its bytes atomically while
-    // `beginPendingInputEdit` fences both guide drain and queue promotion.
-    // If publishing the edited revision fails, revoke stale receipts so no old
-    // or mixed revision can ever be consumed.
-    if (payload.newText !== queueItem.text) {
-      const republished = await publishOperatorTaskCarrier({
-        projectPath: record.workspace.workspacePath,
-        text: payload.newText,
-        messageId: payload.queueItemId,
-        sessionId: record.app.sessionId,
-        provenance: queueItem.provenance ?? null,
-        logger: host.logger,
-      }).catch(async (error: unknown) => {
-        host.logger?.warn?.("operator task carrier edit refresh failed", {
-          queueItemId: payload.queueItemId,
-          error: error instanceof Error ? error.message : String(error),
-        });
-        const revocation = await revokeOperatorIngressReceipts(
-          record.workspace.workspacePath,
-          payload.queueItemId,
-          { reason: "superseded" },
-        ).catch(() => null);
-        if (!revocation?.admissionAuthoritative) {
-          host.logger?.warn?.("operator task edit supersession authority incomplete", {
-            queueItemId: payload.queueItemId,
-            failures: revocation?.failures ?? [],
-          });
-        }
-        return null;
-      });
-      if (!republished && queueItem.provenance?.origin === "real_user") {
-        const revocation = await revokeOperatorIngressReceipts(
-          record.workspace.workspacePath,
-          payload.queueItemId,
-          { reason: "superseded" },
-        ).catch(() => null);
-        if (!revocation?.admissionAuthoritative) {
-          host.logger?.warn?.("operator task edit supersession authority incomplete", {
-            queueItemId: payload.queueItemId,
-            failures: revocation?.failures ?? [],
-          });
-        }
-      } else if (
-        republished?.delivery.revocation_status !== undefined &&
-        republished.delivery.revocation_admission_authoritative === false
-      ) {
-        host.logger?.warn?.("operator task edit supersession authority incomplete", {
-          queueItemId: payload.queueItemId,
-          revocationStatus: republished.delivery.revocation_status,
-          failures: republished.delivery.revocation_failures ?? [],
-        });
       }
     }
     return undefined;

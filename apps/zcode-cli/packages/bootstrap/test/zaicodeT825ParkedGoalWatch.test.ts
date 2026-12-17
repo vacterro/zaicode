@@ -44,6 +44,39 @@ test("T-825: a parked goal goes on once SAIPEN changed and stayed so", async () 
   watch.stop();
 });
 
+test("T-825: SAIPEN answers later; a folder it cannot read is forgotten", async () => {
+  const stamps = new Map([
+    ["C:/work", "T-1"],
+    ["C:/plain", "-"],
+  ]);
+  const folders: Record<string, string> = { s: "C:/work", plain: "C:/plain" };
+  const started: string[] = [];
+  const watch = createParkedGoalWatch({
+    folderOf: (sessionId) => folders[sessionId],
+    readStamp: async (folder) => {
+      await new Promise((resolve) => setImmediate(resolve));
+      return stamps.get(folder) ?? "-";
+    },
+    isBusy: () => false,
+    now: () => 0,
+    resume: async (sessionId, targetId) => {
+      started.push(`${sessionId}:${targetId}`);
+      watch.noteTarget(sessionId, ACTIVE);
+      return true;
+    },
+  });
+  watch.noteTarget("s", PARKED);
+  watch.noteTarget("plain", PARKED);
+  await watch.look();
+  assert.deepEqual(started, [], "the mark taken at the park is the baseline");
+  stamps.set("C:/work", "T-1x");
+  stamps.set("C:/plain", "T-9");
+  await watch.look();
+  await watch.look();
+  assert.deepEqual(started, ["s:g1"], "only the SAIPEN project goes on");
+  watch.stop();
+});
+
 test("T-825: the operator's pause, a finished goal and a project without SAIPEN are left alone", async () => {
   const { state, started, watch } = setup();
   watch.noteTarget("operator", { ...PARKED, pauseOrigin: "operator" });

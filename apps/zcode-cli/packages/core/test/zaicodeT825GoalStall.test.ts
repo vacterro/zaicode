@@ -21,7 +21,7 @@ const CONTINUE: GoalCompletionVerificationOutput = { disposition: "continue", pa
 type Work = { answer?: string; tool?: string; failed?: boolean };
 
 function harness(root: string, entries: Array<{ message: unknown }> = []) {
-  const seen = { status: "active", events: [] as GoalCompletionVerificationOutput[], fingerprint: "content:a" as string | undefined, reads: 0 };
+  const seen = { status: "active", events: [] as GoalCompletionVerificationOutput[], fingerprint: "content:a" as string | undefined, reads: 0, saipen: "goal:active" };
   let call = entries.length;
   const runtime = {
     config: {
@@ -30,6 +30,8 @@ function harness(root: string, entries: Array<{ message: unknown }> = []) {
         if (!seen.fingerprint) throw new Error("the source identity could not be read");
         return seen.fingerprint;
       },
+      // What `saipen json` would show: the goal, its tasks and the checkpoint.
+      resolveSaipenProgressStamp: () => seen.saipen,
     },
     workspaceRoot: root, workingDirectory: root, sessionId: "sess_t825",
     messageHistory: { borrowReadOnlyRuntimeEntries: () => entries },
@@ -59,7 +61,7 @@ function harness(root: string, entries: Array<{ message: unknown }> = []) {
 async function inWorkspace(run: (root: string) => Promise<void>) {
   const root = mkdtempSync(join(tmpdir(), "zaicode-t825-"));
   mkdirSync(join(root, ".saipen"));
-  for (const name of ["STATE.md", "BOARD.md", "LOG.md"]) writeFileSync(join(root, ".saipen", name), "x");
+  writeFileSync(join(root, ".saipen", "format"), "saipen-rebirth 1\n");
   try { await run(root); } finally { rmSync(root, { recursive: true, force: true }); }
 }
 
@@ -157,14 +159,14 @@ test("T-825 repeated commands that only leave generated files behind end as well
 test("T-825 work that moves the source, the tests or the SAIPEN tickets never stalls", async () => {
   await inWorkspace(async (root) => {
     const { seen, turn } = harness(root);
-    // An editor, a shell that edits (only the source identity shows it), and a board that moves.
+    // An editor, a shell that edits (only the source identity shows it), and SAIPEN tasks that move.
     for (let index = 0; index < 400; index += 1) {
       if (index % 10 === 0) seen.fingerprint = `content:${index}`;
       const next =
         index < 100 && index % 6 === 0
           ? turn(`const line${index} = ${index};`, { tool: "Edit", answer: "ok" })
           : turn("pnpm test", { answer: index < 300 ? `${index % 300} tests failed` : "all green" });
-      if (index >= 300 && index % 5 === 0) writeFileSync(join(root, ".saipen", "BOARD.md"), `- [x] T-${index} done\n`);
+      if (index >= 300 && index % 5 === 0) seen.saipen = `T${index}:done`;
       assert.equal((await next).nextAction, "Fix the finding", `turn ${index}`);
     }
     assert.equal(seen.status, "active");

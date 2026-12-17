@@ -9,7 +9,17 @@ import type {
 } from "@zcode/shared/zcode-protocol-v4";
 import type { SubmissionMode } from "@zcode/shared/zcode-protocol-v4";
 import { commandAdmissionOf } from "./command-admission.js";
-import { resolveSessionResponseContract } from "../response-contract-admission.js";
+import { resolveResponseContractAdmission } from "@zcode/shared/zcode-protocol-v4";
+
+/**
+ * T-286: the response contract recorded on an admitted input. The documents it
+ * was read from (SAIPEN 8.x `STYLE.md` / `EXECUTION.md` under SAIPEN_HOME) are
+ * retired, so the host reads none and records the contract as unavailable,
+ * with its limitation, rather than leaving the record out.
+ */
+function sessionResponseContract(): NonNullable<TurnInputIntentMetadata["responseContract"]> {
+  return resolveResponseContractAdmission({});
+}
 
 interface CanonicalCommandIntent {
   kind: "sendText" | "sendGoalCommand";
@@ -262,9 +272,9 @@ export function inputIntentMetadata(
   const admission = commandAdmissionOf(envelope);
   const clientId = envelope.clientId || "cli";
   // T-286 (SAIHANDOFF F-06): the contract in force is recorded at the same
-  // admission boundary as the provenance, from the documents the host read.
+  // admission boundary as the provenance.
   const responseContract =
-    options.responseContract ?? resolveSessionResponseContract({ projectRoot: process.cwd() });
+    options.responseContract ?? sessionResponseContract();
   return {
     sourceCommandId: envelope.commandId,
     queueItemId: admission.queueItemId,
@@ -349,7 +359,7 @@ export function inputIntentMetadataFromCanonical(
     // T-286: the contract in force is a session fact, so a rebuilt input records
     // it too rather than leaving the session unreadable from an edit/retry turn.
     responseContract:
-      canonical.responseContract ?? resolveSessionResponseContract({ projectRoot: process.cwd() }),
+      canonical.responseContract ?? sessionResponseContract(),
   };
 }
 
@@ -387,6 +397,6 @@ export function inputIntentMetadataFromQueueItem(
     }),
     // T-286: queue promotion is still the same session, so it records the same
     // contract identity as the input it promotes.
-    responseContract: resolveSessionResponseContract({ projectRoot: process.cwd() }),
+    responseContract: sessionResponseContract(),
   };
 }
