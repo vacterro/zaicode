@@ -134,8 +134,18 @@ async function renderRow(root: { render: (node: unknown) => void }, loading: boo
       ),
     ),
   );
-  // One macrotask lets React commit and the row's effects settle.
+  // One macrotask lets React commit and the row's effects settle. Under a loaded full
+  // suite the commit can take longer than that (the gate once saw no row at all), so
+  // wait for this render's state -- the list, and the spinner exactly while loading --
+  // up to a bound; on timeout the test's own assertions report what is missing.
   await new Promise((resolve) => setTimeout(resolve, 40));
+  const doc = (globalThis as { document?: { querySelector: (selector: string) => unknown } }).document;
+  const settled = () =>
+    Boolean(doc?.querySelector('[data-testid="task-list"]')) &&
+    Boolean(doc?.querySelector("[data-zaicode-task-list-loading]")) === loading;
+  for (const deadline = Date.now() + 5_000; !settled() && Date.now() < deadline; ) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
 }
 
 async function mountRow(win: Win, loading: boolean) {
