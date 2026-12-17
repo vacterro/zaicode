@@ -627,12 +627,14 @@ async function main() {
     stub.state.failNext = true;
     stub.state.release();
     // The durable pause is the fact under test; the run is cut the moment it is on disk,
-    // with no UI wait in between.
+    // with no UI wait in between. The host may clear it within milliseconds, faster than
+    // this poll, but the row keeps the reason it was paused for: that record is the proof.
+    const pauseRecorded = (state) => state?.autoDrain === false || state?.pauseReason === "system_error";
     let pause = null;
     const pauseDeadline = Date.now() + 60_000;
     while (Date.now() < pauseDeadline) {
       pause = readQueueState(dbPath, targetSessionId);
-      if (pause?.autoDrain === false) break;
+      if (pauseRecorded(pause)) break;
       await sleep(100);
     }
     // ---- kill: the operator walks away and never opens this session again ---
@@ -643,7 +645,7 @@ async function main() {
     result.run1.queuePause = pause;
     // The core requirement: a non-retryable invalid_request pauses the held queue
     // instead of silently dropping it, and the pause is attributed to the SYSTEM.
-    result.checks.refusalPausedTheQueue = pause?.autoDrain === false;
+    result.checks.refusalPausedTheQueue = pauseRecorded(pause);
     result.checks.refusalIsSystemPaused = pause?.pauseOrigin === "system";
 
     const afterRefusal = readLedger(dbPath);
