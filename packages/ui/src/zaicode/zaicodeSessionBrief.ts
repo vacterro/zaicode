@@ -1,7 +1,7 @@
 import type { ReconciliationState, TurnCommitProvenance, ZCodeTaskGoalStatus, ZCodeTaskMeta } from "@zcode/shared";
 export type { ReconciliationState } from "@zcode/shared";
 import { getTaskListAttention, getTaskListRowActivity, isTaskListRowActive } from "@/v4/taskListRowActivity.js";
-import { zaicodeWasCutOff } from "./zaicodeSessionState.js";
+import { zaicodeTurnWasCutOff, zaicodeWasCutOff } from "./zaicodeSessionState.js";
 
 /**
  * T-493: the queue facts one session's summary carries. A hidden session whose
@@ -116,14 +116,16 @@ export function zaicodeSessionBriefOf(
     failed,
     interrupted: !running && !waiting && !failed && zaicodeWasCutOff(task),
     manuallyStopped,
-    // The process died: tasks-index never got the turn's end (a Stop ends as "completed"), or a goal was still active.
+    // The process died: tasks-index never got the turn's end (a Stop ends as "completed"), a goal
+    // was still active, or the runtime's receipt shows the turn itself cut off. A paused goal alone
+    // is no crash (T46): a blocked verdict parks one after a clean turn.
     crashCut:
       !manuallyStopped &&
       !running &&
       !waiting &&
       (task.status === "running" ||
         goal?.status === "active" ||
-        Boolean(activity?.executionLiveness && zaicodeWasCutOff(task))),
+        Boolean(activity?.executionLiveness && zaicodeTurnWasCutOff(task))),
     updatedAt: typeof task.updatedAt === "number" ? task.updatedAt : 0,
     model: task.model?.trim() || null,
     unreadAt: typeof task.unreadAt === "number" ? task.unreadAt : null,

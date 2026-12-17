@@ -84,3 +84,40 @@ test("T46: a paused goal is parked, not cut off: no autonomous recovery takes it
     .map((row) => zaicodeSessionBriefOf(row, key, { workspacePath }));
   assert.equal(isZaicodeCutOffForRecovery(cut!), true, "an active goal cut off by a crash is recovered");
 });
+
+// Every summary the runtime published carries a liveness receipt, a clean end included.
+const receipt = (orphaned: boolean) => ({
+  ownerId: "runtime",
+  released: false,
+  observedAt: Date.now(),
+  validUntil: Date.now() + 120_000,
+  background: [],
+  orphaned,
+  unconfirmed: false,
+});
+const parkedAfter = (phase: "completedSuccess" | "completedInterrupted", orphaned: boolean) =>
+  zaicodeSessionBriefOf(
+    attachTaskListRowActivity(
+      { taskId: "sess-park", workspacePath, updatedAt: 5000, status: "completed", target: { ...goal, sessionID: "sess-park", status: "paused" } } as ZCodeTaskMeta,
+      { phase, lastActivityAt: 5000, hasBackgroundWork: false, executionLiveness: receipt(orphaned), livenessReceivedAt: Date.now() },
+    ),
+    key,
+    { workspacePath },
+  );
+
+test("T46: a goal a blocked verdict parked is not taken for a crash because its session has a liveness receipt", () => {
+  const parked = parkedAfter("completedSuccess", false);
+  assert.equal(parked.crashCut, false, "the turn ended cleanly; the goal's pause is no evidence of a crash");
+  assert.equal(isZaicodeCutOffForRecovery(parked), false);
+  assert.deepEqual(planZaicodeCrashResume([parked], () => ({ hasSaipen: false, disabled: false }), 6000, 12), []);
+});
+
+test("T46: a goal the start parked after a crash is still continued: the replayed turn was orphaned", () => {
+  const cut = parkedAfter("completedInterrupted", true);
+  assert.equal(cut.crashCut, true);
+  assert.equal(isZaicodeCutOffForRecovery(cut), true);
+  assert.deepEqual(
+    planZaicodeCrashResume([cut], () => ({ hasSaipen: false, disabled: false }), 6000, 12).map((step) => step.command),
+    [{ kind: "goal", objective: "ACC-GOAL finish the fixture" }],
+  );
+});

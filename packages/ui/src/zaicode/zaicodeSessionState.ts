@@ -62,6 +62,23 @@ export function zaicodeSessionIsEmptyChat(task: ZCodeTaskMeta, now: number = Dat
 
 /** Cut off mid-turn (see above); a finished goal or a clean last turn is not. */
 export function zaicodeWasCutOff(task: ZCodeTaskMeta): boolean {
+  const turn = lastTurnCutOff(task);
+  if (turn !== null) return turn;
+  const goal = task.target?.status;
+  return goal === "active" || goal === "paused";
+}
+
+/**
+ * T46: the session's last turn itself was cut off. A goal's status is no evidence of that:
+ * a blocked verdict parks a goal after a clean turn, in a session that still has its
+ * runtime's liveness receipt.
+ */
+export function zaicodeTurnWasCutOff(task: ZCodeTaskMeta): boolean {
+  return lastTurnCutOff(task) === true;
+}
+
+/** What the last turn shows: cut off, not cut off, or nothing either way (null). */
+function lastTurnCutOff(task: ZCodeTaskMeta): boolean | null {
   const activity = getTaskListRowActivity(task);
   const phase = activity?.phase;
   const proof = activity?.executionLiveness;
@@ -82,8 +99,7 @@ export function zaicodeWasCutOff(task: ZCodeTaskMeta): boolean {
   // tasks-index is written when a turn starts and when it ends (a Stop ends as "completed");
   // a process that died in between leaves "running" behind, whatever the reloaded projection says.
   if (task.status === "running") return true;
-  const goal = task.target?.status;
-  return goal === "active" || goal === "paused";
+  return null;
 }
 
 export type { ZaicodeSessionHealthState } from "@zcode/shared";
