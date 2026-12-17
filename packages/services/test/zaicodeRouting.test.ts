@@ -28,7 +28,7 @@ test("ZAICODE routing: provider/model references alone never become an execution
   assert.equal(plan.executionIdentity, "direct:unresolved");
   assert.match(
     describeZaicodRouteFailure(plan, "Researcher"),
-    /^route-unresolved: agent 'Researcher' has no model pool selected/,
+    /^route-unresolved: agent 'Researcher' has no usable model selected/,
   );
 });
 

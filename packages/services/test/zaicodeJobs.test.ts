@@ -328,7 +328,7 @@ test("ZAICODE job queue: restart reconciliation blocks stale running jobs and re
   try {
     const agent = await seedAgent(harness);
     const job = await createJob(harness, agent.id);
-    await harness.jobService.dispatch(job.id);
+    await harness.jobRepo.claimForDispatch({ jobId: job.id, runId: "orphan", hostId: "dead-host", now });
 
     // 心跳过期（进程死亡）：回收为 blocked，绝不静默变成 completed。
     now += ZAICODE_JOB_HEARTBEAT_STALE_MS + 1;
@@ -893,4 +893,136 @@ test("T-243: the delegating-run column and its index arrive by migration over an
     db.close();
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test("T52: recover repeated provider failures on the same row and session even after four runs", async () => {
+  let now = Date.now();
+  const sessions: Array<string | undefined> = [];
+  const h = await createHarness({ now: () => now, executor: async ({ continueSessionId }) => {
+    sessions.push(continueSessionId);
+    return { sessionId: "original" };
+  } });
+  try {
+    const job = await createJob(h, (await seedAgent(h)).id);
+    const service = h.jobService;
+    await service.setAutoRun(true);
+    for (let attempt = 1; attempt <= 6; attempt++) {
+      const current = await service.get(job.id);
+      assert.equal(current?.attempt, attempt);
+      const blocked = await service.reportRunOutcome({
+        jobId: job.id, attempt, runId: current!.runId!, outcome: "failed", error: "503 Service Unavailable",
+      });
+      assert.equal(blocked?.status, "blocked");
+      await service.reconcileStaleRuns();
+      assert.equal(sessions.length, attempt);
+      now += 86_400_000;
+      await Promise.all([service.reconcileStaleRuns(), service.reconcileStaleRuns()]);
+      assert.equal(sessions.length, attempt + 1);
+      assert.equal(sessions.at(-1), "original");
+    }
+    await service.cancel(job.id);
+    await service.reconcileStaleRuns();
+    assert.equal((await service.get(job.id))?.status, "cancelled");
+  } finally { await h.dispose(); }
+});
+
+test("T52: route holds do not claim a run or starve unrelated work beyond the first page", async () => {
+  let held = true;
+  const executor: ZaicodeJobExecutor = async ({ job }) => ({ sessionId: job.id });
+  executor.routeHold = async ({ job }) => held && job.title === "spent"
+    ? { until: Date.now() + 60_000, reason: "quota" } : null;
+  const h = await createHarness({ executor });
+  try {
+    const agent = await seedAgent(h);
+    const jobs = [];
+    for (let i = 0; i < 6; i++) jobs.push(await createJob(h, agent.id, { title: "spent" }));
+    const independent = await createJob(h, agent.id);
+    await h.jobService.setAutoRun(true);
+    assert.equal((await h.jobService.get(jobs[0]!.id))?.attempt, 0);
+    assert.equal((await h.jobService.get(independent.id))?.status, "running");
+    held = false;
+    await h.jobService.cancel(independent.id);
+    await h.jobService.reconcileStaleRuns();
+    assert.equal((await h.jobService.get(jobs[0]!.id))?.status, "running");
+  } finally { await h.dispose(); }
+});
+
+test("T52: shutdown recovery resumes once in the old session and skips Director jobs", async () => {
+  const h = await createHarness();
+  const resumed: Array<string | undefined> = [];
+  const restarted = new ZaicodeJobService({
+    repo: h.jobRepo,
+    getAgent: id => h.agentService.get(id),
+    getExecutor: () => async ({ continueSessionId }) => {
+      resumed.push(continueSessionId);
+      return { sessionId: continueSessionId! };
+    },
+  });
+  try {
+    const agent = await seedAgent(h);
+    const ordinary = await createJob(h, agent.id);
+    const director = await createJob(h, agent.id, {
+      auditMetadata: { campaignId: "director", waveId: "core", attempt: 1, directorMirror: true },
+    });
+    await h.jobService.setMaxConcurrency(3);
+    assert.equal((await h.jobService.dispatchForOwner(ordinary.id))?.status, "queued");
+    await h.jobService.setAutoRun(true);
+    assert.equal((await h.jobService.get(director.id))?.status, "queued");
+    await h.jobService.dispatchForOwner(director.id);
+    h.jobService.dispose();
+    await restarted.ensureReady();
+    assert.deepEqual(resumed, ["session-" + ordinary.id]);
+    assert.equal((await restarted.get(director.id))?.status, "blocked");
+  } finally { restarted.dispose(); await h.dispose(); }
+});
+
+test("T52: paused retries, worker crash, quota cooldown, failed retry and operator cancellation", async () => {
+  let now = Date.now();
+  let calls = 0;
+  const h = await createHarness({ now: () => now, executor: async () => {
+    if (++calls === 2) throw new Error("insufficient_quota");
+    return { sessionId: "initial" };
+  } });
+  try {
+    const job = await createJob(h, (await seedAgent(h)).id);
+    const service = h.jobService;
+    const run = await service.dispatch(job.id);
+    await service.reportRunOutcome({ jobId: job.id, attempt: 1, runId: run!.runId!,
+      outcome: "failed", error: "worker_crashed" });
+    now += 60_000;
+    await service.reconcileStaleRuns();
+    assert.equal(calls, 1);
+    await service.setWorkspaceDisabled(job.workspaceKey, true);
+    await service.setAutoRun(true);
+    await service.reconcileStaleRuns();
+    assert.equal(calls, 1);
+    await service.setWorkspaceDisabled(job.workspaceKey, false);
+    await service.reconcileStaleRuns();
+    const blocked = await service.get(job.id);
+    assert.equal(blocked?.status, "blocked");
+    assert.equal(blocked?.sessionId, "initial");
+    assert.match(blocked!.error!, /insufficient_quota/);
+    now += 120_000;
+    await service.reconcileStaleRuns();
+    assert.equal(calls, 2);
+    await service.cancel(job.id);
+    now += 86_400_000;
+    assert.equal(h.jobRepo.requeueInterrupted(blocked!, now), false);
+    await service.reconcileStaleRuns();
+    assert.equal(calls, 2);
+  } finally { await h.dispose(); }
+});
+
+test("T52: a clock jump before the next heartbeat does not duplicate this host's live work", async () => {
+  let now = Date.now();
+  const h = await createHarness({ now: () => now });
+  try {
+    const job = await createJob(h, (await seedAgent(h)).id);
+    await h.jobService.setAutoRun(true);
+    const original = await h.jobService.get(job.id);
+    now += 3_600_000;
+    assert.equal(await h.jobService.reconcileStaleRuns(), 0);
+    assert.equal((await h.jobService.get(job.id))?.runId, original?.runId);
+    assert.deepEqual(h.executorCalls, [job.id]);
+  } finally { await h.dispose(); }
 });

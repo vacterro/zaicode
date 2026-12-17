@@ -103,6 +103,9 @@ export function classifyProviderFailure(input: ProviderFailureInput): ProviderFa
     code,
   ].filter(Boolean).join(" ");
 
+  // HTTP 402 says one thing only: this account cannot pay for the request.
+  if (input.statusCode === 402) return "CREDITS_EXHAUSTED";
+
   // 1. Specific Business Codes & Patterns for Plan / Account / Credit Exhaustion
   // (Only when not a 5xx/4xx transport failure)
   const is5xx = typeof input.statusCode === "number" && input.statusCode >= 500 && input.statusCode !== 529;

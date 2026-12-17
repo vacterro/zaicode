@@ -5,7 +5,7 @@ import {
   openProviderQuotaCircuit,
   classifyProviderFailure,
   isProviderQuotaExhaustionClass,
-  type ProviderCircuitScope,
+  providerQuotaCircuitScope,
 } from "@zcode/shared";
 import type { ConversationTelemetryFact } from "@zcode/shared/zcode-protocol-v4";
 
@@ -64,24 +64,10 @@ export function noteProviderQuotaCircuitFromFact(
     retryAfterMs: fact.retryAfterMs,
   });
 
-  const isRouterCombo =
-    (fact.modelId === "SAIOPP" || fact.modelId === "SAIFREN") &&
-    (fact.providerId.toLowerCase() === "sairoute" ||
-      fact.providerId.toLowerCase() === "9router" ||
-      fact.providerId.toLowerCase() === "router");
-
-  const isRouterOutage =
-    classification === "PROVIDER_UNAVAILABLE" || classification === "PROVIDER_OVERLOADED";
-
-  const scope: ProviderCircuitScope =
-    !isRouterOutage && (classification === "MODEL_QUOTA_EXHAUSTED" || isRouterCombo)
-      ? "MODEL_SCOPE"
-      : "PROVIDER_SCOPE";
-
   openProviderQuotaCircuit({
     providerId: fact.providerId,
     modelId: fact.modelId,
-    scope,
+    scope: providerQuotaCircuitScope({ providerId: fact.providerId, modelId: fact.modelId, classification }),
     classification,
     now,
     failureId: fact.eventId,

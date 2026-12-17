@@ -6,7 +6,7 @@ import {
   evaluateZaicodeAutostartJob,
   isZaicodeRawCommand,
   normalizeZaicodeAutostartJobs,
-  pickZaicodeFallbackPool,
+  pickZaicodeFallbackRoute,
   zaicodeAutostartWatchedEngine,
   zaicodeJobTaskText,
   zaicodeScheduleStopAt,
@@ -57,17 +57,15 @@ test("hit and go: an empty task is /goal cc all; slash commands and bare shortcu
   }
 });
 
-test("an agent without a pool borrows SAIFREN on SAIRoute, then SAIOPP; nothing -> null", () => {
+test("an agent without a model can borrow only an approved route", () => {
   const providers = [
     { providerId: "other", providerName: "Other", models: [{ modelId: "SAIFREN" }] },
-    { providerId: "sr", providerName: "SAIRoute", models: [{ modelId: "SAIOPP" }, { modelId: "SAIFREN" }] },
+    { providerId: "sr", providerName: "SAIRoute", config: { api: { baseUrl: "https://api.tokenrouter.com/v1" } }, models: [{ modelId: "SAIOPP" }, { modelId: "deepseek/deepseek-v4.1-flash-1214-free", config: { properties: { supportsToolCall: true } } }] },
   ];
-  assert.deepEqual(pickZaicodeFallbackPool(providers), { providerId: "sr", modelId: "SAIFREN" });
-  assert.deepEqual(pickZaicodeFallbackPool([{ providerId: "x", providerName: null, models: [{ modelId: "SAIOPP" }] }]), {
-    providerId: "x",
-    modelId: "SAIOPP",
-  });
-  assert.equal(pickZaicodeFallbackPool([{ providerId: "x", models: [{ modelId: "gpt" }] }]), null);
+  assert.deepEqual(pickZaicodeFallbackRoute({ providers }), { providerId: "sr", modelId: "deepseek/deepseek-v4.1-flash-1214-free" });
+  for (const modelId of ["SAIOPP", "gpt"]) {
+    assert.equal(pickZaicodeFallbackRoute({ providers: [{ providerId: "x", models: [{ modelId }] }] }), null, modelId);
+  }
 });
 
 test("schedules keep older records working and read the new fields safely", () => {

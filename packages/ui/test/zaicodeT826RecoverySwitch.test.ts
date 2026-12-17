@@ -78,8 +78,9 @@ const refused = (words: string, over: Partial<Brief> = {}): Brief =>
   } as Partial<Brief>);
 const REASONING = "unsupported request parameter: reasoning_effort is not supported by this model";
 
-const model = (providerId: string, modelId: string, values = ["off", "low", "medium", "high"]) => ({
+const model = (providerId: string, modelId: string, values = ["off", "low", "medium", "high"], baseUrl?: string) => ({
   providerId,
+  ...(baseUrl ? { config: { api: { baseUrl } } } : {}),
   models: [
     {
       modelId,
@@ -90,9 +91,14 @@ const model = (providerId: string, modelId: string, values = ["off", "low", "med
     },
   ],
 });
-const OTHER = { providerId: "other", modelId: "two", options: { reasoningLevel: "high" } };
+// T-52: another model is taken by itself only on the operator's direct free route.
+const FREE = "deepseek/deepseek-v4.1-flash-1214-free";
+const free = (values?: string[]) => model("other", FREE, values, "https://api.tokenrouter.com/v1");
+const OTHER = { providerId: "other", modelId: FREE, options: { reasoningLevel: "high" } };
 const only = { providers: [model("stub", "one")] };
-const two = { providers: [model("stub", "one"), model("other", "two")] };
+const two = { providers: [model("stub", "one"), free()] };
+/** A second model of unknown price: never a fallback by itself. */
+const paid = { providers: [model("stub", "one"), model("other", "two")] };
 
 // Every sweep is a newer one, so the lease of the turn that ended does not hold the next.
 let sweep = 0;
@@ -205,6 +211,8 @@ test("a defect nothing can correct in place goes to another model, not into sile
   assert.equal(moved.outcome.action, "dispatched");
   assert.deepEqual(moved.sent[0]!.options.modelSelection, OTHER);
   assert.equal((await recover(refused("Invalid schema for function 'x': tools[3].parameters", { sessionId: "s-tools2", updatedAt: 4_000 }), only)).outcome.action, "waiting");
+  const unpriced = refused("Invalid schema for function 'x': tools[3].parameters", { sessionId: "s-tools3", updatedAt: 5_000 });
+  assert.equal((await recover(unpriced, paid)).outcome.action, "waiting", "never onto a model of unknown price");
 });
 
 test("a repair sends only a level the model lists", async () => {
@@ -217,11 +225,13 @@ test("a repair sends only a level the model lists", async () => {
   assert.equal(await levelSent(["enabled"], at("s-switch")), undefined, "nothing to correct, nothing is sent");
   const named = "Unsupported value: 'reasoning_effort' does not support 'xhigh'. Supported values are: 'low' and 'medium'.";
   assert.equal(await levelSent(["none", "low", "medium", "high", "xhigh"], at("s-named", named)), "medium");
-  const moved = await recover(at("s-moved"), { providers: [model("stub", "one", ["enabled"]), model("other", "two")] });
+  const moved = await recover(at("s-moved"), { providers: [model("stub", "one", ["enabled"]), free()] });
   assert.deepEqual(moved.sent[0]?.options.modelSelection, OTHER, "another model is asked at once");
   const blind = await recover(at("s-blind"), null);
   assert.deepEqual([blind.outcome.action, blind.sent.length], ["waiting", 0], "no catalog, no guess");
   assert.equal(isZaicodeNoRoute("s-blind", 1), false, "and no verdict about the models either");
+  const unpriced = await recover(at("s-paid"), { providers: [model("stub", "one", ["enabled"]), model("other", "two")] });
+  assert.deepEqual([unpriced.outcome.action, unpriced.sent.length], ["waiting", 0], "a model of unknown price is never taken by itself");
 });
 
 test("two models that refuse the same request do not hand it to each other for ever", async () => {
@@ -230,11 +240,13 @@ test("two models that refuse the same request do not hand it to each other for e
     const base = refused(words, { sessionId: "s-ping", updatedAt });
     return { ...base, failure: { ...base.failure!, providerId, modelId } };
   };
-  assert.equal((await recover(on("stub", "one", 10), two)).outcome.action, "dispatched");
-  const back = await recover(on("other", "two", 20), two);
+  // Two accounts on the operator's direct free route: the only pair that may hand work over by itself.
+  const pair = { providers: [model("stub", FREE, undefined, "https://api.tokenrouter.com/v1"), free()] };
+  assert.equal((await recover(on("stub", FREE, 10), pair)).outcome.action, "dispatched");
+  const back = await recover(on("other", FREE, 20), pair);
   assert.deepEqual([back.outcome.action, back.sent.length], ["waiting", 0]);
   forgetSettledZaicodeFailures([brief({ sessionId: "s-ping" })]);
-  assert.equal((await recover(on("other", "two", 30), two)).outcome.action, "dispatched", "a clean end starts over");
+  assert.equal((await recover(on("other", FREE, 30), pair)).outcome.action, "dispatched", "a clean end starts over");
 });
 
 test("a clean end clears what was counted against the session", () => {

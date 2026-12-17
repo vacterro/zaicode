@@ -380,12 +380,12 @@ test("T-190 oracle: the composer half holds the SAME route to the SAME vendor cl
     preferredSelection: { providerId: "claude", modelId: "opus" },
     providers: [
       { providerId: "claude", models: [{ modelId: "opus" }] },
-      { providerId: "route", providerName: "SAIRoute", models: [{ modelId: "SAIFREN" }] },
+      { providerId: "route", providerName: "SAIRoute", config: { api: { baseUrl: "https://api.tokenrouter.com/v1" } }, models: [{ modelId: "deepseek/deepseek-v4.1-flash-1214-free", config: { properties: { supportsToolCall: true } } }] },
     ],
   };
   const routed = routeComposerSelection({ providerId: "claude", modelId: "opus" }, view, NOW + HOUR);
   assert.equal(routed.fallback, true);
-  assert.deepEqual(routed.selection, { providerId: "route", modelId: "SAIFREN" });
+  assert.deepEqual(routed.selection, { providerId: "route", modelId: "deepseek/deepseek-v4.1-flash-1214-free" });
 
   // At the vendor's reset the hold lapses and the requested route is used again, unasked.
   assert.equal(providerQuotaCircuit("claude", VENDOR_RESET_AT), null, "the hold ends on the vendor's clock");

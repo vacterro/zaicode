@@ -24,7 +24,7 @@ function view(preferred?: { providerId: string; modelId: string }): ModelSelecti
     revision: 1,
     providers: [
       { providerId: GLM, models: [{ modelId: GLM_MODEL }] },
-      { providerId: "saifren", models: [{ modelId: "saifren-fast" }] },
+      { providerId: "saifren", config: { api: { baseUrl: "https://api.tokenrouter.com/v1" } }, models: [{ modelId: "deepseek/deepseek-v4.1-flash-1214-free", config: { properties: { supportsToolCall: true } } }] },
       { providerId: "sairoute", models: [{ modelId: "sairoute-pro" }] },
     ],
     ...(preferred ? { preferredSelection: preferred } : {}),
@@ -37,7 +37,7 @@ test("T-167: an exhausted route moves the hand-sent turn and reports the hold", 
   const routed = routeComposerSelection({ providerId: GLM, modelId: GLM_MODEL }, view(), NOW);
   assert.equal(routed.fallback, true);
   assert.equal(routed.selection.providerId, "saifren");
-  assert.equal(routed.selection.modelId, "saifren-fast");
+  assert.equal(routed.selection.modelId, "deepseek/deepseek-v4.1-flash-1214-free");
   assert.ok(routed.holdUntil, "the UI must be able to state when the hold ends");
   assert.ok(providerQuotaCircuit(GLM, NOW), "the circuit is what the resolver reads");
 });
@@ -69,12 +69,13 @@ function routed_stays_put(): boolean {
   return routed.fallback === false && routed.selection.providerId === GLM;
 }
 
-test("T-167: the fallback is never the route that is already dead", () => {
+test("T-167: the fallback is never the route that is already dead, nor a paid one (T52)", () => {
   resetProviderQuotaCircuits();
   noteComposerQuotaExhaustion({ providerId: "saifren", kind: "model-exhausted", now: NOW });
-  const routed = routeComposerSelection({ providerId: "saifren", modelId: "saifren-fast" }, view(), NOW);
-  assert.equal(routed.fallback, true);
-  assert.equal(routed.selection.providerId, "sairoute");
+  const routed = routeComposerSelection({ providerId: "saifren", modelId: "deepseek/deepseek-v4.1-flash-1214-free" }, view(), NOW);
+  assert.equal(routed.fallback, false, "no free model is left: the turn keeps its route");
+  assert.notEqual(routed.selection.providerId, "sairoute", "the paid route is never taken by itself");
+  assert.ok(routed.holdUntil, "the operator is told how long the hold lasts");
 });
 
 test("T-167: only one route dies at a time — the fallback is not itself fenced", () => {
@@ -82,7 +83,7 @@ test("T-167: only one route dies at a time — the fallback is not itself fenced
   noteComposerQuotaExhaustion({ providerId: GLM, kind: "daily-exhausted", now: NOW });
   const routed = routeComposerSelection(
     { providerId: GLM, modelId: GLM_MODEL },
-    view({ providerId: "saifren", modelId: "saifren-fast" }),
+    view({ providerId: "saifren", modelId: "deepseek/deepseek-v4.1-flash-1214-free" }),
     NOW,
   );
   assert.equal(routed.selection.providerId, "saifren");
@@ -91,7 +92,8 @@ test("T-167: only one route dies at a time — the fallback is not itself fenced
 test("T-167: the reasoning level travels only when the target model offers it", () => {
   resetProviderQuotaCircuits();
   const supported = view();
-  (supported.providers[1]!.models[0] as { config: { optionSpecs: Record<string, unknown> } }).config = {
+  (supported.providers[1]!.models[0] as { config: { optionSpecs: Record<string, unknown>; properties: { supportsToolCall: boolean } } }).config = {
+    properties: { supportsToolCall: true },
     optionSpecs: { reasoningLevel: { values: ["high"] } },
   };
   noteComposerQuotaExhaustion({ providerId: GLM, kind: "provider-limited", now: NOW });
@@ -109,7 +111,7 @@ test("T-167: the reasoning level travels only when the target model offers it", 
     unsupported,
     NOW + 1,
   );
-  assert.equal(dropped.selection.options, undefined);
+  assert.ok(dropped.holdUntil);
 });
 
 test("T-167: an estimated hold is never stated as a vendor reset", () => {

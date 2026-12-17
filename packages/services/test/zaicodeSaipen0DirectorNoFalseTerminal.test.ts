@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { parseSaipenV1, SAIPEN_V1_SCHEMA, type SaipenV1Snapshot } from "../src/zaicode/zaicodeSaipenV1.js";
 import { saipen0MissionSnapshotFrom, saipen0TaskAnalysis } from "../src/zaicode/zaicodeSaipen0Mission.js";
-import { classifySaipenMissionDisposition } from "../src/zaicode/zaicodeSaipenMissionFormat.js";
+import { classifySaipenMissionDisposition, saipenMissionInputKeyPart } from "../src/zaicode/zaicodeSaipenMissionFormat.js";
 
 type Task = { id: string; status: string; after?: string[]; session?: string | null; blocked?: string | null; priority?: number | null };
 
@@ -80,6 +80,7 @@ test("a blocked goal does not hold up an independent task", () => {
   consistent(r);
   assert.equal(r.disp.kind, "RUNNABLE");
   assert.match(r.auto.reason, /goal is blocked/);
+  assert.equal(r.mission.missionCard?.ticket_id, "T1");
 });
 
 test("a blocked task does not hold up an independent one; its dependants wait", () => {
@@ -181,4 +182,18 @@ test("working order follows SAIPEN's task_order, not file order", () => {
   }));
   assert.deepEqual(r.auto.workable_work, ["T3", "T1", "T2"]);
   assert.equal(r.auto.executable_work, "T3");
+});
+
+test("T52: dependency and write scope changes invalidate a decision on an unchanged goal", () => {
+  const planned = judge(snap({ goal: goal("open"), tasks: [
+    { id: "T1", status: "todo" }, { id: "T2", status: "todo" },
+  ] })).mission;
+  const waiting = judge(snap({ goal: goal("open"), tasks: [
+    { id: "T1", status: "todo", after: ["T2"] }, { id: "T2", status: "todo" },
+  ] })).mission;
+  assert.equal(waiting.autonomy?.executable_work, "T2");
+  assert.notDeepEqual(saipenMissionInputKeyPart(planned), saipenMissionInputKeyPart(waiting));
+  const retargeted = structuredClone(planned);
+  retargeted.missionCard!.write_scope = ["src/other.ts"];
+  assert.notDeepEqual(saipenMissionInputKeyPart(planned), saipenMissionInputKeyPart(retargeted));
 });

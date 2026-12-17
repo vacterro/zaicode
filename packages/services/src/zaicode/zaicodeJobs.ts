@@ -21,6 +21,16 @@ import { createServiceDescriptor } from "../descriptors.js";
 export interface ZaicodeJobExecutionRequest {
   job: ZaicodeJob;
   agent: ZaicodeAgentDefinition;
+  /** T52: the session an interrupted run of this job left; the run goes on in it. */
+  continueSessionId?: string;
+  /** Persist the acquired session before sending input, including a fast terminal reply. */
+  bindSession?: (sessionId: string) => Promise<void>;
+}
+
+/** T52: the job's route is spent and no free model can take over; it waits until `until`. */
+export interface ZaicodeJobRouteHold {
+  until: number;
+  reason: string;
 }
 
 /** 派发结果：会话已受理即返回；终态稍后经 reportRunOutcome 回写。 */
@@ -32,9 +42,12 @@ export interface ZaicodeJobExecutionHandle {
   stop?: () => Promise<void>;
 }
 
-export type ZaicodeJobExecutor = (
+export type ZaicodeJobExecutor = ((
   request: ZaicodeJobExecutionRequest,
-) => Promise<ZaicodeJobExecutionHandle>;
+) => Promise<ZaicodeJobExecutionHandle>) & {
+  /** Asked before a job is claimed, so a job that would only hit a spent route waits unclaimed. */
+  routeHold?: (request: ZaicodeJobExecutionRequest) => Promise<ZaicodeJobRouteHold | null>;
+};
 
 export interface ZaicodeJobRunOutcomeInput {
   jobId: string;

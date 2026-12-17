@@ -79,7 +79,9 @@ function missionCardFrom(
   autonomy: SaipenMissionAutonomy,
 ): SaipenMissionCard {
   const goal = snapshot.goal;
-  const goalLive = goal !== null && goal.status !== "done";
+  // 被阻塞的目标不能冒充已就绪的独立任务，否则审批和租约都会指向错误的工作。
+  const goalLive = goal !== null && goal.status !== "done" &&
+    !(goal.status === "blocked" && autonomy.actionable && autonomy.executable_work);
   const task =
     !goalLive && autonomy.executable_work
       ? snapshot.tasks.find((t) => t.id === autonomy.executable_work) ?? null

@@ -32,8 +32,8 @@ import {
   V4_WIRE_PROTOCOL_VERSION,
 } from "@zcode/shared/zcode-protocol-v4";
 import { ConversationTopicPublisher } from "../../../apps/zcode-cli/packages/bootstrap/src/zcode-protocol-v4/conversation-topic-publisher.js";
+import { checkModelRouteCapabilities } from "@zcode/shared";
 import {
-  isCandidateCapabilityCompatible,
   pickZaicodeFallbackModel,
   type FallbackView,
 } from "../src/zaicode/zaicodeModelFallback.js";
@@ -602,31 +602,31 @@ test("15. Fallback with unknown mandatory capability rejected", () => {
 
   // Fail-closed for mandatory requirement
   assert.equal(
-    isCandidateCapabilityCompatible(modelWithEmptyConfig, { requiresToolCall: true }),
+    checkModelRouteCapabilities(modelWithEmptyConfig, { requiresToolCall: true }),
     false,
     "Unknown / missing tool capability must fail closed",
   );
   assert.equal(
-    isCandidateCapabilityCompatible(modelWithExplicitFalse, { requiresToolCall: true }),
+    checkModelRouteCapabilities(modelWithExplicitFalse, { requiresToolCall: true }),
     false,
     "Explicit false must be rejected",
   );
   assert.equal(
-    isCandidateCapabilityCompatible(modelWithExplicitTrue, { requiresToolCall: true }),
+    checkModelRouteCapabilities(modelWithExplicitTrue, { requiresToolCall: true }),
     true,
     "Explicit true is accepted",
   );
 
   // Fail-closed for mandatory image requirement
   assert.equal(
-    isCandidateCapabilityCompatible(modelWithEmptyConfig, { requiresImage: true }),
+    checkModelRouteCapabilities(modelWithEmptyConfig, { requiresImage: true }),
     false,
     "Missing inputFormat.supportsImage must fail closed",
   );
 
   // Fail-closed for mandatory reasoning requirement
   assert.equal(
-    isCandidateCapabilityCompatible(modelWithEmptyConfig, { requiresReasoning: true }),
+    checkModelRouteCapabilities(modelWithEmptyConfig, { requiresReasoning: true }),
     false,
     "Missing reasoning optionSpecs must fail closed",
   );

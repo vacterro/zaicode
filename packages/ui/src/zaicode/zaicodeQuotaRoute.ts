@@ -13,10 +13,12 @@
  * these kinds, so they never close a route.
  */
 import {
+  isThoughtLevelOff,
   openProviderQuotaCircuit,
   resolveProviderQuotaRoute,
   zaicodeNextRefillAt,
   getRouteHealth,
+  type FallbackRouteCapabilityRequirements,
   type ModelSelection,
 } from "@zcode/shared";
 import type { ModelSelectionView } from "@zcode/services";
@@ -133,6 +135,7 @@ export interface FallbackReasonReceipt {
 }
 
 export interface RouteComposerSelectionOptions {
+  requirements?: FallbackRouteCapabilityRequirements;
   pinned?: boolean;
   actualSessionModel?: ModelSelection | null;
   routerUpstreamModel?: string | null;
@@ -214,16 +217,12 @@ export function routeComposerSelection(
     health.state === "QUARANTINED" ||
     health.state === "PERMANENTLY_INVALID";
 
-  const isRouter =
-    requested.providerId.toLowerCase() === "sairoute" ||
-    requested.providerId.toLowerCase() === "9router" ||
-    requested.providerId.toLowerCase() === "router";
-
-  const fallback = pickZaicodeFallbackModel(
-    view,
-    isRouter ? requested : requested.providerId,
-    now,
-  );
+  const level = requested.options?.reasoningLevel;
+  const fallback = pickZaicodeFallbackModel(view, requested, now, {
+    ...options?.requirements,
+    requiresToolCall: true,
+    requiresReasoning: options?.requirements?.requiresReasoning || (!!level && !isThoughtLevelOff(level)),
+  });
   const route = resolveProviderQuotaRoute({ requested, fallback, now });
 
   if (routeIsUnhealthy && !route.fallback && fallback) {

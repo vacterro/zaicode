@@ -2,10 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   pickZaicodeFallbackModel,
-  isCandidateCapabilityCompatible,
   type FallbackView,
 } from "../src/zaicode/zaicodeModelFallback.js";
-import { pickZaicodeFallbackPool } from "@zcode/shared";
+import { checkModelRouteCapabilities, pickZaicodeFallbackRoute } from "@zcode/shared";
 import {
   computeZaicodeRepairedPayload,
   dispatchZaicodeReplayRecovery,
@@ -19,8 +18,6 @@ import {
 import {
   clearZaicodeRetrySafety,
   recordZaicodeInvalidRequestFailure,
-  zaicodeRecoveryClaimed,
-  releaseZaicodeRecovery,
 } from "../src/zaicode/zaicodeRetrySafety.js";
 
 function makeBrief(overrides: Partial<ZaicodeSessionBrief> = {}): ZaicodeSessionBrief {
@@ -67,33 +64,30 @@ test("Finding C: model-only route exclusion never reselects the failed route", (
     providers: [
       {
         providerId: "sairoute",
-        models: [
+        config: { api: { baseUrl: "https://api.tokenrouter.com/v1" } }, models: [
           { modelId: "SAIFREN", config: { properties: { supportsToolCall: true } } },
-          { modelId: "SAIOPP", config: { properties: { supportsToolCall: true } } },
+          { modelId: "deepseek/deepseek-v4.1-flash-1214-free", config: { properties: { supportsToolCall: true } } },
         ],
       },
     ],
   };
 
-  // 1. Bare model string "SAIFREN" (no slash) must exclude sairoute/SAIFREN and pick SAIOPP
-  const fallback = pickZaicodeFallbackModel(view, "SAIFREN", 1000, ["SAIFREN", "SAIOPP"]);
+  // 1. Bare model string "SAIFREN" (no slash) must exclude sairoute/SAIFREN and pick the next free model
+  const fallback = pickZaicodeFallbackModel(view, "SAIFREN", 1000);
   assert.ok(fallback !== null);
-  assert.equal(fallback.modelId, "SAIOPP", "Must not reselect excluded SAIFREN model");
+  assert.equal(fallback.modelId, "deepseek/deepseek-v4.1-flash-1214-free", "Must not reselect excluded SAIFREN model");
   assert.equal(fallback.providerId, "sairoute");
 
   // 2. Object with only modelId must also exclude SAIFREN
-  const fallbackObj = pickZaicodeFallbackModel(view, { modelId: "SAIFREN" }, 1000, ["SAIFREN", "SAIOPP"]);
+  const fallbackObj = pickZaicodeFallbackModel(view, { modelId: "SAIFREN" }, 1000);
   assert.ok(fallbackObj !== null);
-  assert.equal(fallbackObj.modelId, "SAIOPP");
+  assert.equal(fallbackObj.modelId, "deepseek/deepseek-v4.1-flash-1214-free");
 
-  // 3. pickZaicodeFallbackPool directly with excludeModelId
-  const poolFallback = pickZaicodeFallbackPool(
-    view.providers,
-    ["SAIFREN", "SAIOPP"],
-    { excludeModelId: "SAIFREN", now: 1000 },
-  );
+  // 3. the shared picker directly; a model id with a slash of its own is not a provider/model pair
+  const poolFallback = pickZaicodeFallbackRoute(view, { exclude: { modelId: "SAIFREN" }, now: 1000 });
   assert.ok(poolFallback !== null);
-  assert.equal(poolFallback.modelId, "SAIOPP");
+  assert.equal(poolFallback.modelId, "deepseek/deepseek-v4.1-flash-1214-free");
+  assert.equal(pickZaicodeFallbackModel(view, "deepseek/deepseek-v4.1-flash-1214-free", 1000), null);
 });
 
 test("Finding B: capability-incompatible fallback is rejected, compatible accepted", () => {
@@ -101,9 +95,9 @@ test("Finding B: capability-incompatible fallback is rejected, compatible accept
     providers: [
       {
         providerId: "sairoute",
-        models: [
+        config: { api: { baseUrl: "https://api.tokenrouter.com/v1" } }, models: [
           {
-            modelId: "TEXT_ONLY_MODEL",
+            modelId: "TEXT_ONLY_MODEL-free",
             config: {
               properties: {
                 supportsToolCall: false,
@@ -112,7 +106,7 @@ test("Finding B: capability-incompatible fallback is rejected, compatible accept
             },
           },
           {
-            modelId: "TOOL_CAPABLE_MODEL",
+            modelId: "deepseek/deepseek-v4.1-flash-1214-free",
             config: {
               properties: {
                 supportsToolCall: true,
@@ -127,12 +121,12 @@ test("Finding B: capability-incompatible fallback is rejected, compatible accept
 
   // 1. Candidate compatibility check
   assert.equal(
-    isCandidateCapabilityCompatible(view.providers[0]!.models[0]!, { requiresToolCall: true }),
+    checkModelRouteCapabilities(view.providers[0]!.models[0]!, { requiresToolCall: true }),
     false,
     "Text-only model must not satisfy requiresToolCall",
   );
   assert.equal(
-    isCandidateCapabilityCompatible(view.providers[0]!.models[1]!, { requiresToolCall: true }),
+    checkModelRouteCapabilities(view.providers[0]!.models[1]!, { requiresToolCall: true }),
     true,
     "Tool capable model must satisfy requiresToolCall",
   );
@@ -142,20 +136,19 @@ test("Finding B: capability-incompatible fallback is rejected, compatible accept
     view,
     undefined,
     1000,
-    ["TEXT_ONLY_MODEL", "TOOL_CAPABLE_MODEL"],
     { requiresToolCall: true },
   );
   assert.ok(picked !== null);
-  assert.equal(picked.modelId, "TOOL_CAPABLE_MODEL", "Must skip incompatible model and pick tool-capable model");
+  assert.equal(picked.modelId, "deepseek/deepseek-v4.1-flash-1214-free", "Must skip incompatible model and pick tool-capable model");
 
   // 3. If no models meet requirements across all providers, returns null
   const viewOnlyIncompatible: FallbackView = {
     providers: [
       {
         providerId: "sairoute",
-        models: [
+        config: { api: { baseUrl: "https://api.tokenrouter.com/v1" } }, models: [
           {
-            modelId: "TEXT_ONLY_MODEL",
+            modelId: "TEXT_ONLY_MODEL-free",
             config: {
               properties: {
                 supportsToolCall: false,
@@ -171,7 +164,6 @@ test("Finding B: capability-incompatible fallback is rejected, compatible accept
     viewOnlyIncompatible,
     undefined,
     1000,
-    undefined,
     { requiresToolCall: true },
   );
   assert.equal(none, null, "Must return null when all candidate routes are capability-incompatible");

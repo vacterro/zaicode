@@ -1,4 +1,4 @@
-import { openProviderQuotaCircuit, recordRouteFailure, recordUnattributedFailure, classifyProviderFailure, isProviderQuotaExhaustionClass, type ProviderCircuitScope } from "@zcode/shared";
+import { openProviderQuotaCircuit, recordRouteFailure, recordUnattributedFailure, classifyProviderFailure, isProviderQuotaExhaustionClass, providerQuotaCircuitScope } from "@zcode/shared";
 import { ModelErrorCode, ModelFailureReason, type Logger } from "@zcode/contracts";
 import { isProviderBusinessError, PROVIDER_BUSINESS_FALLBACK_MESSAGE } from "./model-execution.js";
 import { findProviderBusinessError, type ClassifiedModelFailure } from "./failure-classifier.js";
@@ -74,24 +74,10 @@ function noteProviderQuotaCircuit(
 
   if (!isQuota) return;
 
-  const isRouterCombo =
-    (modelId === "SAIOPP" || modelId === "SAIFREN") &&
-    (providerId.toLowerCase() === "sairoute" ||
-      providerId.toLowerCase() === "9router" ||
-      providerId.toLowerCase() === "router");
-
-  const isRouterOutage =
-    classification === "PROVIDER_UNAVAILABLE" || classification === "PROVIDER_OVERLOADED";
-
-  const scope: ProviderCircuitScope =
-    !isRouterOutage && (classification === "MODEL_QUOTA_EXHAUSTED" || isRouterCombo)
-      ? "MODEL_SCOPE"
-      : "PROVIDER_SCOPE";
-
   openProviderQuotaCircuit({
     providerId,
     modelId,
-    scope,
+    scope: providerQuotaCircuitScope({ providerId, modelId, classification }),
     classification,
     now: Date.now(),
     reason: failure.message.slice(0, 120),

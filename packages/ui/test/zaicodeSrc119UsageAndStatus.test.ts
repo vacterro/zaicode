@@ -21,7 +21,6 @@ import {
   openProviderQuotaCircuit,
   resetProviderQuotaCircuits,
   resolveProviderQuotaRoute,
-  pickZaicodeFallbackPool,
   providerQuotaCircuit,
 } from "@zcode/shared";
 import { pickZaicodeFallbackModel } from "../src/zaicode/zaicodeModelFallback.js";
@@ -132,41 +131,37 @@ test("Usage page, sidebar and close are explicit modes; the sidebar shortcut tog
   assert.equal(useZaicodeUsage.getState().mode, "closed");
 });
 
-test("quota fallback chooses SAIFREN ahead of paid preferences and skips every held provider", () => {
+test("quota fallback takes free models only and skips every held provider", () => {
   const now = Date.now();
   const providers = [
     { providerId: "paid", models: [{ modelId: "paid-model" }] },
-    { providerId: "pool", models: [{ modelId: "SAIFREN" }] },
-    { providerId: "reserve", models: [{ modelId: "SAIOPP" }] },
+    { providerId: "pool", config: { api: { baseUrl: "https://api.tokenrouter.com/v1" } }, models: [{ modelId: "deepseek/deepseek-v4.1-flash-1214-free", config: { properties: { supportsToolCall: true } } }] },
+    { providerId: "own", models: [{ modelId: "SAIOPP" }] },
+    { providerId: "reserve", config: { api: { baseUrl: "https://api.tokenrouter.com/v1" } }, models: [{ modelId: "deepseek/deepseek-v4.1-flash-1214-free", config: { properties: { supportsToolCall: true } } }] },
   ];
   const view = { providers, preferredSelection: { providerId: "paid", modelId: "paid-model" } };
   assert.deepEqual(pickZaicodeFallbackModel(view, "glm", now), {
     providerId: "pool",
-    modelId: "SAIFREN",
+    modelId: "deepseek/deepseek-v4.1-flash-1214-free",
   });
   openProviderQuotaCircuit({ providerId: "pool", now });
   assert.deepEqual(pickZaicodeFallbackModel(view, "glm", now), {
     providerId: "reserve",
-    modelId: "SAIOPP",
-  });
-  assert.deepEqual(pickZaicodeFallbackPool(providers, undefined, { now }), {
-    providerId: "reserve",
-    modelId: "SAIOPP",
+    modelId: "deepseek/deepseek-v4.1-flash-1214-free",
   });
   openProviderQuotaCircuit({ providerId: "glm", now });
   const requested = { providerId: "glm", modelId: "GLM" };
   assert.equal(
     resolveProviderQuotaRoute({
       requested,
-      fallback: { providerId: "pool", modelId: "SAIFREN" },
+      fallback: { providerId: "pool", modelId: "deepseek/deepseek-v4.1-flash-1214-free" },
       now,
     }).fallback,
     false,
     "a held fallback is never dispatched",
   );
   openProviderQuotaCircuit({ providerId: "reserve", now });
-  openProviderQuotaCircuit({ providerId: "paid", now });
-  assert.equal(pickZaicodeFallbackModel(view, "glm", now), null);
+  assert.equal(pickZaicodeFallbackModel(view, "glm", now), null, "paid and own stay untouched");
 });
 
 test("a quota circuit releases at its advertised reset and repeated exhaustion backs off", () => {
@@ -196,7 +191,7 @@ test("a replayed old quota error cannot renew the circuit or double its backoff"
   assert.equal(providerQuotaCircuit("glm", first.until + 3)?.failures, 2);
 });
 
-test("any provider's proven quota can switch to SAIFREN; tool and network text cannot close a route", () => {
+test("any provider's proven quota can switch to trusted DeepSeek; tool and network text cannot close a route", () => {
   const now = Date.now();
   const error: SessionErrorInfo = {
     code: "USAGE_LIMIT", message: "Plan usage limit reached", at: now,
@@ -207,10 +202,10 @@ test("any provider's proven quota can switch to SAIFREN; tool and network text c
   assert.equal(composerQuotaFailureKind({ ...error, source: "tool" }, null), null);
   assert.equal(composerQuotaFailureKind({ ...error, source: "network" }, null), null);
   noteComposerQuotaExhaustion({ providerId: error.attribution!.providerId, kind, now, failedAt: error.at, failureId: "ag-error" });
-  const view = { providers: [{ providerId: "pool", models: [{ modelId: "SAIFREN" }] }] };
+  const view = { providers: [{ providerId: "pool", config: { api: { baseUrl: "https://api.tokenrouter.com/v1" } }, models: [{ modelId: "deepseek/deepseek-v4.1-flash-1214-free", config: { properties: { supportsToolCall: true } } }] }] };
   const route = routeComposerSelection({ providerId: "antigravity", modelId: "paid" }, view, now);
   assert.equal(route.fallback, true);
-  assert.deepEqual(route.selection, { providerId: "pool", modelId: "SAIFREN" });
+  assert.deepEqual(route.selection, { providerId: "pool", modelId: "deepseek/deepseek-v4.1-flash-1214-free" });
   assert.equal(isZaicodeAutoRetryableError(error), false, "the exhausted route stays blocked");
   assert.equal(isZaicodeAutoRetryableError(error, true), true, "a different usable selection may resume automatically");
   assert.equal(providerQuotaCircuit("pool", now), null, "the failed route's error never fences SAIFREN");

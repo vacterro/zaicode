@@ -197,9 +197,10 @@ test("R09 & R10: Fallback excludes exact composite route but allows healthy sibl
     providers: [
       {
         providerId: "sairoute",
-        models: [
+        config: { api: { baseUrl: "https://api.tokenrouter.com/v1" } }, models: [
           { modelId: "SAIFREN" },
           { modelId: "SAIOPP" },
+          { modelId: "deepseek/deepseek-v4.1-flash-1214-free", config: { properties: { supportsToolCall: true } } },
         ],
       },
       {
@@ -213,13 +214,12 @@ test("R09 & R10: Fallback excludes exact composite route but allows healthy sibl
   const picked = pickZaicodeFallbackModel(view, "sairoute/SAIFREN", now);
   assert.ok(picked !== null);
   assert.equal(picked.providerId, "sairoute");
-  assert.equal(picked.modelId, "SAIOPP", "Must select healthy sibling model under same provider");
+  assert.equal(picked.modelId, "deepseek/deepseek-v4.1-flash-1214-free", "Must select the healthy free sibling under the same provider");
   assert.notEqual(picked.modelId, "SAIFREN", "Must exclude exhausted failed route");
 });
 
 test("R18, R19 & R20: SessionsIndexStore generational terminal binding suppresses remount storm and recovers on upgrade", async () => {
   const store = new SessionsIndexStore();
-  let frameListener: ((frame: any) => void) | null = null;
   let faultListener: ((fault: any) => void) | null = null;
   let subscribeCallCount = 0;
 
@@ -247,12 +247,7 @@ test("R18, R19 & R20: SessionsIndexStore generational terminal binding suppresse
       },
     }),
     unsubscribe: async () => {},
-    onFrame: (listener) => {
-      frameListener = listener;
-      return () => {
-        frameListener = null;
-      };
-    },
+    onFrame: () => () => {},
     onAssemblyFault: (listener) => {
       faultListener = listener;
       return () => {
@@ -533,7 +528,7 @@ test("Section 4 RED/GREEN: delayed Host dispatch + watchdog timeout prevents dup
   }
 });
 
-test("Section 5: ConversationProjectionStore terminal schema mismatch suppresses reconnect storm and recovers on upgrade", async () => {
+test("Section 5: ConversationProjectionStore terminal schema mismatch suppresses reconnect storm and recovers on upgrade", async (t) => {
   let subscribeCount = 0;
   const mockTransport: ConversationTransport = {
     subscribe: async () => {
@@ -579,6 +574,7 @@ test("Section 5: ConversationProjectionStore terminal schema mismatch suppresses
   };
 
   const store = new ConversationProjectionStore("v4/conversation/sess_conv_1", mockTransport);
+  t.after(() => store.close());
   await store.connect();
   assert.equal(subscribeCount, 1);
   assert.equal(store.getState().status, "live");
@@ -732,7 +728,7 @@ test("Section 3 RED Control: Old owner cleanup with stale leaseId must NOT erase
   assert.equal(isHostExecutionInFlight(projectKey), false, "Matching cleanup releases lease");
 });
 
-test("Section 5 RED Control: Explicit runtimeUpgraded with incompatible frames remains safely terminal", async () => {
+test("Section 5 RED Control: Explicit runtimeUpgraded with incompatible frames remains safely terminal", async (t) => {
   let faultCallback: ((fault: any) => void) | null = null;
   const mockTransport: ConversationTransport = {
     subscribe: async () => ({
@@ -776,6 +772,7 @@ test("Section 5 RED Control: Explicit runtimeUpgraded with incompatible frames r
   };
 
   const store = new ConversationProjectionStore("v4/conversation/sess_incompat", mockTransport);
+  t.after(() => store.close());
   await store.connect();
 
   // Set terminal failure

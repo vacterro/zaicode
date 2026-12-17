@@ -1,6 +1,8 @@
 import {
   fixedEnabledReasoningLevel,
   isThoughtLevelOff,
+  isZaicodeFreeModel,
+  isZaicodeTrustedFreeRoute,
   strongestThinkingLevel,
 } from "@zcode/shared/model-selection";
 import {
@@ -78,7 +80,14 @@ export function resolveInitialModelSelection(input: {
   }
 
   // 仅用于全新草稿的 Host 初始推荐；历史未绑定状态不能进入这个初始化分支。
-  const preferred = registryFallback(input.registry, (id) => !isDeferredDefaultProvider(id));
+  // ZAICODE: nobody chose this model, so it must not be one that costs money while a free one is listed.
+  // The operator's direct free route comes first; a model that only sounds free is a second choice.
+  const free = isZaicodeProductMode()
+    ? (registryFallback(input.registry, () => true, isZaicodeTrustedFreeRoute) ??
+      registryFallback(input.registry, () => true, (_, modelId) => isZaicodeFreeModel(modelId)))
+    : undefined;
+  const preferred =
+    free ?? registryFallback(input.registry, (id) => !isDeferredDefaultProvider(id));
   if (preferred) return preferred;
   if (configured) return { source: "configured-default", selection: freezeSelection(configured) };
   return registryFallback(input.registry, () => true) ?? { source: "none" };
@@ -87,11 +96,13 @@ export function resolveInitialModelSelection(input: {
 function registryFallback(
   registry: ProviderRegistryView,
   accept: (providerId: string) => boolean,
+  acceptModel: (provider: ProviderRegistryView["providers"][number], modelId: string) => boolean = () => true,
 ): InitialModelSelectionResolution | undefined {
   for (const provider of registry.providers) {
     if (!accept(provider.providerId)) continue;
     if (provider.config.visibility === "hidden") continue;
     for (const model of provider.models) {
+      if (!acceptModel(provider, model.modelId)) continue;
       const selection = completeNewModelSelection(registry, {
         providerId: provider.providerId,
         modelId: model.modelId,

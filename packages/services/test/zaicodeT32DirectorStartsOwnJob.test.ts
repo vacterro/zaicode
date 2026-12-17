@@ -58,6 +58,7 @@ async function jobHarness() {
       workspacePath: `C:\\zaicode\\${workspaceKey}`,
       agentId: agent.id,
       title: "DIRECT REVIEW",
+      auditMetadata: { campaignId: "director", waveId: "core", attempt: 1, directorMirror: true },
       instructions: "Review.",
     });
   return {

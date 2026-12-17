@@ -25,7 +25,8 @@ function failedFact(over: Partial<ConversationTelemetryFact> = {}): Conversation
     status: "model_request_failed",
     requestId: "req-1",
     providerId: "saifren",
-    modelId: "saifren-fast",
+    // A paid model: its proven exhaustion closes the provider (T-52 scopes free models alone).
+    modelId: "vendor-fast",
     transport: "http",
     attempt: 3,
     maxAttempts: 3,
@@ -130,4 +131,11 @@ test("T-168: the provider status code rides the reason so the hold is traceable"
   resetProviderQuotaCircuits();
   noteProviderQuotaCircuitFromFact(failedFact({ statusCode: 429 }), NOW);
   assert.equal(providerQuotaCircuit("saifren", NOW)?.reason, "rate_limited (429)");
+});
+
+test("T-52: a free model's proven exhaustion holds that model only, its free neighbour stays open", () => {
+  resetProviderQuotaCircuits();
+  assert.equal(noteProviderQuotaCircuitFromFact(failedFact({ modelId: "saifren-fast" }), NOW), true);
+  assert.ok(providerQuotaCircuit("saifren", "saifren-fast", NOW), "the spent free model is held");
+  assert.equal(providerQuotaCircuit("saifren", "other-model:free", NOW), null);
 });

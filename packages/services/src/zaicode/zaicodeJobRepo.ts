@@ -506,16 +506,27 @@ export class ZaicodeJobRepo {
     return row.count;
   }
 
-  listEligible(workspaceKey: string, limit: number): ZaicodeJob[] {
+  // 分页越过被限流的任务；空闲位用完立即停止，不必加载整个队列。
+  *eligibleCandidates(workspaceKey: string): Generator<ZaicodeJob> {
+    const pageSize = 32;
+    for (let offset = 0; ; offset += pageSize) {
+      const page = this.listEligible(workspaceKey, pageSize, offset);
+      if (!page.length) return;
+      yield* page;
+      if (page.length < pageSize) return;
+    }
+  }
+
+  listEligible(workspaceKey: string, limit: number, offset = 0): ZaicodeJob[] {
     if (limit <= 0) return [];
     const rows = this.getDatabase()
       .prepare(
         `SELECT * FROM zaicode_jobs
          WHERE workspace_key = @workspaceKey AND status IN ('queued','ready')
          ORDER BY priority DESC, sort_order ASC, created_at ASC
-         LIMIT @limit`,
+         LIMIT @limit OFFSET @offset`,
       )
-      .all({ workspaceKey, limit }) as unknown as ZaicodeJobRow[];
+      .all({ workspaceKey, limit, offset }) as unknown as ZaicodeJobRow[];
     return rows.flatMap((row) => {
       const result = rowToJob(row);
       return "job" in result ? [result.job] : [];
@@ -631,6 +642,8 @@ export class ZaicodeJobRepo {
     runId: string;
     hostId: string;
     now: number;
+    expectedAttempt?: number;
+    continueSessionId?: string;
     maxGlobalConcurrency?: number;
     maxWorkspaceConcurrency?: number;
     maxBatchConcurrency?: number;
@@ -641,6 +654,8 @@ export class ZaicodeJobRepo {
       runId: params.runId,
       hostId: params.hostId,
       now: params.now,
+      expectedAttempt: params.expectedAttempt ?? null,
+      continueSessionId: params.continueSessionId ?? null,
       maxGlobalConcurrency: params.maxGlobalConcurrency ?? null,
       maxWorkspaceConcurrency: params.maxWorkspaceConcurrency ?? null,
       maxBatchConcurrency: params.maxBatchConcurrency ?? null,
@@ -655,14 +670,15 @@ export class ZaicodeJobRepo {
           heartbeat_at = @now,
           started_at = @now,
           finished_at = NULL,
-          session_id = NULL,
+          session_id = @continueSessionId,
           actual_model_selection = NULL,
           result_summary = NULL,
           attempt = attempt + 1,
           error = NULL,
           updated_at = @now
          WHERE job_id = @jobId 
-           AND status IN (${CLAIM_SQL})
+           AND (@continueSessionId IS NULL OR session_id = @continueSessionId)
+           AND status IN (${CLAIM_SQL}) AND (@expectedAttempt IS NULL OR attempt = @expectedAttempt)
            AND (CASE WHEN json_valid(audit_metadata_json) THEN COALESCE(json_extract(audit_metadata_json, '$.directorMirror'), 0) ELSE 0 END = 0 OR NOT EXISTS (
              SELECT 1 FROM zaicode_jobs other WHERE other.workspace_key = zaicode_jobs.workspace_key
                AND other.status IN ('running', 'waiting')
@@ -683,8 +699,8 @@ export class ZaicodeJobRepo {
     sessionId: string;
     actualModelSelection?: ModelSelection;
     now: number;
-  }): Promise<void> {
-    this.getDatabase()
+  }): Promise<boolean> {
+    const result = this.getDatabase()
       .prepare(
         `UPDATE zaicode_jobs SET
           session_id = @sessionId,
@@ -699,6 +715,7 @@ export class ZaicodeJobRepo {
         actualModelSelection: serializeModelSelection(params.actualModelSelection),
         now: params.now,
       });
+    return Number(result.changes) > 0;
   }
 
   /**
@@ -853,6 +870,48 @@ export class ZaicodeJobRepo {
       )
       .run({ hostId, now, reason });
     return Number(result.changes);
+  }
+
+  listInterruptedRuns(): ZaicodeJob[] {
+    const rows = this.getDatabase()
+      .prepare(
+        `SELECT * FROM zaicode_jobs
+         WHERE status = 'blocked' AND audit_metadata_json IS NULL
+           AND (error IN ('interrupted_by_restart','interrupted_by_shutdown') OR error GLOB 'recoverable: *')
+         ORDER BY priority DESC, sort_order ASC, created_at ASC`,
+      )
+      .all() as unknown as ZaicodeJobRow[];
+    return rows.flatMap((row) => {
+      const result = rowToJob(row);
+      return "job" in result ? [result.job] : [];
+    });
+  }
+
+  /**
+   * T52: a stopped run goes back to the queue WITH its session, which the next run continues, and
+   * with its reason, which the claim that starts it clears. attempt stays: it counts real runs.
+   */
+  requeueInterrupted(job: ZaicodeJob, now: number): boolean {
+    const result = this.getDatabase()
+      .prepare(
+        `UPDATE zaicode_jobs SET
+          status = 'queued', queued_at = @now, updated_at = @now,
+          started_at = NULL, finished_at = NULL, host_id = NULL, heartbeat_at = NULL
+         WHERE job_id = @jobId AND status IN (${RESUME_SQL}) AND audit_metadata_json IS NULL
+           AND attempt = @attempt AND error = @error AND updated_at = @updatedAt`,
+      )
+      .run({ jobId: job.id, now, attempt: job.attempt, error: job.error ?? null, updatedAt: job.updatedAt });
+    return Number(result.changes) > 0;
+  }
+
+  /** T52: why a queued job waits (its route is spent); the claim that starts it clears the note. */
+  noteWaiting(jobId: string, note: string, now: number): void {
+    this.getDatabase()
+      .prepare(
+        `UPDATE zaicode_jobs SET error = @note, updated_at = @now
+         WHERE job_id = @jobId AND status IN ('queued','ready') AND (error IS NULL OR error <> @note)`,
+      )
+      .run({ jobId, note, now });
   }
 
   /** 安全重排：仅在草稿/排队/就绪/阻塞集合内与相邻任务交换 sort_order。 */

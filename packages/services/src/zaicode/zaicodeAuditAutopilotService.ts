@@ -119,6 +119,7 @@ import {
   applyDirectorConfigUpdate,
   buildDirectorAuditGenerationInput,
   decideDirectorDispatch,
+  countGlobalOpenAuditIterations,
   reopenProjectForDirectorReview,
   readDirectorConclusionEvidence,
   reserveDirectorCallsOrStop,
@@ -611,7 +612,7 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
     }
     let value: number | null = null;
     try {
-      value = this.deps.readAdaptiveCapacity?.() ?? null;
+      value = this.deps.readAdaptiveCapacity?.(countGlobalOpenAuditIterations(this.deps.store, campaign)) ?? null;
     } catch {
       value = null;
     }
@@ -4829,6 +4830,7 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
             project,
             decisionId: sup.decisionId,
             saipenMission,
+            currentMission: await this.observeSaipenMission(campaign, project, at, { fresh: true }),
             at,
             setLifecycle: (p, s, m, t, o) => this.setProjectLifecycle(p, s, m, t, o),
           });

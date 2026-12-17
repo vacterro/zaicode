@@ -202,6 +202,8 @@ export interface ModelSelectionView extends Partial<EffectiveModelSelectionResul
   readonly revision: number;
   readonly providers: readonly ModelSelectionProviderView[];
   readonly preferredSelection?: ModelSelection;
+  /** ZAICODE: the operator's fallback order, read by `pickZaicodeFallbackRoute`. */
+  readonly fallbackSelections?: readonly ModelSelection[];
 }
 
 export class ProviderSettingsFacade {

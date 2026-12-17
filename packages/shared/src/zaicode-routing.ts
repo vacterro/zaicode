@@ -1,6 +1,7 @@
-import type { ModelSelection } from "./model-selection.js";
+import { isThoughtLevelOff, isZaicodeTrustedFreeRoute, type ModelSelection } from "./model-selection.js";
 import type { ZaicodeAgentRole } from "./zaicode-agents.js";
 import { providerQuotaCircuit } from "./provider-quota-circuit.js";
+import { getRouteHealth } from "./zaicode-router-circuit-breaker.js";
 
 /**
  * ZAICODE 路由抽象（handoff MILESTONE H）。
@@ -90,21 +91,9 @@ export function resolveZaicodRoutePlan(input: ZaicodeRoutePlanInput): ZaicodeRou
 /** 队列/派发失败原因的统一投影；路由未解析时返回稳定分类文本。 */
 export function describeZaicodRouteFailure(plan: ZaicodeRoutePlan, agentName: string): string {
   if (plan.failureClassification === "none") return "";
-  return `route-unresolved: agent '${agentName}' has no model pool selected (pick a pool such as SAIRoute / SAIFREN in the agent editor)`;
+  return `route-unresolved: agent '${agentName}' has no usable model selected`;
 }
 
-/**
- * Operator-preferred failover priority for ZAICODE operational routing:
- * OpenCode Go -> SAIOPP -> SAIFREN.
- */
-export const ZAICODE_FAILOVER_POOL_ORDER = ["SAIOPP", "SAIFREN"] as const;
-
-/**
- * SRC-038: an agent without a pool used to fail with `route-unresolved`. A
- * hit-and-go agent should just run, so it borrows ZAICODE's free pool
- * (SAIFREN on the SAIRoute provider, then SAIOPP); only a machine without
- * any pool still fails.
- */
 export interface FallbackRouteCapabilityRequirements {
   readonly requiresToolCall?: boolean;
   readonly requiresImage?: boolean;
@@ -116,7 +105,27 @@ export interface FallbackRouteCapabilityRequirements {
   readonly minContextWindow?: number;
 }
 
-function checkModelRouteCapabilities(
+/** How many fallback models the operator can line up, tried from the first to the last. */
+export const ZAICODE_FALLBACK_LEVELS = 3;
+
+export interface ZaicodeFallbackView {
+  readonly providers: readonly {
+    readonly providerId: string;
+    readonly config?: { readonly api?: { readonly baseUrl?: string | null } | null };
+    readonly providerName?: string | null | undefined;
+    readonly models: readonly { readonly modelId: string; readonly config?: any }[];
+  }[];
+  /** The operator's own fallback order; absent or empty means "any free model". */
+  readonly fallbackSelections?: readonly { readonly providerId: string; readonly modelId: string }[];
+}
+
+/** A failed route: a whole provider, one model of it, or a model wherever it is listed. */
+export interface ZaicodeFailedRoute {
+  readonly providerId?: string;
+  readonly modelId?: string;
+}
+
+export function checkModelRouteCapabilities(
   model: { readonly modelId: string; readonly config?: any },
   requirements?: FallbackRouteCapabilityRequirements,
 ): boolean {
@@ -125,7 +134,7 @@ function checkModelRouteCapabilities(
   const specs = model.config?.optionSpecs;
   if (requirements.requiresToolCall && props?.supportsToolCall !== true) return false;
   if (requirements.requiresJsonSchema && props?.supportsJsonSchemaOutput !== true) return false;
-  if (requirements.minContextWindow && (typeof props?.contextWindow !== "number" || props.contextWindow < requirements.minContextWindow)) return false;
+  if (requirements.minContextWindow && (!Number.isFinite(props?.contextWindow) || props.contextWindow < requirements.minContextWindow)) return false;
   if (requirements.requiresImage && props?.inputFormat?.supportsImage !== true) return false;
   if (requirements.requiresVideo && props?.inputFormat?.supportsVideo !== true) return false;
   if (requirements.requiresAudio && props?.inputFormat?.supportsAudio !== true) return false;
@@ -133,58 +142,52 @@ function checkModelRouteCapabilities(
   if (requirements.requiresReasoning) {
     const levels = specs?.reasoningLevel?.values;
     if (!Array.isArray(levels) || levels.length === 0) return false;
-    const hasThinking = levels.some((lvl: string) => lvl !== "off" && lvl !== "none" && lvl !== "disabled");
+    const hasThinking = levels.some((lvl: string) => typeof lvl === "string" && !!lvl.trim() && !isThoughtLevelOff(lvl));
     if (!hasThinking) return false;
   }
   return true;
 }
 
-export function pickZaicodeFallbackPool(
-  providers: readonly {
-    providerId: string;
-    providerName?: string | null | undefined;
-    models: readonly { modelId: string; config?: any }[];
-  }[],
-  pools: readonly string[] = ["SAIFREN", "SAIOPP"],
+/** A saved list restricts the search. Every automatic send needs tools. */
+export function pickZaicodeFallbackRoute(
+  view: ZaicodeFallbackView | null | undefined,
   options: {
-    excludeProviderId?: string;
-    excludeModelId?: string;
-    excludeRoute?: { providerId: string; modelId?: string };
+    exclude?: ZaicodeFailedRoute;
     requirements?: FallbackRouteCapabilityRequirements;
     now?: number;
   } = {},
 ): { providerId: string; modelId: string } | null {
+  if (!view) return null;
   const now = options.now ?? Date.now();
-  const excludeProviderId = options.excludeRoute?.providerId ?? options.excludeProviderId;
-  const excludeModelId = options.excludeRoute?.modelId ?? options.excludeModelId;
-
-  const ordered = providers
-    .filter((provider) => {
-      // If the entire provider is excluded and no specific model was excluded, exclude it
-      if (provider.providerId === excludeProviderId && !excludeModelId) {
-        return false;
-      }
-      // Check if provider-wide circuit is open
-      return !providerQuotaCircuit(provider.providerId, now);
-    })
-    .sort(
-      (left, right) =>
-        Number(right.providerName === "SAIRoute") - Number(left.providerName === "SAIRoute"),
-    );
-
-  for (const pool of pools) {
-    const provider = ordered.find((candidate) => {
-      // Skip if this exact (providerId, modelId) is excluded, or if modelId matches regardless of providerId when excludeProviderId is unset
-      if ((!excludeProviderId || candidate.providerId === excludeProviderId) && pool === excludeModelId) {
-        return false;
-      }
-      // Skip if this specific model circuit is open
-      if (providerQuotaCircuit(candidate.providerId, pool, now)) {
-        return false;
-      }
-      return candidate.models.some((model) => model.modelId === pool && checkModelRouteCapabilities(model, options.requirements));
-    });
-    if (provider) return { providerId: provider.providerId, modelId: pool };
+  const { exclude } = options;
+  const failed = (providerId: string, modelId: string): boolean =>
+    Boolean(exclude?.providerId || exclude?.modelId) &&
+    (!exclude?.providerId || exclude.providerId === providerId) &&
+    (!exclude?.modelId || exclude.modelId === modelId);
+  // 重放时没有可靠的实时令牌数，保守地保留原路由已知的上下文容量。
+  const previous = view.providers.find((entry) => entry.providerId === exclude?.providerId)
+    ?.models.find((entry) => entry.modelId === exclude?.modelId);
+  const context = previous?.config?.properties?.contextWindow;
+  const requirements = {
+    ...options.requirements,
+    requiresToolCall: true,
+    minContextWindow: options.requirements?.minContextWindow ?? (Number.isFinite(context) ? context : 0),
+  };
+  const candidates = view.fallbackSelections?.length
+    ? view.fallbackSelections
+    : view.providers.flatMap(({ providerId, models }) =>
+        models.map(({ modelId }) => ({ providerId, modelId })),
+      );
+  for (const { providerId, modelId } of candidates) {
+    if (failed(providerId, modelId)) continue;
+    const provider = view.providers.find((entry) => entry.providerId === providerId);
+    if (!provider || !isZaicodeTrustedFreeRoute(provider, modelId)) continue;
+    const model = provider.models.find((entry) => entry.modelId === modelId);
+    if (!model || providerQuotaCircuit(providerId, modelId, now)) continue;
+    if (!checkModelRouteCapabilities(model, requirements)) continue;
+    const { state } = getRouteHealth({ comboId: providerId, modelId }, now);
+    if (state !== "QUARANTINED" && state !== "PERMANENTLY_INVALID" && state !== "COOLDOWN")
+      return { providerId, modelId };
   }
   return null;
 }

@@ -40,6 +40,13 @@ import type {
 import type { ZaicodeJobRepo } from "./zaicodeJobRepo.js";
 import { cancelZaicodeJob, retainZaicodeCancellationFailure } from "./zaicodeJobCancellation.js";
 
+import {
+  isZaicodeJobAutoRecoverable,
+  isZaicodeQueueOwnedJob,
+  isZaicodeRecoverableRunError,
+  ZAICODE_JOB_RECOVERABLE_PREFIX,
+} from "./zaicodeJobRecovery.js";
+
 const MAX_CONCURRENCY_SETTING_KEY = "max_concurrency_per_workspace";
 /** 自动驾驶：入队 / 完成 / 恢复后自动按并发上限派发；默认开启，"0" 关闭。 */
 const AUTO_RUN_SETTING_KEY = "auto_run";
@@ -59,6 +66,7 @@ interface ZaicodeJobServiceDeps {
   canDispatch?: (job: ZaicodeJob) => boolean | Promise<boolean>;
   /** Optional batch capacity resolver; provides batch-level workerCapacity. */
   getBatchCapacity?: (batchId: string) => Promise<number | null | undefined> | number | null | undefined;
+  readCapacity?: (running: number, age: number) => Promise<number>;
   now?: () => number;
   logger?: { warn(message: string, error?: unknown): void };
   onJobsChanged?: () => void;
@@ -137,6 +145,7 @@ export class ZaicodeJobService implements IZaicodeJobService {
   /** 装配入口：迁移就绪、回收陈旧 running、启动执行心跳。 */
   async ensureReady(): Promise<void> {
     await this.ensureRepoReady();
+    if (this.heartbeatTimer) return;
     await this.reconcileStaleRuns();
     this.assertActive();
     this.startHeartbeat();
@@ -172,7 +181,6 @@ export class ZaicodeJobService implements IZaicodeJobService {
     if (this.heartbeatTimer) return;
     this.heartbeatTimer = setInterval(() => {
       try {
-        this.deps.repo.heartbeat(this.hostId, this.now());
         // Bounded reaper on the heartbeat this service already owns: startup reconcile alone left a
         // crashed/ungraceful host's row `running` (and holding a concurrency slot) until the next
         // start, which never comes if the app stays up (SRC-161:W2-001). Same owner, same timer,
@@ -274,7 +282,7 @@ export class ZaicodeJobService implements IZaicodeJobService {
    */
   private autoPump(workspaceKey: string): void {
     void this.getAutoRun()
-      .then((enabled) => (enabled ? this.pump(workspaceKey) : undefined))
+      .then((enabled) => (enabled ? this.pump(workspaceKey, true) : undefined))
       .catch((error: unknown) => this.log(`ZAICODE 自动派发失败: ${workspaceKey}`, error));
   }
 
@@ -287,7 +295,7 @@ export class ZaicodeJobService implements IZaicodeJobService {
    */
   private autoPumpAll(): void {
     void this.getAutoRun()
-      .then((enabled) => (enabled ? this.pumpAll() : undefined))
+      .then((enabled) => (enabled ? this.pumpAll(true) : undefined))
       .catch((error: unknown) => this.log("ZAICODE 自动派发失败（全局空闲槽）", error));
   }
 
@@ -305,7 +313,7 @@ export class ZaicodeJobService implements IZaicodeJobService {
     // forever, because nothing else re-pumps an existing backlog.
     if (enabled) {
       try {
-        await this.pumpAll();
+        await this.pumpAll(true);
       } catch (error) {
         this.log("ZAICODE 自动派发启用后唤醒失败", error);
       }
@@ -327,11 +335,11 @@ export class ZaicodeJobService implements IZaicodeJobService {
     return applied;
   }
 
-  async dispatch(jobId: string): Promise<ZaicodeJob | null> {
+  async dispatch(jobId: string, automatic = false): Promise<ZaicodeJob | null> {
     await this.ensureRepoReady();
     const current = await this.deps.repo.get(jobId);
     if (!current) throw new Error(`ZAICODE 任务不存在: ${jobId}`);
-    if (isZaicodeJobTerminal(current.status)) return current;
+    if (current.status !== "queued" && current.status !== "ready") return current;
     if (!(await this.isDispatchAllowed(current))) {
       return current;
     }
@@ -345,7 +353,13 @@ export class ZaicodeJobService implements IZaicodeJobService {
       );
     }
 
-    const globalLimit = await this.getGlobalConcurrency();
+    let globalLimit = await this.getGlobalConcurrency();
+    if (automatic && this.deps.readCapacity && isZaicodeQueueOwnedJob(current)) {
+      const running = this.deps.repo.countRunning();
+      const age = Math.max(0, this.now() - (current.queuedAt ?? current.createdAt));
+      globalLimit = Math.min(globalLimit, await this.deps.readCapacity(running, age));
+      if (running >= globalLimit) return current;
+    }
     const workspaceLimit = await this.getMaxConcurrency();
     let batchLimit: number | null | undefined;
     const batchId = current.auditMetadata?.batchId;
@@ -357,12 +371,36 @@ export class ZaicodeJobService implements IZaicodeJobService {
       }
     }
 
+    const executor = this.deps.getExecutor();
+    // T252: 旧队列残留的 session 不代表恢复授权；仅接受明确的中断原因。
+    const recovering = isZaicodeQueueOwnedJob(current) && (
+      current.error === "interrupted_by_restart" || current.error === "interrupted_by_shutdown" ||
+      current.error?.startsWith(ZAICODE_JOB_RECOVERABLE_PREFIX)
+    );
+    const continueSessionId = recovering ? current.sessionId : undefined;
+    if (executor?.routeHold) {
+      const hold = await executor.routeHold({ job: current, agent, continueSessionId })
+        .catch((error: unknown) => ({ reason: String(error) }));
+      if (hold) {
+        const note = recovering ? ZAICODE_JOB_RECOVERABLE_PREFIX + hold.reason : hold.reason;
+        this.deps.repo.noteWaiting(jobId, note, this.now());
+        return this.deps.repo.get(jobId);
+      }
+    }
+    this.assertActive();
+    if (automatic && (this.deps.repo.getSetting(AUTO_RUN_SETTING_KEY) === "0" ||
+      isZaicodeWorkspaceDisabled(normalizeZaicodeDisabledWorkspaces(
+        this.deps.repo.getSetting(ZAICODE_DISABLED_WORKSPACES_SETTING_KEY)), current.workspaceKey))) {
+      return this.deps.repo.get(jobId);
+    }
     const runId = randomUUID();
     const claimed = await this.deps.repo.claimForDispatch({
       jobId,
       runId,
       hostId: this.hostId,
       now: this.now(),
+      expectedAttempt: current.attempt,
+      continueSessionId,
       maxGlobalConcurrency: globalLimit,
       maxWorkspaceConcurrency: workspaceLimit,
       maxBatchConcurrency: batchLimit ?? undefined,
@@ -373,7 +411,6 @@ export class ZaicodeJobService implements IZaicodeJobService {
       return this.deps.repo.get(jobId);
     }
 
-    const executor = this.deps.getExecutor();
     if (!executor) {
       const blocked = await this.deps.repo.markBlocked({
         jobId,
@@ -387,7 +424,17 @@ export class ZaicodeJobService implements IZaicodeJobService {
     }
 
     try {
-      const handle = await executor({ job: claimed, agent });
+      const handle = await executor({
+        job: claimed,
+        agent,
+        continueSessionId,
+        bindSession: async (sessionId) => {
+          this.assertActive();
+          if (!(await this.deps.repo.attachSession({ jobId, runId, sessionId, now: this.now() }))) {
+            throw new Error("job_lease_lost");
+          }
+        },
+      });
       // cancel 可先于执行器返回。先登记 stop，再检查持久队列，避免迟到的会话逃过取消。
       if (handle.stop) this.runningHandles.set(jobId, { runId, stop: handle.stop });
       const accepted = await this.deps.repo.get(jobId);
@@ -420,6 +467,14 @@ export class ZaicodeJobService implements IZaicodeJobService {
         this.emitChanged();
         return this.deps.repo.get(jobId);
       }
+      if (isZaicodeQueueOwnedJob(claimed) && isZaicodeRecoverableRunError(message)) {
+        const blocked = await this.deps.repo.markBlocked({
+          jobId, runId, attempt: claimed.attempt, now: this.now(),
+          error: ZAICODE_JOB_RECOVERABLE_PREFIX + message,
+        });
+        this.emitChanged();
+        return blocked;
+      }
       await this.deps.repo.markTerminal({
         jobId,
         runId,
@@ -447,11 +502,13 @@ export class ZaicodeJobService implements IZaicodeJobService {
     await this.ensureRepoReady();
     const current = await this.deps.repo.get(jobId);
     if (!current || (current.status !== "queued" && current.status !== "ready")) return current;
+    // 只有审计及 Director 任务允许由专属所有者绕过队列自动运行开关。
+    if (isZaicodeQueueOwnedJob(current)) return current;
     if (isZaicodeWorkspaceDisabled(await this.getDisabledWorkspaces(), current.workspaceKey)) return current;
     return this.dispatch(jobId);
   }
 
-  async pump(workspaceKey: string): Promise<ZaicodeJob[]> {
+  async pump(workspaceKey: string, automatic = false): Promise<ZaicodeJob[]> {
     await this.ensureRepoReady();
     // A project the operator switched off is invisible to automatic work; its jobs wait.
     if (isZaicodeWorkspaceDisabled(await this.getDisabledWorkspaces(), workspaceKey)) return [];
@@ -464,14 +521,14 @@ export class ZaicodeJobService implements IZaicodeJobService {
       if (this.deps.repo.countRunning() >= globalLimit) break;
       if (this.deps.repo.countRunning(workspaceKey) >= limit) break;
       if (guard-- <= 0) break;
-      const candidates = this.deps.repo.listEligible(workspaceKey, 5);
-      if (candidates.length === 0) break;
+      const candidates = this.deps.repo.eligibleCandidates(workspaceKey);
       let dispatchedThisRound = false;
       for (const next of candidates) {
         if (this.deps.repo.countRunning() >= globalLimit) break;
         if (this.deps.repo.countRunning(workspaceKey) >= limit) break;
         if (!(await this.isDispatchAllowed(next))) continue;
-        const job = await this.dispatch(next.id);
+        if (next.auditMetadata?.directorMirror) continue;
+        const job = await this.dispatch(next.id, automatic);
         if (job?.status === "running") {
           dispatched.push(job);
           dispatchedThisRound = true;
@@ -483,7 +540,7 @@ export class ZaicodeJobService implements IZaicodeJobService {
     return dispatched;
   }
 
-  async pumpAll(): Promise<ZaicodeJob[]> {
+  async pumpAll(automatic = false): Promise<ZaicodeJob[]> {
     await this.ensureRepoReady();
     const globalLimit = await this.getGlobalConcurrency();
     const disabled = await this.getDisabledWorkspaces();
@@ -499,12 +556,13 @@ export class ZaicodeJobService implements IZaicodeJobService {
         if (isZaicodeWorkspaceDisabled(disabled, workspaceKey)) continue;
         const workspaceLimit = await this.getMaxConcurrency();
         if (this.deps.repo.countRunning(workspaceKey) >= workspaceLimit) continue;
-        const candidates = this.deps.repo.listEligible(workspaceKey, 5);
+        const candidates = this.deps.repo.eligibleCandidates(workspaceKey);
         for (const next of candidates) {
           if (this.deps.repo.countRunning() >= globalLimit) break;
           if (this.deps.repo.countRunning(workspaceKey) >= workspaceLimit) break;
           if (!(await this.isDispatchAllowed(next))) continue;
-          const job = await this.dispatch(next.id);
+          if (next.auditMetadata?.directorMirror) continue;
+          const job = await this.dispatch(next.id, automatic);
           if (job?.status === "running") {
             dispatched.push(job);
             dispatchedAny = true;
@@ -581,10 +639,24 @@ export class ZaicodeJobService implements IZaicodeJobService {
 
   async reconcileStaleRuns(): Promise<number> {
     await this.ensureRepoReady();
-    const reclaimed = this.deps.repo.reclaimStaleRunning(this.now(), HEARTBEAT_STALE_MS);
+    // 休眠或时钟跳变后先续本实例的租约，避免回收仍在执行的工作。重启后 hostId 必然不同。
+    const now = this.now();
+    this.deps.repo.heartbeat(this.hostId, now);
+    const reclaimed = this.deps.repo.reclaimStaleRunning(now, HEARTBEAT_STALE_MS);
     if (reclaimed > 0) {
       this.log(`ZAICODE 队列回收了 ${reclaimed} 个无心跳 running 任务 -> blocked`);
       this.emitChanged();
+    }
+    if (this.deps.getExecutor() && (await this.getAutoRun())) {
+      const disabled = await this.getDisabledWorkspaces();
+      this.assertActive();
+      for (const job of this.deps.repo.listInterruptedRuns()) {
+        if (isZaicodeWorkspaceDisabled(disabled, job.workspaceKey)) continue;
+        if (isZaicodeJobAutoRecoverable(job, this.now()) && this.deps.repo.requeueInterrupted(job, this.now())) {
+          this.emitChanged();
+        }
+      }
+      await this.pumpAll(true);
     }
     return reclaimed;
   }
@@ -660,6 +732,19 @@ export class ZaicodeJobService implements IZaicodeJobService {
    */
   async reportRunOutcome(input: ZaicodeJobRunOutcomeInput): Promise<ZaicodeJob | null> {
     await this.ensureRepoReady();
+    if (input.outcome === "failed" && input.error && isZaicodeRecoverableRunError(input.error)) {
+      const current = await this.deps.repo.get(input.jobId);
+      if (current && isZaicodeQueueOwnedJob(current)) {
+        const blocked = await this.deps.repo.markBlocked({
+          jobId: input.jobId, runId: input.runId, attempt: input.attempt,
+          error: ZAICODE_JOB_RECOVERABLE_PREFIX + input.error, now: this.now(),
+        });
+        if (this.runningHandles.get(input.jobId)?.runId === input.runId) this.runningHandles.delete(input.jobId);
+        this.emitChanged();
+        this.autoPumpAll();
+        return blocked;
+      }
+    }
     const write = await this.deps.repo.markTerminal({
       jobId: input.jobId,
       runId: input.runId,

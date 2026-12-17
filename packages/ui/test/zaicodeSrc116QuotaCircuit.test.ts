@@ -10,7 +10,7 @@ import {
   resolveProviderQuotaRoute,
   PROVIDER_QUOTA_CIRCUIT_DEFAULT_MS,
 } from "@zcode/shared";
-import { pickZaicodeFallbackPool } from "@zcode/shared";
+import { pickZaicodeFallbackRoute } from "@zcode/shared";
 
 /**
  * SRC-116 TRACK B: an exhausted paid route must stop being the route.
@@ -83,10 +83,10 @@ test("the circuit list is what a bug report exports", () => {
   assert.equal(open[1]?.reason, "plan limit reached");
 });
 
-test("the fallback pool the resolver reaches for is the one the product already ships", () => {
+test("the resolver reaches a trusted direct route", () => {
   const providers = [
     { providerId: "other", providerName: "Other", models: [{ modelId: "x" }] },
-    { providerId: "saifren-provider", providerName: "SAIRoute", models: [{ modelId: "SAIFREN" }] },
+    { providerId: "saifren-provider", providerName: "SAIRoute", config: { api: { baseUrl: "https://api.tokenrouter.com/v1" } }, models: [{ modelId: "deepseek/deepseek-v4.1-flash-1214-free", config: { properties: { supportsToolCall: true } } }] },
   ];
-  assert.deepEqual(pickZaicodeFallbackPool(providers), { providerId: "saifren-provider", modelId: "SAIFREN" });
+  assert.deepEqual(pickZaicodeFallbackRoute({ providers }), { providerId: "saifren-provider", modelId: "deepseek/deepseek-v4.1-flash-1214-free" });
 });

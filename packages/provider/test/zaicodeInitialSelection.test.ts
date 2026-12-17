@@ -66,3 +66,45 @@ test("upstream mode keeps registry order", () => {
     "account:zai-individual-coding-plan",
   );
 });
+
+test("ZAICODE: a model nobody chose is a free one, wherever the list puts it", () => {
+  const paidFirst = {
+    revision: 1,
+    providers: [
+      { providerId: "gateway", config: {}, models: [model("gpt-6-astra"), model("vendor/flash-free")] },
+    ],
+  } as unknown as ProviderRegistryView;
+  const pick = (zaicode: boolean, configuredDefault?: { providerId: string; modelId: string; options: { reasoningLevel: string } }) =>
+    withMode(zaicode, () => {
+      const result = resolveInitialModelSelection({ registry: paidFirst, configuredDefault });
+      return result.source !== "none" ? result.selection.modelId : null;
+    });
+  assert.equal(pick(true), "vendor/flash-free");
+  assert.equal(pick(false), "gpt-6-astra", "the upstream product keeps its own order");
+  assert.equal(
+    pick(true, { providerId: "gateway", modelId: "gpt-6-astra", options: { reasoningLevel: "high" } }),
+    "gpt-6-astra",
+    "the operator's own default is never replaced",
+  );
+});
+
+test("ZAICODE: the operator's direct free route goes before a model that only sounds free", () => {
+  const registry = {
+    revision: 1,
+    providers: [
+      { providerId: "gateway", config: {}, models: [model("vendor/flash-free")] },
+      {
+        providerId: "rc",
+        config: { api: { baseUrl: "https://api.runcomputer.id/v1" } },
+        models: [model("deepseek-v4.1-flash-1214-free")],
+      },
+      {
+        providerId: "run",
+        config: { api: { baseUrl: "https://api.tokenrouter.com/v1/" } },
+        models: [model("gpt-6-astra"), model("deepseek/deepseek-v4.1-flash-1214-free")],
+      },
+    ],
+  } as unknown as ProviderRegistryView;
+  const picked = withMode(true, () => resolveInitialModelSelection({ registry }));
+  assert.equal(picked.source !== "none" && `${picked.selection.providerId}/${picked.selection.modelId}`, "run/deepseek/deepseek-v4.1-flash-1214-free");
+});

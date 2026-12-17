@@ -15,6 +15,7 @@ import {
 import { openZaicodeWorkersPanel, useZaicodeWorkers } from "@/zaicode/zaicodeWorkers.js";
 import { ZaicodeDispatchSettings } from "./ZaicodeDispatchSettings.js";
 import { useZaicodeUiPrefs } from "@/zaicode/zaicodeUiPrefs.js";
+import { ZaicodeFallbackSettings } from "./ZaicodeFallbackSettings.js";
 import { ZaicodeRetrySettings } from "./ZaicodeRetrySettings.js";
 
 /**
@@ -364,6 +365,7 @@ export function ZaicodeWorkersSettings() {
       <WatchSettings />
       <CrashSettings />
       <ZaicodeRetrySettings />
+      <ZaicodeFallbackSettings />
       <ZaicodeDispatchSettings />
     </div>
   );

@@ -1091,7 +1091,6 @@ export async function dispatchBackgroundRecovery(options: DispatchBackgroundReco
           view && withoutZaicodeRefusedRoutes(view, brief.sessionId),
           exclude,
           Date.now(),
-          undefined,
           requirements,
         );
         if (fallback) {

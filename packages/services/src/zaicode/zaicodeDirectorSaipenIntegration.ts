@@ -21,6 +21,7 @@ import type {
 import {
   classifySaipenMissionDisposition,
   formatCompactSaipenMissionContext,
+  saipenMissionInputKeyPart,
 } from "./zaicodeSaipenMissionFormat.js";
 import type { ZaicodeResourceLeaseManager } from "./zaicodeDirectorResourceLease.js";
 import type { ZaicodeDirectorTelemetryCollector } from "./zaicodeDirectorTelemetry.js";
@@ -190,11 +191,24 @@ export async function acquireCorrectiveResourceLease(input: {
   project: ZaicodeAuditAutopilotProject;
   decisionId: string;
   saipenMission: ZaicodeSaipenMissionSnapshot | null;
+  currentMission: ZaicodeSaipenMissionSnapshot | null;
   at: string;
   setLifecycle: SetProjectLifecycleFn;
 }): Promise<{ ok: true; leaseId: string } | { ok: false; action: string }> {
   const { leases, campaign, project, decisionId, saipenMission, at, setLifecycle } = input;
-  const card = saipenMission?.ok ? saipenMission.missionCard : null;
+  // 检查源码或权限期间任务依赖可能变化；不能用旧决策写入新任务。
+  const current = input.currentMission;
+  const changed = JSON.stringify(saipenMissionInputKeyPart(saipenMission)) !==
+    JSON.stringify(saipenMissionInputKeyPart(current));
+  if (changed || (current?.governed && classifySaipenMissionDisposition(current).kind !== "RUNNABLE")) {
+    const reason = changed ? "mission dependencies or write scope changed" : "mission is no longer runnable";
+    setLifecycle(project, "WAITING_FOR_EXTERNAL_DEPENDENCY", reason, at, {
+      nextAction: "Recheck the current mission before dispatch",
+      blockerCode: "MISSION_CHANGED",
+    });
+    return { ok: false, action: `${project.projectName}: corrective dispatch deferred because ${reason}` };
+  }
+  const card = current?.ok ? current.missionCard : null;
   if (card && card.write_ownership.exclusive === false) {
     const detail =
       card.write_ownership.rejected_paths.length > 0

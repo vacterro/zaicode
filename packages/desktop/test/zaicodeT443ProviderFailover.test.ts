@@ -7,9 +7,7 @@ import {
   openProviderQuotaCircuit,
   providerQuotaCircuit,
   resetProviderQuotaCircuits,
-  resolveProviderQuotaRoute,
-  pickZaicodeFallbackPool,
-  ZAICODE_FAILOVER_POOL_ORDER,
+  pickZaicodeFallbackRoute,
 } from "@zcode/shared";
 import type { ConversationTelemetryFact } from "@zcode/shared/zcode-protocol-v4";
 import {
@@ -86,7 +84,7 @@ test("TEST-02: transient 429 without plan-exhaustion evidence is not falsely cla
   assert.equal(isProvenQuotaExhaustion(transientFact), false);
 });
 
-test("TEST-03: OpenCode Go exhausted, SAIOPP available -> automatic switch to SAIOPP", () => {
+test("TEST-03: OpenCode Go exhausted -> automatic switch to SAIFREN, never to the paid SAIOPP", () => {
   resetProviderQuotaCircuits();
 
   const openCodeGoFact: ConversationTelemetryFact = {
@@ -117,18 +115,18 @@ test("TEST-03: OpenCode Go exhausted, SAIOPP available -> automatic switch to SA
     {
       providerId: "sairoute",
       providerName: "SAIRoute",
-      models: [{ modelId: "SAIOPP" }, { modelId: "SAIFREN" }],
+      config: { api: { baseUrl: "https://api.tokenrouter.com/v1" } }, models: [{ modelId: "SAIOPP" }, { modelId: "deepseek/deepseek-v4.1-flash-1214-free", config: { properties: { supportsToolCall: true } } }],
     },
   ];
 
-  const fallback = pickZaicodeFallbackPool(providers, ZAICODE_FAILOVER_POOL_ORDER, {
-    excludeRoute: { providerId: "opencode-go-responses", modelId: "deepseek-v4.1-flash" },
+  const fallback = pickZaicodeFallbackRoute({ providers }, {
+    exclude: { providerId: "opencode-go-responses", modelId: "deepseek-v4.1-flash" },
     now: NOW,
   });
 
   assert.deepEqual(fallback, {
     providerId: "sairoute",
-    modelId: "SAIOPP",
+    modelId: "deepseek/deepseek-v4.1-flash-1214-free",
   });
 });
 
@@ -156,7 +154,7 @@ test("TEST-04: OpenCode Go exhausted, SAIOPP exhausted, SAIFREN available -> aut
 
   assert.ok(providerQuotaCircuit("opencode-go-responses", NOW));
   assert.ok(providerQuotaCircuit("sairoute", "SAIOPP", NOW));
-  assert.equal(providerQuotaCircuit("sairoute", "SAIFREN", NOW), null, "SAIFREN must remain available");
+  assert.equal(providerQuotaCircuit("sairoute", "deepseek/deepseek-v4.1-flash-1214-free", NOW), null, "SAIFREN must remain available");
 
   const providers = [
     {
@@ -167,18 +165,18 @@ test("TEST-04: OpenCode Go exhausted, SAIOPP exhausted, SAIFREN available -> aut
     {
       providerId: "sairoute",
       providerName: "SAIRoute",
-      models: [{ modelId: "SAIOPP" }, { modelId: "SAIFREN" }],
+      config: { api: { baseUrl: "https://api.tokenrouter.com/v1" } }, models: [{ modelId: "SAIOPP" }, { modelId: "deepseek/deepseek-v4.1-flash-1214-free", config: { properties: { supportsToolCall: true } } }],
     },
   ];
 
-  const fallback = pickZaicodeFallbackPool(providers, ZAICODE_FAILOVER_POOL_ORDER, {
-    excludeRoute: { providerId: "sairoute", modelId: "SAIOPP" },
+  const fallback = pickZaicodeFallbackRoute({ providers }, {
+    exclude: { providerId: "sairoute", modelId: "SAIOPP" },
     now: NOW,
   });
 
   assert.deepEqual(fallback, {
     providerId: "sairoute",
-    modelId: "SAIFREN",
+    modelId: "deepseek/deepseek-v4.1-flash-1214-free",
   });
 });
 
@@ -198,7 +196,7 @@ test("TEST-05: SAIOPP and SAIFREN share one SAIRoute providerId: exhaustion of o
   assert.ok(providerQuotaCircuit("sairoute", "SAIOPP", NOW));
 
   // SAIFREN circuit is closed (available)
-  assert.equal(providerQuotaCircuit("sairoute", "SAIFREN", NOW), null);
+  assert.equal(providerQuotaCircuit("sairoute", "deepseek/deepseek-v4.1-flash-1214-free", NOW), null);
 
   // Router-level query returns null (the router is still alive for other models)
   assert.equal(providerQuotaCircuit("sairoute", NOW), null);
@@ -217,6 +215,6 @@ test("TEST-06: router-wide outage correctly blocks both affected combos", () => 
 
   // Both combos are held due to provider-wide outage
   assert.ok(providerQuotaCircuit("sairoute", "SAIOPP", NOW));
-  assert.ok(providerQuotaCircuit("sairoute", "SAIFREN", NOW));
+  assert.ok(providerQuotaCircuit("sairoute", "deepseek/deepseek-v4.1-flash-1214-free", NOW));
   assert.ok(providerQuotaCircuit("sairoute", NOW));
 });

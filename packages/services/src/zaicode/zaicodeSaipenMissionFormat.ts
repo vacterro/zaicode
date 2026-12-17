@@ -231,6 +231,13 @@ export function saipenMissionInputKeyPart(
     saipenMission.missionCard?.ticket_id ?? null,
     saipenMission.missionCard?.phase ?? null,
     saipenMission.missionCard?.write_ownership.exclusive ?? null,
+    saipenMission.missionCard?.write_scope ?? [],
+    saipenMission.missionCard?.objective ?? null,
+    saipenMission.missionCard?.verify ?? null,
+    saipenMission.autonomy?.executable_work ?? null,
+    saipenMission.autonomy?.workable_work ?? [],
+    saipenMission.autonomy?.may_mutate ?? false,
+    saipenMission.autonomy?.requires_human ?? false,
     saipenMission.autonomy?.verdict ?? null,
     saipenMission.autonomy?.classification ?? null,
     saipenMission.autonomy?.actionable ?? null,
@@ -277,6 +284,9 @@ export function formatCompactSaipenMissionContext(
     lines.push(
       `SAIPEN routing: phase=${auto.phase ?? "unknown"} | active=${auto.active_work ?? "none"} | nextAction=${auto.next_action ?? "none"} | workable=${auto.workable_work.length} | mayMutate=${String(auto.may_mutate)} | requiresHuman=${String(auto.requires_human)} | blocker=${auto.state_blocker ?? "none"}`,
     );
+    if (auto.workable_work.length) {
+      lines.push(`Dependency-ready tasks in working order: ${auto.workable_work.join(", ").slice(0, 800)}. Selected: ${auto.executable_work ?? "none"}.`);
+    }
   }
   if (auth) {
     lines.push(

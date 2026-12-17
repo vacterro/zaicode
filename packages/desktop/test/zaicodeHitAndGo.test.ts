@@ -76,17 +76,17 @@ const agentWithoutPool = {
   updatedAt: 0,
 } as unknown as ZaicodeAgentDefinition;
 
-test("an agent without a pool runs on SAIFREN instead of failing with route-unresolved", async () => {
+test("an unconfigured agent runs on a trusted free tool route", async () => {
   const captured: Captured = {};
   const run = createZaicodeJobExecutor({
     resolveServices: () =>
       services(captured, [
-        { providerId: "sr", providerName: "SAIRoute", config: {}, models: [{ modelId: "SAIFREN", config: { optionSpecs: { reasoningLevel: { values: [] } } } }] },
+        { providerId: "sr", config: { api: { baseUrl: "https://api.tokenrouter.com/v1" } }, models: [{ modelId: "deepseek/deepseek-v4.1-flash-1214-free", config: { properties: { supportsToolCall: true }, optionSpecs: { reasoningLevel: { values: [] } } } }] },
       ]),
     logWarn: () => {},
   });
   await run({ job, agent: agentWithoutPool });
-  assert.deepEqual(captured.createTaskArgs?.modelSelection, { providerId: "sr", modelId: "SAIFREN" });
+  assert.deepEqual(captured.createTaskArgs?.modelSelection, { providerId: "sr", modelId: "deepseek/deepseek-v4.1-flash-1214-free" });
   assert.equal(captured.sendPromptArgs?.content, "/goal cc all");
 });
 
@@ -124,4 +124,32 @@ test("Solo SAIFREN agent receives the model's required reasoning default", async
 test("with no pool anywhere the old explanation still stops the run", async () => {
   const run = createZaicodeJobExecutor({ resolveServices: () => services({}, []), logWarn: () => {} });
   await assert.rejects(run({ job, agent: agentWithoutPool }), /route-unresolved/);
+});
+
+test("dispatch rechecks trusted route capabilities after queue preflight", async () => {
+  const captured: Captured = {};
+  const properties = { supportsToolCall: true };
+  const providers = [{
+    providerId: "sr",
+    config: { api: { baseUrl: "https://api.tokenrouter.com/v1" } },
+    models: [{ modelId: "deepseek/deepseek-v4.1-flash-1214-free", config: { properties } }],
+  }];
+  const run = createZaicodeJobExecutor({ resolveServices: () => services(captured, providers), logWarn: () => {} });
+  const request = { job, agent: agentWithoutPool };
+  assert.equal(await run.routeHold!(request), null);
+  properties.supportsToolCall = false;
+  assert.match((await run.routeHold!(request))!.reason, /no eligible trusted free route/);
+  await assert.rejects(run(request), /route_unavailable/);
+  assert.deepEqual(captured, {});
+});
+
+test("an interrupted raw command cannot create or adopt a replacement goal", async () => {
+  const captured: Captured = {};
+  const run = createZaicodeJobExecutor({ resolveServices: () => services(captured, []), logWarn: () => {} });
+  for (const instructions of ["", "cc", "/goal same objective"]) {
+    const request = { job: { ...job, instructions }, agent: agentWithoutPool, continueSessionId: "old" };
+    assert.match((await run.routeHold!(request))!.reason, /original goal generation unavailable/);
+    await assert.rejects(run(request), /original goal generation unavailable/);
+  }
+  assert.deepEqual(captured, {});
 });

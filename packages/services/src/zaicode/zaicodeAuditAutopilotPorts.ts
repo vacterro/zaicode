@@ -294,7 +294,7 @@ export interface ZaicodeAuditAutopilotDeps {
    * null sample means adaptive admission stays unlimited and the console must
    * say so instead of inventing a number.
    */
-  readAdaptiveCapacity?: () => number | null;
+  readAdaptiveCapacity?: (running: number) => number | null;
   now?: () => Date;
   logger?: { warn(message: string, error?: unknown): void; info?(message: string): void };
   /**

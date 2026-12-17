@@ -3,6 +3,7 @@ import { SUPPORTED_LOCALES } from "./locales.js";
 import { z } from "zod";
 import { REMOTE_ASSET_INSTALL_MODES } from "./remoteAssetInstallMode.js";
 import { isKnownRemoteResourcePackageId } from "./remoteResourcePackages.js";
+import { ZAICODE_FALLBACK_LEVELS } from "./zaicode-routing.js";
 import { wslUserSchema } from "./wslUserValidation.js";
 import { normalizeZCodeEndpointOrigin } from "./zcodeEndpoint.js";
 import {
@@ -155,6 +156,10 @@ const zaicodeDirectorPreferencesSchema = z.object({
     manualReaudit: z.boolean(),
   }),
 });
+
+const zaicodeFallbackModelsSchema = z
+  .array(z.object({ providerId: nonEmptyStringSchema, modelId: nonEmptyStringSchema }))
+  .max(ZAICODE_FALLBACK_LEVELS);
 
 const appWorkspaceSessionEntrySchema = z.discriminatedUnion("kind", [
   z.object({
@@ -474,6 +479,7 @@ function migrateLegacyWorkspaceSession(value: unknown): unknown {
 const appSettingsObjectSchema = z.object({
   recentProjects: z.array(z.string()).default([]),
   zaicodeDirectorPreferences: zaicodeDirectorPreferencesSchema.optional(),
+  zaicodeFallbackModels: zaicodeFallbackModelsSchema.optional(),
   locale: localeSchema.default("zh-CN"),
   // 快捷键用户覆盖（语义校验在 ui/src/shortcuts 生效表阶段容错，schema 只管形状）
   shortcutBindings: z.record(z.string(), z.array(z.string())).optional(),
@@ -551,6 +557,7 @@ export const appSettingsSchema = z.preprocess(
 export const appSettingsPatchSchema = z.object({
   recentProjects: z.array(z.string()).optional(),
   zaicodeDirectorPreferences: zaicodeDirectorPreferencesSchema.optional(),
+  zaicodeFallbackModels: zaicodeFallbackModelsSchema.optional(),
   locale: localeSchema.optional(),
   shortcutBindings: z.record(z.string(), z.array(z.string())).optional(),
   localePreference: localePreferenceSchema.optional(),

@@ -13,16 +13,20 @@ import {
   IZaicodeJobService,
   type ServiceCollection,
   type ZaicodeJobExecutionHandle,
+  type ZaicodeJobExecutionRequest,
   type ZaicodeJobExecutor,
+  type ZaicodeJobRouteHold,
 } from "@zcode/services";
 import {
   describeProviderQuotaRoute,
   describeZaicodRouteFailure,
+  formatModelPickerValue,
+  mapTaskOutcomeToZaicodeJobStatus,
+  isThoughtLevelOff,
   isZaicodeRawCommand,
   isZaicodeAuditJob,
-  pickZaicodeFallbackPool,
+  pickZaicodeFallbackRoute,
   resolveProviderQuotaRoute,
-  ZAICODE_FAILOVER_POOL_ORDER,
   resolveZaicodRoutePlan,
   zaicodeChildInstructions,
   zaicodeDelegationInstructions,
@@ -104,9 +108,33 @@ export function buildZaicodeJobPrompt(input: {
   return sections.filter((section) => section.length > 0).join("\n\n");
 }
 
-type ZaicodeModelSelection = NonNullable<
-  ReturnType<typeof resolveZaicodRoutePlan>["resolvedSelection"]
->;
+/**
+ * T52: the prompt that continues an interrupted run in its own session. The session already holds
+ * the task and what was done, so the model is told to check before it acts: nothing is done twice.
+ * Raw commands have no durable goal generation on the job row. Automatic replay is held.
+ */
+export function buildZaicodeJobContinuationPrompt(input: {
+  jobId: string;
+  jobTitle: string;
+  jobInstructions: string;
+  delegationSection?: string;
+}): string {
+  const task = zaicodeJobTaskText(input.jobInstructions);
+  if (isZaicodeRawCommand(task)) throw new Error(RAW_REPLAY_HOLD);
+  return [
+    `ZAICODE task ${input.jobId}: ${input.jobTitle}`.trim(),
+    "The previous run of this task stopped before it finished: the app closed, the worker stopped " +
+      "or its model ran out. Continue from where it stopped. First check what this session and the " +
+      "files already show as done, do not repeat finished steps, then finish the task and verify it.",
+    `The task, for reference:\n${task}`,
+    input.delegationSection?.trim() ?? "",
+  ]
+    .filter((section) => section.length > 0)
+    .join("\n\n");
+}
+
+const RAW_REPLAY_HOLD = "Raw command recovery held: original goal generation unavailable";
+type ZaicodeModelSelection = NonNullable<ReturnType<typeof resolveZaicodRoutePlan>["resolvedSelection"]>;
 
 /**
  * An agent may omit reasoning (the Solo preset) or carry a level from another
@@ -124,83 +152,92 @@ export function clampZaicodeReasoningLevel(
   return { ...selection, options: { ...selection.options, reasoningLevel: fallback } };
 }
 
+/**
+ * The route one job takes: the agent's model, a free one when the agent has none, and a free
+ * stand-in when the requested route is proven spent. `hold` says the route is spent and no free
+ * model can take over, so the queue waits instead of running into the same wall.
+ */
+async function resolveZaicodeJobRoute(
+  services: ServiceCollection,
+  { agent, job, continueSessionId }: ZaicodeJobExecutionRequest,
+): Promise<{
+  selection: ZaicodeModelSelection | undefined;
+  fallbackNote: string | null;
+  hold: ZaicodeJobRouteHold | null;
+}> {
+  // 队列只持久化了会话，重放斜杠命令可能覆盖已替换的目标。
+  if (continueSessionId && isZaicodeRawCommand(zaicodeJobTaskText(job.instructions))) {
+    const hold = { until: Date.now() + 60_000, reason: RAW_REPLAY_HOLD };
+    return { selection: undefined, fallbackNote: null, hold };
+  }
+  // 路由抽象（MILESTONE H）：把配置的 agent 路由引用解析成一次执行选择。
+  // 未解析（缺完整选择 / 未来后端未实现）时直接失败，让队列记录可解释原因，
+  // 绝不把展示用 provider/model 引用伪装成执行身份。
+  const routePlan = resolveZaicodRoutePlan({
+    agentId: agent.id,
+    role: agent.role,
+    ...(agent.modelSelection ? { configuredSelection: agent.modelSelection } : {}),
+    ...(agent.providerRef ? { providerRef: agent.providerRef } : {}),
+    ...(agent.modelRef ? { modelRef: agent.modelRef } : {}),
+    ...(agent.backend ? { backend: agent.backend } : {}),
+  });
+  const view = await services.getOptional(IModelSelectionService)?.getView().catch(() => null);
+  let selection = routePlan.resolvedSelection ?? undefined;
+  const level = selection?.options?.reasoningLevel;
+  const requirements = { requiresToolCall: true, requiresReasoning: !!level && !isThoughtLevelOff(level) };
+  if (routePlan.failureClassification !== "none") {
+    // SRC-038: an agent without a model borrows a free one instead of failing.
+    const fallback = pickZaicodeFallbackRoute(view, { requirements });
+    if (!fallback) {
+      const reason = describeZaicodRouteFailure(routePlan, agent.name) + "; no eligible trusted free route";
+      return { selection: undefined, fallbackNote: null, hold: { until: Date.now() + 60_000, reason } };
+    }
+    selection = fallback;
+  }
+  if (!selection) return { selection, fallbackNote: null, hold: null };
+  // SRC-116 TRACK B: a route proven quota-exhausted is not re-tried on every job. One
+  // resolver, asked once here for every dispatch path a ZAICODE run can take, decides the
+  // effective route and says so out loud, so the queue never claims GLM while running SAIFREN.
+  const routingNow = Date.now();
+  const route = resolveProviderQuotaRoute({
+    requested: selection,
+    fallback: pickZaicodeFallbackRoute(view, { exclude: selection, now: routingNow, requirements }),
+    now: routingNow,
+  });
+  const note = describeProviderQuotaRoute(selection.providerId, route);
+  const hold =
+    route.circuit && !route.fallback
+      ? { until: route.circuit.until, reason: `${note}; no eligible trusted free route` }
+      : null;
+  if (route.fallback) selection = route.selection;
+  const model = view?.providers
+    .find((provider) => provider.providerId === selection!.providerId)
+    ?.models.find((candidate) => candidate.modelId === selection!.modelId);
+  const levels = model?.config?.optionSpecs?.reasoningLevel?.values;
+  selection = clampZaicodeReasoningLevel(selection, route.fallback && requirements.requiresReasoning
+      ? levels?.filter((value) => !isThoughtLevelOff(value))
+      : levels);
+  return { selection, fallbackNote: route.fallback ? note : null, hold };
+}
+
 export function createZaicodeJobExecutor(deps: ZaicodeRunDispatchDeps): ZaicodeJobExecutor {
-  return async ({ job, agent }): Promise<ZaicodeJobExecutionHandle> => {
-    const services = deps.resolveServices({
+  const servicesFor = (job: ZaicodeJobExecutionRequest["job"]) =>
+    deps.resolveServices({
       workspacePath: job.workspacePath,
       ...(job.workspaceIdentity ? { workspaceIdentity: job.workspaceIdentity } : {}),
     });
+  const execute = async (request: ZaicodeJobExecutionRequest): Promise<ZaicodeJobExecutionHandle> => {
+    const { job, agent } = request;
+    const services = servicesFor(job);
     const taskService = services.getOptional(IZCodeTaskService);
     if (!taskService) throw new Error("ZAICODE executor: IZCodeTaskService 不可用");
     const jobService = services.getOptional(IZaicodeJobService);
 
-    // 路由抽象（MILESTONE H）：把配置的 agent 路由引用解析成一次执行选择。
-    // 未解析（缺完整选择 / 未来后端未实现）时直接失败，让队列记录可解释原因，
-    // 绝不把展示用 provider/model 引用伪装成执行身份。
-    const routePlan = resolveZaicodRoutePlan({
-      agentId: agent.id,
-      role: agent.role,
-      ...(agent.modelSelection ? { configuredSelection: agent.modelSelection } : {}),
-      ...(agent.providerRef ? { providerRef: agent.providerRef } : {}),
-      ...(agent.modelRef ? { modelRef: agent.modelRef } : {}),
-      ...(agent.backend ? { backend: agent.backend } : {}),
-    });
-    let resolvedSelection = routePlan.resolvedSelection ?? undefined;
-    if (routePlan.failureClassification !== "none") {
-      // SRC-038: an agent without a pool borrows ZAICODE's free pool instead of failing.
-      const view = await services
-        .getOptional(IModelSelectionService)
-        ?.getView()
-        .catch(() => null);
-      const fallback = view ? pickZaicodeFallbackPool(view.providers, ZAICODE_FAILOVER_POOL_ORDER) : null;
-      if (!fallback) throw new Error(describeZaicodRouteFailure(routePlan, agent.name));
-      resolvedSelection = fallback;
-    }
-    if (resolvedSelection) {
-      const view = await services
-        .getOptional(IModelSelectionService)
-        ?.getView()
-        .catch(() => null);
-      // SRC-116 TRACK B: a route proven quota-exhausted is not re-tried on every job. One
-      // resolver, asked once here for every dispatch path a ZAICODE run can take, decides the
-      // effective route and says so out loud, so the queue never claims GLM while running SAIFREN.
-      const routingNow = Date.now();
-      const route = resolveProviderQuotaRoute({
-        requested: resolvedSelection,
-        fallback: view
-          ? pickZaicodeFallbackPool(view.providers, ZAICODE_FAILOVER_POOL_ORDER, {
-              excludeRoute: resolvedSelection,
-              now: routingNow,
-            })
-          : null,
-        now: routingNow,
-      });
-      if (route.fallback) {
-        deps.logWarn(
-          `ZAICODE: ${describeProviderQuotaRoute(resolvedSelection.providerId, route)} (job=${job.id})`,
-        );
-        resolvedSelection = route.selection;
-      }
-      try {
-        // The view was already read above to pick the fallback pool. Re-read only when
-        // that read failed, so one dispatch asks the selection service once, not twice --
-        // and the throw here still stays contained the way the clamp always was.
-        const effectiveView =
-          view ?? (await services.getOptional(IModelSelectionService)?.getView());
-        const model = effectiveView?.providers
-          .find((provider) => provider.providerId === resolvedSelection!.providerId)
-          ?.models.find((candidate) => candidate.modelId === resolvedSelection!.modelId);
-        resolvedSelection = clampZaicodeReasoningLevel(
-          resolvedSelection,
-          model?.config.optionSpecs.reasoningLevel.values,
-        );
-      } catch (error) {
-        deps.logWarn(
-          `ZAICODE: model catalog unavailable for reasoning check (job=${job.id})`,
-          error,
-        );
-      }
-    }
+    const route = await resolveZaicodeJobRoute(services, request);
+    // 预检与领取之间配额可能改变。重新检查后仍需等待时禁止派发。
+    if (route.hold) throw new Error("route_unavailable: " + route.hold.reason);
+    let resolvedSelection = route.selection;
+    if (route.fallbackNote) deps.logWarn(`ZAICODE: ${route.fallbackNote} (job=${job.id})`);
 
     // yolo is the ZAICODE default (full access); plan is the only restriction.
     // "auto"/absent keeps the upstream runtime default, which is yolo.
@@ -254,17 +291,46 @@ export function createZaicodeJobExecutor(deps: ZaicodeRunDispatchDeps): ZaicodeJ
         }
       }
     }
-    const task = await taskService.createTask({
-      workspacePath: job.workspacePath,
-      ...(job.workspaceIdentity ? { workspaceIdentity: job.workspaceIdentity } : {}),
-      ...(resolvedSelection ? { modelSelection: resolvedSelection } : {}),
-      ...(mode ? { mode } : {}),
-      deferPersistenceUntilFirstPrompt: true,
-      ...(job.auditMetadata?.directorMirror ? { directorAuditMirror: true } : {}),
-    });
-    const taskId = task.taskId;
-    // Each wave owns a separate input and terminal callback in the shared audit session.
-    const traceId = job.auditMetadata?.directorMirror ? job.runId : task.traceId;
+    // T52: an interrupted run goes on in its own session, so the model sees what it already did.
+    // 恢复结果不明确时保留原会话，防止创建重复工作。
+    let continued: string | null = null;
+    if (request.continueSessionId && !job.auditMetadata) {
+      try {
+        await taskService.resumeTask({
+          taskId: request.continueSessionId,
+          workspacePath: job.workspacePath,
+          ...(job.workspaceIdentity ? { workspaceIdentity: job.workspaceIdentity } : {}),
+          ...(mode ? { mode } : {}),
+          ...(resolvedSelection
+            ? {
+                model: formatModelPickerValue(resolvedSelection),
+                ...(resolvedSelection.options?.reasoningLevel
+                  ? { thoughtLevel: resolvedSelection.options.reasoningLevel }
+                  : {}),
+              }
+            : {}),
+        });
+        continued = request.continueSessionId;
+      } catch (error) {
+        deps.logWarn(`ZAICODE: interrupted session cannot be continued (job=${job.id})`, error);
+        throw error;
+      }
+    }
+    const task = continued
+      ? null
+      : await taskService.createTask({
+          workspacePath: job.workspacePath,
+          ...(job.workspaceIdentity ? { workspaceIdentity: job.workspaceIdentity } : {}),
+          ...(resolvedSelection ? { modelSelection: resolvedSelection } : {}),
+          ...(mode ? { mode } : {}),
+          deferPersistenceUntilFirstPrompt: true,
+          ...(job.auditMetadata?.directorMirror ? { directorAuditMirror: true } : {}),
+        });
+    const taskId = continued ?? task!.taskId;
+    await request.bindSession?.(taskId);
+    // Each wave owns a separate input and terminal callback in the shared audit session; a
+    // continued run is a new input of its session, named by its own run.
+    const traceId = job.auditMetadata?.directorMirror || !task ? job.runId : task.traceId;
     const runId = job.runId;
     const attempt = job.attempt;
 
@@ -366,7 +432,9 @@ export function createZaicodeJobExecutor(deps: ZaicodeRunDispatchDeps): ZaicodeJ
             outcome: result.outcome,
             ...(result.error ? { error: result.error } : {}),
           })
-          .then(() => {
+          .then((saved) => {
+            if (!saved || saved.runId !== runId || saved.attempt !== attempt ||
+                saved.status !== mapTaskOutcomeToZaicodeJobStatus(result.outcome)) return;
             // 终态已持久化之后才通知审计层：队列里的终态才是准入证据，
             // 运行时的回调不是。审计层失败也绝不回写队列。
             deps.onTerminalOutcome?.({
@@ -392,13 +460,20 @@ export function createZaicodeJobExecutor(deps: ZaicodeRunDispatchDeps): ZaicodeJ
       await taskService.sendPrompt({
         taskId,
         traceId,
-        content: buildZaicodeJobPrompt({
-          jobId: job.id,
-          jobTitle: job.title,
-          jobInstructions: job.instructions,
-          agentInstructions: agent.instructions,
-          ...(delegationSection ? { delegationSection } : {}),
-        }),
+        content: continued
+          ? buildZaicodeJobContinuationPrompt({
+              jobId: job.id,
+              jobTitle: job.title,
+              jobInstructions: job.instructions,
+              ...(delegationSection ? { delegationSection } : {}),
+            })
+          : buildZaicodeJobPrompt({
+              jobId: job.id,
+              jobTitle: job.title,
+              jobInstructions: job.instructions,
+              agentInstructions: agent.instructions,
+              ...(delegationSection ? { delegationSection } : {}),
+            }),
         clientMode: "desktop-continuous",
         ...(resolvedSelection ? { modelSelection: resolvedSelection } : {}),
         ...(toolAllowlist ? { toolAllowlist } : {}),
@@ -426,4 +501,9 @@ export function createZaicodeJobExecutor(deps: ZaicodeRunDispatchDeps): ZaicodeJ
       },
     };
   };
+  return Object.assign(execute, {
+    // 与真正派发共用路由判断，预检不占用队列运行槽。
+    routeHold: async (request: ZaicodeJobExecutionRequest) =>
+      (await resolveZaicodeJobRoute(servicesFor(request.job), request).catch(() => null))?.hold ?? null,
+  });
 }

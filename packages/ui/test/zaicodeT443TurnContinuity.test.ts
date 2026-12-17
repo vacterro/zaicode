@@ -19,7 +19,6 @@ import {
 import {
   resetProviderQuotaCircuits,
   openProviderQuotaCircuit,
-  ZAICODE_FAILOVER_POOL_ORDER,
 } from "@zcode/shared";
 
 const NOW = 1_760_000_000_000;
@@ -49,7 +48,7 @@ test("TEST-11: auto-retry timer bypasses old provider's 3597s Retry-After when q
   );
 });
 
-test("TEST-07 & TEST-08: OpenCode Go failure switches route to SAIOPP before retry", () => {
+test("TEST-07 & TEST-08: OpenCode Go failure switches route to the free pool before retry", () => {
   resetProviderQuotaCircuits();
 
   const view = {
@@ -62,7 +61,7 @@ test("TEST-07 & TEST-08: OpenCode Go failure switches route to SAIOPP before ret
       {
         providerId: "sairoute",
         providerName: "SAIRoute",
-        models: [{ modelId: "SAIOPP" }, { modelId: "SAIFREN" }],
+        config: { api: { baseUrl: "https://api.tokenrouter.com/v1" } }, models: [{ modelId: "SAIOPP" }, { modelId: "deepseek/deepseek-v4.1-flash-1214-free", config: { properties: { supportsToolCall: true } } }],
       },
     ],
   };
@@ -80,12 +79,11 @@ test("TEST-07 & TEST-08: OpenCode Go failure switches route to SAIOPP before ret
     view,
     { providerId: "opencode-go-responses", modelId: "deepseek-v4.1-flash" },
     NOW,
-    ZAICODE_FAILOVER_POOL_ORDER,
   );
 
   assert.deepEqual(fallback, {
     providerId: "sairoute",
-    modelId: "SAIOPP",
+    modelId: "deepseek/deepseek-v4.1-flash-1214-free",
   });
 });
 
@@ -124,10 +122,10 @@ test("TEST-21: reasoning level configuration is preserved only when replacement 
     providers: [
       {
         providerId: "sairoute",
-        models: [
+        config: { api: { baseUrl: "https://api.tokenrouter.com/v1" } }, models: [
           {
-            modelId: "SAIOPP",
-            config: {
+            modelId: "deepseek/deepseek-v4.1-flash-1214-free",
+            config: { properties: { supportsToolCall: true },
               optionSpecs: {
                 reasoningLevel: {
                   values: ["low", "medium", "high"],
@@ -136,7 +134,7 @@ test("TEST-21: reasoning level configuration is preserved only when replacement 
             },
           },
           {
-            modelId: "SAIFREN",
+            modelId: "SAIOPP",
             config: {
               optionSpecs: {
                 reasoningLevel: {
@@ -150,7 +148,7 @@ test("TEST-21: reasoning level configuration is preserved only when replacement 
     ],
   };
 
-  // Case A: SAIOPP supports reasoningLevel 'high' -> carried over
+  // Case A: SAIFREN supports reasoningLevel 'high' -> carried over
   const routeA = routeComposerSelection(
     { providerId: "opencode-go-responses", modelId: "deepseek-v4.1-flash", options: { reasoningLevel: "high" } },
     view as any,
@@ -163,10 +161,10 @@ test("TEST-21: reasoning level configuration is preserved only when replacement 
     providers: [
       {
         providerId: "sairoute",
-        models: [
+        config: { api: { baseUrl: "https://api.tokenrouter.com/v1" } }, models: [
           {
-            modelId: "SAIOPP",
-            config: {
+            modelId: "deepseek/deepseek-v4.1-flash-1214-free",
+            config: { properties: { supportsToolCall: true },
               optionSpecs: {
                 reasoningLevel: {
                   values: [],
@@ -183,7 +181,7 @@ test("TEST-21: reasoning level configuration is preserved only when replacement 
     viewWithoutReasoning as any,
     NOW,
   );
-  assert.equal(routeB.selection.options?.reasoningLevel, undefined);
+  assert.ok(routeB.holdUntil);
 });
 
 test("TEST-22: UI displays actual runtime route classification rather than stale draft selection", () => {

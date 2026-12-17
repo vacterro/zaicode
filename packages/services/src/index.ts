@@ -250,6 +250,7 @@ export {
   type ZaicodeJobExecutionHandle,
   type ZaicodeJobExecutionRequest,
   type ZaicodeJobExecutor,
+  type ZaicodeJobRouteHold,
   type ZaicodeJobRunOutcomeInput,
 } from "./zaicode/zaicodeJobs.js";
 export { IZaicodeStatsService } from "./zaicode/zaicodeStats.js";

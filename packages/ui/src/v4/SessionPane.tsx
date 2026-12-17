@@ -74,7 +74,7 @@ import {
   resolveConversationSharePublishErrorMessageId,
   sanitizeConversationShareWarnings,
 } from "@/lib/conversationShareError.js";
-import { isZaicodeProductMode, localizeConversationShareUrl } from "@zcode/shared";
+import { isThoughtLevelOff, isZaicodeProductMode, localizeConversationShareUrl } from "@zcode/shared";
 import { ZaicodeTodoGauge } from "@/v4/ZaicodeTodoGauge.js";
 import { pickZaicodeFallbackModel } from "@/zaicode/zaicodeModelFallback.js";
 import {
@@ -3048,7 +3048,19 @@ export function SessionPane({
           submission.modelSelection,
           modelSelectionView,
           Date.now(),
+          {
+            requirements: {
+              requiresImage: readyAttachments.some(({ mime }) => mime.startsWith("image/")),
+              requiresAudio: readyAttachments.some(({ mime }) => mime.startsWith("audio/")),
+              requiresVideo: readyAttachments.some(({ mime }) => mime.startsWith("video/")),
+              requiresPdf: readyAttachments.some(({ mime }) => mime === "application/pdf"),
+            },
+          },
         );
+        if (!routed.fallback && routed.holdUntil && isZaicodeProductMode()) {
+          toast(intl.formatMessage({ id: "zaicode.settings.fallback.noFree" }));
+          return "blocked" as const;
+        }
         if (routed.fallback) {
           logger.info("[zaicode] composer send -> fallback route", {
             from: submission.modelSelection,
@@ -4639,6 +4651,9 @@ export function SessionPane({
     const config = snapshotRef.current?.config;
     if (!requested || !config) return;
     const routed = routeComposerSelection(requested, modelSelectionView, Date.now());
+    if (!routed.fallback && routed.holdUntil) {
+      throw new Error("route_unavailable: no eligible trusted free route");
+    }
     const selection = routed.selection;
     if (routed.fallback) {
       handleDraftSelectModel(selection.providerId, selection.modelId);
@@ -5825,13 +5840,12 @@ export function SessionPane({
     }
     const failedProvider = zaicodeQuotaFailureRef.current.providerId;
     const failedModel = zaicodeQuotaFailureRef.current.modelId;
-    const currentProvider = draftConfig.modelSelection?.providerId ?? snapshot?.config.provider;
-    const currentModel = draftConfig.modelSelection?.modelId ?? snapshot?.config.model;
     if (!failedProvider || !providerQuotaCircuit(failedProvider, failedModel, Date.now())) return;
+    const level = draftConfig.modelSelection?.options?.reasoningLevel;
     const fallback = pickZaicodeFallbackModel(modelSelectionView, {
       providerId: failedProvider,
       modelId: failedModel,
-    });
+    }, Date.now(), { requiresToolCall: true, requiresReasoning: !!level && !isThoughtLevelOff(level) });
     if (!fallback) return;
     if (zaicodeFallbackKeyRef.current === key) return;
     zaicodeFallbackKeyRef.current = key;

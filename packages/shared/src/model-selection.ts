@@ -31,6 +31,26 @@ export interface EffectiveModelSelectionResult {
 
 export const ZCODE_MODEL_REASONING_SEPARATOR = "$";
 
+/** Discovery hint only. The name cannot authorize automatic fallback. */
+export function isZaicodeFreeModel(modelId: string | null | undefined): boolean {
+  const id = (modelId ?? "").split(ZCODE_MODEL_REASONING_SEPARATOR)[0]!.trim();
+  return /(^|\/)saifren($|[-_.])/i.test(id) || /[-_:/.]free$/i.test(id);
+}
+
+// 只信操作员配置的直连免费路由。名称、偏好列表和未验证成员的组合均不证明零费用。
+// runcomputer 会按余额计费（HTTP 402），操作员已将其整体移除。
+export function isZaicodeTrustedFreeRoute(
+  provider: {
+    readonly providerId: string;
+    readonly config?: { readonly api?: { readonly baseUrl?: string | null } | null } | null;
+  },
+  modelId: string,
+): boolean {
+  const endpoint = provider.config?.api?.baseUrl?.replace(/\/$/, "");
+  return Boolean(provider.providerId.trim()) &&
+    endpoint === "https://api.tokenrouter.com/v1" && modelId === "deepseek/deepseek-v4.1-flash-1214-free";
+}
+
 const BINARY_REASONING_OFF = new Set([
   "disable",
   "disabled",

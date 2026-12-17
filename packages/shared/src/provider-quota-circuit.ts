@@ -15,6 +15,9 @@
  * Blocking one model (e.g. SAIOPP) does not eliminate sibling models (e.g. SAIFREN) under the same router provider.
  */
 
+import type { ProviderFailureClassification } from "./provider-failure-classifier.js";
+import { isZaicodeFreeModel } from "./model-selection.js";
+
 /** How long a route stays closed when the provider named no reset time. */
 export const PROVIDER_QUOTA_CIRCUIT_DEFAULT_MS = 15 * 60_000;
 export const PROVIDER_QUOTA_CIRCUIT_MAX_ESTIMATED_MS = 6 * 60 * 60_000;
@@ -56,6 +59,39 @@ function circuitKey(providerId: string, modelId?: string, scope?: ProviderCircui
     return `${providerId}::${modelId}`;
   }
   return providerId;
+}
+
+/**
+ * What one proven exhaustion closes. A plan or a balance is the provider's, so its paid models
+ * close together; a free model has its own allowance, and a pool its own members, so those close
+ * alone and the next free model of the same provider stays usable.
+ */
+export function providerQuotaCircuitScope(input: {
+  providerId: string;
+  modelId?: string | null;
+  classification: ProviderFailureClassification;
+}): ProviderCircuitScope {
+  if (
+    input.classification === "PROVIDER_UNAVAILABLE" ||
+    input.classification === "PROVIDER_OVERLOADED"
+  ) {
+    return "PROVIDER_SCOPE";
+  }
+  const pool =
+    (input.modelId === "SAIOPP" || input.modelId === "SAIFREN") &&
+    ["sairoute", "9router", "router"].includes(input.providerId.toLowerCase());
+  return input.classification === "MODEL_QUOTA_EXHAUSTED" || pool || isZaicodeFreeModel(input.modelId)
+    ? "MODEL_SCOPE"
+    : "PROVIDER_SCOPE";
+}
+
+/** A spent plan or balance stops the models it pays for, not the provider's free ones. */
+function holdsFreeModels(circuit: ProviderQuotaCircuit): boolean {
+  return (
+    !circuit.modelId ||
+    isZaicodeFreeModel(circuit.modelId) ||
+    (circuit.classification !== "PLAN_EXHAUSTED" && circuit.classification !== "CREDITS_EXHAUSTED")
+  );
 }
 
 function clampUntil(now: number, until: number): number {
@@ -135,7 +171,10 @@ export function providerQuotaCircuit(
   if (providerCircuit) {
     if (now - providerCircuit.openedAt > PROVIDER_QUOTA_CIRCUIT_STALE_MS) {
       circuits.delete(providerId);
-    } else if (now < providerCircuit.until) {
+    } else if (
+      now < providerCircuit.until &&
+      (!isZaicodeFreeModel(modelId) || holdsFreeModels(providerCircuit))
+    ) {
       return providerCircuit;
     }
   }

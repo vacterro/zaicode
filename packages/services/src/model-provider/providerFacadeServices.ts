@@ -97,10 +97,15 @@ export interface IModelSelectionService {
   getView(input?: ModelSelectionViewInput): Promise<ModelSelectionView>;
 }
 
-export interface ModelSelectionConfiguredDefaultSource {
-  read(): Promise<ModelSelection | undefined>;
+interface ModelSelectionSource<T> {
+  read(): Promise<T | undefined>;
   onDidChange?(listener: () => void): () => void;
 }
+
+export type ModelSelectionConfiguredDefaultSource = ModelSelectionSource<ModelSelection>;
+
+/** The operator's fallback order lives in the app settings, next to the other ZAICODE choices. */
+export type ModelSelectionFallbackSource = ModelSelectionSource<readonly ModelSelection[]>;
 
 export const IModelSelectionService = createServiceDescriptor<IModelSelectionService>(
   ServiceChannels.ModelSelection,
@@ -213,6 +218,7 @@ export function createModelSelectionService(
   facade: ModelSelectionFacade,
   ensureReady: () => Promise<void> = async () => {},
   configuredDefaultSource?: ModelSelectionConfiguredDefaultSource,
+  fallbackSource?: ModelSelectionFallbackSource,
 ): IModelSelectionService & { dispose(): void } {
   const log = createServiceLogger("model-selection");
   let revision = 0;
@@ -222,10 +228,12 @@ export function createModelSelectionService(
     await ensureReady();
     if (disposed) throw new Error("ModelSelectionService 已 dispose");
     const configuredDefault = await configuredDefaultSource?.read();
+    const fallbackSelections = await fallbackSource?.read();
     if (disposed) throw new Error("ModelSelectionService 已 dispose");
     const base = facade.getView(configuredDefault);
     if (revision < base.revision) revision = base.revision;
-    return facade.getView(configuredDefault, revision, input);
+    const view = facade.getView(configuredDefault, revision, input);
+    return fallbackSelections?.length ? Object.freeze({ ...view, fallbackSelections }) : view;
   };
   const emit = (): void => {
     if (disposed) return;
@@ -246,6 +254,7 @@ export function createModelSelectionService(
   };
   const disposeFacade = facade.onDidChange(emit);
   const disposeConfiguredDefault = configuredDefaultSource?.onDidChange?.(emit);
+  const disposeFallback = fallbackSource?.onDidChange?.(emit);
 
   return {
     onDidChange: (listener) => {
@@ -258,6 +267,7 @@ export function createModelSelectionService(
       disposed = true;
       disposeFacade();
       disposeConfiguredDefault?.();
+      disposeFallback?.();
       listeners.clear();
     },
   };

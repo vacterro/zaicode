@@ -2,7 +2,7 @@
 // Node.js service implementations — NOT safe to import in browser code
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { availableParallelism, freemem, homedir } from "node:os";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import {
   createNodeProviderRuntimePathEnv,
@@ -508,6 +508,7 @@ import { readDirectorOneshotBoundary, resolveDirectorSessionFromHost } from "./z
 import { ZaicodeAgentRepo } from "./zaicode/zaicodeAgentRepo.js";
 import { ZaicodeJobRepo } from "./zaicode/zaicodeJobRepo.js";
 import { ZaicodeAgentService } from "./zaicode/zaicodeAgentService.js";
+import { createHostCapacityReader } from "./zaicode/zaicodeQueueCapacity.js";
 import { ZaicodeJobService } from "./zaicode/zaicodeJobService.js";
 import { IZaicodeStatsService } from "./zaicode/zaicodeStats.js";
 import { ZaicodeStatsRepo } from "./zaicode/zaicodeStatsRepo.js";
@@ -1752,6 +1753,13 @@ export function createLocalServices(options: {
     modelSelectionConfiguredDefaultSource,
     disposeModelSelectionConfiguredDefaultSource: () =>
       modelSelectionConfiguredDefaultSource.dispose(),
+    modelSelectionFallbackSource: {
+      read: async () => (await settingService.get()).zaicodeFallbackModels,
+      onDidChange: (listener) =>
+        settingService.onDidUpdate((event) => {
+          if (event.keys.includes("zaicodeFallbackModels")) listener();
+        }),
+    },
     testConnectivity: createProviderSettingsConnectivityTester({
       testModelConnectivity: async (input) => {
         if (!providerConnectivityAgentService) {
@@ -2586,11 +2594,14 @@ export function createLocalServices(options: {
   const zaicodeJobRepo = new ZaicodeJobRepo();
   sqliteReposToClose.push(zaicodeAgentRepo, zaicodeJobRepo);
   const zaicodeAgentService = new ZaicodeAgentService({ repo: zaicodeAgentRepo });
+  const sampleCapacity = createHostCapacityReader();
   const zaicodeJobService = new ZaicodeJobService({
     repo: zaicodeJobRepo,
     getAgent: (agentId) => zaicodeAgentService.get(agentId),
     listAgents: async () => (await zaicodeAgentService.list()).agents,
     getExecutor: () => getZaicodeJobExecutor(),
+    readCapacity: async (running, age) =>
+      sampleCapacity(zcodeAgentService.countManagedRuntimeRoots(), running, age),
     onChildFinished: (child) => getZaicodeChildFinishedListener()?.(child),
     logger: { warn: (message, error) => zaicodeLogger.warn(message, error) },
   });
@@ -2834,12 +2845,9 @@ export function createLocalServices(options: {
     audits: zaicodeAuditService,
     jobs: zaicodeJobService,
     store: zaicodeDirectorStore,
-    // SAIHANDOFF XXVI §2: ADAPTIVE samples real headroom instead of a fixed
-    // ceiling. One core stays with the Host, and each concurrent local audit
-    // runtime is budgeted 1 GiB of free memory. Both scale with the machine;
-    // neither is a product project cap.
-    readAdaptiveCapacity: () =>
-      Math.min(Math.max(1, availableParallelism() - 1), Math.max(1, Math.floor(freemem() / 1024 ** 3))),
+    // Director 与队列共享真实 CPU/RAM 和受管进程采样，既有审计由原有租约计数。
+    readAdaptiveCapacity: (running) =>
+      sampleCapacity(zcodeAgentService.countManagedRuntimeRoots(), running, 30_000),
     sourceIdentityOf: (workspacePath, signal, options) => zaicodeAuditService.sourceIdentityOf(workspacePath, signal, options),
     // T-612: the Host resolves the target session from its own registries.
     // No random or most-recent session may stand in for the Work's executor.

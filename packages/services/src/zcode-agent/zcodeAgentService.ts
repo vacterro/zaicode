@@ -1106,6 +1106,7 @@ function resolveOffPeakToolSelection(
 export function createZCodeAgentService(
   options?: CreateZCodeAgentServiceOptions,
 ): IZCodeAgentService & {
+  countManagedRuntimeRoots(): number;
   disposeAllAndWait(): Promise<void>;
   /** T-813: the REV switch changed; every running CLI learns it now, mid-turn included. */
   syncIndependentReview(): Promise<void>;
@@ -4300,6 +4301,11 @@ export function createZCodeAgentService(
 
     onDynamicPluginOperationProgress(operationId: string) {
       return getPluginOperationProgressEmitter(operationId).event;
+    },
+
+    countManagedRuntimeRoots() {
+      return [processManager, pluginProcessManager, mcpStatusProcessManager, ...directorInferenceWorkers.managers()]
+        .reduce((count, manager) => count + manager.listManagedProcesses().length, 0);
     },
 
     async collectLocalRuntimeChildProcesses(signal?: AbortSignal, sampledParentPids?: ReadonlySet<number>) {

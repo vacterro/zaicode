@@ -1226,8 +1226,10 @@ test("P0 (Defect 2): dispatchBackgroundRecovery fallback switch acquires lease, 
   const mockView = {
     providers: [
       {
-        providerId: "sairoute",
-        models: [{ modelId: "SAIFREN", config: { properties: { supportsToolCall: true } } }],
+        // T-52: only the operator's direct free route may take work over by itself.
+        providerId: "tokenrouter",
+        config: { api: { baseUrl: "https://api.tokenrouter.com/v1" } },
+        models: [{ modelId: "deepseek/deepseek-v4.1-flash-1214-free", config: { properties: { supportsToolCall: true } } }],
       },
     ],
   };
@@ -1255,11 +1257,11 @@ test("P0 (Defect 2): dispatchBackgroundRecovery fallback switch acquires lease, 
   const sent = sentCommands[0]!;
   assert.equal(
     sent.options.commandId,
-    `fallback-switch-${sessionId}-${updatedAt}-sairoute-SAIFREN`,
+    `fallback-switch-${sessionId}-${updatedAt}-tokenrouter-deepseek/deepseek-v4.1-flash-1214-free`,
     "deterministic command ID required",
   );
-  assert.equal(sent.options.modelSelection?.providerId, "sairoute");
-  assert.equal(sent.options.modelSelection?.modelId, "SAIFREN");
+  assert.equal(sent.options.modelSelection?.providerId, "tokenrouter");
+  assert.equal(sent.options.modelSelection?.modelId, "deepseek/deepseek-v4.1-flash-1214-free");
   assert.equal(typeof sent.options.canDispatch, "function");
 });
 
@@ -1291,8 +1293,10 @@ test("P0 (Defect 2): dispatchBackgroundRecovery fallback switch releases lease a
   const mockView = {
     providers: [
       {
-        providerId: "sairoute",
-        models: [{ modelId: "SAIFREN", config: { properties: { supportsToolCall: true } } }],
+        // T-52: only the operator's direct free route may take work over by itself.
+        providerId: "tokenrouter",
+        config: { api: { baseUrl: "https://api.tokenrouter.com/v1" } },
+        models: [{ modelId: "deepseek/deepseek-v4.1-flash-1214-free", config: { properties: { supportsToolCall: true } } }],
       },
     ],
   };

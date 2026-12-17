@@ -13,7 +13,7 @@ import { routeComposerSelection } from "../src/zaicode/zaicodeQuotaRoute.js";
 
 const providers = [
   { providerId: "account:zai-individual-coding-plan", models: [{ modelId: "GLM-5.3" }] },
-  { providerId: "new-provider", models: [{ modelId: "SAIFREN" }, { modelId: "SAIOPP" }] },
+  { providerId: "new-provider", config: { api: { baseUrl: "https://api.tokenrouter.com/v1" } }, models: [{ modelId: "deepseek/deepseek-v4.1-flash-1214-free", config: { properties: { supportsToolCall: true } } }, { modelId: "SAIOPP" }] },
 ];
 
 test("GLM account providers (and legacy builtin ids) are recognised", () => {
@@ -24,24 +24,24 @@ test("GLM account providers (and legacy builtin ids) are recognised", () => {
   assert.equal(isOfficialGlmProvider(null), false);
 });
 
-test("fallback skips GLM and prefers SAIFREN over a different preferred model", () => {
+test("fallback skips GLM and prefers trusted DeepSeek over a different preferred model", () => {
   assert.deepEqual(pickZaicodeFallbackModel({ providers }), {
     providerId: "new-provider",
-    modelId: "SAIFREN",
+    modelId: "deepseek/deepseek-v4.1-flash-1214-free",
   });
   assert.deepEqual(
     pickZaicodeFallbackModel({
       providers,
       preferredSelection: { providerId: "new-provider", modelId: "SAIOPP" },
     }),
-    { providerId: "new-provider", modelId: "SAIFREN" },
+    { providerId: "new-provider", modelId: "deepseek/deepseek-v4.1-flash-1214-free" },
   );
   assert.deepEqual(
     pickZaicodeFallbackModel({
       providers,
       preferredSelection: { providerId: "account:zai-individual-coding-plan", modelId: "GLM-5.3" },
     }),
-    { providerId: "new-provider", modelId: "SAIFREN" },
+    { providerId: "new-provider", modelId: "deepseek/deepseek-v4.1-flash-1214-free" },
   );
 });
 
@@ -75,7 +75,7 @@ test("routeComposerSelection immediately advances to fallback when requested rou
   const view = {
     providers: [
       { providerId: "primary-provider", models: [{ modelId: "primary-model" }] },
-      { providerId: "new-provider", models: [{ modelId: "SAIFREN" }] },
+      { providerId: "new-provider", config: { api: { baseUrl: "https://api.tokenrouter.com/v1" } }, models: [{ modelId: "deepseek/deepseek-v4.1-flash-1214-free", config: { properties: { supportsToolCall: true } } }] },
     ],
   };
 
@@ -90,7 +90,7 @@ test("routeComposerSelection immediately advances to fallback when requested rou
 
   assert.equal(routed.fallback, true);
   assert.equal(routed.selection.providerId, "new-provider");
-  assert.equal(routed.selection.modelId, "SAIFREN");
+  assert.equal(routed.selection.modelId, "deepseek/deepseek-v4.1-flash-1214-free");
   assert.ok(routed.holdUntil);
 });
 
@@ -101,20 +101,20 @@ test("routeComposerSelection falls back via pickZaicodeFallbackModel and never m
     providers: [
       {
         providerId: "new-provider",
-        models: [{ modelId: "SAIFREN" }, { modelId: "GLM-5.3" }],
+        config: { api: { baseUrl: "https://api.tokenrouter.com/v1" } }, models: [{ modelId: "deepseek/deepseek-v4.1-flash-1214-free", config: { properties: { supportsToolCall: true } } }, { modelId: "GLM-5.3" }],
       },
       {
         providerId: "backup-provider",
-        models: [{ modelId: "BACKUP-MODEL" }],
+        config: { api: { baseUrl: "https://api.tokenrouter.com/v1" } }, models: [{ modelId: "deepseek/deepseek-v4.1-flash-1214-free", config: { properties: { supportsToolCall: true } } }],
       },
     ],
   };
 
   // SAIFREN is in cooldown
-  recordRouteFailure({ comboId: "new-provider", modelId: "SAIFREN" }, { providerCode: "gateway_timeout" }, now);
+  recordRouteFailure({ comboId: "new-provider", modelId: "deepseek/deepseek-v4.1-flash-1214-free" }, { providerCode: "gateway_timeout" }, now);
 
   const routed = routeComposerSelection(
-    { providerId: "new-provider", modelId: "SAIFREN" },
+    { providerId: "new-provider", modelId: "deepseek/deepseek-v4.1-flash-1214-free" },
     view as any,
     now,
   );
@@ -122,7 +122,7 @@ test("routeComposerSelection falls back via pickZaicodeFallbackModel and never m
   assert.equal(routed.fallback, true);
   // Must NOT select sibling combo GLM-5.3 on same provider
   assert.equal(routed.selection.providerId, "backup-provider");
-  assert.equal(routed.selection.modelId, "BACKUP-MODEL");
+  assert.equal(routed.selection.modelId, "deepseek/deepseek-v4.1-flash-1214-free");
   assert.ok(routed.holdUntil);
 });
 

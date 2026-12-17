@@ -1,3 +1,10 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { acquireCorrectiveResourceLease } from "../src/zaicode/zaicodeDirectorSaipenIntegration.js";
+import { ZaicodeResourceLeaseManager } from "../src/zaicode/zaicodeDirectorResourceLease.js";
+import { createHostCapacityReader } from "../src/zaicode/zaicodeQueueCapacity.js";
+import { availableParallelism } from "node:os";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
@@ -183,4 +190,32 @@ test("the dispatch gate forwards the global count without imposing a product cei
     evaluateDirectorDispatchGate(exhausted, exhausted.projects[0]!, 3, 0),
     "MODEL_CALL_LIMIT",
   );
+});
+
+test("T52: adaptive Director capacity reacts to managed runtimes without cancelling active slots", () => {
+  const sample = createHostCapacityReader();
+  const cap = sample(availableParallelism(), 2, 60_000);
+  assert.equal(directorConcurrencyCap({ concurrencyMode: "adaptive" }, cap), 2);
+  assert.equal(directorConcurrencyCap({ concurrencyMode: "custom", maxConcurrency: 7 }, cap), 7);
+});
+
+test("T52: corrective work without explicit file scope waits on an editing worker and then resumes", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "director-admission-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const leases = new ZaicodeResourceLeaseManager(root);
+  const c = campaign();
+  const project = c.projects[0]!;
+  project.workspacePath = root;
+  const other = await leases.acquire({
+    workspacePath: root, workspaceKey: project.workspaceKey, ownerId: "editor", laneKind: "repair_worker",
+    nowIso: NOW, writePaths: ["src/index.ts"],
+  });
+  assert.ok(other.acquired);
+  const admit = () => acquireCorrectiveResourceLease({
+    campaign: c, project, leases, decisionId: "fix", at: NOW, setLifecycle: () => {},
+    saipenMission: null, currentMission: null,
+  });
+  assert.equal((await admit()).ok, false);
+  await leases.release({ leaseId: other.lease.leaseId });
+  assert.equal((await admit()).ok, true);
 });
