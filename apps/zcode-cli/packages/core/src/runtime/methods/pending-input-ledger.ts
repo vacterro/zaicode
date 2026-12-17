@@ -9,9 +9,13 @@
 
 import type { SessionInputRecord } from "@zcode/contracts";
 import { SessionEventType, createSessionEvent, traceContextToLogContext } from "../deps.js";
-import type { MessageId, TraceContext, TurnId } from "../deps.js";
+import type { MessageId, SessionEvent, TraceContext, TurnId } from "../deps.js";
 import type { AgentRuntimeInternal } from "../internal.js";
-import { intentOf, promotedMessageForLedgerRow } from "./pending-input-recovery.js";
+import {
+  intentOf,
+  promotedMessageForLedgerRow,
+  sourceCommandIdOf,
+} from "./pending-input-recovery.js";
 import { settleRemovedSessionInput } from "./queue-state-persistence.js";
 
 /** Why a queued input was not removed; logged so a stuck queue row names its owner. */
@@ -163,4 +167,75 @@ export async function promoteLedgerInputToSyntheticNotice(
     options.traceContext,
   );
   return true;
+}
+
+/** How a manual compaction ended; each ending settles its ledger input differently. */
+export type ManualCompactOutcome = "compacted" | "skipped" | "failed" | "cancelled";
+
+/**
+ * A manual `/compact` is a maintenance turn: it consumes its admitted input
+ * without ever writing a user message, so nothing promoted its ledger row. Left
+ * admitted, the Host re-seeded the row from the ledger the moment the compact
+ * ended and ran the same compact again, for ever (live 2026-12-17: one input
+ * compacted 1,717 times in two and a half minutes).
+ *
+ * Settle the row when the compact ends: a compaction is promoted to its summary
+ * message, a compact with nothing to compact is discarded as not needed, a
+ * failure is failed and a Stop is cancelled. A crash leaves the row admitted, so
+ * a compact that never finished runs once after the restart. Only an admitted
+ * compact row of this session carrying this input is touched.
+ */
+export async function settleManualCompactInput(
+  this: AgentRuntimeInternal,
+  inputId: string | undefined,
+  outcome: ManualCompactOutcome,
+  events: readonly SessionEvent[],
+  traceContext: TraceContext,
+): Promise<void> {
+  const store = this.sessionStore;
+  if (!inputId || !store?.listSessionInputs) return;
+  let sessionInputId: string | undefined;
+  // Never throws: it runs as the compact ends, and must neither replace the compact's own
+  // error nor turn a compaction already written into a failed turn.
+  try {
+    const admitted = await store.listSessionInputs({
+      sessionID: this.sessionId,
+      status: "admitted",
+    });
+    const row = admitted.find(
+      (candidate) => candidate.kind === "compact" && sourceCommandIdOf(candidate) === inputId,
+    );
+    if (!row) return;
+    sessionInputId = row.id;
+    const boundary = events.find((event) => event.type === SessionEventType.CompactBoundary);
+    const summaryMessageId = (boundary?.payload as { summaryMessageId?: MessageId } | undefined)
+      ?.summaryMessageId;
+    if (outcome === "compacted" && summaryMessageId) {
+      await promoteLedgerInputToSyntheticNotice.call(this, {
+        sessionInputId: row.id,
+        messageID: summaryMessageId,
+        sourceCommandId: inputId,
+        traceContext,
+      });
+      return;
+    }
+    // A compaction with no summary to point at is still over: it is not run again.
+    await store.settleSessionInput?.({
+      id: row.id,
+      sessionID: this.sessionId,
+      status: outcome === "failed" ? "failed" : outcome === "cancelled" ? "cancelled" : "discarded",
+      reason: outcome === "compacted" ? "compact_without_summary" : `compact_${outcome}`,
+    });
+  } catch (error) {
+    this.logger?.warn("Failed to settle the session input of a manual compact", {
+      ...traceContextToLogContext(traceContext),
+      errorMessage: error instanceof Error ? error.message : String(error),
+      event: "session_input.compact_settle_failed",
+      module: "core.runtime",
+      outcome,
+      sourceCommandId: inputId,
+      ...(sessionInputId ? { sessionInputId } : {}),
+      status: "failed",
+    });
+  }
 }

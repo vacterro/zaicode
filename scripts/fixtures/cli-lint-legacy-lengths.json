@@ -341,7 +341,7 @@
   },
   {
     "path": "apps/zcode-cli/packages/core/src/runtime/methods/compact.ts",
-    "max": 445,
+    "max": 450,
     "blob": "6ca1975a6af0e614f1384605fcef9639dc776253"
   },
   {

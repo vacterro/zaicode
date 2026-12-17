@@ -31,6 +31,7 @@ import type { Model } from "../deps.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import { autoCompactDecisionLogContext } from "./compact-log-context.js";
 import { persistImplicitQueuePause } from "./queue-state-persistence.js";
+import { settleManualCompactInput, type ManualCompactOutcome } from "./pending-input-ledger.js";
 import { buildAgentAutoCompactPolicyConfig } from "./compact-policy-config.js";
 import type {
   AutoCompactLoopContext,
@@ -54,6 +55,8 @@ export async function executeManualCompact(
   const events: SessionEvent[] = [];
   const startedAt = Date.now();
   const activeTurn = this.beginActiveTurn(turnId, turnTraceContext, "compact", false);
+  // T47: how the compact ended, for its admitted input; whatever throws first, it is failed.
+  let ending: ManualCompactOutcome = "failed";
   return runWithContextAsync(turnTraceContext, async () => {
     this.logger?.info("Compact started", {
       ...traceContextToLogContext(turnTraceContext),
@@ -94,6 +97,7 @@ export async function executeManualCompact(
           ...(model ? { model } : {}),
         },
       );
+      ending = compactResult.outcome;
       throwIfTurnAborted(abortSignal);
 
       const turnUsage = createModelUsageSummaryFromEvents(events);
@@ -175,6 +179,8 @@ export async function executeManualCompact(
         logLabel: "Compact",
         preserveQueueAutoDrainOnCancel,
       });
+      // A Stop after the summary was written does not undo the compaction.
+      if (ending === "failed" && coreError.type === CoreErrorType.TurnCancelled) ending = "cancelled";
       await recordTurnUsageFact(this, {
         completedAt: Date.now(),
         error: coreError,
@@ -187,7 +193,9 @@ export async function executeManualCompact(
 
       throw coreError;
     }
-  }).finally(() => {
+  }).finally(async () => {
+    // Before the turn ends: the Host re-seeds an admitted row once the session is idle.
+    await settleManualCompactInput.call(this, inputId, ending, events, turnTraceContext);
     this.finishActiveTurn(activeTurn);
   });
 }

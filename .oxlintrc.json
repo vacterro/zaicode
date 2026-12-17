@@ -286,10 +286,11 @@
     },
     {
       // Measured cap (campaign XXVIII): the file carries the persistent-goal and
-      // cancellation-attribution work, so the guard tracks its real size.
+      // cancellation-attribution work, so the guard tracks its real size (re-measured
+      // with the manual compact settling its ledger input at every ending, T47).
       "files": ["apps/zcode-cli/packages/core/src/runtime/methods/compact.ts"],
       "rules": {
-        "max-lines": ["error", { "max": 444, "skipBlankLines": true, "skipComments": true }]
+        "max-lines": ["error", { "max": 450, "skipBlankLines": true, "skipComments": true }]
       }
     },
     {

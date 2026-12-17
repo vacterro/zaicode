@@ -89,7 +89,38 @@ function promotedMessageOf(
   if (record.promotedMessageID) return record.promotedMessageID;
   const sourceCommandId = sourceCommandIdOf(record);
   if (!sourceCommandId) return null;
-  return messagesBySourceCommandId.get(sourceCommandId) ?? null;
+  const compacted =
+    record.kind === "compact"
+      ? messagesBySourceCommandId.get(COMPACT_PROOF_PREFIX + sourceCommandId)
+      : undefined;
+  return messagesBySourceCommandId.get(sourceCommandId) ?? compacted ?? null;
+}
+
+/**
+ * A manual `/compact` writes no user message: the timeline part of its compaction,
+ * anchored to the same sourceCommandId, is its only transcript proof. It counts for a
+ * compact row only, and only once the compaction ended by itself: one cut by a crash
+ * or a Stop (started, retrying, interrupted) is no proof, so its input runs once more
+ * after the restart.
+ */
+const COMPACT_PROOF_PREFIX = "compact:";
+/** Endings a compaction reaches by itself; an unknown status proves nothing. */
+const FINISHED_COMPACTION = new Set(["completed", "skipped", "failed"]);
+
+function finishedCompactionCommandOf(part: unknown): string | undefined {
+  const timeline = part as {
+    type?: unknown;
+    timelineType?: unknown;
+    sourceCommandId?: unknown;
+    status?: unknown;
+  };
+  if (timeline.type !== "timeline" || timeline.timelineType !== "context_compaction") {
+    return undefined;
+  }
+  if (!FINISHED_COMPACTION.has(String(timeline.status))) return undefined;
+  return typeof timeline.sourceCommandId === "string" && timeline.sourceCommandId.length > 0
+    ? timeline.sourceCommandId
+    : undefined;
 }
 
 export function intentOf(record: SessionInputRecord): TurnInputIntentMetadata | undefined {
@@ -148,7 +179,7 @@ export async function promotedMessageForLedgerRow(
   return promotedMessageOf(record, await indexPersistedUserMessages(runtime));
 }
 
-function sourceCommandIdOf(record: SessionInputRecord): string | undefined {
+export function sourceCommandIdOf(record: SessionInputRecord): string | undefined {
   const intent = intentOf(record);
   if (intent) return intent.sourceCommandId;
   const payload = record.payload;
@@ -160,7 +191,10 @@ function sourceCommandIdOf(record: SessionInputRecord): string | undefined {
   return undefined;
 }
 
-/** 已有 transcript user message 的 sourceCommandId 索引（冷恢复防重投的第二道证据）。 */
+/**
+ * 已有 transcript user message 的 sourceCommandId 索引（冷恢复防重投的第二道证据）；
+ * 手动 compact 的完成证明以 COMPACT_PROOF_PREFIX 键入同一索引。
+ */
 async function indexPersistedUserMessages(
   runtime: AgentRuntimeInternal,
 ): Promise<Map<string, MessageId>> {
@@ -169,6 +203,11 @@ async function indexPersistedUserMessages(
   try {
     const messages = await runtime.sessionStore.messages({ sessionID: runtime.sessionId });
     for (const message of messages) {
+      for (const part of message.parts ?? []) {
+        const compacted = finishedCompactionCommandOf(part);
+        const key = compacted ? COMPACT_PROOF_PREFIX + compacted : undefined;
+        if (key && !index.has(key)) index.set(key, message.info.id);
+      }
       if (message.info.role !== "user") continue;
       const sourceCommandId = message.info.anchor?.sourceCommandId;
       if (typeof sourceCommandId !== "string" || sourceCommandId.length === 0) continue;
