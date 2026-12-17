@@ -86,6 +86,7 @@ import type {
 } from "@/v4/legacyChatViewTypes.js";
 import {
   anchorActionAfterContentChange,
+  headChangedUnitKey,
   historyPrefetchTriggerPx,
   initialFollowing,
   isAtBottom,
@@ -555,12 +556,16 @@ function ConversationTimelineImpl({
   // 程序化写入（贴底/prepend 平移）后的回读值。贴底 effect 拿它对账未观察滚动
   // （滚动已发生、scroll 事件未派发），防止过期 following=true 把用户/测试的上滚拽回底部。
   const lastObservedScrollTopRef = useRef(0);
-  // prepend 锚定基线（上一 commit 的首行/总高度），见下方对账效应。
+  // prepend 锚定基线（上一 commit 的首行/总高度/首个 turn），见下方对账效应。
   const prependAnchorRef = useRef<{
     firstRowId: number | null;
     totalSize: number;
-  }>({ firstRowId: null, totalSize: 0 });
+    firstUnit: { key: string; turnId: string } | null;
+  }>({ firstRowId: null, totalSize: 0, firstUnit: null });
+  // T34: the reading position as of the latest scroll event or commit; a prepend restores it.
   const pendingPrependVirtualAnchorRef = useRef<PrependVirtualAnchor | null>(null);
+  // T34: leading turns that changed at the top; their next resize keeps the reading position.
+  const headChangedUnitKeysRef = useRef(new Set<string>());
   const heightCacheRef = useRef<TimelineRowHeightCache | null>(null);
   if (heightCacheRef.current === null) {
     heightCacheRef.current = new TimelineRowHeightCache();
@@ -806,14 +811,33 @@ function ConversationTimelineImpl({
     }
   }, [transcriptView, virtualizer, measureElement]);
   virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (item) => {
+    const changedAtTop = headChangedUnitKeysRef.current.delete(String(item.key));
     return shouldAdjustVirtualizerForItemSizeChange({
       suppressAdjustment: suppressVirtualizerAdjustmentDuringRestoreRef.current,
       following: followingRef.current,
       contentWidthChanging: isContentWidthChanging(),
       itemEnd: item.end,
       scrollTop: scrollRef.current?.scrollTop ?? 0,
+      ...(changedAtTop ? { changedAtTop: { itemStart: item.start } } : {}),
     });
   };
+  // 前插超过 viewport + overscan 后旧可见 turn 会被卸载，DOM 不能作为跨 commit 锚点；
+  // 这里保存 virtualizer 按稳定 turn key 维护的 measurement 起点。
+  const captureViewportAnchor = useCallback(
+    (element: HTMLElement) => {
+      const measurement = virtualizer.getVirtualItemForOffset(element.scrollTop);
+      const unit = measurement ? virtualizedUnitsRef.current[measurement.index] : undefined;
+      pendingPrependVirtualAnchorRef.current =
+        measurement && unit?.key === measurement.key
+          ? {
+              key: unit.key,
+              offsetTop: measurement.start - element.scrollTop,
+              start: measurement.start,
+            }
+          : null;
+    },
+    [virtualizer],
+  );
   const virtualRows = virtualizer.getVirtualItems();
   const totalSize = virtualizer.getTotalSize();
   const turnNavigatorVirtualItems: ConversationTurnNavigatorVirtualItem[] = useMemo(() => {
@@ -1278,6 +1302,7 @@ function ConversationTimelineImpl({
     }
     lastObservedScrollTopRef.current = element.scrollTop;
     syncTurnNavigatorViewport(element);
+    captureViewportAnchor(element);
     const following = resolveFollowingAfterScroll({
       following: followingRef.current,
       source: scrollSource,
@@ -1307,20 +1332,6 @@ function ConversationTimelineImpl({
         triggerPx,
       })
     ) {
-      // 前插超过 viewport + overscan 后旧可见 turn 会被卸载，DOM 不能作为跨
-      // commit 锚点；这里保存 virtualizer 按稳定 turn key 维护的 measurement 起点。
-      const anchorMeasurement = virtualizer.getVirtualItemForOffset(element.scrollTop);
-      const anchorUnit = anchorMeasurement
-        ? virtualizedUnitsRef.current[anchorMeasurement.index]
-        : undefined;
-      pendingPrependVirtualAnchorRef.current =
-        anchorMeasurement && anchorUnit?.key === anchorMeasurement.key
-          ? {
-              key: anchorUnit.key,
-              offsetTop: anchorMeasurement.start - element.scrollTop,
-              start: anchorMeasurement.start,
-            }
-          : null;
       logger.debug("[v4-timeline] 接近历史窗口顶部，自动预取更早行", {
         scrollTop: element.scrollTop,
         triggerPx,
@@ -1328,12 +1339,12 @@ function ConversationTimelineImpl({
       loadOlder.onLoadOlder?.();
     }
   }, [
+    captureViewportAnchor,
     commitFollowing,
     getActiveUserScrollIntent,
     saveCurrentScrollMemory,
     onReturnToLatest,
     syncTurnNavigatorViewport,
-    virtualizer,
   ]);
 
   const handleBackToBottom = useCallback(() => {
@@ -1527,8 +1538,9 @@ function ConversationTimelineImpl({
     clearUserScrollIntent();
     heightCacheRef.current?.clear();
     // prepend 锚定基线一并重置：rowId 跨会话可重复，禁止拿旧会话首行比较。
-    prependAnchorRef.current = { firstRowId: null, totalSize: 0 };
+    prependAnchorRef.current = { firstRowId: null, totalSize: 0, firstUnit: null };
     pendingPrependVirtualAnchorRef.current = null;
+    headChangedUnitKeysRef.current.clear();
     // draft 默认吸底会留下旧 virtualizer.scrollOffset；在恢复写入派发 scroll 事件前，
     // 测高若继续按旧 offset 校正，会把刚恢复的历史位置重新推回 draft 的落点。
     suppressVirtualizerAdjustmentDuringRestoreRef.current = true;
@@ -1651,8 +1663,15 @@ function ConversationTimelineImpl({
     const pendingRestoreOwnsAnchor = pendingRestore?.key === scrollMemoryKey;
     const didPrepend =
       prev.firstRowId !== null && nextFirstRowId !== null && nextFirstRowId < prev.firstRowId;
+    // T34: a head trim (the live window keeping its tail) under a reader who left the
+    // bottom moves the reading position just as a prepend does.
+    const didTrimHead =
+      !followingRef.current &&
+      prev.firstRowId !== null &&
+      nextFirstRowId !== null &&
+      nextFirstRowId > prev.firstRowId;
     let viewportAdjustment: number | null = null;
-    if (didPrepend && !pendingRestoreOwnsAnchor && scrollRef.current) {
+    if ((didPrepend || didTrimHead) && !pendingRestoreOwnsAnchor && scrollRef.current) {
       const previousVirtualAnchor = pendingPrependVirtualAnchorRef.current;
       const nextAnchorMeasurement = previousVirtualAnchor
         ? virtualizer.measurementsCache.find(
@@ -1671,7 +1690,15 @@ function ConversationTimelineImpl({
         );
       }
     }
-    if (didPrepend) pendingPrependVirtualAnchorRef.current = null;
+    const changedUnitKey =
+      didPrepend || didTrimHead
+        ? headChangedUnitKey({
+            previousFirstRowId: prev.firstRowId,
+            previousFirstUnit: prev.firstUnit,
+            rows: rowsRef.current,
+          })
+        : null;
+    if (changedUnitKey !== null) headChangedUnitKeysRef.current.add(changedUnitKey);
     const adjustment = pendingRestoreOwnsAnchor
       ? null
       : (viewportAdjustment ??
@@ -1697,10 +1724,13 @@ function ConversationTimelineImpl({
     }
     // 待恢复的离底记忆拥有当前 commit 的坐标系；不能让 prepend 把临时 clamp 值再次
     // 平移。恢复 effect 会在同一 commit 的下一帧按最终内容高度重放原始位置。
+    const firstUnit = virtualizedUnitsRef.current[0];
     prependAnchorRef.current = {
       firstRowId: nextFirstRowId,
       totalSize: nextTotalSize,
+      firstUnit: firstUnit ? { key: firstUnit.key, turnId: firstUnit.turnId } : null,
     };
+    if (scrollRef.current) captureViewportAnchor(scrollRef.current);
   });
 
   // 底部锚定：内容变化（新行 / 流式 delta / 动态测高修正 → totalSize 变化）时，

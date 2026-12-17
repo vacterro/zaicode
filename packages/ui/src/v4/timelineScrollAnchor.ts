@@ -82,11 +82,46 @@ export function shouldAdjustVirtualizerForItemSizeChange(input: {
   contentWidthChanging: boolean;
   itemEnd: number;
   scrollTop: number;
+  /**
+   * T34: the item changed at its top -- loadOlder prepended rows of the same turn into
+   * a leading turn the window had cut, or the window's head trim removed its first
+   * rows. That change sits above everything else in the item, so it shifts the
+   * reading position whenever the item starts at or above the viewport top, not only
+   * when the whole item is above it.
+   */
+  changedAtTop?: { itemStart: number };
 }): boolean {
   if (input.suppressAdjustment || input.following || input.contentWidthChanging) {
     return false;
   }
+  if (input.changedAtTop) return input.changedAtTop.itemStart <= input.scrollTop;
   return input.itemEnd <= input.scrollTop;
+}
+
+/**
+ * T34: the leading turn whose top changed when the window's head moved, or null.
+ *
+ * A window cut inside a turn keeps that turn's render unit under its turnId. Paging
+ * older rows in prepends the turn's own earlier rows into the same unit, and a head
+ * trim removes its first rows; either way the unit keeps its key and start and only
+ * changes at the top, which no measurement-start anchor can see.
+ */
+export function headChangedUnitKey(input: {
+  previousFirstRowId: number | null;
+  previousFirstUnit: { key: string; turnId: string } | null;
+  rows: readonly { rowId: number; turnId: string }[];
+}): string | null {
+  const { previousFirstRowId, previousFirstUnit, rows } = input;
+  const first = rows[0];
+  if (previousFirstRowId === null || !previousFirstUnit || !first) return null;
+  if (first.rowId > previousFirstRowId) {
+    return first.turnId === previousFirstUnit.turnId ? previousFirstUnit.key : null;
+  }
+  for (const row of rows) {
+    if (row.rowId >= previousFirstRowId) break;
+    if (row.turnId === previousFirstUnit.turnId) return previousFirstUnit.key;
+  }
+  return null;
 }
 
 /** 未观察滚动的判定容差：小于该值的 scrollTop 回退视为亚像素抖动，不算用户上滚。 */
@@ -202,9 +237,14 @@ export interface PrependVirtualAnchor {
 /**
  * 同一稳定 key 在 prepend 后需要施加的 scrollTop 修正量。
  *
- * 触发 loadOlder 到 rows 提交之间，恢复布局或 virtualizer 可能先改写
- * scrollTop；只叠加 measurement.start 的差值会把这段中间位移重复计入。以触发瞬间
- * 保存的视口偏移计算绝对目标，再减实时 scrollTop，才能稳定恢复原阅读位置。
+ * 恢复布局或 virtualizer 可能先改写 scrollTop；只叠加 measurement.start 的差值会把
+ * 这段中间位移重复计入。以保存的视口偏移计算绝对目标，再减实时 scrollTop。
+ *
+ * T34: `previous` must be the reading position as of the last scroll event or commit
+ * before the prepend, not the one at the moment loadOlder was triggered: history is
+ * prefetched two viewports early, so the user keeps scrolling while the page loads,
+ * and restoring the trigger-time position threw that scrolling away -- the view
+ * jumped back by however far the user had read meanwhile.
  */
 export function prependVirtualAnchorAdjustment(
   previous: PrependVirtualAnchor,
