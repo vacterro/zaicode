@@ -82,7 +82,13 @@ function harness(root: string, at = 0) {
   const timeline: Array<{ targetId: string; goalIteration: number; verification?: GoalCompletionVerificationOutput }> = [];
   let call = 0;
   const runtime = {
-    config: { resolveSourceFingerprint: () => seen.source, resolveSaipenProgressStamp: () => seen.saipen },
+    config: {
+      resolveSourceFingerprint: () => seen.source,
+      resolveSaipenProgressStamp: () => {
+        if (seen.saipen === "throws") throw new Error("the progress resolver failed");
+        return seen.saipen;
+      },
+    },
     workspaceRoot: root, workingDirectory: root, sessionId: "sess_t33",
     messageHistory: { borrowReadOnlyRuntimeEntries: () => entries },
     logger: { info: () => {}, warn: () => {} },
@@ -197,5 +203,64 @@ test("T35: a source that cannot be identified is never taken for an unchanged on
     assert.match((await turn("step 1", CONTINUE)).reason, /state unknown: the goal continues/);
     seen.at = 2 * GOAL_CHECKPOINT_INTERVAL;
     assert.equal(goalVerdictContinues(await turn("step 2", CONTINUE)), true);
+  });
+});
+
+// Wave D (SAIHANDOFF core stabilization): an unknown state is no proof of anything, and
+// the first checkpoint compares with where the goal began.
+
+test("Wave D: the first checkpoint compares with the goal's start, which its first check records", async () => {
+  await inWorkspace(async (root) => {
+    const { seen, turn } = harness(root, 1);
+    const first = await turn("step 1", CONTINUE);
+    assert.match(first.reason, /^1 open \[safety checkpoint 1, state [0-9a-f]{16}: where the goal started\.\]$/);
+    assert.equal(first.nextAction, "Fix it", "recording the start changes nothing else");
+    assert.equal(seen.events.length, 1, "the start is kept in the goal's own timeline");
+
+    seen.at = 1 + GOAL_CHECKPOINT_INTERVAL;
+    const parked = await turn("step 2", CONTINUE);
+    assert.equal(parked.disposition, "blocked_human", "pre-fix: the first checkpoint only took a baseline");
+    assert.equal(seen.status, "paused", "parked, never completed");
+  });
+});
+
+test("Wave D: a goal that moved since its start passes its first checkpoint", async () => {
+  await inWorkspace(async (root) => {
+    const { seen, turn } = harness(root, 1);
+    await turn("step 1", CONTINUE);
+    seen.at = 1 + GOAL_CHECKPOINT_INTERVAL;
+    seen.saipen = "goal:active T1:done";
+    assert.equal(goalVerdictContinues(await turn("step 2", CONTINUE)), true);
+    assert.equal(seen.status, "active");
+  });
+});
+
+test("Wave D: an unreadable SAIPEN store and a throwing resolver are unknown, and unknown never parks", async () => {
+  await inWorkspace(async (root) => {
+    const { seen, turn } = harness(root, 1);
+    await turn("step 1", CONTINUE);
+    seen.at = 1 + GOAL_CHECKPOINT_INTERVAL;
+    seen.saipen = "?";
+    assert.match((await turn("step 2", CONTINUE)).reason, /state unknown: the goal continues/);
+    seen.at = 1 + 2 * GOAL_CHECKPOINT_INTERVAL;
+    seen.saipen = "throws";
+    const passed = await turn("step 3", CONTINUE);
+    assert.match(passed.reason, /state unknown: the goal continues/, "pre-fix: the throw escaped the checkpoint");
+    assert.equal(seen.status, "active");
+  });
+});
+
+test("Wave D: a board that did not answer once does not reset the stall guard", async () => {
+  await inWorkspace(async (root) => {
+    const { seen, turn } = harness(root);
+    let last = TIMED_OUT;
+    let turns = 0;
+    while (goalVerdictContinues(last) && turns < 50) {
+      seen.saipen = turns === 2 ? "?" : "goal:active";
+      last = await turn("Get-Process battlezone2", TIMED_OUT);
+      turns += 1;
+    }
+    assert.equal(turns, 6, "pre-fix: the unreadable board counted as a SAIPEN move and bought more turns");
+    assert.equal(last.disposition, "blocked_human");
   });
 });

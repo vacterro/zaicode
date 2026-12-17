@@ -32,7 +32,11 @@ import {
   ZCODE_ATTACHMENT_FAULT_CODES,
   ZCodeAttachmentFaultError,
 } from "@zcode/shared/zcode-protocol-v4";
-import { createExternalTurnFaultError, saipenProgressStamp } from "@zcode/core";
+import {
+  createExternalTurnFaultError,
+  SAIPEN_PROGRESS_UNKNOWN,
+  saipenProgressStamp,
+} from "@zcode/core";
 import {
   PROTOCOL_V4_LIMITS,
   V4_NOTIFICATIONS,
@@ -2191,7 +2195,11 @@ export function createConversationV4Gateway(
         ? record.workspace.workspacePath
         : undefined;
     },
-    readStamp: (folder) => (context.deps.saipenProgressStamp ?? saipenProgressStamp)(folder),
+    // A store that did not answer is not a state: the watch reads it as no board, as before.
+    readStamp: async (folder) => {
+      const stamp = await (context.deps.saipenProgressStamp ?? saipenProgressStamp)(folder);
+      return stamp === SAIPEN_PROGRESS_UNKNOWN ? "-" : stamp;
+    },
     isBusy: isSessionBusy,
     resume: async (sessionId, targetId) => {
       if (!(await isEligibleSession(sessionId))) return false;

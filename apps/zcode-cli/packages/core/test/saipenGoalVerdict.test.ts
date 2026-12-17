@@ -247,8 +247,15 @@ test("the progress stamp ignores clock time and moves with SAIPEN state", async 
   assert.equal(a, same);
   assert.notEqual(a, moved);
   const plain = scratch(mkdtempSync(join(tmpdir(), "saipen-stamp-plain-")));
-  assert.equal(await saipenProgressStamp(plain, snapshot({ goal: null })), "-");
-  assert.equal(await saipenProgressStamp(root, unavailable), "-");
+  assert.equal(await saipenProgressStamp(plain, snapshot({ goal: null })), "-", "no store: nothing to read");
+  // A governed folder whose store does not answer is unknown, never the same as no store.
+  assert.equal(await saipenProgressStamp(root, unavailable), "?");
+  assert.equal(
+    await saipenProgressStamp(root, async () => {
+      throw new Error("saipen json crashed");
+    }),
+    "?",
+  );
 });
 
 test("a 'user decision' on content is the agent's to make; credentials are not", () => {

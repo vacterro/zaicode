@@ -26,7 +26,7 @@ import type { RuntimeMessageEntry } from "../../agent/message-history.js";
 import { GoalCompletionDisposition } from "../deps.js";
 import type { GoalCompletionVerificationOutput, SessionGoal } from "../deps.js";
 import type { AgentRuntimeInternal } from "../internal.js";
-import { saipenProgressStamp } from "./goal-stall-saipen.js";
+import { resolveSaipenProgressStamp, SAIPEN_PROGRESS_UNKNOWN } from "./goal-stall-saipen.js";
 import { resolveRuntimeSourceFingerprint } from "./independent-challenger.js";
 import { SOURCE_EDIT_TOOL_NAMES } from "./quality-evidence-producer.js";
 
@@ -150,10 +150,9 @@ export async function stopStalledGoal(
           : Math.min(state.repeats + 1, GOAL_STALL_REPEAT_LIMIT - 1);
 
   const edited = steps.some((step) => step.edited);
-  const stamp = runtime.config?.resolveSaipenProgressStamp
-    ? await runtime.config.resolveSaipenProgressStamp(workspaceRoot)
-    : await saipenProgressStamp(workspaceRoot);
-  const transition = remember(state, "saipen", stamp);
+  const stamp = await resolveSaipenProgressStamp(runtime, workspaceRoot);
+  // A board that did not answer is no news: neither a step forward nor proof of standing still.
+  const transition = stamp !== SAIPEN_PROGRESS_UNKNOWN && remember(state, "saipen", stamp);
   if (state === known && (edited || transition)) {
     state.baseline = null;
     state.repeats = 0;
