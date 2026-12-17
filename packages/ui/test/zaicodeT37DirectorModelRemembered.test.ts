@@ -1,0 +1,69 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import test from "node:test";
+import {
+  buildDirectorConfig,
+  directorModelChoiceId,
+  directorModelOptions,
+  restoreConfig,
+  withDirectorModels,
+} from "../src/zaicode/director/directorConfig.js";
+
+// T37, operator 2026-12-17: "every time I open the settings the model is reset". The
+// composer had saved the model with its reasoning level; the list had no such entry.
+
+const STORED = "openai-3/deepseek/deepseek-v4.1-flash-1214-free$max";
+const LISTED = "openai-3/deepseek/deepseek-v4.1-flash-1214-free";
+const models = [
+  { id: "openai-3/glm-5.3-flash", label: "Router / glm-5.3-flash" },
+  { id: LISTED, label: "Router / deepseek" },
+];
+
+const saved = buildDirectorConfig(
+  [{ workspaceKey: "wk", workspacePath: "/repo", projectName: "Repo" }],
+  {
+    modelId: STORED, mode: "UNTIL_CLEAN", maxIterations: "3", concurrencyMode: "unlimited", maxConcurrency: "4",
+    maxModelCalls: "", unlimitedModelCalls: true, costCeiling: "", projectModels: {}, criteria: { wk: "tests green" },
+    onGoalVerifiedComplete: true, onTicketCompleted: false, onExecutorHandback: true,
+    fallbackAllowed: false, fallbackModelId: "", customPolicy: true, customPrompt: "be strict",
+  },
+);
+
+test("T37: a model saved with its reasoning level shows as its list entry, and keeps the level", () => {
+  const restored = restoreConfig(saved).modelId;
+  assert.equal(restored, STORED, "the stored value itself is not rewritten by opening the page");
+  assert.equal(directorModelChoiceId(models, restored), LISTED, "pre-fix: no entry matched, the field was blank");
+  assert.deepEqual(directorModelOptions(models, restored), models, "no duplicate entry");
+});
+
+test("T37: a stored model the list does not offer stays visible instead of a blank field", () => {
+  assert.equal(directorModelChoiceId(models, "gone/model$high"), "gone/model$high");
+  assert.deepEqual(directorModelOptions(models, "gone/model$high").at(-1), { id: "gone/model$high", label: "gone/model$high" });
+  assert.deepEqual(directorModelOptions([], STORED), [{ id: STORED, label: STORED }], "also while the list is loading");
+  assert.equal(directorModelChoiceId(models, "not a model"), "not a model");
+  assert.equal(directorModelChoiceId(models, ""), "");
+  assert.deepEqual(directorModelOptions(models, ""), models);
+});
+
+test("T37: remembering a pick changes the models and nothing else in the saved policy", () => {
+  const next = withDirectorModels(saved, {
+    modelId: models[0]!.id, projectModels: { wk: LISTED, other: "" }, fallbackAllowed: true, fallbackModelId: LISTED,
+  });
+  assert.equal(next.modelId, models[0]!.id);
+  assert.deepEqual(next.modelPolicy, {
+    ...saved.modelPolicy, projectModelIds: { wk: LISTED }, fallback: { mode: "fallback", modelId: LISTED },
+  });
+  assert.deepEqual({ ...next, modelId: saved.modelId, modelPolicy: saved.modelPolicy }, saved);
+  const off = withDirectorModels(next, { modelId: "", projectModels: {}, fallbackAllowed: true, fallbackModelId: "" });
+  assert.equal(off.modelId, null);
+  assert.deepEqual(off.modelPolicy.fallback, { mode: "fail_closed", modelId: null });
+});
+
+test("T37: every model field of the page saves on pick and reads through the list entry", () => {
+  const page = readFileSync(join(import.meta.dirname, "../src/zaicode/director/ZaicodeAIDirectorPage.tsx"), "utf8");
+  const fields = [...page.matchAll(/<select[^>]*value=\{directorModelChoiceId\(/g)].length;
+  assert.equal(fields, 3, "Director, fallback and per-project model");
+  assert.equal([...page.matchAll(/onChange=\{\(event\) => void rememberModels\(/g)].length, 4, "the three fields and the fallback switch");
+  assert.doesNotMatch(page, /onChange=\{[^}]*set(ModelId|FallbackModelId|ProjectModels)\(/, "no field that only edits the form");
+});

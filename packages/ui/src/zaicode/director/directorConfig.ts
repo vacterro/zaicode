@@ -2,7 +2,9 @@ import type { ZaicodeAuditAutopilotCampaign, ZaicodeDirectorConfig } from "@zcod
 import {
   clampDirectorMaxConcurrency,
   directorConcurrencyMode,
+  formatModelPickerValue,
   isSelectableDirectorModel,
+  parseModelPickerValue,
   ZAICODE_DIRECTOR_DEFAULT_POLICY_VERSION,
   type ZaicodeDirectorConcurrencyMode,
 } from "@zcode/shared";
@@ -33,6 +35,46 @@ export function modelChoicesFrom(
         : [];
     }),
   );
+}
+
+/**
+ * The list entry a stored model value stands for. A stored value may carry the
+ * reasoning level it was picked with (`provider/model$max`), which the list has no
+ * entry for; compared as text it matched nothing and the field showed "no model"
+ * every time the form opened.
+ */
+export function directorModelChoiceId(models: readonly DirectorModelChoice[], stored: string): string {
+  if (!stored || models.some((model) => model.id === stored)) return stored;
+  try {
+    const { providerId, modelId } = parseModelPickerValue(stored);
+    const base = formatModelPickerValue({ providerId, modelId });
+    return models.some((model) => model.id === base) ? base : stored;
+  } catch {
+    return stored;
+  }
+}
+
+/** The list for one field: a stored model the list no longer offers stays visible, never a blank field. */
+export function directorModelOptions(models: readonly DirectorModelChoice[], stored: string): DirectorModelChoice[] {
+  const id = directorModelChoiceId(models, stored);
+  return !id || models.some((model) => model.id === id) ? [...models] : [...models, { id, label: id }];
+}
+
+/** The saved policy with the models the form shows now; nothing else in it changes. */
+export function withDirectorModels(
+  saved: ZaicodeDirectorConfig,
+  form: Pick<DirectorForm, "modelId" | "projectModels" | "fallbackAllowed" | "fallbackModelId">,
+): ZaicodeDirectorConfig {
+  const fallbackModelId = form.fallbackAllowed ? form.fallbackModelId : "";
+  return {
+    ...saved,
+    modelId: form.modelId || null,
+    modelPolicy: {
+      ...saved.modelPolicy,
+      projectModelIds: Object.fromEntries(Object.entries(form.projectModels).filter(([, id]) => id)),
+      fallback: { mode: fallbackModelId ? "fallback" : "fail_closed", modelId: fallbackModelId || null },
+    },
+  };
 }
 
 export function projectChoicesFrom(
