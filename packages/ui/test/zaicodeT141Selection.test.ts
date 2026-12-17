@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { buildPoolGroups } from "../src/zaicode/zaicodeRoutingModel.js";
-import { normalizeZaicodeEngineBarPrefs, zaicodeEngineBarModels } from "../src/zaicode/zaicodeEngineBarPrefs.js";
 import { resolveZaicodeSubscriptionGroup, zaicodePoolSubscription, zaicodeSchedulerWatchNote } from "../src/zaicode/zaicodeSubscriptionSelection.js";
 import type { ZaicodeSubscriptionAccount } from "@zcode/shared";
 
@@ -15,12 +14,6 @@ const accounts: ZaicodeSubscriptionAccount[] = [
   { connectionId: "a", provider: "codex", label: "Codex 1", identity: "home", active: true },
   { connectionId: "b", provider: "codex", label: "Codex 2", identity: "work", active: true },
 ];
-
-test("subscription models appear alongside pools and provider-qualified visibility survives duplicate model IDs", () => {
-  assert.deepEqual(zaicodeEngineBarModels(groups, normalizeZaicodeEngineBarPrefs(null), providerAccount).map((m) => [m.providerId, m.modelId]), [["router", "SAIFREN"], ["router", "SAIOPP"], ["account-a", "model"], ["account-b", "model"]]);
-  const prefs = normalizeZaicodeEngineBarPrefs({ modelButtons: [{ providerId: "account-b", modelId: "model" }, { providerId: "gone", modelId: "model" }] });
-  assert.deepEqual(zaicodeEngineBarModels(groups, prefs, providerAccount).map((m) => m.providerId), ["account-b"]);
-});
 
 test("subscription selection keeps the intended account despite custom provider names and rejects ambiguous logins", () => {
   assert.equal(resolveZaicodeSubscriptionGroup({ vendor: "codex", label: "Codex 1" }, accounts, providerAccount, groups)?.providerId, "account-a");

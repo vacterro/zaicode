@@ -21,9 +21,6 @@ export function ZaicodeHelpStrip({ onHide, onTour }: { onHide: () => void; onTou
         <span>{intl.formatMessage({ id: "zaicode.help.step1" })}</span>
         <span>{intl.formatMessage({ id: "zaicode.help.step2" })}</span>
         <span>{intl.formatMessage({ id: "zaicode.help.step3" })}</span>
-        <span className="text-foreground-subtle">
-          {intl.formatMessage({ id: "zaicode.help.pools" })}
-        </span>
       </div>
       <Button size="sm" variant="outline" onClick={onTour} title={fmt("zaicode.workspaceStrips.aShortGuidedWalkOver")}>
         <Play className="size-3" />

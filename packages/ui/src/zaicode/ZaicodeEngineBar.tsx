@@ -36,14 +36,10 @@ import { zaicodeGlowHandlers, zaicodeGlowStyle } from "./zaicodeGlow.js";
 import { playZaicodeSound } from "./zaicodeSoundBus.js";
 import { useZaicodeRouter } from "./zaicodeRouter.js";
 import { useZaicodePreparedMeters } from "./ZaicodeSchedulerBits.js";
-import { useZaicodeEngineBarPrefs } from "./zaicodeEngineBarPrefs.js";
-import { ZaicodeEngineModelRow } from "./ZaicodeEngineModelRow.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 /**
- * Sidebar top: every engine ZAICODE can work with, picked directly — no
- * combobox. Row 1 = the in-app model pools (SAIRoute: SAIFREN / SAIOPP).
- * Row 2 = the operator's subscriptions, each tile filled by
+ * Sidebar top: the operator's subscriptions, picked directly, each tile filled by
  * the quota it has left (green -> amber -> red, dark = blocked, dashed = not
  * connected), its background tinted by availability (Settings -> Engines &
  * limits, "Availability tint"), and glowing for a while after a window reset.
@@ -67,7 +63,6 @@ export function ZaicodeEngineBar() {
   // Re-render when a tile starts or stops glowing.
   useZaicodeFreshVersion();
   const glowRules = useZaicodeNotifySettings().glow;
-  const barPrefs = useZaicodeEngineBarPrefs();
   const subscriptions = useZaicodeSubscriptions();
   const selectModel = (option: ZaicodePoolOption, reasoningLevel?: string) => {
     selectionGeneration.current += 1;
@@ -131,164 +126,160 @@ export function ZaicodeEngineBar() {
     });
   };
 
+  if (accounts.length === 0) return null;
   return (
-    <div className="flex min-w-0 flex-col gap-px px-2 py-1 text-ui-xs" data-zaicode-engine-bar data-zaicode-help="engines">
-      <ZaicodeEngineModelRow groups={groups} providerAccount={subscriptions.providerAccount} selectedModel={selectedModel} activeEngine={activeEngine} selectModel={selectModel} />
-      {accounts.length > 0 && barPrefs.showSubs ? (
-        <div className="flex min-w-0 items-center gap-1">
-          <button
-            type="button"
-            className="flex size-5 shrink-0 items-center justify-center border border-border text-foreground-subtle hover:bg-hover hover:text-foreground"
-            title={fmt("zaicode.engineBar.subscriptionsYourClaudeCodexAntigravity")}
-            aria-label={fmt("zaicode.engineBar.subscriptionsSettings")}
-            data-zaicode-sound="ui.settings"
-            onClick={openEngineSettings}
-          >
-            <KeyRound className="size-3" />
-          </button>
-          <div className="flex min-w-0 flex-1 flex-wrap gap-px" role="radiogroup" aria-label={fmt("zaicode.engineBar.subscriptionEngines")}>
-            {accounts.map((account) => {
-              const snapshot = engines.limits[account.id];
-              const reading = readZaicodeEngine(account, snapshot, now);
-              const linkedGroup = subscriptionGroup(account);
-              const active = activeEngine === account.id || (activeEngine === null && linkedGroup !== null && selectedModel?.providerId === linkedGroup.providerId);
-              const running = workers.filter((worker) => worker.accountId === account.id && worker.exitCode === null).length;
-              const probing = engines.probing.includes(account.id);
-              // T-134: a login never set up here is dimmed by its tone, without the "!" of a broken one.
-              const offline = reading.tone === "offline" && !account.optional;
-              const fill = zaicodeMeterFillPercent(reading.remaining, meterPrefs.fill);
-              const fresh = readZaicodeFresh(`engine:${account.id}`);
-              const prepared = preparedMeter(account.id);
-              const tint =
-                active || offline || reading.remaining === null
-                  ? undefined
-                  : zaicodeAvailabilityTint(zaicodeRemainingColor(reading.remaining), meterPrefs.availabilityTint);
-              return (
-                <ContextMenu key={account.id}>
-                  <ContextMenuTrigger asChild>
-                    <button
-                      type="button"
-                      role="radio"
-                      aria-checked={active}
-                      data-zaicode-engine-tile={account.short}
-                      className={cn(
-                        "relative min-w-[30px] flex-1 overflow-hidden border px-1 pb-[4px] pt-0.5 text-center font-semibold",
-                        active
-                          ? "border-[var(--zaicode-highlight,var(--color-border-hover))] bg-selected text-foreground"
-                          : "border-border bg-[var(--zaicode-tile-tint,transparent)] text-foreground-subtle hover:bg-hover hover:text-foreground",
-                        offline && "border-dashed opacity-70",
-                        reading.availability === "blocked" && "text-foreground-subtlest",
-                      )}
-                      style={
-                        fresh
-                          ? { ...zaicodeGlowStyle(fresh, now, glowRules), outlineOffset: "-1px" }
-                          : {
-                              ...(tint ? ({ "--zaicode-tile-tint": tint } as React.CSSProperties) : {}),
-                              ...prepared.lights?.style,
-                            }
-                      }
-                      data-zh={fresh ? undefined : prepared.lights?.["data-zh"]}
-                      data-zh-shape={fresh ? undefined : prepared.lights?.["data-zh-shape"]}
-                      data-zh-keep={fresh ? undefined : prepared.lights?.["data-zh-keep"]}
-                      data-zaicode-fresh={fresh ? "true" : undefined}
-                      data-zaicode-prepared={prepared.hint ? "true" : undefined}
-                      title={`${zaicodeReadingTitle(account, snapshot, now, fmt)}${fresh ? `\n${fresh.label}` : ""}${prepared.hint ? `\n${prepared.hint}` : ""}${fmt("zaicode.limitViews.clickHelpSuffix")}`}
-                      onClick={() => void selectSubscription(account)}
-                      // A click here picks the START engine, so it never doubles as "seen": hover (if on) or the meter does.
-                      onMouseEnter={zaicodeGlowHandlers([`engine:${account.id}`], Boolean(fresh)).onMouseEnter}
-                      onMouseLeave={zaicodeGlowHandlers([`engine:${account.id}`], Boolean(fresh)).onMouseLeave}
-                    >
-                      <span className="relative z-10" style={active ? undefined : { color: zaicodeVendorColor(account.vendor) }}>
-                        {account.short}
-                      </span>
-                      {running > 0 ? (
-                        <span className="absolute right-0.5 top-0.5 z-10 size-1.5 bg-[#4f9a2f]" title={fmt("zaicode.engineBar.running", { count: running })} />
-                      ) : null}
-                      {offline ? (
-                        <span className="absolute left-0.5 top-0 z-10 text-[9px] leading-none text-[#c9a227]">!</span>
-                      ) : null}
-                      <span className="absolute inset-x-0 bottom-0 h-[3px] bg-black/40" aria-hidden="true">
-                        <span
-                          className={cn("absolute inset-y-0 left-0", probing && "animate-pulse")}
-                          style={{
-                            width: `${fill}%`,
-                            background: zaicodeRemainingColor(reading.remaining),
-                            opacity: reading.stale ? 0.55 : 1,
-                          }}
-                        />
-                      </span>
-                    </button>
-                  </ContextMenuTrigger>
-                  <ContextMenuContent className="w-64" data-zaicode-engine-menu>
-                    <ContextMenuItem disabled={account.status === "cli-missing"} onSelect={() => launch(account)}>
-                      <Play className="size-4" />
-                      {fmt("zaicode.engineBar.startWorkerInThisProject", { engine: account.short })}
-                    </ContextMenuItem>
-                    {running > 0 ? (
-                      <ContextMenuItem
-                        onSelect={() => {
-                          const worker = workers.find((item) => item.accountId === account.id && item.exitCode === null);
-                          if (worker) focusZaicodeWorker(worker.id);
-                        }}
-                      >
-                        <Terminal className="size-4" />
-                        {fmt("zaicode.engineBar.showTheRunningWorker", { engine: account.short })}
-                      </ContextMenuItem>
-                    ) : null}
-                    <ContextMenuItem disabled={account.status === "cli-missing"} onSelect={() => launch(account, "dock", "")}>
-                      <Terminal className="size-4" />
-                      {fmt("zaicode.engineBar.openIdleNoFirstPrompt", { engine: account.short })}
-                    </ContextMenuItem>
-                    <ContextMenuItem disabled={account.status === "cli-missing"} onSelect={() => launch(account, "window")}>
-                      <AppWindow className="size-4" />
-                      {fmt("zaicode.engineBar.startInAWorkerWindow")}
-                    </ContextMenuItem>
-                    <ContextMenuItem disabled={account.status === "cli-missing"} onSelect={() => launch(account, "external")}>
-                      <ExternalLink className="size-4" />
-                      {fmt("zaicode.engineBar.startInASeparatePowershell")}
-                    </ContextMenuItem>
-                    <ContextMenuItem
-                      onSelect={() => {
-                        useZaicodeRouter.getState().requestTab("subscriptions");
-                        setPendingSettingsSection("zaicodeRouter");
-                        openSettingsTab();
+    <div className="flex min-w-0 items-center gap-1 px-2 py-1 text-ui-xs" data-zaicode-engine-bar data-zaicode-help="engines">
+      <button
+        type="button"
+        className="flex size-5 shrink-0 items-center justify-center border border-border text-foreground-subtle hover:bg-hover hover:text-foreground"
+        title={fmt("zaicode.engineBar.subscriptionsYourClaudeCodexAntigravity")}
+        aria-label={fmt("zaicode.engineBar.subscriptionsSettings")}
+        data-zaicode-sound="ui.settings"
+        onClick={openEngineSettings}
+      >
+        <KeyRound className="size-3" />
+      </button>
+      <div className="flex min-w-0 flex-1 flex-wrap gap-px" role="radiogroup" aria-label={fmt("zaicode.engineBar.subscriptionEngines")}>
+        {accounts.map((account) => {
+          const snapshot = engines.limits[account.id];
+          const reading = readZaicodeEngine(account, snapshot, now);
+          const linkedGroup = subscriptionGroup(account);
+          const active = activeEngine === account.id || (activeEngine === null && linkedGroup !== null && selectedModel?.providerId === linkedGroup.providerId);
+          const running = workers.filter((worker) => worker.accountId === account.id && worker.exitCode === null).length;
+          const probing = engines.probing.includes(account.id);
+          // T-134: a login never set up here is dimmed by its tone, without the "!" of a broken one.
+          const offline = reading.tone === "offline" && !account.optional;
+          const fill = zaicodeMeterFillPercent(reading.remaining, meterPrefs.fill);
+          const fresh = readZaicodeFresh(`engine:${account.id}`);
+          const prepared = preparedMeter(account.id);
+          const tint =
+            active || offline || reading.remaining === null
+              ? undefined
+              : zaicodeAvailabilityTint(zaicodeRemainingColor(reading.remaining), meterPrefs.availabilityTint);
+          return (
+            <ContextMenu key={account.id}>
+              <ContextMenuTrigger asChild>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  data-zaicode-engine-tile={account.short}
+                  className={cn(
+                    "relative min-w-[30px] flex-1 overflow-hidden border px-1 pb-[4px] pt-0.5 text-center font-semibold",
+                    active
+                      ? "border-[var(--zaicode-highlight,var(--color-border-hover))] bg-selected text-foreground"
+                      : "border-border bg-[var(--zaicode-tile-tint,transparent)] text-foreground-subtle hover:bg-hover hover:text-foreground",
+                    offline && "border-dashed opacity-70",
+                    reading.availability === "blocked" && "text-foreground-subtlest",
+                  )}
+                  style={
+                    fresh
+                      ? { ...zaicodeGlowStyle(fresh, now, glowRules), outlineOffset: "-1px" }
+                      : {
+                          ...(tint ? ({ "--zaicode-tile-tint": tint } as React.CSSProperties) : {}),
+                          ...prepared.lights?.style,
+                        }
+                  }
+                  data-zh={fresh ? undefined : prepared.lights?.["data-zh"]}
+                  data-zh-shape={fresh ? undefined : prepared.lights?.["data-zh-shape"]}
+                  data-zh-keep={fresh ? undefined : prepared.lights?.["data-zh-keep"]}
+                  data-zaicode-fresh={fresh ? "true" : undefined}
+                  data-zaicode-prepared={prepared.hint ? "true" : undefined}
+                  title={`${zaicodeReadingTitle(account, snapshot, now, fmt)}${fresh ? `\n${fresh.label}` : ""}${prepared.hint ? `\n${prepared.hint}` : ""}${fmt("zaicode.limitViews.clickHelpSuffix")}`}
+                  onClick={() => void selectSubscription(account)}
+                  // A click here picks the START engine, so it never doubles as "seen": hover (if on) or the meter does.
+                  onMouseEnter={zaicodeGlowHandlers([`engine:${account.id}`], Boolean(fresh)).onMouseEnter}
+                  onMouseLeave={zaicodeGlowHandlers([`engine:${account.id}`], Boolean(fresh)).onMouseLeave}
+                >
+                  <span className="relative z-10" style={active ? undefined : { color: zaicodeVendorColor(account.vendor) }}>
+                    {account.short}
+                  </span>
+                  {running > 0 ? (
+                    <span className="absolute right-0.5 top-0.5 z-10 size-1.5 bg-[#4f9a2f]" title={fmt("zaicode.engineBar.running", { count: running })} />
+                  ) : null}
+                  {offline ? (
+                    <span className="absolute left-0.5 top-0 z-10 text-[9px] leading-none text-[#c9a227]">!</span>
+                  ) : null}
+                  <span className="absolute inset-x-0 bottom-0 h-[3px] bg-black/40" aria-hidden="true">
+                    <span
+                      className={cn("absolute inset-y-0 left-0", probing && "animate-pulse")}
+                      style={{
+                        width: `${fill}%`,
+                        background: zaicodeRemainingColor(reading.remaining),
+                        opacity: reading.stale ? 0.55 : 1,
                       }}
-                    >
-                      <Boxes className="size-4" />
-                      {fmt("zaicode.engineBar.useInsideZaicodeAsA", { engine: account.short })}
-                    </ContextMenuItem>
-                    <ContextMenuItem onSelect={() => void refreshZaicodeEngineLimits(account.id).then(() => playZaicodeSound("limits.refresh"))}>
-                      <RefreshCw className="size-4" />
-                      {fmt("zaicode.engineBar.readQuotaNow", { engine: account.short })}
-                    </ContextMenuItem>
-                    {account.status !== "ready" ? (
-                      <ContextMenuItem onSelect={() => fix(account)}>
-                        <Wrench className="size-4" />
-                        {fmt("zaicode.engineBar.fix2", { detail: account.statusDetail || fmt("zaicode.engineBar.troubleshoot") })}
-                      </ContextMenuItem>
-                    ) : null}
-                    <ContextMenuSeparator />
-                    <ContextMenuItem
-                      onSelect={() =>
-                        void updateZaicodeEnginesConfig({
-                          hiddenAccounts: [...engines.config.hiddenAccounts, account.id],
-                        })
-                      }
-                    >
-                      <EyeOff className="size-4" />
-                      {fmt("zaicode.engineBar.hideFromTheBar", { engine: account.short })}
-                    </ContextMenuItem>
-                    <ContextMenuItem onSelect={openEngineSettings}>
-                      <Settings2 className="size-4" />
-                      {fmt("zaicode.engineBar.enginesSettings")}
-                    </ContextMenuItem>
-                  </ContextMenuContent>
-                </ContextMenu>
-              );
-            })}
-          </div>
-        </div>
-      ) : null}
+                    />
+                  </span>
+                </button>
+              </ContextMenuTrigger>
+              <ContextMenuContent className="w-64" data-zaicode-engine-menu>
+                <ContextMenuItem disabled={account.status === "cli-missing"} onSelect={() => launch(account)}>
+                  <Play className="size-4" />
+                  {fmt("zaicode.engineBar.startWorkerInThisProject", { engine: account.short })}
+                </ContextMenuItem>
+                {running > 0 ? (
+                  <ContextMenuItem
+                    onSelect={() => {
+                      const worker = workers.find((item) => item.accountId === account.id && item.exitCode === null);
+                      if (worker) focusZaicodeWorker(worker.id);
+                    }}
+                  >
+                    <Terminal className="size-4" />
+                    {fmt("zaicode.engineBar.showTheRunningWorker", { engine: account.short })}
+                  </ContextMenuItem>
+                ) : null}
+                <ContextMenuItem disabled={account.status === "cli-missing"} onSelect={() => launch(account, "dock", "")}>
+                  <Terminal className="size-4" />
+                  {fmt("zaicode.engineBar.openIdleNoFirstPrompt", { engine: account.short })}
+                </ContextMenuItem>
+                <ContextMenuItem disabled={account.status === "cli-missing"} onSelect={() => launch(account, "window")}>
+                  <AppWindow className="size-4" />
+                  {fmt("zaicode.engineBar.startInAWorkerWindow")}
+                </ContextMenuItem>
+                <ContextMenuItem disabled={account.status === "cli-missing"} onSelect={() => launch(account, "external")}>
+                  <ExternalLink className="size-4" />
+                  {fmt("zaicode.engineBar.startInASeparatePowershell")}
+                </ContextMenuItem>
+                <ContextMenuItem
+                  onSelect={() => {
+                    useZaicodeRouter.getState().requestTab("subscriptions");
+                    setPendingSettingsSection("zaicodeRouter");
+                    openSettingsTab();
+                  }}
+                >
+                  <Boxes className="size-4" />
+                  {fmt("zaicode.engineBar.useInsideZaicodeAsA", { engine: account.short })}
+                </ContextMenuItem>
+                <ContextMenuItem onSelect={() => void refreshZaicodeEngineLimits(account.id).then(() => playZaicodeSound("limits.refresh"))}>
+                  <RefreshCw className="size-4" />
+                  {fmt("zaicode.engineBar.readQuotaNow", { engine: account.short })}
+                </ContextMenuItem>
+                {account.status !== "ready" ? (
+                  <ContextMenuItem onSelect={() => fix(account)}>
+                    <Wrench className="size-4" />
+                    {fmt("zaicode.engineBar.fix2", { detail: account.statusDetail || fmt("zaicode.engineBar.troubleshoot") })}
+                  </ContextMenuItem>
+                ) : null}
+                <ContextMenuSeparator />
+                <ContextMenuItem
+                  onSelect={() =>
+                    void updateZaicodeEnginesConfig({
+                      hiddenAccounts: [...engines.config.hiddenAccounts, account.id],
+                    })
+                  }
+                >
+                  <EyeOff className="size-4" />
+                  {fmt("zaicode.engineBar.hideFromTheBar", { engine: account.short })}
+                </ContextMenuItem>
+                <ContextMenuItem onSelect={openEngineSettings}>
+                  <Settings2 className="size-4" />
+                  {fmt("zaicode.engineBar.enginesSettings")}
+                </ContextMenuItem>
+              </ContextMenuContent>
+            </ContextMenu>
+          );
+        })}
+      </div>
     </div>
   );
 }

@@ -25,8 +25,8 @@ test("the sidebar panel declares the container the action strip queries", () => 
   assert.match(panel, /@container\/workspace-sidebar\b/, "the queried ancestor must declare the name");
 
   // Calm pass: the strip no longer switches grid columns at a named
-  // breakpoint — CONTINUE ALL is full-width and the status button stacks
-  // below it at every sidebar width. What must not drift is the panel
+  // breakpoint: CONTINUE ALL and the status button share one row at every
+  // sidebar width (T-51). What must not drift is the panel
   // declaring the container name anything still queries.
   const strip = read("zaicode/ZaicodeSessionActionStrip.tsx");
   const statusButton = read("zaicode/ZaicodeAutomationStatusButton.tsx");

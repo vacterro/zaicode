@@ -44,7 +44,6 @@ import {
   zaicodeSidebarKeyboardWidth,
   ZAICODE_SIDEBAR_RAIL_WIDTH,
 } from "@/zaicode/zaicodeSidebarWidth.js";
-import { ZaicodeSaipenMenu } from "@/zaicode/ZaicodeSaipenMenu.js";
 import { useZaicodeFreshSession, useZaicodeOpenSession } from "@/zaicode/zaicodeSaipen.js";
 import {
   bindZaicodeSessionReplacement,
@@ -1382,21 +1381,6 @@ export const WorkspaceShellLayout = memo(function WorkspaceShellLayoutComponent(
     workspaceAbsPath,
     workspaceIdentity,
   ]);
-  // ZAICODE：SAIPEN 快捷命令整条替换草稿，由用户回车发送（whole-message shortcut 才会被协议识别）。
-  const handleInsertSaipenCommand = useCallback(
-    (command: string) => {
-      useZCodeSessionStore
-        .getState()
-        .requestComposerTextInsert(
-          workspaceAbsPath,
-          command,
-          workspaceIdentity,
-          undefined,
-          "replace",
-        );
-    },
-    [workspaceAbsPath, workspaceIdentity],
-  );
   const handleSelectComposerPlugin = useCallback(
     (mention: ComposerMentionPrefill) => {
       useZCodeSessionStore
@@ -1494,13 +1478,6 @@ export const WorkspaceShellLayout = memo(function WorkspaceShellLayoutComponent(
           onSelectRemoteProject={onSelectRemoteProject}
           onCancelRemoteProject={onCancelRemoteProject}
         />
-        {isZaicodeProductMode() ? (
-          <ZaicodeSaipenMenu
-            workspacePath={workspaceAbsPath}
-            workspaceIdentity={workspaceIdentity}
-            onInsertCommand={handleInsertSaipenCommand}
-          />
-        ) : null}
         {isOfficeMode && !isZaicodeProductMode() ? (
           <WorkspacePluginPreview
             onOpen={handleOpenPluginStore}
@@ -1531,7 +1508,6 @@ export const WorkspaceShellLayout = memo(function WorkspaceShellLayoutComponent(
       workspaceRemoteSessionId,
       handleOpenPluginStore,
       handleSelectComposerPlugin,
-      handleInsertSaipenCommand,
       allowOpenWorkspace,
       allowRemoteWorkspace,
       activeWorkspacePurpose,

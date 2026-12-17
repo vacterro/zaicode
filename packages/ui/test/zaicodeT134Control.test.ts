@@ -100,13 +100,12 @@ test("C4 the sound engine asks the row's conditions; a sound waiting in line kee
   }
 });
 
-test("S1 moments that had no voice have one now: free models ready, a new free model, updates", () => {
+test("S1 moments that had no voice have one now: free models ready, updates", () => {
   const ids = new Set(ZAICODE_SOUND_EVENTS.map((event) => event.id));
-  for (const id of ["free.ready", "free.newModel", "update.available", "update.applied", "update.failed"]) assert.ok(ids.has(id), id);
+  for (const id of ["free.ready", "update.available", "update.applied", "update.failed"]) assert.ok(ids.has(id), id);
   assert.equal(ids.size, ZAICODE_SOUND_EVENTS.length, "event ids stay unique");
   const setup = source("zaicode/useZaicodeRouterAutoSetup.ts");
   assert.match(setup, /playZaicodeSound\("free\.ready"\)/);
-  assert.match(setup, /playZaicodeSound\("free\.newModel"\)/);
 });
 
 test("L1 a layout entry can wait for a moment: while working, while idle, on hover", () => {

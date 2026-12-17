@@ -44,10 +44,9 @@ export const ZAICODE_HELP_TOPICS_CORE: readonly HelpTopic[] = [
   },
   {
     id: "engines",
-    title: "Engines (sidebar top)",
-    what: "Everything that can do work for you, picked with one click.",
+    title: "Engines (sidebar tiles)",
+    what: "Your subscriptions as tiles, picked with one click. Off by default: Settings → Router → Subscriptions as models.",
     lines: [
-      "SAIFREN / SAIOPP — in-app model pools (free / deep thinking). Click = new sessions use it.",
       "A1 A2 · C1 C2 C3 · AG · ZC — your Claude, Codex, Antigravity and ZCode logins, found automatically.",
       "Bar under a tile — quota left: green > 50%, amber, red < 20%, dark = out. Background tint says the same (strength in Engines & limits).",
       "Click a tile = START and new prompts start it as a worker in this project · double-click = start a worker at once · right-click = start, read quota, fix sign-in, hide. To chat with a subscription account inside ZAICODE, pick it in the model menu under the prompt box (account → model → effort).",
@@ -186,9 +185,9 @@ export const ZAICODE_HELP_TOPICS_CORE: readonly HelpTopic[] = [
     title: "ZAICODE page (agents, tasks, results)",
     what: "Run several agents on queued tasks in parallel.",
     lines: [
-      "Agents (left) — saved roles with their model pool. Teams adds a ready-made set (Solo, Builder + Reviewer, SAIPEN crew, Research → Build).",
+      "Agents (left) — saved roles with their model. Teams adds a ready-made set (Solo, Builder + Reviewer, SAIPEN crew, Research → Build).",
       "Tasks (middle) — write, pick an agent, add. Autopilot on = starts at once; Parallel = how many at a time.",
-      "Inspector (right) — configured pool vs what actually ran, the result, Open session.",
+      "Inspector (right) — configured model vs what actually ran, the result, Open session.",
       "▶ Tour — a guided walk over the real screen.",
     ],
   },

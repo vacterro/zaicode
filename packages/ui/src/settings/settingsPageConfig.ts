@@ -141,7 +141,7 @@ const BASE_SETTINGS_SECTIONS: SettingsSectionDefinition[] = [
   },
   {
     id: "zaicodeEngines",
-    keywords: ["engine","engines","limit","reset","quota","pool"],
+    keywords: ["engine","engines","limit","reset","quota"],
     icon: Gauge,
     titleId: "settings.zaicodeEngines.title",
     groupId: "zaicode",

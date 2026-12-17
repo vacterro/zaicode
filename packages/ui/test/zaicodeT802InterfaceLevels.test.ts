@@ -62,6 +62,7 @@ const {
   zaicodeInterfaceAreaPrint,
   zaicodeInterfaceEditedAreas,
 } = await import("../src/zaicode/zaicodeInterfaceLevelStore.js");
+const { zaicodeCalmViewMarker } = await import("../src/zaicode/zaicodeCalmViews.js");
 const { readZaicodeSetting } = await import("../src/zaicode/zaicodeSettingsSnapshot.js");
 const { useZaicodeLayout } = await import("../src/zaicode/zaicodeLayoutPrefs.js");
 const { useZaicodeUiPrefs } = await import("../src/zaicode/zaicodeUiPrefs.js");
@@ -159,8 +160,18 @@ test("T802-P4: only a storage that never held a setting starts Simple", () => {
   }
 });
 
-test("T802-P5: an existing installation opens as it was, with no level and nothing to take back", () => {
-  assert.deepEqual(storage.dump(), new MemoryStorage(OWN).dump());
+test("T802-P5: an existing installation opens as it was but for the two rows T-51 folds, with no level and nothing to take back", () => {
+  const { sidebar, panels } = ZAICODE_INTERFACE_AREAS;
+  assert.deepEqual(
+    storage.dump(),
+    new MemoryStorage({
+      ...OWN,
+      [sidebar]: JSON.stringify({ ...JSON.parse(OWN[sidebar]!), projectToolsView: "menu" }),
+      [panels]: JSON.stringify({ ...JSON.parse(OWN[panels]!), transcriptFilterView: "menu" }),
+      [zaicodeCalmViewMarker(sidebar)]: "1",
+      [zaicodeCalmViewMarker(panels)]: "1",
+    }).dump(),
+  );
   assert.equal(state.getState().level, null);
   assert.equal(state.getState().previous, null);
   assert.deepEqual(edited(), []);

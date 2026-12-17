@@ -70,8 +70,8 @@ export function useZaicodeSaipenTurnOff({ workspacePath, workspaceIdentity, sess
 }
 
 /**
- * T-815: the operator's switch for SAIPEN, the same entries in the header menu,
- * the composer's ⋯ menu and the project's ⋯ menu. Chat beats project, project
+ * T-815: the operator's switch for SAIPEN, the same entries in the
+ * composer's ⋯ menu and the project's ⋯ menu. Chat beats project, project
  * beats the app default.
  */
 export function ZaicodeSaipenSwitchMenuItems(scope: SwitchScope) {

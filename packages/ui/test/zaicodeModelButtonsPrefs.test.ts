@@ -11,10 +11,7 @@ import {
   zaicodeToolbarModelButtons,
   type ZaicodeModelButton,
 } from "../src/zaicode/zaicodeModelButtonsModel.js";
-import {
-  ZAICODE_ENGINE_BAR_MAX_MODELS,
-  useZaicodeEngineBarPrefs,
-} from "../src/zaicode/zaicodeEngineBarPrefs.js";
+import { useZaicodeEngineBarPrefs } from "../src/zaicode/zaicodeEngineBarPrefs.js";
 
 type Globals = { __ZAICODE_PRODUCT_MODE__?: boolean };
 const globals = globalThis as Globals;
@@ -145,10 +142,9 @@ test("zaicodeToolbarModelButtons falls back to null (retaining model picker) whe
   assert.equal(preserved?.[0]?.value, "SAIRoute/SAIFREN");
 });
 
-test("storage separation: composer buttons and engine bar use distinct storage keys and thresholds", () => {
+test("storage separation: composer buttons and engine bar use distinct storage keys", () => {
   assert.equal(ZAICODE_COMPOSER_MODEL_BUTTONS_STORAGE_KEY, "zaicode-composer-model-buttons-v1");
   assert.equal(ZAICODE_MODEL_BUTTONS_MAX, 6);
-  assert.equal(ZAICODE_ENGINE_BAR_MAX_MODELS, 8);
 
   const composerStore = useZaicodeComposerModelButtonsPrefs.getState();
   const engineStore = useZaicodeEngineBarPrefs.getState();

@@ -1,5 +1,6 @@
 import { useCallback, type ReactNode } from "react";
 import { ChevronDown, ChevronRight, EyeOff, UserCheck } from "lucide-react";
+import { cn } from "@/components/lib/utils.js";
 import { useZaicodeSaipen } from "./zaicodeSaipen.js";
 import { useZaicodeSaipenOn } from "./zaicodeSaipenSwitch.js";
 import { useZaicodeProjectRuntime } from "./zaicodeProjectRuntime.js";
@@ -17,6 +18,7 @@ import {
   formatFreshness,
   isZaicodeNeedUser,
   resolveZaicodeLiveStatus,
+  zaicodeResultIsNotReported,
 } from "./zaicodeSaipenStatusModel.js";
 
 export {
@@ -87,6 +89,7 @@ export function ZaicodeSaipenLiveStatusStrip({
   const blockerSeen = runtime?.snapshot.blockerSeen === true;
   const needUser = isZaicodeNeedUser(snapshot) && !blockerSeen;
   const result = extractZaicodeSaipenResult(snapshot, fmt);
+  const reported = !zaicodeResultIsNotReported(result, fmt);
   const refusal = extractZaicodeSaipenRefusal(snapshot);
   const { status, variant } = resolveZaicodeLiveStatus(snapshot, runtime?.verdict ?? null, fmt, blockerSeen);
 
@@ -222,29 +225,26 @@ export function ZaicodeSaipenLiveStatusStrip({
 
           {/* P1: NEXT EXACT ACTION preview */}
           <div
-            className="min-w-0 max-w-[40%] shrink truncate font-mono text-[1em] text-foreground-subtle"
+            className={cn(
+              "min-w-0 shrink truncate font-mono text-[1em] text-foreground-subtle",
+              reported ? "max-w-[40%]" : "max-w-[75%]",
+            )}
             title={fmt("zaicode.saipenStatus.nextActionTitle", { action: nextAction })}
           >
             <span className="text-foreground-subtlest mr-1 text-[0.9em] uppercase">{fmt("zaicode.saipenStatus.nextShort")}</span>
             <span className="text-foreground select-all">{nextAction}</span>
           </div>
 
-          {/* P1: RESULT (structured authoritative result or 'Not reported') */}
-          <div
-            className="hidden @[480px]/status-strip:flex min-w-0 max-w-[25%] shrink truncate text-[1em]"
-            title={fmt("zaicode.saipenStatus.resultTitle", { result })}
-          >
-            <span className="text-foreground-subtlest mr-1 text-[0.9em] uppercase">{fmt("zaicode.saipenStatus.resShort")}</span>
-            <span
-              className={
-                result === fmt("zaicode.saipenStatus.notReported")
-                  ? "text-foreground-subtlest italic truncate"
-                  : "text-foreground truncate"
-              }
+          {/* P1: RESULT, only when there is one: "not reported" is no news (the full panel says it). */}
+          {reported ? (
+            <div
+              className="hidden @[480px]/status-strip:flex min-w-0 max-w-[25%] shrink truncate text-[1em]"
+              title={fmt("zaicode.saipenStatus.resultTitle", { result })}
             >
-              {result}
-            </span>
-          </div>
+              <span className="text-foreground-subtlest mr-1 text-[0.9em] uppercase">{fmt("zaicode.saipenStatus.resShort")}</span>
+              <span className="text-foreground truncate">{result}</span>
+            </div>
+          ) : null}
 
           {/* P2: Phase & Ticket */}
           {activeTicket ? (

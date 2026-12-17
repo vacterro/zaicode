@@ -72,7 +72,7 @@ export const ZAICODE_HELP_TOPICS_ADVANCED: readonly HelpTopic[] = [
     what: "Fires prepared prompts on a schedule or when a limit window refills, so a repetitive job is written once.",
     lines: [
       "Each job has a project, a prompt, a trigger and a destination agent. A moment missed while ZAICODE was closed is reported, not fired late.",
-      "The pool is per job: pick which subscription each prepared prompt lands on, and what happens when that one is busy.",
+      "The engine is per job: pick which subscription each prepared prompt lands on, and what happens when that one is busy.",
       "A prepared prompt that is waiting glows around its AI-limit meter, then fires when the room is made.",
     ],
     open: { label: "Timers & scheduler", section: "zaicodeTimers" },

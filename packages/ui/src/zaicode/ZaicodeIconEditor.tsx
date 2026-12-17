@@ -33,7 +33,7 @@ const GROUP_LABELS: Readonly<Record<string, string>> = {
   workspace: "Workspace",
   todo: "Todo list",
   roster: "Agent roster",
-  pool: "Pools",
+  pool: "Models",
   footer: "Footer",
   profile: "Profiles",
 };

@@ -11,7 +11,6 @@ import { findZaicodeRouterProvider } from "./zaicodeRoutingModel.js";
 import {
   ZAICODE_POOL_CONTEXT_WINDOW,
   ZAICODE_POOL_MAX_OUTPUT,
-  describeZaicodeFreeModelsAdded,
   zaicodePoolModelConfig,
   zaicodePoolNeedsRaise,
   getZaicodeRouterSetupBridge,
@@ -34,7 +33,7 @@ import { zaicodeActiveText } from "../i18n/activeText.js";
  * one thing only the app can: a "SAIRoute" provider in the model list that
  * points at that router, with SAIFREN and SAIOPP as models and SAIFREN as the
  * default for new tasks when nothing else was chosen. Then the free-model
- * scan runs hourly and says what it added.
+ * scan runs hourly, without a card or a sound.
  */
 
 type ProviderSettingsService = ReturnType<typeof useServices>["providerSettingsService"];
@@ -184,11 +183,8 @@ export async function runZaicodeRouterSetup(service: ProviderSettingsService, ki
 async function scanIfDue(): Promise<void> {
   const last = useZaicodeRouterSetup.getState().lastScanAt;
   if (last !== null && Date.now() - last < SCAN_EVERY_MS) return;
-  const scan = await scanZaicodeFreeModelsFromUi().catch(() => null);
-  const card = scan ? describeZaicodeFreeModelsAdded(scan.added) : null;
-  if (!card) return;
-  playZaicodeSound("free.newModel");
-  notifyZaicode("router.free", { ...card, status: zaicodeActiveText("zaicode.routerAutoSetup.newFreeModel"), key: "router.free" });
+  // T-51: what the scan adds is not news for the operator. Settings > Router says it when asked to scan.
+  await scanZaicodeFreeModelsFromUi().catch(() => null);
 }
 
 /** Mount once (ZAICODE runtime): setup at start, then the hourly health scan. */

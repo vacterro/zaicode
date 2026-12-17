@@ -306,42 +306,6 @@ export function normalizeZaicodeRouterModels(raw: unknown): ZaicodeRouterModel[]
   });
 }
 
-/**
- * The comboStrategies settings map after one combo's strategy changes:
- * "fallback" (9router's default) drops the entry, the way the dashboard does.
- */
-export function withZaicodeComboStrategy(
-  current: Record<string, unknown> | null | undefined,
-  comboName: string,
-  strategy: ZaicodeComboStrategy,
-): Record<string, unknown> {
-  const next = { ...current };
-  if (strategy === "fallback") {
-    delete next[comboName];
-    return next;
-  }
-  const previous = (
-    next[comboName] && typeof next[comboName] === "object" ? next[comboName] : {}
-  ) as Record<string, unknown>;
-  next[comboName] = { ...previous, fallbackStrategy: strategy };
-  return next;
-}
-
-/** Moves `model` inside a combo's list by `delta` (clamped); unknown model = unchanged copy. */
-export function moveZaicodeComboModel(
-  models: readonly string[],
-  model: string,
-  delta: number,
-): string[] {
-  const index = models.indexOf(model);
-  if (index < 0) return [...models];
-  const target = Math.max(0, Math.min(models.length - 1, index + delta));
-  const next = [...models];
-  next.splice(index, 1);
-  next.splice(target, 0, model);
-  return next;
-}
-
 /** Rebase a list intent without resurrecting externally deleted baseline rows. */
 export function rebaseZaicodeRouterModels(
   baseline: readonly string[],
@@ -375,11 +339,6 @@ export interface ZaicodeRouterSnapshotInfo {
   kind: "automatic" | "preset";
   pools: number;
   models: number;
-}
-
-export interface ZaicodeRouterHistory {
-  snapshots: ZaicodeRouterSnapshotInfo[];
-  unreadable: number;
 }
 
 /**
@@ -444,11 +403,6 @@ export function zaicodeSubscriptionModels(
     });
   }
   return [...byProvider.values()].sort((left, right) => left.label.localeCompare(right.label));
-}
-
-/** 9router combo names: letters, digits, `-`, `_`, `.`. */
-export function isZaicodeComboNameValid(name: string): boolean {
-  return /^[a-zA-Z0-9_.-]{1,64}$/.test(name);
 }
 
 /** A custom provider's prefix becomes the model alias (`prefix/model`); keep it short and plain. */

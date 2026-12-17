@@ -35,7 +35,7 @@ export const ZAICODE_TOUR_STEPS: readonly ZaicodeTourStep[] = [
     title: "1 · Agents: who does the work",
     titleId: "zaicode.tour.step1.title",
     bodyId: "zaicode.tour.step1.body",
-    body: "An agent is a saved role (builder, reviewer, tester…) with its model pool. “Teams” adds a ready-made set in one click; click an agent to edit it on the right.",
+    body: "An agent is a saved role (builder, reviewer, tester…) with its model. “Teams” adds a ready-made set in one click; click an agent to edit it on the right.",
   },
   {
     target: "[data-zaicode-tour='queue']",
@@ -49,15 +49,15 @@ export const ZAICODE_TOUR_STEPS: readonly ZaicodeTourStep[] = [
     title: "3 · Inspector: the details",
     titleId: "zaicode.tour.step3.title",
     bodyId: "zaicode.tour.step3.body",
-    body: "The selected agent or task: its configured pool, what the runtime actually used, the result, and “Open session” to read the whole conversation.",
+    body: "The selected agent or task: its configured model, what the runtime actually used, the result, and “Open session” to read the whole conversation.",
   },
   {
     target: "[data-zaicode-engine-bar]",
     title: "4 · Engines: your subscriptions",
     titleId: "zaicode.tour.step4.title",
     bodyId: "zaicode.tour.step4.body",
-    body: "Top row: the in-app model pools (SAIFREN free, SAIOPP deep). Second row: your Claude / Codex / Antigravity / ZCode logins, each filled by the quota it has left. Double-click a tile to start that CLI as a worker in this project.",
-    hiddenHint: "Show the sidebar (the logo button, top left) to see the tiles.",
+    body: "Your Claude / Codex / Antigravity / ZCode logins as tiles, each filled by the quota it has left. Double-click a tile to start that CLI as a worker in this project.",
+    hiddenHint: "The tiles are off: Settings → Router → Subscriptions as models.",
     hiddenHintId: "zaicode.tour.step4.hiddenHint",
   },
   {

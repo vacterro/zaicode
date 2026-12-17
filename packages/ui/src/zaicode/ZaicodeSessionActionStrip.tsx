@@ -42,12 +42,13 @@ import { ZaicodeSidebarBlock } from "./ZaicodeSidebarBlocks.js";
 import { useZaicodeSidebarPrefs } from "./zaicodeSidebarPrefs.js";
 
 /**
- * One primary sidebar button + one status button (SRC-043, calm pass):
- * - CONTINUE ALL (full width): the smart plan of zaicodeContinue.ts --
+ * One sidebar row (SRC-043, calm pass; T-51 put both on it):
+ * - CONTINUE ALL: the smart plan of zaicodeContinue.ts --
  *   interrupted goals, failed turns, SAIPEN projects with open tickets;
  *   never a finished session, a running one, a switched-off project or a
  *   waiting question. Right-click: the full plan behind it.
- * - "Auto: Off · Done 0 ▾": reads at a glance and opens the AUTO + REV
+ *   With nothing to continue it waits in the status panel, not on the row.
+ * - "DONE 0 ▾": reads at a glance and opens the AUTO + REV
  *   switches and the DONE inbox (ZaicodeAutomationStatusButton) — DONE
  *   still opens the oldest finished session you have not looked at yet;
  *   opening it marks it seen, so the next press lands on the next one.
@@ -334,8 +335,10 @@ export function ZaicodeSessionActionStrip({ workspaceKey = "", projectName = "" 
     return () => offs.forEach((off) => off());
   }, []);
 
+  // A button that can do nothing takes no row: it waits in the status panel until a run needs it.
+  const folded = view === "summary" || (plan.steps.length === 0 && !running);
   const big =
-    "flex min-h-9 h-auto min-w-0 items-center justify-center gap-1.5 border px-2 py-1 text-ui-sm font-semibold leading-tight disabled:cursor-default disabled:opacity-45";
+    "flex min-h-7 h-auto min-w-0 items-center justify-center gap-1.5 border px-2 py-0.5 text-ui-sm font-semibold leading-tight disabled:cursor-default disabled:opacity-45";
   const count = (value: number) => <span className="tabular-nums">{value}</span>;
 
   const continueButton = (
@@ -343,7 +346,7 @@ export function ZaicodeSessionActionStrip({ workspaceKey = "", projectName = "" 
       title={fmt("zaicode.continueAll.settingsTitle")}
       preferenceKey="sessionActions"
       panel={<pre className="whitespace-pre-wrap text-foreground">{planTooltip(plan, fmt)}</pre>}
-      className="flex w-full min-w-0"
+      className={cn("flex min-w-0", folded ? "w-full" : "flex-1")}
     >
       <button
         type="button"
@@ -373,12 +376,12 @@ export function ZaicodeSessionActionStrip({ workspaceKey = "", projectName = "" 
       {view === "hidden" ? null : (
         <ZaicodeSidebarBlock block="automationView">
           <div
-            className="flex flex-col gap-1 px-2 pb-1.5"
+            className="flex min-w-0 items-stretch gap-1 px-2 pb-1.5"
             data-zaicode-session-actions=""
             data-zaicode-automation-view={view}
             data-zaicode-help="continue"
           >
-            {view === "full" ? continueButton : null}
+            {folded ? null : continueButton}
             <ZaicodeAutomationStatusButton
               audits={audits}
               workspaceKey={workspaceKey}
@@ -387,7 +390,7 @@ export function ZaicodeSessionActionStrip({ workspaceKey = "", projectName = "" 
               interrupted={interrupted}
               sessionLine={sessionLine}
               onOpenNextDone={openNextDone}
-              {...(view === "summary" ? { lead: continueButton, continuable: plan.steps.length } : {})}
+              {...(folded ? { lead: continueButton, continuable: plan.steps.length } : {})}
             />
           </div>
         </ZaicodeSidebarBlock>

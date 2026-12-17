@@ -4,7 +4,6 @@ import { Button } from "@/components/ui/button.js";
 import { toast } from "@/components/ui/toast.js";
 import { getZaicodeRouterBridge, useZaicodeRouter, type ZaicodeRouterStatus } from "@/zaicode/zaicodeRouter.js";
 import { usePlatform } from "@/hooks/usePlatform.js";
-import { ZaicodeRouterPools } from "./ZaicodeRouterPools.js";
 import { ZaicodeRouterQuickStart } from "./ZaicodeRouterQuickStart.js";
 import { ZaicodeRouterProviders } from "./ZaicodeRouterProviders.js";
 import { ZaicodeRouterSubscriptions } from "./ZaicodeRouterSubscriptions.js";
@@ -12,12 +11,11 @@ import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
 /**
  * Settings -> ZAICODE -> Router: the local 9router (SAIRoute) from inside
- * ZAICODE. Providers and their keys, the pools ZAICODE runs on (SAIFREN,
- * SAIOPP, yours), today's traffic, and the router itself (start, dashboard,
- * the 9router_extra update). Every change is made in 9router and read back.
+ * ZAICODE. Providers and their keys, today's traffic, and the router itself
+ * (start, dashboard, the 9router_extra update). Every change is made in 9router and read back.
  */
 
-type Tab = "overview" | "subscriptions" | "providers" | "pools";
+type Tab = "overview" | "subscriptions" | "providers";
 
 const STATUS_TEXT_ID: Record<ZaicodeRouterStatus, string> = {
   idle: "zaicode.settings.routerSettings.statusIdle",
@@ -135,11 +133,10 @@ function Overview() {
         ) : null}
       </div>
       {router.status === "up" ? (
-        <div className="grid grid-cols-2 gap-1 sm:grid-cols-5">
+        <div className="grid grid-cols-2 gap-1 sm:grid-cols-4">
           {(
             [
               [fmt("zaicode.settings.routerSettings.providersStat"), String(router.connections.length)],
-              [fmt("zaicode.settings.routerSettings.poolsStat"), String(router.combos.length)],
               [fmt("zaicode.settings.routerSettings.requestsToday"), fmtNum(router.usage?.requests ?? null)],
               [fmt("zaicode.settings.routerSettings.inputTokensToday"), fmtNum(router.usage?.inputTokens ?? null)],
               [fmt("zaicode.settings.routerSettings.outputTokensToday"), fmtNum(router.usage?.outputTokens ?? null)],
@@ -167,7 +164,7 @@ export function ZaicodeRouterSettings() {
   const status = useZaicodeRouter((state) => state.status);
   const [tab, setTab] = useState<Tab>(() => {
     const requested = useZaicodeRouter.getState().requestedTab;
-    return requested === "subscriptions" || requested === "providers" || requested === "pools" ? requested : "overview";
+    return requested === "subscriptions" || requested === "providers" ? requested : "overview";
   });
   useEffect(() => {
     useZaicodeRouter.getState().requestTab(null);
@@ -191,7 +188,6 @@ export function ZaicodeRouterSettings() {
     { id: "overview", label: fmt("zaicode.settings.routerSettings.tabOverview") },
     { id: "subscriptions", label: fmt("zaicode.settings.routerSettings.tabSubscriptions") },
     { id: "providers", label: fmt("zaicode.settings.routerSettings.tabProviders") },
-    { id: "pools", label: fmt("zaicode.settings.routerSettings.tabPools") },
   ];
   return (
     <div className="flex flex-col gap-3" data-zaicode-router-settings>
@@ -218,7 +214,6 @@ export function ZaicodeRouterSettings() {
       {tab === "overview" || status !== "up" ? <Overview /> : null}
       {tab === "subscriptions" && status === "up" ? <ZaicodeRouterSubscriptions /> : null}
       {tab === "providers" && status === "up" ? <ZaicodeRouterProviders /> : null}
-      {tab === "pools" && status === "up" ? <ZaicodeRouterPools /> : null}
     </div>
   );
 }

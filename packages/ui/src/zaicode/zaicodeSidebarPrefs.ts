@@ -1,6 +1,6 @@
 /* eslint-disable max-lines -- one owner module: every sidebar block's prefs, their normalize and the section ordering change together when the sidebar changes. */
 import { create } from "zustand";
-import { readZaicodeSetting } from "./zaicodeSettingsSnapshot.js";
+import { readZaicodeCalmFields } from "./zaicodeCalmViews.js";
 import { playZaicodeSound } from "./zaicodeSoundBus.js";
 import type { ZCodeTaskMeta } from "@zcode/shared";
 import {
@@ -413,8 +413,7 @@ function applyTitleAlign(
 
 function load(): ZaicodeSidebarPrefs {
   try {
-    const raw = JSON.parse(readZaicodeSetting(STORAGE_KEY) ?? "null");
-    return migrateLiveOrderDefault(normalizeZaicodeSidebarPrefs(raw));
+    return migrateLiveOrderDefault(normalizeZaicodeSidebarPrefs(readZaicodeCalmFields(STORAGE_KEY)));
   } catch {
     return normalizeZaicodeSidebarPrefs(null);
   }

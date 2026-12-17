@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { readZaicodeSetting } from "./zaicodeSettingsSnapshot.js";
+import { readZaicodeCalmFields } from "./zaicodeCalmViews.js";
 import { normalizeTranscriptView, type TranscriptView } from "@/lib/transcriptView.js";
 import {
   ZAICODE_SIDE_PANE_VISIBILITY_DEFAULT,
@@ -352,7 +352,7 @@ export function normalizeZaicodeUiPrefs(raw: unknown): ZaicodeUiPrefs {
 
 function load(): ZaicodeUiPrefs {
   try {
-    return normalizeZaicodeUiPrefs(JSON.parse(readZaicodeSetting(STORAGE_KEY) ?? "null"));
+    return normalizeZaicodeUiPrefs(readZaicodeCalmFields(STORAGE_KEY));
   } catch {
     return normalizeZaicodeUiPrefs(null);
   }

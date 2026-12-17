@@ -6,7 +6,7 @@ import { SharedLimitsQuotaIndicator } from "./SharedLimitsQuotaIndicator.js";
 import { ZaicodeEngineBar } from "./ZaicodeEngineBar.js";
 import { ZaicodePrefSegment, ZaicodeRightClickSettings } from "./ZaicodePrefControls.js";
 import { useZaicodeDefaultModel } from "./zaicodeDefaultModel.js";
-import { zaicodeEngineBarLabel } from "./zaicodeEngineBarPrefs.js";
+import { useZaicodeEngineBarPrefs, zaicodeEngineBarLabel } from "./zaicodeEngineBarPrefs.js";
 import {
   useZaicodeActiveEngine,
   useZaicodeEngines,
@@ -128,16 +128,17 @@ function ZaicodeEngineSummary({ children }: { children: ReactNode }) {
   );
 }
 
-/** The engine and model tiles with the quotas under them, as full / one line / hidden. */
+/** The subscription tiles with the quotas under them, as full / one line / hidden; with neither wanted, nothing. */
 export function ZaicodeEngineBlock() {
   // T-266: the quota refresh at a window reset belongs to the block, not to the tiles: it runs however little is drawn.
   useZaicodeResetRefresh();
   const view = useZaicodeSidebarPrefs((state) => state.engineView);
   const showQuotas = useZaicodeSidebarPrefs((state) => state.showSubscriptionQuotas);
-  if (view === "hidden") return null;
+  const showTiles = useZaicodeEngineBarPrefs((state) => state.showSubs);
+  if (view === "hidden" || (!showTiles && !showQuotas)) return null;
   const tiles = (
     <>
-      <ZaicodeEngineBar />
+      {showTiles ? <ZaicodeEngineBar /> : null}
       {showQuotas ? <SharedLimitsQuotaIndicator /> : null}
     </>
   );

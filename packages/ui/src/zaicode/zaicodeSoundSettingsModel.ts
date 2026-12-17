@@ -113,7 +113,6 @@ export const ZAICODE_SOUND_EVENTS: readonly ZaicodeSoundEventDef[] = [
   { id: "autostart.fire", group: "Engines", labelId: "zaicode.settings.soundEvent.autostart.fire.label", hintId: "zaicode.settings.soundEvent.autostart.fire.hint", glyph: "clock", sound: fp("newday.wav"), enabled: true, gainDb: -6 },
   // T-134: the free pool had no voice of its own (it only showed a card).
   { id: "free.ready", group: "Engines", labelId: "zaicode.settings.soundEvent.free.ready.label", hintId: "zaicode.settings.soundEvent.free.ready.hint", glyph: "check", sound: fp("success_levelup.wav"), enabled: true, gainDb: -6 },
-  { id: "free.newModel", group: "Engines", labelId: "zaicode.settings.soundEvent.free.newModel.label", hintId: "zaicode.settings.soundEvent.free.newModel.hint", glyph: "plus", sound: fp("click_soft.wav"), enabled: true, gainDb: -8 },
   { id: "autostart.missed", group: "Engines", labelId: "zaicode.settings.soundEvent.autostart.missed.label", hintId: "zaicode.settings.soundEvent.autostart.missed.hint", glyph: "clock", sound: fp("menu_launch_deny1.wav"), enabled: true, gainDb: -6 },
   // SAIMAIL
   { id: "saimail.new", group: "SAIMAIL", labelId: "zaicode.settings.soundEvent.saimail.new.label", hintId: "zaicode.settings.soundEvent.saimail.new.hint", glyph: "mail", sound: fp("notify.wav"), enabled: true, gainDb: -2 },

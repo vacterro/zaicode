@@ -18,6 +18,9 @@ import { useZCodeIntl } from "@/i18n/IntlProvider.js";
  * tooltips and data attributes that used to sit as three always-visible
  * big buttons. `sessionLine` labels each DONE row; `onOpenNextDone` is the
  * strip's existing next-unseen opener.
+ *
+ * Without `lead` it stands beside CONTINUE ALL and is as wide as its words:
+ * the dot, DONE and the count. Auto and the reviewer are in its tooltip.
  */
 export function ZaicodeAutomationStatusButton({
   audits,
@@ -68,8 +71,8 @@ export function ZaicodeAutomationStatusButton({
         <button
           type="button"
           className={cn(
-            "flex w-full min-w-0 items-center justify-center gap-1.5 border px-2 leading-tight hover:bg-hover",
-            lead ? "min-h-7 py-0.5 text-ui-xs" : "min-h-9 py-1 text-ui-sm",
+            "flex min-h-7 min-w-0 items-center justify-center gap-1.5 border px-2 py-0.5 text-ui-xs leading-tight hover:bg-hover",
+            lead ? "w-full" : "shrink-0",
             on || done.length > 0 ? "border-border text-foreground" : "border-border text-foreground-subtle",
           )}
           title={fmt("zaicode.automationStatus.title", { auto: policy.smartMode ? fmt("zaicode.automationStatus.onWord") : fmt("zaicode.automationStatus.offWord"), reviewer: rev.mode === "off" ? fmt("zaicode.automationStatus.offWord") : rev.mode.toUpperCase(), done: done.length, interrupted: interrupted.length > 0 ? fmt("zaicode.automationStatus.interruptedSuffix", { count: interrupted.length }) : "" })}
@@ -89,7 +92,9 @@ export function ZaicodeAutomationStatusButton({
             aria-hidden="true"
           />
           <span className="truncate">
-            {fmt("zaicode.automationStatus.buttonLabel", { auto: policy.smartMode ? fmt("zaicode.automationStatus.onWord") : fmt("zaicode.automationStatus.offWord"), done: done.length })}
+            {lead
+              ? fmt("zaicode.automationStatus.buttonLabel", { auto: policy.smartMode ? fmt("zaicode.automationStatus.onWord") : fmt("zaicode.automationStatus.offWord"), done: done.length })
+              : `${fmt("zaicode.automationStatus.doneWord")} ${done.length}`}
             {interrupted.length > 0 ? ` · ‖${interrupted.length}` : ""}
             {lead && continuable > 0 ? ` · ▶${continuable}` : ""}
           </span>

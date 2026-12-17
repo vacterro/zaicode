@@ -55,10 +55,10 @@ export const ZAICODE_HELP_WIKI: Record<ZaicodeHelpTopicId, HelpArticle> = {
     ],
   },
   start: {
-    why: "An AI agent is a program that reads your project, runs commands and edits files for you, the way a helper would at your keyboard. ZAICODE gives every agent you have — free model pools and your paid subscriptions — one window, so you can start work, watch it and step in without juggling terminals.",
+    why: "An AI agent is a program that reads your project, runs commands and edits files for you, the way a helper would at your keyboard. ZAICODE gives every agent you have — free models and your paid subscriptions — one window, so you can start work, watch it and step in without juggling terminals.",
     steps: [
       "Add a project: the folder button above the project list, then pick the folder that holds your code or documents.",
-      "Pick who works: click an engine tile at the top of the sidebar (SAIFREN costs nothing; A1, C1… are your own subscriptions).",
+      "Pick who works in the model menu under the prompt box (SAIFREN costs nothing; your own subscriptions are there too).",
       "Press Ctrl+N (or New task), write what you want in normal words — 'add a dark theme', 'find why tests fail' — and send.",
       "Watch: the session title glows while the agent works; its todo list and the Changes counter show progress.",
       "When it asks something, the project turns 'waiting for you'; answer in the same box.",
@@ -83,7 +83,7 @@ export const ZAICODE_HELP_WIKI: Record<ZaicodeHelpTopicId, HelpArticle> = {
       ],
       [
         "Engine",
-        "What does the thinking: a model pool or a subscription. Picked with the tiles at the top.",
+        "What does the thinking: a model or a subscription. Picked in the model menu under the prompt box.",
       ],
     ],
     tips: [
@@ -111,7 +111,7 @@ export const ZAICODE_HELP_WIKI: Record<ZaicodeHelpTopicId, HelpArticle> = {
         "Model",
         "The AI brain behind an agent (for example a GPT, Claude, GLM or Gemini model). Bigger models think better and cost more.",
       ],
-      ["Provider", "Who serves the model: a company API, a free pool, or your subscription."],
+      ["Provider", "Who serves the model: a company API, the free models, or your subscription."],
       [
         "Subscription",
         "A paid plan you already have (Claude, ChatGPT/Codex, Antigravity, Z.ai). ZAICODE uses its own login on your machine; nothing is shared.",
@@ -142,7 +142,7 @@ export const ZAICODE_HELP_WIKI: Record<ZaicodeHelpTopicId, HelpArticle> = {
       ],
       [
         "SAIFREN / SAIOPP",
-        "ZAICODE's own model pools behind a local router: SAIFREN free models, SAIOPP deeper-thinking ones. The router falls over to the next model when one fails.",
+        "Two model names behind the local router: SAIFREN is free models, SAIOPP deeper-thinking ones. The router falls over to the next model when one fails.",
       ],
       [
         "SAIPEN",
@@ -207,7 +207,7 @@ export const ZAICODE_HELP_WIKI: Record<ZaicodeHelpTopicId, HelpArticle> = {
     terms: [
       [
         "SAIFREN / SAIOPP",
-        "In-app pools: free models / deep-thinking models, through the local router.",
+        "Free models / deep-thinking models in the model menu, through the local router.",
       ],
       [
         "A1 A2 · C1 C2 C3 · AG · ZC",
@@ -459,7 +459,7 @@ export const ZAICODE_HELP_WIKI: Record<ZaicodeHelpTopicId, HelpArticle> = {
       ["Parallel", "How many tasks may run at the same time."],
       [
         "Configured vs actual model",
-        "What the agent was set to use, and what really ran (a pool may fall over to another model).",
+        "What the agent was set to use, and what really ran (the router may fall over to another model).",
       ],
     ],
   },

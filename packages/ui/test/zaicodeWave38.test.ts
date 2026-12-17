@@ -1,15 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  isZaicodeComboNameValid,
   isZaicodeRouterCallAllowed,
-  moveZaicodeComboModel,
   normalizeZaicodeRouterCombos,
   normalizeZaicodeRouterConnections,
   normalizeZaicodeRouterModels,
   normalizeZaicodeRouterNodes,
   suggestZaicodeProviderPrefix,
-  withZaicodeComboStrategy,
 } from "@zcode/shared";
 import { readZaicodeRouterUsage } from "../src/zaicode/zaicodeRouter.js";
 
@@ -73,17 +70,7 @@ test("Router records: connections, nodes, pools with strategy, models", () => {
   assert.equal(models[0]!.vision, true);
 });
 
-test("Pool edits: strategy map like the dashboard, moves clamp, names and prefixes", () => {
-  assert.deepEqual(withZaicodeComboStrategy({ A: { fallbackStrategy: "fusion", judge: "j" } }, "A", "round-robin"), {
-    A: { fallbackStrategy: "round-robin", judge: "j" },
-  });
-  assert.deepEqual(withZaicodeComboStrategy({ A: { fallbackStrategy: "fusion" }, B: {} }, "A", "fallback"), { B: {} });
-  assert.deepEqual(moveZaicodeComboModel(["a", "b", "c"], "c", -1), ["a", "c", "b"]);
-  assert.deepEqual(moveZaicodeComboModel(["a", "b", "c"], "c", -2), ["c", "a", "b"]);
-  assert.deepEqual(moveZaicodeComboModel(["a", "b", "c"], "a", -5), ["a", "b", "c"]);
-  assert.deepEqual(moveZaicodeComboModel(["a", "b"], "zz", 1), ["a", "b"]);
-  assert.equal(isZaicodeComboNameValid("SAIFREN"), true);
-  assert.equal(isZaicodeComboNameValid("my pool"), false);
+test("A custom provider gets a short plain prefix that is not taken", () => {
   assert.equal(suggestZaicodeProviderPrefix("Dahl Inference", []), "dahlinfe");
   assert.equal(suggestZaicodeProviderPrefix("AMD", ["amd"]), "amd2");
   assert.equal(suggestZaicodeProviderPrefix("!!!", []), "custom");
