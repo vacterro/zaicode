@@ -7,7 +7,6 @@ import {
   zaicodeAuditAutopilotBeginReaudit,
   zaicodeAuditAutopilotCanTransition,
   zaicodeAuditAutopilotEnterQuiescent,
-  zaicodeAuditAutopilotGrantCovers,
   zaicodeAuditAutopilotHoldsWorkspace,
   zaicodeAuditAutopilotNewCampaign,
   zaicodeAuditAutopilotOpenFindings,
@@ -25,6 +24,7 @@ import {
   type ZaicodeAuditAutopilotProject,
   type ZaicodeAuditAutopilotFoundFinding,
 } from "../src/zaicode-audit-autopilot.js";
+import { zaicodeAuditAutopilotGrantCovers } from "../src/zaicode-audit-autopilot-authority.js";
 import {
   zaicodeAuditAutopilotAdmitIteration,
   zaicodeAuditAutopilotClosesOnReaudit,
