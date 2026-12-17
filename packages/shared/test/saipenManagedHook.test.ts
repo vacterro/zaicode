@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { win32 } from "node:path";
 import { isManagedSaipenHook } from "../src/node/saipenManagedHook.js";
 
 const EXE = "C:\\Users\\op\\.saipen\\bin\\saipen.exe";
@@ -55,6 +56,37 @@ test("the binary is resolved by SAIPEN's home rule when not given", () => {
       { event: "SessionStart", type: "command", command: WRITTEN },
       { env: elsewhere, exists: () => true, platform: "win32" },
     ),
+    false,
+  );
+});
+
+test("T42: a relative path never passes for SAIPEN's binary, even when it resolves to it here", () => {
+  // The predicate compares from this process's folder; the hook runs from the
+  // project's, where a relative path finds whatever the project put there.
+  const here = win32.resolve(process.cwd());
+  const exeHere = win32.join(here, "saipen.exe");
+  const exeOnDrive = win32.join(win32.parse(here).root, "Users", "op", ".saipen", "bin", "saipen.exe");
+  const cases: Array<[string, string, string]> = [
+    ["bare name", "saipen.exe hook claude", exeHere],
+    ["dot path", '".\\saipen.exe" hook claude', exeHere],
+    ["parent path", `"${win32.relative(here, exeOnDrive)}" hook claude`, exeOnDrive],
+    ["root-relative", '"\\Users\\op\\.saipen\\bin\\saipen.exe" hook claude', exeOnDrive],
+    ["drive-relative", `"${here.slice(0, 2)}saipen.exe" hook claude`, exeHere],
+  ];
+  for (const [name, command, exe] of cases) {
+    assert.equal(
+      isManagedSaipenHook({ event: "SessionStart", type: "command", command }, { exe, platform: "win32" }),
+      false,
+      `pre-fix: ${name} was admitted as SAIPEN's own hook`,
+    );
+  }
+  assert.equal(
+    isManagedSaipenHook({ event: "SessionStart", type: "command", command: `"${exeOnDrive}" hook claude` }, { exe: exeOnDrive, platform: "win32" }),
+    true,
+    "the fully qualified path still is",
+  );
+  assert.equal(
+    isManagedSaipenHook({ event: "Stop", type: "command", command: "bin/saipen hook claude" }, { exe: "/home/op/.saipen/bin/saipen", platform: "linux" }),
     false,
   );
 });

@@ -33,6 +33,15 @@ export interface SaipenManagedHookOptions {
   exists?: (path: string) => boolean;
 }
 
+/**
+ * Only a fully qualified path names the same file wherever the hook runs. A
+ * relative or drive/root-relative one is compared from this process's folder
+ * but executed from the project's, where the project decides what it finds.
+ */
+function fullyQualified(path: string, platform: NodeJS.Platform): boolean {
+  return platform === "win32" ? /^(?:[a-zA-Z]:[\\/]|[\\/]{2})/.test(path) : posix.isAbsolute(path);
+}
+
 function samePath(a: string, b: string, platform: NodeJS.Platform): boolean {
   if (platform === "win32") return win32.resolve(a).toLowerCase() === win32.resolve(b).toLowerCase();
   return posix.resolve(a) === posix.resolve(b);
@@ -48,6 +57,7 @@ export function isManagedSaipenHook(
   const path = match?.[1] ?? match?.[2];
   if (!path) return false;
   const platform = options.platform ?? process.platform;
+  if (!fullyQualified(path, platform)) return false;
   const exe =
     options.exe === undefined
       ? resolveSaipen0Executable({ env: options.env, platform, exists: options.exists })

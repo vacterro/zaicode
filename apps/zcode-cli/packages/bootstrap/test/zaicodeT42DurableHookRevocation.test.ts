@@ -158,3 +158,41 @@ test("an unreadable revocations file fails closed and is never overwritten", asy
     f.dispose();
   }
 });
+
+test("concurrent grants and revokes from two processes lose no update", async () => {
+  // Two store instances share nothing but the file lock, as the CLI and a
+  // running session do; each one's own queue cannot serialise the other.
+  const dir = mkdtempSync(join(tmpdir(), "zaicode-t42-race-"));
+  try {
+    const filePath = join(dir, "security", "workspace-hook-trust-v1.json");
+    const cli = createFileWorkspaceHookTrustStore({ filePath });
+    const session = createFileWorkspaceHookTrustStore({ filePath });
+    const digest = (n: number) => n.toString(16).padStart(64, "0");
+    const record = (workspace: string, n: number) => ({
+      workspaceIdentity: workspace,
+      hookDeclarationDigest: digest(n),
+      digestAlgorithm: "sha256" as const,
+      decision: "trusted" as const,
+      grantedAt: new Date(0).toISOString(),
+      eventAtGrant: "Stop" as const,
+      displayCommandAtGrant: `hook ${n}`,
+      sourcePathAtGrant: ".claude/settings.local.json",
+    });
+    // Workspace A is granted 1..12 (the CLI odd, the session even) while
+    // workspace B has 101..112 revoked one digest at a time by both.
+    await Promise.all(
+      Array.from({ length: 12 }, (_, i) => i + 1).flatMap((n) => [
+        (n % 2 ? cli : session).grant([record("A", n)]),
+        (n % 2 ? session : cli).revoke({ workspaceIdentity: "B", hookDeclarationDigests: [digest(100 + n)] }),
+      ]),
+    );
+    const store = await createFileWorkspaceHookTrustStore({ filePath }).load();
+    assert.equal(store.status, "ok");
+    const granted = store.records.map((r) => r.hookDeclarationDigest).sort();
+    assert.deepEqual(granted, Array.from({ length: 12 }, (_, i) => digest(i + 1)));
+    const revoked = (await cli.loadRevocations())?.map((r) => r.hookDeclarationDigest).sort();
+    assert.deepEqual(revoked, Array.from({ length: 12 }, (_, i) => digest(101 + i)));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
