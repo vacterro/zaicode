@@ -730,7 +730,15 @@ export function unionCommittedAndLiveSessionRows(
     // override it; conversely a resumed run at the same stamp must displace
     // a stale committed terminal row. Genuine novelty still advances the
     // clock and wins strictly.
-    return liveRowEvidenceAt(live) >= liveRowEvidenceAt(committed) ? live : committed;
+    if (liveRowEvidenceAt(live) < liveRowEvidenceAt(committed)) return committed;
+    // T46: the live summary carries the run's activity, not the session's goal or model;
+    // without tasks-index's, a goal cut off by a crash read as no goal and stayed cut.
+    if ((live.target !== undefined || committed.target === undefined) && (live.model || !committed.model)) return live;
+    return {
+      ...live,
+      ...(live.target === undefined && committed.target !== undefined ? { target: committed.target } : {}),
+      ...(!live.model && committed.model ? { model: committed.model } : {}),
+    };
   });
   for (const live of liveById.values()) {
     // T-295C / HUNT-007: a live-only row joins only with live liveness evidence,

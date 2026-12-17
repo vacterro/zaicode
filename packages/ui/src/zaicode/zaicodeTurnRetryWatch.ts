@@ -76,8 +76,11 @@ interface Watch {
  * why a death used to wait for the operator to open the session (the pane's own
  * retry) or for the next app start (the one-shot crash resume). The continuous
  * sweep is the owner that was missing. Stop, waiting and live runs still veto.
+ * T46: so does a paused goal. The operator's Stop or a blocked verdict parked it;
+ * a technical interruption leaves the goal active, and only that one is recovered.
  */
 export function isZaicodeCutOffForRecovery(brief: ZaicodeSessionBrief): boolean {
+  if (brief.goalStatus === "paused" && !brief.crashCut) return false;
   return Boolean(brief.crashCut || brief.interrupted) &&
     !brief.failed && !brief.running && !brief.waiting && !brief.manuallyStopped;
 }
