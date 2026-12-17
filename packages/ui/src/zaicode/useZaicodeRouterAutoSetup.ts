@@ -18,6 +18,7 @@ import {
   syncZaicodeSubscriptionModels,
 } from "./zaicodeSubscriptionSync.js";
 import { zaicodeActiveText } from "../i18n/activeText.js";
+import { playZaicodeSound } from "./zaicodeSoundBus.js";
 
 type ProviderSettingsService = ReturnType<typeof useServices>["providerSettingsService"];
 
@@ -68,6 +69,8 @@ async function ensureRouterProvider(service: ProviderSettingsService, result: Za
   } catch {
     // Storage can be disabled.
   }
+  // 首次接入 SAIRoute 时路由的免费模型即可使用；不再创建池，也不改默认模型。
+  if (created) playZaicodeSound("free.ready");
   return {
     id: "app",
     label: zaicodeActiveText("zaicode.routerAutoSetup.modelList"),
