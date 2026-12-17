@@ -7,7 +7,6 @@ import {
   traceContextToLogContext,
 } from "../deps.js";
 import type {
-  GoalCompletionVerificationOutput,
   ModelUsageSummary,
   SessionGoal,
   TargetChangedPayload,
@@ -23,25 +22,11 @@ import type {
 import { hasRunningBackgroundRuntimeTask } from "../../runtime-task/registry.js";
 import { wrapSystemReminderForSource } from "../../system-reminder/source.js";
 import { verifyActiveTargetCompletionForContinuation } from "./target-completion-verification.js";
-import { goalVerdictContinues } from "./target-completion-application.js";
+import {
+  continuationPromptVerification,
+  goalContinuationEnds,
+} from "./target-continuation-verdict.js";
 import { enqueueCancellableRuntimeCommand } from "./runtime-command-submit.js";
-
-/**
- * T33: what the continuation prompt says about the last check. An undecided
- * check has no next action, and the persisted verdict is never given one (the
- * UI would show it as the next iteration's title); only this model-only prompt
- * names the step, with the reason the check could not decide.
- */
-export function continuationPromptVerification(
-  verification: GoalCompletionVerificationOutput | undefined,
-): Pick<GoalCompletionVerificationOutput, "nextAction" | "reason"> | undefined {
-  if (!verification || verification.nextAction?.trim()) return verification;
-  return {
-    reason: verification.reason,
-    nextAction:
-      "The completion check could not decide this time. Take the next concrete step toward the goal and verify it yourself.",
-  };
-}
 
 export async function recordTargetChanged(
   this: AgentRuntimeInternal,
@@ -132,30 +117,9 @@ export async function executeTargetContinuationCommand(
     });
     return null;
   }
-  // T33: a verdict without a next action used to end the goal here. Most were
-  // not decisions at all -- the verifier failed, timed out (120 s on a slow
-  // model) or could not read SAIPEN -- so a goal "stopped every few minutes"
-  // while it stayed active. Now only completion and a blocked verdict (which
-  // includes the stall guard and the continuation ceiling, both applied by the
-  // verdict owner) end it; an undecided check continues the goal.
-  if (verificationResult && !verificationResult.verification.nextAction?.trim()) {
-    if (!goalVerdictContinues(verificationResult.verification)) {
-      this.logger?.info("Goal continuation ended on a blocked verdict", {
-        ...traceContextToLogContext(traceContext),
-        event: "target.continuation.skipped_blocked",
-        module: "core.runtime",
-        reason: verificationResult.verification.reason,
-        targetId: verificationResult.target.targetID,
-      });
-      return null;
-    }
-    this.logger?.warn("Goal continues after a completion check that could not decide", {
-      ...traceContextToLogContext(traceContext),
-      event: "target.continuation.undecided_check",
-      module: "core.runtime",
-      reason: verificationResult.verification.reason,
-      targetId: verificationResult.target.targetID,
-    });
+  // T33: only completion and a blocked verdict end the goal; an undecided check continues it.
+  if (verificationResult && goalContinuationEnds(this, traceContext, verificationResult)) {
+    return null;
   }
   const latestTarget = await this.readSessionTargetForContext(traceContext);
   // 目标校验请求可能在用户点击 Stop 后才返回；队列会保持 stopRequested，

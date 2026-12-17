@@ -11,7 +11,10 @@ import {
   applyGoalCompletionVerdict,
   goalVerdictContinues,
 } from "../src/runtime/methods/target-completion-application.js";
-import { continuationPromptVerification } from "../src/runtime/methods/target.js";
+import {
+  continuationPromptVerification,
+  goalContinuationEnds,
+} from "../src/runtime/methods/target-continuation-verdict.js";
 
 // T33: "/goal" goals stopped every few minutes. Live log, 2026-12-17: every stop was
 // "Goal continuation skipped after verifier failed without next action" -- the
@@ -48,6 +51,27 @@ test("T33: the continuation prompt names the next step and why the check could n
   assert.equal(continuationPromptVerification(CONTINUE), CONTINUE, "a real next action is passed through");
   assert.equal(continuationPromptVerification(undefined), undefined);
   assert.equal(TIMED_OUT.nextAction, undefined, "the persisted verdict is never given a next action");
+});
+
+test("T33: the continuation command ends only on a blocked verdict and logs why", () => {
+  const logged: Array<{ level: string; event: unknown }> = [];
+  const logger = {
+    info: (_m: string, c: { event?: unknown }) => logged.push({ level: "info", event: c.event }),
+    warn: (_m: string, c: { event?: unknown }) => logged.push({ level: "warn", event: c.event }),
+  };
+  const runtime = { logger } as unknown as Pick<AgentRuntimeInternal, "logger">;
+  const trace = { traceId: "t33", spanId: "s33" } as never;
+  const ends = (verification: GoalCompletionVerificationOutput) =>
+    goalContinuationEnds(runtime, trace, { target: { targetID: "goal_t33" }, verification });
+  assert.equal(ends(TIMED_OUT), false, "pre-fix: a verifier timeout ended the continuation");
+  assert.equal(ends(NO_SAIPEN), false);
+  assert.equal(ends(CONTINUE), false);
+  assert.equal(ends({ disposition: "blocked_human", passed: false, reason: "operator" }), true);
+  assert.deepEqual(logged, [
+    { level: "warn", event: "target.continuation.undecided_check" },
+    { level: "warn", event: "target.continuation.undecided_check" },
+    { level: "info", event: "target.continuation.skipped_blocked" },
+  ]);
 });
 
 function harness(root: string, timelineIteration = 0) {
