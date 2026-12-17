@@ -6,14 +6,15 @@
 // are about what happens when NOBODY is looking at the session:
 //
 //   * a queue that error-paused in a session the operator never opens again must
-//     still be discovered and resumed by the app-wide owner (the old picker walked
-//     queueEpisodes only, and only a mounted pane ever wrote one);
+//     still be discovered and resumed by its owner, the agent host
+//     (session-queue-eligibility.ts), with no pane involved;
 //   * the end state must be REAL promotion in the durable ledger, not just a
 //     setAutoDrain ACK (T-360), and never a duplicate promotion.
 //
 // Run 1 admits a queue behind a held turn, then the provider refuses that turn
 // with a 400 invalid_request -- the literal SAITULS shape -- which pauses the
-// queue with no operator action. The app is killed. Run 2 starts WITHOUT opening
+// queue with no operator action. The host takes the queue up again at once; its next
+// request is held, and the app is killed with input still queued. Run 2 starts WITHOUT opening
 // the workspace session, so no pane owns the queue, and the profile's own SQLite
 // ledger is read back to prove the rows were promoted once, in order.
 //
@@ -23,7 +24,6 @@
 
 const assert = require("node:assert/strict");
 const { execFileSync } = require("node:child_process");
-const crypto = require("node:crypto");
 const fs = require("node:fs");
 const http = require("node:http");
 const os = require("node:os");
@@ -148,6 +148,10 @@ function startStubProvider() {
       }
       if (state.failNext) {
         state.failNext = false;
+        // The host delivers the next queued input at once: hold that request, so the rest of
+        // the queue is still waiting when the run is killed.
+        waitForGate();
+        state.holdNext = true;
         const bodyText = JSON.stringify({
           error: { message: "Invalid request. Please check your input and try again.", type: "invalid_request", code: "invalid_request" },
         });
@@ -365,36 +369,11 @@ async function ensureComposer(page) {
   return (await page.locator('[data-testid="v4-composer"]').count()) > 0;
 }
 
-// After a restart the app may land on the workspace dashboard. Reopening the
-// ORIGINAL session is the whole point of the test: clicking "new session" would
-// produce an empty composer and a trivially empty queue, which is exactly how a
-// lost queue could masquerade as a passing restart.
 // Every ledger row carries the session it was admitted into; the recovery target
 // is that session, not whatever the app happens to open after a restart.
 function sessionIdOf(rows) {
   const withSession = (rows ?? []).find((row) => typeof row.session_id === "string");
   return withSession?.session_id ?? null;
-}
-
-async function resumeOriginalSession(page, sessionId) {
-  if (!sessionId) return null;
-  const candidates = [
-    `[data-testid="task-item-${sessionId}"]`,
-    `[data-session-id="${sessionId}"]`,
-    `[data-task-item-key*="${sessionId}"]`,
-  ];
-  for (const selector of candidates) {
-    const target = page.locator(selector).first();
-    if ((await target.count()) === 0) continue;
-    try {
-      await target.click({ timeout: 10_000 });
-    } catch {
-      continue;
-    }
-    await sleep(3_000);
-    if ((await page.locator('[data-testid="v4-composer"]').count()) > 0) return selector;
-  }
-  return null;
 }
 
 async function queueSnapshot(page) {
@@ -482,96 +461,21 @@ function readLedger(dbPath) {
     db.close();
   }
 }
-function payloadOf(row) {
+
+/** The host's durable queue state of one session (`v4/queue_state`), or null before it wrote one. */
+function readQueueState(dbPath, sessionId) {
+  const db = openSqlite(dbPath);
   try {
-    return JSON.parse(row.payload);
-  } catch {
-    return null;
-  }
-}
-
-function attachmentsOf(row) {
-  const payload = payloadOf(row) ?? {};
-  const intent = payload.conversationInputIntent ?? payload.intent ?? {};
-  return Array.isArray(intent.attachments) ? intent.attachments : [];
-}
-
-function artifactsRoot(profile) {
-  for (const candidate of [
-    path.join(profile, ".zaicode", "cli", "artifacts"),
-    path.join(profile, ".zcode", "cli", "artifacts"),
-  ]) {
-    if (fs.existsSync(candidate)) return candidate;
-  }
-  return null;
-}
-
-// The product's own reader (NodeToolArtifactStore.readArtifactFile) writes
-// files as `<toolCallId>-<artifactId><ext>` and then resolves a URI by
-// readdir + `entry.includes(artifactId)`. A harness that assumes the on-disk
-// name equals the URI id would report "missing" for every artifact that is
-// actually present, so this must mirror the product's substring lookup.
-function artifactPath(root, ref) {
-  if (typeof ref !== "string" || !ref.startsWith("zcode-artifact://")) return null;
-  const rest = ref.slice("zcode-artifact://".length);
-  const slash = rest.indexOf("/");
-  if (slash < 0) return null;
-  const session = decodeURIComponent(rest.slice(0, slash));
-  const artifactId = decodeURIComponent(rest.slice(slash + 1));
-  const sessionDir = path.join(root, session);
-  const direct = path.join(sessionDir, artifactId);
-  if (fs.existsSync(direct)) return direct;
-  let entries;
-  try {
-    entries = fs.readdirSync(sessionDir);
-  } catch {
-    return null;
-  }
-  const match = entries.find((entry) => entry.includes(artifactId));
-  return match ? path.join(sessionDir, match) : null;
-}
-
-function sha256File(file) {
-  return crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
-}
-
-function sha256Bytes(bytes) {
-  return crypto.createHash("sha256").update(bytes).digest("hex");
-}
-
-// A prompt attachment is stored as `data:<mime>;base64,<bytes>` inside the
-// artifact file, so the file's own digest is NOT the attachment digest. The
-// ledger's sha256 covers the decoded attachment bytes; comparing it against the
-// raw file would fail even for a perfectly preserved copy.
-function decodeArtifactAttachment(file) {
-  const text = fs.readFileSync(file, "utf8");
-  const comma = text.indexOf(",");
-  if (comma < 0 || text.slice(0, 5).toLowerCase() !== "data:") return null;
-  const header = text.slice(0, comma);
-  if (!header.includes(";base64")) return null;
-  try {
-    return Buffer.from(text.slice(comma + 1), "base64");
-  } catch {
-    return null;
+    const row = db
+      .prepare("select data from session_entry where session_id = ? and type = 'v4/queue_state'")
+      .get(sessionId);
+    return row ? JSON.parse(row.data) : null;
+  } finally {
+    db.close();
   }
 }
 
 // ── driving the packaged UI ────────────────────────────────────────────────
-async function attachFile(page, filePath) {
-  // The composer's file input is the one control a black-box driver can set
-  // without opening a native picker.
-  const inputs = page.locator('[data-testid="v4-composer"] input[type="file"]');
-  const count = await inputs.count();
-  if (count === 0) return { attached: false, reason: "no file input inside the composer" };
-  try {
-    await inputs.first().setInputFiles(filePath, { timeout: 20_000 });
-    await sleep(1_200);
-    return { attached: true };
-  } catch (error) {
-    return { attached: false, reason: String(error?.message ?? error).slice(0, 200) };
-  }
-}
-
 async function sendMessage(page, text) {
   const editable = page
     .locator(
@@ -722,30 +626,25 @@ async function main() {
     // ---- the 400 invalid_request: the literal SAITULS shape -----------------
     stub.state.failNext = true;
     stub.state.release();
-    let pausedSnapshot = null;
-    for (let attempt = 0; attempt < 60; attempt += 1) {
-      pausedSnapshot = await queueSnapshot(page);
-      if (pausedSnapshot.autoDrain === "false") break;
-      await sleep(1_000);
+    // The durable pause is the fact under test; the run is cut the moment it is on disk,
+    // with no UI wait in between.
+    let pause = null;
+    const pauseDeadline = Date.now() + 60_000;
+    while (Date.now() < pauseDeadline) {
+      pause = readQueueState(dbPath, targetSessionId);
+      if (pause?.autoDrain === false) break;
+      await sleep(100);
     }
-    result.run1.queueAfterRefusal = pausedSnapshot;
-    const banner = await page
-      .locator('[data-testid="v4-queue-paused-banner"]')
-      .first()
-      .evaluate((node) => ({
-        pauseReason: node.getAttribute("data-pause-reason"),
-        pauseOrigin: node.getAttribute("data-pause-origin"),
-        pauseReasonCode: node.getAttribute("data-pause-reason-code"),
-        text: (node.innerText ?? "").replace(/\s+/g, " ").trim().slice(0, 200),
-      }))
-      .catch(() => null);
-    result.run1.pausedBanner = banner;
+    // ---- kill: the operator walks away and never opens this session again ---
+    killTree(handoff.pid);
+    handoff.app = null;
+    handoff.pid = 0;
+    await sleep(2_000);
+    result.run1.queuePause = pause;
     // The core requirement: a non-retryable invalid_request pauses the held queue
     // instead of silently dropping it, and the pause is attributed to the SYSTEM.
-    result.checks.refusalPausedTheQueue =
-      pausedSnapshot.autoDrain === "false" && pausedSnapshot.items.length >= 1;
-    result.checks.refusalIsSystemPaused = banner?.pauseOrigin === "system";
-    await page.screenshot({ path: path.join(outDir, "02-error-paused.png") }).catch(() => undefined);
+    result.checks.refusalPausedTheQueue = pause?.autoDrain === false;
+    result.checks.refusalIsSystemPaused = pause?.pauseOrigin === "system";
 
     const afterRefusal = readLedger(dbPath);
     result.run1.ledgerAfterRefusal = {
@@ -757,19 +656,24 @@ async function main() {
         delivery: row.delivery,
       })),
     };
-    result.checks.queuedRowsStillAdmittedAfterRefusal =
-      result.run1.ledgerAfterRefusal.admitted >= admittedBefore.length;
+    // Nothing the operator queued is lost: each input is delivered or still waiting, and at
+    // least one still waits, or run 2 would have nothing to prove.
+    const queuedIds = new Set(admittedBefore.map((row) => row.id));
+    const queuedAfter = afterRefusal.rows.filter((row) => queuedIds.has(row.id));
+    result.checks.noQueuedInputLostByRefusal =
+      queuedAfter.length === queuedIds.size &&
+      queuedAfter.every((row) => row.status === "admitted" || row.status === "promoted");
+    const waitingIds = queuedAfter.filter((row) => row.status === "admitted").map((row) => row.id);
+    result.run1.waitingIds = waitingIds;
+    result.checks.inputStillQueuedAtKill = waitingIds.length >= 1;
 
-    // ---- kill: the operator walks away and never opens this session again ---
-    await shutdown(handoff);
-    handoff.app = null;
-    handoff.pid = 0;
     // The stub answers every later request immediately: from here the drain must
     // run to completion with no human assist.
     stub.state.holdNext = false;
     stub.state.release();
 
     // ---- run 2: SAME workspace, but the session pane is never opened -------
+    const run2StartedAt = new Date().toISOString();
     const second = await openApp(profile, disposableWorkspace);
     handoff.app = second.app;
     handoff.pid = second.pid;
@@ -833,23 +737,6 @@ async function main() {
       .screenshot({ path: path.join(outDir, "03-headless-recovered.png") })
       .catch(() => undefined);
 
-    // The durable recovery memory must name this session: that is the app-wide
-    // owner admitting it, not a pane.
-    const safety = await page2
-      .evaluate(() => {
-        try {
-          return JSON.parse(window.localStorage.getItem("zaicode-retry-safety-v1") ?? "null");
-        } catch {
-          return null;
-        }
-      })
-      .catch(() => null);
-    const episode = safety?.queueEpisodes?.[targetSessionId] ?? null;
-    result.run2.recoveryEpisode = episode;
-    result.checks.recoveryEpisodeRecorded = Boolean(episode);
-    result.checks.recoveryWasAdmittedByTheSweep =
-      episode?.lastOutcome === "accepted" || episode?.lastOutcome === "pending";
-
     const logs = readAppLogs(profile);
     const cliEvents = readCliEvents(profile);
     result.logs = {
@@ -858,6 +745,28 @@ async function main() {
       cliDir: cliEvents.dir,
       cliFiles: cliEvents.files,
     };
+    // The host itself must name this session: a delivery it attempted, not a pane's resume.
+    const deliveries = cliEvents.text
+      .split("\n")
+      .filter((line) => line.includes('"zcode_protocol.v4.host_queue_recovery"'))
+      .map((line) => JSON.parse(line))
+      .filter(
+        (event) =>
+          event.timestamp >= run2StartedAt &&
+          event.sessionId === targetSessionId &&
+          event.context?.action === "deliver",
+      )
+      .map((event) => ({ at: event.timestamp, ...event.context }));
+    result.run2.hostDeliveries = deliveries;
+    // The event's stage is what the host saw right after it asked; the ledger is the proof.
+    result.checks.recoveryWasAdmittedByTheHost = waitingIds.some(
+      (id) =>
+        deliveries.some((delivery) => delivery.headItemId === id) &&
+        promotedQueued.some((row) => row.id === id),
+    );
+    result.checks.everyWaitingInputDelivered = waitingIds.every((id) =>
+      promotedQueued.some((row) => row.id === id),
+    );
     result.checks.noSessionResumedDiscard = !logs.text.includes("session_resumed");
     result.checks.noFatalConsoleErrors =
       second.consoleErrors.filter((text) => FATAL_CONSOLE.test(text)).length === 0;
