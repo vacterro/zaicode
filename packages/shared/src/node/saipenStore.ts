@@ -15,8 +15,9 @@ import { dirname, join, resolve } from "node:path";
  * | damaged      | `.saipen/` with another `format`, or a file for a folder   | none: the walk stops |
  *
  * An unmarked `.saipen/` is 8.x history and never a REBIRTH store. The user's
- * SAIPEN home (`SAIPEN0_HOME`, or `.saipen0` in the account's home folder) is
- * never a project store, though it carries the same name.
+ * SAIPEN home is never a project store, though it carries a store's name:
+ * `SAIPEN0_HOME` or an older install's `~/.saipen0` is recognized here, and the
+ * current `~/.saipen` has no `format` marker, so it reads as legacy (look upward).
  */
 export type SaipenStoreLayout =
   | "plain"
