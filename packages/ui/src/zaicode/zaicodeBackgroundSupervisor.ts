@@ -1143,6 +1143,7 @@ export async function dispatchBackgroundRecovery(options: DispatchBackgroundReco
                 origin: "agent_runtime",
                 source: "background_automation",
                 producerId: "zaicode-background-supervisor",
+                ...(brief.goalTargetId ? { recoveryTargetId: brief.goalTargetId } : {}),
                 ...(brief.goalObjective ? {
                   originalUserIntentId: zaicodeGoalIntentId(projectKey, brief.sessionId, brief.goalObjective),
                   goalIntentId: zaicodeGoalIntentId(projectKey, brief.sessionId, brief.goalObjective),
@@ -1219,6 +1220,7 @@ export async function dispatchBackgroundRecovery(options: DispatchBackgroundReco
             origin: "agent_runtime",
             source: "background_automation",
             producerId: "zaicode-background-supervisor",
+            ...(brief.goalTargetId ? { recoveryTargetId: brief.goalTargetId } : {}),
             ...(brief.goalObjective ? {
               originalUserIntentId: zaicodeGoalIntentId(projectKey, brief.sessionId, brief.goalObjective),
               goalIntentId: zaicodeGoalIntentId(projectKey, brief.sessionId, brief.goalObjective),
@@ -1289,6 +1291,7 @@ export async function dispatchBackgroundRecovery(options: DispatchBackgroundReco
         origin: "agent_runtime",
         source: "background_automation",
         producerId: "zaicode-background-supervisor",
+        ...(brief.goalTargetId ? { recoveryTargetId: brief.goalTargetId } : {}),
         ...(brief.goalObjective ? {
           originalUserIntentId: zaicodeGoalIntentId(projectKey, brief.sessionId, brief.goalObjective),
           goalIntentId: zaicodeGoalIntentId(projectKey, brief.sessionId, brief.goalObjective),
@@ -1534,6 +1537,7 @@ export async function dispatchAutoGoalContinuation(options: DispatchAutoGoalOpti
         originalUserIntentId: intentId,
         goalIntentId: intentId,
         producerId: "zaicode-background-supervisor",
+        ...(autoGoalSession.goalTargetId ? { recoveryTargetId: autoGoalSession.goalTargetId } : {}),
       },
       canDispatch,
     });

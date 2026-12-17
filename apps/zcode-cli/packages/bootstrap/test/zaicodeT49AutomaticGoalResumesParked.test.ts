@@ -17,6 +17,7 @@ const AUTOMATIC = {
   origin: "agent_runtime",
   source: "background_automation",
   producerId: "zaicode-crash-resume",
+  recoveryTargetId: "t-A",
   originalUserIntentId: `p::${SESSION}::${OBJECTIVE}`,
   goalIntentId: `p::${SESSION}::${OBJECTIVE}`,
 };
@@ -127,6 +128,7 @@ test("T49.1: an automatic recovery takes the goal the runtime parked up again in
   assert.equal(s.goal().targetID, "t-A", "the same goal goes on");
   assert.equal(s.goal().status, "active");
   assert.equal(s.goal().tokensUsed, 1_234, "its accounting is kept");
+  assert.equal(s.goal().timeUsedSeconds, 77);
   assert.equal(s.goal().tokenBudget, 50_000, "its budget is kept");
   assert.deepEqual(s.statusWrites, [
     { status: "active", origin: undefined, expectation: { targetID: "t-A", status: "paused", updatedAt: 222 } },
@@ -173,13 +175,23 @@ test("T49.5: an operator's own /goal still writes a new generation", async () =>
   assert.equal(s.mutations[0], "goal_replaced");
 });
 
-test("T49.6: an automatic /goal with another objective is not this goal going on", async () => {
-  const s = subject(goalRow("paused", "system"));
-  await send(s, "auto-recover-s-1-9", { ...AUTOMATIC, goalIntentId: "p::s-1::other", originalUserIntentId: "p::s-1::other" }, "other");
-  await waitForRouter(s.counters);
-  assert.equal(s.counters.setTarget, 1);
-  assert.deepEqual(s.statusWrites, []);
-});
+for (const producerId of ["zaicode-crash-resume", "zaicode-turn-retry-watch", "zaicode-replay-recovery", "zaicode-background-supervisor"]) {
+  for (const [label, row, objective, recoveryTargetId] of [
+    ["different objective", goalRow("paused", "system"), "other", "t-A"],
+    ["operator replaced the target after planning with identical text", { ...goalRow("active", null), targetID: "t-B" }, OBJECTIVE, "t-A"],
+    ["target deleted", null, OBJECTIVE, "t-A"],
+    ["legacy unbound plan", goalRow("paused", "system"), OBJECTIVE, undefined],
+  ] as const) {
+    test(`T49.6: ${producerId} refuses ${label}`, async () => {
+      const s = subject(row);
+      const error = await caught(send(s, "auto-recover-s-1-9", { ...AUTOMATIC, producerId, recoveryTargetId }, objective));
+      assert.equal(error?.reasonCode, "guard.goalGenerationTerminal");
+      assert.deepEqual(s.statusWrites, []);
+      assert.equal(s.counters.setTarget, 0);
+      assert.equal(s.counters.router, 0);
+    });
+  }
+}
 
 test("T49.7: a recovery takes up an active goal nothing runs (the crash came between two turns)", async () => {
   const s = subject(goalRow("active", null));

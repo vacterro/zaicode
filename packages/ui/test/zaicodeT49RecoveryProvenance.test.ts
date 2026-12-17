@@ -29,7 +29,7 @@ async function sentBy(command: { kind: "goal"; objective: string } | { kind: "te
   } as unknown as ZaicodeProjectContinueHandle);
   try {
     const outcome = await runZaicodeCrashResumeSteps([
-      { sessionId: scope.sessionId, projectKey: scope.projectKey, workspacePath: scope.projectKey, title: "t", updatedAt: 1000, command },
+      { sessionId: scope.sessionId, projectKey: scope.projectKey, workspacePath: scope.projectKey, title: "t", updatedAt: 1000, goalTargetId: "t-A", command },
     ]);
     assert.deepEqual(outcome.failed, []);
   } finally {
@@ -43,6 +43,7 @@ test("T49: the crash resume declares the goal it takes up as the runtime's own s
   const options = await sentBy({ kind: "goal", objective: "ship it" });
   assert.equal(options.idleOnly, true);
   assert.deepEqual(options.inputProvenance, {
+    recoveryTargetId: "t-A",
     origin: "agent_runtime",
     source: "background_automation",
     producerId: "zaicode-crash-resume",

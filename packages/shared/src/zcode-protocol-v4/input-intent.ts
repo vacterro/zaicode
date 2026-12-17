@@ -82,6 +82,7 @@ export const conversationInputIntentSchema = z
           .optional(),
         humanAuthored: z.boolean().optional(),
         originalUserIntentId: z.string().min(1).optional(),
+        recoveryTargetId: z.string().min(1).max(512).optional(),
         goalIntentId: z.string().min(1).optional(),
         // Wave 1 terminal fence: host-derived, never wire-declared (the claim
         // schema has no such field). Absent = admitted against no goal.

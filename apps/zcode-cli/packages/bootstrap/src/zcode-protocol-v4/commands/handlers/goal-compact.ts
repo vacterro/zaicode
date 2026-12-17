@@ -352,6 +352,15 @@ export async function applyGoalCommand(
     params.objective,
     params.idleOnly === true,
   );
+  // 恢复只能继续计划时看到的目标。即使文本相同，换代后也不能落入 setTarget。
+  const claim = params.intent?.provenance;
+  if (claim && (claim.recoveryTargetId !== undefined ||
+      ["zaicode-crash-resume", "zaicode-turn-retry-watch", "zaicode-replay-recovery", "zaicode-background-supervisor"].includes(claim.producerId ?? "")) &&
+      (!existingTarget || claim.recoveryTargetId !== existingTarget.targetID ||
+       claim.goalGenerationId !== existingTarget.targetID || existingTarget.objective.trim() !== params.objective.trim() ||
+       (!takeUp && existingTarget.status !== "active"))) {
+    throw new V4GoalCompactRejectedError("guard.goalGenerationTerminal", "recovery requires the original goal");
+  }
   // A sendQueuedNow promotion is the operator's own gesture, whoever wrote the item.
   if (takeUp === "operatorPaused" && !params.heldQueuePromotion) {
     throw new V4GoalCompactRejectedError(
@@ -365,6 +374,9 @@ export async function applyGoalCommand(
     params.objective,
   );
   if (alreadyOwned) throw new V4CommandNoopError("goal.automaticAlreadyOwned", alreadyOwned);
+  if (claim?.recoveryTargetId && !takeUp) {
+    throw new V4GoalCompactRejectedError("guard.goalGenerationTerminal", "recovery requires an idle goal");
+  }
   // held choice 裁决（同 sendText；sendGoalCommand）。
   await applyHeldQueueDisposition(
     host,

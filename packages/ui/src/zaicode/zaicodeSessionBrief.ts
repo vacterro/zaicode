@@ -79,6 +79,7 @@ export interface ZaicodeSessionBrief {
   /** When it finished while the operator looked elsewhere; null = seen. */
   unreadAt: number | null;
   goalStatus: ZCodeTaskGoalStatus | null;
+  goalTargetId?: string;
   goalObjective: string | null;
   /** T-493: the session's queue pause facts when it has a queue; absent otherwise. */
   queue?: ZaicodeQueuePauseBrief;
@@ -129,6 +130,7 @@ export function zaicodeSessionBriefOf(
     updatedAt: typeof task.updatedAt === "number" ? task.updatedAt : 0,
     model: task.model?.trim() || null,
     unreadAt: typeof task.unreadAt === "number" ? task.unreadAt : null,
+    ...(goal?.targetID ? { goalTargetId: goal.targetID } : {}),
     goalStatus: goal?.status ?? null,
     goalObjective: goal?.objective?.trim() || null,
     ...(activity?.queuePause

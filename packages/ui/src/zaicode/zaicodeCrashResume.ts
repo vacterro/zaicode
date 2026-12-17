@@ -46,6 +46,7 @@ export interface ZaicodeCrashResumeStep {
   title: string;
   /** T-487: the cut-off episode this step belongs to, so the recovery claim keys on it. */
   updatedAt: number;
+  goalTargetId?: string;
   command: ZaicodeContinueCommand;
 }
 
@@ -78,6 +79,7 @@ export function planZaicodeCrashResume(
         ...(session.workspaceIdentity ? { workspaceIdentity: session.workspaceIdentity } : {}),
         title: session.title,
         updatedAt: session.updatedAt,
+        ...(session.goalTargetId ? { goalTargetId: session.goalTargetId } : {}),
         command: unfinishedGoal
           ? { kind: "goal" as const, objective: session.goalObjective! }
           : { kind: "text" as const, text: hasSaipen ? ZAICODE_CONTINUE_SAIPEN_TEXT : ZAICODE_CONTINUE_PLAIN_TEXT },
@@ -140,7 +142,7 @@ export async function runZaicodeCrashResumeSteps(steps: readonly ZaicodeCrashRes
     // owns cut-off sessions -- never sends a second time for the same start.
     if (!claimZaicodeRecovery(step.sessionId, step.updatedAt)) continue;
     try {
-      const provenance = zaicodeRecoveryProvenance(step.command, { projectKey: step.projectKey, sessionId: step.sessionId, producerId: "zaicode-crash-resume" });
+      const provenance = zaicodeRecoveryProvenance(step.command, { goalTargetId: step.goalTargetId, projectKey: step.projectKey, sessionId: step.sessionId, producerId: "zaicode-crash-resume" });
       await handle.send(step.sessionId, step.command, { idleOnly: true, ...provenance, canDispatch: () => {
         const current = useZaicodeSessionBriefs.getState().sessions.find((item) => item.sessionId === step.sessionId);
         return Boolean(current?.crashCut && current.updatedAt === step.updatedAt &&

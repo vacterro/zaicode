@@ -340,6 +340,8 @@ export interface TurnInputProvenance {
   originalUserIntentId?: string;
   /** Associated supervised goal identity, when the input belongs to one. */
   goalIntentId?: string;
+  /** Recovery precondition only. The host independently reads goalGenerationId. */
+  recoveryTargetId?: string;
   /**
    * Wave 1 terminal fence：本输入被 admission 时对准的持久 goal 代次
    * （`SessionGoal.targetID`），由宿主在 admission 时从 store 读出后记录。

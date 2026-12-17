@@ -77,6 +77,7 @@ export const inputProvenanceClaimSchema = z.object({
   origin: z.string().min(1).max(64).optional(),
   source: z.string().min(1).max(64).optional(),
   originalUserIntentId: z.string().min(1).max(512).optional(),
+  recoveryTargetId: z.string().min(1).max(512).optional(),
   goalIntentId: z.string().min(1).max(512).optional(),
   producerId: z.string().min(1).max(256).optional(),
 });

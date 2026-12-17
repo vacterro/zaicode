@@ -325,6 +325,7 @@ export async function dispatchZaicodeReplayRecovery(input: {
         origin: "agent_runtime",
         source: "background_automation",
         producerId: "zaicode-replay-recovery",
+        ...(input.brief.goalTargetId ? { recoveryTargetId: input.brief.goalTargetId } : {}),
       },
     });
   } catch (error) {

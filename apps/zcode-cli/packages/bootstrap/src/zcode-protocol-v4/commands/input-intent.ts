@@ -183,6 +183,7 @@ export function admittedInputProvenance(input: {
     ...(declared?.originalUserIntentId
       ? { originalUserIntentId: declared.originalUserIntentId }
       : {}),
+    ...(declared?.recoveryTargetId ? { recoveryTargetId: declared.recoveryTargetId } : {}),
     ...(declared?.goalIntentId ? { goalIntentId: declared.goalIntentId } : {}),
     // 代次绑定只来自 store 的当前行：wire 声明它等于让生产者指定自己的栅栏条件。
     ...(input.goalGeneration

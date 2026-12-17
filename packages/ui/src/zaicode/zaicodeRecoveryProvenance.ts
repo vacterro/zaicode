@@ -13,7 +13,7 @@ import { zaicodeCommandForSaipenSwitch } from "./zaicodeSaipenSwitch.js";
  */
 export function zaicodeRecoveryProvenance(
   command: ZaicodeContinueCommand,
-  scope: { projectKey: string; sessionId: string; producerId: string },
+  scope: { goalTargetId?: string | undefined; projectKey: string; sessionId: string; producerId: string },
 ): { inputProvenance?: InputProvenanceClaim } {
   // What the project's handle will really send: with SAIPEN off a `cc` becomes the goal.
   const sent = zaicodeCommandForSaipenSwitch(command, { workspaceKey: scope.projectKey, sessionId: scope.sessionId });
@@ -23,6 +23,7 @@ export function zaicodeRecoveryProvenance(
     inputProvenance: {
       origin: "agent_runtime",
       source: "background_automation",
+      ...(scope.goalTargetId ? { recoveryTargetId: scope.goalTargetId } : {}),
       producerId: scope.producerId,
       originalUserIntentId: intentId,
       goalIntentId: intentId,

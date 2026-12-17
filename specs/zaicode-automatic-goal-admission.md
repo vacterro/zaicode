@@ -147,3 +147,13 @@ consequence — a scheduled restart over a `complete` goal would then be refused
 by the terminal fence (its only rescue today is that it is misclassified as
 human) — so it needs an explicit authorization channel for scheduled restarts
 rather than a silent reclassification.
+
+## T49 recovery precondition
+
+Crash, retry, replay and supervisor recovery capture the session index targetID
+when planning. The optional recoveryTargetId claim restricts admission only.
+The CLI independently binds the durable generation and requires the plan,
+admission and current IDs and objective to agree before resuming in place.
+Missing or stale recovery, including old unbound requests, cannot create a goal.
+Operator pause and compare-and-apply remain authoritative. Explicit manual
+creation remains available. A same-text replacement invalidates the plan.

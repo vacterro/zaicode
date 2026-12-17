@@ -294,7 +294,7 @@ export function useZaicodeTurnRetryWatch(): void {
         .send(current.sessionId, command, {
           idleOnly: true,
           commandId: `${kind === "cutoff" ? "auto-recover" : "auto-retry"}-${current.sessionId}-${current.updatedAt}`,
-          ...zaicodeRecoveryProvenance(command, { projectKey: current.projectKey, sessionId: current.sessionId, producerId: "zaicode-turn-retry-watch" }),
+          ...zaicodeRecoveryProvenance(command, { goalTargetId: current.goalTargetId, projectKey: current.projectKey, sessionId: current.sessionId, producerId: "zaicode-turn-retry-watch" }),
           canDispatch: () => {
             const latest = useZaicodeSessionBriefs.getState().sessions.find((item) => item.sessionId === current.sessionId);
             if (!latest || latest.updatedAt !== current.updatedAt || !isStillEligible(latest)) return false;

@@ -19,6 +19,7 @@ export function briefEqual(a: ZaicodeSessionBrief, b: ZaicodeSessionBrief): bool
     a.updatedAt === b.updatedAt &&
     a.model === b.model &&
     a.unreadAt === b.unreadAt &&
+    a.goalTargetId === b.goalTargetId &&
     a.goalStatus === b.goalStatus &&
     a.goalObjective === b.goalObjective &&
     JSON.stringify(a.queue ?? null) === JSON.stringify(b.queue ?? null) &&
@@ -54,6 +55,7 @@ function briefSignature(brief: ZaicodeSessionBrief): string {
     brief.updatedAt,
     brief.model ?? "",
     brief.unreadAt ?? "",
+    brief.goalTargetId ?? "",
     brief.goalStatus ?? "",
     brief.goalObjective ?? "",
     brief.queue ? JSON.stringify(brief.queue) : "",
