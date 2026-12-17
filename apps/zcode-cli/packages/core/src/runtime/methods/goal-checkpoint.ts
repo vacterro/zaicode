@@ -18,7 +18,13 @@ import { resolveRuntimeSourceFingerprint } from "./independent-challenger.js";
  */
 export const GOAL_CHECKPOINT_INTERVAL = 10_000;
 
-const CHECKPOINT = /\[safety checkpoint (\d+), state ([0-9a-f]{16}|unknown)\b/g;
+/**
+ * The mark exactly as this file appends it: last in the verdict's reason, followed at
+ * most by the stall guard's own stop (goal-stall.ts). A mark quoted anywhere else in the
+ * verifier's words, or ending in anything the runtime never writes, is no checkpoint.
+ */
+const CHECKPOINT =
+  /\[safety checkpoint (\d+), state ([0-9a-f]{16}|unknown): (?:where the goal started\.|the goal continues\.|automatic continuation stopped, the source and SAIPEN are exactly as they were \d+ continuations ago\. The goal stays open; resume it to continue\.)\](?: \[automatic continuation stopped: [^\]]*\])?$/;
 
 /**
  * The goal's state as one token, and "unknown" -- never equal to anything -- where the
@@ -57,9 +63,9 @@ export async function passGoalCheckpoint(
     for (const [index, item] of timeline.entries()) {
       const at = item.goalIteration ?? index + 1;
       iteration = Math.max(iteration, at);
-      // The runtime appends its mark after the verifier's words: a mark quoted earlier in
-      // them, or one naming a later continuation than this verdict's own, is no checkpoint.
-      const found = [...(item.verification?.reason ?? "").matchAll(CHECKPOINT)].at(-1);
+      // The runtime appends its mark after the verifier's words: a mark quoted in them, or
+      // one naming a later continuation than this verdict's own, is no checkpoint.
+      const found = (item.verification?.reason ?? "").match(CHECKPOINT);
       if (!found || Number(found[1]) > at) continue;
       const mark = { iteration: Number(found[1]), state: found[2]! };
       if (!last || mark.iteration > last.iteration) last = mark;

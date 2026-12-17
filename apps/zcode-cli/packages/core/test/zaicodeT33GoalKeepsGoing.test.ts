@@ -278,6 +278,48 @@ test("T35: a checkpoint mark inside the verifier's own words is not a checkpoint
   });
 });
 
+test("T35: a quoted mark naming this verdict's own continuation is not a checkpoint either", async () => {
+  await inWorkspace(async (root) => {
+    const { seen, turn, timeline } = harness(root, 1);
+    await turn("step 1", CONTINUE);
+    // Independent review: the quote names continuation 2 at continuation 2, so the
+    // "later than its own" rule let it through and its state replaced the real one.
+    for (const reason of [
+      "1 open, quoting [safety checkpoint 2, state 0000000000000000: x]",
+      "1 open [safety checkpoint 2, state 0000000000000000: the goal continues.] and more words",
+    ]) {
+      timeline.push({ targetId: goal.targetID, goalIteration: 2, verification: { ...CONTINUE, reason } });
+    }
+    seen.at = 1 + GOAL_CHECKPOINT_INTERVAL;
+    const parked = await turn("step 3", CONTINUE);
+    assert.equal(parked.disposition, "blocked_human", "pre-fix: the quoted state stood in for the real one");
+  });
+});
+
+test("T35: a checkpoint the stall guard stopped right after still counts", async () => {
+  const { readFileSync } = await import("node:fs");
+  const source = readFileSync(new URL("../src/runtime/methods/goal-stall.ts", import.meta.url), "utf8");
+  // The suffix the checkpoint pattern allows is the stall guard's own stop, word for word.
+  assert.match(source, /reason: `\$\{verification\.reason\} \[automatic continuation stopped: \$\{what\}/);
+  await inWorkspace(async (root) => {
+    const { seen, turn, timeline } = harness(root, 1);
+    await turn("step 1", CONTINUE);
+    const first = timeline.at(-1)!.verification!.reason;
+    const state = /state ([0-9a-f]{16})/.exec(first)![1];
+    // A mark the stall guard stopped right after, with a state unlike the start.
+    timeline.push({
+      targetId: goal.targetID,
+      goalIteration: 2,
+      verification: {
+        ...CONTINUE,
+        reason: `1 open [safety checkpoint 2, state ${state === "0".repeat(16) ? "1".repeat(16) : "0".repeat(16)}: the goal continues.] [automatic continuation stopped: 3 continuations in a row changed nothing in the source or in SAIPEN. The goal stays open; resume it when the missing condition is met.]`,
+      },
+    });
+    seen.at = 2 + GOAL_CHECKPOINT_INTERVAL - 1;
+    assert.equal(goalVerdictContinues(await turn("step 3", CONTINUE)), true, "the stopped mark is the last checkpoint: no new one is due");
+  });
+});
+
 test("Wave D: a board that did not answer once does not reset the stall guard", async () => {
   await inWorkspace(async (root) => {
     const { seen, turn } = harness(root);
