@@ -29,6 +29,7 @@ import { runTargetCompletionVerificationWithTelemetry, targetVerifierMaxOutputTo
 import { saipenGoalVerdict } from "./saipen-goal-verdict.js";
 import { applyGoalCompletionVerdict } from "./target-completion-application.js";
 import { mergeSaipenAndModelVerification, qualityPromptFor } from "./completion-quality.js";
+import { targetVerifierDeadline } from "./target-verifier-deadline.js";
 import {
   runVerificationIndependentChallenger,
   type IndependentChallengerReceipt,
@@ -45,8 +46,6 @@ export interface TargetCompletionVerificationResult {
 }
 
 const TARGET_VERIFIER_START_PLAN_BUSY_RETRY_DELAYS_MS = [1_000, 2_000] as const;
-/** A verifier that has not answered in this long is treated as a failed check, never an endless hang. */
-const TARGET_VERIFIER_TIMEOUT_MS = 120_000;
 const START_PLAN_TARGET_VERIFIER_RETRY_PROVIDER_IDS = new Set([
   "account:bigmodel-start-plan",
   "account:zai-start-plan",
@@ -376,10 +375,7 @@ async function generateTargetCompletionVerificationText(
   },
 ) {
   const maxAttempts = TARGET_VERIFIER_START_PLAN_BUSY_RETRY_DELAYS_MS.length + 1;
-  const timeoutSignal = AbortSignal.timeout(TARGET_VERIFIER_TIMEOUT_MS);
-  const requestSignal = input.abortSignal
-    ? AbortSignal.any([input.abortSignal, timeoutSignal])
-    : timeoutSignal;
+  const deadline = targetVerifierDeadline(input.abortSignal);
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     try {
       const invocationContext = {
@@ -398,7 +394,7 @@ async function generateTargetCompletionVerificationText(
       };
       return await runWithModelInvocationContext(invocationContext, () =>
         input.model.generateText({
-          abortSignal: requestSignal,
+          abortSignal: deadline.signal,
           messages: input.messages,
           // Verifier 继承已绑定的思考配置，不能套用低成本辅助调用的降档和封顶策略。
           options: { maxOutputTokens: targetVerifierMaxOutputTokens(input.model.optionSpecs.maxOutputTokens.max) },
@@ -412,7 +408,7 @@ async function generateTargetCompletionVerificationText(
         retryDelayMs === undefined ||
         !isTargetVerifierStartPlanBusyFailure(error, input.model.providerId)
       ) {
-        throw error;
+        throw deadline.explain(error);
       }
 
       // 目标完成验证发生在用户已看到 assistant 迭代之后；Start Plan busy
