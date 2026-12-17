@@ -52,7 +52,7 @@ test("T-337: project AUTO overrides survive reopen and preserve peers, defaults 
 });
 
 test("T-337: global OFF admits only an enabled project, including its A3 override", async () => {
-  const h = await createHarness(null, undefined, () => "## TODO\n\n## DONE\n");
+  const h = await createHarness(null, undefined, async () => 0);
   try {
     const peer = { ...WS, workspaceKey: "ws-2", workspacePath: "C:\\proj\\peer" };
     await h.audits.publishProjects([{ ...peer, noWorkConfirmed: true }, { ...WS, noWorkConfirmed: true }]);
@@ -65,7 +65,7 @@ test("T-337: global OFF admits only an enabled project, including its A3 overrid
 });
 
 test("T-337: global ON respects an OFF project while admitting its enabled peer", async () => {
-  const h = await createHarness(null, undefined, () => "## TODO\n\n## DONE\n");
+  const h = await createHarness(null, undefined, async () => 0);
   try {
     const peer = { ...WS, workspaceKey: "ws-2", workspacePath: "C:\\proj\\peer" };
     await h.audits.publishProjects([{ ...WS, noWorkConfirmed: true }, { ...peer, noWorkConfirmed: true }]);
@@ -76,7 +76,7 @@ test("T-337: global ON respects an OFF project while admitting its enabled peer"
 });
 
 test("T-337: disabling a project during queue inspection rejects stale automatic admission", async () => {
-  const h = await createHarness(null, undefined, () => "## TODO\n\n## DONE\n");
+  const h = await createHarness(null, undefined, async () => 0);
   try {
     await h.audits.publishProjects([{ ...WS, noWorkConfirmed: true }]);
     await h.audits.setSmartMode(true);
@@ -246,7 +246,7 @@ interface Harness {
 async function createHarness(
   factory: ReportFactory,
   logger?: { warn(message: string): void },
-  readBoard?: () => string | null,
+  countOpenTasks?: (workspacePath: string) => Promise<number | null>,
   refuseCancel?: string,
 ): Promise<Harness> {
   const dir = await mkdtemp(join(tmpdir(), "zaicode-audit-"));
@@ -280,7 +280,7 @@ async function createHarness(
     agentService,
     rootDir: () => auditRoot,
     ...(logger ? { logger } : {}),
-    ...(readBoard ? { readBoard } : {}),
+    ...(countOpenTasks ? { countOpenTasks } : {}),
   });
   return {
     dir,
@@ -912,7 +912,7 @@ test("T-398: getState reads the wave's activity from the session projection, not
   }
 });
 
-test("smart mode: empty board + nothing running starts a campaign; a full board does not", async () => {
+test("smart mode: no open SAIPEN task + nothing running starts a campaign; an open task does not", async () => {
   const h = await createHarness(allValid());
   try {
     // Smart mode off -> no sweep effect.
@@ -921,40 +921,40 @@ test("smart mode: empty board + nothing running starts a campaign; a full board 
     assert.deepEqual(report.started, [], "smart mode off starts nothing");
 
     await h.audits.setSmartMode(true);
-    // A board with open tickets is not empty -> no campaign.
+    // An open SAIPEN 0.x task (todo or active) -> no campaign.
     const busy = new ZaicodeAuditService({
       jobService: h.jobService,
       agentService: h.agentService,
       rootDir: () => join(h.dir, "audits-busy"),
-      readBoard: () => "## DOING\n- [/] T-1 something | verify: x\n",
+      countOpenTasks: async () => 1,
     });
     await busy.publishProjects([WS]);
     await busy.setSmartMode(true);
     report = await busy.smartSweep();
-    assert.deepEqual(report.started, [], "a non-empty board is not audited");
+    assert.deepEqual(report.started, [], "a project with an open task is not audited");
 
-    // An empty board with nothing running -> one campaign starts.
+    // No open task with nothing running -> one campaign starts.
     const empty = new ZaicodeAuditService({
       jobService: h.jobService,
       agentService: h.agentService,
       rootDir: () => join(h.dir, "audits-empty"),
-      readBoard: () => "## DOING\n\n## TODO\n\n## DONE\n\n## BLOCKED\n",
+      countOpenTasks: async () => 0,
     });
     await empty.publishProjects([{ ...WS, noWorkConfirmed: true }]);
     await empty.setSmartMode(true);
     report = await empty.smartSweep();
-    assert.deepEqual(report.started, [WS.workspacePath], "an empty board starts exactly one campaign");
-    // No board (.saipen absent) -> null -> skipped.
-    const noBoard = new ZaicodeAuditService({
+    assert.deepEqual(report.started, [WS.workspacePath], "no open task starts exactly one campaign");
+    // Not governed by SAIPEN 0.x (no task list) -> null -> skipped.
+    const ungoverned = new ZaicodeAuditService({
       jobService: h.jobService,
       agentService: h.agentService,
       rootDir: () => join(h.dir, "audits-none"),
-      readBoard: () => null,
+      countOpenTasks: async () => null,
     });
-    await noBoard.publishProjects([WS]);
-    await noBoard.setSmartMode(true);
-    report = await noBoard.smartSweep();
-    assert.deepEqual(report.started, [], "a project without a SAIPEN board is skipped");
+    await ungoverned.publishProjects([WS]);
+    await ungoverned.setSmartMode(true);
+    report = await ungoverned.smartSweep();
+    assert.deepEqual(report.started, [], "a project SAIPEN 0.x does not govern is skipped");
   } finally {
     await h.dispose();
   }
@@ -1318,7 +1318,7 @@ test("R008: the switch is persisted per install, not per session", async () => {
 });
 
 test("E2: with the wave switch off Auto Continue admits ZERO automatic campaigns", async () => {
-  const h = await createHarness(allValid(), undefined, () => "## DOING\n\n## TODO\n\n## DONE\n\n## BLOCKED\n");
+  const h = await createHarness(allValid(), undefined, async () => 0);
   try {
     await h.audits.publishProjects([{ ...WS, noWorkConfirmed: true }]);
     await h.audits.setSmartMode(true);
@@ -1346,7 +1346,7 @@ test("E2: with the wave switch off Auto Continue admits ZERO automatic campaigns
 });
 
 test("E2: with the switch off the sweep does not resume a hand-planned campaign by itself", async () => {
-  const h = await createHarness(allValid(), undefined, () => "## DOING\n\n## TODO\n\n## DONE\n\n## BLOCKED\n");
+  const h = await createHarness(allValid(), undefined, async () => 0);
   try {
     await h.audits.publishProjects([{ ...WS, noWorkConfirmed: true }]);
     await h.audits.setSmartMode(true);
@@ -1372,7 +1372,7 @@ test("E2: with the switch off the sweep does not resume a hand-planned campaign 
 });
 
 test("E2: re-enabling the switch resumes automatic admission without duplicates", async () => {
-  const h = await createHarness(allValid(), undefined, () => "## DOING\n\n## TODO\n\n## DONE\n\n## BLOCKED\n");
+  const h = await createHarness(allValid(), undefined, async () => 0);
   try {
     await h.audits.publishProjects([{ ...WS, noWorkConfirmed: true }]);
     await h.audits.setSmartMode(true);
@@ -1411,7 +1411,7 @@ test("AUTO audit opt-out persists independently and manual audits still complete
 });
 
 test("AUTO audit opt-out admits no campaigns and re-enabling starts exactly one", async () => {
-  const h = await createHarness(allValid(), undefined, () => "## DOING\n\n## TODO\n\n## DONE\n\n## BLOCKED\n");
+  const h = await createHarness(allValid(), undefined, async () => 0);
   try {
     await h.audits.publishProjects([{ ...WS, noWorkConfirmed: true }]);
     await h.audits.setSmartMode(true);
@@ -1427,7 +1427,7 @@ test("AUTO audit opt-out admits no campaigns and re-enabling starts exactly one"
 });
 
 test("AUTO audit opt-out leaves a previously planned automatic campaign waiting", async () => {
-  const h = await createHarness(allValid(), undefined, () => "## DOING\n\n## TODO\n\n## DONE\n\n## BLOCKED\n");
+  const h = await createHarness(allValid(), undefined, async () => 0);
   try {
     await h.audits.setSmartMode(true);
     const planned = await h.audits.generate(WS, (await h.audits.getState()).runId!);
@@ -1444,7 +1444,7 @@ test("AUTO audit opt-out leaves a previously planned automatic campaign waiting"
 });
 
 test("AUTO audit opt-out during a pending sweep read prevents later admission", async () => {
-  const h = await createHarness(allValid(), undefined, () => "## DOING\n\n## TODO\n\n## DONE\n\n## BLOCKED\n");
+  const h = await createHarness(allValid(), undefined, async () => 0);
   const originalList = h.jobService.list.bind(h.jobService);
   const entered = Promise.withResolvers<void>();
   const released = Promise.withResolvers<void>();
@@ -1523,7 +1523,7 @@ test("T-737: a global Reviewer default is overridden per project", async () => {
 });
 
 test("T-737: REV OFF blocks automatic A3 admission; ADVISORY admits reports only", async () => {
-  const h = await createHarness(allValid(), undefined, () => "## TODO\n\n## DONE\n");
+  const h = await createHarness(allValid(), undefined, async () => 0);
   try {
     await h.audits.setSmartMode(true);
     await h.audits.publishProjects([{ ...WS, noWorkConfirmed: true }]);
@@ -1566,7 +1566,7 @@ test("T-737: AUTO keeps the automatic repair policy; ADVISORY changes only the f
 });
 
 test("T-737: switching REV OFF cancels an already running automatic review", async () => {
-  const h = await createHarness(() => null, undefined, () => "## TODO\n\n## DONE\n");
+  const h = await createHarness(() => null, undefined, async () => 0);
   try {
     await h.audits.setSmartMode(true);
     await h.audits.setReviewerMode("auto", WS.workspaceKey);

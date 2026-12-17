@@ -3,8 +3,6 @@ import { resolveSessionsDbPath } from "../paths.js";
 import type { IZaicodeAuditService } from "./zaicodeAudits.js";
 import type { IZaicodeJobService } from "./zaicodeJobs.js";
 import type { ZaicodeAuditAutopilotStore } from "./zaicodeAuditAutopilotStore.js";
-import { readSaipenAuditLayer } from "./zaicodeSaipenAuditLayer.js";
-import { readSaipenPersistentGrant } from "./zaicodeSaipenGrant.js";
 import { readSaipenMissionSnapshot } from "./zaicodeSaipenMissionCard.js";
 import { readWorkspaceVerificationReceipt } from "./zaicodeDirectorVerification.js";
 import { readZaicodeReviewUsage } from "./zaicodeStatsSources.js";
@@ -14,6 +12,26 @@ import {
   type ZaicodeAuditAutopilotDeps,
   type ZaicodeAuditAutopilotGrantAnswer,
 } from "./zaicodeAuditAutopilotService.js";
+
+/**
+ * SAIPEN 0.x issues no standing repair grant, so without an injected reader
+ * repair work waits for the operator: an audit finding is evidence, never
+ * permission.
+ */
+async function noStandingGrant(): Promise<ZaicodeAuditAutopilotGrantAnswer> {
+  return { granted: false, detail: "SAIPEN 0.x issues no standing repair grant" };
+}
+
+/**
+ * SAIPEN 0.x takes a finished audit as an inbox handoff and reports no layer
+ * lifecycle, so no executor is ever proven to own a published layer.
+ */
+const noLayerOwner: ZaicodeAuditAutopilotDeps["readLayer"] = async (_workspacePath, _layerRel, sourceIdentity, at) => ({
+  phase: "unknown",
+  sourceIdentity,
+  detail: "SAIPEN 0.x reports no audit layer lifecycle, so no executor can own this audit",
+  at,
+});
 
 /**
  * Bind the A3 autopilot to the services that already own the work.
@@ -93,15 +111,15 @@ export interface ZaicodeAuditAutopilotRuntime {
   jobs: IZaicodeJobService;
   store: ZaicodeAuditAutopilotStore;
   sourceIdentityOf(workspacePath: string, signal?: AbortSignal, options?: { fresh?: boolean }): Promise<string>;
-  /** Ask SAIPEN for the workspace's standing grant. Defaults to the real reader. */
+  /** The workspace's standing repair grant. Defaults to none (SAIPEN 0.x issues none). */
   readGrant?: (workspacePath: string) => Promise<ZaicodeAuditAutopilotGrantAnswer>;
-  /** Read canonical SAIPEN mission card, routing, and autonomy state. Defaults to real SAIPEN engine bridge. */
+  /** Read the SAIPEN mission, routing and autonomy state. Defaults to `saipen json` (SAIPEN 0.x). */
   readSaipenMission?: ZaicodeAuditAutopilotDeps["readSaipenMission"];
   /** Optional custom atomic per-resource lease manager. */
   resourceLeases?: ZaicodeAuditAutopilotDeps["resourceLeases"];
   /** Optional custom Director operational telemetry collector. */
   telemetry?: ZaicodeAuditAutopilotDeps["telemetry"];
-  /** Read one published layer's lifecycle. Defaults to the real inbox reader. */
+  /** Read one published layer's lifecycle. Defaults to none (SAIPEN 0.x reports none). */
   readLayer?: ZaicodeAuditAutopilotDeps["readLayer"];
   /** Read a provenance-backed verification receipt for a project/source revision (D3). */
   readVerificationEvidence?: ZaicodeAuditAutopilotDeps["readVerificationEvidence"];
@@ -136,14 +154,13 @@ export function createZaicodeAuditAutopilot(
     store: runtime.store,
     audit: auditPortOf(runtime.audits, runtime.sourceIdentityOf),
     jobs: jobsPortOf(runtime.jobs),
-    readGrant: runtime.readGrant ?? ((workspacePath) => readSaipenPersistentGrant(workspacePath)),
+    readGrant: runtime.readGrant ?? noStandingGrant,
     readSaipenMission:
       runtime.readSaipenMission ??
       ((workspacePath, options) => readSaipenMissionSnapshot(workspacePath, options)),
     ...(runtime.resourceLeases ? { resourceLeases: runtime.resourceLeases } : {}),
     ...(runtime.telemetry ? { telemetry: runtime.telemetry } : {}),
-    readLayer:
-      runtime.readLayer ?? ((path, rel, identity, at) => readSaipenAuditLayer(path, rel, identity, at)),
+    readLayer: runtime.readLayer ?? noLayerOwner,
     readVerificationEvidence:
       runtime.readVerificationEvidence ??
       ((workspacePath, sourceIdentity) => readWorkspaceVerificationReceipt(workspacePath, sourceIdentity)),

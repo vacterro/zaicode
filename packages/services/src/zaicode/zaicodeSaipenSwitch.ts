@@ -1,6 +1,5 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import {
-  isLegacySaipenProject,
   saipenRebirthGoverns,
   saipenStoreProbeFromExists,
   type SaipenStoreOptions,
@@ -14,9 +13,9 @@ import {
 
 /**
  * T-815: the Host side of the SAIPEN switch. Electron main writes the operator's
- * choice into one file; every Host gate that used to ask "is there a
- * `.saipen/`?" asks here instead, so a switched-off project is treated exactly
- * like one that never had SAIPEN. Without a reader everything is on.
+ * choice into one file; every Host gate that asks "does SAIPEN govern this
+ * project?" asks here, so a switched-off project is treated exactly like one
+ * that never had SAIPEN. Without a reader everything is on.
  */
 type SwitchReader = () => ZaicodeSaipenSwitch;
 
@@ -32,22 +31,6 @@ export function zaicodeSaipenSwitchNow(): ZaicodeSaipenSwitch {
 
 function storeOptions(exists: (path: string) => boolean): SaipenStoreOptions {
   return exists === existsSync ? {} : { probe: saipenStoreProbeFromExists(exists) };
-}
-
-/**
- * The retired SAIPEN 8.x layer may serve this project: its own `.saipen/` is
- * unmarked 8.x memory, no SAIPEN 0.x store governs it (SAIPEN's Discover
- * table, `@zcode/shared/node` saipenStore) and the operator has not switched
- * SAIPEN off. A marked `.saipen/` is a SAIPEN 0.x store, never 8.x memory.
- */
-export function projectHasSaipen(
-  workspacePath: string,
-  exists: (path: string) => boolean = existsSync,
-): boolean {
-  return (
-    isZaicodeSaipenOn(readSwitch(), { workspaceKey: workspacePath }) &&
-    isLegacySaipenProject(workspacePath, storeOptions(exists))
-  );
 }
 
 /**

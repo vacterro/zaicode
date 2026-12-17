@@ -6,13 +6,9 @@ import test, { afterEach } from "node:test";
 import type { ZaicodeSaipenSwitch } from "@zcode/shared";
 import {
   createZaicodeSaipenSwitchFileReader,
-  projectHasSaipen,
   projectHasSaipen0,
   setZaicodeSaipenSwitchReader,
 } from "../src/zaicode/zaicodeSaipenSwitch.js";
-import { readSaipenPersistentGrant } from "../src/zaicode/zaicodeSaipenGrant.js";
-import { querySaipenOwnership } from "../src/zaicode/zaicodeSaipenOwnership.js";
-import { readSaipenAuditLayer } from "../src/zaicode/zaicodeSaipenAuditLayer.js";
 import { readSaipenMissionSnapshot } from "../src/zaicode/zaicodeSaipenMissionCard.js";
 import {
   createZaicodeQualityMirror,
@@ -21,12 +17,24 @@ import {
 
 /** T-815: with SAIPEN off every Host gate treats the project as one that never had it. */
 const roots: string[] = [];
-function project(): string {
+function folder(): string {
   const root = mkdtempSync(join(tmpdir(), "zaicode-t815-"));
   roots.push(root);
+  return root;
+}
+/** Retired SAIPEN 8.x memory: an unmarked `.saipen/` with the old files in it. */
+function legacyProject(): string {
+  const root = folder();
   mkdirSync(join(root, ".saipen"));
   writeFileSync(join(root, ".saipen", "STATE.md"), "phase: BUILD\n");
   writeFileSync(join(root, ".saipen", "BOARD.md"), "- [ ] T-1 [P1] open\n");
+  return root;
+}
+/** SAIPEN 0.x canonical store: `.saipen/` marked `saipen-rebirth 1`. */
+function canonicalProject(): string {
+  const root = folder();
+  mkdirSync(join(root, ".saipen"));
+  writeFileSync(join(root, ".saipen", "format"), "saipen-rebirth 1\n");
   return root;
 }
 afterEach(() => {
@@ -39,58 +47,50 @@ const off = (root: string): ZaicodeSaipenSwitch => ({
   sessions: {},
 });
 
-test("T815-H1: the folder decides while SAIPEN is on, the switch wins when it is off", () => {
-  const root = project();
-  assert.equal(projectHasSaipen(root), true);
-  assert.equal(projectHasSaipen(join(root, "elsewhere")), false);
+test("T815-H1: the store decides while SAIPEN is on, the switch wins when it is off", () => {
+  const root = canonicalProject();
+  assert.equal(projectHasSaipen0(root), true);
+  assert.equal(projectHasSaipen0(folder()), false, "a plain folder");
   setZaicodeSaipenSwitchReader(() => off(root));
-  assert.equal(projectHasSaipen(root), false);
+  assert.equal(projectHasSaipen0(root), false);
 });
 
-test("T12: the 8.x gate opens only for unmarked 8.x memory; a SAIPEN 0.x store (.saipen0/ or marked .saipen/) wins", () => {
-  const legacy = project();
-  assert.equal(projectHasSaipen(legacy), true);
-  assert.equal(projectHasSaipen0(legacy), false);
+test("T24: SAIPEN 8.x memory alone governs nothing; a SAIPEN 0.x store (.saipen0/ or marked .saipen/) does", () => {
+  const legacy = legacyProject();
+  assert.equal(projectHasSaipen0(legacy), false, "the retired 8.x layer is gone, not a fallback");
 
-  const both = project();
+  const both = legacyProject();
   mkdirSync(join(both, ".saipen0"));
-  assert.equal(projectHasSaipen(both), false);
   assert.equal(projectHasSaipen0(both), true);
 
-  // SAIPEN's canonical store: `.saipen/` marked `saipen-rebirth 1` is never 8.x memory.
-  const canonical = project();
-  writeFileSync(join(canonical, ".saipen", "format"), "saipen-rebirth 1\n");
-  assert.equal(projectHasSaipen(canonical), false);
+  const canonical = canonicalProject();
   assert.equal(projectHasSaipen0(canonical), true);
 
   // An 8.x project below a SAIPEN 0.x workspace belongs to that workspace's store.
   const nested = join(canonical, "old");
   mkdirSync(join(nested, ".saipen"), { recursive: true });
-  assert.equal(projectHasSaipen(nested), false);
   assert.equal(projectHasSaipen0(nested), true);
 
-  // A marker naming another format is damaged: neither generation drives it.
-  const damaged = project();
+  // A marker naming another format is damaged: nothing drives it.
+  const damaged = legacyProject();
   writeFileSync(join(damaged, ".saipen", "format"), "saipen-rebirth 9\n");
-  assert.equal(projectHasSaipen(damaged), false);
   assert.equal(projectHasSaipen0(damaged), false);
 });
 
-test("T815-H2: ownership, grant and the audit layer all stand down", async () => {
-  const root = project();
-  setZaicodeSaipenSwitchReader(() => off(root));
-  const launched: string[] = [];
-  const runLauncher = async () => {
-    launched.push("launcher");
-    throw new Error("SAIPEN must not be launched");
+test("T24: 8.x memory alone is a plain project to the Director: no mission, the binary is never asked", async () => {
+  const legacy = legacyProject();
+  const asked: string[] = [];
+  const saipen0 = {
+    exe: "saipen.exe",
+    run: async (_exe: string, _args: string[], cwd: string) => {
+      asked.push(cwd);
+      throw new Error("the binary must not be asked");
+    },
   };
-  const deps = { runLauncher } as never;
-
-  assert.equal((await querySaipenOwnership(root, deps)).authoritative, true);
-  assert.equal((await readSaipenPersistentGrant(root, deps)).granted, false);
-  const layer = await readSaipenAuditLayer(root, "audit/a.md", "0".repeat(64), "2026-12-12T00:00:00Z", deps);
-  assert.match(JSON.stringify(layer), /not governed by SAIPEN/);
-  assert.deepEqual(launched, []);
+  const mission = await readSaipenMissionSnapshot(legacy, {}, { saipen0 });
+  assert.equal(mission.governed, false);
+  assert.equal(mission.ok, true);
+  assert.deepEqual(asked, []);
 });
 
 test("T815-H3: the file reader follows the file and survives a half-written one", () => {
@@ -135,11 +135,8 @@ test("T815-H4: the agent hears about the switch when it changes, in both directi
 });
 
 test("T815-H5: switched off, a SAIPEN 0.x store (canonical or transitional) is a plain project and the binary is never asked", async () => {
-  const canonical = mkdtempSync(join(tmpdir(), "zaicode-t815-"));
-  const transitional = mkdtempSync(join(tmpdir(), "zaicode-t815-"));
-  roots.push(canonical, transitional);
-  mkdirSync(join(canonical, ".saipen"));
-  writeFileSync(join(canonical, ".saipen", "format"), "saipen-rebirth 1\n");
+  const canonical = canonicalProject();
+  const transitional = folder();
   mkdirSync(join(transitional, ".saipen0"));
   const asked: string[] = [];
   const saipen0 = {
@@ -153,7 +150,6 @@ test("T815-H5: switched off, a SAIPEN 0.x store (canonical or transitional) is a
     assert.equal(projectHasSaipen0(root), true, "on: the 0.x store governs");
     setZaicodeSaipenSwitchReader(() => off(root));
     assert.equal(projectHasSaipen0(root), false);
-    assert.equal(projectHasSaipen(root), false, "off is not a fall back to the 8.x layer");
     const mission = await readSaipenMissionSnapshot(root, {}, { saipen0 });
     assert.equal(mission.governed, false);
     assert.equal(mission.ok, true);

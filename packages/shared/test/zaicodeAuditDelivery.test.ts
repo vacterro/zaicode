@@ -6,16 +6,12 @@ import {
   ZAICODE_AUDIT_DELIVERY_PRODUCER,
   ZAICODE_AUDIT_DELIVERY_VERSION,
   buildZaicodeAuditDeliveryBody,
-  classifyZaicodeAuditDeliveryFailure,
-  parseZaicodeAuditEnqueueAnswer,
   renderZaicodeAuditEnvelope,
-  zaicodeAuditDeliveryIsCommitted,
   zaicodeAuditDeliveryIsRetryable,
   zaicodeAuditDeliveryItemId,
   zaicodeAuditDeliveryOperationId,
   zaicodeAuditDeliveryProfileIdentity,
   zaicodeAuditDeliveryRetryDelayMs,
-  zaicodeAuditEnqueueFailure,
   zaicodeAuditRemediationOwner,
   type ZaicodeAuditDeliveryBodyInput,
 } from "../src/zaicode-audit-delivery.js";
@@ -271,7 +267,7 @@ test("the body names the exact source identity a reader must re-check", () => {
   assert.match(body, /still matches the tree/i);
 });
 
-test("the mirrored size bound stays at SAIPEN's own maximum", () => {
+test("the handoff size bound stays at 64 MiB", () => {
   assert.equal(ZAICODE_AUDIT_DELIVERY_MAX_BYTES, 64 * 1024 * 1024);
 });
 
@@ -304,190 +300,18 @@ test("REPORTS_ONLY, absent and unknown policies all stay REPORTS_ONLY", () => {
   assert.equal(zaicodeAuditRemediationOwner(undefined), "REPORTS_ONLY");
 });
 
-// ---- failure classification ------------------------------------------------
+// ---- retry policy ----------------------------------------------------------
 
-test("an oversized body is a permanent, non-retryable failure", () => {
-  const failure = classifyZaicodeAuditDeliveryFailure({
-    message: "body exceeds the maximum layer size",
-    saipenCode: "VALIDATION_FAILED",
-  });
-  assert.equal(failure, "OVERSIZE");
-  assert.equal(zaicodeAuditDeliveryIsRetryable(failure), false);
-});
-
-test("an empty body is permanent", () => {
-  const failure = classifyZaicodeAuditDeliveryFailure({
-    message: "body is empty",
-    saipenCode: "VALIDATION_FAILED",
-  });
-  assert.equal(failure, "EMPTY_BODY");
-  assert.equal(zaicodeAuditDeliveryIsRetryable(failure), false);
-});
-
-test("a digest disagreement is recorded as such so it is not mistaken for success", () => {
-  assert.equal(
-    classifyZaicodeAuditDeliveryFailure({ message: "layer sha256 does not match the staged bytes" }),
-    "DIGEST_MISMATCH",
-  );
-  assert.equal(zaicodeAuditDeliveryIsRetryable("DIGEST_MISMATCH"), true);
-});
-
-test("an absent launcher is retryable, because the installation may come back", () => {
-  const failure = classifyZaicodeAuditDeliveryFailure({
-    message: "SAIPEN launcher could not be resolved on this host",
-  });
-  assert.equal(failure, "SAIPEN_UNAVAILABLE");
-  assert.equal(zaicodeAuditDeliveryIsRetryable(failure), true);
-});
-
-test("each named enqueue refusal is classified instead of collapsing into one string", () => {
-  assert.equal(classifyZaicodeAuditDeliveryFailure({ message: "x", saipenCode: "INVALID_ID" }), "ENQUEUE_REFUSED");
-  assert.equal(
-    classifyZaicodeAuditDeliveryFailure({ message: "x", saipenCode: "ALLOCATOR_CORRUPT" }),
-    "ENQUEUE_REFUSED",
-  );
-  assert.equal(classifyZaicodeAuditDeliveryFailure({ message: "x", saipenCode: "PATH_ESCAPE" }), "ENQUEUE_REFUSED");
-  assert.equal(classifyZaicodeAuditDeliveryFailure({ message: "x", saipenCode: "WRITER_BUSY" }), "ENQUEUE_REFUSED");
-  assert.equal(classifyZaicodeAuditDeliveryFailure({ message: "x" }), "ENQUEUE_REFUSED");
-});
-
-test("a layer reported absent after the write is a layer failure, not a refusal", () => {
-  assert.equal(
-    classifyZaicodeAuditDeliveryFailure({ message: "committed layer is not on disk" }),
-    "LAYER_MISSING",
-  );
-});
-
-test("an operation that already owns different bytes is terminal, never retried with a new id", () => {
-  assert.equal(
-    classifyZaicodeAuditDeliveryFailure({
-      message: "producer_operation_id 'x' already enqueued abc; a retry cannot change the audit body",
-      saipenCode: "CONFLICT",
-    }),
-    "OPERATION_CONFLICT",
-  );
-  assert.equal(zaicodeAuditDeliveryIsRetryable("OPERATION_CONFLICT"), false);
-  // The prose alone is enough: a launcher that prints the detail without the code
-  // must not degrade into a generic retryable refusal.
-  assert.equal(
-    classifyZaicodeAuditDeliveryFailure({ message: "a retry cannot change the audit body" }),
-    "OPERATION_CONFLICT",
-  );
-});
-
-// ---- proof of delivery -----------------------------------------------------
-
-const DIGEST = "d".repeat(64);
-
-test("only SAIPEN's own ok + layer + present + matching digest proves delivery", () => {
-  assert.equal(
-    zaicodeAuditDeliveryIsCommitted({ ok: true, layer: 3, sha256: DIGEST, present: true, bodySha256: DIGEST }),
-    true,
-  );
-});
-
-test("a matching layer number with a different digest is not a delivery", () => {
-  assert.equal(
-    zaicodeAuditDeliveryIsCommitted({
-      ok: true,
-      layer: 3,
-      sha256: "e".repeat(64),
-      present: true,
-      bodySha256: DIGEST,
-    }),
-    false,
-  );
-});
-
-test("bytes SAIPEN does not report present are not a delivery", () => {
-  assert.equal(
-    zaicodeAuditDeliveryIsCommitted({ ok: true, layer: 3, sha256: DIGEST, present: false, bodySha256: DIGEST }),
-    false,
-  );
-  assert.equal(
-    zaicodeAuditDeliveryIsCommitted({ ok: true, layer: 3, sha256: DIGEST, present: null, bodySha256: DIGEST }),
-    false,
-  );
-});
-
-test("a refusal, a missing layer or a fractional layer is not a delivery", () => {
-  for (const layer of [null, undefined, 0, -1, 1.5, "3"]) {
-    assert.equal(
-      zaicodeAuditDeliveryIsCommitted({ ok: true, layer, sha256: DIGEST, present: true, bodySha256: DIGEST }),
-      false,
-      `layer ${String(layer)} must not prove delivery`,
-    );
+test("only a failure that waiting can fix is retried", () => {
+  // An oversize body, an empty body and a conflicting operation identity are
+  // permanent: retrying them would spin forever and bury the real cause.
+  for (const permanent of ["OVERSIZE", "EMPTY_BODY", "OPERATION_CONFLICT"] as const) {
+    assert.equal(zaicodeAuditDeliveryIsRetryable(permanent), false, permanent);
   }
-  assert.equal(
-    zaicodeAuditDeliveryIsCommitted({ ok: false, layer: 3, sha256: DIGEST, present: true, bodySha256: DIGEST }),
-    false,
-  );
-});
-
-// ---- answer parsing --------------------------------------------------------
-
-test("a JSON payload printed after warnings is still read", () => {
-  const answer = parseZaicodeAuditEnqueueAnswer(
-    [
-      "warning: SAIPEN_HOME not set, using the project STATE",
-      '{"ok": true, "code": "AUDIT_ENQUEUED", "layer": 4, "rel": "audit/4.md",',
-      ' "sha256": "' + DIGEST + '", "present": true, "idempotent": false}',
-    ].join("\n"),
-  );
-  assert.equal(answer.ok, true);
-  assert.equal(answer.code, "AUDIT_ENQUEUED");
-  assert.equal(answer.layer, 4);
-  assert.equal(answer.rel, "audit/4.md");
-  assert.equal(answer.sha256, DIGEST);
-  assert.equal(answer.present, true);
-  assert.equal(answer.idempotent, false);
-});
-
-test("a structured refusal on a nonzero exit keeps its code and detail", () => {
-  const answer = parseZaicodeAuditEnqueueAnswer(
-    '{"ok": false, "code": "INVALID_ID", "detail": "producer_operation_id is not a safe id"}',
-  );
-  assert.equal(answer.ok, false);
-  assert.equal(answer.code, "INVALID_ID");
-  assert.match(answer.detail ?? "", /safe id/);
-  assert.equal(answer.layer, null);
-});
-
-test("a payload that only carries a message still yields that prose", () => {
-  const answer = parseZaicodeAuditEnqueueAnswer('{"ok": false, "code": "NEEDS_REPAIR", "message": "allocator drift"}');
-  assert.equal(answer.detail, "allocator drift");
-});
-
-test("unparsable output is a failure, never a thrown error", () => {
-  for (const garbage of ["", "no json here", "{\"ok\": ", "[1,2,3]"]) {
-    const answer = parseZaicodeAuditEnqueueAnswer(garbage);
-    assert.equal(answer.ok, false);
-    assert.equal(answer.layer, null);
-    assert.ok(answer.detail);
+  // An unreachable inbox, a digest drift or a missing artifact may recover.
+  for (const transient of ["SAIPEN_UNAVAILABLE", "ENQUEUE_REFUSED", "DIGEST_MISMATCH", "LAYER_MISSING"] as const) {
+    assert.equal(zaicodeAuditDeliveryIsRetryable(transient), true, transient);
   }
-});
-
-test("a non-positive or non-integer layer in the answer is discarded", () => {
-  for (const layer of ['0', '-2', '1.5', '"3"', "null"]) {
-    const answer = parseZaicodeAuditEnqueueAnswer(`{"ok": true, "layer": ${layer}}`);
-    assert.equal(answer.layer, null, `layer ${layer} must not be accepted`);
-  }
-});
-
-test("a never-attempted call has the same shape as a real refusal", () => {
-  const answer = zaicodeAuditEnqueueFailure("SAIPEN_UNAVAILABLE", "no launcher");
-  assert.deepEqual(Object.keys(answer).sort(), [
-    "code",
-    "detail",
-    "idempotent",
-    "layer",
-    "ok",
-    "present",
-    "rel",
-    "sha256",
-  ]);
-  assert.equal(answer.ok, false);
-  assert.equal(answer.layer, null);
 });
 
 // ---- retry backoff ---------------------------------------------------------

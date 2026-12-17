@@ -10,7 +10,7 @@
  * - a durable execution receipt written outside the workspace (kind, workspace,
  *   source generation, command and exit status all must match),
  * - an optional artifact hash for build receipts,
- * - the authoritative SAIPEN board for TICKET_TERMINAL.
+ * - the task state in SAIPEN 0.x (`saipen json`) for TICKET_TERMINAL.
  *
  * It is a resolver, not a second verification engine: it runs no tests and
  * measures no build. Absence of proof resolves to UNVERIFIED, never FAILED, and
@@ -92,7 +92,7 @@ export interface DirectorTrustContext {
   receiptsRoot?: string | null;
   /** Acceptance criteria the project requires evidence for. */
   requiredCriteria?: readonly string[];
-  /** Authoritative ticket-terminal reader. Defaults to the SAIPEN board. */
+  /** Authoritative ticket-terminal reader. Defaults to the SAIPEN 0.x task state. */
   readTicketTerminal?: (
     workspacePath: string,
     ticketId: string,
@@ -266,32 +266,12 @@ export function readTrustedDirectorReceipt(
   return { ok: true, receipt };
 }
 
-function ticketTerminalFromBoard(boardText: string, ticketId: string): DirectorTicketTerminalTrust {
-  const id = ticketId.trim();
-  if (!/^[A-Za-z]+-\d+$/.test(id)) return "UNAVAILABLE";
-  const section = (heading: string): string => {
-    const start = boardText.indexOf(heading);
-    if (start < 0) return "";
-    const after = boardText.slice(start + heading.length);
-    const next = /\r?\n## [A-Z]+/.exec(after);
-    return next ? after.slice(0, next.index) : after;
-  };
-  const ticketLine = new RegExp(`^-\\s*\\[[ x/]\\]\\s*${id}\\b`, "m");
-  const done = section("## DONE");
-  if (ticketLine.test(done)) return "VERIFIED";
-  for (const heading of ["## DOING", "## TODO"]) {
-    if (ticketLine.test(section(heading))) return "OPEN";
-  }
-  return "UNAVAILABLE";
-}
-
 /**
- * Authoritative SAIPEN ticket-terminal reader (Handoff §2).
- *
- * Queries SAIPEN's own `saipen_engine.board.parse_board` & mission snapshot
- * rather than reconstructing SAIPEN lifecycle truth by regex-parsing `BOARD.md`
- * in ZAICODE. Fails closed (`UNAVAILABLE`) whenever SAIPEN reports board errors
- * or cannot verify a governed workspace (`STATE.md` present).
+ * Authoritative ticket-terminal reader (Handoff §2): the task's state in the
+ * project's SAIPEN 0.x store (`saipen json`), never the claim's own boolean
+ * and never a hand-parsed file. A project SAIPEN does not govern, a store that
+ * cannot be read or reports errors, and an unknown task all fail closed
+ * (`UNAVAILABLE`).
  */
 export async function readSaipenTicketTerminal(
   workspacePath: string,
@@ -299,31 +279,14 @@ export async function readSaipenTicketTerminal(
   deps: ZaicodeSaipenMissionDeps = {},
 ): Promise<DirectorTicketTerminalTrust> {
   const id = ticketId.trim();
-  if (!/^[A-Za-z]+-\d+$/.test(id)) return "UNAVAILABLE";
-
+  if (!/^[A-Za-z]+-?\d+$/.test(id)) return "UNAVAILABLE";
   const snapshot = await readSaipenMissionSnapshot(workspacePath, { ticketIds: [id] }, deps);
-  if (snapshot.governed && snapshot.ok) {
-    if ((snapshot.autonomy?.board_errors.length ?? 0) > 0) return "UNAVAILABLE";
-    const section = snapshot.ticketStates[id];
-    if (section === "DONE") return "VERIFIED";
-    if (section === "DOING" || section === "TODO" || section === "BLOCKED") return "OPEN";
-    return "UNAVAILABLE";
-  }
-
-  // Governed SAIPEN workspace (STATE.md exists) MUST fail closed when SAIPEN
-  // cannot verify; never treat raw BOARD.md regex parsing as missing authority.
-  if (existsSync(join(workspacePath, ".saipen", "STATE.md"))) {
-    return "UNAVAILABLE";
-  }
-
-  // Compatibility-only fallback for standalone non-governed unit fixtures that
-  // contain only a synthetic `.saipen/BOARD.md` and run on hosts without SAIPEN.
-  try {
-    const board = readFileSync(join(workspacePath, ".saipen", "BOARD.md"), "utf8");
-    return ticketTerminalFromBoard(board, id);
-  } catch {
-    return "UNAVAILABLE";
-  }
+  if (!snapshot.governed || !snapshot.ok) return "UNAVAILABLE";
+  if ((snapshot.autonomy?.board_errors.length ?? 0) > 0) return "UNAVAILABLE";
+  const section = snapshot.ticketStates[id];
+  if (section === "DONE") return "VERIFIED";
+  if (section === "DOING" || section === "TODO" || section === "BLOCKED") return "OPEN";
+  return "UNAVAILABLE";
 }
 
 function claimLevel(
@@ -353,7 +316,7 @@ function claimLevel(
  *
  * The claim's own booleans are never promoted: `testsPassed: true` with no
  * resolvable execution receipt stays UNVERIFIED, and `ticketTerminal: true` is
- * ignored outright in favour of the authoritative board.
+ * ignored outright in favour of the task state SAIPEN reports.
  */
 export async function resolveDirectorVerificationTrust(
   claim: ZaicodeDirectorVerificationReceipt | null,
@@ -397,7 +360,7 @@ export async function resolveDirectorVerificationTrust(
       ticketTerminal = "UNAVAILABLE";
     }
     if (ticketTerminal !== "VERIFIED") {
-      notes.push(`ticket ${claim.ticketId} is not terminal in the authoritative board (${ticketTerminal})`);
+      notes.push(`ticket ${claim.ticketId} is not terminal in SAIPEN (${ticketTerminal})`);
     }
   }
 

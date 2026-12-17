@@ -21,7 +21,6 @@ import { ZaicodeJobService } from "../src/zaicode/zaicodeJobService.js";
 import {
   ZaicodeAuditLoopService,
   zaicodeAuditLoopSourceFingerprintOf,
-  type ZaicodeAuditLoopOwnershipAnswer,
 } from "../src/zaicode/zaicodeAuditLoopService.js";
 import type { IZaicodeAgentService } from "../src/zaicode/zaicodeAgents.js";
 import type { ZaicodeJobExecutor } from "../src/zaicode/zaicodeJobs.js";
@@ -153,8 +152,6 @@ interface Plan {
    * unresolved rather than closing it.
    */
   fixReport?: (ctx: JobContext, entries: FixEntry[]) => string | null;
-  /** The canonical SAIPEN ownership answer the loop may consult. */
-  queryOwnership?: (workspacePath: string) => Promise<ZaicodeAuditLoopOwnershipAnswer | null>;
   /** The deterministic gate, run by the service itself. */
   gates: () => Promise<{ command: string; exitCode: number }[]>;
   /**
@@ -262,7 +259,6 @@ async function createHarness(plan: Plan): Promise<LoopHarness> {
       agentService: agents,
       rootDir: () => loopRoot,
       runGates: () => plan.gates(),
-      ...(plan.queryOwnership ? { queryOwnership: plan.queryOwnership } : {}),
     });
 
   const loops = build(agentService);
@@ -722,25 +718,6 @@ test("11. an unavailable reviewer agent parks the run recoverably, not silently"
   }
 });
 
-test("12. foreign SAIPEN ownership delivers findings but mutates no source", async () => {
-  const { h, run } = await readyHarness({
-    reviews: withFindings(),
-    fix: NO_FIX,
-    gates: runRealGate,
-    queryOwnership: async () => ({ authoritative: true, foreign: true, detail: "T-900 is claimed by the saihunt seat" }),
-  });
-  try {
-    mkdirSync(join(h.workspace, ".saipen"), { recursive: true });
-    const driven = await drive(h, run.loopId);
-    assert.equal(driven.state, "WAITING_OPERATOR");
-    assert.equal(driven.blocker?.code, "SAIPEN_OWNERSHIP_REJECTED");
-    assert.equal((await h.jobsWithPrefix(" fix")).length, 0);
-    assert.equal(driven.reviews.length, 1);
-  } finally {
-    await h.dispose();
-  }
-});
-
 test("13. evidence that cannot be written never reaches a reviewer", async () => {
   const { h, run } = await readyHarness({ reviews: withFindings(), fix: NO_FIX, gates: runRealGate });
   try {
@@ -1153,21 +1130,6 @@ test("23. a tampered evidence package is refused before findings are acted on", 
   }
 });
 
-test("24. a governed project with no canonical ownership query refuses to mutate source", async () => {
-  const { h, run } = await readyHarness({ reviews: withFindings(), fix: NO_FIX, gates: runRealGate });
-  try {
-    mkdirSync(join(h.workspace, ".saipen"), { recursive: true });
-    const driven = await drive(h, run.loopId);
-    assert.equal(driven.state, "WAITING_OPERATOR");
-    assert.equal(driven.blocker?.code, "OWNERSHIP_QUERY_UNAVAILABLE");
-    assert.equal((await h.jobsWithPrefix(" fix")).length, 0);
-    // The feedback itself is preserved: only the mutation was refused.
-    assert.equal(driven.reviews.length, 1);
-  } finally {
-    await h.dispose();
-  }
-});
-
 test("25. an incomplete source scan is recorded and refuses a clean verdict", async () => {
   const built = buildZaicodeAuditEvidencePackage({
     projectName: "p",
@@ -1405,7 +1367,6 @@ test("29. the gate runner refuses an unusable configuration and keeps real gate 
     await rm(dir, { recursive: true, force: true });
   }
 });
-
 
 test("30. Brick B: admission refuses duplicate loop when A3 autopilot controller is active for the workspace", async () => {
   const service = new ZaicodeAuditLoopService({

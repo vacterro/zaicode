@@ -317,7 +317,6 @@ export { IZaicodeAuditInteractionJournal } from "./zaicode/zaicodeAuditInteracti
 export { createZaicodAuditInteractionJournal } from "./zaicode/zaicodeAuditInteractionJournal.js";
 export { AUDIT_LOOP_JOB_PREFIX, ZaicodeAuditLoopService } from "./zaicode/zaicodeAuditLoopService.js";
 export { createZaicodeAuditGateRunner } from "./zaicode/zaicodeAuditGates.js";
-export { createZaicodeSaipenOwnershipQuery } from "./zaicode/zaicodeSaipenOwnership.js";
 export { DeadlineExceededError, withDeadline } from "./zaicode/asyncDeadline.js";
 export { ZaicodeSessionHealthService } from "./zaicode/zaicodeSessionHealthService.js";
 export { ZaicodeRouteHealthStorage } from "./zaicode/zaicodeRouteHealthStorage.js";
@@ -533,7 +532,6 @@ import { directorDirectReviewAdmitted } from "./zaicode/zaicodeDirectorAutopilot
 import { readDirectorPersistedTurn } from "./zaicode/zaicodeDirectorPersistedTurn.js";
 import { createZaicodAuditInteractionJournal } from "./zaicode/zaicodeAuditInteractionJournal.js";
 import { createZaicodeAuditGateRunner } from "./zaicode/zaicodeAuditGates.js";
-import { createZaicodeSaipenOwnershipQuery } from "./zaicode/zaicodeSaipenOwnership.js";
 import {
   buildOffPeakRequestAuth,
   createOffPeakOriginResolver,
@@ -2651,15 +2649,6 @@ export function createLocalServices(options: {
     // workspace's OWN trusted configuration (.zcode/audit-gates.json), never from a
     // reviewer's text. An unresolvable gate set fails the cycle instead of passing it.
     runGates: createZaicodeAuditGateRunner({ logWarn: (message, error) => zaicodeLogger.warn(message, error) }),
-    // T-291/SRC-204 Workstream 1: canonical SAIPEN ownership and admission adapter.
-    // Governed workspaces fail closed when authority is unprovable, refuse foreign
-    // owners, and proceed when unowned and authorized.
-    queryOwnership: createZaicodeSaipenOwnershipQuery({
-      logger: {
-        warn: (message, error) => zaicodeLogger.warn(message, error),
-        info: (message) => zaicodeLogger.info(message),
-      },
-    }),
     resolveProjectReviewerMode: async (workspaceKey) =>
       resolveZaicodeReviewerPolicy(await zaicodeAuditService.getState(), workspaceKey).mode,
     logger: {

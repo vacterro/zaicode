@@ -57,7 +57,6 @@ import type {
   ZaicodeAuditLoopAdmitResult,
   ZaicodeAuditLoopSettings,
 } from "./zaicodeAuditLoops.js";
-import { projectHasSaipen } from "./zaicodeSaipenSwitch.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -99,30 +98,11 @@ interface WorkspaceScan {
   truncated: boolean;
 }
 
-/** An authoritative answer to "may this run mutate the source right now?". */
-export interface ZaicodeAuditLoopOwnershipAnswer {
-  /** False when the caller could not consult the canonical SAIPEN interface. */
-  authoritative: boolean;
-  /** True only when another live owner holds this project's source. */
-  foreign: boolean;
-  detail: string;
-}
-
 export interface ZaicodeAuditLoopDeps {
   jobService: IZaicodeJobService;
   agentService: IZaicodeAgentService;
   /** Test/host hook: where runs, evidence and receipts live. */
   rootDir?: () => string;
-  /** Test hook for the SAIPEN board reader used by the ownership gate. */
-  readBoard?: (workspacePath: string) => string | null;
-  /**
-   * The canonical SAIPEN ownership/admission answer for a workspace. The loop
-   * NEVER compares a BOARD owner name with a ZAICODE agent id itself: that
-   * spans two identity domains and would either always refuse or always allow.
-   * When this is absent and the workspace has a `.saipen/`, source mutation is
-   * refused and the missing capability is recorded (SRC-202 Phase 7).
-   */
-  queryOwnership?: (workspacePath: string) => Promise<ZaicodeAuditLoopOwnershipAnswer | null>;
   /**
    * Test/host hook: the bounded workspace scan. The default walks the tree and
    * applies the same allowlist/denylist the evidence package uses.
@@ -697,59 +677,6 @@ export class ZaicodeAuditLoopService implements IZaicodeAuditLoopService {
     }
   }
 
-  // -------------------------------------------------------------------------
-  // SAIPEN ownership gate
-  // -------------------------------------------------------------------------
-
-  private boardOf(workspacePath: string): string | null {
-    if (this.deps.readBoard) return this.deps.readBoard(workspacePath);
-    if (!this.hasSaipen(workspacePath)) return null;
-    const path = join(workspacePath, ".saipen", "BOARD.md");
-    return existsSync(path) ? readFileSync(path, "utf8") : null;
-  }
-
-  private hasSaipen(workspacePath: string): boolean {
-    return projectHasSaipen(workspacePath);
-  }
-
-  /**
-   * May this run mutate the source right now? The answer comes from the
-   * canonical SAIPEN ownership interface, never from comparing a BOARD owner
-   * name with a ZAICODE agent id -- those are two identity domains, and a text
-   * comparison would either always refuse or always allow. When the interface
-   * is unavailable and the project is SAIPEN-governed, mutation is refused and
-   * the missing capability is the recorded reason (SRC-202 Phase 7). A project
-   * with no `.saipen/` has no ownership domain to consult.
-   */
-  private async ownershipRefusal(workspacePath: string): Promise<{ code: string; reason: string } | null> {
-    if (!this.deps.queryOwnership) {
-      return this.hasSaipen(workspacePath)
-        ? {
-            code: "OWNERSHIP_QUERY_UNAVAILABLE",
-            reason: "no canonical SAIPEN ownership query is wired, so this governed project's source cannot be proven unowned",
-          }
-        : null;
-    }
-    let answer: ZaicodeAuditLoopOwnershipAnswer | null = null;
-    try {
-      answer = await this.deps.queryOwnership(workspacePath);
-    } catch (error) {
-      this.deps.logger?.warn("ZAICODE audit loop: ownership query failed", error);
-      return { code: "OWNERSHIP_QUERY_UNAVAILABLE", reason: "the SAIPEN ownership query failed; ownership is UNKNOWN, not free" };
-    }
-    if (!answer || !answer.authoritative) {
-      return this.hasSaipen(workspacePath)
-        ? {
-            code: "OWNERSHIP_QUERY_UNAVAILABLE",
-            reason: `SAIPEN ownership is not authoritatively known (${answer?.detail ?? "no answer"})`,
-          }
-        : null;
-    }
-    return answer.foreign
-      ? { code: "SAIPEN_OWNERSHIP_REJECTED", reason: `SAIPEN ownership of this project's source is held elsewhere: ${answer.detail}` }
-      : null;
-  }
-
   /**
    * Is the evidence package the reviewer was given still exactly what is on
    * disk, and still about the revision the run is judging (Phase 5)?
@@ -907,7 +834,6 @@ export class ZaicodeAuditLoopService implements IZaicodeAuditLoopService {
     run.sourceHead = source.head;
 
     const scan = await this.scanWorkspace(run.workspacePath);
-    const board = this.boardOf(run.workspacePath);
     const acceptance: ZaicodeAuditEvidenceManifest["acceptance"] = {
       requirements: [`The audited task ${run.originalTaskId} reached a terminal completion.`],
       tests: [],
@@ -918,7 +844,6 @@ export class ZaicodeAuditLoopService implements IZaicodeAuditLoopService {
         `Verify each finding against the files named in it; the package digest is the artifact's identity.`,
       ],
     };
-    if (board) acceptance.receipts.push(`saipen:BOARD (${run.workspacePath}/.saipen/BOARD.md)`);
 
     let built;
     try {
@@ -1432,11 +1357,6 @@ export class ZaicodeAuditLoopService implements IZaicodeAuditLoopService {
       run.state = "READY_FOR_REVIEW";
       return run;
     }
-    // Findings may be delivered, but the source is mutated only when it is
-    // proven that no other owner holds it. An unprovable answer refuses.
-    const refusal = await this.ownershipRefusal(run.workspacePath);
-    if (refusal) return this.park(run, "WAITING_OPERATOR", refusal.code, refusal.reason);
-
     const target = await this.resolveRemediationExecutor(run);
     if (!target) {
       if (run.readError) {

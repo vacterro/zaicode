@@ -3,9 +3,9 @@ import { ZCODE_AGENT_PROVIDER_NOT_READY_CODE } from "@zcode/shared";
 type RpcLogLevel = "debug" | "info" | "warn";
 
 /**
- * File reads the renderer polls on a timer: SAIPEN STATE.md every 3 s per
- * project, the subs directory and each OUTBOX.md every 5 s, the host outbox
- * every 5 s. SRC-610:R008 measured ~650 successful calls a minute, each one an
+ * File reads the renderer polls on a timer (the host outbox every 5 s, and
+ * when SRC-610:R008 was measured, the retired SAIPEN 8.x files as well).
+ * That run measured ~650 successful calls a minute, each one an
  * info line forwarded from the Host to main and appended to the day log
  * (13.5 MB in 9 h), so their success is debug, like backgroundBashOutputV4.
  */

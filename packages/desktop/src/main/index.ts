@@ -15,7 +15,6 @@ import {
   shouldRecoverHungRenderer,
   ZAICODE_UNRESPONSIVE_RECOVERY_MS,
 } from "./zaicodeCrashRecovery.js";
-import { shutdownSaipenLaunchers } from "@zcode/services/zaicode/ownedRead";
 import { armsInitPromise } from "./appARMSBootstrap.js";
 import {
   onLocalDatabaseStartupReady,
@@ -1334,9 +1333,6 @@ async function prepareAppQuit(reason: string, kind: AppShutdownKind = "normal"):
   // T-820: Chromium writes localStorage to disk seconds after a change. A shutdown that
   // Windows cuts short would lose the last settings, so write them before the cleanup starts.
   session.defaultSession.flushStorageData();
-  const launcherShutdown = shutdownSaipenLaunchers().catch((error) => {
-    logger.warn("[app-quit] SAIPEN cleanup unverified", error);
-  });
   stopZaicodeBackground?.();
   windowsCuaOperationIndicator.dispose();
   browserScreenshotSurfaceCoordinator.dispose();
@@ -1365,7 +1361,6 @@ async function prepareAppQuit(reason: string, kind: AppShutdownKind = "normal"):
   );
 
   appQuitPreparationInFlight = Promise.all([
-    launcherShutdown,
     // 退出屏障结束后再启动窗口尺寸写入，可能在 app.exit 前留下 setting.json.lock。
     // 尺寸已在 resize 防抖或最大化状态变化时保存，退出屏障不再创建新的尺寸写入。
     // 修复原因：Main 过去不会等待仍在发送的 /event/report，正常退出也会直接丢事件。

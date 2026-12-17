@@ -486,16 +486,20 @@ export function zaicodeReviewerToggleMode(
   return policy.mode === "off" ? policy.lastEnabledMode : "off";
 }
 
+/**
+ * Smart mode audits only a project SAIPEN 0.x governs (`saipen json` lists its
+ * tasks) once no task is open (todo or active) and nothing runs there.
+ */
 export function shouldStartZaicodeAuditCampaign(input: {
   smartMode: boolean;
-  hasSaipenBoard: boolean;
-  openBoardTickets: number;
+  hasSaipenTasks: boolean;
+  openTasks: number;
   runningSessions: number;
   activeCampaign: ZaicodeAuditCampaign | null;
 }): boolean {
   if (!input.smartMode) return false;
-  if (!input.hasSaipenBoard) return false;
-  if (input.openBoardTickets > 0) return false;
+  if (!input.hasSaipenTasks) return false;
+  if (input.openTasks > 0) return false;
   if (input.runningSessions > 0) return false;
   if (input.activeCampaign && input.activeCampaign.status !== "complete" && input.activeCampaign.status !== "cancelled") {
     return false;
@@ -505,22 +509,13 @@ export function shouldStartZaicodeAuditCampaign(input: {
 
 /** Outcome of one smart-mode sweep (the service's answer to the caller's clock tick). */
 export interface ZaicodeAuditsReport {
-  /** Projects whose empty board started a campaign this sweep. */
+  /** Projects whose empty task list started a campaign this sweep. */
   started: string[];
 }
 
 /** Terminal campaigns no longer occupy a project's audit seat. */
 export function zaicodeAuditCampaignIsActive(campaign: ZaicodeAuditCampaign): boolean {
   return campaign.status !== "complete" && campaign.status !== "cancelled";
-}
-
-/** Open DOING/TODO tickets in a project's BOARD.md (`- [ ]` / `- [/]` T-### lines). */
-export function countZaicodeOpenBoardTickets(boardMarkdown: string): number {
-  let open = 0;
-  for (const line of boardMarkdown.split(/\r?\n/)) {
-    if (/^- \[[ /]\] T-\d+/.test(line.trim())) open += 1;
-  }
-  return open;
 }
 
 /**

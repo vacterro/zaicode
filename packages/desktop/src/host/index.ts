@@ -2366,8 +2366,6 @@ function disposeAttachedServicePorts(): void {
   windowHostAttachmentRegistry.dispose();
 }
 
-import { shutdownSaipenLaunchers } from "@zcode/services/zaicode/ownedRead";
-
 async function disposeHostResources(reason: string): Promise<HostShutdownResult> {
   databaseStartup?.dispose();
   pendingStartupAttachments.clear();
@@ -2388,8 +2386,6 @@ async function disposeHostResources(reason: string): Promise<HostShutdownResult>
     stopHostNetworkTelemetry();
     hostSelfResourceTelemetry.stop();
     zaicodeAuditAutopilotHeartbeat.stop();
-    const launcherDrain = shutdownSaipenLaunchers();
-    void launcherDrain.catch(() => {}); // The shutdown phase reports the failure.
     disposeLocalResourceTelemetry();
     disposeAttachedServicePorts();
     windowHostControllerRuntime.dispose();
@@ -2416,11 +2412,6 @@ async function disposeHostResources(reason: string): Promise<HostShutdownResult>
     // Registry 是全部远端 connection 的唯一 owner；释放失败不能阻塞本地服务继续收口。
     const shutdownResult = await runHostShutdownPhases(
       [
-        {
-          name: "saipen-launchers",
-          run: () => launcherDrain,
-          timeoutMs: 1800,
-        },
         {
           name: "remote-registry-dispose",
           run: () => windowRemoteConnectionRegistry.dispose(),

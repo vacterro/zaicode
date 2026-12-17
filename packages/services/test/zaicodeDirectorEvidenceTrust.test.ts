@@ -153,13 +153,32 @@ function workspace(t: test.TestContext): { dir: string; receipts: string } {
   return { dir, receipts };
 }
 
-function board(dir: string, sections: { doing?: string; todo?: string; done?: string }): void {
+/**
+ * A SAIPEN 0.x project whose `saipen json` lists one task, and a ticket reader
+ * that asks it through the real snapshot path with the process call stubbed.
+ */
+function saipenTask(
+  dir: string,
+  id: string,
+  status: "todo" | "active" | "blocked" | "done",
+): (workspacePath: string, ticketId: string) => ReturnType<typeof readSaipenTicketTerminal> {
   mkdirSync(join(dir, ".saipen"), { recursive: true });
-  writeFileSync(
-    join(dir, ".saipen", "BOARD.md"),
-    ["# Board", "## DOING", sections.doing ?? "", "## TODO", sections.todo ?? "", "## DONE", sections.done ?? "", ""].join("\n"),
-    "utf8",
-  );
+  writeFileSync(join(dir, ".saipen", "format"), "saipen-rebirth 1\n", "utf8");
+  const json = JSON.stringify({
+    schema: "saipen.v1",
+    version: "0.0.1",
+    present: true,
+    root: dir,
+    goal: null,
+    checkpoint: null,
+    memory: [],
+    checks_configured: [],
+    evidence: { proof: [], problems: [] },
+    inbox: { pending: [], taken: [] },
+    tasks: [{ id, title: "the work", status, priority: 1, after: [], waiting_on: [], accept: [], created: NOW, updated: NOW }],
+  });
+  return (workspacePath, ticketId) =>
+    readSaipenTicketTerminal(workspacePath, ticketId, { saipen0: { exe: "saipen-stub", run: async () => json } });
 }
 
 test("A: two clean audits plus an arbitrary workspace JSON never reach CLEAN_VERIFIED", async (t) => {
@@ -197,23 +216,31 @@ test("B: implementation work without a verified build receipt is BUILD_UNVERIFIE
   }
 });
 
-test("C: ticketTerminal:true in the workspace JSON cannot close a ticket the authoritative board still lists as open", async (t) => {
+test("C: ticketTerminal:true in the workspace JSON cannot close a ticket SAIPEN still lists as open", async (t) => {
   const { dir, receipts } = workspace(t);
-  board(dir, { todo: "- [ ] T-600 open work" });
+  const readTicketTerminal = saipenTask(dir, "T600", "todo");
   trustedReceipt(receipts, "tests-1", "TEST_EXECUTION", dir);
   trustedReceipt(receipts, "build-1", "BUILD", dir);
   const { campaign, project } = fixture(dir);
-  const claimed = claim({ testReceiptRef: "tests-1", buildReceiptRef: "build-1", ticketTerminal: true, ticketId: "T-600" });
-  assert.equal(await readSaipenTicketTerminal(dir, "T-600"), "OPEN");
+  const claimed = claim({ testReceiptRef: "tests-1", buildReceiptRef: "build-1", ticketTerminal: true, ticketId: "T600" });
+  assert.equal(await readTicketTerminal(dir, "T600"), "OPEN");
   const trust = await resolveDirectorVerificationTrust(claimed, {
     workspacePath: dir,
     sourceIdentity: SOURCE,
     receiptsRoot: receipts,
+    readTicketTerminal,
   });
   assert.equal(trust.ticketTerminal, "OPEN");
   const record = buildCleanConclusion(campaign, project, NOW, claimed, trust);
   assert.notEqual(record?.conclusionStatus, "CLEAN_VERIFIED");
   assert.equal(record?.conclusionStatus, "VERIFICATION_PENDING");
+});
+
+test("C2: a retired 8.x BOARD.md listing the ticket as done proves nothing: the ticket state is UNAVAILABLE", async (t) => {
+  const { dir } = workspace(t);
+  mkdirSync(join(dir, ".saipen"), { recursive: true });
+  writeFileSync(join(dir, ".saipen", "BOARD.md"), "# Board\n## DONE\n- [x] T-600 shipped\n", "utf8");
+  assert.equal(await readSaipenTicketTerminal(dir, "T-600"), "UNAVAILABLE");
 });
 
 test("D: two unrelated verifiedCriteria never satisfy two acceptance criteria", async (t) => {
@@ -267,14 +294,14 @@ test("E: one criterion repeated twice is never counted as two", async (t) => {
 
 test("F: trusted test and build receipts plus a terminal SAIPEN ticket reach CLEAN_VERIFIED", async (t) => {
   const { dir, receipts } = workspace(t);
-  board(dir, { done: "- [x] T-600 shipped | verify: node --test" });
+  const readTicketTerminal = saipenTask(dir, "T600", "done");
   trustedReceipt(receipts, "tests-1", "TEST_EXECUTION", dir);
   trustedReceipt(receipts, "build-1", "BUILD", dir);
   const { campaign, project } = fixture(dir, { acceptanceCriteria: "CLI exits 0 on empty input" });
   const claimed = claim({
     testReceiptRef: "tests-1",
     buildReceiptRef: "build-1",
-    ticketId: "T-600",
+    ticketId: "T600",
     verifiedCriteria: ["CLI exits 0 on empty input"],
   });
   const trust = await resolveDirectorVerificationTrust(claimed, {
@@ -282,6 +309,7 @@ test("F: trusted test and build receipts plus a terminal SAIPEN ticket reach CLE
     sourceIdentity: SOURCE,
     receiptsRoot: receipts,
     requiredCriteria: ["CLI exits 0 on empty input"],
+    readTicketTerminal,
   });
   assert.equal(trust.tests, "VERIFIED");
   assert.equal(trust.build, "VERIFIED");

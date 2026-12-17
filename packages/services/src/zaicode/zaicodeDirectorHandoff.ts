@@ -255,7 +255,7 @@ function renderSaihandoffMarkdown(
   const safetyLines = [
     "## 8. EXISTING WORK OWNERSHIP & SAFETY BOUNDARIES",
     `- **Linked SAIPEN Work:** ${input.linkedWorkIds.length > 0 ? input.linkedWorkIds.join(", ") : "none explicitly tagged in audit tickets"}`,
-    "- Do not modify BOARD.md, STATE.md, LOG.md, or historical evidence by hand; use canonical SAIPEN CLI.",
+    "- Do not edit the SAIPEN store (`.saipen/`) or historical evidence by hand; change SAIPEN state only through the `saipen` CLI.",
     "- Do not forge operator authority, do not terminate running user sessions, do not claim DONE without objective test receipts.",
     "- This handoff is automated AI Director supervision (`origin=agent_runtime`, `producerId=ai-director`), never human operator authority.",
   ];

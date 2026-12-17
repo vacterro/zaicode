@@ -11,15 +11,12 @@ import {
   ZAICODE_AUDIT_DELIVERY_VERSION,
   buildZaicodeAuditDeliveryBody,
   buildZaicodeQuick3WavePrompt,
-  classifyZaicodeAuditDeliveryFailure,
-  countZaicodeOpenBoardTickets,
   createZaicodeAuditBatchId,
   formatZaicodeModelLabel,
   formatModelPickerValue,
   normalizeZaicodeAutoProjects,
   normalizeZaicodeReviewerEnabledMode,
   normalizeZaicodeReviewerMode,
-  parseZaicodeAuditEnqueueAnswer,
   parseModelPickerValue,
   renderZaicodeAuditEnvelope,
   resolveZaicodeAutoPolicy,
@@ -28,12 +25,10 @@ import {
   synthesizeZaicodeAuditCombined,
   zaicodeAuditCampaignIsActive,
   zaicodeAuditCombinedFileName,
-  zaicodeAuditDeliveryIsCommitted,
   zaicodeAuditDeliveryIsRetryable,
   zaicodeAuditDeliveryItemId,
   zaicodeAuditDeliveryOperationId,
   zaicodeAuditDeliveryRetryDelayMs,
-  zaicodeAuditEnqueueFailure,
   zaicodeAuditIdempotencyKey,
   zaicodeAuditProfileManifestHash,
   zaicodeAuditQuick3Wave,
@@ -45,7 +40,6 @@ import {
   type ModelSelection,
   type ZaicodeAuditBatch,
   type ZaicodeAuditDeliveryFailureClass,
-  type ZaicodeAuditEnqueueAnswer,
   type ZaicodeAuditPostAuditPolicy,
   type ZaicodeAuditBatchAdmissionResult,
   type ZaicodeAuditBatchModelPolicy,
@@ -69,12 +63,8 @@ import type { IZaicodeAuditService } from "./zaicodeAudits.js";
 import type { IZaicodeJobService } from "./zaicodeJobs.js";
 import { preserveRejectedAuditReport } from "./zaicodeAuditRejectedReports.js";
 import { SourceObservationCache } from "./sourceObservationCache.js";
-import {
-  resolveSaipenHome,
-  resolveSaipenLauncher,
-  runLauncherDefault,
-} from "./zaicodeSaipenOwnership.js";
-import { projectHasSaipen, projectHasSaipen0 } from "./zaicodeSaipenSwitch.js";
+import { projectHasSaipen0 } from "./zaicodeSaipenSwitch.js";
+import { readSaipenV1 } from "./zaicodeSaipenV1.js";
 import { deliverSaipen0HandoffPreferringSaipen } from "./zaicodeSaipen0Inbox.js";
 
 /**
@@ -99,13 +89,6 @@ import { deliverSaipen0HandoffPreferringSaipen } from "./zaicodeSaipen0Inbox.js"
  *    failure -- progress is the count of saved, hash-verified artifacts.
  */
 
-
-/**
- * A publication writes a whole audit through one launcher call, so it gets
- * more room than a status query. Still bounded: a wedged interpreter must not
- * hold the campaign's writer lock for the rest of the session.
- */
-const SAIPEN_DELIVERY_TIMEOUT_MS = 60_000;
 
 interface ZaicodeAuditServiceDeps {
   jobService: IZaicodeJobService;
@@ -140,37 +123,13 @@ interface ZaicodeAuditServiceDeps {
   /** Test/host hook: where campaign state and reports live. */
   rootDir?: () => string;
   directReviewAdmission?: (input: { autopilotId: string; workspaceKey: string; reviewId: string }) => boolean;
-  /** Test hook for the SAIPEN board reader. */
-  readBoard?: (workspacePath: string) => string | null;
   /**
-   * T-430: publish one completed combined artifact to the project's canonical
-   * SAIPEN audit inbox. Injected so a test can answer without a launcher, and
-   * so the host decides whether delivery is possible at all; the production
-   * default spawns the real launcher.
+   * Open (todo or active) SAIPEN 0.x tasks of a project, or null when SAIPEN
+   * 0.x does not govern it or `saipen json` cannot be read. Test hook; the
+   * default asks the project's own store.
    */
-  deliverAudit?: (
-    request: ZaicodeAuditDeliveryRequest,
-  ) => Promise<ZaicodeAuditEnqueueAnswer>;
+  countOpenTasks?: (workspacePath: string) => Promise<number | null>;
   logger?: { warn(message: string, error?: unknown): void; info?(message: string): void };
-}
-
-/** Everything the producer hands to one publication attempt. */
-interface ZaicodeAuditDeliveryRequest {
-  workspacePath: string;
-  /** The exact bytes, for a hook that answers without reading the file. */
-  body: string;
-  /**
-   * The same bytes on disk. SAIPEN reads `--file` and never links to it, so the
-   * staged copy may live in this application's profile directory; what it must
-   * NOT be is the only copy of the report, which is why the combined artifact is
-   * written first and this staging file is derived from it.
-   *
-   * A file rather than `--text`: Windows caps a command line at 32767
-   * characters, so the text transport silently cannot carry a real audit.
-   */
-  bodyPath: string;
-  producerOperationId: string;
-  producerItemId: string;
 }
 
 interface SmartProject {
@@ -613,14 +572,12 @@ export class ZaicodeAuditService implements IZaicodeAuditService {
     };
   }
 
-  private countOpenBoardTickets(workspacePath: string): number | null {
-    const board = this.deps.readBoard
-      ? this.deps.readBoard(workspacePath)
-      : (() => {
-          const path = join(workspacePath, ".saipen", "BOARD.md");
-          return projectHasSaipen(workspacePath) && existsSync(path) ? readFileSync(path, "utf8") : null;
-        })();
-    return board === null ? null : countZaicodeOpenBoardTickets(board);
+  private async countOpenTasks(workspacePath: string): Promise<number | null> {
+    if (this.deps.countOpenTasks) return this.deps.countOpenTasks(workspacePath);
+    if (!projectHasSaipen0(workspacePath)) return null;
+    const read = await readSaipenV1(workspacePath);
+    if (!read.snapshot) return null;
+    return read.snapshot.tasks.filter((task) => task.status === "todo" || task.status === "active").length;
   }
 
   private async runningJobCount(): Promise<number> {
@@ -996,18 +953,6 @@ export class ZaicodeAuditService implements IZaicodeAuditService {
   }
 
   /**
-   * The canonical SAIPEN inbox for this project.
-   *
-   * `<project>/audit/`. SAIPEN owns the name and the numbering inside it; this
-   * application only ever asks the producer API for the next layer. Read from
-   * the project the audit describes -- never from the application's profile
-   * directory, which another harness on another machine cannot see.
-   */
-  private canonicalInboxPath(campaign: ZaicodeAuditCampaign): string {
-    return join(campaign.workspacePath, "audit");
-  }
-
-  /**
    * Publish the finished combined handoff into the project's own SAIPEN inbox.
    *
    * This is the delivery half of the campaign's completion boundary: the
@@ -1017,203 +962,32 @@ export class ZaicodeAuditService implements IZaicodeAuditService {
    * may be a different harness on a different machine, and the only thing it
    * shares with this one is the project tree.
    *
-   * The sequence is the durable one, in order:
-   *   1. build the body and hash it (nothing written yet);
-   *   2. persist `pending` with the deterministic operation id;
-   *   3. only then call the producer;
-   *   4. accept the answer only if it proves a committed layer with our bytes;
-   *   5. persist the receipt, or the classified failure for the next pass.
-   *
-   * A crash between (2) and (4) is safe: the retry reuses the same operation id,
-   * so SAIPEN returns the layer it already owns instead of allocating another.
+   * The body is built from the frozen combined artifact, so a retry sends the
+   * same bytes; a handoff already waiting in the inbox with those bytes is
+   * reused, never written twice. A failed attempt is recorded with its class
+   * and backs off before the next pass may try again.
    */
   private async publishCombined(campaign: ZaicodeAuditCampaign): Promise<{ ok: boolean; reason?: string }> {
     if (!campaign.combined) return { ok: false, reason: "the combined artifact is not durable yet" };
     const owner = zaicodeAuditRemediationOwner(campaign.postAuditPolicy);
     campaign.remediationOwner = owner;
-    // SAIPEN 0.0.1: there is no 8.x `audit enqueue` producer API; the combined
-    // handoff is written into the project's 0.x inbox (`audit/ingest/`).
-    if (projectHasSaipen0(campaign.workspacePath)) return this.publishCombinedSaipen0(campaign);
-    // An inbox only exists where SAIPEN governs the project. A non-SAIPEN
-    // workspace keeps exactly the behaviour it had before this ticket: the
-    // combined artifact is the handoff, and there is no second authority to
-    // notify. Recording a permanent `NOT_SAIPEN_PROJECT` failure there would be
-    // noise dressed up as a defect.
-    if (!projectHasSaipen(campaign.workspacePath)) return { ok: true };
+    // An inbox only exists where SAIPEN 0.x governs the project: the combined
+    // audit goes into its inbox (`audit/ingest/`). A plain workspace keeps the
+    // combined artifact as the handoff; there is no second authority to notify.
+    if (!projectHasSaipen0(campaign.workspacePath)) return { ok: true };
     const existing = campaign.delivery;
-    if (existing?.state === "delivered") return { ok: true };
-
-    const runId = campaign.runId ?? campaign.campaignId;
-    const operationId = zaicodeAuditDeliveryOperationId(campaign.campaignId, runId);
-    const itemId = zaicodeAuditDeliveryItemId(campaign.campaignId, campaign.sourceIdentity ?? "unknown");
-
-    // A retry reuses the identity it persisted. Deriving it again would be the
-    // same string today, but it would also silently start a NEW generation if
-    // the derivation ever changed -- and an audit published twice under two
-    // identities is exactly the duplicate this method exists to prevent.
-    const persistedOperationId = existing?.producerOperationId ?? operationId;
-
     if (existing?.state === "failed" && existing.failureClass) {
       if (!zaicodeAuditDeliveryIsRetryable(existing.failureClass)) {
         return { ok: false, reason: `${existing.failureClass}: ${existing.failure ?? "delivery refused"}` };
       }
-      // The controller polls; without a wait this becomes a launcher spawn per
-      // minute for the same unreachable installation.
+      // The controller polls; without a wait this becomes a `saipen handoff
+      // send` per pass for the same unreachable inbox.
       const notBefore = existing.nextAttemptAt ? Date.parse(existing.nextAttemptAt) : 0;
       if (Number.isFinite(notBefore) && notBefore > Date.now()) {
         return { ok: false, reason: `${existing.failureClass}: retry deferred until ${existing.nextAttemptAt}` };
       }
     }
-
-    const dir = this.campaignDir(campaign.campaignId);
-    const combinedPath = join(dir, campaign.combined.file);
-    if (!existsSync(combinedPath)) {
-      const failure = `the combined artifact ${campaign.combined.file} is not on disk`;
-      this.recordDeliveryFailure(campaign, persistedOperationId, itemId, "LAYER_MISSING", failure);
-      return { ok: false, reason: failure };
-    }
-    const combinedMarkdown = readFileSync(combinedPath, "utf8");
-    if (sha256Of(combinedMarkdown) !== campaign.combined.sha256) {
-      const failure = `the combined artifact ${campaign.combined.file} no longer matches the digest the campaign recorded`;
-      this.recordDeliveryFailure(campaign, persistedOperationId, itemId, "DIGEST_MISMATCH", failure);
-      return { ok: false, reason: failure };
-    }
-
-    const waves = campaign.waves.map((wave) => ({
-      waveId: wave.waveId,
-      ordinal: ZAICODE_AUDIT_PROFILE.waves.find((entry) => entry.id === wave.waveId)?.ordinal ?? 0,
-      title: zaicodeAuditQuick3Wave(wave.waveId)?.title ?? wave.waveId,
-      artifactSha256: wave.resultSha256 ?? sha256Of(""),
-    }));
-    // The timestamp is NOT "now". It is the moment the combined artifact was
-    // synthesized, which is frozen in the campaign and cannot move between two
-    // passes. SAIPEN refuses a retry whose bytes differ from the ones the
-    // operation first enqueued (`CONFLICT`, "a retry cannot change the audit
-    // body"), so a body rebuilt from wall-clock time would turn every retry
-    // after a failure into a permanent refusal -- the audit would sit in
-    // `failed` forever while SAIPEN kept its first, unreadable attempt.
-    const generatedAt = campaign.combined.synthesizedAt;
-    const body = buildZaicodeAuditDeliveryBody({
-      envelope: renderZaicodeAuditEnvelope({
-        producerVersion: ZAICODE_AUDIT_DELIVERY_VERSION,
-        producerItemId: itemId,
-        createdAt: generatedAt,
-        observedProject: campaign.projectName,
-        findings: campaign.findings ?? 0,
-      }),
-      combinedMarkdown,
-      projectName: campaign.projectName,
-      projectPath: campaign.workspacePath,
-      sourceIdentity: campaign.sourceIdentity ?? "unknown",
-      campaignId: campaign.campaignId,
-      runId,
-      iterationIdentity: `${runId} @ ${campaign.sourceIdentity ?? "unknown"}`,
-      profileId: campaign.profileId,
-      profileVersion: campaign.profileVersion ?? ZAICODE_AUDIT_PROFILE.version,
-      manifestHash: campaign.manifestHash ?? zaicodeAuditProfileManifestHash(),
-      modelIdentity: campaign.modelIdentity ?? "unknown",
-      waves,
-      findings: campaign.findings ?? 0,
-      owner,
-      generatedAt,
-    });
-
-    // The bound is checked here, before the spawn, so an oversized audit fails
-    // with its own name instead of as an opaque launcher refusal. It is NOT
-    // truncated: half an audit handed over as a whole one is worse than none.
-    const bodyBytes = Buffer.byteLength(body, "utf8");
-    if (bodyBytes > ZAICODE_AUDIT_DELIVERY_MAX_BYTES) {
-      const failure = `the audit body is ${bodyBytes} bytes; SAIPEN's layer bound is ${ZAICODE_AUDIT_DELIVERY_MAX_BYTES}`;
-      this.recordDeliveryFailure(campaign, persistedOperationId, itemId, "OVERSIZE", failure);
-      return { ok: false, reason: `OVERSIZE: ${failure}` };
-    }
-
-    const bodySha256 = sha256Of(body);
-    const waveSha256: Record<string, string> = {};
-    for (const wave of campaign.waves) {
-      if (wave.resultSha256) waveSha256[wave.waveId] = wave.resultSha256;
-    }
-
-    // INTENT FIRST. Everything after this line may crash; this record is what
-    // makes the next pass a retry instead of a second audit.
-    campaign.remediationOwner = owner;
-    campaign.delivery = {
-      state: "pending",
-      producerOperationId: persistedOperationId,
-      producerItemId: itemId,
-      producer: ZAICODE_AUDIT_DELIVERY_PRODUCER,
-      bodySha256,
-      layer: null,
-      layerSha256: null,
-      rel: null,
-      idempotent: false,
-      attemptedAt: generatedAt,
-      deliveredAt: null,
-      failure: null,
-      failureClass: null,
-      attempts: (existing?.attempts ?? 0) + 1,
-      nextAttemptAt: null,
-      waveSha256,
-      combinedSha256: campaign.combined.sha256,
-      sourceIdentity: campaign.sourceIdentity ?? "unknown",
-    };
-    this.saveCampaign(campaign);
-
-    // The staged bytes are what SAIPEN reads. Written here so the receipt's
-    // `bodySha256` describes the exact file the launcher consumed, and named
-    // after the operation so a restart finds the same copy rather than
-    // rebuilding it.
-    const stagedPath = join(dir, `${persistedOperationId}.audit-body.md`);
-    ZaicodeAuditService.writeTextAtomic(stagedPath, body);
-
-    let answer: ZaicodeAuditEnqueueAnswer;
-    try {
-      answer = await this.deliverAudit({
-        workspacePath: campaign.workspacePath,
-        body,
-        bodyPath: stagedPath,
-        producerOperationId: persistedOperationId,
-        producerItemId: itemId,
-      });
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      const classified = classifyZaicodeAuditDeliveryFailure({ message, saipenCode: null });
-      this.recordDeliveryFailure(campaign, persistedOperationId, itemId, classified, message);
-      return { ok: false, reason: `${classified}: ${message}` };
-    }
-
-    if (
-      !zaicodeAuditDeliveryIsCommitted({
-        ok: answer.ok,
-        layer: answer.layer,
-        sha256: answer.sha256,
-        present: answer.present,
-        bodySha256,
-      })
-    ) {
-      const detail = answer.detail ?? answer.code ?? "SAIPEN did not prove a committed layer";
-      const classified = classifyZaicodeAuditDeliveryFailure({ message: detail, saipenCode: answer.code });
-      this.recordDeliveryFailure(campaign, persistedOperationId, itemId, classified, detail);
-      return { ok: false, reason: `${classified}: ${detail}` };
-    }
-
-    campaign.delivery = {
-      ...campaign.delivery,
-      state: "delivered",
-      layer: answer.layer,
-      layerSha256: answer.sha256,
-      rel: answer.rel ?? `audit/${answer.layer}.md`,
-      idempotent: answer.idempotent === true,
-      deliveredAt: new Date().toISOString(),
-      failure: null,
-      failureClass: null,
-      nextAttemptAt: null,
-    };
-    this.saveCampaign(campaign);
-    this.deps.logger?.info?.(
-      `ZAICODE audits: ${campaign.projectName} handoff published as ${campaign.delivery.rel} (sha256 ${bodySha256})`,
-    );
-    return { ok: true };
+    return this.publishCombinedSaipen0(campaign);
   }
 
   /**
@@ -1282,7 +1056,7 @@ export class ZaicodeAuditService implements IZaicodeAuditService {
     });
     const bodyBytes = Buffer.byteLength(body, "utf8");
     if (bodyBytes > ZAICODE_AUDIT_DELIVERY_MAX_BYTES) {
-      const failure = `the audit body is ${bodyBytes} bytes; SAIPEN's layer bound is ${ZAICODE_AUDIT_DELIVERY_MAX_BYTES}`;
+      const failure = `the audit body is ${bodyBytes} bytes; the handoff bound is ${ZAICODE_AUDIT_DELIVERY_MAX_BYTES}`;
       this.recordDeliveryFailure(campaign, persistedOperationId, itemId, "OVERSIZE", failure);
       return { ok: false, reason: `OVERSIZE: ${failure}` };
     }
@@ -1302,7 +1076,7 @@ export class ZaicodeAuditService implements IZaicodeAuditService {
     });
     if (!delivered.ok) {
       const failure = `SAIPEN 0.0.1 inbox delivery failed (${delivered.code}): ${delivered.detail}`;
-      this.recordDeliveryFailure(campaign, persistedOperationId, itemId, "SAIPEN_UNAVAILABLE", failure);
+      this.recordDeliveryFailure(campaign, persistedOperationId, itemId, "SAIPEN_UNAVAILABLE", failure, true);
       return { ok: false, reason: failure };
     }
 
@@ -1346,16 +1120,14 @@ export class ZaicodeAuditService implements IZaicodeAuditService {
     producerItemId: string,
     failureClass: ZaicodeAuditDeliveryFailureClass,
     failure: string,
+    attempted = false,
   ): void {
-    // The attempt count is NOT incremented here. `publishCombined` raises it
-    // exactly once, when it persists the intent, so this failure inherits the
-    // count of the attempt that just happened. Adding one here would count the
-    // same attempt twice on every pass and walk the backoff a step too fast;
-    // and a failure detected BEFORE the intent (a missing artifact, source
-    // digest drift, an oversize body) never started an attempt at all, so it
-    // must leave the count where it was.
+    // Only a handoff that was really sent counts as an attempt (`attempted`).
+    // A failure detected before that (a missing artifact, source digest drift,
+    // an oversize body) never started one, so it leaves the count where it
+    // was; the backoff grows with the attempts actually made.
     const previous = campaign.delivery;
-    const attempts = previous?.attempts ?? 0;
+    const attempts = (previous?.attempts ?? 0) + (attempted ? 1 : 0);
     const retryable = zaicodeAuditDeliveryIsRetryable(failureClass);
     const nextAttemptAt = retryable
       ? new Date(Date.now() + zaicodeAuditDeliveryRetryDelayMs(Math.max(1, attempts))).toISOString()
@@ -1389,75 +1161,6 @@ export class ZaicodeAuditService implements IZaicodeAuditService {
   }
 
   /**
-   * One publication attempt, through SAIPEN's public producer command.
-   *
-   * Deliberately the CLI and not a copied allocator: `saipen audit enqueue` is
-   * the only supported writer, it owns the layer numbering, the idempotence map
-   * and the crash-safe place. Anything implemented here instead would be a
-   * second allocator and would drift from the one the receiving harness uses.
-   *
-   * The body travels as `--file`, and the file is this application's staged
-   * copy of bytes it already hashed. Not `--text`: Windows caps a command line
-   * at 32767 characters, so the text transport cannot carry a real audit and
-   * would fail exactly on the reports that matter most.
-   */
-  private async deliverAudit(request: ZaicodeAuditDeliveryRequest): Promise<ZaicodeAuditEnqueueAnswer> {
-    if (this.deps.deliverAudit) return this.deps.deliverAudit(request);
-
-    if (!projectHasSaipen(request.workspacePath)) {
-      return zaicodeAuditEnqueueFailure(
-        "NOT_SAIPEN_PROJECT",
-        `${request.workspacePath} has no .saipen/ memory, so it has no canonical audit inbox`,
-      );
-    }
-    const home = await resolveSaipenHome(request.workspacePath);
-    const launcher = home ? resolveSaipenLauncher(home) : null;
-    if (!launcher) {
-      return zaicodeAuditEnqueueFailure(
-        "SAIPEN_UNAVAILABLE",
-        `the SAIPEN launcher could not be resolved (home=${home ?? "none"})`,
-      );
-    }
-
-    // The project is named explicitly, so an ambient SAIPEN_PROJECT_ROOT that
-    // belongs to whatever project launched this desktop must not outrank it.
-    const env: NodeJS.ProcessEnv = { ...process.env };
-    delete env.SAIPEN_PROJECT_ROOT;
-    delete env.SAIPEN_PROJECT_LINEAGE;
-
-    let output: string;
-    try {
-      output = await runLauncherDefault(
-        launcher,
-        [
-          "audit",
-          "enqueue",
-          "--producer",
-          ZAICODE_AUDIT_DELIVERY_PRODUCER,
-          "--operation-id",
-          request.producerOperationId,
-          "--item-id",
-          request.producerItemId,
-          "--file",
-          request.bodyPath,
-          "--json",
-          "--project-root",
-          request.workspacePath,
-        ],
-        request.workspacePath,
-        SAIPEN_DELIVERY_TIMEOUT_MS,
-        env,
-      );
-    } catch (error) {
-      return zaicodeAuditEnqueueFailure(
-        "SAIPEN_UNAVAILABLE",
-        `the SAIPEN launcher could not be run: ${error instanceof Error ? error.message : String(error)}`,
-      );
-    }
-    return parseZaicodeAuditEnqueueAnswer(output);
-  }
-
-  /**
    * The Quick3 wave gate. A completed job advances the campaign only when its
    * report file is on disk AND passes structural validation: this wave's
    * terminal line as the LAST line, its done marker, this run and this project,
@@ -1476,8 +1179,9 @@ export class ZaicodeAuditService implements IZaicodeAuditService {
       // inbox is still outstanding work -- the campaign is done, the DELIVERY is
       // not. Retried here rather than only at completion so a restart, an
       // offline SAIPEN installation or a crashed publication converges without
-      // anyone pressing anything. `publishCombined` is idempotent per operation
-      // id and backs off on its own, so this cannot become a duplicate audit.
+      // anyone pressing anything. `publishCombined` reuses a waiting handoff
+      // with the same bytes and backs off on its own, so this cannot become a
+      // duplicate audit.
       if (campaign.combined && campaign.delivery?.state !== "delivered") {
         await this.publishCombined(campaign);
       }
@@ -1681,7 +1385,7 @@ export class ZaicodeAuditService implements IZaicodeAuditService {
       !campaign.archivedAt &&
       Boolean(campaign.combined) &&
       campaign.delivery?.state !== "delivered" &&
-      (projectHasSaipen(campaign.workspacePath) || projectHasSaipen0(campaign.workspacePath));
+      projectHasSaipen0(campaign.workspacePath);
     for (const { campaignId } of this.loadCampaigns(true).filter(
       (campaign) => zaicodeAuditCampaignIsActive(campaign) || pendingDelivery(campaign),
     )) {
@@ -2582,7 +2286,7 @@ export class ZaicodeAuditService implements IZaicodeAuditService {
             zaicodeAuditCampaignIsActive(campaign));
           if (anotherActive || project.noWorkConfirmed !== true ||
               running + (project.runningSessions ?? 0) > 0 ||
-              this.countOpenBoardTickets(project.workspacePath) !== 0) continue;
+              (await this.countOpenTasks(project.workspacePath)) !== 0) continue;
           if (!stillEnabled(project.workspaceKey)) continue;
           await this.work(latest.campaignId).catch((error) => {
             this.deps.logger?.warn(`ZAICODE audits: could not resume planned A3 for ${project.projectName}`, error);
@@ -2602,11 +2306,11 @@ export class ZaicodeAuditService implements IZaicodeAuditService {
         const active = campaigns.find(
           (campaign) => campaign.workspacePath === project.workspacePath && zaicodeAuditCampaignIsActive(campaign),
         );
-        const openTickets = this.countOpenBoardTickets(project.workspacePath);
+        const openTasks = await this.countOpenTasks(project.workspacePath);
         const decide = shouldStartZaicodeAuditCampaign({
           smartMode: true,
-          hasSaipenBoard: openTickets !== null,
-          openBoardTickets: openTickets ?? 1,
+          hasSaipenTasks: openTasks !== null,
+          openTasks: openTasks ?? 1,
           runningSessions: running + (project.runningSessions ?? 0),
           activeCampaign: active ?? null,
         });

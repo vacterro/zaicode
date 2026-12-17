@@ -158,7 +158,7 @@ export interface ZaicodeAuditAutopilotDeps {
   /**
    * D3: Resolve a claimed receipt into per-fact trust. Optional so a caller can
    * inject the authoritative readers; the default resolves trusted execution
-   * receipts and the SAIPEN board and never promotes the claim itself.
+   * receipts and the SAIPEN task state and never promotes the claim itself.
    */
   resolveVerificationTrust?: (
     claim: ZaicodeDirectorVerificationReceipt | null,

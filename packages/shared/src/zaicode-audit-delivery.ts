@@ -8,12 +8,12 @@ import type { ZaicodeAuditPostAuditPolicy } from "./zaicode-audits.js";
  * not always this application: the operator may close ZAICODE, open the same
  * project in another harness and continue SAIPEN from the project's own state.
  * So the deliverable is not a row in a ZAICODE database or a path into its
- * profile directory -- it is one complete Markdown file in `<project>/audit/`,
- * allocated by SAIPEN and understandable without this application.
+ * profile directory -- it is one complete Markdown file in the SAIPEN 0.x
+ * inbox `<project>/audit/ingest/`, understandable without this application.
  *
  * Everything here is pure: the envelope, the operation identity, the owner
- * policy decision and the failure classification. The service performs the
- * launcher call and the durable writes; nothing in this file touches disk.
+ * policy decision and the retry policy. The service performs the handoff and
+ * the durable writes; nothing in this file touches disk.
  */
 
 /** The producer name SAIPEN records for this application. */
@@ -34,11 +34,10 @@ export const ZAICODE_AUDIT_DELIVERY_ENVELOPE_SCHEMA = 1;
 /**
  * Where a completed audit stands with respect to the canonical inbox.
  *
- * `pending` is written BEFORE the launcher is called, so a crash between the
- * intent and the delivery leaves a record that says exactly what was attempted
- * and under which operation id -- which is what makes a retry idempotent instead
- * of a second audit. `delivered` is never set optimistically: it requires
- * SAIPEN's own committed layer and a digest match.
+ * `delivered` is never set optimistically: it requires the handoff on disk in
+ * the inbox with exactly the bytes that were hashed. `failed` keeps the
+ * operation id, so a retry is the same publication, not a second audit.
+ * `pending` only appears in receipts an earlier version wrote.
  */
 export type ZaicodeAuditDeliveryState = "pending" | "delivered" | "failed";
 
@@ -50,12 +49,13 @@ export interface ZaicodeAuditDeliveryReceipt {
   producer: string;
   /** sha256 of the exact bytes handed to SAIPEN. */
   bodySha256: string;
-  /** SAIPEN's committed layer number, once it answered. */
+  /** A numbered audit layer; SAIPEN 0.x has none, so it is null there. */
   layer: number | null;
-  /** SAIPEN's own digest for that layer; must equal bodySha256. */
+  /** That layer's digest; null without a layer. */
   layerSha256: string | null;
+  /** The handoff's project-relative path, e.g. `audit/ingest/<name>.md`. */
   rel: string | null;
-  /** True when SAIPEN reported that this operation already owned that layer. */
+  /** True when the same bytes were already waiting in the inbox. */
   idempotent: boolean;
   attemptedAt: string;
   deliveredAt: string | null;
@@ -72,8 +72,8 @@ export interface ZaicodeAuditDeliveryReceipt {
   /**
    * Earliest time a recoverable failure may be retried.
    *
-   * The controller polls, so "retry on the next pass" would spawn a launcher
-   * every minute forever for the same unreachable installation. The backoff is
+   * The controller polls, so "retry on the next pass" would run a handoff
+   * every minute forever for the same unreachable inbox. The backoff is
    * derived from the attempt count and stored, so a restart resumes the same
    * wait instead of resetting it.
    */
@@ -121,9 +121,9 @@ export function zaicodeAuditRemediationOwner(
  * The deterministic producer operation id for one campaign iteration.
  *
  * Derived from identities that cannot change while the same audit is being
- * published: the campaign id and the run id. A restart, a retried launcher call
- * or a re-entered completion boundary therefore asks for the same operation and
- * SAIPEN returns the layer it already committed. A NEW audit is a new campaign
+ * published: the campaign id and the run id. A restart, a retried handoff or a
+ * re-entered completion boundary therefore carries the same operation, and the
+ * frozen body finds the handoff already waiting. A NEW audit is a new campaign
  * with a new run id, so it is a new generation -- which is exactly the "changed
  * source or changed audited content needs a new operation identity" rule.
  *
@@ -331,11 +331,9 @@ export function buildZaicodeAuditDeliveryBody(input: ZaicodeAuditDeliveryBodyInp
 }
 
 /**
- * SAIPEN's layer body bound, mirrored here so an oversize audit fails in this
- * application with a named, recoverable reason instead of as an opaque launcher
- * refusal. SAIPEN's own number is authoritative
- * (`saipen_engine.intake._BODY_MAX`); this constant only lets the caller name
- * the failure before the spawn.
+ * The largest handoff body this producer sends, so an oversize audit fails in
+ * this application with a named reason before any handoff is attempted,
+ * instead of as an opaque refusal from the inbox.
  */
 export const ZAICODE_AUDIT_DELIVERY_MAX_BYTES = 64 * 1024 * 1024;
 
@@ -358,41 +356,12 @@ export type ZaicodeAuditDeliveryFailureClass =
   | "OPERATION_CONFLICT";
 
 /**
- * Classify a failed publication so the campaign records something a human can
- * act on, and so a retry policy can tell "try again later" from "this will never
- * work". Never a generic string: an unclassified failure is how a delivery gets
- * silently abandoned.
- */
-export function classifyZaicodeAuditDeliveryFailure(input: {
-  message: string;
-  saipenCode?: string | null;
-}): ZaicodeAuditDeliveryFailureClass {
-  const code = (input.saipenCode ?? "").toUpperCase();
-  if (code === "CONFLICT") return "OPERATION_CONFLICT";
-  if (code === "VALIDATION_FAILED" && /bound|too large|exceeds/i.test(input.message)) return "OVERSIZE";
-  if (code === "VALIDATION_FAILED" && /empty/i.test(input.message)) return "EMPTY_BODY";
-  if (code === "INVALID_ID" || (code === "VALIDATION_FAILED" && /producer/i.test(input.message))) {
-    return "ENQUEUE_REFUSED";
-  }
-  if (code === "ALLOCATOR_CORRUPT" || code === "PATH_ESCAPE" || code === "WRITER_BUSY") {
-    return "ENQUEUE_REFUSED";
-  }
-  if (/cannot change the audit body/i.test(input.message)) return "OPERATION_CONFLICT";
-  if (/digest|sha256/i.test(input.message)) return "DIGEST_MISMATCH";
-  if (/not on disk|missing|absent/i.test(input.message)) return "LAYER_MISSING";
-  if (/launcher|could not be resolved|spawn|timed out|unavailable|status query/i.test(input.message)) {
-    return "SAIPEN_UNAVAILABLE";
-  }
-  return "ENQUEUE_REFUSED";
-}
-
-/**
  * Which failures may be retried on a later pass.
  *
  * Deliberately conservative: an oversize body, an empty body and a conflicting
  * operation identity cannot be fixed by waiting, so retrying them would spin
- * forever and bury the real cause. Everything else -- an unreachable launcher, a
- * busy allocator, a transient layer check -- is worth one more attempt on the
+ * forever and bury the real cause. Everything else -- an unreachable inbox, a
+ * busy SAIPEN, a transient disk error -- is worth one more attempt on the
  * next completion event or restart.
  */
 export function zaicodeAuditDeliveryIsRetryable(classification: ZaicodeAuditDeliveryFailureClass): boolean {
@@ -400,33 +369,6 @@ export function zaicodeAuditDeliveryIsRetryable(classification: ZaicodeAuditDeli
     classification !== "OVERSIZE" &&
     classification !== "EMPTY_BODY" &&
     classification !== "OPERATION_CONFLICT"
-  );
-}
-
-/**
- * Does SAIPEN's answer prove the delivery?
- *
- * The receipt is only `delivered` when the launcher said ok, named a layer,
- * reported the bytes present on disk, and its digest equals the digest of the
- * bytes we sent. Anything weaker is not proof: a matching layer number with a
- * different digest means someone else's audit is sitting there, and treating
- * that as success would record a handoff that never happened.
- */
-export function zaicodeAuditDeliveryIsCommitted(input: {
-  ok: boolean;
-  layer: unknown;
-  sha256: unknown;
-  present: unknown;
-  bodySha256: string;
-}): boolean {
-  return (
-    input.ok === true &&
-    typeof input.layer === "number" &&
-    Number.isInteger(input.layer) &&
-    input.layer > 0 &&
-    input.present === true &&
-    typeof input.sha256 === "string" &&
-    input.sha256 === input.bodySha256
   );
 }
 
@@ -444,8 +386,8 @@ export function zaicodeAuditDeliveryProfileIdentity(): {
 /**
  * How long to wait before the next attempt, from the number already made.
  *
- * The controller polls every minute, so "retry next pass" would spawn a
- * launcher per minute against an installation that is simply absent. The curve
+ * The controller polls every minute, so "retry next pass" would run a handoff
+ * per minute against an inbox that is simply unreachable. The curve
  * starts at half a minute and doubles to a ten-minute ceiling: a transient lock
  * or a slow disk is retried promptly, and a machine without SAIPEN is not
  * hammered for as long as the application stays open. Deterministic on purpose
@@ -458,72 +400,4 @@ export function zaicodeAuditDeliveryRetryDelayMs(attempts: number): number {
   const CEILING_MS = 10 * 60_000;
   const BASE_MS = 30_000;
   return Math.min(CEILING_MS, BASE_MS * 2 ** Math.min(made - 1, 10));
-}
-
-/** The subset of SAIPEN's `audit enqueue` answer this producer reads. */
-export interface ZaicodeAuditEnqueueAnswer {
-  ok: boolean;
-  code: string | null;
-  detail: string | null;
-  layer: number | null;
-  rel: string | null;
-  sha256: string | null;
-  present: boolean | null;
-  idempotent: boolean | null;
-}
-
-/**
- * Read SAIPEN's answer out of the launcher's stdout.
- *
- * The launcher may print warnings before the payload, and a nonzero exit can
- * still carry a structured refusal -- which is the interesting case, because
- * its `code` and `detail` are what the operator needs. So this finds the JSON
- * object instead of assuming the whole stream is one, and reports a parse
- * failure as `ok: false` with no code rather than throwing: a delivery that
- * cannot be read is a failed delivery, not a crashed controller.
- */
-export function parseZaicodeAuditEnqueueAnswer(output: string): ZaicodeAuditEnqueueAnswer {
-  const empty = zaicodeAuditEnqueueFailure(null, "the SAIPEN launcher printed no JSON answer");
-  const start = output.indexOf("{");
-  const end = output.lastIndexOf("}");
-  if (start < 0 || end <= start) return empty;
-  let raw: Record<string, unknown>;
-  try {
-    raw = JSON.parse(output.slice(start, end + 1)) as Record<string, unknown>;
-  } catch {
-    return { ...empty, detail: "the SAIPEN launcher answer is not parsable JSON" };
-  }
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
-    return { ...empty, detail: "the SAIPEN launcher answer is not a JSON object" };
-  }
-  const layer = raw.layer;
-  return {
-    ok: raw.ok === true,
-    code: typeof raw.code === "string" ? raw.code : null,
-    detail:
-      typeof raw.detail === "string"
-        ? raw.detail
-        : typeof raw.message === "string"
-          ? raw.message
-          : null,
-    layer: typeof layer === "number" && Number.isInteger(layer) && layer > 0 ? layer : null,
-    rel: typeof raw.rel === "string" ? raw.rel : null,
-    sha256: typeof raw.sha256 === "string" ? raw.sha256 : null,
-    present: typeof raw.present === "boolean" ? raw.present : null,
-    idempotent: typeof raw.idempotent === "boolean" ? raw.idempotent : null,
-  };
-}
-
-/** A failure answer in SAIPEN's own shape, for a call that never reached it. */
-export function zaicodeAuditEnqueueFailure(code: string | null, detail: string): ZaicodeAuditEnqueueAnswer {
-  return {
-    ok: false,
-    code,
-    detail,
-    layer: null,
-    rel: null,
-    sha256: null,
-    present: null,
-    idempotent: null,
-  };
 }
