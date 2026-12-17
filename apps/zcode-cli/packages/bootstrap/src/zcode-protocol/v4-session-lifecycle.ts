@@ -45,8 +45,12 @@ export function createV4SessionLifecycle(
   };
 
   return {
+    // T39: a turn cancelled by the exit settles like any other, and its queue moved on: the
+    // next message went to a process that was about to end. It waits for the next start.
     canAutoDrain: (record: ZCodeProtocolSessionRecord): boolean =>
-      !unavailableSessionRecords.has(record) && context.sessions.get(record.app.sessionId) === record,
+      !unavailableSessionRecords.has(record) &&
+      record.app.runtime.isShuttingDown?.() !== true &&
+      context.sessions.get(record.app.sessionId) === record,
     commands: {
       // 同一注册表对象引用：view 是旧 record 的结构化窄视图，字段变更双向可见。
       getRecord: availableRecord,

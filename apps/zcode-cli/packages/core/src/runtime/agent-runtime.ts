@@ -339,6 +339,11 @@ export class AgentRuntime {
     // 因此必须先终止该 runtime 的 Extraction，不能只在超时后放弃等待。
     this.memoryExtractionScheduler?.shutdown();
   }
+
+  /** The runtime is closing: whatever it still settles must start no new work. */
+  isShuttingDown(): boolean {
+    return this.shuttingDown;
+  }
 }
 
 export interface AgentRuntime {
