@@ -60,7 +60,11 @@ test("the binary is resolved by SAIPEN's home rule when not given", () => {
   );
 });
 
-test("T42: a relative path never passes for SAIPEN's binary, even when it resolves to it here", () => {
+test("T42: a relative path never passes for SAIPEN's binary, even when it resolves to it here", {
+  // The relative cases must resolve to the binary from this process's folder,
+  // which takes a Windows folder with a drive.
+  skip: process.platform !== "win32" && "the cases resolve from a Windows working folder",
+}, () => {
   // The predicate compares from this process's folder; the hook runs from the
   // project's, where a relative path finds whatever the project put there.
   const here = win32.resolve(process.cwd());
