@@ -53,8 +53,12 @@ export async function applyGoalCompletionVerdict(
 
   if (!isGoalCompletionComplete(verification)) {
     // T-825: a verdict that would start another turn is checked for progress first.
-    const decided = verification.nextAction?.trim()
-      ? await stopStalledGoal(this, target, verification)
+    // T33: so is a check that could not decide (it failed, timed out or could not
+    // read SAIPEN): such a verdict now continues the goal instead of silently
+    // ending it, and the goal's own continuation ceiling still applies.
+    const decided = goalVerdictContinues(verification)
+      ? ((await continuationLimitVerdict.call(this, target, verification)) ??
+        (await stopStalledGoal(this, target, verification)))
       : verification;
     if (decided !== verification) {
       await persistQualityDemotionEvent.call(this, { target, traceContext, verification: decided });
@@ -267,6 +271,49 @@ export async function applyGoalCompletionVerdict(
   return {
     target: completedTarget,
     verification,
+  };
+}
+
+/**
+ * T33: the most automatic continuations one goal may run. It is a ceiling for a
+ * goal that keeps proving progress (the stall guard ends one that does not), and
+ * reaching it parks the goal -- it stays open and resumes on request.
+ */
+export const GOAL_AUTOMATIC_CONTINUATION_LIMIT = 10_000;
+
+/**
+ * T33: whether the goal goes on after this verdict. A next action does, and so
+ * does a check that could not decide: a verifier that failed, timed out or could
+ * not read SAIPEN is no reason to stop a goal. Only completion and a blocked
+ * verdict end the automatic continuation.
+ */
+export function goalVerdictContinues(verification: GoalCompletionVerificationOutput): boolean {
+  if (isGoalCompletionComplete(verification)) return false;
+  return !isGoalCompletionBlockedDisposition(goalCompletionDispositionOf(verification));
+}
+
+/** T33: the parked verdict once the goal has used its continuation ceiling; null before. */
+async function continuationLimitVerdict(
+  this: AgentRuntimeInternal,
+  target: SessionGoal,
+  verification: GoalCompletionVerificationOutput,
+): Promise<GoalCompletionVerificationOutput | null> {
+  let iteration = 0;
+  try {
+    const projection = await this.rebuildProjection();
+    iteration = projection.targetCompletionVerificationTimeline
+      .filter((item) => item.targetId === target.targetID)
+      .reduce((latest, item, index) => Math.max(latest, item.goalIteration ?? index + 1), 0);
+  } catch {
+    return null;
+  }
+  if (iteration < GOAL_AUTOMATIC_CONTINUATION_LIMIT) return null;
+  const { nextAction: _unused, ...rest } = verification;
+  return {
+    ...rest,
+    passed: false,
+    disposition: GoalCompletionDisposition.BlockedHuman,
+    reason: `${verification.reason} [automatic continuation stopped: this goal reached its limit of ${GOAL_AUTOMATIC_CONTINUATION_LIMIT} automatic continuations. The goal stays open; resume it to continue.]`,
   };
 }
 
