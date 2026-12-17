@@ -89,6 +89,14 @@ import { deliverSaipen0HandoffPreferringSaipen } from "./zaicodeSaipen0Inbox.js"
  *    failure -- progress is the count of saved, hash-verified artifacts.
  */
 
+/** T30: how long a queued audit job may wait for its campaign record to land. */
+const ORPHANED_AUDIT_JOB_GRACE_MS = 10 * 60_000;
+/**
+ * T30: titles only this service writes. The job repository infers audit
+ * metadata from any `[id#n]` in a title, so metadata alone does not prove that
+ * a job is an audit job; an operator's own job is never retired.
+ */
+const AUDIT_SERVICE_JOB_TITLE = /^(?:A3 \d+\/\d+ |DIRECT REVIEW )/u;
 
 interface ZaicodeAuditServiceDeps {
   jobService: IZaicodeJobService;
@@ -1420,6 +1428,37 @@ export class ZaicodeAuditService implements IZaicodeAuditService {
             // best effort: the log line above is the durable evidence
           }
         }
+      }
+    }
+    await this.retireOrphanedQueuedJobs();
+  }
+
+  /**
+   * T30: a queued audit job whose campaign (or direct-review record) no longer
+   * exists can never start -- canDispatchJob refuses it -- yet it stayed
+   * "queued" forever: a ghost queue entry under every Director and queue view.
+   * Cancel it so the queue says what is true. The row stays (the operator can
+   * still read or remove it). Only jobs this service titled qualify, only
+   * when the audit root is readable, and only after a grace long enough that
+   * the record cannot still be in the middle of being written.
+   */
+  private async retireOrphanedQueuedJobs(): Promise<void> {
+    if (!existsSync(this.root())) return;
+    const queued = await this.deps.jobService.list({ status: "queued" }).catch(() => null);
+    for (const job of queued?.jobs ?? []) {
+      const campaignId = job.auditMetadata?.campaignId;
+      if (!campaignId || !AUDIT_SERVICE_JOB_TITLE.test(job.title)) continue;
+      if (Date.now() - job.createdAt < ORPHANED_AUDIT_JOB_GRACE_MS) continue;
+      const direct = job.auditMetadata?.waveId === "direct" || campaignId.startsWith("direct-");
+      const exists = direct
+        ? existsSync(join(this.campaignDir(campaignId), "direct-review.json"))
+        : existsSync(this.campaignFile(campaignId));
+      if (exists) continue;
+      const cancelled = await this.deps.jobService.cancel(job.id).catch(() => null);
+      if (cancelled?.status === "cancelled") {
+        this.deps.logger?.warn(
+          `ZAICODE audits: queued job ${job.id} retired; its ${direct ? "direct review record" : "campaign"} ${campaignId} no longer exists, so it could never start.`,
+        );
       }
     }
   }
