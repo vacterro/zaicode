@@ -9,6 +9,7 @@ import {
   type ZaicodeSaipenSwitchChange,
 } from "@zcode/shared";
 import type { ZaicodeContinueCommand } from "./zaicodeContinue.js";
+import { useZaicodeSessionBriefs } from "./zaicodeSessionBriefStore.js";
 
 /** T-815: the window's copy of the SAIPEN switch. Electron main owns the file and answers. */
 export interface ZaicodeSaipenSwitchBridge {
@@ -111,7 +112,9 @@ export async function changeZaicodeSaipen(change: ZaicodeSaipenSwitchChange): Pr
 
 /**
  * The planners pick SAIPEN's `cc` by project; one session can be switched off
- * on its own. There `cc` is nobody's command, so it goes out as "continue".
+ * on its own. There `cc` is nobody's command: the session is continued like one
+ * without SAIPEN, by its own unfinished goal, else by the word "continue". The
+ * word alone starts a turn and leaves a goal the last exit parked, parked (T38).
  */
 export function zaicodeCommandForSaipenSwitch(
   command: ZaicodeContinueCommand,
@@ -121,5 +124,11 @@ export function zaicodeCommandForSaipenSwitch(
   const saipenOnly =
     (command.kind === "text" && command.text === "cc") ||
     (command.kind === "goal" && command.objective === "cc all");
-  return saipenOnly ? { kind: "text", text: "continue" } : command;
+  if (!saipenOnly) return command;
+  const brief = useZaicodeSessionBriefs
+    .getState()
+    .sessions.find((session) => session.sessionId === scope.sessionId);
+  return brief?.goalObjective && brief.goalStatus && brief.goalStatus !== "complete"
+    ? { kind: "goal", objective: brief.goalObjective }
+    : { kind: "text", text: "continue" };
 }

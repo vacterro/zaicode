@@ -14,6 +14,7 @@ import {
   zaicodeSaipenTurnOffChanges,
   zaicodeSaipenTurnOnChange,
 } from "../src/zaicode/zaicodeSaipenSwitch.js";
+import { useZaicodeSessionBriefs, type ZaicodeSessionBrief } from "../src/zaicode/zaicodeContinue.js";
 
 /** T-815: a window follows the switch, and `cc` never reaches a session without SAIPEN. */
 afterEach(() => useZaicodeSaipenSwitch.setState({ state: ZAICODE_SAIPEN_SWITCH_DEFAULT }));
@@ -29,6 +30,31 @@ test("T815-U1: cc becomes continue only where SAIPEN is off", () => {
   const own = { kind: "goal", objective: "ship the parser" } as const;
   assert.equal(zaicodeCommandForSaipenSwitch(own, scope), own, "the operator's own goal is not touched");
   assert.equal(zaicodeCommandForSaipenSwitch(cc, { ...scope, sessionId: "s2" }), cc);
+});
+
+/** T38: after a restart the goal is parked; "continue" alone would leave it parked for good. */
+test("T38: without SAIPEN a continue takes up the session's own unfinished goal", () => {
+  const scope = { workspaceKey: "C:/a", sessionId: "s1" };
+  const cc = { kind: "text", text: "cc" } as const;
+  const start = { kind: "goal", objective: "cc all" } as const;
+  const publish = (goalObjective: string | null, goalStatus: string | null) =>
+    useZaicodeSessionBriefs.setState({
+      sessions: [{ sessionId: "s1", goalObjective, goalStatus } as unknown as ZaicodeSessionBrief],
+    });
+  useZaicodeSaipenSwitch.setState({ state: { byDefault: true, projects: { "c:/a": false }, sessions: {} } });
+  try {
+    publish("cc all", "paused");
+    assert.deepEqual(zaicodeCommandForSaipenSwitch(cc, scope), start);
+    assert.deepEqual(zaicodeCommandForSaipenSwitch(start, scope), start);
+    publish("ship the parser", "active");
+    assert.deepEqual(zaicodeCommandForSaipenSwitch(cc, scope), { kind: "goal", objective: "ship the parser" });
+    publish("ship the parser", "complete");
+    assert.deepEqual(zaicodeCommandForSaipenSwitch(cc, scope), { kind: "text", text: "continue" });
+    publish(null, null);
+    assert.deepEqual(zaicodeCommandForSaipenSwitch(start, scope), { kind: "text", text: "continue" });
+  } finally {
+    useZaicodeSessionBriefs.setState({ sessions: [] });
+  }
 });
 
 test("T815-U2: every registered continue passes the switch", async () => {
