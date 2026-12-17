@@ -6,8 +6,8 @@ import {
   buildDirectorConfig,
   directorModelChoiceId,
   directorModelOptions,
+  rememberedDirectorConfig,
   restoreConfig,
-  withDirectorModels,
 } from "../src/zaicode/director/directorConfig.js";
 
 // T37, operator 2026-12-17: "every time I open the settings the model is reset". The
@@ -20,15 +20,14 @@ const models = [
   { id: LISTED, label: "Router / deepseek" },
 ];
 
-const saved = buildDirectorConfig(
-  [{ workspaceKey: "wk", workspacePath: "/repo", projectName: "Repo" }],
-  {
-    modelId: STORED, mode: "UNTIL_CLEAN", maxIterations: "3", concurrencyMode: "unlimited", maxConcurrency: "4",
-    maxModelCalls: "", unlimitedModelCalls: true, costCeiling: "", projectModels: {}, criteria: { wk: "tests green" },
-    onGoalVerifiedComplete: true, onTicketCompleted: false, onExecutorHandback: true,
-    fallbackAllowed: false, fallbackModelId: "", customPolicy: true, customPrompt: "be strict",
-  },
-);
+const projects = [{ workspaceKey: "wk", workspacePath: "/repo", projectName: "Repo" }];
+const form = {
+  modelId: STORED, mode: "UNTIL_CLEAN" as const, maxIterations: "3", concurrencyMode: "unlimited" as const, maxConcurrency: "4",
+  maxModelCalls: "", unlimitedModelCalls: true, costCeiling: "", projectModels: {}, criteria: { wk: "tests green" },
+  onGoalVerifiedComplete: true, onTicketCompleted: false, onExecutorHandback: true,
+  fallbackAllowed: false, fallbackModelId: "", customPolicy: true, customPrompt: "be strict",
+};
+const saved = buildDirectorConfig(projects, form);
 
 test("T37: a model saved with its reasoning level shows as its list entry, and keeps the level", () => {
   const restored = restoreConfig(saved).modelId;
@@ -47,23 +46,31 @@ test("T37: a stored model the list does not offer stays visible instead of a bla
 });
 
 test("T37: remembering a pick changes the models and nothing else in the saved policy", () => {
-  const next = withDirectorModels(saved, {
-    modelId: models[0]!.id, projectModels: { wk: LISTED, other: "" }, fallbackAllowed: true, fallbackModelId: LISTED,
-  });
+  // What else the form holds is not saved by a pick: only Start and Save do that.
+  const unsaved = { ...form, customPrompt: "half-typed", maxConcurrency: "", criteria: {} };
+  const next = rememberedDirectorConfig(saved, [], {
+    ...unsaved, modelId: models[0]!.id, projectModels: { wk: LISTED, other: "" }, fallbackAllowed: true, fallbackModelId: LISTED,
+  })!;
   assert.equal(next.modelId, models[0]!.id);
   assert.deepEqual(next.modelPolicy, {
     ...saved.modelPolicy, projectModelIds: { wk: LISTED }, fallback: { mode: "fallback", modelId: LISTED },
   });
   assert.deepEqual({ ...next, modelId: saved.modelId, modelPolicy: saved.modelPolicy }, saved);
-  const off = withDirectorModels(next, { modelId: "", projectModels: {}, fallbackAllowed: true, fallbackModelId: "" });
+  const off = rememberedDirectorConfig(next, [], { ...unsaved, modelId: "", fallbackAllowed: true })!;
   assert.equal(off.modelId, null);
   assert.deepEqual(off.modelPolicy.fallback, { mode: "fail_closed", modelId: null });
 });
 
+test("T37: the first pick ever saves the form as the policy, once the form is valid", () => {
+  assert.deepEqual(rememberedDirectorConfig(null, projects, form), saved);
+  assert.equal(rememberedDirectorConfig(undefined, projects, { ...form, customPrompt: "" }), null);
+});
+
 test("T37: every model field of the page saves on pick and reads through the list entry", () => {
-  const page = readFileSync(join(import.meta.dirname, "../src/zaicode/director/ZaicodeAIDirectorPage.tsx"), "utf8");
-  const fields = [...page.matchAll(/<select[^>]*value=\{directorModelChoiceId\(/g)].length;
-  assert.equal(fields, 3, "Director, fallback and per-project model");
-  assert.equal([...page.matchAll(/onChange=\{\(event\) => void rememberModels\(/g)].length, 4, "the three fields and the fallback switch");
-  assert.doesNotMatch(page, /onChange=\{[^}]*set(ModelId|FallbackModelId|ProjectModels)\(/, "no field that only edits the form");
+  const read = (name: string) => readFileSync(join(import.meta.dirname, "../src/zaicode/director", name), "utf8");
+  const page = read("ZaicodeAIDirectorPage.tsx");
+  assert.equal([...page.matchAll(/<DirectorModelSelect\b/g)].length, 3, "Director, fallback and per-project model");
+  assert.equal([...page.matchAll(/onPick=\{\(id\) => void rememberModels\(/g)].length, 3);
+  assert.match(page, /checked=\{fallbackAllowed\} onChange=\{\(event\) => void rememberModels\(/);
+  assert.match(read("DirectorModelSelect.tsx"), /value=\{directorModelChoiceId\(props\.models, props\.value\)\}/);
 });

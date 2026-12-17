@@ -60,23 +60,6 @@ export function directorModelOptions(models: readonly DirectorModelChoice[], sto
   return !id || models.some((model) => model.id === id) ? [...models] : [...models, { id, label: id }];
 }
 
-/** The saved policy with the models the form shows now; nothing else in it changes. */
-export function withDirectorModels(
-  saved: ZaicodeDirectorConfig,
-  form: Pick<DirectorForm, "modelId" | "projectModels" | "fallbackAllowed" | "fallbackModelId">,
-): ZaicodeDirectorConfig {
-  const fallbackModelId = form.fallbackAllowed ? form.fallbackModelId : "";
-  return {
-    ...saved,
-    modelId: form.modelId || null,
-    modelPolicy: {
-      ...saved.modelPolicy,
-      projectModelIds: Object.fromEntries(Object.entries(form.projectModels).filter(([, id]) => id)),
-      fallback: { mode: fallbackModelId ? "fallback" : "fail_closed", modelId: fallbackModelId || null },
-    },
-  };
-}
-
 export function projectChoicesFrom(
   known: readonly ZaicodeKnownProject[],
   campaigns: readonly ZaicodeAuditAutopilotCampaign[],
@@ -260,6 +243,30 @@ export function buildDirectorConfig(projects: readonly DirectorProject[], form: 
       onTicketCompleted: form.onTicketCompleted,
       onExecutorHandback: form.onExecutorHandback,
       manualReaudit: true,
+    },
+  };
+}
+
+export type DirectorModelFields = Pick<DirectorForm, "modelId" | "projectModels" | "fallbackAllowed" | "fallbackModelId">;
+
+/**
+ * The policy to keep once a model is picked: the saved one with only its models
+ * changed, or, with none saved yet, the form itself -- null while it is not valid.
+ */
+export function rememberedDirectorConfig(
+  saved: ZaicodeDirectorConfig | null | undefined,
+  projects: readonly DirectorProject[],
+  form: DirectorForm & { maxModelCalls: string; unlimitedModelCalls: boolean; costCeiling: string },
+): ZaicodeDirectorConfig | null {
+  if (!saved) return validateDirectorBudgets(form) ? null : buildDirectorConfig(projects, form);
+  const fallbackModelId = form.fallbackAllowed ? form.fallbackModelId : "";
+  return {
+    ...saved,
+    modelId: form.modelId || null,
+    modelPolicy: {
+      ...saved.modelPolicy,
+      projectModelIds: Object.fromEntries(Object.entries(form.projectModels).filter(([, id]) => id)),
+      fallback: { mode: fallbackModelId ? "fallback" : "fail_closed", modelId: fallbackModelId || null },
     },
   };
 }

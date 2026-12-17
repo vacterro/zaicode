@@ -23,20 +23,21 @@ import { aiDirectorStrings } from "../../i18n/aiDirectorStrings.js";
 import { directorShownLifecycle, zaicodeAuditAutopilotIsLive } from "../zaicodeAuditAutopilotView.js";
 import { readZaicodeKnownProjects, type ZaicodeKnownProject } from "../zaicodeScheduler.js";
 import { DirectorConcurrencyPicker } from "./DirectorConcurrencyPicker.js";
+import { DirectorModelSelect } from "./DirectorModelSelect.js";
 import { ZaicodeAIDirectorDashboard } from "./ZaicodeAIDirectorDashboard.js";
 import {
   buildDirectorConfig,
   directorModelChoiceId,
-  directorModelOptions,
   modelChoicesFrom,
   newOperationId,
   projectChoicesFrom,
+  rememberedDirectorConfig,
   restoreConfig,
   validateDirectorBudgets,
   validateDirectorConcurrencyInput,
-  withDirectorModels,
   type CampaignAction,
   type DirectorModelChoice,
+  type DirectorModelFields,
 } from "./directorConfig.js";
 
 export interface DirectorPanelProps {
@@ -190,25 +191,23 @@ export function ZaicodeAIDirectorPage({ workspace, onClose, onStarted }: Directo
   );
   const sameAsDefault = Boolean(modelId && defaultModelId && directorModelChoiceId(models, modelId) === defaultModelId);
 
+  const form = {
+    modelId, mode, maxIterations, concurrencyMode, maxConcurrency, maxModelCalls, unlimitedModelCalls, costCeiling, projectModels, criteria,
+    onGoalVerifiedComplete, onTicketCompleted, onExecutorHandback, fallbackAllowed, fallbackModelId, customPolicy, customPrompt,
+  };
+
   // A picked model is remembered at once. It used to be written only by a Start or by a
   // Save whose projects matched a live campaign, so leaving the page lost it. A running
   // campaign still keeps its own model until "save for the next iteration".
-  const rememberModels = async (picked: Partial<{ modelId: string; projectModels: Record<string, string>; fallbackAllowed: boolean; fallbackModelId: string }>) => {
+  const rememberModels = async (picked: Partial<DirectorModelFields>) => {
     const chosen = { modelId, projectModels, fallbackAllowed, fallbackModelId, ...picked };
     setModelId(chosen.modelId);
     setProjectModels(chosen.projectModels);
     setFallbackAllowed(chosen.fallbackAllowed);
     setFallbackModelId(chosen.fallbackModelId);
-    const saved = settings?.zaicodeDirectorPreferences;
-    const form = { mode, maxIterations, concurrencyMode, maxConcurrency, maxModelCalls, unlimitedModelCalls, costCeiling, customPolicy, customPrompt };
-    // Without a saved policy the whole form becomes one, so it has to be valid first.
-    if (!saved && validateDirectorBudgets(form)) return;
+    const config = rememberedDirectorConfig(settings?.zaicodeDirectorPreferences, selectedProjects, { ...form, ...chosen });
     try {
-      await updateSettings({
-        zaicodeDirectorPreferences: saved
-          ? withDirectorModels(saved, chosen)
-          : buildDirectorConfig(selectedProjects, { ...form, criteria, onGoalVerifiedComplete, onTicketCompleted, onExecutorHandback, ...chosen }),
-      });
+      if (config) await updateSettings({ zaicodeDirectorPreferences: config });
     } catch (saveError) {
       setError(saveError instanceof Error ? saveError.message : String(saveError));
     }
@@ -216,7 +215,7 @@ export function ZaicodeAIDirectorPage({ workspace, onClose, onStarted }: Directo
 
   const start = async () => {
     if (!autopilots || !modelId || selectedProjects.length === 0) return;
-    const validationError = validateDirectorBudgets({ mode, maxIterations, concurrencyMode, maxConcurrency, maxModelCalls, unlimitedModelCalls, costCeiling, customPolicy, customPrompt });
+    const validationError = validateDirectorBudgets(form);
     if (validationError) { setError(intl.formatMessage({ id: validationError })); return; }
     if (conflictingProjects.length > 0) { setError(strings.projectConflict); return; }
     const boundedCount = Number(maxIterations.trim());
@@ -224,11 +223,7 @@ export function ZaicodeAIDirectorPage({ workspace, onClose, onStarted }: Directo
     setError(null);
     setNotice(null);
     const projects = selectedProjects.map((project) => ({ ...project }));
-    const directorConfig = buildDirectorConfig(projects, {
-      modelId, mode, maxIterations, concurrencyMode, maxConcurrency, maxModelCalls, unlimitedModelCalls, costCeiling, projectModels, criteria,
-      onGoalVerifiedComplete, onTicketCompleted, onExecutorHandback,
-      fallbackAllowed, fallbackModelId, customPolicy, customPrompt,
-    });
+    const directorConfig = buildDirectorConfig(projects, form);
     try {
       const started = await autopilots.start({
         operatorActionId: newOperationId(),
@@ -275,7 +270,7 @@ export function ZaicodeAIDirectorPage({ workspace, onClose, onStarted }: Directo
     }
     await refresh();
     const boundedCount = Number(maxIterations.trim());
-    const validationError = validateDirectorBudgets({ mode, maxIterations, concurrencyMode, maxConcurrency, maxModelCalls, unlimitedModelCalls, costCeiling, customPolicy, customPrompt });
+    const validationError = validateDirectorBudgets(form);
     if (validationError) { setError(intl.formatMessage({ id: validationError })); setBusy(null); return; }
     // A concurrency-only save above already succeeded; the operator may not have
     // chosen a model in this form, and that must not undo or refuse it.
@@ -295,11 +290,7 @@ export function ZaicodeAIDirectorPage({ workspace, onClose, onStarted }: Directo
       let applied: ZaicodeDirectorConfig | null = null;
       for (const campaign of campaigns) {
         const campaignProjects = campaign.projects.map(({ workspaceKey, workspacePath, projectName }) => ({ workspaceKey, workspacePath, projectName }));
-        const config = buildDirectorConfig(campaignProjects, {
-          modelId, mode, maxIterations, concurrencyMode, maxConcurrency, maxModelCalls, unlimitedModelCalls, costCeiling, projectModels, criteria,
-          onGoalVerifiedComplete, onTicketCompleted, onExecutorHandback,
-          fallbackAllowed, fallbackModelId, customPolicy, customPrompt,
-        });
+        const config = buildDirectorConfig(campaignProjects, form);
         const updated = await autopilots.updateDirectorConfig(campaign.autopilotId, config);
         if (!updated) throw new Error(strings.saveFailed);
         applied = config;
@@ -444,13 +435,7 @@ export function ZaicodeAIDirectorPage({ workspace, onClose, onStarted }: Directo
         </div>
         <p className="mb-2 text-ui-xs text-foreground-subtlest">{strings.quick3Notice}</p>
         <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
-          <label className="grid gap-1 text-ui-xs">
-            <span>{strings.model}</span>
-            <select className="min-h-6 border border-border bg-background px-1 text-foreground focus-visible:outline focus-visible:outline-1" value={directorModelChoiceId(models, modelId)} onChange={(event) => void rememberModels({ modelId: event.target.value })} disabled={models.length === 0} data-testid="ai-director-model">
-              <option value="">{strings.noModel}</option>
-              {directorModelOptions(models, modelId).map((model) => <option key={model.id} value={model.id}>{model.label}</option>)}
-            </select>
-          </label>
+          <DirectorModelSelect label={strings.model} emptyLabel={strings.noModel} models={models} value={modelId} disabled={models.length === 0} testId="ai-director-model" onPick={(id) => void rememberModels({ modelId: id })} />
           <label className="grid gap-1 text-ui-xs">
             <span>{strings.mode}</span>
             <select className="min-h-6 border border-border bg-background px-1 text-foreground focus-visible:outline focus-visible:outline-1" value={mode} onChange={(event) => setMode(event.target.value as ZaicodeDirectorConfig["mode"])}>
@@ -508,13 +493,7 @@ export function ZaicodeAIDirectorPage({ workspace, onClose, onStarted }: Directo
             <span>{intl.formatMessage({ id: "zaicode.director.page.reviewHandback" })}</span>
           </label>
           {fallbackAllowed ? (
-            <label className="grid gap-1 text-ui-xs">
-              <span>{strings.fallback}</span>
-              <select className="min-h-6 border border-border bg-background px-1 text-foreground focus-visible:outline focus-visible:outline-1" value={directorModelChoiceId(models, fallbackModelId)} onChange={(event) => void rememberModels({ fallbackModelId: event.target.value })}>
-                <option value="">{strings.noModel}</option>
-                {directorModelOptions(models, fallbackModelId).filter((model) => model.id !== directorModelChoiceId(models, modelId)).map((model) => <option key={model.id} value={model.id}>{model.label}</option>)}
-              </select>
-            </label>
+            <DirectorModelSelect label={strings.fallback} emptyLabel={strings.noModel} models={models} value={fallbackModelId} exclude={modelId} onPick={(id) => void rememberModels({ fallbackModelId: id })} />
           ) : null}
         </div>
 
@@ -590,13 +569,13 @@ export function ZaicodeAIDirectorPage({ workspace, onClose, onStarted }: Directo
                   </label>
                   {isSelected ? (
                     <div className="grid gap-1">
-                      <label className="grid gap-1 text-ui-xs">
-                        <span>{fmt("zaicode.director.page.override", { model: strings.model })}</span>
-                        <select className="min-h-6 border border-border bg-background px-1 text-foreground focus-visible:outline focus-visible:outline-1" value={directorModelChoiceId(models, projectModels[project.workspaceKey] ?? "")} onChange={(event) => void rememberModels({ projectModels: { ...projectModels, [project.workspaceKey]: event.target.value } })}>
-                          <option value="">{intl.formatMessage({ id: "zaicode.director.page.useDirectorModel" })}</option>
-                          {directorModelOptions(models, projectModels[project.workspaceKey] ?? "").map((model) => <option key={model.id} value={model.id}>{model.label}</option>)}
-                        </select>
-                      </label>
+                      <DirectorModelSelect
+                        label={fmt("zaicode.director.page.override", { model: strings.model })}
+                        emptyLabel={intl.formatMessage({ id: "zaicode.director.page.useDirectorModel" })}
+                        models={models}
+                        value={projectModels[project.workspaceKey] ?? ""}
+                        onPick={(id) => void rememberModels({ projectModels: { ...projectModels, [project.workspaceKey]: id } })}
+                      />
                       <label className="grid gap-1 text-ui-xs">
                         <span>{strings.acceptanceCriteria}</span>
                         <textarea className="min-h-12 w-full resize-y border border-border bg-background p-1 text-foreground focus-visible:outline focus-visible:outline-1" value={criteria[project.workspaceKey] ?? ""} onChange={(event) => setCriteria((current) => ({ ...current, [project.workspaceKey]: event.target.value }))} />

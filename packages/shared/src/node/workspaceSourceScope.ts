@@ -74,7 +74,7 @@ const SAIPEN_STATE_ROOT_FILES: ReadonlySet<string> = new Set([
   "state.md",
 ]);
 
-function toPosix(value: string): string {
+export function toPosix(value: string): string {
   return value.replaceAll("\\", "/");
 }
 

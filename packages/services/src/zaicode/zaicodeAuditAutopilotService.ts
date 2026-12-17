@@ -2133,10 +2133,8 @@ export class ZaicodeAuditAutopilotService implements IZaicodeAuditAutopilotServi
    * harmless. Null when the port cannot start jobs or the attempt failed.
    */
   private async startOwnQueuedJob(jobId: string): Promise<{ status: string } | null> {
-    if (!this.deps.jobs.dispatchForOwner) return null;
-    return this.boundedObservation("own queued job start", this.deps.jobs.dispatchForOwner(jobId)).catch(
-      () => null,
-    );
+    const started = this.deps.jobs.dispatchForOwner?.(jobId) ?? Promise.resolve(null);
+    return this.boundedObservation("own queued job start", started).catch(() => null);
   }
 
   private async observeSourceIdentity(
