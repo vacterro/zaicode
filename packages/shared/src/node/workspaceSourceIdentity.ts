@@ -137,6 +137,9 @@ async function git(
   try {
     const result = (await execFileAsync("git", [...args], {
       cwd,
+      // A read only: `status` would otherwise refresh a stale index under the project's
+      // own index.lock, and an agent committing there at that moment fails.
+      env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" },
       encoding: "utf8",
       maxBuffer: GIT_MAX_BUFFER,
       timeout: timeoutMs,

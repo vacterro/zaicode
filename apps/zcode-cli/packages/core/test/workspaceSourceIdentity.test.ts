@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -423,6 +423,25 @@ test("T32: an ignored entry past the file cap does not make the scan incomplete"
     const scan = await collectWorkspaceSourceIdentity(root, { maxFiles: 2 });
     assert.equal(scan.files, 2, "the policy and the one source file");
     assert.equal(scan.authoritative, true, "every file in scope was hashed");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+/**
+ * The Director reads the identity of projects whose own agents commit meanwhile. A
+ * plain `git status` refreshes a stale index and takes `.git/index.lock` for it, so
+ * the agent's `git add` or `git commit` at that moment fails. The read writes nothing.
+ */
+test("reading the identity of a repository never rewrites its index", async () => {
+  const root = repo();
+  try {
+    const later = new Date(Date.now() + 120_000);
+    utimesSync(join(root, "app.js"), later, later);
+    const index = readFileSync(join(root, ".git", "index"));
+    const scan = await collectWorkspaceSourceIdentity(root, { withDirty: true });
+    assert.equal(scan.authoritative, true);
+    assert.ok(readFileSync(join(root, ".git", "index")).equals(index), "the index is exactly as it was");
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
