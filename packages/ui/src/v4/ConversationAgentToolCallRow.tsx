@@ -8,7 +8,7 @@ import { toolCallRowToLegacyNode } from "@/v4/toolCallRowAdapter.js";
 import { runUserAction } from "@/lib/userActionTelemetry.js";
 import { ConversationToolTiming } from "@/v4/ConversationEventTiming.js";
 
-function openSubagentSessionFromSummary({
+export function openSubagentSessionFromSummary({
   backgrounded: _backgrounded = false,
   childSessionId,
   context,

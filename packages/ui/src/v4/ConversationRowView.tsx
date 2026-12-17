@@ -25,6 +25,7 @@ import {
   TID_V4_FORK,
   TID_V4_ROW,
   TID_V4_ROW_ATTACHMENTS,
+  TID_V4_SUBAGENT_OPEN_SIDE_PANE,
   isZaicodeProductMode,
   testId,
 } from "@zcode/shared";
@@ -80,6 +81,7 @@ import { resolveWorkflowRunOpenToolCallId } from "@/v4/workflowRunCardJoin.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { useOptionalPlatform } from "@/hooks/usePlatform.js";
 import { runUserAction, runUserActionAsync } from "@/lib/userActionTelemetry.js";
+import { openSubagentSessionFromSummary } from "@/v4/ConversationAgentToolCallRow.js";
 import { logger } from "@/logger.js";
 import type { AssistantPreviewCard } from "@/lib/assistantPreviewCards.js";
 import { transcriptShowsAssistantExtras } from "@/lib/transcriptView.js";
@@ -2341,9 +2343,34 @@ const ToolCallRowView = memo(function ToolCallRowView({
   );
 });
 
-const SubagentRowView = memo(function SubagentRowView({ row }: { row: SubagentRow }) {
+const SubagentRowView = memo(function SubagentRowView({
+  row,
+  context,
+}: {
+  row: SubagentRow;
+  context: ConversationRowRenderContext;
+}) {
+  const { intl } = useZCodeIntl();
   // subagent 行已经和 Agent/Task 工具行配对渲染；裸行只保留异常兜底摘要，
   // 避免再生成一个“子会话”卡片或第二套下钻入口。
+  // T23: an unpaired row (a background reviewer outside its turn's work group) still opens
+  // the child's live transcript in the side pane, through the paired row's one path.
+  const childSessionId = row.childSessionId;
+  const canOpen = Boolean(childSessionId && context.sessionId && context.onOpenSubagentSession);
+  const openChild = useCallback(() => {
+    runUserAction({
+      input: { featureId: "conversation.subagent", action: "open_side_pane", trigger: "button" },
+      operation: () =>
+        openSubagentSessionFromSummary({
+          childSessionId,
+          context,
+          subagentType: row.subagentType,
+          title: row.summaryText || row.subagentType,
+        }),
+      completed: { resultSource: "local_commit" },
+      failureStage: "subagent_open",
+    });
+  }, [childSessionId, context, row.subagentType, row.summaryText]);
   const summary = (
     <>
       {row.subagentType} · {row.status}
@@ -2353,7 +2380,19 @@ const SubagentRowView = memo(function SubagentRowView({ row }: { row: SubagentRo
   return (
     <RowShell rowId={row.rowId}>
       <div className="flex items-start justify-between gap-2 text-ui-sm text-[var(--color-foreground-subtle)]">
-        <span>{summary}</span>
+        {canOpen && childSessionId ? (
+          <button
+            type="button"
+            className="min-w-0 cursor-pointer text-left hover:text-[var(--color-foreground)] hover:underline"
+            title={intl.formatMessage({ id: "chat.summaryPanel.openRunningSubagentSession" })}
+            data-testid={testId(TID_V4_SUBAGENT_OPEN_SIDE_PANE, childSessionId)}
+            onClick={openChild}
+          >
+            {summary}
+          </button>
+        ) : (
+          <span>{summary}</span>
+        )}
         <ConversationEventTiming
           initializedAt={row.createdAt}
           startedAt={row.startedAt}
@@ -2436,7 +2475,7 @@ function ConversationRowViewImpl({
       }
       return <ToolCallRowView row={row} context={context} />;
     case "subagent":
-      return <SubagentRowView row={row} />;
+      return <SubagentRowView row={row} context={context} />;
     case "artifact":
       return <ArtifactRowView row={row} />;
     default:
