@@ -3,6 +3,7 @@ import {
   composerRowOverflowPx,
   quantizeFitPx,
   resolveComposerCompactCount,
+  resolveModelButtonCapPx,
 } from "./composerFitDecision.js";
 
 interface ComposerFitPlan {
@@ -10,6 +11,8 @@ interface ComposerFitPlan {
   providerCompact: boolean;
   modelIcon: boolean;
   modelMaxWidth: string | null;
+  /** T28: the cap on ZAICODE's model buttons; null keeps their own width. */
+  modelButtonMaxWidth: string | null;
   /** Everything fits on one line, so the row may not wrap inside its clusters. */
   oneLine: boolean;
   /** Width the fully collapsed row needs on one line; the bands row places the toolbar by it. */
@@ -18,6 +21,10 @@ interface ComposerFitPlan {
 
 /** The model name a collapsed row still shows before the row asks for a line of its own. */
 const COLLAPSED_MODEL_PX = 120;
+
+/** T28: the narrowest a ZAICODE model button gets before the row wraps instead ("DeepS…"). */
+const MIN_MODEL_BUTTON_PX = 64;
+const MODEL_BUTTON_MAX_WIDTH = "--composer-model-button-max-width";
 
 /** 仅拥有 DOM 布局投影；权限、Plan 和 CUA 业务状态仍由原有 hooks 管理。 */
 function fitComposerToolbar(root: HTMLElement, liveCount: number): ComposerFitPlan | null {
@@ -37,6 +44,7 @@ function fitComposerToolbar(root: HTMLElement, liveCount: number): ComposerFitPl
   delete root.dataset.composerOneLine;
   delete root.dataset.composerModelIcon;
   root.style.removeProperty("--composer-model-max-width");
+  root.style.removeProperty(MODEL_BUTTON_MAX_WIDTH);
   delete root.dataset.composerProviderCompact;
   for (const control of controls) delete control.dataset.composerCompact;
   const prefixLine = root.querySelector<HTMLElement>(".composer-provider-prefix")?.parentElement;
@@ -127,7 +135,30 @@ function fitComposerToolbar(root: HTMLElement, liveCount: number): ComposerFitPl
       root.style.setProperty("--composer-model-max-width", modelMaxWidth);
     }
   }
+  // T28: with the picker an icon, the model buttons are the names that give. Without this rung the
+  // ladder ran out while three 12rem buttons stayed whole, and the row wrapped: Stop alone on a
+  // second line, the `+` floating between the two (operator screenshot 2026-12-17 13:41).
+  let modelButtonMaxWidth: string | null = null;
+  const modelButtons = Array.from(root.querySelectorAll<HTMLElement>("[data-zaicode-model-button]"));
+  if (overflowPx() > 0 && modelButtons.length > 0) {
+    const cap = resolveModelButtonCapPx({
+      widestPx: Math.max(...modelButtons.map((button) => quantizeFitPx(button.getBoundingClientRect().width))),
+      floorPx: MIN_MODEL_BUTTON_PX,
+      fitsAt: (px) => {
+        root.style.setProperty(MODEL_BUTTON_MAX_WIDTH, `${px}px`);
+        return overflowPx() <= 0;
+      },
+    });
+    if (cap === null) root.style.removeProperty(MODEL_BUTTON_MAX_WIDTH);
+    else {
+      modelButtonMaxWidth = `${cap}px`;
+      root.style.setProperty(MODEL_BUTTON_MAX_WIDTH, modelButtonMaxWidth);
+    }
+  }
   const oneLine = overflowPx() <= 0;
+  // The model buttons keep their own width in the basis, as before T28: the toolbar's place in the
+  // bands row is decided by the same widths it was.
+  root.style.removeProperty(MODEL_BUTTON_MAX_WIDTH);
   // The collapsed width is the same at every row width, so placing the toolbar by it cannot feed back
   // into the decision above.
   for (const control of controls) control.dataset.composerCompact = "true";
@@ -139,6 +170,7 @@ function fitComposerToolbar(root: HTMLElement, liveCount: number): ComposerFitPl
     providerCompact,
     modelIcon,
     modelMaxWidth,
+    modelButtonMaxWidth,
     oneLine,
     rowBasisPx: Math.ceil(extent(content) + extent(trailing) + gap),
   };
@@ -189,6 +221,11 @@ export function useComposerToolbarFit() {
       if ((plan.modelMaxWidth ?? "") !== liveMaxWidth) {
         if (plan.modelMaxWidth) root.style.setProperty("--composer-model-max-width", plan.modelMaxWidth);
         else root.style.removeProperty("--composer-model-max-width");
+        changed = true;
+      }
+      if ((plan.modelButtonMaxWidth ?? "") !== root.style.getPropertyValue(MODEL_BUTTON_MAX_WIDTH)) {
+        if (plan.modelButtonMaxWidth) root.style.setProperty(MODEL_BUTTON_MAX_WIDTH, plan.modelButtonMaxWidth);
+        else root.style.removeProperty(MODEL_BUTTON_MAX_WIDTH);
         changed = true;
       }
       // The live row is matched in the same priority order the probe decided in:

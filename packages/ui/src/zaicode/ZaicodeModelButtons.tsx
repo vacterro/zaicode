@@ -106,7 +106,7 @@ export function ZaicodeModelButtons({
               data-zaicode-model-button={button.value}
               data-selected={selected ? "true" : undefined}
               className={cn(
-                "h-7 min-w-0 max-w-[12rem] shrink rounded-md border px-2 text-ui-sm",
+                "h-7 min-w-0 max-w-[var(--composer-model-button-max-width,12rem)] shrink rounded-md border px-2 text-ui-sm",
                 selected
                   ? "border-foreground-subtle bg-surface font-semibold text-foreground"
                   : "border-border text-foreground-subtle hover:text-foreground",

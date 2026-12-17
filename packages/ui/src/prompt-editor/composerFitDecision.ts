@@ -118,3 +118,30 @@ export function resolveComposerCompactCount(args: {
   }
   return live;
 }
+
+/**
+ * T28 (operator, 2026-12-17): ZAICODE's model buttons replace the model picker,
+ * whose trigger is then an icon, so they are the model names that give before
+ * the row may wrap. Returns the widest cap (whole pixels, within `stepPx`) at
+ * which the row fits; null when the buttons are no wider than `floorPx` or the
+ * row does not fit even at it: then they keep their labels and the row wraps
+ * (the last resort). `fitsAt(px)` measures the row with every button capped at px.
+ */
+export function resolveModelButtonCapPx(args: {
+  widestPx: number;
+  floorPx: number;
+  fitsAt: (px: number) => boolean;
+  stepPx?: number;
+}): number | null {
+  const step = Math.max(1, Math.floor(args.stepPx ?? 4));
+  let low = Math.ceil(args.floorPx);
+  let high = Math.floor(args.widestPx);
+  if (high <= low || !args.fitsAt(low)) return null;
+  // Invariant: the row fits at `low` and overflows at `high` (the uncapped row did).
+  while (high - low > step) {
+    const mid = Math.floor((low + high) / 2);
+    if (args.fitsAt(mid)) low = mid;
+    else high = mid;
+  }
+  return low;
+}

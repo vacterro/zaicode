@@ -72,6 +72,14 @@
 }
 
 /*
+ * T28: when the row wraps after all (the last resort), the attachment `+` stays on the first line
+ * beside the model names instead of floating centered between the two lines.
+ */
+.zaicode-product [data-zaicode-composer-toolbar]:not([data-composer-one-line]) > [data-composer-leading-actions] {
+  align-self: flex-start;
+}
+
+/*
  * T-826: the composer toolbar is one line whenever the fit ladder proved that it fits.
  * `data-composer-measure` is the hidden copy the ladder measures (useComposerToolbarFit.ts): nothing may
  * wrap or shrink there, or the measurement describes the wrapped row instead of the one that is wanted.
