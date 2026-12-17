@@ -447,7 +447,9 @@
         // SAIHANDOFF XXVI §1: re-measured after the removed one-shot and
         // consultation ceilings; the cap had not tracked earlier uncommitted work.
         // T-784: + read-only Direct Review dispatch lifecycle and stop cleanup.
-        "max-lines": ["error", { "max": 5637, "skipBlankLines": true, "skipComments": true }]
+        // T32: + the Director starts the review and wave jobs it queued, and
+        // withdraws a queued review whose source changed before it could start.
+        "max-lines": ["error", { "max": 5648, "skipBlankLines": true, "skipComments": true }]
       }
     },
     {
