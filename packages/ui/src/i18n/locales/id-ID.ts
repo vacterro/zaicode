@@ -12222,6 +12222,7 @@ const messages: Record<string,string> = {
   "zaicode.saipenTasks.counts": "{active} aktif · {todo} todo · {blocked} terblokir · {done} selesai",
   "zaicode.saipenTasks.goal": "Tujuan",
   "zaicode.saipenTasks.inbox": "Kotak masuk: {count} serah terima menunggu",
+  "zaicode.saipenTasks.layout": "Format penyimpanan: {layout}",
   "zaicode.saipenTasks.moreDone": "+{count} selesai lagi",
   "zaicode.saipenTasks.next": "Berikutnya: {next}",
   "zaicode.saipenTasks.noGoal": "Tidak ada tujuan. Atur dengan saipen goal set.",

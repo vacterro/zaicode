@@ -12222,6 +12222,7 @@ const messages: Record<string,string> = {
   "zaicode.saipenTasks.counts": "{active} etkin · {todo} yapılacak · {blocked} engelli · {done} tamamlandı",
   "zaicode.saipenTasks.goal": "Hedef",
   "zaicode.saipenTasks.inbox": "Gelen kutusu: {count} devir bekliyor",
+  "zaicode.saipenTasks.layout": "Depo biçimi: {layout}",
   "zaicode.saipenTasks.moreDone": "+{count} daha tamamlandı",
   "zaicode.saipenTasks.next": "Sıradaki: {next}",
   "zaicode.saipenTasks.noGoal": "Hedef yok. saipen goal set ile bir tane belirle.",

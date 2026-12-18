@@ -12222,6 +12222,7 @@ const messages: Record<string,string> = {
   "zaicode.saipenTasks.counts": "{active} aktiivne · {todo} tegemata · {blocked} blokeeritud · {done} valmis",
   "zaicode.saipenTasks.goal": "Eesmärk",
   "zaicode.saipenTasks.inbox": "Postkast: {count} üleandmist ootab",
+  "zaicode.saipenTasks.layout": "Hoidla vorming: {layout}",
   "zaicode.saipenTasks.moreDone": "+{count} veel valmis",
   "zaicode.saipenTasks.next": "Järgmine: {next}",
   "zaicode.saipenTasks.noGoal": "Eesmärk puudub. Määra see käsuga saipen goal set.",

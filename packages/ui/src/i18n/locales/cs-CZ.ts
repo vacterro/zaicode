@@ -12222,6 +12222,7 @@ const messages: Record<string,string> = {
   "zaicode.saipenTasks.counts": "{active} aktivní · {todo} k udělání · {blocked} blokované · {done} hotové",
   "zaicode.saipenTasks.goal": "Cíl",
   "zaicode.saipenTasks.inbox": "Doručená pošta: čeká {count} předání",
+  "zaicode.saipenTasks.layout": "Formát úložiště: {layout}",
   "zaicode.saipenTasks.moreDone": "+{count} další hotové",
   "zaicode.saipenTasks.next": "Další: {next}",
   "zaicode.saipenTasks.noGoal": "Žádný cíl. Nastav ho pomocí saipen goal set.",

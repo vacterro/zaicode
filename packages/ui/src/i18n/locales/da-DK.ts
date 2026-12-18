@@ -12222,6 +12222,7 @@ const messages: Record<string,string> = {
   "zaicode.saipenTasks.counts": "{active} aktive · {todo} at gøre · {blocked} blokerede · {done} færdige",
   "zaicode.saipenTasks.goal": "Mål",
   "zaicode.saipenTasks.inbox": "Indbakke: {count} overdragelse(r) venter",
+  "zaicode.saipenTasks.layout": "Lagerformat: {layout}",
   "zaicode.saipenTasks.moreDone": "+{count} flere færdige",
   "zaicode.saipenTasks.next": "Næste: {next}",
   "zaicode.saipenTasks.noGoal": "Intet mål. Sæt et med saipen goal set.",

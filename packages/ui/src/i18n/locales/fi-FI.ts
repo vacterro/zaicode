@@ -12223,6 +12223,7 @@ const messages: Record<string,string> = {
   "zaicode.saipenTasks.counts": "{active} aktiivinen · {todo} tehtävä · {blocked} estetty · {done} valmis",
   "zaicode.saipenTasks.goal": "Tavoite",
   "zaicode.saipenTasks.inbox": "Saapuneet: {count} siirto(a) odottaa",
+  "zaicode.saipenTasks.layout": "Tallennusmuoto: {layout}",
   "zaicode.saipenTasks.moreDone": "+{count} muuta valmista",
   "zaicode.saipenTasks.next": "Seuraava: {next}",
   "zaicode.saipenTasks.noGoal": "Ei tavoitetta. Aseta se komennolla saipen goal set.",

@@ -12223,6 +12223,7 @@ const messages: Record<string,string> = {
   "zaicode.saipenTasks.counts": "{active} aktívne · {todo} čakajúce · {blocked} blokované · {done} hotové",
   "zaicode.saipenTasks.goal": "Cieľ",
   "zaicode.saipenTasks.inbox": "Doručená pošta: čaká {count} odovzdaní",
+  "zaicode.saipenTasks.layout": "Formát úložiska: {layout}",
   "zaicode.saipenTasks.moreDone": "+{count} ďalšie hotové",
   "zaicode.saipenTasks.next": "Ďalej: {next}",
   "zaicode.saipenTasks.noGoal": "Žiadny cieľ. Nastav ho pomocou saipen goal set.",

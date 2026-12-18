@@ -12222,6 +12222,7 @@ const messages: Record<string,string> = {
   "zaicode.saipenTasks.counts": "{active} 활성 · {todo} 할 일 · {blocked} 차단됨 · {done} 완료",
   "zaicode.saipenTasks.goal": "목표",
   "zaicode.saipenTasks.inbox": "받은편지함: {count}개 인계 대기 중",
+  "zaicode.saipenTasks.layout": "저장소 형식: {layout}",
   "zaicode.saipenTasks.moreDone": "+{count}개 더 완료",
   "zaicode.saipenTasks.next": "다음: {next}",
   "zaicode.saipenTasks.noGoal": "목표가 없습니다. saipen goal set으로 설정하세요.",

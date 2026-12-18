@@ -12223,6 +12223,7 @@ const messages: Record<string,string> = {
   "zaicode.saipenTasks.counts": "{active} attivi · {todo} da fare · {blocked} bloccati · {done} fatti",
   "zaicode.saipenTasks.goal": "Obiettivo",
   "zaicode.saipenTasks.inbox": "Posta in arrivo: {count} passaggi in attesa",
+  "zaicode.saipenTasks.layout": "Formato dell'archivio: {layout}",
   "zaicode.saipenTasks.moreDone": "+{count} altri fatti",
   "zaicode.saipenTasks.next": "Prossimo: {next}",
   "zaicode.saipenTasks.noGoal": "Nessun obiettivo. Impostane uno con saipen goal set.",

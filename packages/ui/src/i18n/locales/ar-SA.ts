@@ -12222,6 +12222,7 @@ const messages: Record<string,string> = {
   "zaicode.saipenTasks.counts": "{active} نشط · {todo} للتنفيذ · {blocked} محظور · {done} تم",
   "zaicode.saipenTasks.goal": "الهدف",
   "zaicode.saipenTasks.inbox": "الوارد: {count} تسليم(ات) في الانتظار",
+  "zaicode.saipenTasks.layout": "تنسيق التخزين: {layout}",
   "zaicode.saipenTasks.moreDone": "+{count} أخرى تمت",
   "zaicode.saipenTasks.next": "التالي: {next}",
   "zaicode.saipenTasks.noGoal": "لا يوجد هدف. عيّن واحدًا عبر saipen goal set.",

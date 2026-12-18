@@ -12222,6 +12222,7 @@ const messages: Record<string,string> = {
   "zaicode.saipenTasks.counts": "ใช้งาน {active} · ต้องทำ {todo} · ถูกบล็อก {blocked} · เสร็จ {done}",
   "zaicode.saipenTasks.goal": "เป้าหมาย",
   "zaicode.saipenTasks.inbox": "กล่องขาเข้า: มีงานส่งต่อรอ {count} รายการ",
+  "zaicode.saipenTasks.layout": "รูปแบบที่เก็บข้อมูล: {layout}",
   "zaicode.saipenTasks.moreDone": "เสร็จเพิ่ม +{count}",
   "zaicode.saipenTasks.next": "ถัดไป: {next}",
   "zaicode.saipenTasks.noGoal": "ไม่มีเป้าหมาย ตั้งด้วย saipen goal set",

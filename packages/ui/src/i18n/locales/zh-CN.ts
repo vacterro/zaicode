@@ -12775,6 +12775,7 @@ const zhCN: Record<string, string> = {
   "zaicode.saipenTasks.counts": "{active} 进行中 · {todo} 待办 · {blocked} 已阻塞 · {done} 已完成",
   "zaicode.saipenTasks.goal": "目标",
   "zaicode.saipenTasks.inbox": "收件箱：{count} 个交接等待中",
+  "zaicode.saipenTasks.layout": "存储格式：{layout}",
   "zaicode.saipenTasks.moreDone": "+{count} 个已完成",
   "zaicode.saipenTasks.next": "下一步：{next}",
   "zaicode.saipenTasks.noGoal": "没有目标。使用 saipen goal set 设置。",

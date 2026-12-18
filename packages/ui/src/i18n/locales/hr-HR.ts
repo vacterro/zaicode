@@ -12223,6 +12223,7 @@ const messages: Record<string,string> = {
   "zaicode.saipenTasks.counts": "{active} aktivno · {todo} za napraviti · {blocked} blokirano · {done} gotovo",
   "zaicode.saipenTasks.goal": "Cilj",
   "zaicode.saipenTasks.inbox": "Inbox: {count} predaja čeka",
+  "zaicode.saipenTasks.layout": "Format spremišta: {layout}",
   "zaicode.saipenTasks.moreDone": "+{count} još gotovih",
   "zaicode.saipenTasks.next": "Sljedeće: {next}",
   "zaicode.saipenTasks.noGoal": "Nema cilja. Postavi ga s saipen goal set.",

@@ -12222,6 +12222,7 @@ const messages: Record<string,string> = {
   "zaicode.saipenTasks.counts": "{active} सक्रिय · {todo} करने योग्य · {blocked} अवरुद्ध · {done} पूर्ण",
   "zaicode.saipenTasks.goal": "लक्ष्य",
   "zaicode.saipenTasks.inbox": "इनबॉक्स: {count} हैंडऑफ़ प्रतीक्षा में",
+  "zaicode.saipenTasks.layout": "संग्रह का प्रारूप: {layout}",
   "zaicode.saipenTasks.moreDone": "+{count} और पूर्ण",
   "zaicode.saipenTasks.next": "अगला: {next}",
   "zaicode.saipenTasks.noGoal": "कोई लक्ष्य नहीं। saipen goal set से एक सेट करें।",

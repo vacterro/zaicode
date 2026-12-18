@@ -12222,6 +12222,7 @@ const messages: Record<string,string> = {
   "zaicode.saipenTasks.counts": "{active} アクティブ · {todo} 未着手 · {blocked} ブロック · {done} 完了",
   "zaicode.saipenTasks.goal": "ゴール",
   "zaicode.saipenTasks.inbox": "受信箱: {count} 件の引き継ぎが待機中",
+  "zaicode.saipenTasks.layout": "ストア形式：{layout}",
   "zaicode.saipenTasks.moreDone": "他に完了 {count} 件",
   "zaicode.saipenTasks.next": "次: {next}",
   "zaicode.saipenTasks.noGoal": "ゴールがありません。saipen goal set で設定してください。",

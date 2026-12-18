@@ -12222,6 +12222,7 @@ const messages: Record<string,string> = {
   "zaicode.saipenTasks.counts": "{active} đang làm · {todo} cần làm · {blocked} bị chặn · {done} xong",
   "zaicode.saipenTasks.goal": "Mục tiêu",
   "zaicode.saipenTasks.inbox": "Hộp thư đến: {count} bàn giao đang chờ",
+  "zaicode.saipenTasks.layout": "Định dạng kho lưu trữ: {layout}",
   "zaicode.saipenTasks.moreDone": "+{count} xong nữa",
   "zaicode.saipenTasks.next": "Tiếp theo: {next}",
   "zaicode.saipenTasks.noGoal": "Chưa có mục tiêu. Đặt bằng saipen goal set.",

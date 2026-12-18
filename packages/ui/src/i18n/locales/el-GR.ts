@@ -12223,6 +12223,7 @@ const messages: Record<string,string> = {
   "zaicode.saipenTasks.counts": "{active} ενεργά · {todo} προς εκτέλεση · {blocked} μπλοκαρισμένα · {done} ολοκληρωμένα",
   "zaicode.saipenTasks.goal": "Στόχος",
   "zaicode.saipenTasks.inbox": "Εισερχόμενα: {count} παραδόσεις σε αναμονή",
+  "zaicode.saipenTasks.layout": "Μορφή αποθήκευσης: {layout}",
   "zaicode.saipenTasks.moreDone": "+{count} ακόμη ολοκληρωμένα",
   "zaicode.saipenTasks.next": "Επόμενο: {next}",
   "zaicode.saipenTasks.noGoal": "Δεν υπάρχει στόχος. Ορίστε έναν με saipen goal set.",

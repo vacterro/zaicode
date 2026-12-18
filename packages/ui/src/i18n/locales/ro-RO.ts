@@ -12222,6 +12222,7 @@ const messages: Record<string,string> = {
   "zaicode.saipenTasks.counts": "{active} active · {todo} de făcut · {blocked} blocate · {done} gata",
   "zaicode.saipenTasks.goal": "Obiectiv",
   "zaicode.saipenTasks.inbox": "Inbox: {count} predare/predări în așteptare",
+  "zaicode.saipenTasks.layout": "Formatul stocării: {layout}",
   "zaicode.saipenTasks.moreDone": "+{count} alte finalizate",
   "zaicode.saipenTasks.next": "Următor: {next}",
   "zaicode.saipenTasks.noGoal": "Niciun obiectiv. Setează unul cu saipen goal set.",

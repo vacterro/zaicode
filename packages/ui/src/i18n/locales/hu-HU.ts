@@ -12222,6 +12222,7 @@ const messages: Record<string,string> = {
   "zaicode.saipenTasks.counts": "{active} aktív · {todo} teendő · {blocked} blokkolt · {done} kész",
   "zaicode.saipenTasks.goal": "Cél",
   "zaicode.saipenTasks.inbox": "Beérkező: {count} átadás vár",
+  "zaicode.saipenTasks.layout": "Tárolási formátum: {layout}",
   "zaicode.saipenTasks.moreDone": "+{count} további kész",
   "zaicode.saipenTasks.next": "Következő: {next}",
   "zaicode.saipenTasks.noGoal": "Nincs cél. Állítson be egyet a saipen goal set paranccsal.",
