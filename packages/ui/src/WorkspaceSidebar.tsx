@@ -94,6 +94,8 @@ import {
 } from "@/zaicode/zaicodeLiveRuns.js";
 import { useZaicodeArchiveUndoShortcut } from "@/zaicode/zaicodeArchiveUndo.js";
 import {
+  advanceZaicodeLiveEpisodes,
+  isZaicodeProjectLiveNow,
   orderZaicodeProjectSections,
   projectLiveOf,
   runningSessionsOf,
@@ -768,6 +770,12 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
   // SRC-081: a minute tick, so a session that went quiet leaves the "working" list by itself.
   const zaicodeStallNow = useZaicodeGatedNow(() => 60_000);
   useZaicodeArchiveUndoShortcut(zaicodeMode);
+  // Operator 2026-12-18: LIVE rows must only move up, not reshuffle on every
+  // activity tick. Each project keeps the start of its current LIVE episode.
+  const zaicodeLiveEpisodesRef = useRef<Map<string, number>>(new Map());
+  const zaicodeLiveIncludeWaiting = zaicodePrefs.liveIncludeWaiting;
+  const zaicodeLiveHoldMs = zaicodePrefs.liveHoldMs;
+  const zaicodeLiveRemainInPosition = zaicodePrefs.liveRemainInPosition;
   const zaicodeProjectLive = useMemo(() => {
     const byKey = new Map<string, ZaicodeProjectLive>();
     const all: ZaicodeRunningSession[] = [];
@@ -828,6 +836,27 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
         running: running.length,
       });
     }
+    const now = Date.now();
+    const membership = {
+      liveIncludeWaiting: zaicodeLiveIncludeWaiting,
+      liveHoldMs: zaicodeLiveHoldMs,
+      liveRemainInPosition: zaicodeLiveRemainInPosition,
+    };
+    const episodes = advanceZaicodeLiveEpisodes(
+      zaicodeLiveEpisodesRef.current,
+      [...byKey.keys()],
+      (key) => isZaicodeProjectLiveNow(byKey.get(key), membership, now),
+      (key) => {
+        const live = byKey.get(key);
+        return live && live.since > 0 ? live.since : (live?.lastActivityAt ?? 0);
+      },
+      now,
+    );
+    zaicodeLiveEpisodesRef.current = episodes;
+    for (const [key, live] of byKey) {
+      const liveSince = episodes.get(key);
+      if (liveSince !== undefined) byKey.set(key, { ...live, liveSince });
+    }
     return { byKey, all };
   }, [
     workspaceTaskLists.groups,
@@ -836,6 +865,9 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
     zaicodeStoredTodos,
     zaicodeStallNow,
     zaicodeLiveRuns,
+    zaicodeLiveIncludeWaiting,
+    zaicodeLiveHoldMs,
+    zaicodeLiveRemainInPosition,
   ]);
   useEffect(() => {
     if (zaicodeMode) publishZaicodeRunningSessions(zaicodeProjectLive.all);

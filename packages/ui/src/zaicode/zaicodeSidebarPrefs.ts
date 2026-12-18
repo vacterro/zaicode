@@ -513,6 +513,13 @@ export interface ZaicodeProjectLive {
    * SRC-058: from the run clock, never the session's createdAt.
    */
   since: number;
+  /**
+   * When this project's current LIVE episode began (ms; absent = unknown).
+   * While the project stays LIVE (including the hold after it finishes) the
+   * start does not move: a project that starts working enters with a newer
+   * start and rises, and nothing reorders on every activity tick.
+   */
+  liveSince?: number;
 }
 
 export function projectLiveOf(
@@ -561,6 +568,66 @@ export function projectLiveOf(
 
 export type ZaicodeProjectSectionGroup = ZaicodeSlotGroup | "LIVE";
 
+/** What makes a project count as LIVE right now: running, waiting, held or kept. */
+export type ZaicodeLiveMembershipPrefs = Pick<
+  ZaicodeSidebarPrefs,
+  "liveIncludeWaiting" | "liveHoldMs" | "liveRemainInPosition"
+>;
+
+/** Whether `live` counts as LIVE under `prefs` at `now`. */
+export function isZaicodeProjectLiveNow(
+  live: ZaicodeProjectLive | undefined,
+  prefs: ZaicodeLiveMembershipPrefs,
+  now: number = Date.now(),
+): boolean {
+  if (!live) return false;
+  if (live.running > 0 || (prefs.liveIncludeWaiting && live.waiting > 0)) return true;
+  // SRC-060 "Remain in position": once a project has been live, the grace hold
+  // never expires for it, so a finished project keeps its LIVE rank instead of
+  // dropping back down the hierarchy. Bounded by the project count.
+  if (prefs.liveRemainInPosition && live.lastActivityAt > 0) return true;
+  // Grace hold: recently live stays live (0 disables).
+  return (
+    prefs.liveHoldMs > 0 &&
+    live.lastActivityAt > 0 &&
+    now - live.lastActivityAt < prefs.liveHoldMs
+  );
+}
+
+/**
+ * Operator report 2026-12-18: with LIVE on, projects changed position every
+ * half second; they should only move up and not change places so often.
+ *
+ * Last activity (`lastActivityAt`) advances with every streamed progress
+ * event, so ranking LIVE rows by it reshuffled them many times a second while
+ * several projects worked at once. A LIVE episode start changes only when a
+ * project becomes live again: a project that starts working enters with a
+ * newer start and rises, and keeps its place while it stays LIVE -- including
+ * the grace hold after it finishes -- so nothing else reorders on activity
+ * ticks. `startedAt` is the project's working-streak start when known; a
+ * missing or future value falls back to `now`.
+ */
+export function advanceZaicodeLiveEpisodes<K>(
+  previous: ReadonlyMap<K, number>,
+  keys: readonly K[],
+  isLive: (key: K) => boolean,
+  startedAt: (key: K) => number,
+  now: number = Date.now(),
+): Map<K, number> {
+  const next = new Map<K, number>();
+  for (const key of keys) {
+    if (!isLive(key)) continue;
+    const kept = previous.get(key);
+    if (kept !== undefined) {
+      next.set(key, kept);
+      continue;
+    }
+    const start = startedAt(key);
+    next.set(key, start > 0 && start <= now ? start : now);
+  }
+  return next;
+}
+
 /**
  * Orders project keys into sidebar sections. Pure: the sidebar passes keys in
  * their manual order plus each key's slot and live state.
@@ -591,21 +658,7 @@ export function orderZaicodeProjectSections<K extends string>(
 ): { group: ZaicodeProjectSectionGroup | null; keys: K[] }[] {
   const { prefs, liveOf } = options;
   const now = options.now ?? Date.now();
-  const isLive = (key: K) => {
-    const live = liveOf(key);
-    if (!live) return false;
-    if (live.running > 0 || (prefs.liveIncludeWaiting && live.waiting > 0)) return true;
-    // SRC-060 "Remain in position": once a project has been live, the grace hold
-    // never expires for it, so a finished project keeps its LIVE rank instead of
-    // dropping back down the hierarchy. Bounded by the project count.
-    if (prefs.liveRemainInPosition && live.lastActivityAt > 0) return true;
-    // Grace hold: recently live stays live (0 disables).
-    return (
-      prefs.liveHoldMs > 0 &&
-      live.lastActivityAt > 0 &&
-      now - live.lastActivityAt < prefs.liveHoldMs
-    );
-  };
+  const isLive = (key: K) => isZaicodeProjectLiveNow(liveOf(key), prefs, now);
   const liveRank = (key: K): number => {
     const live = liveOf(key);
     if (!live) return 0;
@@ -615,7 +668,12 @@ export function orderZaicodeProjectSections<K extends string>(
       case "closest":
         return live.ratio;
       default:
-        return live.lastActivityAt;
+        // The LIVE episode start, not the last activity tick: `lastActivityAt`
+        // advances with every progress event and re-sorted LIVE rows several
+        // times a second. Fall back to the working-streak start, then recency
+        // for fixtures/hosts that carry no episode start.
+        if (live.liveSince !== undefined && live.liveSince > 0) return live.liveSince;
+        return live.since > 0 ? live.since : live.lastActivityAt;
     }
   };
   let ordered = [...keys];
