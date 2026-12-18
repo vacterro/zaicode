@@ -67,13 +67,16 @@ export function mapTaskOutcomeToZaicodeJobStatus(
 
 export const ZAICODE_JOB_DEFAULT_PRIORITY = 0;
 
-/** 保守且可配置的并发上限（handoff M9）；并发计数只来自存储，不来自 UI。 */
-export const ZAICODE_JOB_CONCURRENCY_DEFAULT = 1;
-export const ZAICODE_JOB_CONCURRENCY_MAX = 4;
-
 /** 全局工作者并发上限：跨工作区总并发预算（Quick3 工厂支持多项目并行审计）。 */
 export const ZAICODE_JOB_GLOBAL_CONCURRENCY_DEFAULT = 4;
 export const ZAICODE_JOB_GLOBAL_CONCURRENCY_MAX = 16;
+
+/**
+ * Per-workspace user ceiling. Automatic dispatch also applies the live CPU/RAM/process-derived
+ * capacity, so this value does not force the scheduler to keep this many workers running.
+ */
+export const ZAICODE_JOB_CONCURRENCY_DEFAULT = 1;
+export const ZAICODE_JOB_CONCURRENCY_MAX = ZAICODE_JOB_GLOBAL_CONCURRENCY_MAX;
 /** Reserved for the Director's private, durable A3 conversation in each workspace. */
 export const DIRECTOR_AUDIT_SESSION_PREFIX = "director-a3-";
 export function isDirectorAuditSession(sessionId: string): boolean {

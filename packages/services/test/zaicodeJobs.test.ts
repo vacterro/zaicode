@@ -372,9 +372,11 @@ test("ZAICODE job queue: concurrency gate is storage-backed and configurable", a
     assert.equal(pumpedAgain[0]?.id, second.id);
     assert.notEqual(pumpedAgain[0]?.id, first.id);
 
-    // 上限可配置且被钳制在保守范围内。
-    assert.equal(await harness.jobService.setMaxConcurrency(99), 4);
-    assert.equal(await harness.jobService.getMaxConcurrency(), 4);
+    // Per-workspace setting is a ceiling; adaptive dispatch may run fewer jobs from live host capacity.
+    assert.equal(await harness.jobService.setMaxConcurrency(8), 8);
+    assert.equal(await harness.jobService.getMaxConcurrency(), 8);
+    assert.equal(await harness.jobService.setMaxConcurrency(99), 16);
+    assert.equal(await harness.jobService.getMaxConcurrency(), 16);
     assert.equal(await harness.jobService.setMaxConcurrency(0), 1);
   } finally {
     await harness.dispose();
