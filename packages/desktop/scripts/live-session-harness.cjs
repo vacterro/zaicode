@@ -243,6 +243,7 @@ module.exports = {
   open,
   openLastSession,
   power,
+  setComposerToggle,
   startModel,
   stopButton,
   trustCli,
