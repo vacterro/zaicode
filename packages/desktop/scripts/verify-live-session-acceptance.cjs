@@ -338,7 +338,10 @@ async function main() {
   const ctx = { profile, project, model: null, app: null };
   let failure = null;
   try {
-    const model = await startModel((text, request) => plan.script?.(text, Object.assign(request, { project })), { verdict: plan.verdict });
+    const model = await startModel((text, request) => plan.script?.(text, Object.assign(request, { project })), {
+      verdict: plan.verdict,
+      verdictDelayMs: plan.verdictDelayMs,
+    });
     ctx.model = model;
     writeStubProviderConfig(profile, model.baseUrl);
     await Promise.race([

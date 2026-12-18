@@ -147,6 +147,57 @@ async function restartPhase(ctx) {
 
 const goalScript = (text) => (text.includes("ACC-GOAL") ? { stream: 400 } : null);
 
+const SLOW_VERIFIER_DELAY_MS = 135_000;
+
+// T41: a slow completion verifier used to be cut at 120 s and reported as cancelled.
+// The stub holds its verdict past that old cutoff; the runtime must still accept the
+// answer and record the verification as completed, not cancelled.
+async function slowVerifierPhase(ctx) {
+  const { profile, project, model } = ctx;
+  ctx.app = await open(profile, project);
+  const { page } = ctx.app;
+  await turn(page, model, () => submitTurn(page, "ACC-SETUP hello"), "setup turn");
+  const from = model.requests.length;
+  await typeAndSend(page, "/goal ACC-GOAL slow completion check");
+  const verifier = await until("the completion verifier asks the model",
+    () => model.requests.slice(from).find((request) => request.verifier), 120_000);
+  const answered = await until("the slow completion verifier answers",
+    () => (verifier.answeredAt ? verifier : null), SLOW_VERIFIER_DELAY_MS + 60_000);
+  const waitedMs = answered.answeredAt - answered.at;
+  const done = await until("the completion verifier records a completed check", () => {
+    const { DatabaseSync } = require("node:sqlite");
+    const db = new DatabaseSync(path.join(profile, ".zcode", "cli", "db", "db.sqlite"), { readOnly: true });
+    try {
+      const entries = db.prepare(
+        "SELECT time_created AS at, data FROM session_entry WHERE type = 'target_completion_verification' ORDER BY time_created",
+      ).all().map((row) => ({ at: row.at, payload: JSON.parse(row.data).payload })).filter((entry) => entry.payload);
+      const started = entries.find((entry) => entry.payload.status === "started");
+      const completed = entries.find((entry) => entry.payload.status === "completed");
+      if (!started || !completed) return null;
+      const cancelledBefore = entries.some((entry) =>
+        entry.payload.status === "cancelled" && entry.at <= completed.at && entry.payload.verificationId === completed.payload.verificationId);
+      return { started, completed, cancelledBefore, entries };
+    } finally {
+      db.close();
+    }
+  }, 90_000);
+  const eventMs = done.completed.at - done.started.at;
+  const verification = done.completed.payload.verification ?? {};
+  check(
+    "T41 a completion check slower than 120 s answers and is recorded completed, not cancelled",
+    waitedMs > 120_000 && waitedMs < 600_000 && eventMs > 120_000 &&
+      !done.cancelledBefore && String(verification.reason ?? "").includes("The slow fixture answered."),
+    {
+      waitedMs,
+      eventMs,
+      verifierAt: answered.at,
+      answeredAt: answered.answeredAt,
+      statuses: done.entries.map((entry) => entry.payload.status),
+      verification,
+    },
+  );
+}
+
 const goalPhases = {
   goal: { run: goalPhase, script: goalScript },
   restart: {
@@ -154,6 +205,13 @@ const goalPhases = {
     script: goalScript,
     // The goal is unfinished after every turn, so it goes on to a next one.
     verdict: { passed: false, reason: "The fixture is not finished yet.", nextAction: "Finish the fixture." },
+  },
+  "slow-verifier": {
+    run: slowVerifierPhase,
+    script: goalScript,
+    verdict: { passed: true, reason: "The slow fixture answered." },
+    verdictDelayMs: SLOW_VERIFIER_DELAY_MS,
+    timeoutMs: 6 * 60_000,
   },
 };
 
