@@ -5,6 +5,7 @@ import {
   type HookSourceKind,
   type HookMatcherConfig,
 } from "@zcode/contracts";
+import { isManagedSaipenHook } from "@zcode/shared/node";
 import { resolveWorkspaceHookMaxOutputBytes } from "@zcode/shared/workspace-hook-discovery";
 import { expandPluginVariables, resolveHookTimeoutMs } from "./configured-runner-input.js";
 import { createHookExecutionDescriptor } from "./display-metadata.js";
@@ -94,6 +95,7 @@ function createWorkspaceHookRegistrations(
         matcherIndex: entry.matcherIndex,
         maxOutputBytes: entry.resolvedMaxOutputBytes,
         options,
+        retrySessionStartOnFailure: entry.event === HookEventName.SessionStart && isManagedSaipenHook(entry),
         source: `project.${entry.reviewItemId}`,
         sourceKind: "project",
         timeoutMs: entry.resolvedTimeoutMs,
@@ -136,6 +138,7 @@ function createHookRegistration(input: {
   matcherIndex: number;
   maxOutputBytes: number;
   options: ConfiguredHookRunnerOptions;
+  retrySessionStartOnFailure?: boolean;
   source: string;
   sourceKind: HookSourceKind;
   timeoutMs: number;
@@ -168,6 +171,7 @@ function createHookRegistration(input: {
     event: input.event,
     matcher: input.matcher,
     ...(isSaipenHook(input.hook) ? { saipen: true } : {}),
+    ...(input.retrySessionStartOnFailure ? { retrySessionStartOnFailure: true } : {}),
     source: input.source,
     sourceKind: input.sourceKind,
     timeoutMs: input.timeoutMs,

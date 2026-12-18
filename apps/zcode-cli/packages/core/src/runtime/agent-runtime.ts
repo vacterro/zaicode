@@ -64,6 +64,7 @@ import type {
   ContextBuildResult,
   ContextSourceSnapshot,
   ExecutionShellSelection,
+  HookRegistration,
   HookRunner,
   TurnId,
 } from "./deps.js";
@@ -230,7 +231,8 @@ export class AgentRuntime {
   private backgroundTaskNotificationSealReason?: "subagent_terminal" | "subagent_cancelled";
   private pendingModelChangeTimeline?: PendingModelChangeTimeline;
   private sessionStartHookRan = false;
-  private pendingSessionStartSource?: "clear" | "compact" | "resume";
+  private pendingSessionStartSource?: "startup" | "clear" | "compact" | "resume";
+  private pendingSessionStartHooks?: readonly HookRegistration[];
   private sessionTitleGenerationAttempted = false;
   private agentTelemetry: RuntimeTelemetryFacade;
 

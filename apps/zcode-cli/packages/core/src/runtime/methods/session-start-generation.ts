@@ -26,11 +26,12 @@ export type SessionContextGenerationSource = "clear" | "compact" | "resume";
 
 /** The conversation was rebuilt without its SessionStart context: the next run delivers it again. */
 export function beginSessionContextGeneration(
-  runtime: Pick<AgentRuntimeInternal, "sessionStartHookRan" | "pendingSessionStartSource">,
+  runtime: Pick<AgentRuntimeInternal, "sessionStartHookRan" | "pendingSessionStartSource" | "pendingSessionStartHooks">,
   source: SessionContextGenerationSource,
 ): void {
   runtime.sessionStartHookRan = false;
   runtime.pendingSessionStartSource = source;
+  runtime.pendingSessionStartHooks = undefined;
 }
 
 const SESSION_START_CONTEXT_HEADER = lifecycleHookContextHeader(HookEventName.SessionStart);

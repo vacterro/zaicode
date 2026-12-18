@@ -57,6 +57,7 @@ export class InMemoryHookRunner implements HookRunner {
     const matchingHooks = this.hooks.filter(
       (hook) =>
         hook.event === input.hookEventName &&
+        (options.sessionStartRetry?.includes(hook) ?? true) &&
         !(saipenOff && hook.saipen) &&
         matchesAnyHookMatcher(options, hook.matcher),
     );
@@ -159,6 +160,7 @@ export class InMemoryHookRunner implements HookRunner {
         });
         continue;
       }
+      let callbackCompleted = false;
       try {
         const callbackResult = await this.runCallbackWithTimeout(
           hook,
@@ -166,6 +168,7 @@ export class InMemoryHookRunner implements HookRunner {
           runtimeIndex,
           options.signal,
         );
+        callbackCompleted = true;
         const { output, diagnostics } = unwrapHookCallbackResult(callbackResult); const durationMs = Date.now() - startedAt;
         const processed = processHookOutput(input.hookEventName, output); mergeHookRunResult(result, processed);
         if (hook.saipen && input.hookEventName === HookEventName.Stop && processed.stopShouldContinue === true) result.saipenStopContinue = true;
@@ -214,6 +217,9 @@ export class InMemoryHookRunner implements HookRunner {
           },
         );
       } catch (error) {
+        if (!callbackCompleted && hook.retrySessionStartOnFailure && input.hookEventName === HookEventName.SessionStart) {
+          (result.failedSessionStartHooks ??= []).push(hook);
+        }
         const durationMs = Date.now() - startedAt;
         const outcome = resolveHookFailureOutcome(error);
         const errorMessage = sanitizeHookDisplayText(readHookErrorMessage(error));

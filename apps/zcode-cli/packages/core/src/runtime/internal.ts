@@ -16,6 +16,7 @@ import type {
   ContextSourceSnapshot,
   ExecutionPort,
   FileSystemPort,
+  HookRegistration,
   HookRunner,
   ImageProcessorPort,
   PdfDocumentPort,
@@ -150,7 +151,8 @@ export interface AgentRuntimeInternal
   pendingModelChangeTimeline?: PendingModelChangeTimeline;
   sessionStartHookRan: boolean;
   /** T44: why the current context generation began, until its SessionStart runs. */
-  pendingSessionStartSource?: "clear" | "compact" | "resume";
+  pendingSessionStartSource?: "startup" | "clear" | "compact" | "resume";
+  pendingSessionStartHooks?: readonly HookRegistration[];
   sessionTitleGenerationAttempted: boolean;
   agentTelemetry: RuntimeTelemetryFacade;
 }

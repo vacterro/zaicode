@@ -15,6 +15,7 @@ import {
 } from "@zcode/contracts";
 import { SqliteSessionStore } from "@zcode/adapters";
 import { AgentRuntime } from "../../core/src/runtime/agent-runtime.js";
+import { InMemoryHookRunner } from "../../core/src/hooks/runner.js";
 import {
   withSessionStartAfterCompaction,
   withoutSessionStartHookContext,
@@ -258,6 +259,65 @@ test("T44: a failing SessionStart hook after compaction is logged, a cancelled o
   await turnStart(runtime, sessionId);
   assert.deepEqual(hooks.sources, ["compact", "compact", "compact", "compact"]);
   assert.equal(briefs(runtime).length, 1, "pre-review: a cut-off run left the generation without a brief");
+});
+
+test("T44: the real runner retries a failed managed brief without repeating other hooks", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "zcode-t44-brief-retry-"));
+  const sessionId = createSessionId("sess_t44_brief_retry");
+  const store = await storeWithOneExchange(dir, sessionId, 1);
+  t.after(() => {
+    store.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  let projectCalls = 0;
+  let admitted = true;
+  let unavailable = true;
+  const sources: string[] = [];
+  const runner = new InMemoryHookRunner({ hooks: [
+    {
+      event: "SessionStart",
+      callback() {
+        projectCalls++;
+        return { additionalContext: "PROJECT-HOOK" };
+      },
+    },
+    {
+      event: "SessionStart",
+      matcher: "compact",
+      saipen: true,
+      retrySessionStartOnFailure: true,
+      admission: () => ({ allowed: admitted }),
+      callback(input) {
+        sources.push(input.source ?? "missing");
+        if (unavailable) throw new Error("temporarily unavailable");
+        return { additionalContext: "SAIPEN-BRIEF" };
+      },
+    },
+  ] });
+  const runtime = runtimeWith(dir, sessionId, store, runner);
+  const compact = withSessionStartAfterCompaction(fakeCompaction(runtime));
+  const trace = createRootTraceContext(sessionId);
+  const first = await compact.call(runtime, undefined, trace, [], {});
+  assert.match(briefsIn(first.entries).join("\n"), /PROJECT-HOOK/);
+  assert.doesNotMatch(briefsIn(first.entries).join("\n"), /SAIPEN-BRIEF/);
+
+  unavailable = false;
+  await turnStart(runtime, sessionId);
+  await turnStart(runtime, sessionId);
+  assert.deepEqual(sources, ["compact", "compact"]);
+  assert.equal(projectCalls, 1);
+  const contexts = briefs(runtime).join("\n");
+  assert.equal(contexts.match(/PROJECT-HOOK/g)?.length, 1);
+  assert.equal(contexts.match(/SAIPEN-BRIEF/g)?.length, 1);
+
+  unavailable = true;
+  await compact.call(runtime, undefined, trace, [], {});
+  unavailable = false;
+  admitted = false;
+  await turnStart(runtime, sessionId);
+  assert.deepEqual(sources, ["compact", "compact", "compact"], "the retry rechecks admission");
+  assert.equal(projectCalls, 2);
+  assert.doesNotMatch(briefs(runtime).join("\n"), /SAIPEN-BRIEF/);
 });
 
 test("T44: only the SessionStart entry is dropped from what a compaction keeps", () => {

@@ -61,6 +61,8 @@ export interface HookRegistration {
   matcher?: string;
   /** T-815: this hook runs SAIPEN and stays silent while SAIPEN is switched off. */
   saipen?: boolean;
+  /** The managed SAIPEN brief can be retried after a callback failure. */
+  retrySessionStartOnFailure?: boolean;
   source?: string;
   sourceKind?: HookSourceKind;
   timeoutMs?: number;
@@ -70,10 +72,12 @@ export interface HookRunOptions {
   matchValue?: string;
   matchValues?: readonly string[];
   signal?: AbortSignal;
+  sessionStartRetry?: readonly HookRegistration[];
 }
 
 export interface HookRunResult {
   additionalContexts: string[];
+  failedSessionStartHooks?: HookRegistration[];
   blockRequested?: boolean;
   hookPermissionDecisionReason?: string;
   permissionBehavior?: HookPermissionDecision;

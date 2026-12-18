@@ -36,7 +36,7 @@ export async function runSessionStartHooks(
 
   const selectedModel = model ?? this.getSessionModelSelection();
   try {
-    return await this.hookRunner.run(
+    const result = await this.hookRunner.run(
       {
         agentName: this.config.agentName,
         cwd: this.workingDirectory,
@@ -49,12 +49,18 @@ export async function runSessionStartHooks(
         traceId: traceContext.traceId,
         turnId: traceContext.turnId,
       },
-      { matchValue: effectiveSource, signal },
+      { matchValue: effectiveSource, signal, sessionStartRetry: this.pendingSessionStartHooks },
     );
+    this.pendingSessionStartHooks = result.failedSessionStartHooks;
+    if (this.pendingSessionStartHooks?.length) {
+      this.sessionStartHookRan = false;
+      this.pendingSessionStartSource = effectiveSource;
+    }
+    return result;
   } catch (error) {
     // A run cut off (a cancelled turn) delivered nothing: the next boundary owes it.
     this.sessionStartHookRan = false;
-    if (effectiveSource !== "startup") this.pendingSessionStartSource = effectiveSource;
+    this.pendingSessionStartSource = effectiveSource;
     throw error;
   }
 }
