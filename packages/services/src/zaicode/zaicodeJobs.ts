@@ -23,6 +23,11 @@ export interface ZaicodeJobExecutionRequest {
   agent: ZaicodeAgentDefinition;
   /** T52: the session an interrupted run of this job left; the run goes on in it. */
   continueSessionId?: string;
+  /**
+   * T52: the queue starts this run to recover a stopped one. With no session to continue it is a
+   * fresh worker (`job.recovery.strategy`), which gets the recorded failures.
+   */
+  recovering?: boolean;
   /** Persist the acquired session before sending input, including a fast terminal reply. */
   bindSession?: (sessionId: string) => Promise<void>;
 }

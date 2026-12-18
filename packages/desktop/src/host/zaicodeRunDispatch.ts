@@ -26,6 +26,7 @@ import {
   isZaicodeRawCommand,
   isZaicodeAuditJob,
   pickZaicodeFallbackRoute,
+  pickZaicodeIndependentFreeRoute,
   resolveProviderQuotaRoute,
   resolveZaicodRoutePlan,
   zaicodeChildInstructions,
@@ -34,6 +35,13 @@ import {
   withZaicodAuditToolPolicy,
 } from "@zcode/shared";
 import type { ZaicodeDelegationSpool } from "./zaicodeDelegationSpool.js";
+import { zaicodeJobRecoverySection } from "./zaicodeJobRecoveryPrompt.js";
+import {
+  buildZaicodeJobContinuationPrompt,
+  buildZaicodeJobPrompt,
+  RAW_REPLAY_HOLD,
+} from "./zaicodeJobPrompt.js";
+import { watchZaicodeRunRuntime } from "./zaicodeRunRuntimeWatch.js";
 import { watchProviderQuotaCircuit } from "./hostProviderQuotaCircuit.js";
 import { watchAuditInteractions } from "./zaicodeAuditInteractionGuard.js";
 import { clearDirectorAuditSessionContext } from "@zcode/services/node";
@@ -61,6 +69,8 @@ export interface ZaicodeTerminalOutcomeEvent {
   auditCampaignId?: string | null;
 }
 
+export { buildZaicodeJobContinuationPrompt, buildZaicodeJobPrompt } from "./zaicodeJobPrompt.js";
+
 interface ZaicodeRunDispatchDeps {
   /** 与 automation 相同的目标解析：远端 workspace 走远端 host，本地走 activeServices。 */
   resolveServices: (request: {
@@ -86,54 +96,6 @@ interface ZaicodeRunDispatchDeps {
   onTerminalOutcome?: (event: ZaicodeTerminalOutcomeEvent) => void;
 }
 
-/** 任务正文 = agent 指令 + 分隔线 + 任务标题与指令；不在队列层改写 agent 人格。 */
-export function buildZaicodeJobPrompt(input: {
-  jobId: string;
-  jobTitle: string;
-  jobInstructions: string;
-  agentInstructions: string;
-  /** Delegation or helper paragraph (T-10), appended after the task. */
-  delegationSection?: string;
-}): string {
-  // SRC-038 hit and go: an empty task runs `/goal cc all`; a slash command or a bare SAIPEN
-  // shortcut goes alone and first -- behind a persona paragraph it would be plain prose, and
-  // the SAIPEN operator template would file it as a new ticket.
-  const task = zaicodeJobTaskText(input.jobInstructions);
-  if (isZaicodeRawCommand(task)) return task;
-  const sections = [input.agentInstructions.trim()];
-  sections.push("---");
-  sections.push(`ZAICODE task ${input.jobId}: ${input.jobTitle}`.trim());
-  sections.push(task);
-  if (input.delegationSection) sections.push(input.delegationSection.trim());
-  return sections.filter((section) => section.length > 0).join("\n\n");
-}
-
-/**
- * T52: the prompt that continues an interrupted run in its own session. The session already holds
- * the task and what was done, so the model is told to check before it acts: nothing is done twice.
- * Raw commands have no durable goal generation on the job row. Automatic replay is held.
- */
-export function buildZaicodeJobContinuationPrompt(input: {
-  jobId: string;
-  jobTitle: string;
-  jobInstructions: string;
-  delegationSection?: string;
-}): string {
-  const task = zaicodeJobTaskText(input.jobInstructions);
-  if (isZaicodeRawCommand(task)) throw new Error(RAW_REPLAY_HOLD);
-  return [
-    `ZAICODE task ${input.jobId}: ${input.jobTitle}`.trim(),
-    "The previous run of this task stopped before it finished: the app closed, the worker stopped " +
-      "or its model ran out. Continue from where it stopped. First check what this session and the " +
-      "files already show as done, do not repeat finished steps, then finish the task and verify it.",
-    `The task, for reference:\n${task}`,
-    input.delegationSection?.trim() ?? "",
-  ]
-    .filter((section) => section.length > 0)
-    .join("\n\n");
-}
-
-const RAW_REPLAY_HOLD = "Raw command recovery held: original goal generation unavailable";
 type ZaicodeModelSelection = NonNullable<ReturnType<typeof resolveZaicodRoutePlan>["resolvedSelection"]>;
 
 /**
@@ -159,14 +121,14 @@ export function clampZaicodeReasoningLevel(
  */
 async function resolveZaicodeJobRoute(
   services: ServiceCollection,
-  { agent, job, continueSessionId }: ZaicodeJobExecutionRequest,
+  { agent, job, continueSessionId, recovering }: ZaicodeJobExecutionRequest,
 ): Promise<{
   selection: ZaicodeModelSelection | undefined;
   fallbackNote: string | null;
   hold: ZaicodeJobRouteHold | null;
 }> {
-  // 队列只持久化了会话，重放斜杠命令可能覆盖已替换的目标。
-  if (continueSessionId && isZaicodeRawCommand(zaicodeJobTaskText(job.instructions))) {
+  // 队列只持久化了会话，重放斜杠命令可能覆盖已替换的目标。新会话的恢复同样不重放。
+  if ((continueSessionId || recovering) && isZaicodeRawCommand(zaicodeJobTaskText(job.instructions))) {
     const hold = { until: Date.now() + 60_000, reason: RAW_REPLAY_HOLD };
     return { selection: undefined, fallbackNote: null, hold };
   }
@@ -210,14 +172,24 @@ async function resolveZaicodeJobRoute(
       ? { until: route.circuit.until, reason: `${note}; no eligible trusted free route` }
       : null;
   if (route.fallback) selection = route.selection;
+  // T52: the fresh start of a stalled job asks the other free model (DeepSeek <-> GLM).
+  const independent = recovering && job.recovery?.strategy === "fresh"
+    ? pickZaicodeIndependentFreeRoute(view, selection, { now: routingNow, requirements })
+    : null;
+  const switched = route.fallback || independent !== null;
+  let fallbackNote = route.fallback ? note : null;
+  if (independent) {
+    fallbackNote = `fresh start on an independent free model: ${independent.modelId} instead of ${selection.modelId}`;
+    selection = independent;
+  }
   const model = view?.providers
     .find((provider) => provider.providerId === selection!.providerId)
     ?.models.find((candidate) => candidate.modelId === selection!.modelId);
   const levels = model?.config?.optionSpecs?.reasoningLevel?.values;
-  selection = clampZaicodeReasoningLevel(selection, route.fallback && requirements.requiresReasoning
+  selection = clampZaicodeReasoningLevel(selection, switched && requirements.requiresReasoning
       ? levels?.filter((value) => !isThoughtLevelOff(value))
       : levels);
-  return { selection, fallbackNote: route.fallback ? note : null, hold };
+  return { selection, fallbackNote, hold };
 }
 
 export function createZaicodeJobExecutor(deps: ZaicodeRunDispatchDeps): ZaicodeJobExecutor {
@@ -417,45 +389,58 @@ export function createZaicodeJobExecutor(deps: ZaicodeRunDispatchDeps): ZaicodeJ
         })()
       : null;
 
+    const releaseRun = () => {
+      terminalSubscription?.dispose();
+      runtimeWatch?.dispose();
+      quotaCircuitWatch?.dispose();
+      auditInteractionGuard?.dispose();
+    };
+    const finishRun = (result: { outcome: "succeeded" | "failed" | "stopped"; error?: string }) => {
+      releaseRun();
+      deps.delegationSpool?.close(job.id);
+      void jobService!
+        .reportRunOutcome({
+          jobId: job.id,
+          runId,
+          attempt,
+          outcome: result.outcome,
+          ...(result.error ? { error: result.error } : {}),
+        })
+        .then((saved) => {
+          if (!saved || saved.runId !== runId || saved.attempt !== attempt ||
+              saved.status !== mapTaskOutcomeToZaicodeJobStatus(result.outcome)) return;
+          // 终态已持久化之后才通知审计层：队列里的终态才是准入证据，
+          // 运行时的回调不是。审计层失败也绝不回写队列。
+          deps.onTerminalOutcome?.({
+            jobId: job.id,
+            workspaceKey: job.workspaceKey,
+            workspacePath: job.workspacePath,
+            agentId: agent.id,
+            sessionId: taskId,
+            taskId: job.id,
+            outcome: result.outcome,
+            title: job.title,
+            isAuditJob: isZaicodeAuditJob(job.auditMetadata),
+            auditCampaignId: job.auditMetadata?.campaignId ?? null,
+          });
+        })
+        .catch((error: unknown) => {
+          deps.logWarn(`ZAICODE 终态回写失败: job=${job.id}`, error);
+        });
+    };
     const terminalSubscription = jobService
       ? taskService.onDynamicTaskTerminalOutcome(taskId)((result) => {
-        if (result.inputId !== traceId) return;
-        terminalSubscription?.dispose();
-        quotaCircuitWatch?.dispose();
-        auditInteractionGuard?.dispose();
-        deps.delegationSpool?.close(job.id);
-        void jobService
-          .reportRunOutcome({
-            jobId: job.id,
-            runId,
-            attempt,
-            outcome: result.outcome,
-            ...(result.error ? { error: result.error } : {}),
-          })
-          .then((saved) => {
-            if (!saved || saved.runId !== runId || saved.attempt !== attempt ||
-                saved.status !== mapTaskOutcomeToZaicodeJobStatus(result.outcome)) return;
-            // 终态已持久化之后才通知审计层：队列里的终态才是准入证据，
-            // 运行时的回调不是。审计层失败也绝不回写队列。
-            deps.onTerminalOutcome?.({
-              jobId: job.id,
-              workspaceKey: job.workspaceKey,
-              workspacePath: job.workspacePath,
-              agentId: agent.id,
-              sessionId: taskId,
-              taskId: job.id,
-              outcome: result.outcome,
-              title: job.title,
-              isAuditJob: isZaicodeAuditJob(job.auditMetadata),
-              auditCampaignId: job.auditMetadata?.campaignId ?? null,
-            });
-          })
-          .catch((error: unknown) => {
-            deps.logWarn(`ZAICODE 终态回写失败: job=${job.id}`, error);
-          });
-      })
+          if (result.inputId === traceId) finishRun(result);
+        })
       : undefined;
+    // T52: a runtime that dies mid-run sends no terminal for it: its death is this run's outcome.
+    const runtimeWatch = jobService && agentService
+      ? watchZaicodeRunRuntime(agentService, job, (error) => finishRun({ outcome: "failed", error }))
+      : null;
 
+    // T52: a recovery run hears what failed before it, ahead of the delegation paragraph.
+    const followUp = [zaicodeJobRecoverySection(job.recovery, !continued), delegationSection]
+      .filter((section): section is string => Boolean(section?.trim())).join("\n\n");
     try {
       await taskService.sendPrompt({
         taskId,
@@ -465,14 +450,14 @@ export function createZaicodeJobExecutor(deps: ZaicodeRunDispatchDeps): ZaicodeJ
               jobId: job.id,
               jobTitle: job.title,
               jobInstructions: job.instructions,
-              ...(delegationSection ? { delegationSection } : {}),
+              ...(followUp ? { delegationSection: followUp } : {}),
             })
           : buildZaicodeJobPrompt({
               jobId: job.id,
               jobTitle: job.title,
               jobInstructions: job.instructions,
               agentInstructions: agent.instructions,
-              ...(delegationSection ? { delegationSection } : {}),
+              ...(followUp ? { delegationSection: followUp } : {}),
             }),
         clientMode: "desktop-continuous",
         ...(resolvedSelection ? { modelSelection: resolvedSelection } : {}),
@@ -482,9 +467,7 @@ export function createZaicodeJobExecutor(deps: ZaicodeRunDispatchDeps): ZaicodeJ
       });
     } catch (error) {
       // 派发失败不会有终态回写来收口这条订阅，必须在这里放掉，否则每次失败都漏一个监听器。
-      terminalSubscription?.dispose();
-      quotaCircuitWatch?.dispose();
-      auditInteractionGuard?.dispose();
+      releaseRun();
       throw error;
     }
 

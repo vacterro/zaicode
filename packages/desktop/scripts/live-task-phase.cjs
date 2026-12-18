@@ -146,4 +146,4 @@ async function taskPhase(ctx) {
   check("T31 A3 Run starts it all the same", byHand.status === "completed" && storedAutopilot(profile) === "0", byHand);
 }
 
-module.exports = { taskPhase, taskScript };
+module.exports = { ENDED, addTask, addWorker, clickFree, jobsOf, rowButton, taskPhase, taskScript, withQueue };

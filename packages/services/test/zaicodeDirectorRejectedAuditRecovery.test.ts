@@ -175,7 +175,9 @@ test("D6 a hung settle defers the tick without duplicating the mutation", async 
   const env = deps(undefined, "running", "running", {
     projectState: "RUNNING",
     settle: () => never,
-    observationTimeoutMs: 15,
+    // The abandoned settle cools down for this long; the second tick must come inside it, also
+    // on a loaded machine (15 ms failed under the full suite).
+    observationTimeoutMs: 250,
   });
   const service = new ZaicodeAuditAutopilotService(env.deps);
   const first = await service.step("auto-1");

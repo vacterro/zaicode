@@ -1,5 +1,8 @@
 import { resolveZCodeAgentSpawnCwd } from "#src/zcode-agent/zcodeAgentSpawnCwd.js";
-import type { ZCodeAgentStorageStartupSnapshot } from "#src/zcode-agent/zcodeAgent.js";
+import type {
+  ZCodeAgentRuntimeUnavailableCause,
+  ZCodeAgentStorageStartupSnapshot,
+} from "#src/zcode-agent/zcodeAgent.js";
 /* eslint-disable max-lines -- zcodeAgentProcessManager 集中维护 agent 子进程启动、复用、超时回收和 runtime identity，拆分会扩大进程生命周期状态同步面 */
 import { spawn } from "node:child_process";
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
@@ -226,6 +229,7 @@ export interface ZCodeAgentRuntimeLifecycleEvent {
   workspaceKey: string;
   runtimeIdentity: ZCodeAgentRuntimeIdentity;
   state: "available" | "unavailable";
+  cause?: ZCodeAgentRuntimeUnavailableCause;
 }
 
 interface ZCodeAgentRuntimeIdentity {
@@ -668,7 +672,7 @@ export class ZCodeAgentProcessManager {
         idleTimeoutMs: this.idleTimeoutMs,
       });
       this.processesByWorkspaceKey.delete(workspaceKey);
-      this.reportRuntimeUnavailable(managed);
+      this.reportRuntimeUnavailable(managed, "idle-timeout");
       void this.cleanupManagedProcessWithRetry(
         managed,
         "idle-timeout",
@@ -702,7 +706,10 @@ export class ZCodeAgentProcessManager {
     };
   }
 
-  private reportRuntimeUnavailable(managed: ManagedZCodeAgentProcess): void {
+  private reportRuntimeUnavailable(
+    managed: ManagedZCodeAgentProcess,
+    cause: ZCodeAgentRuntimeUnavailableCause,
+  ): void {
     const workspaceKey = managed.runtimeIdentity.workspaceKey;
     if (
       this.availableRuntimeIdentityByWorkspaceKey.get(workspaceKey) !==
@@ -719,6 +726,7 @@ export class ZCodeAgentProcessManager {
       workspaceKey,
       runtimeIdentity: managed.runtimeIdentity,
       state: "unavailable",
+      cause,
     });
   }
 
@@ -1330,7 +1338,7 @@ export class ZCodeAgentProcessManager {
         pid: child.pid,
       });
       this.processesByWorkspaceKey.delete(workspaceKey);
-      this.reportRuntimeUnavailable(managed);
+      this.reportRuntimeUnavailable(managed, "request-timeout");
       // timeout 说明协议请求/响应链路已经不可信。旧实现只 reject 当前请求，
       // 但 child 仍未 exit，后续同 workspace 会继续复用坏 client 并反复超时。
       // 这里主动回收进程树，让下一次 getClient 重新拉起干净的 app-server。
@@ -1352,7 +1360,7 @@ export class ZCodeAgentProcessManager {
       if (wasActiveClient) {
         this.processesByWorkspaceKey.delete(workspaceKey);
       }
-      this.reportRuntimeUnavailable(managed);
+      this.reportRuntimeUnavailable(managed, "protocol-close");
       if (this.ownedProcesses.has(managed)) {
         // 根 child 的 exit 不等于同组 MCP 后代已退出。即使 protocol close
         // 来自根进程退出，也必须按原进程组完成幂等回收后才能释放 Host 所有权。
@@ -1427,7 +1435,7 @@ export class ZCodeAgentProcessManager {
     if (managed) {
       // restartWorkspaceProcess 只应回收当前 workspace 的 agent。
       // 不能复用 disposeAll，否则会把整个 manager 标记为已关闭，后续首发/预热无法重新拉起。
-      this.reportRuntimeUnavailable(managed);
+      this.reportRuntimeUnavailable(managed, "workspace-dispose");
       await this.cleanupManagedProcessWithRetry(
         managed,
         "workspace-dispose",
@@ -1464,7 +1472,7 @@ export class ZCodeAgentProcessManager {
     this.abortAllPendingStarts();
     for (const managed of this.ownedProcesses) {
       this.recordTerminationIntent(managed, "manager-dispose");
-      this.reportRuntimeUnavailable(managed);
+      this.reportRuntimeUnavailable(managed, "manager-dispose");
       managed.client.dispose();
     }
     this.processesByWorkspaceKey.clear();
@@ -1481,7 +1489,7 @@ export class ZCodeAgentProcessManager {
 
     const managedProcesses = [...this.ownedProcesses];
     for (const managed of managedProcesses) {
-      this.reportRuntimeUnavailable(managed);
+      this.reportRuntimeUnavailable(managed, "manager-dispose");
     }
     this.processesByWorkspaceKey.clear();
     this.startingByWorkspaceKey.clear();

@@ -120,6 +120,72 @@ export const zaicodeJobAuditMetadataSchema = z
 
 export type ZaicodeJobAuditMetadata = z.infer<typeof zaicodeJobAuditMetadataSchema>;
 
+/**
+ * T52: how the next recovery run of a queue job is made. `resume` goes on in the job's own
+ * session; `evidence` goes on in it with the recorded failures and the order to change the
+ * approach; `fresh` hands the task to a new worker (new session) that diagnoses independently.
+ */
+export const ZAICODE_JOB_RECOVERY_STRATEGIES = ["resume", "evidence", "fresh"] as const;
+export const zaicodeJobRecoveryStrategySchema = z.enum(ZAICODE_JOB_RECOVERY_STRATEGIES);
+export type ZaicodeJobRecoveryStrategy = z.infer<typeof zaicodeJobRecoveryStrategySchema>;
+
+/** Recent stopped runs the ledger keeps, newest last. */
+export const ZAICODE_JOB_RECOVERY_FAILURES_KEPT = 8;
+export const ZAICODE_JOB_RECOVERY_DELEGATED_KEPT = 64;
+
+export const zaicodeJobRecoveryFailureSchema = z
+  .object({
+    runId: z.string().trim().min(1),
+    attempt: z.number().int().nonnegative(),
+    at: z.number(),
+    /** crash: the worker failed; interrupted: the app died under it; external: provider or route. */
+    kind: z.enum(["crash", "interrupted", "external"]),
+    /** The error with ids, timestamps and long numbers removed: equal signatures are the same failure. */
+    signature: z.string(),
+    error: z.string(),
+    strategy: zaicodeJobRecoveryStrategySchema,
+    sessionId: z.string().trim().min(1).optional(),
+  })
+  .strict();
+
+export type ZaicodeJobRecoveryFailure = z.infer<typeof zaicodeJobRecoveryFailureSchema>;
+
+/**
+ * T52: the recovery ledger of one queue job. Progress is only what the host verified itself:
+ * trusted gates that failed before and pass now, and delegated work that completed. Run time,
+ * heartbeats, tokens, tool calls and file changes are never progress.
+ */
+export const zaicodeJobRecoverySchema = z
+  .object({
+    /** The last run this ledger has absorbed; every stopped run is absorbed once. */
+    runId: z.string().trim().min(1).optional(),
+    /** Failed runs (crash, interrupted) since the last verified progress; picks the strategy. */
+    stall: z.number().int().nonnegative(),
+    /** External stops (provider, route) since the last verified progress; only slows retries. */
+    external: z.number().int().nonnegative(),
+    strategy: zaicodeJobRecoveryStrategySchema,
+    failures: z.array(zaicodeJobRecoveryFailureSchema).max(ZAICODE_JOB_RECOVERY_FAILURES_KEPT),
+    /**
+     * The best result of each trusted gate since the job's first measurement, keyed by gate id
+     * and command: true once it passed in a run that broke none that passed before.
+     */
+    gates: z.record(z.string(), z.boolean()).optional(),
+    /** Signatures of delegated tasks already counted as progress: the same task never counts twice. */
+    delegated: z.array(z.string()).max(ZAICODE_JOB_RECOVERY_DELEGATED_KEPT).optional(),
+    progress: z
+      .object({ at: z.number(), runId: z.string().trim().min(1), evidence: z.array(z.string()).max(8) })
+      .strict()
+      .optional(),
+    /** Every strategy was spent without progress: the job waits for a change of the project. */
+    parked: z
+      .object({ at: z.number(), reason: z.string(), revision: z.string().nullable() })
+      .strict()
+      .optional(),
+  })
+  .strict();
+
+export type ZaicodeJobRecovery = z.infer<typeof zaicodeJobRecoverySchema>;
+
 export const zaicodeJobSchema = z
   .object({
     id: z.string().trim().min(1),
@@ -156,6 +222,8 @@ export const zaicodeJobSchema = z
     delegation: zaicodeJobDelegationSchema.optional(),
     actualModelSelection: modelSelectionSchema.optional(),
     auditMetadata: zaicodeJobAuditMetadataSchema.optional(),
+    /** T52: recovery ledger of a queue-owned job (absent until a run of it stopped). */
+    recovery: zaicodeJobRecoverySchema.optional(),
   })
   .strict();
 

@@ -16,6 +16,7 @@ import { ZAICODE_DELEGATION_MIGRATION_SQL } from "#src/session/tasksDatabase/zai
 import { ZAICODE_HOME_QUERY_MIGRATION_SQL } from "#src/session/tasksDatabase/zaicode-home-query-v9.js";
 import { ZAICODE_STATS_PROGRESS_MIGRATION_SQL } from "#src/session/tasksDatabase/zaicode-stats-progress-v10.js";
 import { ZAICODE_AUDIT_METADATA_MIGRATION_SQL } from "#src/session/tasksDatabase/zaicode-audit-metadata-v11.js";
+import { ZAICODE_JOB_RECOVERY_MIGRATION_SQL } from "#src/session/tasksDatabase/zaicode-job-recovery-v12.js";
 
 // 冻结历史列声明，不能以实时 Repo/schema 代替，否则新版构建会改变已应用 checksum。
 const columns = [
@@ -104,6 +105,10 @@ const definitions = [
     id: "0011_zaicode_audit_metadata",
     checksumInput: [ZAICODE_AUDIT_METADATA_MIGRATION_SQL],
   },
+  {
+    id: "0012_zaicode_job_recovery",
+    checksumInput: [ZAICODE_JOB_RECOVERY_MIGRATION_SQL],
+  },
 ] as const;
 
 export function runTasksDatabaseMigrations(
@@ -164,7 +169,8 @@ export function runTasksDatabaseMigrations(
         db.exec(ZAICODE_DELEGATION_MIGRATION_SQL);
       else if (migration.id === "0009_zaicode_home_query") db.exec(ZAICODE_HOME_QUERY_MIGRATION_SQL);
       else if (migration.id === "0010_zaicode_stats_progress") db.exec(ZAICODE_STATS_PROGRESS_MIGRATION_SQL);
-      else db.exec(ZAICODE_AUDIT_METADATA_MIGRATION_SQL);
+      else if (migration.id === "0011_zaicode_audit_metadata") db.exec(ZAICODE_AUDIT_METADATA_MIGRATION_SQL);
+      else db.exec(ZAICODE_JOB_RECOVERY_MIGRATION_SQL);
       migrationFacts.executedCount++;
       db.prepare("INSERT INTO tasks_schema_migration VALUES(?,?,?)").run(
         migration.id,

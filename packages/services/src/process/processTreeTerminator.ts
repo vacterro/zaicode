@@ -213,6 +213,21 @@ async function forceTerminateWindowsProcessTree(
     targets.add(child.pid);
   }
   await Promise.all([...targets].map((targetPid) => runWindowsTaskkill(targetPid, true, options)));
+  // Identity queries fail under heavy load, and then no PID may be signalled. The ChildProcess
+  // handle still names the live root without a PID lookup (TerminateProcess on its own handle),
+  // so a reused PID can never be hit: the root is ended through it instead of being left alive.
+  if (
+    unverifiedRootOnly &&
+    typeof child.kill === "function" &&
+    child.exitCode === null &&
+    child.signalCode === null
+  ) {
+    try {
+      child.kill("SIGKILL");
+    } catch (error) {
+      warn(options, `runtime root could not be ended through its handle pid=${child.pid}:`, error);
+    }
+  }
   const hasVerifiedRoot = currentIdentities.some((identity) => identity.pid === child.pid);
   return {
     identities: currentIdentities,

@@ -162,6 +162,7 @@ export type {
   ZCodeAgentInitializeResult,
   ZCodeAgentStorageStartupSnapshot,
   ZCodeAgentRuntimeLifecycleEvent,
+  ZCodeAgentRuntimeUnavailableCause,
   ZCodeAgentRuntimePolicy,
   ZCodeAgentReadSessionParams,
   ZCodeAgentResumeSessionParams,

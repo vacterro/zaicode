@@ -41,9 +41,16 @@ import type { ZaicodeJobRepo } from "./zaicodeJobRepo.js";
 import { cancelZaicodeJob, retainZaicodeCancellationFailure } from "./zaicodeJobCancellation.js";
 
 import {
+  absorbZaicodeRun,
+  describeZaicodeRecoverySpent,
   isZaicodeJobAutoRecoverable,
   isZaicodeQueueOwnedJob,
   isZaicodeRecoverableRunError,
+  isZaicodeRecoverySpent,
+  needsZaicodeRecoveryAbsorb,
+  resetZaicodeRecoveryForResume,
+  zaicodeDelegatedTaskSignature,
+  zaicodeRunStopKind,
   ZAICODE_JOB_RECOVERABLE_PREFIX,
 } from "./zaicodeJobRecovery.js";
 
@@ -51,6 +58,10 @@ const MAX_CONCURRENCY_SETTING_KEY = "max_concurrency_per_workspace";
 /** 自动驾驶：入队 / 完成 / 恢复后自动按并发上限派发；默认开启，"0" 关闭。 */
 const AUTO_RUN_SETTING_KEY = "auto_run";
 const HEARTBEAT_INTERVAL_MS = 30_000;
+/** How often a parked job's project is read for a change that justifies a new attempt. */
+const PARKED_CHECK_MS = 10 * 60_000;
+
+type ZaicodeGateResults = Record<string, boolean>;
 
 interface ZaicodeJobServiceDeps {
   repo: ZaicodeJobRepo;
@@ -67,6 +78,13 @@ interface ZaicodeJobServiceDeps {
   /** Optional batch capacity resolver; provides batch-level workerCapacity. */
   getBatchCapacity?: (batchId: string) => Promise<number | null | undefined> | number | null | undefined;
   readCapacity?: (running: number, age: number) => Promise<number>;
+  /**
+   * T52: run the project's trusted gates (`.zcode/audit-gates.json`) and say which pass; null when
+   * it has no usable gate set. The host runs them: a worker's word is never a gate result.
+   */
+  measureGates?: (workspacePath: string, signal: AbortSignal) => Promise<ZaicodeGateResults | null>;
+  /** T52: the project's current revision (Git HEAD); null when it has none. */
+  readWorkspaceRevision?: (workspacePath: string) => Promise<string | null>;
   now?: () => number;
   logger?: { warn(message: string, error?: unknown): void };
   onJobsChanged?: () => void;
@@ -90,6 +108,12 @@ export class ZaicodeJobService implements IZaicodeJobService {
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   private disposed = false;
   private dispatchFilter: ((job: ZaicodeJob) => boolean | Promise<boolean>) | null = null;
+  /** One gate measurement per project at a time; a stopped run waits for one that began after it. */
+  private readonly gateMeasurements = new Map<
+    string,
+    { startedAt: number; settled: boolean; gates: ZaicodeGateResults | null; abort: AbortController }
+  >();
+  private readonly parkedChecks = new Map<string, number>();
   private batchCapacityResolver: ((batchId: string) => Promise<number | null | undefined> | number | null | undefined) | null = null;
 
   constructor(private readonly deps: ZaicodeJobServiceDeps) {}
@@ -158,6 +182,9 @@ export class ZaicodeJobService implements IZaicodeJobService {
       clearInterval(this.heartbeatTimer);
       this.heartbeatTimer = null;
     }
+    // A gate run is a child process of this app: it must not outlive it.
+    for (const measurement of this.gateMeasurements.values()) measurement.abort.abort();
+    this.gateMeasurements.clear();
     // A process that is shutting down knows its own leases are dead. Releasing them here closes
     // the fast-restart hole SRC-161:W2-001 names: shutdown stops the terminal-event owner before
     // the runtime dies, so nothing writes a terminal outcome, and a lease that is still under
@@ -375,11 +402,13 @@ export class ZaicodeJobService implements IZaicodeJobService {
     // T252: 旧队列残留的 session 不代表恢复授权；仅接受明确的中断原因。
     const recovering = isZaicodeQueueOwnedJob(current) && (
       current.error === "interrupted_by_restart" || current.error === "interrupted_by_shutdown" ||
-      current.error?.startsWith(ZAICODE_JOB_RECOVERABLE_PREFIX)
+      current.error?.startsWith(ZAICODE_JOB_RECOVERABLE_PREFIX) === true
     );
-    const continueSessionId = recovering ? current.sessionId : undefined;
+    // T52: a fresh-worker strategy leaves the session that kept failing behind.
+    const continueSessionId =
+      recovering && current.recovery?.strategy !== "fresh" ? current.sessionId : undefined;
     if (executor?.routeHold) {
-      const hold = await executor.routeHold({ job: current, agent, continueSessionId })
+      const hold = await executor.routeHold({ job: current, agent, continueSessionId, recovering })
         .catch((error: unknown) => ({ reason: String(error) }));
       if (hold) {
         const note = recovering ? ZAICODE_JOB_RECOVERABLE_PREFIX + hold.reason : hold.reason;
@@ -428,6 +457,7 @@ export class ZaicodeJobService implements IZaicodeJobService {
         job: claimed,
         agent,
         continueSessionId,
+        recovering,
         bindSession: async (sessionId) => {
           this.assertActive();
           if (!(await this.deps.repo.attachSession({ jobId, runId, sessionId, now: this.now() }))) {
@@ -617,7 +647,10 @@ export class ZaicodeJobService implements IZaicodeJobService {
 
   async resume(jobId: string): Promise<ZaicodeJob | null> {
     await this.ensureRepoReady();
-    const job = await this.deps.repo.resumeBlocked(jobId, this.now());
+    const before = await this.deps.repo.get(jobId);
+    const recovery = before?.recovery ? resetZaicodeRecoveryForResume(before.recovery) : undefined;
+    const job = await this.deps.repo.resumeBlocked(jobId, this.now(), recovery);
+    if (job?.status === "queued") this.parkedChecks.delete(job.id);
     if (job && job.status === "queued") {
       this.emitChanged();
       this.autoPump(job.workspaceKey);
@@ -647,18 +680,124 @@ export class ZaicodeJobService implements IZaicodeJobService {
       this.log(`ZAICODE 队列回收了 ${reclaimed} 个无心跳 running 任务 -> blocked`);
       this.emitChanged();
     }
-    if (this.deps.getExecutor() && (await this.getAutoRun())) {
-      const disabled = await this.getDisabledWorkspaces();
-      this.assertActive();
-      for (const job of this.deps.repo.listInterruptedRuns()) {
-        if (isZaicodeWorkspaceDisabled(disabled, job.workspaceKey)) continue;
-        if (isZaicodeJobAutoRecoverable(job, this.now()) && this.deps.repo.requeueInterrupted(job, this.now())) {
+    await this.recoverStoppedRuns();
+    return reclaimed;
+  }
+
+  /**
+   * T52: the recovery owner's one pass over stopped runs. Each is absorbed into its ledger once
+   * (with what the host verified about it), a job whose strategies are spent is parked, one whose
+   * delay is over goes back to the queue, and a parked job whose project changed is reopened.
+   */
+  private async recoverStoppedRuns(): Promise<void> {
+    if (!this.deps.getExecutor() || !(await this.getAutoRun())) return;
+    const disabled = await this.getDisabledWorkspaces();
+    this.assertActive();
+    for (const job of this.deps.repo.listInterruptedRuns()) {
+      if (isZaicodeWorkspaceDisabled(disabled, job.workspaceKey)) continue;
+      await this.recoverStoppedRun(job);
+    }
+    await this.reopenChangedParkedRuns(disabled);
+    await this.pumpAll(true);
+  }
+
+  private async recoverStoppedRun(job: ZaicodeJob): Promise<void> {
+    let current = job;
+    if (needsZaicodeRecoveryAbsorb(current)) {
+      const kind = zaicodeRunStopKind(current.error);
+      let gates: ZaicodeGateResults | null = null;
+      if ((kind === "crash" || kind === "interrupted") && this.deps.measureGates) {
+        const measured = this.gatesMeasuredAfter(current.workspacePath, current.updatedAt);
+        if (!measured.ready) return;
+        gates = measured.gates;
+      }
+      const completedChildren = current.startedAt === undefined
+        ? []
+        : this.deps.repo.listCompletedChildTasks(current.id, current.startedAt).map(zaicodeDelegatedTaskSignature);
+      const recovery = absorbZaicodeRun(current, { gates, completedChildren }, this.now());
+      if (!this.deps.repo.writeRecovery(current, recovery)) return;
+      current = { ...current, recovery };
+      const progress = recovery.progress;
+      if (progress && progress.runId === current.runId)
+        this.log(`ZAICODE 队列: ${current.id} verified progress: ${progress.evidence.join("; ")}`);
+      if (isZaicodeRecoverySpent(recovery)) {
+        const reason = describeZaicodeRecoverySpent(recovery);
+        const revision = await this.readRevision(current.workspacePath);
+        const parked = { ...recovery, parked: { at: this.now(), reason, revision } };
+        if (this.deps.repo.parkWithoutProgress(current, parked, reason, this.now())) {
+          this.log(`ZAICODE 队列: ${current.id} ${reason}`);
           this.emitChanged();
         }
+        return;
       }
-      await this.pumpAll(true);
+      this.emitChanged();
     }
-    return reclaimed;
+    if (isZaicodeJobAutoRecoverable(current, this.now()) && this.deps.repo.requeueInterrupted(current, this.now())) {
+      this.emitChanged();
+    }
+  }
+
+  /** The project's gate results from a measurement that began after `stoppedAt`; starts one if needed. */
+  private gatesMeasuredAfter(
+    workspacePath: string,
+    stoppedAt: number,
+  ): { ready: true; gates: ZaicodeGateResults | null } | { ready: false } {
+    const existing = this.gateMeasurements.get(workspacePath);
+    if (existing && existing.startedAt >= stoppedAt) {
+      return existing.settled ? { ready: true, gates: existing.gates } : { ready: false };
+    }
+    if (existing && !existing.settled) return { ready: false };
+    const measurement = { startedAt: this.now(), settled: false, gates: null as ZaicodeGateResults | null, abort: new AbortController() };
+    this.gateMeasurements.set(workspacePath, measurement);
+    void this.deps.measureGates!(workspacePath, measurement.abort.signal)
+      .catch((error: unknown) => {
+        this.log(`ZAICODE 队列: gates of ${workspacePath} could not run`, error);
+        return null;
+      })
+      .then((gates) => {
+        measurement.gates = gates;
+        measurement.settled = true;
+        if (this.disposed) return;
+        // The runs that waited for this measurement go on now, not at the next heartbeat.
+        void this.recoverStoppedRuns().catch((error: unknown) => this.log("ZAICODE 队列恢复失败", error));
+      });
+    return { ready: false };
+  }
+
+  private async readRevision(workspacePath: string): Promise<string | null> {
+    if (!this.deps.readWorkspaceRevision) return null;
+    try {
+      return await this.deps.readWorkspaceRevision(workspacePath);
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * A parked job gets a new attempt when its project changed (a new commit): that attempt is no
+   * identical retry. A project without a revision waits for Resume.
+   */
+  private async reopenChangedParkedRuns(disabled: readonly string[]): Promise<void> {
+    if (!this.deps.readWorkspaceRevision) return;
+    for (const job of this.deps.repo.listParkedRuns()) {
+      const parked = job.recovery?.parked;
+      if (!parked?.revision || isZaicodeWorkspaceDisabled(disabled, job.workspaceKey)) continue;
+      const now = this.now();
+      if (now - (this.parkedChecks.get(job.id) ?? 0) < PARKED_CHECK_MS) continue;
+      this.parkedChecks.set(job.id, now);
+      const revision = await this.readRevision(job.workspacePath);
+      if (!revision || revision === parked.revision) continue;
+      const { parked: _parked, ...rest } = job.recovery!;
+      // The reopened run carries the evidence; one more failure keeps it, then a fresh worker.
+      const recovery = { ...rest, stall: 1, external: 0, strategy: "evidence" as const };
+      const note =
+        `${ZAICODE_JOB_RECOVERABLE_PREFIX}the project changed (${parked.revision.slice(0, 9)} -> ` +
+        `${revision.slice(0, 9)}) after this job stopped without progress; it goes on with the failure evidence`;
+      if (this.deps.repo.reopenParked(job, recovery, note, now)) {
+        this.parkedChecks.delete(job.id);
+        this.emitChanged();
+      }
+    }
   }
 
   async getDisabledWorkspaces(): Promise<string[]> {

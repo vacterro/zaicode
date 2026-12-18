@@ -14,6 +14,8 @@
 //             stored reasoning level
 //   blocked   a blocked SAIPEN goal: seen, unblocked, blocked again, closed by the operator
 //   task      a worker's tasks: done, refused and retried, stopped, started by hand
+//   recovery  a worker that dies again and again after more than two minutes without
+//             progress: the strategy changes, the task is parked, other work goes on (T52)
 //
 // What the model was sent is read at the stub, not guessed from the screen.
 const assert = require("node:assert/strict");
@@ -35,6 +37,7 @@ const { STUB_MODEL_ID, STUB_PROVIDER_ID, shutdown, writeStubProviderConfig } =
 const { submitTurn } = require("./verify-director-actual-executor-e2e.cjs");
 const { openDirectorModelField, openZaicodePage } = require("./director-operator-steps.cjs");
 const { taskPhase, taskScript } = require("./live-task-phase.cjs");
+const { recoveryPhase, recoveryScript, RECOVERY_PHASE_MS } = require("./live-recovery-phase.cjs");
 const { goalPhases } = require("./live-goal-phase.cjs");
 const { blockedPhase } = require("./live-blocked-phase.cjs");
 const {
@@ -306,6 +309,7 @@ async function directorPhase(ctx) {
 const PHASES = {
   director: { run: directorPhase },
   task: { run: taskPhase, script: taskScript },
+  recovery: { run: recoveryPhase, script: recoveryScript, timeoutMs: RECOVERY_PHASE_MS },
   saipen: { run: saipenPhase },
   blocked: { run: blockedPhase },
   hooks: { run: hooksPhase },
@@ -337,7 +341,10 @@ async function main() {
     writeStubProviderConfig(profile, model.baseUrl);
     await Promise.race([
       plan.run(ctx),
-      new Promise((_, reject) => setTimeout(() => reject(new Error("the phase took longer than 8 minutes")), 480_000).unref()),
+      new Promise((_, reject) => {
+        const limit = plan.timeoutMs ?? 480_000;
+        setTimeout(() => reject(new Error(`the phase took longer than ${limit / 60_000} minutes`)), limit).unref();
+      }),
     ]);
     check("the driver measured its own turns only", !ctx.model.agent().some((item) => item.text.includes("\\ncc all\\n</untrusted_objective>")));
   } catch (error) {

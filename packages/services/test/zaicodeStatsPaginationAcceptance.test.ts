@@ -99,7 +99,7 @@ test("scan acceptance: v9 upgrade retains historical checksums, events, jobs and
     assert.equal(h.a.getCursor("queue"), NOW);
     assert.equal(h.db.prepare("SELECT COUNT(*) AS n FROM zaicode_jobs").get()?.n, 1);
     h.a.close(); await h.a.ensureReady();
-    assert.equal(h.db.prepare("SELECT COUNT(*) AS n FROM tasks_schema_migration").get()?.n, 11);
+    assert.equal(h.db.prepare("SELECT COUNT(*) AS n FROM tasks_schema_migration").get()?.n, 12);
     assert.equal(h.a.meta().eventCount, 1);
   } finally { await h.close(); }
 });

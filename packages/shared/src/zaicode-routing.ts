@@ -1,4 +1,9 @@
-import { isThoughtLevelOff, isZaicodeTrustedFreeRoute, type ModelSelection } from "./model-selection.js";
+import {
+  isThoughtLevelOff,
+  isZaicodeTrustedFreeRoute,
+  type ModelSelection,
+  zaicodeTrustedFreeModelRank,
+} from "./model-selection.js";
 import type { ZaicodeAgentRole } from "./zaicode-agents.js";
 import { providerQuotaCircuit } from "./provider-quota-circuit.js";
 import { getRouteHealth } from "./zaicode-router-circuit-breaker.js";
@@ -148,6 +153,21 @@ export function checkModelRouteCapabilities(
   return true;
 }
 
+/**
+ * T52: a job that stalls on one trusted free model gets the other one for a fresh start, an
+ * independent view instead of the same model in a new session. Only a free model is swapped,
+ * and only for another free one: an operator's paid choice stays as chosen. Null: keep the route.
+ */
+export function pickZaicodeIndependentFreeRoute(
+  view: ZaicodeFallbackView | null | undefined,
+  current: { providerId: string; modelId: string },
+  options: { requirements?: FallbackRouteCapabilityRequirements; now?: number } = {},
+): { providerId: string; modelId: string } | null {
+  const provider = view?.providers.find((entry) => entry.providerId === current.providerId);
+  if (!provider || !isZaicodeTrustedFreeRoute(provider, current.modelId)) return null;
+  return pickZaicodeFallbackRoute(view, { ...options, exclude: { modelId: current.modelId } });
+}
+
 /** A saved list restricts the search. Every automatic send needs tools. */
 export function pickZaicodeFallbackRoute(
   view: ZaicodeFallbackView | null | undefined,
@@ -173,11 +193,14 @@ export function pickZaicodeFallbackRoute(
     requiresToolCall: true,
     minContextWindow: options.requirements?.minContextWindow ?? (Number.isFinite(context) ? context : 0),
   };
+  // A saved list is the operator's own order. Without one, the operator's model order holds
+  // (DeepSeek before GLM), whatever order the providers list them in.
   const candidates = view.fallbackSelections?.length
     ? view.fallbackSelections
-    : view.providers.flatMap(({ providerId, models }) =>
-        models.map(({ modelId }) => ({ providerId, modelId })),
-      );
+    : view.providers
+        .flatMap(({ providerId, models }) => models.map(({ modelId }) => ({ providerId, modelId })))
+        .filter(({ modelId }) => zaicodeTrustedFreeModelRank(modelId) >= 0)
+        .sort((a, b) => zaicodeTrustedFreeModelRank(a.modelId) - zaicodeTrustedFreeModelRank(b.modelId));
   for (const { providerId, modelId } of candidates) {
     if (failed(providerId, modelId)) continue;
     const provider = view.providers.find((entry) => entry.providerId === providerId);

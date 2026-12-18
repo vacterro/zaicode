@@ -10,8 +10,11 @@ saved fallback order and existing 9router combos. Fail a lost session resume
 without creating a duplicate session.
 
 The operator's only direct free route is HTTPS api.tokenrouter.com/v1 with
-`deepseek/deepseek-v4.1-flash-1214-free`; several provider entries may point at
-it. api.runcomputer.id bills (HTTP 402) and was removed by the operator
+exactly two models, in the operator's order (2026-12-18):
+`deepseek/deepseek-v4.1-flash-1214-free` first, `z-ai/glm-5.3-flash-free`
+second. Without a saved fallback list DeepSeek is tried before GLM; a saved
+list keeps its own order. The paid `z-ai/glm-5.3-flash` and every other name on
+that endpoint stay paid. Several provider entries may point at the route. api.runcomputer.id bills (HTTP 402) and was removed by the operator
 (2026-12-18): it is never a free route. Provider ID selects its exact registry entry.
 No display name or preference can change the endpoint and model check.
 For replay with unknown token usage, preserve the previous model's known context

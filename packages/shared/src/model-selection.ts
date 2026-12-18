@@ -37,6 +37,22 @@ export function isZaicodeFreeModel(modelId: string | null | undefined): boolean 
   return /(^|\/)saifren($|[-_.])/i.test(id) || /[-_:/.]free$/i.test(id);
 }
 
+/**
+ * The free models the operator has verified on TokenRouter, in the order the operator prefers
+ * them (2026-12-18): DeepSeek first, the newer and stronger one; GLM second, an independent
+ * model for a fallback and for a second opinion. Exact ids: the paid `z-ai/glm-5.3-flash` and
+ * every other name on the same endpoint stay paid.
+ */
+export const ZAICODE_TRUSTED_FREE_MODELS = [
+  "deepseek/deepseek-v4.1-flash-1214-free",
+  "z-ai/glm-5.3-flash-free",
+] as const;
+
+/** Rank of a trusted free model in the operator's order; -1 for any other model. */
+export function zaicodeTrustedFreeModelRank(modelId: string): number {
+  return (ZAICODE_TRUSTED_FREE_MODELS as readonly string[]).indexOf(modelId);
+}
+
 // 只信操作员配置的直连免费路由。名称、偏好列表和未验证成员的组合均不证明零费用。
 // runcomputer 会按余额计费（HTTP 402），操作员已将其整体移除。
 export function isZaicodeTrustedFreeRoute(
@@ -48,7 +64,7 @@ export function isZaicodeTrustedFreeRoute(
 ): boolean {
   const endpoint = provider.config?.api?.baseUrl?.replace(/\/$/, "");
   return Boolean(provider.providerId.trim()) &&
-    endpoint === "https://api.tokenrouter.com/v1" && modelId === "deepseek/deepseek-v4.1-flash-1214-free";
+    endpoint === "https://api.tokenrouter.com/v1" && zaicodeTrustedFreeModelRank(modelId) >= 0;
 }
 
 const BINARY_REASONING_OFF = new Set([

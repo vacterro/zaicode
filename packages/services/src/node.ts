@@ -532,7 +532,8 @@ import { createZaicodeAuditAutopilotStore } from "./zaicode/zaicodeAuditAutopilo
 import { directorDirectReviewAdmitted } from "./zaicode/zaicodeDirectorAutopilotHelpers.js";
 import { readDirectorPersistedTurn } from "./zaicode/zaicodeDirectorPersistedTurn.js";
 import { createZaicodAuditInteractionJournal } from "./zaicode/zaicodeAuditInteractionJournal.js";
-import { createZaicodeAuditGateRunner } from "./zaicode/zaicodeAuditGates.js";
+import { createZaicodeAuditGateRunner, measureZaicodeWorkspaceGates } from "./zaicode/zaicodeAuditGates.js";
+import { readZaicodeWorkspaceRevision } from "./zaicode/zaicodeWorkspaceRevision.js";
 import {
   buildOffPeakRequestAuth,
   createOffPeakOriginResolver,
@@ -2603,6 +2604,8 @@ export function createLocalServices(options: {
     readCapacity: async (running, age) =>
       sampleCapacity(zcodeAgentService.countManagedRuntimeRoots(), running, age),
     onChildFinished: (child) => getZaicodeChildFinishedListener()?.(child),
+    measureGates: measureZaicodeWorkspaceGates,
+    readWorkspaceRevision: readZaicodeWorkspaceRevision,
     logger: { warn: (message, error) => zaicodeLogger.warn(message, error) },
   });
   // 队列初始化（迁移就绪 + 陈旧 running 回收 + 执行心跳）不阻塞服务装配。

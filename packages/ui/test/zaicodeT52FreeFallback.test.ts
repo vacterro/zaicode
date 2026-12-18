@@ -8,6 +8,7 @@ import {
   isZaicodeTrustedFreeRoute,
   openProviderQuotaCircuit,
   pickZaicodeFallbackRoute,
+  pickZaicodeIndependentFreeRoute,
   providerQuotaCircuit,
   providerQuotaCircuitScope,
   resetAllRouteHealth,
@@ -164,4 +165,46 @@ test("T52-11: runcomputer bills, so it is no free route under any name or level"
   const chain = { providers: [runcomputer], fallbackSelections: [route(BARE, "rc"), route(DEEPSEEK, "rc")] };
   assert.equal(pickZaicodeFallbackRoute(chain, { now: NOW }), null);
   assert.equal(pickZaicodeFallbackRoute({ providers: [runcomputer] }, { now: NOW }), null);
+});
+
+test("T52-12: GLM is the second free model on the direct route; its paid twin is no free route", () => {
+  const GLM = "z-ai/glm-5.3-flash-free";
+  const tokenrouter = (models: string[]) => ({
+    providerId: "tr",
+    config: { api: { baseUrl: "https://api.tokenrouter.com/v1" } },
+    models: models.map((id) => model(id)),
+  });
+  const both = tokenrouter(["gpt-6-astra", "z-ai/glm-5.3-flash", GLM, DEEPSEEK]);
+  assert.equal(isZaicodeTrustedFreeRoute(both, GLM), true);
+  for (const paid of ["z-ai/glm-5.3-flash", "z-ai/glm-5.3", "glm-5.3-flash-free"])
+    assert.equal(isZaicodeTrustedFreeRoute(both, paid), false, paid);
+  // The operator prefers DeepSeek: it goes first even when the provider lists GLM before it.
+  assert.deepEqual(pickZaicodeFallbackRoute({ providers: [both] }, { now: NOW }), { providerId: "tr", modelId: DEEPSEEK });
+  // DeepSeek fails: GLM, never the paid twin.
+  assert.deepEqual(
+    pickZaicodeFallbackRoute({ providers: [both] }, { now: NOW, exclude: { providerId: "tr", modelId: DEEPSEEK } }),
+    { providerId: "tr", modelId: GLM },
+  );
+  // A saved list is the operator's own order and is kept as saved.
+  assert.deepEqual(
+    pickZaicodeFallbackRoute({ providers: [both], fallbackSelections: [route(GLM, "tr"), route(DEEPSEEK, "tr")] }, { now: NOW }),
+    { providerId: "tr", modelId: GLM },
+  );
+  // The same GLM on a billing host is no free route.
+  const runcomputer = { ...tokenrouter([GLM]), providerId: "rc", config: { api: { baseUrl: "https://api.runcomputer.id/v1" } } };
+  assert.equal(isZaicodeTrustedFreeRoute(runcomputer, GLM), false);
+});
+
+test("T52-13: a stalled free job starts fresh on the other free model; a paid choice is never swapped", () => {
+  const GLM = "z-ai/glm-5.3-flash-free";
+  const tr = { providerId: "tr", config: { api: { baseUrl: "https://api.tokenrouter.com/v1" } }, models: [model(DEEPSEEK), model(GLM)] };
+  // A second account with DeepSeek is the same model, not an independent view.
+  const second = { providerId: "tr2", config: { api: { baseUrl: "https://api.tokenrouter.com/v1" } }, models: [model(DEEPSEEK)] };
+  const paid = { providerId: "paid", config: { api: { baseUrl: "https://api.example.com/v1" } }, models: [model("gpt-6-astra")] };
+  const v = { providers: [second, tr, paid] };
+  assert.deepEqual(pickZaicodeIndependentFreeRoute(v, { providerId: "tr2", modelId: DEEPSEEK }, { now: NOW }), { providerId: "tr", modelId: GLM });
+  assert.deepEqual(pickZaicodeIndependentFreeRoute(v, { providerId: "tr", modelId: GLM }, { now: NOW }), { providerId: "tr2", modelId: DEEPSEEK });
+  assert.equal(pickZaicodeIndependentFreeRoute(v, { providerId: "paid", modelId: "gpt-6-astra" }, { now: NOW }), null);
+  // No other free model listed: the route stays.
+  assert.equal(pickZaicodeIndependentFreeRoute({ providers: [second] }, { providerId: "tr2", modelId: DEEPSEEK }, { now: NOW }), null);
 });

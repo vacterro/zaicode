@@ -108,3 +108,16 @@ test("ZAICODE: the operator's direct free route goes before a model that only so
   const picked = withMode(true, () => resolveInitialModelSelection({ registry }));
   assert.equal(picked.source !== "none" && `${picked.selection.providerId}/${picked.selection.modelId}`, "run/deepseek/deepseek-v4.1-flash-1214-free");
 });
+
+test("ZAICODE: DeepSeek goes before GLM on the direct free route, whatever order the provider lists them", () => {
+  const route = (models: string[]) => ({
+    revision: 1,
+    providers: [{ providerId: "run", config: { api: { baseUrl: "https://api.tokenrouter.com/v1" } }, models: models.map(model) }],
+  }) as unknown as ProviderRegistryView;
+  const pick = (registry: ProviderRegistryView) => {
+    const picked = withMode(true, () => resolveInitialModelSelection({ registry }));
+    return picked.source !== "none" && picked.selection.modelId;
+  };
+  assert.equal(pick(route(["z-ai/glm-5.3-flash-free", "deepseek/deepseek-v4.1-flash-1214-free"])), "deepseek/deepseek-v4.1-flash-1214-free");
+  assert.equal(pick(route(["gpt-6-astra", "z-ai/glm-5.3-flash", "z-ai/glm-5.3-flash-free"])), "z-ai/glm-5.3-flash-free");
+});

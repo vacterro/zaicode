@@ -4,6 +4,7 @@ import {
   isZaicodeFreeModel,
   isZaicodeTrustedFreeRoute,
   strongestThinkingLevel,
+  ZAICODE_TRUSTED_FREE_MODELS,
 } from "@zcode/shared/model-selection";
 import {
   validateModelSelectionOptions,
@@ -82,9 +83,15 @@ export function resolveInitialModelSelection(input: {
   // 仅用于全新草稿的 Host 初始推荐；历史未绑定状态不能进入这个初始化分支。
   // ZAICODE: nobody chose this model, so it must not be one that costs money while a free one is listed.
   // The operator's direct free route comes first; a model that only sounds free is a second choice.
+  // The trusted free models are tried in the operator's order: DeepSeek before GLM.
   const free = isZaicodeProductMode()
-    ? (registryFallback(input.registry, () => true, isZaicodeTrustedFreeRoute) ??
-      registryFallback(input.registry, () => true, (_, modelId) => isZaicodeFreeModel(modelId)))
+    ? (ZAICODE_TRUSTED_FREE_MODELS.reduce<InitialModelSelectionResolution | undefined>(
+        (found, trusted) =>
+          found ??
+          registryFallback(input.registry, () => true, (provider, modelId) =>
+            modelId === trusted && isZaicodeTrustedFreeRoute(provider, modelId)),
+        undefined,
+      ) ?? registryFallback(input.registry, () => true, (_, modelId) => isZaicodeFreeModel(modelId)))
     : undefined;
   const preferred =
     free ?? registryFallback(input.registry, (id) => !isDeferredDefaultProvider(id));

@@ -45,7 +45,8 @@ async function startModel(script = () => null, { verdict } = {}) {
       const body = JSON.parse(Buffer.concat(parts).toString("utf8"));
       const agent = Array.isArray(body.tools) && body.tools.length > 0;
       const text = JSON.stringify(body.messages ?? []);
-      const request = { at: Date.now(), agent, text, messages: body.messages ?? [], closed: false };
+      // The client's port names the process that sent the request (T52 recovery phase).
+      const request = { at: Date.now(), agent, text, messages: body.messages ?? [], closed: false, port: req.socket.remotePort };
       requests.push(request);
       res.on("close", () => { request.closed = true; });
       const base = { id: `live-${requests.length}`, object: "chat.completion.chunk", created: 1, model: body.model };

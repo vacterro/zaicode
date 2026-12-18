@@ -16,7 +16,9 @@ import {
   zaicodeJobDelegationSchema,
   zaicodeJobSchema,
   zaicodeJobAuditMetadataSchema,
+  zaicodeJobRecoverySchema,
   type ModelSelection,
+  type ZaicodeJobRecovery,
   type ZaicodeJobAuditMetadata,
   type ZaicodeJob,
   type ZaicodeJobDiagnostic,
@@ -99,6 +101,8 @@ interface ZaicodeJobRow {
   delegation_json: string | null;
   actual_model_selection: string | null;
   audit_metadata_json: string | null;
+  /** T52 recovery ledger (migration 0012); absent on a database read before it. */
+  recovery_json?: string | null;
 }
 
 function extractAuditMetadataFromTitle(title: string): ZaicodeJobAuditMetadata | undefined {
@@ -140,6 +144,8 @@ function rowToJob(row: ZaicodeJobRow): { job: ZaicodeJob } | { diagnostic: Zaico
   if ("malformed" in auditMeta) {
     return { diagnostic: { jobId: row.job_id, code: "invalid-job", message: auditMeta.malformed } };
   }
+  // The ledger only steers recovery: an unreadable one restarts the ladder, it never hides the job.
+  const recovery = readZaicodePersistedJson("recovery_json", row.recovery_json ?? null, zaicodeJobRecoverySchema);
   const candidate = {
     id: row.job_id,
     workspaceKey: row.workspace_key,
@@ -169,6 +175,7 @@ function rowToJob(row: ZaicodeJobRow): { job: ZaicodeJob } | { diagnostic: Zaico
     delegation: delegation.value,
     actualModelSelection: actual.value,
     auditMetadata: auditMeta.value ?? extractAuditMetadataFromTitle(row.title),
+    recovery: "value" in recovery ? recovery.value : undefined,
   };
   const parsed = zaicodeJobSchema.safeParse(candidate);
   if (!parsed.success) {
@@ -816,17 +823,22 @@ export class ZaicodeJobRepo {
   }
 
   /** 恢复后只投影本次队列事实；保留 attempt/run 标识供陈旧写入判定，旧会话仍由上游历史持有。 */
-  async resumeBlocked(jobId: string, now: number): Promise<ZaicodeJob | null> {
+  /**
+   * Requeue a blocked job. A recovery ledger, when given, is written by the same statement, so
+   * no claim can run the job between its requeue and its ledger reset.
+   */
+  async resumeBlocked(jobId: string, now: number, recovery?: ZaicodeJobRecovery): Promise<ZaicodeJob | null> {
     this.getDatabase()
       .prepare(
         `UPDATE zaicode_jobs SET
           status = 'queued', queued_at = @now, updated_at = @now,
           started_at = NULL, finished_at = NULL, session_id = NULL,
           actual_model_selection = NULL, result_summary = NULL, error = NULL,
-          host_id = NULL, heartbeat_at = NULL
+          host_id = NULL, heartbeat_at = NULL,
+          recovery_json = COALESCE(@recovery, recovery_json)
          WHERE job_id = @jobId AND status IN (${RESUME_SQL})`,
       )
-      .run({ jobId, now });
+      .run({ jobId, now, recovery: recovery ? JSON.stringify(recovery) : null });
     return this.get(jobId);
   }
 
@@ -902,6 +914,84 @@ export class ZaicodeJobRepo {
       )
       .run({ jobId: job.id, now, attempt: job.attempt, error: job.error ?? null, updatedAt: job.updatedAt });
     return Number(result.changes) > 0;
+  }
+
+  /**
+   * T52: store the ledger that absorbed the stopped run, only while the row is still that same
+   * stopped run (status, attempt, error and update time unchanged). The update time is kept, so
+   * the recovery delay still counts from the stop.
+   */
+  writeRecovery(job: ZaicodeJob, recovery: ZaicodeJobRecovery): boolean {
+    const result = this.getDatabase()
+      .prepare(
+        `UPDATE zaicode_jobs SET recovery_json = @recovery
+         WHERE job_id = @jobId AND status = 'blocked' AND audit_metadata_json IS NULL
+           AND attempt = @attempt AND error = @error AND updated_at = @updatedAt`,
+      )
+      .run({
+        jobId: job.id, recovery: JSON.stringify(recovery), attempt: job.attempt,
+        error: job.error ?? null, updatedAt: job.updatedAt,
+      });
+    return Number(result.changes) > 0;
+  }
+
+  /** T52: every strategy was spent; the stopped run leaves the recovery set with its reason. */
+  parkWithoutProgress(job: ZaicodeJob, recovery: ZaicodeJobRecovery, reason: string, now: number): boolean {
+    const result = this.getDatabase()
+      .prepare(
+        `UPDATE zaicode_jobs SET error = @reason, recovery_json = @recovery, updated_at = @now
+         WHERE job_id = @jobId AND status = 'blocked' AND audit_metadata_json IS NULL
+           AND attempt = @attempt AND error = @error AND updated_at = @updatedAt`,
+      )
+      .run({
+        jobId: job.id, reason, recovery: JSON.stringify(recovery), now, attempt: job.attempt,
+        error: job.error ?? null, updatedAt: job.updatedAt,
+      });
+    return Number(result.changes) > 0;
+  }
+
+  listParkedRuns(): ZaicodeJob[] {
+    const rows = this.getDatabase()
+      .prepare(
+        `SELECT * FROM zaicode_jobs
+         WHERE status = 'blocked' AND audit_metadata_json IS NULL AND error GLOB 'no_progress: *'
+         ORDER BY priority DESC, sort_order ASC, created_at ASC`,
+      )
+      .all() as unknown as ZaicodeJobRow[];
+    return rows.flatMap((row) => {
+      const result = rowToJob(row);
+      return "job" in result ? [result.job] : [];
+    });
+  }
+
+  /**
+   * T52: the project changed under a parked job, so a new attempt is no identical retry. It goes
+   * back to the queue with its session and ledger; the note makes the claim continue the session.
+   */
+  reopenParked(job: ZaicodeJob, recovery: ZaicodeJobRecovery, note: string, now: number): boolean {
+    const result = this.getDatabase()
+      .prepare(
+        `UPDATE zaicode_jobs SET
+          status = 'queued', queued_at = @now, updated_at = @now, error = @note, recovery_json = @recovery,
+          started_at = NULL, finished_at = NULL, host_id = NULL, heartbeat_at = NULL
+         WHERE job_id = @jobId AND status IN (${RESUME_SQL}) AND audit_metadata_json IS NULL
+           AND attempt = @attempt AND error = @error AND updated_at = @updatedAt`,
+      )
+      .run({
+        jobId: job.id, now, note, recovery: JSON.stringify(recovery), attempt: job.attempt,
+        error: job.error ?? null, updatedAt: job.updatedAt,
+      });
+    return Number(result.changes) > 0;
+  }
+
+  /** T52: what the delegated children of a job that completed since a time asked for. */
+  listCompletedChildTasks(jobId: string, since: number): { title: string; instructions: string }[] {
+    return this.getDatabase()
+      .prepare(
+        `SELECT title, instructions FROM zaicode_jobs
+         WHERE parent_job_id = ? AND status = 'completed' AND finished_at >= ?`,
+      )
+      .all(jobId, since) as { title: string; instructions: string }[];
   }
 
   /** T52: why a queued job waits (its route is spent); the claim that starts it clears the note. */

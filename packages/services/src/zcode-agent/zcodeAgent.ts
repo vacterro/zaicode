@@ -186,10 +186,20 @@ export const ZCODE_AGENT_RUNTIME_UNAVAILABLE_CODE = "ZCODE_AGENT_RUNTIME_UNAVAIL
 
 export type ZCodeAgentRuntimePolicy = "start-if-needed" | "existing-only";
 
+/** Why a runtime became unavailable: the host's own reclaim, a watchdog recycle, a close or a dispose. */
+export type ZCodeAgentRuntimeUnavailableCause =
+  | "idle-timeout"
+  | "request-timeout"
+  | "protocol-close"
+  | "workspace-dispose"
+  | "manager-dispose";
+
 export interface ZCodeAgentRuntimeLifecycleEvent extends ZCodeAgentWorkspaceTarget {
   workspaceKey: string;
   runtimeIdentity: ZCodeAgentWorkspaceRuntimeIdentity;
   state: "available" | "unavailable";
+  /** Set on unavailable: why the runtime went away. Turns in flight on it end without a terminal. */
+  cause?: ZCodeAgentRuntimeUnavailableCause;
 }
 
 export type ZCodeAgentCuaPermissionObservation = CuaPermissionObservation &

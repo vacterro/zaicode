@@ -1,5 +1,5 @@
 import { execFile, type ExecFileException } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { ZaicodeAuditLoopRun } from "@zcode/shared";
@@ -112,7 +112,12 @@ export function readZaicodeAuditGateConfig(workspacePath: string): ZaicodeAuditG
   return { gates, configPath, error: null };
 }
 
-function runGate(spec: ZaicodeAuditGateSpec, workspacePath: string, sourceFingerprint: string): Promise<ZaicodeAuditGateEvidence> {
+function runGate(
+  spec: ZaicodeAuditGateSpec,
+  workspacePath: string,
+  sourceFingerprint: string,
+  signal?: AbortSignal,
+): Promise<ZaicodeAuditGateEvidence> {
   const startedAt = Date.now();
   return new Promise((resolve) => {
     execFile(
@@ -124,6 +129,7 @@ function runGate(spec: ZaicodeAuditGateSpec, workspacePath: string, sourceFinger
         maxBuffer: ZAICODE_AUDIT_GATE_MAX_OUTPUT_BYTES,
         windowsHide: true,
         encoding: "utf8",
+        ...(signal ? { signal } : {}),
       },
       (error: ExecFileException | null, stdout: string | Buffer, stderr: string | Buffer) => {
         const endedAt = Date.now();
@@ -155,6 +161,37 @@ function writeJsonAtomic(path: string, value: unknown): void {
   const tmp = `${path}.${randomUUID()}.tmp`;
   writeFileSync(tmp, `${JSON.stringify(value, null, 2)}\n`, "utf8");
   renameSync(tmp, path);
+}
+
+/**
+ * A gate's result is keyed by its id and its command. A worker that edits a gate (an `exit 0`
+ * in place of the tests) gets a new key, and a key that disappears counts as a regression:
+ * a rewritten gate never reads as progress.
+ */
+export function zaicodeGateKey(spec: { id: string; command: string; args: readonly string[] }): string {
+  const digest = createHash("sha256").update(JSON.stringify([spec.command, spec.args])).digest("hex");
+  return `${spec.id}#${digest.slice(0, 12)}`;
+}
+
+/**
+ * T52: the queue's measurement of a project's trusted gates after a run stopped, for its
+ * recovery ledger: gate id -> passed. Null when the project has no usable gate set or the
+ * measurement was aborted; a gate that could not run counts as failing, never as passing.
+ */
+export async function measureZaicodeWorkspaceGates(
+  workspacePath: string,
+  signal: AbortSignal,
+): Promise<Record<string, boolean> | null> {
+  const config = readZaicodeAuditGateConfig(workspacePath);
+  if (config.error) return null;
+  const results: Record<string, boolean> = {};
+  for (const spec of config.gates) {
+    if (signal.aborted) return null;
+    const evidence = await runGate(spec, workspacePath, "", signal);
+    if (signal.aborted) return null;
+    results[zaicodeGateKey(spec)] = evidence.exitCode === 0 && !evidence.timedOut;
+  }
+  return results;
 }
 
 export interface ZaicodeAuditGateRunnerDeps {
