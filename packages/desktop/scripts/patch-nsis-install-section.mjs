@@ -1,4 +1,5 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { readFile, rename, rm, writeFile } from "node:fs/promises";
 import { writeFileSync } from "node:fs";
 
 const PATCH_MARKER = "; zcode-installer-details-v1";
@@ -84,12 +85,17 @@ export function patchNsisInstallSectionSource(source) {
 export async function patchNsisInstallSectionFile(filePath) {
   const source = await readFile(filePath, "utf8");
   const patched = patchNsisInstallSectionSource(source);
-  if (patched === source) {
-    return { changed: false, originalSource: null };
+  // pnpm can hardlink this dependency across worktrees. Give makensis a private
+  // copy even when the dependency already contains the patch marker.
+  const stagedPath = `${filePath}.${randomUUID()}.tmp`;
+  try {
+    await writeFile(stagedPath, patched, { flag: "wx" });
+    await rename(stagedPath, filePath);
+  } finally {
+    await rm(stagedPath, { force: true });
   }
-
-  await writeFile(filePath, patched, "utf8");
-  return { changed: true, originalSource: source };
+  const changed = patched !== source;
+  return { changed, originalSource: changed ? source : null };
 }
 
 export function restoreNsisInstallSectionFileSync({ filePath, originalSource }) {
