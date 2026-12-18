@@ -11,7 +11,7 @@ import {
   type SessionEvent,
 } from "@zcode/contracts";
 import { mergeHookRunResult, processHookOutput } from "./output.js";
-import { sanitizeHookDisplayText } from "./display-metadata.js";
+import { sanitizeHookDiagnostics, sanitizeHookDisplayText } from "./display-metadata.js";
 import {
   HOOK_TIMEOUT_ABORT_REASON,
   createHookCancelledError,
@@ -450,25 +450,6 @@ function isHookCallbackResult(value: unknown): value is HookCallbackResult {
     "kind" in value &&
     (value as { kind?: unknown }).kind === "hookCallbackResult",
   );
-}
-
-function sanitizeHookDiagnostics(
-  diagnostics: HookCallbackDiagnostics | undefined,
-): HookCallbackDiagnostics | undefined {
-  if (!diagnostics) return undefined;
-  const sanitize = (value: string | undefined): string | undefined => {
-    const trimmed = value?.trim();
-    return trimmed ? sanitizeHookDisplayText(trimmed).slice(0, 4000) : undefined;
-  };
-  const errorMessage = sanitize(diagnostics.errorMessage);
-  const stderrPreview = sanitize(diagnostics.stderrPreview);
-  const stdoutPreview = sanitize(diagnostics.stdoutPreview);
-  if (!errorMessage && !stderrPreview && !stdoutPreview) return undefined;
-  return {
-    ...(errorMessage ? { errorMessage } : {}),
-    ...(stderrPreview ? { stderrPreview } : {}),
-    ...(stdoutPreview ? { stdoutPreview } : {}),
-  };
 }
 
 export function createInMemoryHookRunner(options?: HookRunnerOptions): InMemoryHookRunner {
