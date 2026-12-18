@@ -39,6 +39,7 @@ const { openDirectorModelField, openZaicodePage } = require("./director-operator
 const { taskPhase, taskScript } = require("./live-task-phase.cjs");
 const { recoveryPhase, recoveryScript, RECOVERY_PHASE_MS } = require("./live-recovery-phase.cjs");
 const { swarmPhase, swarmScript, SWARM_PHASE_MS } = require("./live-swarm-phase.cjs");
+const { t40Phase, t40Script, T40_PHASE_MS } = require("./live-t40-phase.cjs");
 const { goalPhases } = require("./live-goal-phase.cjs");
 const { blockedPhase } = require("./live-blocked-phase.cjs");
 const {
@@ -312,6 +313,7 @@ const PHASES = {
   task: { run: taskPhase, script: taskScript },
   recovery: { run: recoveryPhase, script: recoveryScript, timeoutMs: RECOVERY_PHASE_MS },
   swarm: { run: swarmPhase, script: swarmScript, timeoutMs: SWARM_PHASE_MS },
+  t40: { run: t40Phase, script: t40Script, timeoutMs: T40_PHASE_MS },
   saipen: { run: saipenPhase },
   blocked: { run: blockedPhase },
   hooks: { run: hooksPhase },
