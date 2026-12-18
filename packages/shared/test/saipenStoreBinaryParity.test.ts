@@ -16,7 +16,7 @@ import { isLegacySaipenProject, locateSaipenStore, type SaipenStoreOptions } fro
  * SAIPEN0_TEST_EXE and sets SAIPEN0_TEST_REQUIRED=1: then a missing binary fails
  * instead of skipping, because a skipped acceptance test is not a pass.
  */
-const EXE = process.env.SAIPEN0_TEST_EXE || join(homedir(), ".saipen0", "bin", process.platform === "win32" ? "saipen.exe" : "saipen");
+const EXE = process.env.SAIPEN0_TEST_EXE || join(homedir(), ".saipen", "bin", process.platform === "win32" ? "saipen.exe" : "saipen");
 const required = process.env.SAIPEN0_TEST_REQUIRED === "1";
 const skip = existsSync(EXE) || required ? false : `SAIPEN 0.x binary not found at ${EXE}`;
 
@@ -80,16 +80,10 @@ test("classifier and binary name the same store on every release layout", { skip
     const fresh = w.dir("fresh");
     w.saipen(fresh, ["init"]);
     add("fresh canonical .saipen/ from saipen init", fresh, "canonical");
-    w.dir("transitional", ".saipen0");
-    add("transitional .saipen0/", join(w.root, "transitional"), "transitional");
     w.legacy("history");
     add("unmarked historical .saipen/ (8.x only)", join(w.root, "history"), null);
-    w.legacy("both");
-    w.saipen(join(w.root, "both"), ["init"]);
-    add("both: 8.x .saipen/ beside .saipen0/ from saipen init", join(w.root, "both"), "both");
     writeFileSync(join(w.dir("parallel", ".saipen"), "format"), "saipen-rebirth 1\n");
-    w.dir("parallel", ".saipen0");
-    add("parallel: canonical plus a stray .saipen0/", join(w.root, "parallel"), "parallel");
+    add("canonical marker", join(w.root, "parallel"), "canonical");
     writeFileSync(join(w.dir("bom", ".saipen"), "format"), "\uFEFFsaipen-rebirth 1\r\n");
     add("canonical marker with BOM and CRLF", join(w.root, "bom"), "canonical");
     writeFileSync(join(w.dir("damaged", ".saipen"), "format"), "saipen-rebirth 9\n");
@@ -99,8 +93,7 @@ test("classifier and binary name the same store on every release layout", { skip
     add("nested workspace below a canonical store", w.dir("fresh", "packages", "app"), "canonical");
     w.legacy(join("fresh", "old"));
     add("8.x history nested in a canonical store", join(w.root, "fresh", "old"), "canonical");
-    w.dir("fresh", "inner", ".saipen0");
-    add("transitional store nested in a canonical one", join(w.root, "fresh", "inner"), "transitional");
+    add("plain folder inside a canonical store", w.dir("fresh", "inner"), "canonical");
     add("nested folder below damaged: the walk stops", w.dir("damaged", "src"), "damaged");
     add("plain folder below 8.x history", w.dir("history", "src"), null);
 
@@ -124,7 +117,7 @@ test("classifier and binary name the same store on every release layout", { skip
     }
     // Never classify a REBIRTH store as legacy: only the 8.x-only project is legacy.
     assert.equal(isLegacySaipenProject(join(w.root, "history"), w.options), true);
-    for (const name of ["fresh", "both", "parallel", "bom", join("fresh", "old")]) {
+    for (const name of ["fresh", "parallel", "bom", join("fresh", "old")]) {
       assert.equal(isLegacySaipenProject(join(w.root, name), w.options), false, `${name} classified legacy`);
     }
   } finally {

@@ -35,7 +35,7 @@ import {
 } from "./zaicodeSaipenV1.js";
 
 export interface Saipen0MissionDeps {
-  /** Explicit 0.0.1 binary; otherwise resolveSaipen0Executable (SAIPEN0_HOME, ~/.saipen0 where it exists, else ~/.saipen). */
+  /** Explicit 0.0.1 binary; otherwise resolveSaipen0Executable (SAIPEN0_HOME, else ~/.saipen). */
   exe?: string | null;
   env?: NodeJS.ProcessEnv;
   platform?: NodeJS.Platform;

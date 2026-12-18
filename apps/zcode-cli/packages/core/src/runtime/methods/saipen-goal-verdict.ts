@@ -7,7 +7,7 @@ import type { GoalCompletionVerificationOutput } from "../deps.js";
  * ZAICODE: deterministic /goal verdict for SAIPEN 0.x projects.
  *
  * In a project a SAIPEN 0.x store governs (`.saipen/` marked `saipen-rebirth 1`,
- * or `.saipen0/`, here or above), a SAIPEN continuation objective (`cc`, `cc
+ * here or above), a SAIPEN continuation objective (`cc`, `cc
  * all`, ...) means "carry the project's SAIPEN work to the end". SAIPEN's own
  * snapshot (`saipen json`, schema saipen.v1) is the ground truth, so the
  * verifier reads it instead of asking a model to re-read the transcript.

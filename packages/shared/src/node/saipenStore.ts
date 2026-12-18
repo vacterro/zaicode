@@ -2,33 +2,19 @@ import { readFileSync, realpathSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
 /**
- * Which SAIPEN store governs a folder, by the SAIPEN contract ("Discover" in
- * SAIPEN's INTERFACE.md; `store.rs` `layout` and `Store::locate`):
+ * Which SAIPEN store governs a folder, by the SAIPEN 0.0.1 contract:
  *
- * | layout       | on disk                                                    | store      |
- * | canonical    | `.saipen/` whose `format` first line is `saipen-rebirth 1` | `.saipen/` |
- * | parallel     | canonical plus a stray `.saipen0/`                         | `.saipen/` |
- * | transitional | `.saipen0/`, no `.saipen/`                                 | `.saipen0/`|
- * | both         | `.saipen0/` and an unmarked (8.x) `.saipen/`               | `.saipen0/`|
- * | legacy       | an unmarked (8.x) `.saipen/` only                          | none: look upward |
- * | plain        | neither                                                    | none: look upward |
- * | damaged      | `.saipen/` with another `format`, or a file for a folder   | none: the walk stops |
+ * | layout    | on disk                                                    | store      |
+ * | canonical | `.saipen/` whose `format` first line is `saipen-rebirth 1` | `.saipen/` |
+ * | legacy    | an unmarked (8.x) `.saipen/` only                          | none: look upward |
+ * | plain     | no `.saipen/`                                              | none: look upward |
+ * | damaged   | `.saipen/` with another `format`, or a file for a folder   | none: the walk stops |
  *
- * An unmarked `.saipen/` is 8.x history and never a REBIRTH store. The user's
- * SAIPEN home is never a project store, though it carries a store's name:
- * `SAIPEN0_HOME` or an older install's `~/.saipen0` is recognized here, and the
- * current `~/.saipen` has no `format` marker, so it reads as legacy (look upward).
+ * An unmarked `.saipen/` is 8.x history and never a REBIRTH store. `.saipen/` is
+ * the only active project store; a stray `.saipen0/` directory is ignored.
  */
-export type SaipenStoreLayout =
-  | "plain"
-  | "legacy"
-  | "transitional"
-  | "both"
-  | "canonical"
-  | "parallel"
-  | "damaged";
+export type SaipenStoreLayout = "plain" | "legacy" | "canonical" | "damaged";
 
-export const SAIPEN_TRANSITIONAL_STORE = ".saipen0";
 export const SAIPEN_CANONICAL_STORE = ".saipen";
 export const SAIPEN_STORE_FORMAT_MARKER = "format";
 export const SAIPEN_REBIRTH_FORMAT = "saipen-rebirth 1";
@@ -82,29 +68,6 @@ export interface SaipenStoreOptions {
   probe?: SaipenStoreProbe;
 }
 
-function samePath(a: string, b: string): boolean {
-  const left = resolve(a);
-  const right = resolve(b);
-  return process.platform === "win32" ? left.toLowerCase() === right.toLowerCase() : left === right;
-}
-
-/** Is `dir` (a `.saipen0` folder) the user's SAIPEN home rather than a project store? */
-export function isSaipenUserHome(dir: string, options: SaipenStoreOptions = {}): boolean {
-  const env = options.env ?? process.env;
-  const probe = options.probe ?? nodeSaipenStoreProbe;
-  const homes: string[] = [];
-  if (env.SAIPEN0_HOME) homes.push(env.SAIPEN0_HOME);
-  for (const key of ["USERPROFILE", "HOME"] as const) {
-    const home = env[key];
-    if (home) homes.push(join(home, SAIPEN_TRANSITIONAL_STORE));
-  }
-  const realDir = probe.real(dir);
-  return homes.some((home) => {
-    const realHome = probe.real(home);
-    return realDir !== null && realHome !== null ? samePath(realDir, realHome) : samePath(home, dir);
-  });
-}
-
 export interface SaipenLayoutResult {
   layout: SaipenStoreLayout;
   /** Why a layout is damaged. */
@@ -114,20 +77,14 @@ export interface SaipenLayoutResult {
 /** The layout of `root` only (no walk upward). */
 export function saipenStoreLayout(root: string, options: SaipenStoreOptions = {}): SaipenLayoutResult {
   const probe = options.probe ?? nodeSaipenStoreProbe;
-  const transitionalPath = join(root, SAIPEN_TRANSITIONAL_STORE);
   const canonicalPath = join(root, SAIPEN_CANONICAL_STORE);
-  const transitionalKind = probe.kind(transitionalPath);
-  if (transitionalKind === "other") {
-    return { layout: "damaged", reason: `${SAIPEN_TRANSITIONAL_STORE} is not a directory` };
-  }
-  const transitional = transitionalKind === "dir" && !isSaipenUserHome(transitionalPath, options);
   const canonicalKind = probe.kind(canonicalPath);
-  if (canonicalKind === "none") return { layout: transitional ? "transitional" : "plain" };
+  if (canonicalKind === "none") return { layout: "plain" };
   if (canonicalKind === "other") {
     return { layout: "damaged", reason: `${SAIPEN_CANONICAL_STORE} is not a directory` };
   }
   const markerPath = join(canonicalPath, SAIPEN_STORE_FORMAT_MARKER);
-  if (probe.kind(markerPath) === "none") return { layout: transitional ? "both" : "legacy" };
+  if (probe.kind(markerPath) === "none") return { layout: "legacy" };
   const text = probe.readText(markerPath);
   if (text === null) {
     return { layout: "damaged", reason: `${SAIPEN_CANONICAL_STORE}/${SAIPEN_STORE_FORMAT_MARKER} cannot be read` };
@@ -139,7 +96,7 @@ export function saipenStoreLayout(root: string, options: SaipenStoreOptions = {}
       reason: `${SAIPEN_CANONICAL_STORE}/${SAIPEN_STORE_FORMAT_MARKER} says \`${line}\`; this build reads format \`${SAIPEN_REBIRTH_FORMAT}\``,
     };
   }
-  return { layout: transitional ? "parallel" : "canonical" };
+  return { layout: "canonical" };
 }
 
 export interface SaipenStoreLocation {
@@ -163,11 +120,7 @@ export function locateSaipenStore(start: string, options: SaipenStoreOptions = {
     const { layout, reason } = saipenStoreLayout(current, options);
     switch (layout) {
       case "canonical":
-      case "parallel":
         return { root: current, layout, store: join(current, SAIPEN_CANONICAL_STORE) };
-      case "transitional":
-      case "both":
-        return { root: current, layout, store: join(current, SAIPEN_TRANSITIONAL_STORE) };
       case "damaged":
         return { root: current, layout, store: null, ...(reason ? { reason } : {}) };
       default: {

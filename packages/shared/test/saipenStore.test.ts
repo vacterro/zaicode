@@ -14,9 +14,9 @@ import {
 } from "../src/node/saipenStore.js";
 
 /**
- * SAIPEN's "Discover" table (INTERFACE.md; store.rs `layout`/`locate`): which
- * store governs a folder. The world is confined to a temporary root so stores
- * that happen to exist above it on a machine never leak into the walk.
+ * SAIPEN 0.0.1: `.saipen/` whose `format` reads `saipen-rebirth 1` is the only
+ * active project store; `.saipen0/` is ignored. The world is confined to a
+ * temporary root so stores above it on a machine never leak into the walk.
  */
 function world(): { root: string; options: SaipenStoreOptions; dispose(): void } {
   const root = mkdtempSync(join(tmpdir(), "saipen-store-"));
@@ -40,7 +40,7 @@ function world(): { root: string; options: SaipenStoreOptions; dispose(): void }
   };
 }
 
-function project(root: string, name: string, shape: { legacy?: boolean; transitional?: boolean; marker?: string | "dir" }): string {
+function project(root: string, name: string, shape: { legacy?: boolean; stray?: boolean; marker?: string | "dir" }): string {
   const dir = join(root, name);
   mkdirSync(dir, { recursive: true });
   if (shape.legacy || shape.marker !== undefined) {
@@ -49,22 +49,22 @@ function project(root: string, name: string, shape: { legacy?: boolean; transiti
   }
   if (shape.marker === "dir") mkdirSync(join(dir, ".saipen", "format"));
   else if (shape.marker !== undefined) writeFileSync(join(dir, ".saipen", "format"), shape.marker);
-  if (shape.transitional) mkdirSync(join(dir, ".saipen0"), { recursive: true });
+  if (shape.stray) mkdirSync(join(dir, ".saipen0"), { recursive: true });
   return dir;
 }
 
-test("every row of the Discover table at one folder", () => {
+test("every canonical-store layout at one folder; .saipen0 is ignored", () => {
   const w = world();
   try {
     const layout = (dir: string) => saipenStoreLayout(dir, w.options).layout;
     assert.equal(layout(project(w.root, "plain", {})), "plain");
     assert.equal(layout(project(w.root, "legacy", { legacy: true })), "legacy");
-    assert.equal(layout(project(w.root, "transitional", { transitional: true })), "transitional");
-    assert.equal(layout(project(w.root, "both", { legacy: true, transitional: true })), "both");
+    assert.equal(layout(project(w.root, "transitional", { stray: true })), "plain");
+    assert.equal(layout(project(w.root, "both", { legacy: true, stray: true })), "legacy");
     assert.equal(layout(project(w.root, "canonical", { marker: "saipen-rebirth 1\n" })), "canonical");
     // The first line, trimmed, after a BOM and with CRLF, as saipen reads it.
     assert.equal(layout(project(w.root, "canonical-bom", { marker: "\uFEFFsaipen-rebirth 1  \r\nnote\r\n" })), "canonical");
-    assert.equal(layout(project(w.root, "parallel", { marker: "saipen-rebirth 1", transitional: true })), "parallel");
+    assert.equal(layout(project(w.root, "parallel", { marker: "saipen-rebirth 1", stray: true })), "canonical");
 
     const other = saipenStoreLayout(project(w.root, "other-format", { marker: "saipen-rebirth 2" }), w.options);
     assert.equal(other.layout, "damaged");
@@ -78,16 +78,15 @@ test("every row of the Discover table at one folder", () => {
     const fileStore0 = join(w.root, "file-store0");
     mkdirSync(fileStore0);
     writeFileSync(join(fileStore0, ".saipen0"), "");
-    assert.equal(layout(fileStore0), "damaged");
+    assert.equal(layout(fileStore0), "plain");
   } finally {
     w.dispose();
   }
 });
 
-test("the user's SAIPEN home is never a project store", () => {
+test("a .saipen0 directory is never a project store", () => {
   const w = world();
   try {
-    // ~/.saipen0 holds the user's journal and binaries; a project below ~ has no store of its own.
     mkdirSync(join(w.root, "home", ".saipen0", "bin"), { recursive: true });
     const below = join(w.root, "home", "code", "app");
     mkdirSync(below, { recursive: true });
@@ -95,11 +94,10 @@ test("the user's SAIPEN home is never a project store", () => {
     assert.equal(locateSaipenStore(below, w.options), null);
     assert.equal(saipenRebirthGoverns(below, w.options), false);
 
-    // SAIPEN0_HOME names another home: that folder is not a store either.
-    const custom = project(w.root, "custom", { transitional: true });
+    const custom = project(w.root, "custom", { stray: true });
     const options = { ...w.options, env: { ...w.options.env, SAIPEN0_HOME: join(custom, ".saipen0") } };
     assert.equal(saipenStoreLayout(custom, options).layout, "plain");
-    assert.equal(saipenStoreLayout(custom, w.options).layout, "transitional");
+    assert.equal(saipenStoreLayout(custom, w.options).layout, "plain");
   } finally {
     w.dispose();
   }
@@ -118,9 +116,8 @@ test("the nearest store at or above a folder governs it; a damaged one stops the
     });
 
     // An 8.x project inside a REBIRTH workspace is governed by the workspace store.
-    const transitional = project(w.root, "ws0", { transitional: true });
-    const legacyInside = project(transitional, "old", { legacy: true });
-    assert.equal(locateSaipenStore(legacyInside, w.options)?.store, join(transitional, ".saipen0"));
+    const legacyInside = project(canonical, "old", { legacy: true });
+    assert.equal(locateSaipenStore(legacyInside, w.options)?.store, join(canonical, ".saipen"));
     assert.equal(isLegacySaipenProject(legacyInside, w.options), false);
 
     // A damaged layout above: no store, and neither generation may drive the project.
@@ -140,7 +137,7 @@ test("only an unmarked .saipen/ with no REBIRTH store over it is an 8.x project"
   const w = world();
   try {
     assert.equal(isLegacySaipenProject(project(w.root, "legacy", { legacy: true }), w.options), true);
-    assert.equal(isLegacySaipenProject(project(w.root, "both", { legacy: true, transitional: true }), w.options), false);
+    assert.equal(isLegacySaipenProject(project(w.root, "both", { legacy: true, stray: true }), w.options), true);
     assert.equal(isLegacySaipenProject(project(w.root, "canonical", { marker: "saipen-rebirth 1" }), w.options), false);
     assert.equal(isLegacySaipenProject(project(w.root, "plain", {}), w.options), false);
     assert.equal(isLegacySaipenProject("", w.options), false);

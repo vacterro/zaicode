@@ -50,7 +50,7 @@ test("style writer: one key changes, other keys, their order, the body and CRLF 
   );
 });
 
-const EXE = process.env.SAIPEN0_TEST_EXE || join(homedir(), ".saipen0", "bin", process.platform === "win32" ? "saipen.exe" : "saipen");
+const EXE = process.env.SAIPEN0_TEST_EXE || join(homedir(), ".saipen", "bin", process.platform === "win32" ? "saipen.exe" : "saipen");
 const required = process.env.SAIPEN0_TEST_REQUIRED === "1";
 const skip = existsSync(EXE) || required ? false : `SAIPEN 0.x binary not found at ${EXE}`;
 

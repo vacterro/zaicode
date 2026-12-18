@@ -55,13 +55,13 @@ test("T815-H1: the store decides while SAIPEN is on, the switch wins when it is 
   assert.equal(projectHasSaipen0(root), false);
 });
 
-test("T24: SAIPEN 8.x memory alone governs nothing; a SAIPEN 0.x store (.saipen0/ or marked .saipen/) does", () => {
+test("T24: SAIPEN 8.x memory and a stray .saipen0/ govern nothing; a marked .saipen/ does", () => {
   const legacy = legacyProject();
   assert.equal(projectHasSaipen0(legacy), false, "the retired 8.x layer is gone, not a fallback");
 
   const both = legacyProject();
   mkdirSync(join(both, ".saipen0"));
-  assert.equal(projectHasSaipen0(both), true);
+  assert.equal(projectHasSaipen0(both), false, ".saipen0/ is not an active project store");
 
   const canonical = canonicalProject();
   assert.equal(projectHasSaipen0(canonical), true);
@@ -134,10 +134,10 @@ test("T815-H4: the agent hears about the switch when it changes, in both directi
   assert.equal(pushes.length, 2);
 });
 
-test("T815-H5: switched off, a SAIPEN 0.x store (canonical or transitional) is a plain project and the binary is never asked", async () => {
+test("T815-H5: switched off, a canonical SAIPEN 0.x store is a plain project and the binary is never asked", async () => {
   const canonical = canonicalProject();
-  const transitional = folder();
-  mkdirSync(join(transitional, ".saipen0"));
+  const stray = folder();
+  mkdirSync(join(stray, ".saipen0"));
   const asked: string[] = [];
   const saipen0 = {
     exe: "saipen.exe",
@@ -146,8 +146,9 @@ test("T815-H5: switched off, a SAIPEN 0.x store (canonical or transitional) is a
       throw new Error("the binary must not be asked");
     },
   };
-  for (const root of [canonical, transitional]) {
-    assert.equal(projectHasSaipen0(root), true, "on: the 0.x store governs");
+  assert.equal(projectHasSaipen0(stray), false, ".saipen0/ alone is a plain project even when the switch is on");
+  for (const root of [canonical, stray]) {
+    if (root === canonical) assert.equal(projectHasSaipen0(root), true, "on: the 0.x store governs");
     setZaicodeSaipenSwitchReader(() => off(root));
     assert.equal(projectHasSaipen0(root), false);
     const mission = await readSaipenMissionSnapshot(root, {}, { saipen0 });

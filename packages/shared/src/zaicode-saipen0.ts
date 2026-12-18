@@ -81,7 +81,7 @@ export interface SaipenV1Snapshot {
   version: string;
   present: boolean;
   root: string;
-  /** The store folder (`<root>/.saipen` or `<root>/.saipen0`); empty when the binary does not say. */
+  /** The store folder (`<root>/.saipen`); empty when the binary does not say. */
   store: string;
   /** canonical | parallel | transitional | both | ... ; empty when the binary does not say. */
   layout: string;

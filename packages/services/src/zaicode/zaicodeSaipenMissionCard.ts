@@ -11,7 +11,7 @@ export interface ZaicodeSaipenMissionDeps {
 
 /**
  * The Director's mission snapshot of a project. SAIPEN 0.x governs it (a
- * `.saipen/` marked `saipen-rebirth 1` or a `.saipen0/` at or above it, and
+ * `.saipen/` marked `saipen-rebirth 1` at or above it, and
  * SAIPEN is switched on): the facts come from ONE `saipen json` document.
  * Anything else is a plain project: not governed, no mission.
  */

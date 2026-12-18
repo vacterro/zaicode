@@ -1,7 +1,7 @@
 import type { ZaicodeAgentTemplate } from "@zcode/shared";
 
 /** What makes a project a SAIPEN 0.x project, as the agents read it. */
-const SAIPEN_STORE = "a SAIPEN 0.x store (`.saipen/` whose `format` reads `saipen-rebirth 1`, or `.saipen0/`)";
+const SAIPEN_STORE = "a SAIPEN 0.x store (`.saipen/` whose `format` reads `saipen-rebirth 1`)";
 
 /**
  * ZAICODE 内置 agent 模板（handoff M6）。

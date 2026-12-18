@@ -20,7 +20,7 @@ import {
  * SAIPEN0_TEST_EXE and sets SAIPEN0_TEST_REQUIRED=1: then a missing binary
  * fails instead of skipping.
  */
-const EXE = process.env.SAIPEN0_TEST_EXE || join(homedir(), ".saipen0", "bin", "saipen.exe");
+const EXE = process.env.SAIPEN0_TEST_EXE || join(homedir(), ".saipen", "bin", "saipen.exe");
 const skip = existsSync(EXE) || process.env.SAIPEN0_TEST_REQUIRED === "1" ? false : "SAIPEN 0.0.1 binary is not on this machine";
 
 function saipen(cwd: string, args: string[]): string {

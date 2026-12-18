@@ -13,7 +13,7 @@ import {
  */
 
 const PROJECT = "C:\\projects\\p";
-const EXE = "C:\\Users\\u\\.saipen0\\bin\\saipen.exe";
+const EXE = "C:\\Users\\u\\.saipen\\bin\\saipen.exe";
 
 test("1. an operator prompt goes through the Claude hook adapter with its own identity", async () => {
   const calls: Array<{ exe: string; args: string[]; cwd: string; stdin: string }> = [];
@@ -115,11 +115,11 @@ test("5. the session brief comes from `saipen brief`; failures and empty output 
   const failed = await readSaipen0Brief(PROJECT, {
     exe: EXE,
     run: async () => {
-      throw new Error("no .saipen0 store");
+      throw new Error("no .saipen store");
     },
   });
   assert.equal(failed.ok, false);
-  assert.match(failed.ok ? "" : failed.reason, /saipen brief failed: no \.saipen0 store/);
+  assert.match(failed.ok ? "" : failed.reason, /saipen brief failed: no \.saipen store/);
 
   const missing = await readSaipen0Brief(PROJECT, { exe: null });
   assert.equal(missing.ok, false);

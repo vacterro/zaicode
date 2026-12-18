@@ -125,14 +125,14 @@ test("4. a snapshot with present:false is a plain project, not a governed one", 
 test("5. the reader runs saipen json and maps it; a failure is ok:false with the reason", async () => {
   const calls: Array<{ exe: string; args: string[]; cwd: string }> = [];
   const ok = await readSaipen0MissionSnapshot("C:\\p", {
-    exe: "C:\\Users\\u\\.saipen0\\bin\\saipen.exe",
+    exe: "C:\\Users\\u\\.saipen\\bin\\saipen.exe",
     run: async (exe, args, cwd) => {
       calls.push({ exe, args, cwd });
       return json();
     },
   });
   assert.deepEqual(calls, [
-    { exe: "C:\\Users\\u\\.saipen0\\bin\\saipen.exe", args: ["json"], cwd: "C:\\p" },
+    { exe: "C:\\Users\\u\\.saipen\\bin\\saipen.exe", args: ["json"], cwd: "C:\\p" },
   ]);
   assert.equal(ok.ok, true);
   assert.equal(ok.governed, true);

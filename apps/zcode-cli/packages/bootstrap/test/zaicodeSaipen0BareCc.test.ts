@@ -23,7 +23,10 @@ import { NATIVE_HANDLERS } from "../src/zcode-protocol-v4/commands/handlers/inde
 
 function project(dirs: string[]) {
   const root = mkdtempSync(join(tmpdir(), "zaicode-saipen0-cc-"));
-  for (const d of dirs) mkdirSync(join(root, d), { recursive: true });
+  for (const d of dirs) {
+    mkdirSync(join(root, d), { recursive: true });
+    if (d === ".saipen") writeFileSync(join(root, d, "format"), "saipen-rebirth 1\n");
+  }
   return { root, dispose: () => rmSync(root, { recursive: true, force: true }) };
 }
 
@@ -116,8 +119,8 @@ async function settle(): Promise<void> {
   for (let i = 0; i < 20; i += 1) await new Promise((resolve) => setImmediate(resolve));
 }
 
-test("a bare `cc` in a .saipen0 project with no goal starts a model turn with the operator's text", async () => {
-  const p = project([".saipen0"]);
+test("a bare `cc` in a .saipen project with no goal starts a model turn with the operator's text", async () => {
+  const p = project([".saipen"]);
   try {
     const s = subject(p.root);
     await admitRecognizedContinue(s.host, s.record, { inputId: "cmd-op-1", intent: operator(), operatorText: "cc" });
@@ -129,7 +132,7 @@ test("a bare `cc` in a .saipen0 project with no goal starts a model turn with th
 });
 
 test("the Cyrillic twin and a complete session goal go the same way", async () => {
-  const p = project([".saipen0"]);
+  const p = project([".saipen"]);
   try {
     const s = subject(p.root, { target: goal("complete") });
     await admitRecognizedContinue(s.host, s.record, { inputId: "cmd-op-1", intent: operator("сс"), operatorText: "сс" });
@@ -140,7 +143,7 @@ test("the Cyrillic twin and a complete session goal go the same way", async () =
 });
 
 test("sendText (the desktop's normal ingress) delivers the bare `cc` and acknowledges it", async () => {
-  const p = project([".saipen0"]);
+  const p = project([".saipen"]);
   try {
     const s = subject(p.root);
     const result = await (NATIVE_HANDLERS as any).sendText(s.host, {
@@ -161,7 +164,7 @@ test("sendText (the desktop's normal ingress) delivers the bare `cc` and acknowl
 });
 
 test("queue promotion of an operator's queued `cc` delivers it; a queued automatic one does not", async () => {
-  const p = project([".saipen0"]);
+  const p = project([".saipen"]);
   try {
     const item = (provenance: any): any => ({
       sourceCommandId: "cmd-q-1",
@@ -191,7 +194,7 @@ test("queue promotion of an operator's queued `cc` delivers it; a queued automat
 });
 
 test("retry and edit into a bare `cc` deliver it with the operator's original provenance", async () => {
-  const p = project([".saipen0"]);
+  const p = project([".saipen"]);
   try {
     for (const type of ["retryTurn", "editTurn"]) {
       const s = subject(p.root);
@@ -209,8 +212,8 @@ test("retry and edit into a bare `cc` deliver it with the operator's original pr
   }
 });
 
-test("an active session goal still owns `cc` in a .saipen0 project", async () => {
-  const p = project([".saipen0"]);
+test("an active session goal still owns `cc` in a .saipen project", async () => {
+  const p = project([".saipen"]);
   try {
     const s = subject(p.root, { target: goal("active") });
     await admitRecognizedContinue(s.host, s.record, { inputId: "cmd-op-1", intent: operator(), operatorText: "cc" });
@@ -223,7 +226,7 @@ test("an active session goal still owns `cc` in a .saipen0 project", async () =>
 });
 
 test("a budget-limited session goal keeps its refusal; a paused one is resumed by the operator as before", async () => {
-  const p = project([".saipen0"]);
+  const p = project([".saipen"]);
   try {
     const b = subject(p.root, { target: goal("budget_limited") });
     assert.equal(
@@ -244,7 +247,7 @@ test("a budget-limited session goal keeps its refusal; a paused one is resumed b
 });
 
 test("plan mode and a busy session are still refused before any delivery", async () => {
-  const p = project([".saipen0"]);
+  const p = project([".saipen"]);
   try {
     const plan = subject(p.root, { plan: true });
     assert.equal(
@@ -267,7 +270,7 @@ test("plan mode and a busy session are still refused before any delivery", async
   }
 });
 
-test("without a .saipen0 store nothing changes: no goal is still refused", async () => {
+test("without a .saipen store nothing changes: no goal is still refused", async () => {
   const p = project([]);
   try {
     const s = subject(p.root);
@@ -279,10 +282,11 @@ test("without a .saipen0 store nothing changes: no goal is still refused", async
   }
 });
 
-test("a file named .saipen0 is not a store", () => {
+test("a file named .saipen and a stray .saipen0 directory are not stores", () => {
   const p = project([]);
   try {
-    writeFileSync(join(p.root, ".saipen0"), "");
+    writeFileSync(join(p.root, ".saipen"), "");
+    mkdirSync(join(p.root, ".saipen0"), { recursive: true });
     assert.equal(hasSaipen0Store(p.root), false);
     assert.equal(hasSaipen0Store(""), false);
   } finally {
@@ -291,7 +295,7 @@ test("a file named .saipen0 is not a store", () => {
 });
 
 test("SAIPEN switched off for the session: refused as before", async () => {
-  const p = project([".saipen0"]);
+  const p = project([".saipen"]);
   try {
     const s = subject(p.root, { saipenEnabled: false });
     assert.equal(await refusal(admitRecognizedContinue(s.host, s.record, { inputId: "cmd-op-1", intent: operator(), operatorText: "cc" })),
@@ -302,7 +306,7 @@ test("SAIPEN switched off for the session: refused as before", async () => {
 });
 
 test("an automatic continuation never gets the operator's pass-through", async () => {
-  const p = project([".saipen0"]);
+  const p = project([".saipen"]);
   try {
     const s = subject(p.root);
     await refusal(admitRecognizedContinue(s.host, s.record, { inputId: "cmd-auto-1", intent: automatic("s-1") }));

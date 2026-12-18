@@ -14,9 +14,9 @@ import { readWorkspaceHookProjectSources } from "../src/workspace-hook-config.js
  */
 const SAIPEN_0_HOOKS = {
   hooks: {
-    SessionStart: [{ hooks: [{ type: "command", command: '"C:/Users/u/.saipen0/bin/saipen.exe" hook claude' }] }],
-    Stop: [{ hooks: [{ type: "command", command: '"C:/Users/u/.saipen0/bin/saipen.exe" hook claude' }] }],
-    UserPromptSubmit: [{ hooks: [{ type: "command", command: '"C:/Users/u/.saipen0/bin/saipen.exe" hook claude' }] }],
+    SessionStart: [{ hooks: [{ type: "command", command: '"C:/Users/u/.saipen/bin/saipen.exe" hook claude' }] }],
+    Stop: [{ hooks: [{ type: "command", command: '"C:/Users/u/.saipen/bin/saipen.exe" hook claude' }] }],
+    UserPromptSubmit: [{ hooks: [{ type: "command", command: '"C:/Users/u/.saipen/bin/saipen.exe" hook claude' }] }],
   },
 };
 

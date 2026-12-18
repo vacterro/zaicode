@@ -21,13 +21,13 @@ import {
  * second read from disk (app restart) still sees it, and the Director reads
  * the gate decision from `saipen json`.
  *
- * The binary path is `%USERPROFILE%/.saipen0/bin/saipen.exe` (override with
+ * The binary path is `%USERPROFILE%/.saipen/bin/saipen.exe` (override with
  * SAIPEN0_TEST_EXE); the test is skipped on a machine without it.
  * The release acceptance names the binary the candidate ships in
  * SAIPEN0_TEST_EXE and sets SAIPEN0_TEST_REQUIRED=1: then a missing binary
  * fails instead of skipping.
  */
-const EXE = process.env.SAIPEN0_TEST_EXE || join(homedir(), ".saipen0", "bin", "saipen.exe");
+const EXE = process.env.SAIPEN0_TEST_EXE || join(homedir(), ".saipen", "bin", "saipen.exe");
 const skip = existsSync(EXE) || process.env.SAIPEN0_TEST_REQUIRED === "1" ? false : "SAIPEN 0.0.1 binary is not on this machine";
 
 function saipen(cwd: string, args: string[]): string {
@@ -110,10 +110,8 @@ test("f-2: with SAIPEN — CLEAR (SessionStart), bare cc, restart and Director a
     const brief = await readSaipen0Brief(dir, { exe: EXE });
     assert.equal(brief.ok, true);
     assert.match(brief.ok ? brief.text : "", /Port the widget/);
-    // `saipen init` writes the canonical `.saipen/` on 0.0.1 builds that know it,
-    // and `.saipen0/` on older or beside an 8.x `.saipen/`.
-    const store = existsSync(join(dir, ".saipen", "goal.md")) ? ".saipen" : ".saipen0";
-    assert.ok(existsSync(join(dir, store, "goal.md")));
+    // SAIPEN 0.0.1 writes `.saipen/` only.
+    assert.ok(existsSync(join(dir, ".saipen", "goal.md")));
   } finally {
     if (previousHome === undefined) delete process.env.SAIPEN0_HOME;
     else process.env.SAIPEN0_HOME = previousHome;

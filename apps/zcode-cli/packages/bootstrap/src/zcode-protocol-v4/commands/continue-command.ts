@@ -119,7 +119,7 @@ export async function admitRecognizedContinue(
   // Durable goal state, read live: transcript/model memory is never consulted.
   const target = await record.app.readTarget();
   // SAIHANDOFF XXVIII addendum 5: in a SAIPEN 0.x project (`.saipen/` marked
-  // `saipen-rebirth 1`, or `.saipen0/`) the
+  // `saipen-rebirth 1`) the
   // operator's bare `cc` is the 0.x hooks' command, not this host's. With no
   // session goal, or only a complete one, it goes to the model verbatim as an
   // ordinary operator turn: UserPromptSubmit (`saipen hook claude`) puts the

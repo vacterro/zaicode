@@ -23,7 +23,6 @@ function saipen0Source(env = process.env) {
   const source = [
     env.SAIPEN0_TEST_EXE,
     path.join(userHome, ".saipen", "bin", SAIPEN0_NAME),
-    path.join(userHome, ".saipen0", "bin", SAIPEN0_NAME),
   ].find((candidate) => candidate && fs.existsSync(candidate));
   if (!source) throw new Error("the SAIPEN 0.x binary is required: set SAIPEN0_TEST_EXE");
   return source;

@@ -35,7 +35,7 @@ function storeOptions(exists: (path: string) => boolean): SaipenStoreOptions {
 
 /**
  * SAIPEN 0.x governs this project: the nearest store at or above it is a
- * SAIPEN 0.x store (`.saipen/` marked `saipen-rebirth 1`, or `.saipen0/`) and
+ * SAIPEN 0.x store (`.saipen/` marked `saipen-rebirth 1`) and
  * the operator has not switched SAIPEN off. 0.x wins over an 8.x `.saipen/`.
  */
 export function projectHasSaipen0(

@@ -19,7 +19,7 @@ import { delimiter, join } from "node:path";
 import { decideSaipenV1, parseSaipenV1, type SaipenV1Decision, type SaipenV1Snapshot } from "../zaicode-saipen0.js";
 import { saipenRebirthGoverns, saipenStoreProbeFromExists } from "./saipenStore.js";
 
-/** A SAIPEN 0.x store governs this folder: `.saipen/` marked `saipen-rebirth 1` or `.saipen0/`, here or above. */
+/** A SAIPEN 0.x store governs this folder: `.saipen/` marked `saipen-rebirth 1`, here or above. */
 export function hasSaipen0Store(
   workspacePath: string,
   exists: (path: string) => boolean = existsSync,
@@ -28,21 +28,18 @@ export function hasSaipen0Store(
 }
 
 /**
- * The user's SAIPEN home, as SAIPEN itself resolves it (SAIPEN src/brief.rs
- * `user_home`): `SAIPEN0_HOME`, else `~/.saipen0` only while that older home
- * still exists, else `~/.saipen`. Never creates either.
+ * The user's SAIPEN home: `SAIPEN0_HOME` (host-compatibility env name), else
+ * `~/.saipen`. Never creates either.
  */
 export function resolveSaipenUserHome(options: {
   env?: NodeJS.ProcessEnv;
   isDir?: (path: string) => boolean;
 } = {}): string {
   const env = options.env ?? process.env;
-  const isDir = options.isDir ?? ((path: string) => existsSync(path));
   const configured = (env.SAIPEN0_HOME ?? "").trim();
   if (configured) return configured;
   const base = env.USERPROFILE || env.HOME || homedir();
-  const older = join(base, ".saipen0");
-  return isDir(older) ? older : join(base, ".saipen");
+  return join(base, ".saipen");
 }
 
 /**

@@ -36,7 +36,7 @@ export interface Saipen0HookOutput {
 }
 
 export interface Saipen0RunOptions {
-  /** Explicit binary; otherwise resolveSaipen0Executable (SAIPEN0_HOME, ~/.saipen0 where it exists, else ~/.saipen). */
+  /** Explicit binary; otherwise resolveSaipen0Executable (SAIPEN0_HOME, else ~/.saipen). */
   exe?: string | null;
   env?: NodeJS.ProcessEnv;
   platform?: NodeJS.Platform;
@@ -162,7 +162,7 @@ export function saipen0HookContext(output: Saipen0HookOutput | null): string | n
 
 /**
  * The session brief (`saipen brief`): the one text SAIPEN puts in front of a
- * model at session start. Requires a 0.x store (`.saipen/` or `.saipen0/`); without one the CLI
+ * model at session start. Requires a 0.x store (`.saipen/` whose `format` reads `saipen-rebirth 1`); without one the CLI
  * fails, and that is reported rather than dressed up as an empty brief.
  */
 export async function readSaipen0Brief(

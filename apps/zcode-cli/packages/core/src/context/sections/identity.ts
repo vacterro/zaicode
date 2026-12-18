@@ -52,7 +52,7 @@ function buildSaipenOffPrompt(): string {
 function buildSaipenPrompt(): string {
   return [
     "# SAIPEN 0.0.1",
-    "A project that carries a SAIPEN 0.x store, here or in a folder above it (`.saipen0/`, or a `.saipen/` whose `format` file reads `saipen-rebirth 1`), is governed by SAIPEN 0.0.1 through its own per-project hooks (`saipen hook claude`, installed by `saipen init --claude`). They deliver the session brief and the `cc` continuation into this session; the retired 8.x protocol (an unmarked `.saipen/`, `saipen continue`) is no longer injected.",
+    "A project that carries a SAIPEN 0.x store, here or in a folder above it (a `.saipen/` whose `format` file reads `saipen-rebirth 1`), is governed by SAIPEN 0.0.1 through its own per-project hooks (`saipen hook claude`, installed by `saipen init --claude`). They deliver the session brief and the `cc` continuation into this session; the retired 8.x protocol (an unmarked `.saipen/`, `saipen continue`) is no longer injected.",
     "- Read the state with `saipen json` (schema `saipen.v1`; its `store` field names the store): goal, checkpoint, memory, checks, tasks, task_order, inbox. Never read a store folder yourself for state; an unmarked `.saipen/` is 8.x history.",
     "- A whole message of `cc` (or `сс`) resumes the goal: the 0.0.1 hook answers with the brief and the next step.",
     "- Writes go through the CLI (`saipen checkpoint --next ...`, `saipen goal ...`, `saipen task ...`); pass `--goal <id>` when acting for a goal you read earlier.",

@@ -212,14 +212,14 @@ test("8. a failing binary is absent with the reason", async () => {
 test("9. read runs `json` in the project and decides from the answer", async () => {
   const calls: Array<{ exe: string; args: string[]; cwd: string }> = [];
   const result = await readSaipenV1("C:\\projects\\p", {
-    exe: "C:\\Users\\u\\.saipen0\\bin\\saipen.exe",
+    exe: "C:\\Users\\u\\.saipen\\bin\\saipen.exe",
     run: async (exe, args, cwd) => {
       calls.push({ exe, args, cwd });
       return snapshotJson();
     },
   });
   assert.deepEqual(calls, [
-    { exe: "C:\\Users\\u\\.saipen0\\bin\\saipen.exe", args: ["json"], cwd: "C:\\projects\\p" },
+    { exe: "C:\\Users\\u\\.saipen\\bin\\saipen.exe", args: ["json"], cwd: "C:\\projects\\p" },
   ]);
   assert.equal(result.decision.kind, "continuable");
   assert.equal(result.reason, null);
@@ -230,10 +230,10 @@ test("10. the 0.x executable is selected by its own path, never the 8.x saipen.c
   const exists = (paths: string[]) => (candidate: string) => paths.includes(candidate);
   const fromHome = resolveSaipen0Executable({
     platform: "win32",
-    env: { SAIPEN0_HOME: "C:\\Users\\u\\.saipen0", PATH: "" },
-    exists: exists(["C:\\Users\\u\\.saipen0\\bin\\saipen.exe"]),
+    env: { SAIPEN0_HOME: "C:\\Users\\u\\.saipen", PATH: "" },
+    exists: exists(["C:\\Users\\u\\.saipen\\bin\\saipen.exe"]),
   });
-  assert.equal(fromHome, "C:\\Users\\u\\.saipen0\\bin\\saipen.exe");
+  assert.equal(fromHome, "C:\\Users\\u\\.saipen\\bin\\saipen.exe");
 
   const onlyLegacy = resolveSaipen0Executable({
     platform: "win32",

@@ -203,7 +203,7 @@ import { homedir } from "node:os";
 
 // The release acceptance names the shipped binary in SAIPEN0_TEST_EXE and sets
 // SAIPEN0_TEST_REQUIRED=1: then a missing binary fails instead of skipping.
-const INSTALLED = process.env.SAIPEN0_TEST_EXE || join(process.env.SAIPEN0_HOME?.trim() || join(homedir(), ".saipen0"), "bin", process.platform === "win32" ? "saipen.exe" : "saipen");
+const INSTALLED = process.env.SAIPEN0_TEST_EXE || join(process.env.SAIPEN0_HOME?.trim() || join(homedir(), ".saipen"), "bin", process.platform === "win32" ? "saipen.exe" : "saipen");
 
 test("the real `saipen init --claude` output: three hooks, each runnable once, same in runtime and trust review", { skip: existsSync(INSTALLED) || process.env.SAIPEN0_TEST_REQUIRED === "1" ? false : "saipen 0.0.1 binary not installed" }, async () => {
   const p = project({});

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -9,7 +9,7 @@ import type { ReadSaipenMissionOptions } from "../src/zaicode/zaicodeSaipenMissi
 
 /**
  * SAIPEN 0.0.1 step (c)/(b): the Director's SAIPEN observation calls the
- * production hook adapter (`zaicodeSaipen0Hook`) for a `.saipen0/` project:
+ * production hook adapter (`zaicodeSaipen0Hook`) for a `.saipen/` project:
  * the SessionStart `saipen hook claude` answer is the session brief and is
  * attached to the mission snapshot the Director context is built from.
  */
@@ -56,7 +56,8 @@ function inputFor(projectPath: string, brief: (p: string) => Promise<string | nu
 
 test("observeSaipenMissionForProject attaches the 0.x SessionStart hook brief to the mission snapshot", async () => {
   const dir = mkdtempSync(join(tmpdir(), "zaicode-saipen0-brief-"));
-  mkdirSync(join(dir, ".saipen0"), { recursive: true });
+  mkdirSync(join(dir, ".saipen"), { recursive: true });
+  writeFileSync(join(dir, ".saipen", "format"), "saipen-rebirth 1\n");
   try {
     const asked: string[] = [];
     const snapshot = await observeSaipenMissionForProject(
@@ -75,7 +76,7 @@ test("observeSaipenMissionForProject attaches the 0.x SessionStart hook brief to
   }
 });
 
-test("a project without .saipen0 is left alone: no 0.x hook call, no brief", async () => {
+test("a project without a marked .saipen/ is left alone: no 0.x hook call, no brief", async () => {
   const dir = mkdtempSync(join(tmpdir(), "zaicode-saipen0-brief-none-"));
   try {
     const asked: string[] = [];

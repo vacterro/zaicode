@@ -73,7 +73,6 @@ function saipenState(projectPath) {
   const exe = [
     process.env.SAIPEN0_HOME && join(process.env.SAIPEN0_HOME, "bin", name),
     join(base, ".saipen", "bin", name),
-    join(base, ".saipen0", "bin", name),
   ].find((candidate) => candidate && existsSync(candidate));
   if (!exe || !existsSync(projectPath)) return null;
   try {
