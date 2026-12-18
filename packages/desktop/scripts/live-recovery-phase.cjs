@@ -79,9 +79,11 @@ async function recoveryPhase(ctx) {
 
   const runs = [];
   for (let run = 1; run <= 4; run += 1) {
+    // The row is claimed (status running) before the executor creates or resumes the
+    // session; wait for its session id too so every run names the session it used.
     const job = await until(`run ${run} of the doomed task is running`, () => {
       const row = crashJob(profile);
-      return row?.status === "running" && row.attempt === run && row.startedAt && row;
+      return row?.status === "running" && row.attempt === run && row.startedAt && row.sessionId && row;
     }, 6 * 60_000);
     const request = await until(`run ${run} reaches the model`, () =>
       model.agent().filter((item) => item.text.includes(CRASH) && !item.closed && item.at >= job.startedAt - 1_000).at(-1), 120_000);
