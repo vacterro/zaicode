@@ -53,7 +53,7 @@ test("XXVIII-C: SessionStart brief, cc resume, Stop block, and goal pause ends t
     const cc = await runSaipen0ClaudeHook(dir, "UserPromptSubmit", { sessionId, prompt: "cc" }, { exe: EXE });
     assert.equal(cc.ok, true);
     const ccText = saipen0HookContext(cc.ok ? cc.output : null) ?? "";
-    assert.match(ccText, /SAIPEN cc: resume the goal/);
+    assert.match(ccText, /SAIPEN cc: (?:resume the goal|execution first)/);
 
     // Stop answers "block" with a reason while actionable work remains.
     const stop1 = await runSaipen0ClaudeHook(dir, "Stop", { sessionId }, { exe: EXE });

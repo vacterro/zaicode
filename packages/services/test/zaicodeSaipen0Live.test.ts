@@ -89,7 +89,7 @@ test("f-2: with SAIPEN — CLEAR (SessionStart), bare cc, restart and Director a
     );
     assert.equal(cc.ok, true);
     const ccContext = saipen0HookContext(cc.ok ? cc.output : null) ?? "";
-    assert.match(ccContext, /SAIPEN cc: resume the goal/);
+    assert.match(ccContext, /SAIPEN cc: (?:resume the goal|execution first)/);
     assert.ok(ccContext.includes(goal), "the resume instruction names this goal");
 
     // App restart: a fresh read from disk still returns the same goal + checkpoint.

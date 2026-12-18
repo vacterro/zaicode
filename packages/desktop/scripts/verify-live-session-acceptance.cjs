@@ -63,7 +63,11 @@ const {
 } = require("./live-session-harness.cjs");
 
 const BRIEF = "# SAIPEN 0.0.1 | project ";
-const CC = "SAIPEN cc: resume the goal ";
+const CC = "SAIPEN cc:";
+/** The `cc` continuation instruction, in the SAIPEN 0.0.1 wording it currently emits or the earlier one. */
+const resumesGoal = (text, goal) =>
+  text.includes(`SAIPEN cc: resume the goal ${goal}`) ||
+  (text.includes("SAIPEN cc: execution first") && text.includes(`resume the goal ${goal}`));
 const STOP_HOOK = " is still open: ";
 const ALTERNATE_MODEL = "saipen-continuity-alternate";
 /** Whether the request carries this operator message as a turn of the conversation. */
@@ -102,7 +106,7 @@ async function saipenPhase(ctx) {
 
   const resume = page.locator("[data-zaicode-saipen-continue]").first();
   const cc = (await turn(page, model, () => resume.click(), "CONTINUE")).at(-1).text;
-  check("T18 CONTINUE resumes this goal", cc.includes(CC + goal), { cc: count(cc, CC) });
+  check("T18 CONTINUE resumes this goal", resumesGoal(cc, goal), { cc: count(cc, CC) });
 
   await clearChat(page);
   const clearedRequest = (await turn(page, model, () => resume.click(), "CONTINUE after CLEAR")).at(-1);
@@ -110,14 +114,14 @@ async function saipenPhase(ctx) {
   // The empty chat is read from the request itself: the first turn is gone from the
   // conversation. (SAIPEN's brief may still quote it among the goal's operator messages.)
   const firstTurnKept = saidInChat(clearedRequest, "ACC-ONE hello");
-  check("T18 cc after CLEAR resumes the same goal", cleared.includes(CC + goal) && count(cleared, BRIEF) === 1 && !firstTurnKept, { cc: count(cleared, CC), briefs: count(cleared, BRIEF), firstTurnKept });
+  check("T18 cc after CLEAR resumes the same goal", resumesGoal(cleared, goal) && count(cleared, BRIEF) === 1 && !firstTurnKept, { cc: count(cleared, CC), briefs: count(cleared, BRIEF), firstTurnKept });
 
   await shutdown(ctx.app);
   ctx.app = await open(profile, project);
   page = ctx.app.page;
   await openLastSession(page);
   const restarted = (await turn(page, model, () => page.locator("[data-zaicode-saipen-continue]").first().click(), "CONTINUE after a restart")).at(-1).text;
-  check("T18 cc after an app restart resumes the same goal", restarted.includes(CC + goal) && count(restarted, BRIEF) === 1, { cc: count(restarted, CC), briefs: count(restarted, BRIEF) });
+  check("T18 cc after an app restart resumes the same goal", resumesGoal(restarted, goal) && count(restarted, BRIEF) === 1, { cc: count(restarted, CC), briefs: count(restarted, BRIEF) });
 
   // T44: a compaction replaces the history that carried the brief; the next request
   // carries the summary (proof it ran) and the brief again, exactly once.
@@ -169,7 +173,7 @@ async function saipenPhase(ctx) {
   await newSession(page);
   const replaced = (await turn(page, model, () => page.locator("[data-zaicode-saipen-continue]").first().click(), "CONTINUE in a new session")).at(-1);
   check("T19 a new session continues the same goal with one brief and its own history",
-    replaced.text.includes(CC + goal) && count(replaced.text, BRIEF) === 1 && !saidInChat(replaced, "ACC-MODEL hello"),
+    resumesGoal(replaced.text, goal) && count(replaced.text, BRIEF) === 1 && !saidInChat(replaced, "ACC-MODEL hello"),
     { cc: count(replaced.text, CC), briefs: count(replaced.text, BRIEF) });
 
   const finalState = JSON.parse(saipen("json"));
