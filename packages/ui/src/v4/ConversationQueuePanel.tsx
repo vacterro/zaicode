@@ -65,7 +65,7 @@ interface ConversationQueuePanelProps {
   /** 正在等待 edit ACK / 投影核对的目标项；仅锁该 row。 */
   pendingEditQueueItemId?: string | null;
   /** 立即发送队列项（sendQueuedNow command，stop 当前 + 消费该项）。 */
-  onSendNow?: (queueItemId: string) => void;
+  onSendNow?: (queueItemId: string, idleOnly: boolean) => void;
   /**
    * T-738: "Suuna" on an ordinary queued item is NON-PREEMPTIVE steering. It
    * promotes the item to the guide lane; the active turn keeps running and the
@@ -83,9 +83,8 @@ interface ConversationQueuePanelProps {
    */
   autoResumeScheduled?: boolean;
   /**
-   * sendQueuedNow 的 availability（snapshot.availability.sendQueuedNow）。会话未运行时
-   * CLI promotion 只能拒绝；带上 reasonCode 让按钮显式解释为什么不能点，而不是点了
-   * 无声无息（T-301）。
+   * sendQueuedNow 的 availability（snapshot.availability.sendQueuedNow）。
+   * 带上 reasonCode，让不可用的按钮解释原因（T-301）。
    */
   sendNowBlockedReason?: string | null;
   /** 会话自身被暂停（goalStatus=paused）：继续队列调度不等于恢复会话授权。 */
@@ -119,7 +118,7 @@ interface QueueRowProps {
   /** 该行正在显示行内编辑器。 */
   editing: boolean;
   editPending: boolean;
-  onSendNow?: (queueItemId: string) => void;
+  onSendNow?: (queueItemId: string, idleOnly: boolean) => void;
   /** T-738: non-preemptive queue -> guide promotion for ordinary text items. */
   onPromoteToGuide?: (queueItemId: string) => void;
   /** 非空 = availability 拒绝，直接发送此刻只会被 CLI 拒绝。 */
@@ -269,22 +268,22 @@ const QueueRow = memo(function QueueRow({
       ]
         .filter(Boolean)
         .join("\n");
-  const queueAction = guideable ? (onPromoteToGuide ?? onSendNow) : onSendNow;
-  // T-855: run-now on a typed row is sendQueuedNow, which stops a running turn.
-  // While one runs it is labelled as the interrupt it is, never a plain "run".
-  const typedRunInterrupts = !guideable && turnActive;
-  const queueActionKind = guideable ? "guide" : typedRunInterrupts ? "interrupt_now" : "run_now";
-  const queueActionLabel = typedRunInterrupts
+  // 空闲会话没有可引导的轮次；直接发送这一项，其余队列仍由 Host 管理。
+  const canGuide = turnActive && guideable && Boolean(onPromoteToGuide);
+  const queueAction = canGuide ? onPromoteToGuide : onSendNow;
+  const interrupts = turnActive && !canGuide;
+  const queueActionKind = canGuide ? "guide" : interrupts ? "interrupt_now" : "run_now";
+  const queueActionLabel = interrupts
     ? intl.formatMessage({ id: "chat.queue.interruptNow", defaultMessage: "Interrupt & run now" })
     : intl.formatMessage({
-        id: guideable ? "chat.queue.sendNow" : "chat.queue.runNow",
+        id: canGuide ? "chat.queue.sendNow" : "chat.queue.runNow",
       });
-  const queueActionHint = typedRunInterrupts
+  const queueActionHint = interrupts
     ? intl.formatMessage({
         id: "chat.queue.interruptNowHint",
         defaultMessage: "Stop the running turn and run this queued message immediately.",
       })
-    : !guideable
+    : !canGuide
     ? queueActionLabel
     : intl.formatMessage({
         id: "chat.queue.guideHint",
@@ -500,10 +499,10 @@ const QueueRow = memo(function QueueRow({
               runUserAction({
                 input: {
                   featureId: "conversation.queue.item",
-                  action: guideable ? "guide" : "send_now",
+                  action: canGuide ? "guide" : "send_now",
                   trigger: "button",
                 },
-                operation: () => queueAction(item.queueItemId),
+                operation: () => queueAction(item.queueItemId, !turnActive),
                 completed: { resultSource: "optimistic_projection" },
                 failureStage: "queue_send_now",
               })
@@ -514,7 +513,7 @@ const QueueRow = memo(function QueueRow({
           </Button>
         </ControlHintTooltip>
       ) : null}
-      {guideable && onPromoteToGuide && onSendNow ? (
+      {canGuide && onSendNow ? (
         <ControlHintTooltip
           title={
             sendNowBlockedReason
@@ -549,7 +548,7 @@ const QueueRow = memo(function QueueRow({
                   action: "send_now",
                   trigger: "button",
                 },
-                operation: () => onSendNow(item.queueItemId),
+                operation: () => onSendNow(item.queueItemId, false),
                 completed: { resultSource: "optimistic_projection" },
                 failureStage: "queue_send_now",
               })

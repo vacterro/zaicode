@@ -59,6 +59,30 @@ drives the real `stop` handler, the real `startManualCompact`, and the real
 - post-fix: 4 of 4 pass, and the operator-precedence guard (4th case) stays
   green in both runs — it is the invariant, not the fix.
 
+## Send one queued message after Stop
+
+An idle session with queued items offers **Run now** on each available row.
+While a turn runs, ordinary rows offer **Guide** and **Interrupt & run now**.
+The host still blocks promotion during compaction.
+
+Desktop and remote clients use the same command and host-owned queue:
+
+```text
+Run now → sendQueuedNow (idleOnly) → idle-only foreground lease
+        → reserve the selected item → admit it → commit its removal
+```
+
+The host promotes the selected item with its original input ID, model intent,
+and attachments. A normal message leaves any goal pause and remaining queue
+policy in place. If another turn starts first, the host refuses the command and
+keeps the item available. A stale-revision retry carries the same idle-only
+intent. The optional `sendQueuedWhenIdle` availability field advertises the
+new action to updated clients. Older callers retain the running-turn
+`sendQueuedNow` availability and legacy interrupt behavior.
+
+Acceptance covers an attachment on a held row, one provider delivery, a second
+row still held, and a busy runtime refusing an idle-only request.
+
 ## Known residual
 
 The handoff's T1 (five queued items promoted automatically, one turn each,

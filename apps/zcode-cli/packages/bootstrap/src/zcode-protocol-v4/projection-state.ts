@@ -115,7 +115,7 @@ interface AvailabilityContext {
 // 裁决表与 packages/formal-proof/src/model.ts 的 evaluate 逐条对齐
 // （黄金测试 formal-proof-consistency 背书）；reasonCode = product-protocol guard id。
 export function computeAvailability(context: AvailabilityContext): SessionActionAvailability {
-  const { phase, goalStatus, compacting } = context;
+  const { phase, goalStatus, compacting, queueLength } = context;
   const running = phase === "running" || phase === "prewarming";
   const compact = compacting
     ? // formal-proof: duplicateCompactRejected —— running/queued compact 操作锁去重。
@@ -140,6 +140,10 @@ export function computeAvailability(context: AvailabilityContext): SessionAction
       : running
         ? ALLOWED
         : denied("sendQueuedNowRequiresRunning"),
+    // 旧版客户端继续读取 sendQueuedNow，只让支持 idleOnly 的界面启用空闲发送。
+    ...(!running && phase !== "draft" && queueLength > 0
+      ? { sendQueuedWhenIdle: compacting ? denied("compactOperationLock") : ALLOWED }
+      : {}),
     // 独立 pauseGoal 改变 target 产品态；verifier/notSatisfied 期间底层 target 仍是 active，
     // 因此也允许暂停，不能要求当前一定存在 provider abort controller。
     pauseGoal:

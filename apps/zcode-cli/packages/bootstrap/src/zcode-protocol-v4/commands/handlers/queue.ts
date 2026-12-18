@@ -369,6 +369,8 @@ async function sendQueuedNow(
   const record = requireRecord(host, envelope.sessionId);
   const reservationId = envelope.commandId;
   const autoDrainPromotion = commandExecutionContextOf(envelope)?.autoDrainPromotion === true;
+  // 空闲队列的“立即发送”不能打断点击后刚开始的轮次。
+  const idleOnly = autoDrainPromotion || payload.idleOnly === true;
   const foregroundPromotionLeaseId = `queue-promotion:${reservationId}`;
   const traceOptions = { traceContext: record.traceContext };
   let queueItemReserved = false;
@@ -400,7 +402,7 @@ async function sendQueuedNow(
       }
       foregroundPromotionLeaseAcquired = true;
     };
-    if (autoDrainPromotion) acquirePromotionLease("idle-only");
+    if (idleOnly) acquirePromotionLease("idle-only");
     if (!(await record.app.reserveQueueItem(payload.queueItemId, reservationId, traceOptions))) {
       // Refused is not always "owned by another dispatch": a message that already ran
       // has nothing left to reserve, and would be refused for ever.
@@ -429,9 +431,9 @@ async function sendQueuedNow(
       queueItem.kind === "compact"
         ? undefined
         : await mapAttachmentRefsToTurnAttachments(record.app, queueItem.attachments);
-    if (!autoDrainPromotion) acquirePromotionLease("after-current");
     let preempted = false;
-    if (!autoDrainPromotion) {
+    if (!idleOnly) {
+      acquirePromotionLease("after-current");
       preempted = await preemptActiveTurnAndWait(host, record, {
         abortMessage: "v4 sendQueuedNow preempts active turn",
         preserveQueueAutoDrainOnCancel: true,

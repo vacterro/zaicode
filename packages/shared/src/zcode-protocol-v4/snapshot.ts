@@ -193,6 +193,7 @@ export const sessionActionAvailabilitySchema = z.object({
   setFollowupMode: actionAvailabilitySchema,
   queueEdit: actionAvailabilitySchema,
   sendQueuedNow: actionAvailabilitySchema,
+  sendQueuedWhenIdle: actionAvailabilitySchema.optional(),
   pauseGoal: actionAvailabilitySchema,
   resumeGoal: actionAvailabilitySchema,
 });

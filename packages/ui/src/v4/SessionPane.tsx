@@ -4232,8 +4232,8 @@ export function SessionPane({
   //   - authority gate: a stale ack with an authority guard code is a hard
   //     stop, not a retry (the operator must authorize first)
   const queuePromotionCas = useCallback(
-    async (queueItemId: string, ack: CommandAck): Promise<void> => {
-      const label = intl.formatMessage({ id: "chat.queue.sendNow" });
+    async (queueItemId: string, idleOnly: boolean, ack: CommandAck): Promise<void> => {
+      const label = intl.formatMessage({ id: idleOnly ? "chat.queue.runNow" : "chat.queue.interruptNow" });
 
       // T-468 REVIEW: a stale ack without revisionAtDecision has no authoritative
       // retry base. Retrying with undefined or a fabricated 0 would replay the
@@ -4290,7 +4290,7 @@ export function SessionPane({
 
         const retryAck = await dispatchCommand(
           "sendQueuedNow",
-          { queueItemId },
+          { queueItemId, idleOnly },
           sessionId,
           baseRevision,
         );
@@ -4335,7 +4335,7 @@ export function SessionPane({
   );
 
   const handleSendQueuedNow = useCallback(
-    (queueItemId: string) => {
+    (queueItemId: string, idleOnly: boolean) => {
       const current = snapshotRef.current;
       if (!sessionId || current === null) return;
       // 重复点击没有第二次机会：CLI 已持有 promotion reservation，第二次只会被
@@ -4347,7 +4347,7 @@ export function SessionPane({
       // 用户明确点击“立即发送”时，视觉意图等价于点击“滚动到底部”；command 的
       // reserve/stop/promote 生命周期仍由 CLI 裁决，不把滚动状态混入协议。
       focusTimelineToLatest();
-      void dispatchCommand("sendQueuedNow", { queueItemId }, sessionId, current.revision)
+      void dispatchCommand("sendQueuedNow", { queueItemId, idleOnly }, sessionId, current.revision)
         .then((ack) => {
           // T-468: stale with an authority guard code is a hard stop.
           // T-468 REVIEW: stale without revisionAtDecision has no safe retry base,
@@ -4357,9 +4357,12 @@ export function SessionPane({
             ack.revisionAtDecision !== undefined &&
             !staleAckIsAuthorityBlocked(ack);
           if (canRetry) {
-            void queuePromotionCas(queueItemId, ack);
+            return queuePromotionCas(queueItemId, idleOnly, ack);
           } else if (!settleQueueLifecycleRace("sendNow", queueItemId, ack, sourceCommandId)) {
-            reportQueueActionRefusal(intl.formatMessage({ id: "chat.queue.sendNow" }), ack);
+            reportQueueActionRefusal(
+              intl.formatMessage({ id: idleOnly ? "chat.queue.runNow" : "chat.queue.interruptNow" }),
+              ack,
+            );
           }
         })
         .finally(() => {
@@ -5956,7 +5959,13 @@ export function SessionPane({
   // T-301: queue scheduling and the session's own authority are two different
   // pauses. The queue banner only ever spoke about the first one, so a
   // SAIPEN-paused session showed a working "Continue" that changed nothing.
-  const sendNowAvailability = snapshot?.availability.sendQueuedNow;
+  const queueTurnActive =
+    snapshot?.control.phase === "running" ||
+    snapshot?.control.phase === "prewarming" ||
+    snapshot?.control.canStop === true;
+  const sendNowAvailability = queueTurnActive
+    ? snapshot?.availability.sendQueuedNow
+    : snapshot?.availability.sendQueuedWhenIdle ?? snapshot?.availability.sendQueuedNow;
   const sendNowBlockedReason =
     sendNowAvailability && !sendNowAvailability.allowed ? sendNowAvailability.reasonCode : null;
   const sessionPausedForQueue = queuePauseKinds({
@@ -6579,7 +6588,7 @@ export function SessionPane({
           sessionPaused={sessionPausedForQueue.sessionPaused}
           sessionPausedKind={sessionPausedForQueue.sessionPausedKind}
           sendNowPendingQueueItemId={pendingSendNowQueueItemId}
-          turnActive={snapshot.control.canStop}
+          turnActive={queueTurnActive}
           onMoveItem={handleReorderQueueItem}
           onResume={handleManualResumeQueue}
           autoResumeScheduled={queueAutoResume.autoResumeScheduled}

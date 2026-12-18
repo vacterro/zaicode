@@ -7,6 +7,7 @@ import {
   preemptActiveTurnAndWait,
 } from "../src/zcode-protocol-v4/commands/handlers/session-flow.js";
 import { inputIntentMetadata } from "../src/zcode-protocol-v4/commands/input-intent.js";
+import { computeAvailability } from "../src/zcode-protocol-v4/projection-state.js";
 
 // T-806 (SRC-613): "Suuna pole rakendatud: activePrompt.turn_not_steerable: Core
 // prompt admission rejected: turn_not_steerable". Suuna (sendQueuedNow) stops
@@ -39,7 +40,8 @@ function subject(turnSettlesAfterMs: number | null): any {
     },
     getActiveTurnInfo: () =>
       activeTurn ? { kind: "prompt", queueLength: 0, steerable: true, turnId: activeTurn.turnId } : undefined,
-    acquireForegroundPromotionLease: () => ({ kind: "acquired", leaseId: "lease-1" }),
+    acquireForegroundPromotionLease: ({ mode }: { mode: string }) =>
+      mode === "idle-only" && activeTurn ? { kind: "busy" } : { kind: "acquired", leaseId: "lease-1" },
     releaseForegroundPromotionLease: () => undefined,
   };
   const record: any = {
@@ -117,13 +119,13 @@ function queuedSendText(s: any, commandId: string, text: string): any {
   return item;
 }
 
-function suuna(s: any, queueItemId: string): Promise<unknown> {
+function suuna(s: any, queueItemId: string, idleOnly?: boolean): Promise<unknown> {
   return (NATIVE_HANDLERS as any).sendQueuedNow(s.host, {
     commandId: "promote-t806",
     clientId: "c-1",
     sessionId: SESSION,
     type: "sendQueuedNow",
-    payload: { queueItemId },
+    payload: { queueItemId, idleOnly },
     issuedAt: 900,
     baseRevision: 1,
     baseLogEpoch: "e",
@@ -141,6 +143,32 @@ test("T-806: the preemption barrier waits until the Core turn record settles", a
   assert.equal(stopped, true);
   assert.equal(s.runtime.getActiveTurnInfo(), undefined, "returns only after the turn record is gone");
   assert.ok(Date.now() - started >= 100, "it actually waited for the late settlement");
+});
+
+test("send now is available for a held idle row and remains blocked during compaction", () => {
+  const held = {
+    phase: "completedInterrupted",
+    goalStatus: "paused",
+    compacting: false,
+    goalVerifying: false,
+    queueLength: 1,
+    autoDrain: false,
+  } as const;
+  const idleAvailability = computeAvailability(held);
+  assert.equal(idleAvailability.sendQueuedWhenIdle?.allowed, true);
+  assert.equal(idleAvailability.sendQueuedNow.allowed, false, "older clients keep the running-turn guard");
+  assert.equal(computeAvailability({ ...held, compacting: true }).sendQueuedWhenIdle?.allowed, false);
+  assert.equal(computeAvailability({ ...held, phase: "running" }).sendQueuedWhenIdle, undefined);
+});
+
+test("a running turn can win the race with an idle-only send without being interrupted", async () => {
+  const s = subject(1);
+  s.startTurn();
+  const item = queuedSendText(s, "cmd-idle-race", "keep this input pending");
+  await assert.rejects(suuna(s, item.queueItemId, true));
+  assert.ok(s.runtime.getActiveTurnInfo());
+  assert.equal(s.counters.sent, 0);
+  assert.equal(s.counters.removed, 0);
 });
 
 test("T-806: Suuna promotes the queued input when the stopped turn settles late", async () => {

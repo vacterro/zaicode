@@ -43,7 +43,7 @@ async function renderPanel(item: QueueItem, turnActive = false) {
   document.body.appendChild(container);
   const root = createRoot(container);
   const promoted: string[] = [];
-  const sentNow: string[] = [];
+  const sentNow: Array<{ id: string; idleOnly: boolean }> = [];
   root.render(
     React.createElement(
       ZCodeIntlProvider,
@@ -54,7 +54,7 @@ async function renderPanel(item: QueueItem, turnActive = false) {
         React.createElement(ConversationQueuePanel, {
           queue: { items: [item], autoDrain: true, pausedReason: null } as never,
           onPromoteToGuide: (id: string) => promoted.push(id),
-          onSendNow: (id: string) => sentNow.push(id),
+          onSendNow: (id: string, idleOnly: boolean) => sentNow.push({ id, idleOnly }),
           onDeleteItem: () => {},
           onEditItem: () => {},
           turnActive,
@@ -100,7 +100,7 @@ test("T-855: a queued sendGoalCommand row offers run-now, never a guide Core ref
     runNow.click();
     await new Promise((r) => setTimeout(r, 20));
     assert.deepEqual(view.promoted, [], "no guide promotion is dispatched");
-    assert.deepEqual(view.sentNow, ["q-typed"]);
+    assert.deepEqual(view.sentNow, [{ id: "q-typed", idleOnly: true }]);
   } finally {
     view.dispose();
   }
@@ -114,12 +114,26 @@ test("T-855: compact keeps run-now; an ordinary message keeps Suuna and Interrup
   } finally {
     compact.dispose();
   }
-  const message = await renderPanel(makeItem({ kind: "sendText", text: "fix the test" } as never));
+  const message = await renderPanel(makeItem({ kind: "sendText", text: "fix the test" } as never), true);
   try {
     assert.ok(message.container.querySelector('[data-queue-action="guide"]'));
     assert.ok(message.container.querySelector('[data-queue-action="interrupt_now"]'));
   } finally {
     message.dispose();
+  }
+});
+
+test("an idle ordinary row sends directly without offering Guide or Interrupt", async () => {
+  const view = await renderPanel(makeItem({ text: "" }));
+  try {
+    assert.equal(view.container.querySelectorAll('[data-queue-action="guide"]').length, 0);
+    assert.equal(view.container.querySelectorAll('[data-queue-action="interrupt_now"]').length, 0);
+    const send = view.container.querySelector<HTMLButtonElement>('[data-queue-action="run_now"]');
+    assert.ok(send && !send.disabled);
+    send.click();
+    assert.deepEqual(view.sentNow, [{ id: "q-typed", idleOnly: true }]);
+  } finally {
+    view.dispose();
   }
 });
 

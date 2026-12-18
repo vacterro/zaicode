@@ -227,6 +227,7 @@ export const commandPayloadSchemas = {
   }),
   sendQueuedNow: z.object({
     queueItemId: z.string(),
+    idleOnly: z.boolean().optional(),
     // Explicit promotion keeps the remaining queue by definition. Accepted for
     // forward-compatible senders; the Host owns that disposition at execution.
     heldQueueDisposition: z.literal("keepQueueAndSend").optional(),
