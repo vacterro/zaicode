@@ -305,11 +305,34 @@ export class ZaicodeAuditService implements IZaicodeAuditService {
     return zaicodeAuditCombinedFileName(ZaicodeAuditService.safeName(campaign.projectName));
   }
 
+  /**
+   * Windows Defender, the indexer or another window can hold a freshly written target
+   * briefly; replacing it then throws EPERM/EBUSY/EACCES (seen in Quick3 Batch R005 under
+   * a full-suite load). Retry only those transient codes for a short time; a real
+   * permission error is rethrown unchanged.
+   */
+  private static renameAtomic(tmp: string, path: string): void {
+    const retryDelaysMs = [25, 50, 100, 200, 400, 800, 1600];
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        renameSync(tmp, path);
+        return;
+      } catch (error) {
+        const code = (error as { code?: unknown } | null)?.code;
+        const delayMs = retryDelaysMs[attempt];
+        if (delayMs === undefined || (code !== "EPERM" && code !== "EBUSY" && code !== "EACCES")) {
+          throw error;
+        }
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, delayMs);
+      }
+    }
+  }
+
   private static writeJsonAtomic(path: string, value: unknown): void {
     mkdirSync(dirname(path), { recursive: true });
     const tmp = `${path}.${process.pid}.tmp`;
     writeFileSync(tmp, `${JSON.stringify(value, null, 2)}\n`, "utf8");
-    renameSync(tmp, path);
+    ZaicodeAuditService.renameAtomic(tmp, path);
   }
 
   /** The combined handoff is durable evidence, so it is written atomically too. */
@@ -317,7 +340,7 @@ export class ZaicodeAuditService implements IZaicodeAuditService {
     mkdirSync(dirname(path), { recursive: true });
     const tmp = `${path}.${process.pid}.tmp`;
     writeFileSync(tmp, text, "utf8");
-    renameSync(tmp, path);
+    ZaicodeAuditService.renameAtomic(tmp, path);
   }
 
   private static readJson<T>(path: string): T | null {
