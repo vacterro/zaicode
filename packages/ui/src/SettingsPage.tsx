@@ -789,7 +789,7 @@ export function SettingsPage({
   ] = useState(true);
   const [receivePreviewUpdates, setReceivePreviewUpdates] = useState(false);
   const [autoDownloadAndInstallUpdates, setAutoDownloadAndInstallUpdates] = useState(false);
-  const [messageStreamShowReasoning, setMessageStreamShowReasoning] = useState(true);
+  const [messageStreamShowReasoning, setMessageStreamShowReasoning] = useState(false);
   const [messageStreamShowTodos, setMessageStreamShowTodos] = useState(false);
   const [toolGroupingExploreEnabled, setToolGroupingExploreEnabled] = useState(true);
   const [toolGroupingTerminalEnabled, setToolGroupingTerminalEnabled] = useState(true);
@@ -873,7 +873,7 @@ export function SettingsPage({
         );
         setReceivePreviewUpdates(settings.receivePreviewUpdates ?? false);
         setAutoDownloadAndInstallUpdates(settings.autoDownloadAndInstallUpdates ?? false);
-        setMessageStreamShowReasoning(settings.messageStreamShowReasoning ?? true);
+        setMessageStreamShowReasoning(settings.messageStreamShowReasoning ?? false);
         setMessageStreamShowTodos(settings.messageStreamShowTodos ?? false);
         setToolGroupingExploreEnabled(settings.toolGroupingExploreEnabled ?? true);
         setToolGroupingTerminalEnabled(settings.toolGroupingTerminalEnabled ?? true);
@@ -906,7 +906,7 @@ export function SettingsPage({
     if (!sharedSettings) {
       return;
     }
-    setMessageStreamShowReasoning(sharedSettings.messageStreamShowReasoning ?? true);
+    setMessageStreamShowReasoning(sharedSettings.messageStreamShowReasoning ?? false);
     setMessageStreamShowTodos(sharedSettings.messageStreamShowTodos ?? false);
     setToolGroupingExploreEnabled(sharedSettings.toolGroupingExploreEnabled ?? true);
     setToolGroupingTerminalEnabled(sharedSettings.toolGroupingTerminalEnabled ?? true);

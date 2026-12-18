@@ -1655,7 +1655,7 @@ const messages: Record<string,string> = {
   "settings.keepAwakeWhileRunning": "Giữ máy không ngủ",
   "settings.keepAwakeWhileRunningDescription": "Ngăn hệ thống ngủ do nhàn rỗi. Bạn vẫn có thể ngủ thủ công hoặc bằng cách đóng nắp máy. Chỉ desktop.",
   "settings.messageStreamShowReasoning": "Hiển thị suy luận",
-  "settings.messageStreamShowReasoningDescription": "Hiển thị toàn bộ suy luận trong luồng tin nhắn. Khi tắt, mục suy luận đầu tiên của mỗi lượt vẫn hiển thị.",
+  "settings.messageStreamShowReasoningDescription": "Hiển thị toàn bộ suy luận trong luồng tin nhắn.",
   "settings.messageStreamShowTodos": "Hiển thị việc cần làm",
   "settings.messageStreamShowTodosDescription": "Hiển thị thẻ công cụ Todo trong luồng tin nhắn. ",
   "settings.toolGroupingExplore": "Gom nhóm công cụ khám phá",

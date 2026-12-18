@@ -1656,7 +1656,7 @@ const messages: Record<string,string> = {
   "settings.keepAwakeWhileRunning": "Computer am Laufen halten",
   "settings.keepAwakeWhileRunningDescription": "Verhindert das Einschlafen des Systems durch Leerlauf. Sie können den Rechner weiterhin manuell oder durch Schließen des Deckels in den Schlafmodus versetzen. Nur Desktop.",
   "settings.messageStreamShowReasoning": "Denkprozess anzeigen",
-  "settings.messageStreamShowReasoningDescription": "Zeigt den vollständigen Denkprozess im Nachrichtenstrom an. Wenn deaktiviert, bleibt das erste Denk-Element jedes Durchlaufs sichtbar.",
+  "settings.messageStreamShowReasoningDescription": "Zeigt den vollständigen Denkprozess im Nachrichtenstrom an.",
   "settings.messageStreamShowTodos": "Todos anzeigen",
   "settings.messageStreamShowTodosDescription": "Zeigt Todo-Werkzeugkarten im Nachrichtenstrom an. ",
   "settings.toolGroupingExplore": "Explorationswerkzeuge gruppieren",

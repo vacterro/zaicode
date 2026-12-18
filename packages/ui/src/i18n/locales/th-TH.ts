@@ -1655,7 +1655,7 @@ const messages: Record<string,string> = {
   "settings.keepAwakeWhileRunning": "ให้คอมพิวเตอร์ทำงานต่อ",
   "settings.keepAwakeWhileRunningDescription": "ป้องกันไม่ให้ระบบเข้าสู่โหมดสลีปเมื่อไม่มีการใช้งาน คุณยังเข้าสู่โหมดสลีปได้ด้วยตนเองหรือเมื่อปิดฝาครอบ เฉพาะเดสก์ท็อป",
   "settings.messageStreamShowReasoning": "แสดงเหตุผล",
-  "settings.messageStreamShowReasoningDescription": "แสดงเหตุผลทั้งหมดภายในสตรีมข้อความ เมื่อปิด รายการเหตุผลแรกของแต่ละรอบยังคงมองเห็นได้",
+  "settings.messageStreamShowReasoningDescription": "แสดงเหตุผลทั้งหมดภายในสตรีมข้อความ",
   "settings.messageStreamShowTodos": "แสดงงานย่อย",
   "settings.messageStreamShowTodosDescription": "แสดงการ์ดเครื่องมือ Todo ภายในสตรีมข้อความ",
   "settings.toolGroupingExplore": "จัดกลุ่มเครื่องมือสำรวจ",

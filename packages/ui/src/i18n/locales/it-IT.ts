@@ -1656,7 +1656,7 @@ const messages: Record<string,string> = {
   "settings.keepAwakeWhileRunning": "Mantieni il computer attivo",
   "settings.keepAwakeWhileRunningDescription": "Impedisce la sospensione del sistema per inattività. Puoi comunque sospendere manualmente o chiudendo il coperchio. Solo desktop.",
   "settings.messageStreamShowReasoning": "Mostra il ragionamento",
-  "settings.messageStreamShowReasoningDescription": "Mostra il ragionamento completo nel flusso dei messaggi. Se disattivo, il primo elemento di ragionamento di ogni turno resta visibile.",
+  "settings.messageStreamShowReasoningDescription": "Mostra il ragionamento completo nel flusso dei messaggi.",
   "settings.messageStreamShowTodos": "Mostra i todo",
   "settings.messageStreamShowTodosDescription": "Mostra le schede dello strumento Todo nel flusso dei messaggi. ",
   "settings.toolGroupingExplore": "Raggruppa gli strumenti di esplorazione",

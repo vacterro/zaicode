@@ -1635,7 +1635,7 @@ export function SessionPane({
     baseWorkspaceServices.usageStatsService,
   );
   const appFollowupMode = resolveAppFollowupMode(sharedSettings);
-  const messageStreamShowReasoning = sharedSettings?.messageStreamShowReasoning ?? true;
+  const messageStreamShowReasoning = sharedSettings?.messageStreamShowReasoning ?? false;
   const messageStreamShowTodos = sharedSettings?.messageStreamShowTodos ?? false;
   const toolGroupingExploreEnabled = sharedSettings?.toolGroupingExploreEnabled ?? true;
   const toolGroupingTerminalEnabled = sharedSettings?.toolGroupingTerminalEnabled ?? true;

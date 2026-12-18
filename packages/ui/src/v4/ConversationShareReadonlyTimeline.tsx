@@ -30,17 +30,11 @@ import type {
   ArtifactRow,
   AssistantTextRow,
   ConversationRow,
-  ReasoningRow,
   TimelineMarkerRow,
   ToolCallRow,
   UserInputRow,
 } from "@zcode/shared/zcode-protocol-v4";
 import { MessageResponse, type MessageFileLinkTarget } from "@/components/ai-elements/message.js";
-import {
-  Reasoning,
-  ReasoningContent,
-  ReasoningTrigger,
-} from "@/components/ai-elements/reasoning.js";
 import {
   Collapsible,
   CollapsibleContent,
@@ -278,26 +272,6 @@ const AssistantTextPresentation = memo(function AssistantTextPresentation({
           {markdown}
         </MessageResponse>
       </div>
-    </div>
-  );
-});
-
-const ReasoningPresentation = memo(function ReasoningPresentation({ row }: { row: ReasoningRow }) {
-  const durationSeconds =
-    row.durationMs === undefined ? undefined : Math.max(1, Math.ceil(row.durationMs / 1000));
-  return (
-    <div data-conversation-share-row-kind="reasoning">
-      <Reasoning
-        className="w-full"
-        isStreaming={false}
-        autoCollapseKey={row.state}
-        {...(durationSeconds === undefined ? {} : { duration: durationSeconds })}
-      >
-        <ReasoningTrigger streamingText={row.text} />
-        <div data-conversation-selectable="true">
-          <ReasoningContent>{row.text}</ReasoningContent>
-        </div>
-      </Reasoning>
     </div>
   );
 });
@@ -546,7 +520,7 @@ function renderReadonlyRow(
         />
       );
     case "reasoning":
-      return <ReasoningPresentation key={row.rowId} row={row} />;
+      return null;
     case "toolCall":
       return (
         <ToolCallPresentation
@@ -670,7 +644,7 @@ function GroupedToolPresentation({
                 onOpenExternalUrl={onOpenExternalUrl}
               />
             ) : (
-              <ReasoningPresentation key={event.row.rowId} row={event.row} />
+              null
             ),
           )
         : rows.map((row) =>
@@ -726,7 +700,7 @@ function ReadonlyAssistantWorkItems({
     () =>
       buildAssistantWorkRenderItems(
         rows,
-        { messageStreamShowReasoning: true },
+        { messageStreamShowReasoning: false },
         {
           stageTailIsRunning,
           enableCuaGrouping: true,

@@ -1655,7 +1655,7 @@ const messages: Record<string,string> = {
   "settings.keepAwakeWhileRunning": "إبقاء الجهاز يعمل",
   "settings.keepAwakeWhileRunningDescription": "امنع النظام من الدخول في وضع السكون بسبب الخمول. لا يزال بإمكانك السكون يدويًا أو بإغلاق الغطاء. سطح المكتب فقط.",
   "settings.messageStreamShowReasoning": "إظهار الاستدلال",
-  "settings.messageStreamShowReasoningDescription": "إظهار الاستدلال الكامل داخل تدفّق الرسائل. عند الإيقاف، يبقى أول عنصر استدلال في كل دورة ظاهرًا.",
+  "settings.messageStreamShowReasoningDescription": "إظهار الاستدلال الكامل داخل تدفّق الرسائل.",
   "settings.messageStreamShowTodos": "إظهار المهام",
   "settings.messageStreamShowTodosDescription": "إظهار بطاقات أداة Todo داخل تدفّق الرسائل. ",
   "settings.toolGroupingExplore": "تجميع أدوات الاستكشاف",

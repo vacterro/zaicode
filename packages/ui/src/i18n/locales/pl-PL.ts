@@ -1656,7 +1656,7 @@ const messages: Record<string,string> = {
   "settings.keepAwakeWhileRunning": "Utrzymuj komputer w stanie czuwania",
   "settings.keepAwakeWhileRunningDescription": "Zapobiegaj usypianiu systemu z powodu bezczynności. Nadal możesz usypiać ręcznie lub przez zamknięcie klapy. Tylko desktop.",
   "settings.messageStreamShowReasoning": "Pokazuj rozumowanie",
-  "settings.messageStreamShowReasoningDescription": "Pokazuj pełne rozumowanie w strumieniu wiadomości. Gdy wyłączone, pierwszy element rozumowania w każdej turze pozostaje widoczny.",
+  "settings.messageStreamShowReasoningDescription": "Pokazuj pełne rozumowanie w strumieniu wiadomości.",
   "settings.messageStreamShowTodos": "Pokazuj todosy",
   "settings.messageStreamShowTodosDescription": "Pokazuj karty narzędzi Todo w strumieniu wiadomości. ",
   "settings.toolGroupingExplore": "Grupuj narzędzia eksploracji",

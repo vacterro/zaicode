@@ -1655,7 +1655,7 @@ const messages: Record<string,string> = {
   "settings.keepAwakeWhileRunning": "Håll datorn igång",
   "settings.keepAwakeWhileRunningDescription": "Förhindra att systemet somnar på grund av inaktivitet. Du kan fortfarande somna manuellt eller genom att stänga locket. Endast skrivbord.",
   "settings.messageStreamShowReasoning": "Visa resonemang",
-  "settings.messageStreamShowReasoningDescription": "Visa fullständigt resonemang i meddelandeströmmen. När det är av förblir det första resonemangsobjektet i varje tur synligt.",
+  "settings.messageStreamShowReasoningDescription": "Visa fullständigt resonemang i meddelandeströmmen.",
   "settings.messageStreamShowTodos": "Visa att-göra-listor",
   "settings.messageStreamShowTodosDescription": "Visa Todo-verktygskort i meddelandeströmmen.",
   "settings.toolGroupingExplore": "Gruppera utforskningsverktyg",

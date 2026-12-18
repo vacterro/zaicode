@@ -1655,7 +1655,7 @@ const messages: Record<string,string> = {
   "settings.keepAwakeWhileRunning": "कंप्यूटर चालू रखें",
   "settings.keepAwakeWhileRunningDescription": "निष्क्रियता से सिस्टम के सोने से रोकें। आप फिर भी मैन्युअली या ढक्कन बंद करके सुधा सकते हैं। केवल डेस्कटॉप।",
   "settings.messageStreamShowReasoning": "रिज़निंग दिखाएँ",
-  "settings.messageStreamShowReasoningDescription": "मैसेज स्ट्रीम में पूरी रिज़निंग दिखाएँ। बंद होने पर, हर टर्न की पहली रिज़निंग आइटम दिखती रहती है।",
+  "settings.messageStreamShowReasoningDescription": "मैसेज स्ट्रीम में पूरी रिज़निंग दिखाएँ।",
   "settings.messageStreamShowTodos": "टूडू दिखाएँ",
   "settings.messageStreamShowTodosDescription": "मैसेज स्ट्रीम में Todo टूल कार्ड दिखाएँ। ",
   "settings.toolGroupingExplore": "एक्सप्लोरेशन टूल समूहित करें",

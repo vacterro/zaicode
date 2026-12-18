@@ -1656,7 +1656,7 @@ const messages: Record<string,string> = {
   "settings.keepAwakeWhileRunning": "Computer aan laten",
   "settings.keepAwakeWhileRunningDescription": "Voorkom dat het systeem in slaapstand gaat door inactiviteit. Je kunt nog steeds handmatig inslapen of het schermdichtklappen. Alleen desktop.",
   "settings.messageStreamShowReasoning": "Redenering tonen",
-  "settings.messageStreamShowReasoningDescription": "Toon de volledige redenering in de berichtenstroom. Uitgeschakeld blijft het eerste redeneringsitem in elke beurt zichtbaar.",
+  "settings.messageStreamShowReasoningDescription": "Toon de volledige redenering in de berichtenstroom.",
   "settings.messageStreamShowTodos": "Taken tonen",
   "settings.messageStreamShowTodosDescription": "Toon Todo-toolkaarten in de berichtenstroom. ",
   "settings.toolGroupingExplore": "Verkenningstools groeperen",

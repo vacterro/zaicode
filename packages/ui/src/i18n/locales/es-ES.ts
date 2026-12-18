@@ -1655,7 +1655,7 @@ const messages: Record<string,string> = {
   "settings.keepAwakeWhileRunning": "Mantener el equipo en marcha",
   "settings.keepAwakeWhileRunningDescription": "Evita que el sistema se duerma por inactividad. Puedes ponerlo en suspensión manualmente o al cerrar la tapa. Solo en escritorio.",
   "settings.messageStreamShowReasoning": "Mostrar razonamiento",
-  "settings.messageStreamShowReasoningDescription": "Muestra el razonamiento completo en el flujo de mensajes. Si está desactivado, el primer elemento de razonamiento de cada turno sigue visible.",
+  "settings.messageStreamShowReasoningDescription": "Muestra el razonamiento completo en el flujo de mensajes.",
   "settings.messageStreamShowTodos": "Mostrar todos",
   "settings.messageStreamShowTodosDescription": "Muestra las tarjetas de la herramienta Todo en el flujo de mensajes. ",
   "settings.toolGroupingExplore": "Agrupar herramientas de exploración",

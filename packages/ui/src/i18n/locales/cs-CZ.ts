@@ -1655,7 +1655,7 @@ const messages: Record<string,string> = {
   "settings.keepAwakeWhileRunning": "Nechat počítač běžet",
   "settings.keepAwakeWhileRunningDescription": "Zabránit přechodu systému do spánku kvůli nečinnosti. Ručně uspat můžete stále, stejně jako zavřením víka. Pouze plocha.",
   "settings.messageStreamShowReasoning": "Zobrazovat uvažování",
-  "settings.messageStreamShowReasoningDescription": "Zobrazí celé uvažování ve streamu zpráv. Když je vypnuto, zůstane první položka uvažování v každém kole viditelná.",
+  "settings.messageStreamShowReasoningDescription": "Zobrazí celé uvažování ve streamu zpráv.",
   "settings.messageStreamShowTodos": "Zobrazit karty Todo",
   "settings.messageStreamShowTodosDescription": "Zobrazit karty Todo ve streamu zpráv. ",
   "settings.toolGroupingExplore": "Sdružovat nástroje průzkumu",

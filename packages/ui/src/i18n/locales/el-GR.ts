@@ -1656,7 +1656,7 @@ const messages: Record<string,string> = {
   "settings.keepAwakeWhileRunning": "Διατήρηση του υπολογιστή σε λειτουργία",
   "settings.keepAwakeWhileRunningDescription": "Αποτρέπει το σύστημα από την αδρανοποίηση λόγω αδράνειας. Μπορείτε και πάλι να τον κοιμίσετε χειροκίνητα ή κλείνοντας το καπάκι. Μόνο για υπολογιστή.",
   "settings.messageStreamShowReasoning": "Εμφάνιση συλλογισμού",
-  "settings.messageStreamShowReasoningDescription": "Εμφάνιση ολόκληρου του συλλογισμού μέσα στη ροή μηνυμάτων. Όταν είναι απενεργοποιημένο, το πρώτο στοιχείο συλλογισμού κάθε γύρου παραμένει ορατό.",
+  "settings.messageStreamShowReasoningDescription": "Εμφάνιση ολόκληρου του συλλογισμού μέσα στη ροή μηνυμάτων.",
   "settings.messageStreamShowTodos": "Εμφάνιση υποχρεώσεων",
   "settings.messageStreamShowTodosDescription": "Εμφάνιση καρτών εργαλείου Todo μέσα στη ροή μηνυμάτων. ",
   "settings.toolGroupingExplore": "Ομαδοποίηση εργαλείων εξερεύνησης",

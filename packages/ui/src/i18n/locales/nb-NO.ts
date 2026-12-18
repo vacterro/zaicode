@@ -1655,7 +1655,7 @@ const messages: Record<string,string> = {
   "settings.keepAwakeWhileRunning": "Hold datamaskinen på",
   "settings.keepAwakeWhileRunningDescription": "Hindre at systemet går i hvilemodus på grunn av inaktivitet. Du kan fortsatt sette datamaskinen i hvilemodus manuelt eller ved å lukke lokket. Kun desktop.",
   "settings.messageStreamShowReasoning": "Vis resonnering",
-  "settings.messageStreamShowReasoningDescription": "Vis full resonnering i meldingsstrømmen. Når dette er av, forblir det første resonneringselementet i hver tur synlig.",
+  "settings.messageStreamShowReasoningDescription": "Vis full resonnering i meldingsstrømmen.",
   "settings.messageStreamShowTodos": "Vis gjøremål",
   "settings.messageStreamShowTodosDescription": "Vis kort for Todo-verktøyet i meldingsstrømmen. ",
   "settings.toolGroupingExplore": "Grupper utforskingsverktøy",

@@ -1655,7 +1655,7 @@ const messages: Record<string,string> = {
   "settings.keepAwakeWhileRunning": "컴퓨터를 켜 둬 두기",
   "settings.keepAwakeWhileRunningDescription": "유휴 상태로 인해 시스템이 절전 모드로 들어가지 않도록 합니다. 직접 또는 덮개를 닫아 절전할 수 있습니다. 데스크톱 전용입니다.",
   "settings.messageStreamShowReasoning": "추론 표시",
-  "settings.messageStreamShowReasoningDescription": "메시지 스트림 안에 전체 추론을 표시합니다. 끄면 각 턴의 첫 추론 항목만 계속 표시됩니다.",
+  "settings.messageStreamShowReasoningDescription": "메시지 스트림 안에 전체 추론을 표시합니다.",
   "settings.messageStreamShowTodos": "할 일 표시",
   "settings.messageStreamShowTodosDescription": "메시지 스트림 안에 Todo 도구 카드를 표시합니다. ",
   "settings.toolGroupingExplore": "탐색 도구 묶기",

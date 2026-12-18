@@ -1655,7 +1655,7 @@ const messages: Record<string,string> = {
   "settings.keepAwakeWhileRunning": "Menține computerul activ",
   "settings.keepAwakeWhileRunningDescription": "Împiedică sistemul să intre în repaus din cauza inactivității. Poți activa repausul manual sau prin închiderea capacului. Doar desktop.",
   "settings.messageStreamShowReasoning": "Arată raționamentul",
-  "settings.messageStreamShowReasoningDescription": "Arată raționamentul complet în fluxul de mesaje. Când este dezactivat, primul element de raționament din fiecare tur rămâne vizibil.",
+  "settings.messageStreamShowReasoningDescription": "Arată raționamentul complet în fluxul de mesaje.",
   "settings.messageStreamShowTodos": "Arată listele",
   "settings.messageStreamShowTodosDescription": "Arată cardurile Todo în fluxul de mesaje. ",
   "settings.toolGroupingExplore": "Grupează uneltele de explorare",

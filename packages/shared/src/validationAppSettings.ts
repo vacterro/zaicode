@@ -271,15 +271,16 @@ function migrateMessageStreamShowReasoningDefault(value: unknown): unknown {
     return value;
   }
   const raw = value as Record<string, unknown>;
-  if (raw.messageStreamShowReasoningMigrationInitialized === true) {
+  if (raw.messageStreamShowReasoningDefaultOffMigrationInitialized === true) {
     return value;
   }
   return {
     ...raw,
-    // 初始化原因：旧版会把默认 false 和用户手动关闭都保存成同一个值，无法可靠区分。
-    // 本版本统一开启一次；写入迁移标记后，后续再按用户明确选择保留 true/false。
-    messageStreamShowReasoning: true,
+    // 内部推理不属于用户可见的对话流。新、旧配置统一关闭一次；写入新标记后，
+    // 用户之后显式打开/关闭的选择保持不变。
+    messageStreamShowReasoning: false,
     messageStreamShowReasoningMigrationInitialized: true,
+    messageStreamShowReasoningDefaultOffMigrationInitialized: true,
   };
 }
 
@@ -505,8 +506,9 @@ const appSettingsObjectSchema = z.object({
   desktopZoomLevel: desktopZoomLevelSchema.optional(),
   desktopWindowSize: desktopWindowSizeSchema.optional(),
   desktopChromiumHardwareAccelerationEnabled: z.boolean().default(true),
-  messageStreamShowReasoning: z.boolean().default(true),
+  messageStreamShowReasoning: z.boolean().default(false),
   messageStreamShowReasoningMigrationInitialized: z.boolean().default(true),
+  messageStreamShowReasoningDefaultOffMigrationInitialized: z.boolean().default(true),
   messageStreamShowTodos: z.boolean().default(false),
   toolGroupingExploreEnabled: z.boolean().default(true),
   toolGroupingTerminalEnabled: z.boolean().default(true),
@@ -580,6 +582,7 @@ export const appSettingsPatchSchema = z.object({
   desktopChromiumHardwareAccelerationEnabled: z.boolean().optional(),
   messageStreamShowReasoning: z.boolean().optional(),
   messageStreamShowReasoningMigrationInitialized: z.boolean().optional(),
+  messageStreamShowReasoningDefaultOffMigrationInitialized: z.boolean().optional(),
   messageStreamShowTodos: z.boolean().optional(),
   toolGroupingExploreEnabled: z.boolean().optional(),
   toolGroupingTerminalEnabled: z.boolean().optional(),

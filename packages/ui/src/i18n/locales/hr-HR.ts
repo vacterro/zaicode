@@ -1656,7 +1656,7 @@ const messages: Record<string,string> = {
   "settings.keepAwakeWhileRunning": "Neka računalo ostane uključeno",
   "settings.keepAwakeWhileRunningDescription": "Sprječava uspavanu računala zbog neaktivnosti. I dalje možeš sam spavati ili zatvoriti poklopac. Samo na stolnim računalima.",
   "settings.messageStreamShowReasoning": "Prikaži razmišljanje",
-  "settings.messageStreamShowReasoningDescription": "Prikaži cjelovito razmišljanje unutar niza poruka. Kada je isključeno, prva stavka razmišljanja u svakom turnusu ostaje vidljiva.",
+  "settings.messageStreamShowReasoningDescription": "Prikaži cjelovito razmišljanje unutar niza poruka.",
   "settings.messageStreamShowTodos": "Prikaži Todo kartice",
   "settings.messageStreamShowTodosDescription": "Prikaži kartice Todo alata unutar niza poruka. ",
   "settings.toolGroupingExplore": "Grupiraj alate za istraživanje",

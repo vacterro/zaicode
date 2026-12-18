@@ -323,6 +323,8 @@ export interface AppSettings {
   // cannot retire this marker. Pinned by packages/services/test/zaicodeT406SettingsMigration.test.ts
   /** 显示模型思考过程的默认值是否已执行过一次性迁移；只用于设置迁移，不参与消息渲染判断。 */
   messageStreamShowReasoningMigrationInitialized?: boolean;
+  /** 内部推理默认关闭的一次性迁移标记；迁移后用户显式选择保持不变。 */
+  messageStreamShowReasoningDefaultOffMigrationInitialized?: boolean;
   /** 是否在消息流中展示 todo 工具渲染；不影响摘要面板的 todo */
   messageStreamShowTodos?: boolean;
   /** 是否把连续的只读工具调用聚合成 Explore。 */

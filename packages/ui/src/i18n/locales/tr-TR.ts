@@ -1655,7 +1655,7 @@ const messages: Record<string,string> = {
   "settings.keepAwakeWhileRunning": "Bilgisayarı açık tut",
   "settings.keepAwakeWhileRunningDescription": "Sistemin boşta kalınca uyumasını engeller. Yine de elle veya kapağı kapatarak uyutabilirsiniz. Yalnızca masaüstü.",
   "settings.messageStreamShowReasoning": "Akıl yürütmeyi göster",
-  "settings.messageStreamShowReasoningDescription": "Tam akıl yürütmeyi mesaj akışı içinde göster. Kapalıyken her turdaki ilk akıl yürütme öğesi görünür kalır.",
+  "settings.messageStreamShowReasoningDescription": "Tam akıl yürütmeyi mesaj akışı içinde göster.",
   "settings.messageStreamShowTodos": "Yapılacakları göster",
   "settings.messageStreamShowTodosDescription": "Todo araç kartlarını mesaj akışı içinde göster. ",
   "settings.toolGroupingExplore": "Keşif araçlarını grupla",

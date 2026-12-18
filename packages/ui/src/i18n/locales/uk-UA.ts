@@ -1655,7 +1655,7 @@ const messages: Record<string,string> = {
   "settings.keepAwakeWhileRunning": "Не давати комп'ютеру засинати",
   "settings.keepAwakeWhileRunningDescription": "Забороняти системі засинати через бездіяльність. Ручний сон або закриття кришки можливі. Лише desktop.",
   "settings.messageStreamShowReasoning": "Показувати міркування",
-  "settings.messageStreamShowReasoningDescription": "Показувати повні міркування в потоці повідомлень. Коли вимкнено, перший елемент міркувань у кожному ході залишається видимим.",
+  "settings.messageStreamShowReasoningDescription": "Показувати повні міркування в потоці повідомлень.",
   "settings.messageStreamShowTodos": "Показувати завдання",
   "settings.messageStreamShowTodosDescription": "Показувати картки інструмента Todo в потоці повідомлень. ",
   "settings.toolGroupingExplore": "Групувати інструменти дослідження",

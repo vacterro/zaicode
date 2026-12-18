@@ -1655,7 +1655,7 @@ const messages: Record<string,string> = {
   "settings.keepAwakeWhileRunning": "PCの稼働を維持",
   "settings.keepAwakeWhileRunningDescription": "アイドルによるシステムのスリープを防止します。手動、または蓋を閉じた際のスリープは可能です。デスクトップのみ。",
   "settings.messageStreamShowReasoning": "思考過程を表示",
-  "settings.messageStreamShowReasoningDescription": "メッセージストリームに完全な思考過程を表示します。オフの場合、各ターンの最初の思考項目のみ表示されます。",
+  "settings.messageStreamShowReasoningDescription": "メッセージストリームに完全な思考過程を表示します。",
   "settings.messageStreamShowTodos": "Todoを表示",
   "settings.messageStreamShowTodosDescription": "メッセージストリームにTodoツールカードを表示します。 ",
   "settings.toolGroupingExplore": "探索ツールをグループ化",

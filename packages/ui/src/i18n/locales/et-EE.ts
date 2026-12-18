@@ -1655,7 +1655,7 @@ const messages: Record<string,string> = {
   "settings.keepAwakeWhileRunning": "Hoia arvuti töös",
   "settings.keepAwakeWhileRunningDescription": "Takista süsteemil jõudeoleku tõttu unerežiimi minemast. Käsitsi või kaane sulgemisega saab ikka unerežiimi minna. Ainult töölaual.",
   "settings.messageStreamShowReasoning": "Näita arutluskäiku",
-  "settings.messageStreamShowReasoningDescription": "Näita sõnumivoos täielikku arutluskäiku. Väljalülitatuna jääb nähtavale iga vooru esimene arutluskäigu üksus.",
+  "settings.messageStreamShowReasoningDescription": "Näita sõnumivoos täielikku arutluskäiku.",
   "settings.messageStreamShowTodos": "Näita ülesandeloendeid",
   "settings.messageStreamShowTodosDescription": "Näita sõnumivoos Todo-tööriista kaarte. ",
   "settings.toolGroupingExplore": "Rühmita uurimistööriistad",

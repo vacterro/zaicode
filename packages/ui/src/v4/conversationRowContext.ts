@@ -205,11 +205,8 @@ export type ConversationReasoningVisibility = Pick<
 >;
 
 export function isConversationReasoningRowVisible(
-  rowId: number,
+  _rowId: number,
   visibility: ConversationReasoningVisibility,
 ): boolean {
-  return (
-    visibility.messageStreamShowReasoning === true ||
-    visibility.messageStreamFirstReasoningRowId === rowId
-  );
+  return visibility.messageStreamShowReasoning === true;
 }

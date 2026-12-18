@@ -1655,7 +1655,7 @@ const messages: Record<string,string> = {
   "settings.keepAwakeWhileRunning": "שמירה על המחשב פעיל",
   "settings.keepAwakeWhileRunningDescription": "מניעת הירדמות של המערכת עקב חוסר פעילות. עדיין תוכלו להירדם ידנית או בסגירת המכסה. שולחן עבודה בלבד.",
   "settings.messageStreamShowReasoning": "הצגת חשיבה",
-  "settings.messageStreamShowReasoningDescription": "הצגת חשיבה מלאה בתוך זרם ההודעות. כשכבויה, פריט החשיבה הראשון בכל תור נשאר גלוי.",
+  "settings.messageStreamShowReasoningDescription": "הצגת חשיבה מלאה בתוך זרם ההודעות.",
   "settings.messageStreamShowTodos": "הצגת משימות",
   "settings.messageStreamShowTodosDescription": "הצגת כרטיסי כלי Todo בתוך זרם ההודעות. ",
   "settings.toolGroupingExplore": "קיבוץ כלי סקירה",

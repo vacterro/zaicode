@@ -1655,7 +1655,7 @@ const messages: Record<string,string> = {
   "settings.keepAwakeWhileRunning": "Jaga komputer tetap menyala",
   "settings.keepAwakeWhileRunningDescription": "Cegah sistem tidur karena tidak aktif. Kamu tetap bisa tidur manual atau dengan menutup tutup laptop. Hanya desktop.",
   "settings.messageStreamShowReasoning": "Tampilkan penalaran",
-  "settings.messageStreamShowReasoningDescription": "Tampilkan penalaran lengkap di dalam aliran pesan. Saat nonaktif, item penalaran pertama tiap giliran tetap terlihat.",
+  "settings.messageStreamShowReasoningDescription": "Tampilkan penalaran lengkap di dalam aliran pesan.",
   "settings.messageStreamShowTodos": "Tampilkan todos",
   "settings.messageStreamShowTodosDescription": "Tampilkan kartu tool Todo di dalam aliran pesan. ",
   "settings.toolGroupingExplore": "Kelompokkan tool eksplorasi",

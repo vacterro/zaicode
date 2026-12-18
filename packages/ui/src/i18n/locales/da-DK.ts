@@ -1655,7 +1655,7 @@ const messages: Record<string,string> = {
   "settings.keepAwakeWhileRunning": "Hold computeren kørende",
   "settings.keepAwakeWhileRunningDescription": "Forhindr systemet i at gå i slum grundet inaktivitet. Du kan stadig sætte det i slum manuelt eller ved at lukke låget. Kun desktop.",
   "settings.messageStreamShowReasoning": "Vis ræsonnement",
-  "settings.messageStreamShowReasoningDescription": "Vis fuldt ræsonnement i beskedsstrømmen. Når det er slået fra, forbliver det første ræsonnementselement i hver tur synligt.",
+  "settings.messageStreamShowReasoningDescription": "Vis fuldt ræsonnement i beskedsstrømmen.",
   "settings.messageStreamShowTodos": "Vis to-dos",
   "settings.messageStreamShowTodosDescription": "Vis Todo-værktøjskort i beskedsstrømmen. ",
   "settings.toolGroupingExplore": "Gruppér undersøgelsesværktøjer",

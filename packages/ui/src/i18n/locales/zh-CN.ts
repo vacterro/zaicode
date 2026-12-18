@@ -1820,7 +1820,7 @@ const zhCN: Record<string, string> = {
     "打开后阻止系统因空闲进入休眠（仍可手动睡眠/合盖休眠）。桌面端全局生效。",
   "settings.messageStreamShowReasoning": "显示思考过程",
   "settings.messageStreamShowReasoningDescription":
-    "在消息流中展示完整的模型思考内容；关闭时每轮仍展示第一次思考。",
+    "在消息流中展示完整的模型思考内容。",
   "settings.messageStreamShowTodos": "显示待办",
   "settings.messageStreamShowTodosDescription": "在消息流中展示 Todo 工具卡片。",
   "settings.toolGroupingExplore": "分组探索工具",

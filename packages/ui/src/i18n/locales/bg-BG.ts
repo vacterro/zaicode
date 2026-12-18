@@ -1655,7 +1655,7 @@ const messages: Record<string,string> = {
   "settings.keepAwakeWhileRunning": "Поддържане на компютъра включен",
   "settings.keepAwakeWhileRunningDescription": "Пречи на системата да заспи поради бездействие. Все така можете да спите ръчно или чрез затваряне на капака. Само десктоп.",
   "settings.messageStreamShowReasoning": "Показване на разсъжденията",
-  "settings.messageStreamShowReasoningDescription": "Показва пълните разсъждения в потока от съобщения. Когато е изключено, първият елемент с разсъждение във всеки ход остава видим.",
+  "settings.messageStreamShowReasoningDescription": "Показва пълните разсъждения в потока от съобщения.",
   "settings.messageStreamShowTodos": "Показване на задачите",
   "settings.messageStreamShowTodosDescription": "Показва карти на Todo инструмента в потока от съобщения. ",
   "settings.toolGroupingExplore": "Групиране на инструментите за изследване",

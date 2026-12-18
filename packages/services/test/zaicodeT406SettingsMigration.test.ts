@@ -7,11 +7,10 @@ import { setDataBaseDir } from "../src/paths.js";
 import { createSettingService } from "../src/setting/settingService.js";
 
 /**
- * T-406: the settings marker `messageStreamShowReasoningMigrationInitialized`
- * guards a one-way default flip. The guard binds to the ORIGIN of the settings
- * file, not to the app version, so the cases below pin the behaviour that keeps
- * the marker alive: the flip runs once per file lineage, an explicit later
- * choice survives, and a file that lost the marker is migrated again.
+ * T-406 / T58: `messageStreamShowReasoningDefaultOffMigrationInitialized` guards
+ * a one-way default off migration for internal reasoning. The guard binds to the
+ * ORIGIN of the settings file: the migration runs once per file lineage, an
+ * explicit later choice survives, and a file that lost the marker is migrated again.
  */
 
 type Profile = { settingsFile: string };
@@ -41,32 +40,12 @@ async function readProfile(settingsFile: string): Promise<Record<string, unknown
   return JSON.parse(await readFile(settingsFile, "utf-8")) as Record<string, unknown>;
 }
 
-test("T-406: a profile without the marker is flipped once and the marker is persisted", async () => {
-  await withProfile(async ({ settingsFile }) => {
-    await writeFile(
-      settingsFile,
-      JSON.stringify({ messageStreamShowReasoning: false }, null, 2),
-      "utf-8",
-    );
-
-    const settings = await createSettingService().get();
-
-    assert.equal(settings.messageStreamShowReasoning, true);
-    const persisted = await readProfile(settingsFile);
-    assert.equal(persisted.messageStreamShowReasoningMigrationInitialized, true);
-    assert.equal(persisted.messageStreamShowReasoning, true);
-  });
-});
-
-test("T-406: a marked profile keeps the explicit choice the user made after the flip", async () => {
+test("T58: an old profile migrated to reasoning ON is turned OFF once and the marker is persisted", async () => {
   await withProfile(async ({ settingsFile }) => {
     await writeFile(
       settingsFile,
       JSON.stringify(
-        {
-          messageStreamShowReasoning: false,
-          messageStreamShowReasoningMigrationInitialized: true,
-        },
+        { messageStreamShowReasoning: true, messageStreamShowReasoningMigrationInitialized: true },
         null,
         2,
       ),
@@ -77,39 +56,64 @@ test("T-406: a marked profile keeps the explicit choice the user made after the 
 
     assert.equal(settings.messageStreamShowReasoning, false);
     const persisted = await readProfile(settingsFile);
+    assert.equal(persisted.messageStreamShowReasoningDefaultOffMigrationInitialized, true);
+    assert.equal(persisted.messageStreamShowReasoningMigrationInitialized, true);
     assert.equal(persisted.messageStreamShowReasoning, false);
   });
 });
 
-test("T-406: a restored pre-marker file is migrated again, so the marker cannot be retired", async () => {
+test("T58: a marked profile keeps the explicit choice the user made after the migration", async () => {
+  await withProfile(async ({ settingsFile }) => {
+    await writeFile(
+      settingsFile,
+      JSON.stringify(
+        {
+          messageStreamShowReasoning: true,
+          messageStreamShowReasoningDefaultOffMigrationInitialized: true,
+        },
+        null,
+        2,
+      ),
+      "utf-8",
+    );
+
+    const settings = await createSettingService().get();
+
+    assert.equal(settings.messageStreamShowReasoning, true);
+    const persisted = await readProfile(settingsFile);
+    assert.equal(persisted.messageStreamShowReasoning, true);
+  });
+});
+
+test("T58: a restored pre-marker file is migrated again, so the marker cannot be retired", async () => {
   await withProfile(async ({ settingsFile }) => {
     const service = createSettingService();
     await writeFile(
       settingsFile,
-      JSON.stringify({ messageStreamShowReasoning: false }, null, 2),
+      JSON.stringify({ messageStreamShowReasoning: true }, null, 2),
       "utf-8",
     );
-    assert.equal((await service.get()).messageStreamShowReasoning, true);
+    assert.equal((await service.get()).messageStreamShowReasoning, false);
 
-    // The user restores a backup taken before the flip: the file is marker-less again.
+    // The user restores a backup taken before the migration: the file is marker-less again.
     await writeFile(
       settingsFile,
-      JSON.stringify({ messageStreamShowReasoning: false }, null, 2),
+      JSON.stringify({ messageStreamShowReasoning: true }, null, 2),
       "utf-8",
     );
 
-    assert.equal((await service.get()).messageStreamShowReasoning, true);
+    assert.equal((await service.get()).messageStreamShowReasoning, false);
     const persisted = await readProfile(settingsFile);
-    assert.equal(persisted.messageStreamShowReasoningMigrationInitialized, true);
+    assert.equal(persisted.messageStreamShowReasoningDefaultOffMigrationInitialized, true);
   });
 });
 
-test("T-406: a fresh profile has no legacy file, so no migration is needed or written", async () => {
+test("T58: a fresh profile defaults reasoning OFF and writes no legacy file", async () => {
   await withProfile(async ({ settingsFile }) => {
     const settings = await createSettingService().get();
 
-    assert.equal(settings.messageStreamShowReasoning, true);
-    assert.equal(settings.messageStreamShowReasoningMigrationInitialized, true);
+    assert.equal(settings.messageStreamShowReasoning, false);
+    assert.equal(settings.messageStreamShowReasoningDefaultOffMigrationInitialized, true);
     await assert.rejects(() => readProfile(settingsFile), /ENOENT/);
   });
 });

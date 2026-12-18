@@ -1929,7 +1929,7 @@ const enUS: Record<string, string> = {
     "Prevent the system from sleeping due to idle. You can still sleep manually or by closing the lid. Desktop only.",
   "settings.messageStreamShowReasoning": "Show reasoning",
   "settings.messageStreamShowReasoningDescription":
-    "Show full reasoning inside the message stream. When off, the first reasoning item in each turn remains visible.",
+    "Show full reasoning inside the message stream.",
   "settings.messageStreamShowTodos": "Show todos",
   "settings.messageStreamShowTodosDescription": "Show Todo tool cards inside the message stream. ",
   "settings.toolGroupingExplore": "Group exploration tools",

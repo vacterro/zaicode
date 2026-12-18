@@ -1655,7 +1655,7 @@ const messages: Record<string,string> = {
   "settings.keepAwakeWhileRunning": "Не давать компу засыпать",
   "settings.keepAwakeWhileRunningDescription": "Не даёт системе уснуть от простоя. Усыпить руками или закрыв крышку — можно. Только десктоп.",
   "settings.messageStreamShowReasoning": "Показывать рассуждения",
-  "settings.messageStreamShowReasoningDescription": "Полные рассуждения прямо в ленте сообщений. Когда выключено — первый пункт рассуждений в ходе виден.",
+  "settings.messageStreamShowReasoningDescription": "Полные рассуждения прямо в ленте сообщений.",
   "settings.messageStreamShowTodos": "Показывать todo",
   "settings.messageStreamShowTodosDescription": "Карточки инструмента Todo в ленте сообщений. ",
   "settings.toolGroupingExplore": "Группировать инструменты разведки",

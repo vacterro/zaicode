@@ -1656,7 +1656,7 @@ const messages: Record<string,string> = {
   "settings.keepAwakeWhileRunning": "Maintenir l'ordinateur actif",
   "settings.keepAwakeWhileRunningDescription": "Empêche la mise en veille du système par inactivité. Vous pouvez toujours mettre en veille manuellement ou en fermant le couvercle. Uniquement sur ordinateur de bureau.",
   "settings.messageStreamShowReasoning": "Afficher le raisonnement",
-  "settings.messageStreamShowReasoningDescription": "Affiche le raisonnement complet dans le fil de messages. Désactivé, le premier élément de raisonnement de chaque tour reste visible.",
+  "settings.messageStreamShowReasoningDescription": "Affiche le raisonnement complet dans le fil de messages.",
   "settings.messageStreamShowTodos": "Afficher les todos",
   "settings.messageStreamShowTodosDescription": "Affiche les cartes de l'outil Todo dans le fil de messages. ",
   "settings.toolGroupingExplore": "Grouper les outils d'exploration",

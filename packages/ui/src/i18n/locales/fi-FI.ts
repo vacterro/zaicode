@@ -1656,7 +1656,7 @@ const messages: Record<string,string> = {
   "settings.keepAwakeWhileRunning": "Pidä tietokone käynnissä",
   "settings.keepAwakeWhileRunningDescription": "Estä järjestelmän lepääminen toimettomuuden vuoksi. Voit silti laittaa sen lepäämään manuaalisesti tai sulkemalla kansi. Vain työpöytä.",
   "settings.messageStreamShowReasoning": "Näytä perustelut",
-  "settings.messageStreamShowReasoningDescription": "Näytä täydet perustelut viestivirrassa. Poissa päältä ensimmäinen perusteluerotin jokaisessa vuorossa pysyy näkyvissä.",
+  "settings.messageStreamShowReasoningDescription": "Näytä täydet perustelut viestivirrassa.",
   "settings.messageStreamShowTodos": "Näytä Todo-kohteet",
   "settings.messageStreamShowTodosDescription": "Näytä Todo-työkalukortit viestivirrassa. ",
   "settings.toolGroupingExplore": "Ryhmittele tutkimustyökalut",

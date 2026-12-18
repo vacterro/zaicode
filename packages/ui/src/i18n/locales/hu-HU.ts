@@ -1655,7 +1655,7 @@ const messages: Record<string,string> = {
   "settings.keepAwakeWhileRunning": "Számítógép ébben tartása",
   "settings.keepAwakeWhileRunningDescription": "Megakadályozza, hogy a rendszer üresjárati alatt elalvjon. Manuálisan vagy a fedél lezárásával továbbra is elalhatsz. Csak asztalon.",
   "settings.messageStreamShowReasoning": "Gondolatmenet megjelenítése",
-  "settings.messageStreamShowReasoningDescription": "Teljes gondolatmenet megjelenítése az üzenetfolyam belsejében. Kikapcsolva minden forduló első gondolatmenet-eleme látható marad.",
+  "settings.messageStreamShowReasoningDescription": "Teljes gondolatmenet megjelenítése az üzenetfolyam belsejében.",
   "settings.messageStreamShowTodos": "Todo megjelenítése",
   "settings.messageStreamShowTodosDescription": "Todo eszközkártyák megjelenítése az üzenetfolyam belsejében. ",
   "settings.toolGroupingExplore": "Felfedezési eszközök csoportosítása",

@@ -1656,7 +1656,7 @@ const messages: Record<string,string> = {
   "settings.keepAwakeWhileRunning": "Manter o computador ligado",
   "settings.keepAwakeWhileRunningDescription": "Impede o sistema de dormir por inatividade. Você ainda pode suspender manualmente ou ao fechar a tampa. Somente desktop.",
   "settings.messageStreamShowReasoning": "Mostrar raciocínio",
-  "settings.messageStreamShowReasoningDescription": "Mostra o raciocínio completo no fluxo de mensagens. Desativado, o primeiro item de raciocínio de cada turno permanece visível.",
+  "settings.messageStreamShowReasoningDescription": "Mostra o raciocínio completo no fluxo de mensagens.",
   "settings.messageStreamShowTodos": "Mostrar tarefas pendentes",
   "settings.messageStreamShowTodosDescription": "Mostra os cartões da ferramenta de tarefas pendentes no fluxo de mensagens. ",
   "settings.toolGroupingExplore": "Agrupar ferramentas de exploração",
