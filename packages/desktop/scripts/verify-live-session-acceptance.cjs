@@ -38,6 +38,7 @@ const { submitTurn } = require("./verify-director-actual-executor-e2e.cjs");
 const { openDirectorModelField, openZaicodePage } = require("./director-operator-steps.cjs");
 const { taskPhase, taskScript } = require("./live-task-phase.cjs");
 const { recoveryPhase, recoveryScript, RECOVERY_PHASE_MS } = require("./live-recovery-phase.cjs");
+const { swarmPhase, swarmScript, SWARM_PHASE_MS } = require("./live-swarm-phase.cjs");
 const { goalPhases } = require("./live-goal-phase.cjs");
 const { blockedPhase } = require("./live-blocked-phase.cjs");
 const {
@@ -310,6 +311,7 @@ const PHASES = {
   director: { run: directorPhase },
   task: { run: taskPhase, script: taskScript },
   recovery: { run: recoveryPhase, script: recoveryScript, timeoutMs: RECOVERY_PHASE_MS },
+  swarm: { run: swarmPhase, script: swarmScript, timeoutMs: SWARM_PHASE_MS },
   saipen: { run: saipenPhase },
   blocked: { run: blockedPhase },
   hooks: { run: hooksPhase },
