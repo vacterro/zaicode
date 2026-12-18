@@ -126,3 +126,110 @@ test("turn outcomes and readiness keep their input identity and SQLite survives 
   baseline(summary("completedInterrupted"));
   await status("interrupted");
 });
+
+test("a goal verifier running phase keeps the terminal status and a delayed snapshot still syncs the target", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "zaicode-verifier-index-"));
+  const workspace = { workspacePath: dir, workspaceIdentity: "fixture-verifier" };
+  const dbPath = join(dir, "index.sqlite");
+  const repo = new TaskIndexRepo(dbPath);
+  const scope = { ...workspace, taskId: "session-v" };
+  const topic = sessionsIndexTopic(workspace.workspaceIdentity);
+  const logEpoch = "fixture";
+  const subscriptionId = "sub-fixture";
+  let listener: ((wire: SessionsIndexTopicWireCandidate) => void) | undefined;
+  const quiet = () => ({ dispose() {} });
+  let gate: Promise<void> | undefined;
+  let release: (() => void) | undefined;
+  let snapshot: Record<string, unknown> = {};
+  const agentService = {
+    onDynamicSessionsIndexFrame: () => (receive: typeof listener) => {
+      listener = receive;
+      return quiet();
+    },
+    onDynamicWorkspaceConfigFrame: () => quiet,
+    subscribeSessionsIndexV4: async () => ({ ack: { subscriptionId, logEpoch } }),
+    subscribeWorkspaceConfigV4: async () => ({ ack: { subscriptionId: "config", logEpoch } }),
+    unsubscribeSessionsIndexV4: async () => {},
+    unsubscribeWorkspaceConfigV4: async () => {},
+    readSession: async () => {
+      if (gate) await gate;
+      return snapshot;
+    },
+  } as unknown as IZCodeAgentService;
+  const syncer = createZCodeTaskIndexSyncer({ agentService, taskIndexRepo: repo });
+  t.after(async () => {
+    syncer.disposeAll();
+    repo.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+  const terminal: Array<[string | undefined, string]> = [];
+  syncer.onSessionTerminalEvent((event) => terminal.push([event.inputId, event.kind]));
+
+  const summary = (phase: SessionSummary["phase"], foregroundTurn?: SessionSummary["foregroundTurn"]): SessionSummary => ({
+    sessionId: scope.taskId, title: "Test", workspaceId: workspace.workspaceIdentity,
+    phase, foregroundTurn, sessionEnded: phase === "completedSuccess", hasBackgroundWork: false,
+    createdAt: 1, lastActivityAt: 2,
+  });
+  const withGoal = (foregroundTurn: NonNullable<SessionSummary["foregroundTurn"]>, status: "active" | "paused") => ({
+    session: { sessionId: scope.taskId, workspace, title: "Test", mode: "build", status: "completed", createdAt: 1, updatedAt: 2 },
+    runtime: {},
+    projection: {
+      foregroundTurn,
+      target: { sessionId: scope.taskId, targetId: "target-v", objective: "finish", summaryTitle: null,
+        status, tokenBudget: null, tokensUsed: 0, timeUsedSeconds: 0, createdAt: 1, updatedAt: 2 },
+    },
+    settings: { model: { current: { providerId: "provider", modelId: "model" } }, thoughtLevel: { current: "medium" } },
+    messages: [],
+  });
+  let ordinal = 0;
+  let seq = 0;
+  function emit(payload: SessionsIndexTopicFrame["payload"], deliveryKind: "initial" | "online"): void {
+    const fromSeq = seq;
+    if (payload.kind === "deltas") seq += payload.deltas.length;
+    listener?.({
+      kind: "complete", wireVersion: V4_WIRE_PROTOCOL_VERSION, deliveryKind,
+      logicalFrameId: `frame-${++ordinal}`, logicalFrameOrdinal: ordinal,
+      topic, subscriptionId,
+      frame: { topic, subscriptionId, logEpoch, fromSeq, toSeq: seq, sentAt: 2, payload },
+    });
+  }
+  const online = (value: SessionSummary) =>
+    emit({ kind: "deltas", deltas: [{ op: "session.upserted", session: value }] }, "online");
+  const settle = async () => { for (let i = 0; i < 8; i += 1) await setImmediate(); };
+  const meta = async () => repo.getTaskMeta(scope);
+
+  snapshot = withGoal({ turnId: "turn-A", inputId: "input-A", outcome: "completed" }, "active");
+  syncer.ensureWorkspaceSubscription(workspace);
+  emit({ kind: "snapshot", snapshot: { protocolVersion: 1, workspaceId: workspace.workspaceIdentity, logEpoch,
+    sessions: [summary("running", { turnId: "turn-A", inputId: "input-A" })] } }, "initial");
+  await settle();
+  assert.equal((await meta())?.status, "running");
+  online(summary("completedSuccess", { turnId: "turn-A", inputId: "input-A", outcome: "completed" }));
+  await settle();
+  assert.equal((await meta())?.status, "completed");
+  assert.equal((await meta())?.target?.status, "active");
+  assert.deepEqual(terminal, [["input-A", "turn.completed"]]);
+
+  // Verifier started: phase running, the finished foreground turn is unchanged.
+  online(summary("running", { turnId: "turn-A", inputId: "input-A", outcome: "completed" }));
+  await settle();
+  assert.equal((await meta())?.status, "completed");
+  assert.deepEqual(terminal, [["input-A", "turn.completed"]]);
+
+  // Turn B starts, then ends while its snapshot read is still in flight; the
+  // verifier-started summary arrives before the read resolves.
+  online(summary("running", { turnId: "turn-B", inputId: "input-B" }));
+  await settle();
+  assert.equal((await meta())?.status, "running");
+  gate = new Promise<void>((resolve) => { release = resolve; });
+  snapshot = withGoal({ turnId: "turn-B", inputId: "input-B", outcome: "completed" }, "active");
+  online(summary("completedSuccess", { turnId: "turn-B", inputId: "input-B", outcome: "completed" }));
+  online(summary("running", { turnId: "turn-B", inputId: "input-B", outcome: "completed" }));
+  await settle();
+  release?.();
+  gate = undefined;
+  await settle();
+  assert.equal((await meta())?.status, "completed");
+  assert.equal((await meta())?.target?.status, "active");
+  assert.deepEqual(terminal.filter(([input]) => input === "input-B"), [["input-B", "turn.completed"]]);
+});

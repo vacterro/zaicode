@@ -537,15 +537,20 @@ export function createZCodeTaskIndexSyncer(
         ...target,
         runtimePolicy: "existing-only",
       });
-      if (options?.isCurrent?.() === false) return;
       const observedTurn = snapshot.projection.foregroundTurn;
-      if (options?.turnId && observedTurn && observedTurn.turnId !== options.turnId) return;
+      // The snapshot is always the live truth for body/target; only a terminal status
+      // override needs this transition to still be the current one. A goal verifier
+      // flips the summary phase to running without starting a foreground turn, and a
+      // newer turn may have begun while the snapshot was read.
+      const terminalStillCurrent =
+        options?.isCurrent?.() !== false &&
+        (!options?.turnId || !observedTurn || observedTurn.turnId === options.turnId);
       // 回源收敛是状态/正文同步，不涉及 pin/archive/unread 归属（task_status_changed）。
       await syncSnapshotAndBroadcast(snapshot, {
         ...(options?.unreadSignal ? { unreadSignal: options.unreadSignal } : {}),
         broadcastReason: "task_status_changed",
         moveGroupedTaskToTop: options?.moveGroupedTaskToTop,
-      }, options?.status);
+      }, terminalStillCurrent ? options?.status : undefined);
     } catch (error) {
       logger.warn(
         undefined,
@@ -746,7 +751,11 @@ export function createZCodeTaskIndexSyncer(
       });
       return;
     }
-    if (next.phase === "running" && (previous?.phase !== "running" || nextTurn?.turnId !== previousTurn?.turnId)) {
+    if (
+      next.phase === "running" &&
+      nextTurn?.outcome === undefined &&
+      (previous?.phase !== "running" || nextTurn?.turnId !== previousTurn?.turnId)
+    ) {
       persistExecutionState(target, "running");
     }
     if (becameVisibleTask) {
