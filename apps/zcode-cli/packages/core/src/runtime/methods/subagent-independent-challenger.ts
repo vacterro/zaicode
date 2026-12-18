@@ -9,6 +9,7 @@ import {
 } from "@zcode/shared";
 import { authoritativeWorkspaceSourceIdentity } from "@zcode/shared/node";
 import {
+  MAX_HOST_VERIFIED_CHECKS,
   runCommandWithShell,
   verifyClaimedChecks,
   type ChallengerCommandRunner,
@@ -80,6 +81,8 @@ function buildChallengerReviewPrompt(request: IndependentChallengerRequest): str
     "The Host re-executes every command you list in deterministicChecks and",
     "compares your reported exitCode with the real one. A check you did not",
     "actually run, or whose status you misreported, refuses this review.",
+    `List at most ${MAX_HOST_VERIFIED_CHECKS} deterministicChecks: the Host re-executes`,
+    `at most ${MAX_HOST_VERIFIED_CHECKS} and refuses more.`,
     "",
     "Answer ONLY with the structured review artifact below and the terminal line last:",
     ZAICODE_AUDIT_LOOP_REVIEW_BEGIN,

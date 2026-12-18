@@ -8,6 +8,7 @@ import {
   createSubagentIndependentChallenger,
   type ChallengerCommandOutcome,
 } from "../src/runtime/methods/subagent-independent-challenger.js";
+import { MAX_HOST_VERIFIED_CHECKS } from "../src/runtime/methods/challenger-host-verification.js";
 import type { AgentRuntimeInternal } from "../src/runtime/internal.js";
 
 /**
@@ -365,4 +366,33 @@ test("no subagent port means no production adapter", () => {
     config: {},
   } as unknown as AgentRuntimeInternal;
   assert.equal(createSubagentIndependentChallenger(runtime), undefined);
+});
+
+test("the challenger prompt states the Host's deterministicChecks cap", async () => {
+  const root = mkdtempSync(join(tmpdir(), "zcode-subagent-cap-"));
+  try {
+    const runtime = runtimeWith(cleanReview([{ command: "node -e 1", exitCode: 0 }]));
+    const port = runtime.subagentPort as unknown as {
+      run: (input: { agentType: string; prompt: string }) => Promise<unknown>;
+    };
+    const original = port.run.bind(port);
+    let prompt = "";
+    port.run = async (input) => {
+      prompt = input.prompt;
+      return original(input);
+    };
+    const adapter = createSubagentIndependentChallenger(runtime, {
+      runCommand: runnerThat({ "node -e 1": { exitCode: 0 } }).run,
+      readSourceFingerprint: stableSource,
+    });
+    assert.ok(adapter);
+    await adapter.runIndependentChallenge(request(root));
+    assert.ok(
+      prompt.includes(`List at most ${MAX_HOST_VERIFIED_CHECKS} deterministicChecks`),
+      "a reviewer that is not told the cap lists more checks and the Host refuses the review",
+    );
+    assert.ok(prompt.includes(`at most ${MAX_HOST_VERIFIED_CHECKS} and refuses more`));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

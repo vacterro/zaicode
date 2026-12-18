@@ -12,7 +12,7 @@ import type { IndependentChallengerCommandReceipt } from "./independent-challeng
  */
 
 const CHALLENGER_CHECK_TIMEOUT_MS = 120_000;
-const MAX_HOST_VERIFIED_CHECKS = 5;
+export const MAX_HOST_VERIFIED_CHECKS = 5;
 
 /**
  * A verification check may not change the implementation it judges. The Host
