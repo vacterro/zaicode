@@ -46,7 +46,7 @@ test("T-743 M20/§3: ordinary queued item exposes BOTH non-preemptive Suuna (gui
   const root = createRoot(container);
 
   const promoted: string[] = [];
-  const interrupted: string[] = [];
+  const interrupted: Array<{ id: string; idleOnly: boolean }> = [];
   const item = makeItem();
 
   root.render(
@@ -59,9 +59,10 @@ test("T-743 M20/§3: ordinary queued item exposes BOTH non-preemptive Suuna (gui
         React.createElement(ConversationQueuePanel, {
           queue: { items: [item], autoDrain: true, pausedReason: null } as never,
           onPromoteToGuide: (id: string) => promoted.push(id),
-          onSendNow: (id: string) => interrupted.push(id),
+          onSendNow: (id: string, idleOnly: boolean) => interrupted.push({ id, idleOnly }),
           onDeleteItem: () => {},
           onEditItem: () => {},
+          turnActive: true,
         }),
       ),
     ),
@@ -88,7 +89,7 @@ test("T-743 M20/§3: ordinary queued item exposes BOTH non-preemptive Suuna (gui
 
   interruptBtn.click();
   await new Promise((r) => setTimeout(r, 20));
-  assert.deepEqual(interrupted, ["q-1"]);
+  assert.deepEqual(interrupted, [{ id: "q-1", idleOnly: false }]);
 
   root.unmount();
   container.remove();
