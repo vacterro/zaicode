@@ -131,6 +131,21 @@ function trustCli(profile, project, verb, ...extra) {
   });
 }
 
+/** Sets one composer toggle (auto-goal / auto-retry) through its own menu. */
+async function setComposerToggle(page, name, wanted) {
+  const more = page.locator("[data-zaicode-composer-more]").first();
+  await more.waitFor({ timeout: 60_000 });
+  await more.click();
+  const toggle = page.locator(`[data-zaicode-${name}="on"], [data-zaicode-${name}="off"]`).first();
+  await toggle.waitFor({ timeout: 10_000 });
+  if ((await toggle.getAttribute(`data-zaicode-${name}`)) !== wanted) {
+    await toggle.click();
+    await page.locator(`[data-zaicode-${name}="${wanted}"]`).first().waitFor({ timeout: 10_000 });
+  }
+  await page.keyboard.press("Escape");
+  await toggle.waitFor({ state: "hidden", timeout: 10_000 });
+}
+
 /**
  * Opens the app with Auto-Goal off: in a fresh profile it is on, and its `cc all`
  * tail adds turns of its own to every prompt being measured. Auto-retry, which also
@@ -140,19 +155,8 @@ async function open(profile, project, { autoRetry = "off" } = {}) {
   const app = await openApp(profile, project);
   const { page } = app;
   try {
-    const more = page.locator("[data-zaicode-composer-more]").first();
-    await more.waitFor({ timeout: 60_000 });
-    for (const [name, wanted] of [["auto-goal", "off"], ["auto-retry", autoRetry]]) {
-      await more.click();
-      const toggle = page.locator(`[data-zaicode-${name}="on"], [data-zaicode-${name}="off"]`).first();
-      await toggle.waitFor({ timeout: 10_000 });
-      if ((await toggle.getAttribute(`data-zaicode-${name}`)) !== wanted) {
-        await toggle.click();
-        await page.locator(`[data-zaicode-${name}="${wanted}"]`).first().waitFor({ timeout: 10_000 });
-      }
-      await page.keyboard.press("Escape");
-      await toggle.waitFor({ state: "hidden", timeout: 10_000 });
-    }
+    await setComposerToggle(page, "auto-goal", "off");
+    await setComposerToggle(page, "auto-retry", autoRetry);
   } catch (error) {
     // The caller never got the app, so nothing else would close it.
     await shutdown(app).catch(() => undefined);

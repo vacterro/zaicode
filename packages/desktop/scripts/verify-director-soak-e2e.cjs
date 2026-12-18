@@ -225,6 +225,7 @@ async function main() {
   const launch = async () => {
     const app = await openApp(profile, workspace);
     appHandle = { app: app.app, pid: app.pid, pageErrors: app.pageErrors, consoleErrors: app.consoleErrors };
+    await require("./live-session-harness.cjs").setComposerToggle(app.page, "auto-goal", "off"); // its /goal tail moved the cycle key after the receipts
     return app.page;
   };
   const restart = async () => {
