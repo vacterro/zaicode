@@ -64,6 +64,7 @@ const {
 const BRIEF = "# SAIPEN 0.0.1 | project ";
 const CC = "SAIPEN cc: resume the goal ";
 const STOP_HOOK = " is still open: ";
+const ALTERNATE_MODEL = "saipen-continuity-alternate";
 /** Whether the request carries this operator message as a turn of the conversation. */
 const saidInChat = (request, text) =>
   request.messages.some((message) => message.role === "user" &&
@@ -72,7 +73,7 @@ async function saipenPhase(ctx) {
   const { profile, project, model } = ctx;
   const saipen = installSaipen(project);
   saipen("init", "--claude");
-  saipen("goal", "set", "Live acceptance fixture goal");
+  saipen("goal", "set", "Live acceptance fixture goal", "--constraint", "Preserve the fixture state");
   saipen("task", "add", "first fixture task");
   fs.mkdirSync(path.join(project, "audit", "ingest"), { recursive: true });
   fs.writeFileSync(path.join(project, "audit", "ingest", "20261217-000000-fixture-letter.md"), "# Fixture letter\n\nNothing to do.\n");
@@ -156,7 +157,25 @@ async function saipenPhase(ctx) {
   await newSession(page);
   const granted = await turn(page, model, () => typeAndSend(page, "ACC-GRANTED hello"), "after a grant");
   check("T42 an explicit grant brings the brief back", count(granted.at(-1).text, BRIEF) === 1, { briefs: count(granted.at(-1).text, BRIEF) });
-  check("the goal is untouched", JSON.parse(saipen("json")).goal.id === goal);
+
+  await page.getByTestId("chat-model-select-trigger").first().click({ timeout: 30_000 });
+  await page.getByTestId(`chat-model-select-item-custom:${STUB_PROVIDER_ID}:${ALTERNATE_MODEL}`).first().click({ timeout: 15_000 });
+  await page.keyboard.press("Escape");
+  const switched = (await turn(page, model, () => typeAndSend(page, "ACC-MODEL hello"), "after a model change")).at(-1);
+  check("T19 the selected model receives the brief once in the existing session",
+    switched.model === ALTERNATE_MODEL && count(switched.text, BRIEF) === 1 && saidInChat(switched, "ACC-GRANTED hello"),
+    { model: switched.model, briefs: count(switched.text, BRIEF) });
+  await newSession(page);
+  const replaced = (await turn(page, model, () => page.locator("[data-zaicode-saipen-continue]").first().click(), "CONTINUE in a new session")).at(-1);
+  check("T19 a new session continues the same goal with one brief and its own history",
+    replaced.text.includes(CC + goal) && count(replaced.text, BRIEF) === 1 && !saidInChat(replaced, "ACC-MODEL hello"),
+    { cc: count(replaced.text, CC), briefs: count(replaced.text, BRIEF) });
+
+  const finalState = JSON.parse(saipen("json"));
+  check("the goal, constraints, task and waiting handoff survive the session changes",
+    finalState.goal.id === goal && finalState.goal.constraints.includes("Preserve the fixture state") &&
+    finalState.tasks.some((task) => task.title === "first fixture task" && task.status === "todo") &&
+    finalState.inbox.pending.includes("20261217-000000-fixture-letter"));
 }
 
 async function hooksPhase(ctx) {
@@ -347,7 +366,7 @@ async function main() {
       verdictDelayMs: plan.verdictDelayMs,
     });
     ctx.model = model;
-    writeStubProviderConfig(profile, model.baseUrl);
+    writeStubProviderConfig(profile, model.baseUrl, phase === "saipen" ? [ALTERNATE_MODEL] : []);
     await Promise.race([
       plan.run(ctx),
       new Promise((_, reject) => {
