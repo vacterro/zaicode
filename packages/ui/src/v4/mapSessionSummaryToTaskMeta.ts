@@ -79,6 +79,7 @@ export function mapSessionSummaryToTaskMeta(
       lastActivityAt: summary.lastActivityAt,
       hasBackgroundWork: summary.hasBackgroundWork,
       ...(outcome === "stopped" || outcome === "interrupted" ? { interruptionOutcome: outcome } : {}),
+      ...(summary.foregroundTurn?.unfinished ? { interruptionUnfinished: true } : {}),
       ...(summary.executionLiveness
         ? {
             executionLiveness: summary.executionLiveness,

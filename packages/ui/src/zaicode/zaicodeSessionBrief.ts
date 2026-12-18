@@ -66,7 +66,7 @@ export interface ZaicodeSessionBrief {
   observedCompletion?: boolean;
   /** Cut off mid-turn: crash, restart or Stop (SRC-044) -- never counted as DONE. */
   interrupted: boolean;
-  /** Automatic continuation is held after Stop and while a legacy or cold interruption is unconfirmed. */
+  /** Automatic continuation is held after Stop, after a recorded host interruption with a terminal row, and while a legacy or cold interruption is unconfirmed. */
   manuallyStopped: boolean;
   interruptionUnconfirmed?: boolean;
   /**
@@ -110,7 +110,16 @@ export function zaicodeSessionBriefOf(
       (activity?.phase === "completedInterrupted" &&
         task.status !== "running" &&
         !activity.executionLiveness?.orphaned));
-  const manuallyStopped = interruptionOutcome === "stopped" || interruptionUnconfirmed;
+  // A recorded host interruption with an outcome (a graceful exit or a
+  // runtime-side stop) is like a Stop: it waits for the operator, never auto-resumes.
+  // Only a turn whose process died before any outcome was recorded carries the
+  // unfinished marker and is the crash-cut signature.
+  const interruptionUnfinished =
+    activity?.phase === "completedInterrupted" && activity.interruptionUnfinished === true;
+  const recordedInterruptionHeld =
+    interruptionOutcome === "interrupted" && !interruptionUnfinished;
+  const manuallyStopped =
+    interruptionOutcome === "stopped" || recordedInterruptionHeld || interruptionUnconfirmed;
   return {
     sessionId: task.taskId,
     title: task.title || task.taskId,
@@ -130,7 +139,8 @@ export function zaicodeSessionBriefOf(
       !manuallyStopped &&
       !running &&
       !waiting &&
-      (interruptionOutcome === "interrupted" ||
+      (interruptionUnfinished ||
+        interruptionOutcome === "interrupted" ||
         task.status === "running" ||
         goal?.status === "active" ||
         Boolean(activity?.executionLiveness && zaicodeTurnWasCutOff(task))),

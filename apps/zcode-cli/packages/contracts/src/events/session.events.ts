@@ -619,6 +619,8 @@ export interface TurnCompletePayload {
   preserveQueueAutoDrainOnCancel?: boolean;
   /** T-823: who stopped a cancelled turn, why and when. Absent on other results. */
   cancellation?: TurnCancellationRecord;
+  /** Cold recovery of a persisted turn that never recorded an outcome (a crash cut, not a recorded stop). */
+  foregroundUnfinished?: boolean;
   /**
    * A cancelled turn's stable terminal reason (`turn_cancelled`). The queue is
    * held after cancellation; without this the pause banner had no reason code.

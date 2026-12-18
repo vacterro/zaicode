@@ -82,6 +82,7 @@ test("an unresolved durable start stays interrupted during cold hydration, even 
     const control = projection.getSnapshot().control;
     assert.deepEqual(control.foregroundTurn, {
       turnId: "turn-crashed", inputId: "attempt", outcome: outcome ?? (operatorStopApplied ? "stopped" : "interrupted"),
+      ...(outcome === undefined && !operatorStopApplied ? { unfinished: true } : {}),
     });
     assert.equal(control.phase, outcome === "completed" ? "completedSuccess" : "completedInterrupted");
   }

@@ -17,6 +17,7 @@ export function foregroundTerminal(
   event: SessionEvent,
   outcome: ForegroundTurn["outcome"],
   inputId?: string,
+  unfinished = false,
 ): ForegroundTurn | undefined {
   const current = control.foregroundTurn;
   const turnId = event.turnId ? String(event.turnId) : current?.turnId;
@@ -28,6 +29,7 @@ export function foregroundTerminal(
     ...(owner ? { inputId: owner } : {}),
     ...(matched?.executionId ? { executionId: matched.executionId } : {}),
     ...(outcome ? { outcome } : {}),
+    ...(unfinished ? { unfinished: true } : {}),
   };
 }
 
@@ -60,7 +62,8 @@ export function projectTurnCompletion(
       : undefined;
 
   return {
-    foregroundTurn: foregroundTerminal(snapshot.control, event, recordedOutcome, payload.inputId),
+    foregroundTurn: foregroundTerminal(snapshot.control, event, recordedOutcome, payload.inputId,
+      payload.foregroundUnfinished === true),
     pausedGoal,
     heldQueue,
   };

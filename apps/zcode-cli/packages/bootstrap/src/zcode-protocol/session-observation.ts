@@ -27,14 +27,16 @@ export function projectStoredForegroundTurn(
   turn: StoredForegroundTurn,
   activeExecutionId?: string,
 ): ForegroundTurn {
+  const active = Boolean(activeExecutionId && turn.executionId === activeExecutionId);
   const outcome = turn.outcome ??
-    (activeExecutionId && turn.executionId === activeExecutionId ? undefined
-      : turn.operatorStopApplied ? "stopped" : "interrupted");
+    (active ? undefined : turn.operatorStopApplied ? "stopped" : "interrupted");
+  const unfinished = !turn.outcome && !active && !turn.operatorStopApplied;
   return {
     turnId: turn.turnId,
     ...(turn.inputId ? { inputId: turn.inputId } : {}),
     ...(turn.executionId ? { executionId: turn.executionId } : {}),
     ...(outcome ? { outcome } : {}),
+    ...(unfinished ? { unfinished: true } : {}),
   };
 }
 

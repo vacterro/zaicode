@@ -44,6 +44,8 @@ export const foregroundTurnSchema = z.object({
   inputId: z.string().min(1).optional(),
   executionId: z.string().min(1).optional(),
   outcome: z.enum(["completed", "failed", "stopped", "interrupted"]).optional(),
+  /** The process died before the turn recorded an outcome; only this is a crash cut. */
+  unfinished: z.boolean().optional(),
 });
 export type ForegroundTurn = z.infer<typeof foregroundTurnSchema>;
 

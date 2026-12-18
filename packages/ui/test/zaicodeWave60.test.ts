@@ -140,9 +140,18 @@ test("interrupted summaries and cold rows cannot become DONE", () => {
     assert.equal(row.status, "interrupted");
     assert.equal(zaicodeSessionStateOf(row), "interrupted");
     const facts = zaicodeSessionBriefOf(row, "k", { workspacePath });
-    assert.equal(facts.manuallyStopped, outcome === "stopped");
-    assert.equal(facts.crashCut, outcome === "interrupted");
+    assert.equal(facts.manuallyStopped, true, `${outcome} with a terminal row waits for the operator`);
+    assert.equal(facts.crashCut, false);
   }
+  // A crash kills the process before it records an ending: only the persisted
+  // unfinished marker makes an interrupted summary resume by itself.
+  const crashedRow = mapSessionSummaryToTaskMeta(
+    { ...summary, foregroundTurn: { turnId: "turn", outcome: "interrupted", unfinished: true } },
+    { workspacePath, previous: prior },
+  );
+  const crashedFacts = zaicodeSessionBriefOf(crashedRow, "k", { workspacePath });
+  assert.equal(crashedFacts.manuallyStopped, false);
+  assert.equal(crashedFacts.crashCut, true);
   const cold = task({ taskId: "s", status: "interrupted", unreadAt: 5 });
   assert.equal(zaicodeSessionStateOf(cold), "interrupted");
 });

@@ -66,7 +66,12 @@ function deriveSessionSummary(
   const executionLiveness = proof ? {
     ...proof, orphaned: proof.orphaned || foregroundOrphaned,
   } : undefined;
-  const turn = snapshot.control.foregroundTurn;
+  const controlTurn = snapshot.control.foregroundTurn;
+  // A live runtime that died before the turn recorded an outcome leaves an orphaned
+  // foreground: it is a crash cut, never a recorded stop.
+  const turn = foregroundOrphaned && controlTurn && !controlTurn.outcome
+    ? { ...controlTurn, outcome: "interrupted" as const, unfinished: true }
+    : controlTurn;
   const hasBackgroundWork = snapshot.backgroundWorks.some((work) => work.status === "running" &&
     (!proof || proof.background.some((lease) => lease.workId === work.workId && executionWorkLeaseRunning(lease, proof.observedAt))));
   const testActivity = deriveSessionTestActivity(snapshot);

@@ -1624,6 +1624,9 @@ export function synthesizeEventsFromMessages(
           : turn && !turn.legacyCancellation && resultType === "cancelled"
             ? { cancellation: { initiator: "host", reason: "persisted foreground interruption" } }
             : {}),
+        ...(turn && !turn.outcome && !turn.operatorStopApplied && !turn.legacyCancellation
+          ? { foregroundUnfinished: true }
+          : {}),
       },
       input.turnId,
       input.turnEndedAtMs,
