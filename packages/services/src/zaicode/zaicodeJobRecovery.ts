@@ -25,7 +25,13 @@ export function isZaicodeQueueOwnedJob(job: Pick<ZaicodeJob, "auditMetadata">): 
   return !job.auditMetadata;
 }
 
-const WORKER_STOP = /^worker[_ ](?:crashed|exited)\b/i;
+/**
+ * P0 worker recovery: a recovered run that claimed success while the project's trusted gates
+ * fail. It is the run's own failure (it climbs the crash ladder), never a completion.
+ */
+export const ZAICODE_UNVERIFIED_COMPLETION_PREFIX = "unverified_completion: ";
+
+const WORKER_STOP = /^(?:worker[_ ](?:crashed|exited)\b|unverified_completion:)/i;
 
 export function isZaicodeRecoverableRunError(error: string | undefined): boolean {
   if (!error) return false;

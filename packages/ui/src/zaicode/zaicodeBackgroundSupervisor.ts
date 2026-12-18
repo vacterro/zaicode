@@ -68,7 +68,7 @@ import {
   failZaicodeGoalContinuation,
   zaicodeGoalIntentId,
 } from "./zaicodeGoalSupervisor.js";
-import { zaicodeContinueHandleFor } from "./zaicodeContinueHost.js";
+import { canRecoverZaicodeSession, zaicodeContinueHandleFor } from "./zaicodeContinueHost.js";
 import { zaicodeEffectiveAutoRetryFor } from "./zaicodeRetryPolicy.js";
 import {
   clearZaicodeNoRoute,
@@ -159,6 +159,7 @@ export type ZaicodeSessionRecoveryStatus =
   | "BLOCKED_UNSAFE_REPLAY"
   | "BLOCKED_UNKNOWN_OUTCOME"
   | "STOPPED_BY_USER"
+  | "INTERRUPTED"
   | "DONE";
 
 const OPERATOR_REQUIRED_REASON_CODES = new Set([
@@ -997,6 +998,9 @@ export async function dispatchBackgroundRecovery(options: DispatchBackgroundReco
     ...(project.identity ? { identity: project.identity } : {}),
   });
   if (!handle) return { action: "no-handle", reason: "no handle for project" };
+  if (!(await canRecoverZaicodeSession(brief))) {
+    return { action: "held", reason: "Session recovery is reserved for its queue job" };
+  }
 
   // Check if this is a replay-recovery case (failed turn)
   const plan = planZaicodeReplayRecovery(brief);
@@ -1971,7 +1975,7 @@ export function getZaicodeRecoveryStatus(
   if (zaicodeRecoveryClaimed(brief.sessionId, brief.updatedAt)) {
     return { status: "RECOVERING", workIdentity: brief.goalObjective ?? undefined };
   }
-  if (brief.manuallyStopped || isZaicodeAutoRetryStoppedForSession(brief.sessionId)) {
+  if ((brief.manuallyStopped && !brief.interruptionUnconfirmed) || isZaicodeAutoRetryStoppedForSession(brief.sessionId)) {
     return { status: "STOPPED_BY_USER", reason: "Stopped by operator", why: zaicodeRecoveryReason("stopped"), workIdentity: brief.goalObjective ?? undefined };
   }
   if (brief.waiting) {
@@ -2109,6 +2113,14 @@ export function getZaicodeRecoveryStatus(
       status: "RECOVERING",
       reason: `Queue has ${brief.queue.itemCount} pending item(s)`,
       why: zaicodeRecoveryReason("queue", { count: brief.queue.itemCount }),
+      workIdentity: brief.goalObjective ?? undefined,
+    };
+  }
+
+  if (brief.crashCut || brief.interrupted) {
+    return {
+      status: "INTERRUPTED",
+      why: { id: "zaicode.connectionPresence.interrupted" },
       workIdentity: brief.goalObjective ?? undefined,
     };
   }

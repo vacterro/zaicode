@@ -174,7 +174,7 @@ function workspaceKey(params: { workspacePath: string; workspaceIdentity?: strin
 }
 
 function isTerminalTaskStatus(status: ZCodeTaskMeta["status"]): boolean {
-  return status === "completed" || status === "error";
+  return status === "completed" || status === "interrupted" || status === "error";
 }
 
 function shouldPreserveNewerTerminalStatus(
@@ -1477,7 +1477,18 @@ export class TaskIndexRepo {
     return this.enqueueWrite(meta, () => {
       const existing = this.getTaskRow(meta);
       if (existing) {
-        return rowToMeta(existing);
+        const current = rowToMeta(existing);
+        // The cold baseline also repairs rows written by versions which treated an
+        // interrupted turn as completed. Keep local metadata and emit no terminal.
+        if (existing.deleted === 1 || meta.status !== "interrupted" ||
+            (current.status !== "completed" && current.status !== "running")) return current;
+        return this.writeRecord({
+          meta: { ...current, status: "interrupted", lastError: undefined },
+          pinned: existing.pinned === 1,
+          archived: existing.archived === 1,
+          deleted: false,
+          titleOverridden: existing.title_overridden === 1,
+        });
       }
       return this.writeRecord({
         meta,

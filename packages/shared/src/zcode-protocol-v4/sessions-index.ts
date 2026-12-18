@@ -5,6 +5,7 @@ import { timestampSchema } from "./core.js";
 import { sessionWorkflowActivitySchema } from "./sessions-index-workflow-activity.js";
 import { executionLivenessSchema } from "../execution-liveness.js";
 import {
+  foregroundTurnSchema,
   goalStateSchema,
   interactionAutoResolutionSchema,
   sessionMetaStateSchema,
@@ -109,6 +110,7 @@ export const sessionSummarySchema = z.object({
   // optional 是为了兼容旧 sessions-index frame / 旧持久化摘要。
   titleSource: sessionMetaStateSchema.shape.titleSource.optional(),
   phase: sessionPhaseSchema,
+  foregroundTurn: foregroundTurnSchema.optional(),
   sessionEnded: z.boolean(),
   // 列表小圆点用（此处保留布尔，避免为侧栏订阅整个 backgroundWorks）。
   hasBackgroundWork: z.boolean(),

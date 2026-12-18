@@ -84,6 +84,8 @@ export function ZaicodeAutoRetryNotice({ state }: { state: ZaicodeAutoRetryState
         <span data-zaicode-recovery-view="blocked-unknown-outcome">{fmt("zaicode.autoRetryNotice.blockedUnknown")}</span>
       ) : recovery?.status === "RECOVERING" ? (
         <span data-zaicode-recovery-view="recovering">{fmt("zaicode.autoRetryNotice.recoveringNow")}</span>
+      ) : recovery?.status === "INTERRUPTED" ? (
+        <span data-zaicode-recovery-view="interrupted">{reason}</span>
       ) : state.nextAt && seconds !== null ? (
         <span>{fmt("zaicode.autoRetryNotice.autoRetryIn", { seconds, attempt: state.attempts + 1, max: state.maxAttempts })}</span>
       ) : state.blockedBy === "quota" ? (

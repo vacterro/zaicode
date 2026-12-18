@@ -25,7 +25,7 @@ export * from "../background-bash-output.js";
 import { executionOutputPreviewSchema } from "../execution-output-preview.js";
 import { z } from "zod";
 export * from "../process-diagnostic.js";
-import { errorAttributionSchema } from "../zcode-protocol-v4/snapshot.js";
+import { errorAttributionSchema, foregroundTurnSchema } from "../zcode-protocol-v4/snapshot.js";
 import { modelSelectionSchema } from "../model-selection.js";
 import { completeModelPropertiesDataSchema } from "../model-config.js";
 import { accountProviderUnavailableReasonSchema } from "../account-provider-state.js";
@@ -960,6 +960,7 @@ export const zcodeSessionProjectionSchema = z
     contextUsed: z.number().int().nonnegative(),
     contextWindow: z.number().int().nonnegative(),
     currentTurnId: nonEmptyString.optional(),
+    foregroundTurn: foregroundTurnSchema.optional(),
     pendingPermissions: z.array(zcodePendingPermissionSchema),
     activeToolCalls: z.array(zcodeActiveToolCallSchema),
     backgroundJobs: z.array(jsonObjectSchema),

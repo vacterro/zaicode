@@ -1,6 +1,6 @@
 /* eslint-disable max-lines -- 投影状态、V4 帧与离线替换属于同一个一致性边界。 */
 import { isDeepStrictEqual } from "node:util";
-import type { ZCodeTaskMeta } from "@zcode/shared";
+import { deriveZCodeTaskStatusFromSessionPhase, type ZCodeTaskMeta } from "@zcode/shared";
 import type { ZCodeArchivedTaskDeletionResult } from "@zcode/services";
 import {
   CONTROLLER_TASKS_INDEX_TOPIC,
@@ -119,23 +119,6 @@ function defaultLiveStatus(meta: ZCodeTaskMeta): WindowHostControllerTaskRow["li
   }
 }
 
-function statusFromActivity(
-  activity: NonNullable<WindowHostControllerSessionOverlay["activity"]>,
-): ZCodeTaskMeta["status"] {
-  switch (activity.phase) {
-    case "prewarming":
-    case "running":
-      return "running";
-    case "completedSuccess":
-    case "completedInterrupted":
-      return "completed";
-    case "error":
-      return "error";
-    case "draft":
-      return undefined;
-  }
-}
-
 function buildSourceRows(source: ControllerSource): Map<string, WindowHostControllerTaskRow> {
   const rows = new Map<string, WindowHostControllerTaskRow>();
   for (const membership of source.memberships.values()) {
@@ -149,7 +132,9 @@ function buildSourceRows(source: ControllerSource): Map<string, WindowHostContro
           ...(shouldUseOverlayTitle ? { title: overlay.title } : {}),
           ...(overlay.titleSource === "custom" ? { titleOverridden: true } : {}),
           ...(overlay.updatedAt != null ? { updatedAt: overlay.updatedAt } : {}),
-          ...(overlay.activity ? { status: statusFromActivity(overlay.activity) } : {}),
+          ...(overlay.activity
+            ? { status: deriveZCodeTaskStatusFromSessionPhase(overlay.activity.phase) }
+            : {}),
           pendingInteraction: overlay.pendingInteraction,
         }
       : membership.meta;

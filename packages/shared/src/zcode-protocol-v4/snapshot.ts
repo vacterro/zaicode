@@ -30,6 +30,7 @@ export const sessionPhaseSchema = z.enum([
   // draft 裁决保留——纯内存态、sessions-index 可见、无 row、
   // 不落盘、CLI 重启即消失；firstInput 到达 → prewarming/running。
   "draft",
+  "idle",
   "prewarming",
   "running",
   "completedSuccess",
@@ -37,6 +38,14 @@ export const sessionPhaseSchema = z.enum([
   "error",
 ]);
 export type SessionPhase = z.infer<typeof sessionPhaseSchema>;
+
+export const foregroundTurnSchema = z.object({
+  turnId: z.string().min(1),
+  inputId: z.string().min(1).optional(),
+  executionId: z.string().min(1).optional(),
+  outcome: z.enum(["completed", "failed", "stopped", "interrupted"]).optional(),
+});
+export type ForegroundTurn = z.infer<typeof foregroundTurnSchema>;
 
 export const stopTargetKindSchema = z.enum([
   "assistant",
@@ -165,6 +174,7 @@ export type ApiRetryState = z.infer<typeof apiRetryStateSchema>;
 
 export const sessionControlSchema = z.object({
   phase: sessionPhaseSchema,
+  foregroundTurn: foregroundTurnSchema.optional(),
   // 派生值（= phase ∈ completed*），为 UI 便利保留。
   sessionEnded: z.boolean(),
   canStop: z.boolean(),

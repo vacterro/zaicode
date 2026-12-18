@@ -81,7 +81,7 @@ function session(
   } as unknown as SessionSummary;
 }
 
-test("a turn the operator stopped raises no 'Task completed' in ZAICODE", () => {
+test("an interrupted turn raises no 'Task completed' notification", () => {
   const formatMessage = ((descriptor: { id: string }) => descriptor.id) as never;
   const previousBySessionId = new Map([
     ["s1", session("s1", "running" as SessionSummary["phase"])],
@@ -92,18 +92,8 @@ test("a turn the operator stopped raises no 'Task completed' in ZAICODE", () => 
       previousBySessionId,
       sessions: stopped,
       formatMessage,
-      skipInterrupted: true,
     }).length,
     0,
-  );
-  // Upstream keeps its behaviour.
-  assert.equal(
-    collectTerminalTaskNotificationPayloads({
-      previousBySessionId,
-      sessions: stopped,
-      formatMessage,
-    }).length,
-    1,
   );
   // A real completion still notifies.
   const done = [session("s1", "completedSuccess")];
@@ -112,7 +102,6 @@ test("a turn the operator stopped raises no 'Task completed' in ZAICODE", () => 
       previousBySessionId,
       sessions: done,
       formatMessage,
-      skipInterrupted: true,
     }).length,
     1,
   );

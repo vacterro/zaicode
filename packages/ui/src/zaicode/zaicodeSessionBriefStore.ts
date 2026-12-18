@@ -13,8 +13,10 @@ export function briefEqual(a: ZaicodeSessionBrief, b: ZaicodeSessionBrief): bool
     a.foregroundStartedAt === b.foregroundStartedAt &&
     a.waiting === b.waiting &&
     a.failed === b.failed &&
+    a.observedCompletion === b.observedCompletion &&
     a.interrupted === b.interrupted &&
     a.manuallyStopped === b.manuallyStopped &&
+    a.interruptionUnconfirmed === b.interruptionUnconfirmed &&
     a.crashCut === b.crashCut &&
     a.updatedAt === b.updatedAt &&
     a.model === b.model &&
@@ -49,8 +51,10 @@ function briefSignature(brief: ZaicodeSessionBrief): string {
     brief.foregroundStartedAt ?? "",
     brief.waiting ? 1 : 0,
     brief.failed ? 1 : 0,
+    brief.observedCompletion ? 1 : 0,
     brief.interrupted ? 1 : 0,
     brief.manuallyStopped ? 1 : 0,
+    brief.interruptionUnconfirmed ? 1 : 0,
     brief.crashCut ? 1 : 0,
     brief.updatedAt,
     brief.model ?? "",

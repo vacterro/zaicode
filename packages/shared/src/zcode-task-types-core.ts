@@ -170,7 +170,7 @@ export type ZCodeTaskRuntimeStatus =
   | "completed"
   | "failed";
 /** 持久化的任务状态，记录最后一次 prompt 的结果 */
-export type ZCodeTaskPersistStatus = "running" | "completed" | "error";
+export type ZCodeTaskPersistStatus = "running" | "completed" | "interrupted" | "error";
 export interface ZCodeTaskLastError {
   attribution?: ErrorAttribution;
   code?: string;

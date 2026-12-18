@@ -32,7 +32,7 @@ interface BuildTaskListParams {
   /** taskId → terminal status（tasks-index 历史终态；只补冷启动 stored summary）。 */
   terminalStatusByTaskId?: ReadonlyMap<
     string,
-    Extract<ZCodeTaskMeta["status"], "completed" | "error">
+    Extract<ZCodeTaskMeta["status"], "completed" | "interrupted" | "error">
   >;
   /** taskId → 旧 task-index 手动标题；只覆盖 titleOverridden!==true 的 session meta。 */
   titleOverrideByTaskId?: ReadonlyMap<string, string>;
@@ -104,7 +104,7 @@ function joinTaskListMembershipMeta(
     unreadAtByTaskId?: ReadonlyMap<string, number>;
     terminalStatusByTaskId?: ReadonlyMap<
       string,
-      Extract<ZCodeTaskMeta["status"], "completed" | "error">
+      Extract<ZCodeTaskMeta["status"], "completed" | "interrupted" | "error">
     >;
     titleOverrideByTaskId?: ReadonlyMap<string, string>;
     cronAutomationIdByTaskId?: ReadonlyMap<string, string>;
@@ -140,7 +140,7 @@ function joinTaskListMembershipMeta(
     const shouldUpdateStatus =
       activity === null &&
       terminalStatus !== undefined &&
-      (task.status === undefined || (terminalStatus === "error" && task.status === "completed"));
+      (task.status === undefined || (terminalStatus !== "completed" && task.status === "completed"));
     const shouldUpdateTitle =
       titleOverride !== undefined &&
       (task.title !== titleOverride || task.titleOverridden !== true);

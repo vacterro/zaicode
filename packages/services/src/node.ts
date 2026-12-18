@@ -531,6 +531,7 @@ import { createZaicodeAuditAutopilot } from "./zaicode/zaicodeAuditAutopilotRunt
 import { createZaicodeAuditAutopilotStore } from "./zaicode/zaicodeAuditAutopilotStore.js";
 import { directorDirectReviewAdmitted } from "./zaicode/zaicodeDirectorAutopilotHelpers.js";
 import { readDirectorPersistedTurn } from "./zaicode/zaicodeDirectorPersistedTurn.js";
+import { readZaicodePersistedRunStop } from "./zaicode/zaicodePersistedRunStop.js";
 import { createZaicodAuditInteractionJournal } from "./zaicode/zaicodeAuditInteractionJournal.js";
 import { createZaicodeAuditGateRunner, measureZaicodeWorkspaceGates } from "./zaicode/zaicodeAuditGates.js";
 import { readZaicodeWorkspaceRevision } from "./zaicode/zaicodeWorkspaceRevision.js";
@@ -2605,6 +2606,14 @@ export function createLocalServices(options: {
       sampleCapacity(zcodeAgentService.countManagedRuntimeRoots(), running, age),
     onChildFinished: (child) => getZaicodeChildFinishedListener()?.(child),
     measureGates: measureZaicodeWorkspaceGates,
+    readPersistedRunStop: (sessionId, inputId) => {
+      try {
+        return readZaicodePersistedRunStop(resolveSessionsDbPath(), sessionId, inputId);
+      } catch (error) {
+        zaicodeLogger.warn("ZAICODE could not read the interrupted attempt's stop", error);
+        return false;
+      }
+    },
     readWorkspaceRevision: readZaicodeWorkspaceRevision,
     logger: { warn: (message, error) => zaicodeLogger.warn(message, error) },
   });
@@ -2771,15 +2780,19 @@ export function createLocalServices(options: {
       zaicodeLogger.warn("ZAICODE Director live executor evidence unavailable", error);
       return [];
     });
+    const newestStart = events.findLast((event) => event.sessionId === session.sessionId &&
+      event.turnId && event.type === "turn.started");
     const terminal = events.findLast((event) => event.sessionId === session.sessionId &&
       event.turnId && event.timestamp >= (since ?? 0) &&
+      (!newestStart || event.turnId === newestStart.turnId) &&
       (event.type === "turn.completed" || event.type === "turn.failed"));
     const latestStored = await Promise.resolve().then(() =>
       readDirectorPersistedTurn(resolveSessionsDbPath(), target)).catch((error: unknown) => {
       zaicodeLogger.warn("ZAICODE Director persisted executor evidence unavailable", error);
       return null;
     });
-    const stored = !terminal || latestStored?.turnId === terminal.turnId ? latestStored : null;
+    const observedTurnId = terminal?.turnId ?? newestStart?.turnId;
+    const stored = !observedTurnId || latestStored?.turnId === observedTurnId ? latestStored : null;
     const turnId = terminal?.turnId ?? stored?.turnId;
     const timestamp = terminal?.timestamp ?? stored?.at;
     if (!turnId || timestamp === undefined) return null;
@@ -2823,7 +2836,9 @@ export function createLocalServices(options: {
       kind: "EXECUTOR_HAND_BACK" as const,
       sourceIdentity,
       executorSessionId: session.sessionId,
-      outcome: stored?.outcome ?? (completed?.resultType === "success" ? "completed" : "failed"),
+      outcome: terminal
+        ? completed?.resultType === "success" && stored?.outcome !== "failed" ? "completed" : "failed"
+        : stored?.outcome ?? "failed",
       sourceOrigin: "remediation" as const,
       executorReplyId: finalReplyId,
       executorReplySummary: finalReplySummary,
@@ -3038,7 +3053,9 @@ export function createLocalServices(options: {
           // source reopens the review.
           const projectConverged =
             project.state === "CLEAN_VERIFIED" || project.state === "QUIESCENT";
-          const projectFailedTerminal = event.kind === "turn.failed" && projectConverged;
+          // P0 worker recovery: a stopped or interrupted turn is no completion either; it is
+          // admitted the way a failed one is.
+          const projectFailedTerminal = event.kind !== "turn.completed" && projectConverged;
           if (!projectLive && !projectReopenable && !projectFailedTerminal) continue;
 
           // Supervising already-running executors (§6) + safe rebinding (§8):

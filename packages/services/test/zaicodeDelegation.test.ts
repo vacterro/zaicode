@@ -264,7 +264,7 @@ test("a helper's final state reaches the parent's folder through the spool", asy
   try {
     const parent = await h.startParent();
     const dir = await spool.open(parent.id, parent.runId!, h.jobs);
-    spool.close(parent.id); // drive scans by hand, not by timer
+    spool.close(parent.id, parent.runId!); // drive scans by hand, not by timer
     await writeFile(join(dir, "ask-tester.json"), JSON.stringify({ role: "tester", title: "Test it", instructions: "Run tests." }));
     await writeFile(join(dir, "ask-bad.json"), "{ not json");
     await writeFile(join(dir, "ask-boss.json"), JSON.stringify({ role: "coordinator", title: "x", instructions: "x" }));

@@ -651,6 +651,14 @@ export interface TurnCancellationRecord {
   requestedAt?: number;
 }
 
+export function turnCompleteOutcome(
+  payload: Pick<TurnCompletePayload, "resultType" | "cancellation">,
+): "completed" | "failed" | "stopped" | "interrupted" {
+  if (payload.resultType === "success") return "completed";
+  if (payload.resultType !== "cancelled") return "failed";
+  return payload.cancellation?.initiator === "operator" ? "stopped" : "interrupted";
+}
+
 export type TurnResultType =
   | "success"
   // "cancelled": 用户主动中断（TurnCancelled）属于正常结束，复用 TurnComplete 上报而非 TurnError。

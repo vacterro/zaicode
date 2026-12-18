@@ -9,6 +9,7 @@ import { ZaicodeAgentRepo } from "../src/zaicode/zaicodeAgentRepo.js";
 import { ZaicodeAgentService } from "../src/zaicode/zaicodeAgentService.js";
 import { ZaicodeJobRepo } from "../src/zaicode/zaicodeJobRepo.js";
 import { ZaicodeJobService } from "../src/zaicode/zaicodeJobService.js";
+import { readZaicodePersistedRunStop } from "../src/zaicode/zaicodePersistedRunStop.js";
 import type { ZaicodeJobExecutionRequest } from "../src/zaicode/zaicodeJobs.js";
 import { runTasksDatabaseMigrations } from "../src/session/tasksDatabase/migrations.js";
 
@@ -19,7 +20,10 @@ const MIN = 60_000;
  * told to continue and the strategy its job carried. Gates and the project revision are fakes
  * the test moves.
  */
-async function harness(options: { gates?: () => Record<string, boolean> | null } = {}) {
+async function harness(options: {
+  gates?: () => Record<string, boolean> | null;
+  readPersistedRunStop?: (sessionId: string, inputId: string) => boolean;
+} = {}) {
   const dir = await mkdtemp(join(tmpdir(), "zaicode-recovery-"));
   const db = join(dir, "tasks-index.sqlite");
   const agentRepo = new ZaicodeAgentRepo(db, 500);
@@ -49,6 +53,7 @@ async function harness(options: { gates?: () => Record<string, boolean> | null }
         }
       : {}),
     readWorkspaceRevision: async () => state.revision,
+    readPersistedRunStop: options.readPersistedRunStop,
     now: () => state.now,
   });
   await service.ensureReady();
@@ -91,6 +96,52 @@ async function harness(options: { gates?: () => Record<string, boolean> | null }
     },
   };
 }
+
+test("recovery honors only a persisted stop for the interrupted attempt", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "zaicode-recovered-stop-"));
+  const path = join(dir, "sessions.sqlite");
+  const db = new DatabaseSync(path);
+  db.exec("CREATE TABLE session_entry (session_id TEXT, type TEXT, data TEXT)");
+  t.after(async () => {
+    db.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+  const h = await harness({ readPersistedRunStop: (sessionId, inputId) =>
+    readZaicodePersistedRunStop(path, sessionId, inputId) });
+  t.after(() => h.dispose());
+  const first = await h.get();
+  const save = db.prepare("INSERT INTO session_entry VALUES (?, 'runtime/foreground_turn', ?)");
+  save.run(first.sessionId!, JSON.stringify({ inputId: "old-attempt", outcome: "stopped" }));
+  assert.equal(readZaicodePersistedRunStop(path, first.sessionId!, first.runId!), false);
+  save.run(first.sessionId!, JSON.stringify({ inputId: first.runId, operatorStopApplied: true }));
+  await h.crash(MIN);
+  await h.service.reconcileStaleRuns();
+  assert.equal((await h.get()).status, "cancelled");
+  assert.equal(h.runs.length, 1);
+});
+
+test("recovered success cannot complete a job when its original trusted gate is missing", async (t) => {
+  let gateResults: Record<string, boolean> = { "unit#123456abcdef": false };
+  const h = await harness({ gates: () => gateResults });
+  t.after(() => h.dispose());
+  const first = await h.get();
+  await h.crash(MIN);
+  assert.ok(await h.recover());
+  const second = await h.get();
+  assert.equal(second.attempt, first.attempt + 1);
+  assert.equal(second.sessionId, first.sessionId);
+  gateResults = { "unit#abcdef123456": true };
+  const outcome = await h.service.reportRunOutcome({
+    jobId: h.jobId, runId: second.runId!, attempt: second.attempt, outcome: "succeeded",
+  });
+  assert.equal(outcome?.status, "blocked");
+  assert.match(outcome?.error ?? "", /unverified_completion.*trusted gates fail: unit/);
+  const stale = await h.service.reportRunOutcome({
+    jobId: h.jobId, runId: first.runId!, attempt: first.attempt, outcome: "succeeded",
+  });
+  assert.notEqual(stale?.status, "completed");
+  assert.equal((await h.get()).status, "blocked");
+});
 
 test("T52: a worker that dies after ten minutes, again and again, changes strategy and is parked, not retried forever", async () => {
   const h = await harness();

@@ -134,6 +134,7 @@ import type {
   SessionMessageSendRequested,
 } from "#src/session/sessionMailbox.js";
 import { TaskIndexRepo } from "#src/session/taskIndexRepo.js";
+import { ZCODE_AGENT_RUNTIME_UNAVAILABLE_CODE } from "./zcodeAgent.js";
 import type {
   IZCodeAgentService,
   ZCodeAgentServiceEvent,
@@ -1497,47 +1498,8 @@ export function createZCodeTaskServiceAdapter(
       return;
     }
 
-    if (event.type === "task_complete") {
-      void taskIndexRepo
-        .applyAgentPatch({
-          workspacePath: params.workspacePath,
-          workspaceIdentity: params.workspaceIdentity,
-          taskId: params.taskId,
-          patch: {
-            status: "completed",
-            lastError: undefined,
-            updatedAt: Date.now(),
-          },
-        })
-        .catch((error) => {
-          logger.warn(undefined, "同步 task_complete 到 task index 失败", error);
-        });
-      return;
-    }
-
-    if (event.type === "task_error") {
-      void taskIndexRepo
-        .applyAgentPatch({
-          workspacePath: params.workspacePath,
-          workspaceIdentity: params.workspaceIdentity,
-          taskId: params.taskId,
-          patch: {
-            status: "error",
-            lastError: {
-              code: event.code,
-              ...(event.detail ? { detail: event.detail } : {}),
-              message: event.error,
-              traceId: event.traceId,
-              taskId: params.taskId,
-              ...(event.attribution ? { attribution: event.attribution } : {}),
-            },
-            updatedAt: Date.now(),
-          },
-        })
-        .catch((error) => {
-          logger.warn(undefined, "同步 task_error 到 task index 失败", error);
-        });
-    }
+    // The sessions-index owns terminal status. Legacy stream replay can
+    // deliver a terminal after a later input has already started.
   }
 
   function updateTaskApiRetryFromStreamEvent(params: TaskTarget, event: ZCodeStreamEvent): void {
@@ -1724,7 +1686,8 @@ export function createZCodeTaskServiceAdapter(
         completeRuntimeCommandForTerminalEvent(params, streamEvent);
       }
     }
-    if (event.event.type === "turn.completed" || event.event.type === "turn.failed") {
+    if ((event.event.type === "turn.completed" || event.event.type === "turn.failed") &&
+        stringValue(asRecord(event.event.payload).inputId) === activePromptInputId) {
       activePromptInputIds.delete(taskKey(params));
     }
   }
@@ -1741,13 +1704,12 @@ export function createZCodeTaskServiceAdapter(
     if (!activePromptInputIds.has(key) && !runtimeCommands.has(key)) {
       return;
     }
-    // 终态事件源换成 v4 sessions-index 的 phase 迁移，摘要不携带 inputId，
-    // 一律用本地记录的 active input 收口（旧协议 payload.inputId 缺失时的兜底路径，语义不变）。
-    const terminalInputId = activePromptInputIds.get(key);
+    const activeInputId = activePromptInputIds.get(key);
+    const terminalInputId = event.turnId ? event.inputId : activeInputId;
     completeRuntimeCommandByInputId(params, terminalInputId, event.kind);
     // turn 终态只说明 stream 收口已到，不代表 agent server 的 active lock 已释放。
     // 这里仅收口当前 input；下一条 host command 必须等 ready 事件触发。
-    activePromptInputIds.delete(key);
+    if (terminalInputId === activeInputId) activePromptInputIds.delete(key);
   }
 
   const taskIndexTerminalDisposable = taskIndexSyncer.onSessionTerminalEvent((event) => {
@@ -1769,11 +1731,9 @@ export function createZCodeTaskServiceAdapter(
       return;
     }
     const activeInputId = activePromptInputIds.get(key);
-    completeRuntimeCommandByInputId(params, activeInputId, event.reason);
-    // prompt_completed/prompt_failed 由 agent server 在释放 activeAbortController 后发出。
-    // 手机 host command queue 以它作为“下一条可以发送”的 ready 边界，避免 fixed delay 重试，
-    // 也不改变桌面 continuous 的 renderer-local queue。
-    activePromptInputIds.delete(key);
+    const readyInputId = event.turnId ? event.inputId : activeInputId;
+    completeRuntimeCommandByInputId(params, readyInputId, event.reason);
+    if (readyInputId === activeInputId) activePromptInputIds.delete(key);
     scheduleRuntimeCommandDrain(params, "session-ready");
   }
 
@@ -2105,13 +2065,31 @@ export function createZCodeTaskServiceAdapter(
         workspaceKey: resolveWorkspaceKey(target),
         workspacePath: target.workspacePath,
       });
+      let payload: CommandPayloadMap["stop"] = {};
+      if (params.expectedInputId) {
+        const snapshot = await options.zcodeAgentService.readSession({
+          workspacePath: target.workspacePath,
+          workspaceIdentity: target.workspaceIdentity,
+          sessionId: params.taskId,
+          runtimePolicy: "existing-only",
+          messageLimit: 1,
+        }).catch((error: unknown) => {
+          if (asRecord(error).code === ZCODE_AGENT_RUNTIME_UNAVAILABLE_CODE) return undefined;
+          throw error;
+        });
+        if (!snapshot) return;
+        const foreground = snapshot.projection.foregroundTurn;
+        if (foreground?.inputId !== params.expectedInputId || foreground.outcome) return;
+        if (!foreground.executionId) throw new Error("Cannot identify the active queue attempt to stop.");
+        payload = { expectedForegroundExecutionId: foreground.executionId, onlyIfCurrent: true };
+      }
       // session/stop → v4 stop 命令（goal-pause barrier 语义由 CLI 原生 handler 承接）。
       const ack = await options.zcodeAgentService.sendConversationCommandV4({
         workspacePath: target.workspacePath,
         workspaceIdentity: target.workspaceIdentity,
         envelope: createHostCommandEnvelope({
           type: "stop",
-          payload: {},
+          payload,
           sessionId: params.taskId,
         }),
       });
@@ -3148,16 +3126,16 @@ export function createZCodeTaskServiceAdapter(
           if (terminal.target.sessionId !== taskId) {
             return;
           }
-          const target = {
-            taskId,
-            workspacePath: terminal.target.workspacePath,
-            workspaceIdentity: terminal.target.workspaceIdentity,
-          };
-          const inputId = activePromptInputIds.get(taskKey(target));
+          const outcome: ZCodeTaskTerminalOutcome["outcome"] =
+            terminal.kind === "turn.completed"
+              ? "succeeded"
+              : terminal.kind === "turn.stopped"
+                ? "stopped"
+                : "failed";
           listener({
             taskId,
-            ...(inputId ? { inputId } : {}),
-            outcome: terminal.kind === "turn.failed" ? "failed" : "succeeded",
+            ...(terminal.inputId ? { inputId: terminal.inputId } : {}),
+            outcome,
             ...(terminal.error ? { error: terminal.error } : {}),
           });
         });
@@ -4027,7 +4005,8 @@ function mapSessionEvent(
   const queryId = stringValue(payload.queryId);
   // 兼容层对外的 traceId 语义是“一次用户输入到本轮回复结束”的轮次标识。
   // ZCode Protocol runtime trace 只在事件没有 inputId 时兜底，避免同一轮 chunk/tool/complete 被拆成不同 trace。
-  const eventInputId = inputId ?? activePromptInputId;
+  const isTerminal = event.type === "turn.completed" || event.type === "turn.failed";
+  const eventInputId = inputId ?? (isTerminal ? undefined : activePromptInputId);
   const traceId = eventInputId ?? protocolTraceId;
   if (eventInputId && eventInputId !== protocolTraceId) {
     logger.debug(
@@ -4188,6 +4167,7 @@ function mapSessionEvent(
 
   if (event.type === "turn.completed") {
     const events: ZCodeStreamEvent[] = [];
+    const result = stringValue(payload.resultType);
     const response = stringValue(payload.response);
     if (response && !streamedTurnKeys.has(turnKey)) {
       events.push({
@@ -4198,14 +4178,21 @@ function mapSessionEvent(
         content: response,
       });
     }
-    events.push({
-      type: "task_complete",
+    const identity = {
       taskId: params.taskId,
       traceId,
       ...(eventInputId ? { inputId: eventInputId } : {}),
-      stopReason: stringValue(payload.resultType) ?? "complete",
-      usage: usageFromPayload(payload.usage),
-    });
+    };
+    if (result === "success" || result === "cancelled") {
+      events.push({
+        ...identity,
+        type: "task_complete",
+        stopReason: result,
+        usage: usageFromPayload(payload.usage),
+      });
+    } else {
+      events.push({ ...identity, type: "task_error", error: result ?? "Turn outcome unavailable" });
+    }
     toolProjectionMemory?.streamingToolInputById?.clear();
     streamedTurnKeys.delete(turnKey);
     return events;

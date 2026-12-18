@@ -61,7 +61,7 @@ const taskMetaRealtimeSchema = z.object({
   migrationSource: z.enum(zcodeTaskMigrationSourceRealtimeValues).optional(),
   forkedFromTaskId: nonEmptyString.optional(),
   unreadAt: z.number().int().nonnegative().optional(),
-  status: z.enum(["running", "completed", "error"]).optional(),
+  status: z.enum(["running", "completed", "interrupted", "error"]).optional(),
   lastError: z
     .object({
       code: z.string().optional(),

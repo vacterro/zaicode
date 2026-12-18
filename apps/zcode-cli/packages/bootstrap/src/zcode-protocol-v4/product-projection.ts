@@ -1,5 +1,6 @@
 import { zaicodeTurnFailurePause } from "@zcode/shared/zaicode-queue-failure";
 import { PERMISSION_FULL_ACCESS_OPTION_ID } from "@zcode/shared/zcode-protocol-v4";
+import { foregroundTerminal, isStaleForegroundTerminal, projectTurnCompletion } from "./foreground-terminal.js";
 import {
   isAskUserQuestionToolName,
   toProtocolToolCallDisplay,
@@ -2142,6 +2143,11 @@ export class ProductProjection {
         op: "state.updated",
         patch: this.controlPatch({
           phase: "running",
+          foregroundTurn: {
+            turnId: runtimeTurnId,
+            ...(fact.sourceCommandId ? { inputId: fact.sourceCommandId } : {}),
+            ...(fact.foregroundExecutionId ? { executionId: fact.foregroundExecutionId } : {}),
+          },
           sessionEnded: false,
           canStop: true,
           stopState: "stoppable",
@@ -2207,9 +2213,10 @@ export class ProductProjection {
 
   private onTurnComplete(event: SessionEvent): ConversationDelta[] {
     const payload = event.payload as TurnCompletePayload;
-    this.outputContinuationTextRowId = null;
     const headerState = mapTurnResultToHeaderState(payload.resultType);
     const header = this.turnHeaderForEvent(event);
+    if (header?.executionKind !== "controlOnly" && isStaleForegroundTerminal(this.snapshot.control, event)) return [];
+    this.outputContinuationTextRowId = null;
     if (header?.executionKind === "controlOnly") {
       // controlOnly 没有 Agent 工时；尤其不能把 duration=0 下发给旧 UI，后者会为了
       // 可读性把 0 秒格式化成“已工作 1 秒”。这里只收口可见轮次，不碰 session control——
@@ -2233,53 +2240,7 @@ export class ProductProjection {
           : "error";
     const streamClose = payload.resultType === "success" ? "complete" : "interrupted";
 
-    // stopPausesActiveGoalTarget：stop 作用于任何 foreground work 时，
-    // active/verifying 的 goal 强制进入 paused，等待显式 resumeGoal。
-    // T-478：这条 overlay 不自己断言来源。能到这儿的 cancelled 不只是操作者 Stop
-    // （还有 app 退出、session 收口、抢占重发），来源由写库的那条路径决定：
-    // 操作者手势写 operator，runtime park 写 system，这里原样带过去。
-    const goal = this.snapshot.goal;
-    // SAIHANDOFF MODE-2-3 D1/D2: only an effective operator Stop on THIS
-    // execution may pause the goal or claim the operator's attribution. A
-    // `pauseOrigin: "user"` left over from an older episode (the queue was
-    // resumed, or paused for another reason) is not evidence about this
-    // cancellation; the runtime's own cancellation keeps the objective alive.
-    const operatorStopInEffect =
-      this.snapshot.queue.pauseOrigin === "user" && this.snapshot.queue.pauseReason === "stopped";
-    const pausedGoal: GoalState | undefined =
-      payload.resultType === "cancelled" &&
-      operatorStopInEffect &&
-      (goal?.status === "active" || goal?.status === "verifying")
-        ? { ...goal, status: "paused", pauseOrigin: "operator" as const }
-        : undefined;
-
-    // stopKeepsQueueAndDisablesAutoDrain（stop 效果）：中断后 queue 原样保留
-    // 且不自动消费 → 形成暂停队列；pauseReason 只用于 UI 解释原因，不参与路由裁决。
-    // T-559: 這裡不能借用操作者的歸因。操作者 Stop 在 abort 之前就寫下了自己的
-    // 事實（session-flow.stop → stopped/user/operator_stopped），所以能走到這裡的
-    // cancelled 是應用退出、session 收口、或 runtime 側取消——不是操作者手勢。
-    // 舊代碼把這些全部寫成 pauseReason "stopped" 而不寫 origin，UI 於是說
-    // 「你暫停了當前回覆」，恢復分類也把它當永久裁決。
-    const heldQueueOrigin: "user" | "system" = operatorStopInEffect ? "user" : "system";
-    const heldQueue =
-      payload.resultType === "cancelled" &&
-      payload.preserveQueueAutoDrainOnCancel !== true &&
-      this.snapshot.queue.items.length > 0 &&
-      (this.snapshot.queue.autoDrain || this.snapshot.queue.pauseReason !== "stopped")
-        ? {
-            ...this.snapshot.queue,
-            autoDrain: false,
-            pauseOrigin: heldQueueOrigin,
-            pauseReason: heldQueueOrigin === "user" ? ("stopped" as const) : ("error" as const),
-            // A cancelled turn used to pause the queue with no reason code, so
-            // the banner said only "the response failed". The operator's own
-            // Stop keeps its authority; a runtime cancellation names itself.
-            pauseReasonCode:
-              heldQueueOrigin === "user"
-                ? "operator_stopped"
-                : (payload.pauseReasonCode ?? "turn_cancelled"),
-          }
-        : undefined;
+    const { foregroundTurn, pausedGoal, heldQueue } = projectTurnCompletion(this.snapshot, event, payload);
 
     const deltas: ConversationDelta[] = [
       ...this.closeStreamingRows(event, streamClose),
@@ -2298,6 +2259,7 @@ export class ProductProjection {
         patch: this.controlPatch(
           {
             phase,
+            foregroundTurn,
             sessionEnded: phase !== "error",
             canStop: false,
             stopState: "idle",
@@ -2348,8 +2310,10 @@ export class ProductProjection {
 
   private onTurnError(event: SessionEvent): ConversationDelta[] {
     const payload = event.payload as TurnErrorPayload;
+    const controlOnly = this.turnHeaderForEvent(event)?.executionKind === "controlOnly";
+    if (!controlOnly && isStaleForegroundTerminal(this.snapshot.control, event)) return [];
     this.outputContinuationTextRowId = null;
-    if (this.turnHeaderForEvent(event)?.executionKind === "controlOnly") {
+    if (controlOnly) {
       const deltas = [
         ...this.upsertTurnHeader(event, "failed"),
         ...this.leaveDraftAfterControlOnlyTurn("error"),
@@ -2389,6 +2353,7 @@ export class ProductProjection {
         patch: this.controlPatch(
           {
             phase: "error",
+            foregroundTurn: foregroundTerminal(this.snapshot.control, event, "failed", payload.inputId),
             sessionEnded: false,
             canStop: false,
             stopState: "idle",

@@ -739,6 +739,10 @@ test("cold handback reconstructs the terminal turn from bound session records", 
     assert.equal(correction?.goal, "Repair division");
     assert.equal(correction?.operatorInput, false);
 
+    updated.exec(`INSERT INTO turn_usage VALUES ('executor','interrupted','future',210,NULL,'running',0)`);
+    assert.equal(readDirectorPersistedTurn(dbPath, target), null, "an older handback cannot finish a newer turn");
+    updated.exec(`DELETE FROM turn_usage WHERE turn_id = 'interrupted'`);
+
     updated.exec(
       `UPDATE message SET data = '{"role":"user","semantics":{"origin":"agent_runtime"}}' WHERE id = 'correction'`,
     );

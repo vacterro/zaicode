@@ -12,7 +12,7 @@ import type {
   CommandPayloadMap,
   CommandResult,
 } from "@zcode/shared/zcode-protocol-v4";
-import { createTurnStopError } from "@zcode/core";
+import { pauseGoal } from "./goal-pause.js";
 import type { SteerTurnOptions } from "../../../app/types.js";
 import { runWithSessionResidencyFinalization } from "../../../zcode-protocol/session-residency.js";
 import { inputIntentMetadata } from "../input-intent.js";
@@ -465,31 +465,6 @@ export async function applyGoalCommand(
     intent: params.intent,
     reason: replacesExistingGoal ? "goal_replaced" : "goal_set",
   });
-}
-
-/**
- * pauseGoal：独立 target 控制，不复用通用 stop 的 queue hold/disposition。
- * 旧 V4 只有 stop，导致没有 active controller 时无法暂停目标，也让 UI 无法
- * 准确表达“暂停目标”与“终止本轮”的差别。先结算 target active run，再终止当前 goal work。
- */
-async function pauseGoal(
-  host: V4CommandCoreHost,
-  envelope: CommandEnvelope,
-): Promise<CommandResult | undefined> {
-  const record = requireRecord(host, envelope.sessionId);
-  const target = await record.app.readTarget();
-  if (!target || target.status !== "active") {
-    return undefined;
-  }
-
-  const activeController = record.activeAbortController;
-  // T-478: /goal pause is the operator's explicit gesture.
-  const paused = await record.app.updateTargetStatus("paused", "operator");
-  if (!paused) return undefined;
-
-  activeController?.abort(createTurnStopError("operator", "v4 goal paused"));
-  await host.afterLegacyStateMutation?.(record, "goal_paused");
-  return undefined;
 }
 
 /**

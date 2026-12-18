@@ -94,6 +94,17 @@ test("T-710 S2: without an expected execution id the legacy path still aborts an
   assert.deepEqual(targetWrites[0], { status: "paused", origin: "operator" });
 });
 
+test("an attempt-scoped Stop has no effects on a newer foreground execution", async () => {
+  const queueFacts: QueueFact[] = [];
+  const targetWrites: Array<{ status: string; origin?: string }> = [];
+  const host = racingStopFixture(queueFacts, targetWrites);
+  const envelope = stopEnvelope("fg-1");
+  envelope.payload.onlyIfCurrent = true;
+  await assert.rejects(() => Promise.resolve(NATIVE_HANDLERS.stop(host, envelope)), /stopTargetChanged/);
+  assert.deepEqual(queueFacts, []);
+  assert.deepEqual(targetWrites, []);
+});
+
 test("legacy Stop aborts before slow goal storage completes", async () => {
   const host = racingStopFixture();
   const record = host.getRecord(SESSION);

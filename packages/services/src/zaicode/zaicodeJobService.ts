@@ -52,6 +52,7 @@ import {
   zaicodeDelegatedTaskSignature,
   zaicodeRunStopKind,
   ZAICODE_JOB_RECOVERABLE_PREFIX,
+  ZAICODE_UNVERIFIED_COMPLETION_PREFIX,
 } from "./zaicodeJobRecovery.js";
 
 const MAX_CONCURRENCY_SETTING_KEY = "max_concurrency_per_workspace";
@@ -83,6 +84,7 @@ interface ZaicodeJobServiceDeps {
    * it has no usable gate set. The host runs them: a worker's word is never a gate result.
    */
   measureGates?: (workspacePath: string, signal: AbortSignal) => Promise<ZaicodeGateResults | null>;
+  readPersistedRunStop?: (sessionId: string, inputId: string) => boolean;
   /** T52: the project's current revision (Git HEAD); null when it has none. */
   readWorkspaceRevision?: (workspacePath: string) => Promise<string | null>;
   now?: () => number;
@@ -470,8 +472,12 @@ export class ZaicodeJobService implements IZaicodeJobService {
       const accepted = await this.deps.repo.get(jobId);
       if (accepted?.status === "cancelled" || accepted?.runId !== runId) {
         await handle.stop?.();
-        this.runningHandles.delete(jobId);
+        if (this.runningHandles.get(jobId)?.runId === runId) this.runningHandles.delete(jobId);
         this.emitChanged();
+        return accepted;
+      }
+      if (!accepted || accepted.status !== "running") {
+        if (this.runningHandles.get(jobId)?.runId === runId) this.runningHandles.delete(jobId);
         return accepted;
       }
       await this.deps.repo.attachSession({
@@ -702,6 +708,20 @@ export class ZaicodeJobService implements IZaicodeJobService {
   }
 
   private async recoverStoppedRun(job: ZaicodeJob): Promise<void> {
+    if (job.sessionId && job.runId && this.deps.readPersistedRunStop?.(job.sessionId, job.runId)) {
+      if (this.deps.repo.cancelInterruptedRun(job, this.now())) {
+        const stopped = await this.deps.repo.get(job.id);
+        if (stopped?.parentJobId) {
+          try {
+            this.deps.onChildFinished?.(stopped);
+          } catch (error) {
+            this.log(`ZAICODE 子任务回执失败: child=${job.id}`, error);
+          }
+        }
+        this.emitChanged();
+      }
+      return;
+    }
     let current = job;
     if (needsZaicodeRecoveryAbsorb(current)) {
       const kind = zaicodeRunStopKind(current.error);
@@ -871,6 +891,10 @@ export class ZaicodeJobService implements IZaicodeJobService {
    */
   async reportRunOutcome(input: ZaicodeJobRunOutcomeInput): Promise<ZaicodeJob | null> {
     await this.ensureRepoReady();
+    if (input.outcome === "succeeded") {
+      const unverified = await this.unverifiedRecoveredSuccess(input);
+      if (unverified) input = { ...input, outcome: "failed", error: unverified };
+    }
     if (input.outcome === "failed" && input.error && isZaicodeRecoverableRunError(input.error)) {
       const current = await this.deps.repo.get(input.jobId);
       if (current && isZaicodeQueueOwnedJob(current)) {
@@ -915,6 +939,32 @@ export class ZaicodeJobService implements IZaicodeJobService {
     // 空出的并发位交给下一个排队任务 —— 可能是另一个 workspace 的队列。
     this.autoPumpAll();
     return job;
+  }
+
+  /**
+   * P0 worker recovery: a run that follows a stopped one claims success in the worker's words
+   * only. When the project has trusted gates, the host runs them before the success is
+   * written; a failing gate makes it a recoverable unverified completion that climbs the same
+   * ladder a crash does, so dependants are never released on it. Null: the success stands.
+   */
+  private async unverifiedRecoveredSuccess(input: ZaicodeJobRunOutcomeInput): Promise<string | null> {
+    if (!this.deps.measureGates) return null;
+    const current = await this.deps.repo.get(input.jobId);
+    if (!current || current.status !== "running" || !isZaicodeQueueOwnedJob(current) || current.runId !== input.runId ||
+        current.attempt !== input.attempt || !current.recovery?.failures.length) return null;
+    const abort = new AbortController();
+    let gates: ZaicodeGateResults | null;
+    try {
+      gates = await this.deps.measureGates(current.workspacePath, abort.signal);
+    } catch (error) {
+      this.log(`ZAICODE 队列: gates of ${current.workspacePath} could not verify ${current.id}`, error);
+      return `${ZAICODE_UNVERIFIED_COMPLETION_PREFIX}the recovered run reported success but its trusted gates could not run`;
+    }
+    const required = new Set([...Object.keys(gates ?? {}), ...Object.keys(current.recovery.gates ?? {})]);
+    const failing = [...required].filter((key) => gates?.[key] !== true);
+    if (failing.length === 0) return null;
+    const names = failing.map((key) => key.replace(/#[0-9a-f]{12}$/, "")).join(", ");
+    return `${ZAICODE_UNVERIFIED_COMPLETION_PREFIX}the recovered run reported success but trusted gates fail: ${names}`;
   }
 
   async getDelegationPolicy(): Promise<ZaicodeDelegationPolicy> {

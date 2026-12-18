@@ -43,12 +43,12 @@ export function readDirectorPersistedTurn(
       FROM turn_usage u JOIN session s ON s.id = u.session_id
       LEFT JOIN message m ON m.session_id = u.session_id AND m.id = u.user_message_id
       WHERE s.id = ? AND s.parent_id IS NULL AND s.time_archived IS NULL
-        AND s.task_type = 'interactive' AND u.completed_at >= ?
-        AND u.status IN ('completed', 'error', 'cancelled')
-      ORDER BY u.completed_at DESC, u.turn_id DESC LIMIT 1
-    `).get(target.sessionId, target.since ?? 0);
+        AND s.task_type = 'interactive'
+      ORDER BY u.started_at DESC, u.completed_at DESC, u.turn_id DESC LIMIT 1
+    `).get(target.sessionId);
     if (!turn || typeof turn.turn_id !== "string" || typeof turn.started_at !== "number" ||
-      typeof turn.completed_at !== "number") return null;
+      typeof turn.completed_at !== "number" || turn.completed_at < (target.since ?? 0) ||
+      typeof turn.status !== "string" || !["completed", "error", "cancelled"].includes(turn.status)) return null;
     if (turn.input_producer === ZAICODE_AUDIT_WAVE_PRODUCER_ID) return null;
     const paths = [turn.path, turn.directory];
     if (!paths.some((path) => typeof path === "string" &&

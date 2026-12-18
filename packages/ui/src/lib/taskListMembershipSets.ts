@@ -33,7 +33,7 @@ interface TaskListMembershipSets {
   /** taskId → unreadAt（tasks-index 组织态；sessions-index 不携带，join 用）。 */
   unreadAtByTaskId: Map<string, number>;
   /** taskId → terminal status（tasks-index 历史终态；用于冷启动 stored summary 补红点）。 */
-  terminalStatusByTaskId: Map<string, Extract<ZCodeTaskMeta["status"], "completed" | "error">>;
+  terminalStatusByTaskId: Map<string, Extract<ZCodeTaskMeta["status"], "completed" | "interrupted" | "error">>;
   /**
    * taskId → 旧 task-index 手动标题。
    *
@@ -163,7 +163,7 @@ function collectTerminalStatuses(
   tasks: ZCodeTaskMeta[],
 ): void {
   for (const task of tasks) {
-    if (task.status === "completed" || task.status === "error") {
+    if (task.status === "completed" || task.status === "interrupted" || task.status === "error") {
       terminalStatusByTaskId.set(task.taskId, task.status);
     }
   }

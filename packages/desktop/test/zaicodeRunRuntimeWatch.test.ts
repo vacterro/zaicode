@@ -31,6 +31,7 @@ function host() {
     onDynamicTaskTerminalOutcome: () => subscribe(terminals),
   };
   const agentService = {
+    getWorkspaceRuntimeIdentity: async () => ({ identity: "rt-1" }),
     onAgentRuntimeLifecycle: subscribe(lifecycle),
     onDynamicConversationTelemetryFact: quiet,
     onDynamicSessionEvent: quiet,
@@ -54,14 +55,14 @@ function host() {
   const services = {
     getOptional: <T>(service: { channelName: string }) => byName.get(service.channelName) as T | undefined,
   } as unknown as ServiceCollection;
-  const unavailable = (cause: ZCodeAgentRuntimeLifecycleEvent["cause"], workspacePath = "C:\\ws") => {
+  const unavailable = (cause: ZCodeAgentRuntimeLifecycleEvent["cause"], workspacePath = "C:\\ws", generation = 1) => {
     for (const listener of [...lifecycle]) listener({
       workspacePath, workspaceKey: workspacePath, state: "unavailable", ...(cause ? { cause } : {}),
-      runtimeIdentity: { generation: 1, identity: "rt-1", workspaceKey: workspacePath },
+      runtimeIdentity: { generation, identity: `rt-${generation}`, workspaceKey: workspacePath },
     });
   };
-  const terminal = (outcome: string) => {
-    for (const listener of [...terminals]) listener({ taskId: "task", inputId: traceId, outcome });
+  const terminal = (outcome: string, inputId = traceId) => {
+    for (const listener of [...terminals]) listener({ taskId: "task", inputId, outcome });
   };
   return { services, outcomes, unavailable, terminal, lifecycle };
 }
@@ -80,8 +81,10 @@ test("T52: a runtime that dies mid-run ends the run as a worker crash, once", as
   const h = host();
   await createZaicodeJobExecutor({ resolveServices: () => h.services, logWarn: () => {} })({ job, agent });
   h.unavailable("protocol-close", "C:\\other");
+  h.unavailable("protocol-close", "C:\\ws", 2);
+  h.terminal("succeeded", "previous-attempt");
   t.mock.timers.tick(ZAICODE_RUNTIME_DEATH_GRACE_MS);
-  assert.deepEqual(h.outcomes, [], "another project's runtime is not this run's");
+  assert.deepEqual(h.outcomes, [], "unrelated runtimes and earlier attempts cannot settle this run");
   h.unavailable("protocol-close");
   h.unavailable("request-timeout");
   t.mock.timers.tick(ZAICODE_RUNTIME_DEATH_GRACE_MS - 1);

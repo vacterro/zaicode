@@ -62,14 +62,16 @@ export interface ZaicodeSessionBrief {
   waiting: boolean;
   /** The last turn ended on an error (limit, network, provider). */
   failed: boolean;
+  /** The live session projection observed a successful foreground turn. */
+  observedCompletion?: boolean;
   /** Cut off mid-turn: crash, restart or Stop (SRC-044) -- never counted as DONE. */
   interrupted: boolean;
-  /** The renderer observed completedInterrupted: the operator deliberately pressed Stop. */
+  /** Automatic continuation is held after Stop and while a legacy or cold interruption is unconfirmed. */
   manuallyStopped: boolean;
+  interruptionUnconfirmed?: boolean;
   /**
-   * Cut off by the process dying, not by the operator: tasks-index still says
-   * "running" with nothing live, or a goal is still active with nothing running.
-   * Only these continue by themselves after a crash (a Stop is deliberate).
+   * Evidence for automatic crash recovery: the authority recorded a cutoff,
+   * tasks-index still says "running" with nothing live, or a goal remains active.
    */
   crashCut: boolean;
   /** Last activity (tasks-index `updatedAt`). */
@@ -98,12 +100,17 @@ export function zaicodeSessionBriefOf(
   const waiting = getTaskListAttention(task) !== null || Boolean(task.pendingInteraction);
   // Same authority order as the row's leading dot: live phase first, persisted status without one.
   const failed = activity ? activity.phase === "error" : task.status === "error";
-  // A real Stop is persisted as completed. After a process crash the CLI can replay the dead
-  // turn as completedInterrupted while tasks-index still says running; that is crash recovery.
-  const manuallyStopped =
-    activity?.phase === "completedInterrupted" &&
-    task.status !== "running" &&
-    !activity.executionLiveness?.orphaned;
+  const interruptionOutcome =
+    activity?.phase === "completedInterrupted" ? activity.interruptionOutcome : undefined;
+  // Older session summaries and a cold index row cannot prove who interrupted the turn.
+  // Keep the existing Stop guard until the summary or an orphaned lease provides that evidence.
+  const interruptionUnconfirmed =
+    interruptionOutcome === undefined &&
+    ((!activity && task.status === "interrupted") ||
+      (activity?.phase === "completedInterrupted" &&
+        task.status !== "running" &&
+        !activity.executionLiveness?.orphaned));
+  const manuallyStopped = interruptionOutcome === "stopped" || interruptionUnconfirmed;
   return {
     sessionId: task.taskId,
     title: task.title || task.taskId,
@@ -115,16 +122,16 @@ export function zaicodeSessionBriefOf(
     foregroundStartedAt: activity?.foregroundStartedAt,
     waiting,
     failed,
+    observedCompletion: activity?.phase === "completedSuccess",
     interrupted: !running && !waiting && !failed && zaicodeWasCutOff(task),
     manuallyStopped,
-    // The process died: tasks-index never got the turn's end (a Stop ends as "completed"), a goal
-    // was still active, or the runtime's receipt shows the turn itself cut off. A paused goal alone
-    // is no crash (T46): a blocked verdict parks one after a clean turn.
+    ...(interruptionUnconfirmed ? { interruptionUnconfirmed: true } : {}),
     crashCut:
       !manuallyStopped &&
       !running &&
       !waiting &&
-      (task.status === "running" ||
+      (interruptionOutcome === "interrupted" ||
+        task.status === "running" ||
         goal?.status === "active" ||
         Boolean(activity?.executionLiveness && zaicodeTurnWasCutOff(task))),
     updatedAt: typeof task.updatedAt === "number" ? task.updatedAt : 0,

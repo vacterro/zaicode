@@ -62,9 +62,11 @@ function deriveSessionSummary(
   }
   const proof = extra.executionLiveness;
   const expectedForeground = snapshot.control.phase === "running" || snapshot.control.phase === "prewarming";
+  const foregroundOrphaned = Boolean(proof && expectedForeground && !proof.foregroundExecutionId);
   const executionLiveness = proof ? {
-    ...proof, orphaned: proof.orphaned || (expectedForeground && !proof.foregroundExecutionId),
+    ...proof, orphaned: proof.orphaned || foregroundOrphaned,
   } : undefined;
+  const turn = snapshot.control.foregroundTurn;
   const hasBackgroundWork = snapshot.backgroundWorks.some((work) => work.status === "running" &&
     (!proof || proof.background.some((lease) => lease.workId === work.workId && executionWorkLeaseRunning(lease, proof.observedAt))));
   const testActivity = deriveSessionTestActivity(snapshot);
@@ -111,7 +113,8 @@ function deriveSessionSummary(
     ...(extra.parentSessionId ? { parentSessionId: extra.parentSessionId } : {}),
     title: snapshot.meta.title,
     titleSource: snapshot.meta.titleSource,
-    phase: proof && expectedForeground && !proof.foregroundExecutionId ? "completedInterrupted" : snapshot.control.phase,
+    phase: foregroundOrphaned ? "completedInterrupted" : snapshot.control.phase,
+    ...(turn ? { foregroundTurn: turn } : {}),
     // 忠实透传 control.sessionEnded（语义：成功轮收口后即 true，不代表已删除）。
     sessionEnded: snapshot.control.sessionEnded,
     hasBackgroundWork,
@@ -248,6 +251,10 @@ function summariesEqual(a: SessionSummary, b: SessionSummary): boolean {
     a.hasBackgroundWork === b.hasBackgroundWork &&
     JSON.stringify(a.executionLiveness ?? null) === JSON.stringify(b.executionLiveness ?? null) &&
     a.foregroundExecutionId === b.foregroundExecutionId &&
+    a.foregroundTurn?.turnId === b.foregroundTurn?.turnId &&
+    a.foregroundTurn?.inputId === b.foregroundTurn?.inputId &&
+    a.foregroundTurn?.executionId === b.foregroundTurn?.executionId &&
+    a.foregroundTurn?.outcome === b.foregroundTurn?.outcome &&
     a.foregroundStartedAt === b.foregroundStartedAt &&
     JSON.stringify(a.testActivity ?? null) === JSON.stringify(b.testActivity ?? null) &&
     // phase 翻转 / 结算 / 在跑子代理数变化永不被 conflation 吃掉；反之只改 node 的事件在这里判等
@@ -323,6 +330,7 @@ export class SessionsIndexProjection {
       if (summary.phase === "draft" && prev.phase !== "draft") {
         summary.phase = prev.phase;
         summary.sessionEnded = prev.sessionEnded;
+        if (prev.foregroundTurn) summary.foregroundTurn = prev.foregroundTurn;
         if (summary.goalStatus === undefined && prev.goalStatus !== undefined) {
           summary.goalStatus = prev.goalStatus;
         }

@@ -38,7 +38,7 @@ export function pickZaicodeUnseenDone(
 ): ZaicodeSessionBrief[] {
   const finished: ZaicodeSessionBrief[] = [];
   for (const brief of briefs) {
-    if (brief.running || brief.waiting || brief.failed) continue;
+    if (!brief.observedCompletion || brief.running || brief.waiting || brief.failed) continue;
     if (brief.interrupted || brief.manuallyStopped || brief.crashCut) continue;
     if (brief.unreadAt !== null) continue;
     if (brief.sessionId === activeSessionId) continue;

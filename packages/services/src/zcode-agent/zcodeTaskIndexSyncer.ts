@@ -1,6 +1,7 @@
 /* eslint-disable max-lines -- task index 的 v4 帧摄入、snapshot upsert 和 workspace 广播必须共享同一份闭包状态。 */
 import { repairSubagentTaskIndex } from "#src/zcode-agent/repairSubagentTaskIndex.js";
 import {
+  deriveZCodeTaskStatusFromSessionPhase,
   deriveZCodeTaskStatusFromSessionSnapshot,
   generateTraceId,
   getZCodeUserVisibleMessages,
@@ -82,16 +83,39 @@ interface WorkspaceBroadcastTarget {
 
 export interface ZCodeTaskIndexTerminalEvent {
   target: ZCodeAgentSessionTarget;
-  /** v4 phase 终态映射：completedSuccess/completedInterrupted → turn.completed；error → turn.failed。 */
-  kind: "turn.completed" | "turn.failed";
+  turnId?: string;
+  inputId?: string;
+  kind: "turn.completed" | "turn.failed" | "turn.stopped" | "turn.interrupted";
   /** Why a failed turn failed, from the summary's last failure; absent on success. */
   error?: string;
 }
 
+/** The recoverable reason a turn that lost its worker hands to the queue. */
+export const ZCODE_UNREQUESTED_INTERRUPT_ERROR =
+  "worker_crashed: execution ended before the runtime recorded a successful turn or an operator stop";
+
+export function classifyZCodeTerminalPhase(
+  summary: Pick<SessionSummary, "phase" | "lastFailure" | "foregroundTurn">,
+): Pick<ZCodeTaskIndexTerminalEvent, "kind" | "error"> | undefined {
+  if (!isTerminalPhase(summary.phase)) return undefined;
+  const outcome = summary.foregroundTurn?.outcome;
+  if (summary.phase === "completedInterrupted" || outcome === "stopped" || outcome === "interrupted") {
+    return outcome === "stopped"
+      ? { kind: "turn.stopped" }
+      : { kind: "turn.interrupted", error: ZCODE_UNREQUESTED_INTERRUPT_ERROR };
+  }
+  if (summary.phase === "error" || outcome === "failed") {
+    return { kind: "turn.failed", error: terminalFailureReason(summary) };
+  }
+  if (summary.phase === "completedSuccess") return { kind: "turn.completed" };
+  return undefined;
+}
+
 export interface ZCodeTaskIndexReadyEvent {
   target: ZCodeAgentSessionTarget;
-  /** v4 phase 终态映射：agent 收口后可接受下一条输入的 ready 边界。 */
-  reason: "prompt_completed" | "prompt_failed";
+  turnId?: string;
+  inputId?: string;
+  reason: "prompt_completed" | "prompt_failed" | "prompt_stopped" | "prompt_interrupted";
 }
 
 export interface ZCodeTaskIndexSyncer {
@@ -198,7 +222,7 @@ function resolveTerminalUnreadSignal(
     return "background_terminal";
   }
   if (
-    (summary.phase === "completedSuccess" || summary.phase === "completedInterrupted") &&
+    summary.phase === "completedSuccess" &&
     (summary.goalStatus === undefined || summary.goalStatus === "verified")
   ) {
     return "background_terminal";
@@ -206,26 +230,11 @@ function resolveTerminalUnreadSignal(
   return undefined;
 }
 
-function taskStatusFromSummaryPhase(phase: SessionPhase): ZCodeTaskMeta["status"] {
-  switch (phase) {
-    case "running":
-    case "prewarming":
-      return "running";
-    case "completedSuccess":
-    case "completedInterrupted":
-      return "completed";
-    case "error":
-      return "error";
-    default:
-      return undefined;
-  }
-}
-
 function buildBaselineMetaFromSummary(
   target: ZCodeAgentWorkspaceTarget,
   summary: SessionSummary,
 ): ZCodeTaskMeta {
-  const status = taskStatusFromSummaryPhase(summary.phase);
+  const status = deriveZCodeTaskStatusFromSessionPhase(summary.phase);
   return {
     taskId: summary.sessionId,
     traceId: generateTraceId(summary.sessionId),
@@ -514,6 +523,9 @@ export function createZCodeTaskIndexSyncer(
     options?: {
       moveGroupedTaskToTop?: boolean;
       unreadSignal?: ZCodeWorkspaceTaskListChanged["unreadSignal"];
+      status?: ZCodeTaskMeta["status"];
+      turnId?: string;
+      isCurrent?: () => boolean;
     },
   ): Promise<void> {
     try {
@@ -525,12 +537,15 @@ export function createZCodeTaskIndexSyncer(
         ...target,
         runtimePolicy: "existing-only",
       });
+      if (options?.isCurrent?.() === false) return;
+      const observedTurn = snapshot.projection.foregroundTurn;
+      if (options?.turnId && observedTurn && observedTurn.turnId !== options.turnId) return;
       // 回源收敛是状态/正文同步，不涉及 pin/archive/unread 归属（task_status_changed）。
       await syncSnapshotAndBroadcast(snapshot, {
         ...(options?.unreadSignal ? { unreadSignal: options.unreadSignal } : {}),
         broadcastReason: "task_status_changed",
         moveGroupedTaskToTop: options?.moveGroupedTaskToTop,
-      });
+      }, options?.status);
     } catch (error) {
       logger.warn(
         undefined,
@@ -559,30 +574,41 @@ export function createZCodeTaskIndexSyncer(
     };
   }
 
-  function emitTerminalAndReady(target: ZCodeAgentSessionTarget, summary: SessionSummary): void {
-    const phase = summary.phase;
-    const failed = phase === "error";
-    // 顺序保持旧协议语义：先 turn 终态（收口当前 input），再 prompt ready（放行下一条）。
-    terminalEventEmitter.fire({
-      target,
-      kind: failed ? "turn.failed" : "turn.completed",
-      ...(failed ? { error: terminalFailureReason(summary) } : {}),
-    });
-    readyEventEmitter.fire({
-      target,
-      reason: failed ? "prompt_failed" : "prompt_completed",
-    });
+  function emitTerminalAndReady(
+    target: ZCodeAgentSessionTarget,
+    summary: SessionSummary,
+    terminal: NonNullable<ReturnType<typeof classifyZCodeTerminalPhase>>,
+  ): void {
+    const turn = summary.foregroundTurn;
+    const identity = {
+      ...(turn ? { turnId: turn.turnId } : {}),
+      ...(turn?.inputId && turn.outcome ? { inputId: turn.inputId } : {}),
+    };
+    terminalEventEmitter.fire({ target, ...identity, ...terminal });
+    const reasons = {
+      "turn.completed": "prompt_completed",
+      "turn.failed": "prompt_failed",
+      "turn.stopped": "prompt_stopped",
+      "turn.interrupted": "prompt_interrupted",
+    } as const;
+    readyEventEmitter.fire({ target, ...identity, reason: reasons[terminal.kind] });
   }
 
   /** phase 终态迁移 → sqlite status 收敛 + 广播 + 回源正文索引。 */
   function applyTerminalTransition(
     target: ZCodeAgentSessionTarget,
     summary: SessionSummary,
-    options?: { moveGroupedTaskToTop?: boolean },
+    options: { moveGroupedTaskToTop: boolean; isCurrent: () => boolean },
   ): void {
-    emitTerminalAndReady(target, summary);
-    const failed = summary.phase === "error";
-    const unreadSignal = resolveTerminalUnreadSignal(summary);
+    const terminal = classifyZCodeTerminalPhase(summary);
+    if (!terminal) return;
+    const turn = summary.foregroundTurn;
+    if (turn ? turn.outcome !== undefined : !summary.executionLiveness?.orphaned) {
+      emitTerminalAndReady(target, summary, terminal);
+    }
+    const status = terminal.kind === "turn.completed" ? "completed"
+      : terminal.kind === "turn.failed" ? "error" : "interrupted";
+    const unreadSignal = status === "interrupted" ? undefined : resolveTerminalUnreadSignal(summary);
     logger.debug(undefined, "task 终态未读裁决", {
       goalStatus: summary.goalStatus ?? null,
       phase: summary.phase,
@@ -597,9 +623,9 @@ export function createZCodeTaskIndexSyncer(
         taskId: target.sessionId,
         // error 的 lastError 详情不在 sessions-index 摘要里，留给随后的回源 snapshot
         // 写权威值（patch 不带 lastError 键 = 保留现值）；completed 沿旧语义清空。
-        patch: failed
-          ? { status: "error", updatedAt }
-          : { status: "completed", lastError: undefined, updatedAt },
+        patch: status === "error"
+          ? { status, updatedAt }
+          : { status, lastError: undefined, updatedAt },
       })
       .then((meta) => {
         if (meta) {
@@ -618,8 +644,11 @@ export function createZCodeTaskIndexSyncer(
         // 终态读取完整 snapshot：v4 命令路径（createSession/sendText 走 v4/command）
         // 不经过 zcodeSessionService 的 op 驱动 snapshot 同步，行缺失/正文搜索/lastError
         // 全靠这里收敛；readSession(existing-only) 只读现有 runtime，不重新恢复 session。
-        void resyncTaskIndexRowFromAgent(target, failed ? "phase.error" : "phase.completed", {
-          moveGroupedTaskToTop: options?.moveGroupedTaskToTop,
+        void resyncTaskIndexRowFromAgent(target, terminal.kind, {
+          moveGroupedTaskToTop: options.moveGroupedTaskToTop,
+          isCurrent: options.isCurrent,
+          status,
+          turnId: summary.foregroundTurn?.turnId,
           // patch 已广播时不能让随后的 snapshot 回源再次制造完成提醒；
           // 行缺失时则把同一 signal 交给回源结果，保证提醒既不丢也不重复。
           ...(meta || !unreadSignal ? {} : { unreadSignal }),
@@ -632,6 +661,19 @@ export function createZCodeTaskIndexSyncer(
           error,
         );
       });
+  }
+
+  function persistExecutionState(target: ZCodeAgentSessionTarget, status: "running" | "interrupted"): void {
+    void taskIndexRepo.applyAgentPatch({
+      workspacePath: target.workspacePath,
+      workspaceIdentity: target.workspaceIdentity,
+      taskId: target.sessionId,
+      patch: { status, lastError: undefined, updatedAt: Date.now() },
+    }).then((meta) => {
+      if (meta) emitWorkspaceTaskListChanged(broadcastTargetFrom(target), meta, "task_status_changed");
+    }).catch((error: unknown) => {
+      logger.warn(undefined, `Could not update execution state taskId=${target.sessionId}`, error);
+    });
   }
 
   /** 标题变化 → sqlite title patch；行缺失回源完整 snapshot（对齐旧 first_input 语义）。 */
@@ -686,13 +728,26 @@ export function createZCodeTaskIndexSyncer(
     // 终态迁移 = 基线里真实观察到非终态 → 终态。无基线的会话（冷恢复 hydration、
     // 断档降级后新出现的历史会话）不回放终态；活跃会话必先以 running/prewarming
     // 进入基线（gateway 每个事件都 fan-out），不会漏掉真实收口。
-    const becameTerminal =
-      previous !== undefined && !isTerminalPhase(previous.phase) && isTerminalPhase(next.phase);
+    const previousTurn = previous?.foregroundTurn;
+    const nextTurn = next.foregroundTurn;
+    const newTerminalTurn = nextTurn?.outcome !== undefined &&
+      (nextTurn.turnId !== previousTurn?.turnId || previousTurn?.outcome === undefined);
+    const becameTerminal = isTerminalPhase(next.phase) && (newTerminalTurn ||
+      (previous !== undefined && !isTerminalPhase(previous.phase) && !previousTurn?.outcome));
     if (becameTerminal) {
       applyTerminalTransition(target, next, {
         moveGroupedTaskToTop: becameVisibleTask,
+        isCurrent: () => {
+          const current = state.summaries.get(next.sessionId);
+          return current?.phase === next.phase &&
+            current.foregroundTurn?.turnId === nextTurn?.turnId &&
+            current.foregroundTurn?.outcome === nextTurn?.outcome;
+        },
       });
       return;
+    }
+    if (next.phase === "running" && (previous?.phase !== "running" || nextTurn?.turnId !== previousTurn?.turnId)) {
+      persistExecutionState(target, "running");
     }
     if (becameVisibleTask) {
       // v4 预热 session 从 draft 提升，或 online delta 首次出现新 session 时，
@@ -700,6 +755,7 @@ export function createZCodeTaskIndexSyncer(
       // 立即回源写入 task 行与 grouped root 最小 sort_order，避免缺序节点落到末尾。
       void resyncTaskIndexRowFromAgent(target, "session.became-visible", {
         moveGroupedTaskToTop: true,
+        ...(next.phase === "completedInterrupted" ? { status: "interrupted" } : {}),
       });
       return;
     }
@@ -724,7 +780,8 @@ export function createZCodeTaskIndexSyncer(
     let failedCount = 0;
     let firstError: unknown;
     for (let offset = 0; offset < candidates.length; offset += INITIAL_BASELINE_SEED_BATCH_SIZE) {
-      const batch = candidates.slice(offset, offset + INITIAL_BASELINE_SEED_BATCH_SIZE);
+      const batch = candidates.slice(offset, offset + INITIAL_BASELINE_SEED_BATCH_SIZE)
+        .filter((summary) => state.summaries.get(summary.sessionId) === summary);
       const results = await Promise.allSettled(
         batch.map((summary) =>
           taskIndexRepo.seedTaskMetaIfMissing(buildBaselineMetaFromSummary(state.target, summary)),
@@ -1575,6 +1632,11 @@ export function createZCodeTaskIndexSyncer(
     // unavailable 只清本地 ownership；CLI 内订阅已随进程销毁，不再发送清理 RPC。
     state.indexSubscriptionId = null;
     state.configSubscriptionId = null;
+    for (const summary of state.summaries.values()) {
+      if (summary.phase === "running" || summary.phase === "prewarming") {
+        persistExecutionState(sessionTargetFrom(state.target, summary.sessionId), "interrupted");
+      }
+    }
   }
 
   const runtimeLifecycleDisposable = agentService.onAgentRuntimeLifecycle?.((event) => {
@@ -1679,8 +1741,13 @@ export function createZCodeTaskIndexSyncer(
       unreadSignal?: ZCodeWorkspaceTaskListChanged["unreadSignal"];
       broadcastReason: ZCodeWorkspaceTaskListChanged["reason"];
     },
+    status?: ZCodeTaskMeta["status"],
   ): Promise<ZCodeTaskMeta> {
     const meta = buildMetaFromSnapshot(snapshot, options);
+    if (status) {
+      meta.status = status;
+      if (status !== "error") meta.lastError = undefined;
+    }
     // 旧 child 标签页的显式 resume 仍会同步快照；只读详情不能重新写成主任务。
     if (snapshot.session.sessionKind === "subagent_child") return meta;
     // 同时把 snapshot.messages 里可见的聊天正文索引下去，

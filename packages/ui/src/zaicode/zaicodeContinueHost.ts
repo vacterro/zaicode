@@ -1,4 +1,5 @@
 import type { IZCodeAgentService, IZCodeTaskService } from "@zcode/services";
+import { isZaicodeJobTerminal, resolveWorkspaceKey } from "@zcode/shared";
 import type { CommandAck, CommandEnvelope } from "@zcode/shared/zcode-protocol-v4";
 import { ensureAgentV4ConnectionHandshake } from "@/v4/agentV4ConnectionHandshake.js";
 import { createCommandEnvelope } from "@/v4/commandFactory.js";
@@ -17,6 +18,23 @@ export const ZAICODE_GOAL_COALESCED_ACK_REASONS: ReadonlySet<string> = new Set([
   "goal.automaticCoalesced",
   "goal.automaticAlreadyOwned",
 ]);
+
+/** An automatic session recovery must yield to the queue's durable job owner. */
+export async function canRecoverZaicodeSession(target: {
+  sessionId: string;
+  workspacePath: string;
+  workspaceIdentity?: string;
+}): Promise<boolean> {
+  const service = readZaicodeLocalServices()?.zaicodeJobService;
+  if (!service) return true;
+  try {
+    // The existing bounded view always includes nonterminal jobs, regardless of age.
+    const { jobs } = await service.list({ workspaceKey: resolveWorkspaceKey(target), limit: 1 });
+    return !jobs.some((job) => job.sessionId === target.sessionId && !isZaicodeJobTerminal(job.status));
+  } catch {
+    return false;
+  }
+}
 
 /**
  * How a project row reaches its own host to continue a session it does not

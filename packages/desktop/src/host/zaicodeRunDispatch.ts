@@ -302,8 +302,8 @@ export function createZaicodeJobExecutor(deps: ZaicodeRunDispatchDeps): ZaicodeJ
     await request.bindSession?.(taskId);
     // Each wave owns a separate input and terminal callback in the shared audit session; a
     // continued run is a new input of its session, named by its own run.
-    const traceId = job.auditMetadata?.directorMirror || !task ? job.runId : task.traceId;
     const runId = job.runId;
+    const traceId = runId;
     const attempt = job.attempt;
 
     // T-10: a top-level job whose role may delegate gets its own request folder for this run;
@@ -334,6 +334,7 @@ export function createZaicodeJobExecutor(deps: ZaicodeRunDispatchDeps): ZaicodeJ
     // 订阅寿命等于这次运行：终态回写先释放它，长运行也不会攒监听器。取不到 agent service
     // 就跳过订阅——记账是增强，派发本身绝不能因为它开不起来。
     const agentService = services.getOptional(IZCodeAgentService);
+    const runtimeIdentity = await agentService?.getWorkspaceRuntimeIdentity?.(job).catch(() => undefined);
     const quotaCircuitWatch = agentService
       ? watchProviderQuotaCircuit({
           agentService,
@@ -395,9 +396,14 @@ export function createZaicodeJobExecutor(deps: ZaicodeRunDispatchDeps): ZaicodeJ
       quotaCircuitWatch?.dispose();
       auditInteractionGuard?.dispose();
     };
+    // P0 worker recovery: one run has one outcome. The run's terminal and its runtime's death
+    // can both arrive; whichever comes first settles it, the other is a stale report.
+    let settled = false;
     const finishRun = (result: { outcome: "succeeded" | "failed" | "stopped"; error?: string }) => {
+      if (settled) return;
+      settled = true;
       releaseRun();
-      deps.delegationSpool?.close(job.id);
+      deps.delegationSpool?.close(job.id, runId);
       void jobService!
         .reportRunOutcome({
           jobId: job.id,
@@ -435,7 +441,8 @@ export function createZaicodeJobExecutor(deps: ZaicodeRunDispatchDeps): ZaicodeJ
       : undefined;
     // T52: a runtime that dies mid-run sends no terminal for it: its death is this run's outcome.
     const runtimeWatch = jobService && agentService
-      ? watchZaicodeRunRuntime(agentService, job, (error) => finishRun({ outcome: "failed", error }))
+      ? watchZaicodeRunRuntime(agentService, job, (error) => finishRun({ outcome: "failed", error }),
+          runtimeIdentity?.identity)
       : null;
 
     // T52: a recovery run hears what failed before it, ahead of the delegation paragraph.
@@ -466,6 +473,11 @@ export function createZaicodeJobExecutor(deps: ZaicodeRunDispatchDeps): ZaicodeJ
         ...(job.auditMetadata?.campaignId ? { auditCampaignId: job.auditMetadata.campaignId } : {}),
       });
     } catch (error) {
+      // The command can be committed before its response is lost. Settle this
+      // attempt on its own terminal or the runtime watch's loss boundary.
+      if (runtimeWatch?.getLoss() || settled) {
+        return { sessionId: taskId };
+      }
       // 派发失败不会有终态回写来收口这条订阅，必须在这里放掉，否则每次失败都漏一个监听器。
       releaseRun();
       throw error;
@@ -475,9 +487,11 @@ export function createZaicodeJobExecutor(deps: ZaicodeRunDispatchDeps): ZaicodeJ
       sessionId: taskId,
       ...(resolvedSelection ? { actualModelSelection: resolvedSelection } : {}),
       stop: async () => {
-        deps.delegationSpool?.close(job.id);
+        if (settled) return;
+        deps.delegationSpool?.close(job.id, runId);
         await taskService.stopGeneration({
           taskId,
+          expectedInputId: traceId,
           workspacePath: job.workspacePath,
           ...(job.workspaceIdentity ? { workspaceIdentity: job.workspaceIdentity } : {}),
         });

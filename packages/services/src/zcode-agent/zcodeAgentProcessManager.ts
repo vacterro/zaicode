@@ -984,6 +984,13 @@ export class ZCodeAgentProcessManager {
     startReason: AgentProcessStartReason,
   ): Promise<ZCodeProtocolClient> {
     const startStartedAt = Date.now();
+    // Losing the transport only retires the client. Replacement must wait
+    // for the previously owned process tree to stop executing in this workspace.
+    for (const previous of this.ownedProcesses) {
+      if (previous.runtimeIdentity.workspaceKey !== workspaceKey) continue;
+      const reason = previous.firstCleanupReason ?? "protocol-close";
+      await this.cleanupManagedProcessWithRetry(previous, reason, reason, "runtime replacement");
+    }
     const resolveCommandStartedAt = Date.now();
     const command = await this.commandResolver({
       ...params,

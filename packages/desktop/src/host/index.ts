@@ -641,11 +641,13 @@ function watchSessionExecutionForHost(msg: {
     if (event.type === "task_complete" || event.type === "task_error") {
       // Only this watch's run may close it: a replayed older terminal carries
       // the prior turn's id and would otherwise settle the wrong execution.
-      if (!runId) return;
+      if (!runId || event.inputId !== runId) return;
+      const outcome = event.type === "task_error" ? "failed"
+        : event.stopReason === "cancelled" ? "cancelled" : "succeeded";
       report({
         kind: "terminal",
         executionId: runId,
-        outcome: event.type === "task_error" ? "failed" : "succeeded",
+        outcome,
         reason: event.type === "task_error" ? "task_terminal_error" : "task_terminal_complete",
       });
       stop();
@@ -676,8 +678,8 @@ function watchSessionExecutionForHost(msg: {
             return;
           }
           if (fact.kind === "turn.terminal") {
-            const executionId = (fact.turnId && turnExecutionIds.get(fact.turnId)) ?? runId;
-            if (!executionId) return;
+            const executionId = fact.turnId && turnExecutionIds.get(fact.turnId);
+            if (!executionId || executionId !== runId) return;
             report({
               kind: "terminal",
               executionId,
@@ -718,7 +720,7 @@ function watchSessionExecutionForHost(msg: {
         // The task index also answers a late subscriber with the session's last
         // terminal. Only a terminal for the run this watch already saw may close
         // it, so the stale one settles nothing.
-        if (outcome.taskId !== sessionId || stopped || !runId) return;
+        if (outcome.taskId !== sessionId || stopped || !runId || outcome.inputId !== runId) return;
         report({
           kind: "terminal",
           executionId: runId,

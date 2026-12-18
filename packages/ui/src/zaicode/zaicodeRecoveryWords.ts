@@ -66,4 +66,5 @@ export const ZAICODE_RECOVERY_BADGES: Readonly<
   BLOCKED_UNSAFE_REPLAY: "zaicode.recovery.badge.held",
   BLOCKED_UNKNOWN_OUTCOME: "zaicode.recovery.badge.held",
   STOPPED_BY_USER: "zaicode.recovery.badge.stopped",
+  INTERRUPTED: "zaicode.connectionPresence.interrupted",
 };

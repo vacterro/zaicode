@@ -228,7 +228,6 @@ export function useWorkspaceTerminalTaskNotifications({
       previousBySessionId,
       sessions: indexState.sessions,
       formatMessage,
-      skipInterrupted: isZaicodeProductMode(),
       skipUnfinishedGoal: isZaicodeProductMode(),
     });
     for (const payload of payloads) {

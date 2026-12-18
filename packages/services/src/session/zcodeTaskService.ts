@@ -193,7 +193,7 @@ export interface ZCodeTaskTerminalOutcome {
 /** 一次输入轮次已经真正收口，session 可以安全接受下一条输入。 */
 export interface ZCodeTaskReadyOutcome {
   taskId: string;
-  reason: "prompt_completed" | "prompt_failed";
+  reason: "prompt_completed" | "prompt_failed" | "prompt_stopped" | "prompt_interrupted";
 }
 
 /**
@@ -319,6 +319,7 @@ export interface IZCodeTaskService {
     workspacePath?: string;
     workspaceIdentity?: string;
     runId?: TraceId;
+    expectedInputId?: string;
   }): Promise<void>;
 
   /** 执行 agent 内建 /compact 命令；手机 replayable 仍经 shared host 路由。 */

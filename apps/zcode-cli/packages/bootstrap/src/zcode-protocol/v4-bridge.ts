@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import {
   readSessionExecutionLiveness,
   normalizeStoredTitleSource,
+  projectStoredForegroundTurn,
   sessionUsageSeedFromRuntimeContextUsage,
 } from "./session-observation.js";
 import { readBackgroundBashOutputFromOwner } from "./background-work-owner.js";
@@ -45,6 +46,7 @@ import {
   type CommandEnvelope,
   type ConversationInputIntent,
   type InputProvenanceClaim,
+  type SessionSummary,
   type V4ConversationFileChangesResult,
   type V4ConversationFileRewindPreviewResult,
 } from "@zcode/shared/zcode-protocol-v4";
@@ -69,10 +71,8 @@ import {
   buildColdFileChangeSummaries,
   readConversationFileChangesFromEvents,
 } from "../zcode-protocol-v4/cold-file-change-summaries.js";
-import {
-  loadPersistedConversationMaterialization,
-  mergeColdConversationEvents,
-} from "../zcode-protocol-v4/cold-event-merge.js";
+import { loadPersistedConversationMaterialization } from "../zcode-protocol-v4/cold-conversation-source.js";
+import { mergeColdConversationEvents } from "../zcode-protocol-v4/cold-event-merge.js";
 import { lookupGlobalCreateSessionCommand } from "../zcode-protocol-v4/create-session-command-fact.js";
 import type { V4CommandCoreHost } from "../zcode-protocol-v4/commands/types.js";
 import type { ConversationRowTargetResolution } from "../zcode-protocol-v4/product-projection.js";
@@ -852,6 +852,8 @@ export function createConversationV4Gateway(
   );
   const coreHost: V4CommandCoreHost = {
     ...lifecycle.commands,
+    recordAppliedForegroundStop: async (sessionId, executionId) =>
+      context.deps.sessionStore?.recordAppliedForegroundStop?.(sessionId as SessionId, executionId),
     // 同一登记表实例：broker（旧目录）注册反向请求 deferred，
     // v4 resolveInteraction handler 经此投递应答（v4 原生基础设施，非过渡钩子）。
     interactions: context.v4Interactions,
@@ -1565,8 +1567,8 @@ export function createConversationV4Gateway(
     workspaceId: string,
     legacyTaskIds?: readonly string[],
   ) => {
-    // 未加载会话的轻量摘要：store 元信息 → SessionSummary（phase 取空闲完成态默认、
-    // sessionEnded=true 对齐 「成功轮收口即 true」口径；加载后的准确
+    // 未加载会话的轻量摘要：store 元信息 → SessionSummary（phase 由前台执行的持久事实恢复、
+    // 冷启动终态来自持久前台记录；加载后的准确
     // phase/preview/backgroundWork 由 gateway 用 live 投影覆盖）。
     // workspaceKey 的本地 fallback = workspacePath，故用它作 listSessions 的 directory 过滤。
     if (!context.deps.sessionStore) return [];
@@ -1655,17 +1657,29 @@ export function createConversationV4Gateway(
           workspaceId,
         });
       }
-      return stored.map((session) => {
+      const foregroundTurns = new Map(
+        (await context.deps.sessionStore.listForegroundTurns?.(stored.map((session) => session.id)) ?? [])
+          .map((turn) => [turn.sessionID, turn]),
+      );
+      return stored.map((session): SessionSummary => {
         const queuePause = queuePauses.get(String(session.id));
+        const storedTurn = foregroundTurns.get(session.id);
+        const foregroundTurn = storedTurn && !storedTurn.legacyCancellation
+          ? projectStoredForegroundTurn(storedTurn)
+          : undefined;
+        const phase = foregroundTurn?.outcome === "completed" ? "completedSuccess"
+          : foregroundTurn?.outcome === "failed" ? "error"
+          : storedTurn ? "completedInterrupted" : "idle";
         return {
           sessionId: String(session.id),
           workspaceId,
           ...(session.parentID ? { parentSessionId: String(session.parentID) } : {}),
           title: session.title ?? "",
           titleSource: normalizeStoredTitleSource(session.titleSource),
-          phase: "completedSuccess" as const,
-          sessionEnded: true,
+          phase,
+          sessionEnded: phase === "completedSuccess" || phase === "completedInterrupted",
           hasBackgroundWork: false,
+          ...(foregroundTurn ? { foregroundTurn } : {}),
           ...(queuePause ? { queuePause } : {}),
           lastActivityAt: session.time?.updated ?? 0,
           createdAt: session.time?.created ?? 0,
@@ -2073,6 +2087,9 @@ export function createConversationV4Gateway(
                   ? { activeBranchMessages: (input) => store.activeBranchMessages!(input) }
                   : {}),
                 readTarget: (input) => store.readTarget(input),
+                ...(store.listForegroundTurns
+                  ? { listForegroundTurns: (sessionIDs) => store.listForegroundTurns!(sessionIDs) }
+                  : {}),
                 ...(store.sessionEntries
                   ? {
                       sessionEntries: (input) =>
@@ -2122,6 +2139,7 @@ export function createConversationV4Gateway(
         messages: source.messages,
         sessionId,
         goalVerificationEntries: source.goalVerificationEntries,
+        ...(source.foregroundTurn ? { foregroundTurn: source.foregroundTurn } : {}),
         ...(Object.prototype.hasOwnProperty.call(source, "target")
           ? { target: source.target }
           : {}),

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import * as permissionFullAccessRepository from "./repositories/permission-full-access.js";
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 import type {
   CollaborationMode,
   ClaimLegacySessionWorkspaceInput,
@@ -51,6 +51,7 @@ import type {
   SessionRevert,
   SessionStorePort,
   StoredSessionQueuePauseFact,
+  StoredForegroundTurn,
   SharedContextImportCommitBundle,
   SharedContextImportTransition,
   TaskUsageQueryInput,
@@ -80,7 +81,7 @@ import {
   updateSessionTargetSummaryTitle,
   updateSessionTargetStatus,
 } from "../session-target.js";
-import { SqliteSessionMigrationError } from "./errors.js";
+import { openSqliteDatabase } from "./open-database.js";
 import {
   DEFAULT_SQLITE_STARTUP_LOCK_TIMEOUT_MS,
   runSqliteSessionMigrations,
@@ -92,7 +93,7 @@ import type {
   SessionStoreDebugCounts,
   SqliteSessionStoreOptions,
 } from "./options.js";
-import { ensureParentDir, getDefaultSessionDbPath } from "./paths.js";
+import { getDefaultSessionDbPath } from "./paths.js";
 import { maybeThrowStorageFsFault } from "../fs-fault-injection.js";
 import * as debugRepository from "./repositories/debug.js";
 import { createDwfJournalStore } from "./repositories/dwf-journal.js";
@@ -103,6 +104,7 @@ import * as messageBranchRepository from "./repositories/messages-branch.js";
 import * as scriptWorkflowActivityRepository from "./repositories/script-workflow-activities.js";
 import * as scriptWorkflowRunRepository from "./repositories/script-workflow-runs.js";
 import * as sessionEntryRepository from "./repositories/session-entries.js";
+import * as foregroundTurnRepository from "./repositories/foreground-turn.js";
 import * as sessionInputRepository from "./repositories/session-inputs.js";
 import { listAdmittedQueueSessions } from "./repositories/session-queue-index.js";
 import * as sessionRepository from "./repositories/sessions.js";
@@ -143,22 +145,7 @@ export class SqliteSessionStore
     this.forkCommitFaultAt = options.forkCommitFaultAt;
     const startupLockTimeoutMs =
       options.startupLockTimeoutMs ?? DEFAULT_SQLITE_STARTUP_LOCK_TIMEOUT_MS;
-    try {
-      ensureParentDir(this.dbPath);
-      maybeThrowStorageFsFault({ operation: "sqliteOpen", path: this.dbPath });
-      // 多个本地或远程 Agent 会共享同一个 session DB；timeout 必须在执行首条
-      // PRAGMA 前生效，否则并发启动会在 migration prelude 直接抛 database is locked。
-      this.db = new DatabaseSync(this.dbPath, { timeout: startupLockTimeoutMs });
-    } catch (error) {
-      throw new SqliteSessionMigrationError(
-        `Failed to open SQLite session database at ${this.dbPath}`,
-        {
-          cause: error,
-          dbPath: this.dbPath,
-          kind: "open_failed",
-        },
-      );
-    }
+    this.db = openSqliteDatabase(this.dbPath, startupLockTimeoutMs);
     try {
       if (startupToken !== deferredStartup)
         runSqliteSessionMigrations(this.db, this.dbPath, startupLockTimeoutMs);
@@ -681,6 +668,20 @@ export class SqliteSessionStore
     sessionIDs: readonly SessionId[];
   }): Promise<StoredSessionQueuePauseFact[]> {
     return sessionEntryRepository.listSessionQueuePauses(this.db, input);
+  }
+
+  async saveForegroundTurn(turn: StoredForegroundTurn): Promise<void> {
+    this.throwBeforeWrite();
+    foregroundTurnRepository.saveForegroundTurn(this.db, turn);
+  }
+
+  async listForegroundTurns(sessionIDs: readonly SessionId[]): Promise<StoredForegroundTurn[]> {
+    return foregroundTurnRepository.listForegroundTurns(this.db, sessionIDs);
+  }
+
+  async recordAppliedForegroundStop(sessionID: SessionId, executionId: string): Promise<void> {
+    this.throwBeforeWrite();
+    foregroundTurnRepository.recordAppliedForegroundStop(this.db, sessionID, executionId);
   }
 
   async listAllSessionQueuePauses(filter?: Parameters<NonNullable<SessionStorePort["listAllSessionQueuePauses"]>>[0]): Promise<StoredSessionQueuePauseFact[]> {

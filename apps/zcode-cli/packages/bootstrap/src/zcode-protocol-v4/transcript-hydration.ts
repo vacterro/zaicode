@@ -10,12 +10,12 @@
 // v4 冷恢复只能重放 ProductProjection 认识的事件；如果 transcript 里的
 // tool/reasoning/subagent/compact part 不反向合成，重启后历史可见运行态会从快照里消失。
 import type {
-  AssistantErrorInfo,
   BackgroundResultOriginMeta,
   CompactTimelineStatus as CompactTimelineStatusValue,
   MessagePart,
   MessageWithParts,
   ModelSelection,
+  StoredForegroundTurn,
   TurnFileChangeSummary,
   TurnInputIntentMetadata,
 } from "@zcode/contracts";
@@ -23,12 +23,9 @@ import type { EventId, SessionEvent, SessionId, TraceId, TurnId } from "@zcode/c
 import {
   CompactTimelineStatus,
   CompactTrigger,
-  CoreErrorType,
   createSessionId,
-  ModelErrorCode,
   parseCompletedToolPartMetadata,
   SessionEventType,
-  STREAM_RECOVERY_DISCARDED_ERROR_NAME,
 } from "@zcode/contracts";
 import {
   getConversationModelOnlyTurnTriggerSource,
@@ -37,7 +34,6 @@ import {
 } from "@zcode/shared";
 import {
   conversationInputIntentSchema,
-  errorAttributionSchema,
   workflowLaunchMetaSchema,
   workflowNotificationMetaSchema,
   type ErrorAttribution,
@@ -45,17 +41,9 @@ import {
 } from "@zcode/shared/zcode-protocol-v4";
 import { shouldHideInvalidToolCallFromProduct } from "../tool-call-product-visibility.js";
 import { HYDRATION_TRACE_ID } from "./projection-state.js";
+import { assistantErrorData, isPersistedAssistantCancellation, isPersistedStreamRecoveryDiscard, persistedErrorAttribution } from "./transcript-assistant-error.js";
 
 const SUBAGENT_TOOL_NAMES = new Set(["Agent", "Task", "subagent"]);
-const LEGACY_MODEL_REQUEST_CANCELLED_MESSAGE = "Model request was cancelled.";
-const LEGACY_PROTOCOL_SESSION_STOPPED_MESSAGE = "ZCode Protocol session stopped";
-const PERSISTED_CANCELLATION_CODES = new Set<string>([
-  CoreErrorType.TurnCancelled,
-  ModelErrorCode.ModelRequestCancelled,
-  "MODEL_REQUEST_CANCELLED",
-  "ABORT_ERR",
-]);
-
 type PushEvent = (
   type: SessionEventType,
   payload: unknown,
@@ -82,6 +70,7 @@ interface ParsedSubagentOutput {
 
 interface SynthesizeOptions {
   sessionId: string;
+  foregroundTurn?: StoredForegroundTurn;
   /**
    * 当前 session 实际选中模型的权威上下文窗口。
    * transcript 只持久化 token 用量，不持久化模型能力，必须由当前 workspace registry 注入。
@@ -190,60 +179,6 @@ function normalizeTurnResult(
     return "error_during_execution";
   }
   return "success";
-}
-
-function assistantErrorData(error: AssistantErrorInfo): Record<string, unknown> | undefined {
-  return error.data && typeof error.data === "object" && !Array.isArray(error.data)
-    ? error.data
-    : undefined;
-}
-
-function persistedErrorAttribution(
-  data: Record<string, unknown> | undefined,
-): ErrorAttribution | undefined {
-  const parsed = errorAttributionSchema.safeParse(data?.attribution);
-  return parsed.success ? parsed.data : undefined;
-}
-
-function isPersistedAssistantCancellation(error: AssistantErrorInfo): boolean {
-  const data = assistantErrorData(error);
-  const code = typeof data?.code === "string" ? data.code : undefined;
-  if (
-    data?.turnResult === "cancelled" ||
-    data?.resultType === "cancelled" ||
-    (code !== undefined && PERSISTED_CANCELLATION_CODES.has(code)) ||
-    error.name === "AbortError"
-  ) {
-    return true;
-  }
-
-  if (
-    code === undefined &&
-    error.name === "Error" &&
-    data?.message === LEGACY_PROTOCOL_SESSION_STOPPED_MESSAGE
-  ) {
-    // 旧 session/stop 使用普通 Error 作为 AbortSignal.reason，transcript 又未持久化
-    // cancelled result；冷恢复若只认 AbortError，会把用户停止重新合成为 TurnError 和错误 Banner。
-    return true;
-  }
-
-  // 旧 transcript 的 AiSdkModelAdapterError 没有持久化 model error code，
-  // 只能用 ZCode 自身生成的标准 name/message 二元组兼容恢复；不泛化匹配 provider 文案。
-  return (
-    code === undefined &&
-    error.name === "AiSdkModelAdapterError" &&
-    data?.message === LEGACY_MODEL_REQUEST_CANCELLED_MESSAGE
-  );
-}
-
-/**
- * stream recovery 把作废的半截 assistant 持久化成带 error 的消息，随后从锚点
- * 重发并正常完成；live 投影只把它收口为 interrupted 行，不产生 TurnError。旧冷恢复却把
- * 任何带 error 的 assistant 都当本轮失败，重开会话后凭空弹出「Partial assistant output
- * was discarded」的错误 Banner。这个标记只服务压缩/fork 边界隔离，对本轮结果必须透明。
- */
-function isPersistedStreamRecoveryDiscard(error: AssistantErrorInfo): boolean {
-  return error.name === STREAM_RECOVERY_DISCARDED_ERROR_NAME;
 }
 
 function stableToolSchedule(toolCallId: string) {
@@ -1331,6 +1266,7 @@ interface TurnOutputCollection {
   toolCallCount: number;
   historyRoundCount: number;
   turnEndedAtMs: number;
+  hasFinalAssistant: boolean;
 }
 
 /** 收集一轮的 assistant 输出（直到下一个轮边界）；普通轮与 preface 轮共用。 */
@@ -1353,6 +1289,7 @@ function collectTurnOutput(options: {
   // 被 stream recovery 作废的 tail 若是本轮最后一条 assistant，说明恢复请求没有落盘
   //（进程在重发前退出），本轮按 interrupted 收口；后续 assistant 出现则由它决定结果。
   let awaitingStreamRecovery = false;
+  let hasFinalAssistant = false;
   let toolCallCount = 0;
   let historyRoundCount = 0;
   let turnEndedAtMs = options.turnStartedAtMs;
@@ -1420,6 +1357,11 @@ function collectTurnOutput(options: {
     }
     awaitingStreamRecovery =
       message.info.error !== undefined && isPersistedStreamRecoveryDiscard(message.info.error);
+    const finish = message.info.finish?.trim().toLowerCase().replace(/_/g, "-");
+    hasFinalAssistant = !message.info.error && !awaitingStreamRecovery &&
+      typeof message.info.time.completed === "number" &&
+      finish !== "tool-calls" && finish !== "tool-use" && finish !== "length" &&
+      (Boolean(finish) || !message.parts.some((part) => part.type === "tool"));
     if (
       message.info.error &&
       !isPersistedAssistantCancellation(message.info.error) &&
@@ -1507,6 +1449,7 @@ function collectTurnOutput(options: {
     toolCallCount,
     historyRoundCount,
     turnEndedAtMs,
+    hasFinalAssistant,
   };
 }
 
@@ -1616,6 +1559,7 @@ export function synthesizeEventsFromMessages(
   };
 
   const finishTurn = (input: {
+    foregroundTurn?: StoredForegroundTurn;
     failure?: TurnOutputCollection["failure"];
     fileChanges?: TurnFileChangeSummary;
     turnId: string;
@@ -1625,13 +1569,19 @@ export function synthesizeEventsFromMessages(
     turnStartedAtMs: number;
     turnEndedAtMs: number;
   }): void => {
-    if (input.failure) {
+    const turn = input.foregroundTurn;
+    const outcome = turn?.outcome ?? (turn?.operatorStopApplied ? "stopped" : undefined);
+    const resultType = turn
+      ? outcome === "completed" ? "success"
+        : outcome === "failed" ? "error_during_execution" : "cancelled"
+      : input.resultType;
+    if (input.failure && (!turn || turn.outcome === "failed")) {
       // provider 首字前失败只持久化在 assistant.info.error，旧 cold 路径
       // 折成 TurnComplete(error_during_execution)，导致 lastError 的 code/message 全丢。
       // 这里复用 live 的 TurnError 状态机，避免另建 cold-only 错误 reducer。
       push(
         SessionEventType.TurnError,
-        { error: input.failure, turnPhase: "model" },
+        { error: input.failure, turnPhase: "model", ...(turn?.inputId ? { inputId: turn.inputId } : {}) },
         input.turnId,
         input.turnEndedAtMs,
       );
@@ -1667,11 +1617,24 @@ export function synthesizeEventsFromMessages(
         // 冷恢复是从 message transcript 反向合成事件，不能像 live
         // 事件一样依赖运行时 startedAt；固定 0 会让历史轮次显示成 1 秒。
         duration: Math.max(0, input.turnEndedAtMs - input.turnStartedAtMs),
-        resultType: input.resultType,
+        resultType,
+        ...(turn?.inputId ? { inputId: turn.inputId } : {}),
+        ...(outcome === "stopped"
+          ? { cancellation: { initiator: "operator", reason: "persisted operator stop" } }
+          : turn && !turn.legacyCancellation && resultType === "cancelled"
+            ? { cancellation: { initiator: "host", reason: "persisted foreground interruption" } }
+            : {}),
       },
       input.turnId,
       input.turnEndedAtMs,
     );
+  };
+
+  const foregroundTurnFor = (message: MessageWithParts): StoredForegroundTurn | undefined => {
+    const turn = options.foregroundTurn;
+    return turn && (turn.messageId === String(message.info.id) || turn.turnId === message.info.anchor?.turnId)
+      ? turn
+      : undefined;
   };
 
   while (index < messages.length) {
@@ -1770,7 +1733,8 @@ export function synthesizeEventsFromMessages(
       const wakeSource = getConversationModelOnlyTurnTriggerSource(message);
       if (wakeSource) {
         turnNumber += 1;
-        const turnId = `hydrate-turn-${turnNumber}`;
+        const foregroundTurn = foregroundTurnFor(message);
+        const turnId = foregroundTurn?.turnId ?? `hydrate-turn-${turnNumber}`;
         lastTurnId = turnId;
         const turnStartedAtMs = messageCreatedAtMs(message) ?? baseMs + seq;
         selectAcceptedTurnModel(turnModelSelectionOfUserMessage(message));
@@ -1790,6 +1754,7 @@ export function synthesizeEventsFromMessages(
             // model-only trigger 同样是持久 user 实体；若不传 messageId，
             // cold 会退化到 hydrate-turn-N，live/cold productTurn 身份再次分叉。
             messageId: String(message.info.id),
+            ...(foregroundTurn?.inputId ? { inputId: foregroundTurn.inputId } : {}),
           },
           turnId,
           turnStartedAtMs,
@@ -1809,10 +1774,12 @@ export function synthesizeEventsFromMessages(
         });
         index = collected.nextIndex;
         finishTurn({
+          foregroundTurn,
           failure: collected.failure,
           fileChanges: options.fileChangeSummariesByMessageId?.get(String(message.info.id)),
           turnId,
-          resultType: collected.resultType,
+          resultType: collected.resultType === "success" && !collected.hasFinalAssistant
+            ? "cancelled" : collected.resultType,
           toolCallCount: collected.toolCallCount,
           historyRoundCount: collected.historyRoundCount,
           turnStartedAtMs,
@@ -1866,7 +1833,8 @@ export function synthesizeEventsFromMessages(
     }
 
     turnNumber += 1;
-    const turnId = `hydrate-turn-${turnNumber}`;
+    const foregroundTurn = foregroundTurnFor(message);
+    const turnId = foregroundTurn?.turnId ?? `hydrate-turn-${turnNumber}`;
     lastTurnId = turnId;
     const userText = textOfMessage(message.parts);
     const attachments = attachmentMetasOfMessage(message.parts);
@@ -1889,8 +1857,8 @@ export function synthesizeEventsFromMessages(
         // 使用同一个 messageId 字段进入 ProductProjection。
         messageId: String(message.info.id),
         ...(executionKind ? { executionKind } : {}),
-        ...(message.info.anchor?.sourceCommandId
-          ? { inputId: message.info.anchor.sourceCommandId }
+        ...((foregroundTurn?.inputId ?? message.info.anchor?.sourceCommandId)
+          ? { inputId: foregroundTurn?.inputId ?? message.info.anchor?.sourceCommandId }
           : {}),
         ...(intent ? { intent } : {}),
         ...(attachments.length > 0 ? { attachments } : {}),
@@ -1914,10 +1882,12 @@ export function synthesizeEventsFromMessages(
     });
     index = collected.nextIndex;
     finishTurn({
+      foregroundTurn,
       failure: collected.failure,
       fileChanges: options.fileChangeSummariesByMessageId?.get(String(message.info.id)),
       turnId,
-      resultType: collected.resultType,
+      resultType: executionKind !== "controlOnly" && collected.resultType === "success" &&
+        !collected.hasFinalAssistant ? "cancelled" : collected.resultType,
       toolCallCount: collected.toolCallCount,
       historyRoundCount: collected.historyRoundCount,
       turnStartedAtMs,

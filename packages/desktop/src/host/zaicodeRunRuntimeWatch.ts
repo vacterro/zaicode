@@ -2,6 +2,10 @@ import type { IDisposable } from "@zcode/rpc";
 import type { IZCodeAgentService, ZCodeAgentRuntimeUnavailableCause } from "@zcode/services";
 import { resolveWorkspaceKey, type ZaicodeJob } from "@zcode/shared";
 
+interface ZaicodeRunRuntimeWatch extends IDisposable {
+  getLoss(): string | undefined;
+}
+
 const STOP_TEXT: Record<Exclude<ZCodeAgentRuntimeUnavailableCause, "manager-dispose">, string> = {
   "protocol-close": "worker_crashed: the agent runtime closed while the run was in flight",
   "request-timeout": "worker_crashed: the agent runtime stopped answering and the host recycled it",
@@ -24,20 +28,29 @@ export function watchZaicodeRunRuntime(
   agentService: Pick<IZCodeAgentService, "onAgentRuntimeLifecycle">,
   job: Pick<ZaicodeJob, "workspacePath" | "workspaceIdentity">,
   onStopped: (error: string) => void,
-): IDisposable | null {
+  runtimeIdentity?: string,
+): ZaicodeRunRuntimeWatch | null {
   if (!agentService.onAgentRuntimeLifecycle) return null;
   const workspaceKey = resolveWorkspaceKey({
     workspacePath: job.workspacePath,
     ...(job.workspaceIdentity ? { workspaceIdentity: job.workspaceIdentity } : {}),
   });
   let grace: ReturnType<typeof setTimeout> | undefined;
+  let loss: string | undefined;
   const subscription = agentService.onAgentRuntimeLifecycle((event) => {
-    if (grace || event.state !== "unavailable" || event.workspaceKey !== workspaceKey) return;
+    if (event.workspaceKey !== workspaceKey || grace) return;
+    if (event.state === "available") {
+      runtimeIdentity ??= event.runtimeIdentity.identity;
+      return;
+    }
+    if (runtimeIdentity && event.runtimeIdentity.identity !== runtimeIdentity) return;
     if (!event.cause || event.cause === "manager-dispose") return;
     const error = STOP_TEXT[event.cause];
+    loss = error;
     grace = setTimeout(() => onStopped(error), ZAICODE_RUNTIME_DEATH_GRACE_MS);
   });
   return {
+    getLoss: () => loss,
     dispose: () => {
       subscription.dispose();
       if (grace) clearTimeout(grace);

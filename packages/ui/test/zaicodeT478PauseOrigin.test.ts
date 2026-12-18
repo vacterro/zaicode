@@ -114,13 +114,13 @@ test("F: every operator gesture stamps the origin, so the store never has to gue
   const cliRoot = join(here, "..", "..", "..", "apps", "zcode-cli", "packages");
   const read = (p: string) => readFileSync(join(cliRoot, p), "utf8").replace(/\r\n/g, "\n");
 
-  const goalCompact = read("bootstrap/src/zcode-protocol-v4/commands/handlers/goal-compact.ts");
+  const goalPause = read("bootstrap/src/zcode-protocol-v4/commands/handlers/goal-pause.ts");
   const sessionFlow = read("bootstrap/src/zcode-protocol-v4/commands/handlers/session-flow.ts");
   const serverOps = read("bootstrap/src/zcode-protocol/server-operations.ts");
   const completion = read("core/src/runtime/methods/target-completion-application.ts");
 
   assert.ok(
-    goalCompact.includes('updateTargetStatus("paused", "operator")'),
+    goalPause.includes('updateTargetStatus("paused", "operator")'),
     "/goal pause stamps the operator origin",
   );
   // T-620 §5: only an explicit operator Stop writes a durable pause. A technical

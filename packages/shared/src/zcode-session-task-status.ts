@@ -4,7 +4,24 @@
 import type { ZCodeSessionStateSnapshot } from "./zcode-protocol/index.js";
 import { getZCodeUserVisibleMessages } from "./zcode-session-visible-content.js";
 import type { ZCodeTaskMeta } from "./zcode-task-types-core.js";
+import type { SessionPhase } from "./zcode-protocol-v4/snapshot.js";
 type ZCodeTaskStatus = ZCodeTaskMeta["status"];
+
+export function deriveZCodeTaskStatusFromSessionPhase(phase: SessionPhase): ZCodeTaskStatus {
+  switch (phase) {
+    case "prewarming":
+    case "running":
+      return "running";
+    case "completedSuccess":
+      return "completed";
+    case "completedInterrupted":
+      return "interrupted";
+    case "error":
+      return "error";
+    default:
+      return undefined;
+  }
+}
 
 function statusFromZCodeSession(
   status: ZCodeSessionStateSnapshot["session"]["status"],
@@ -57,6 +74,20 @@ function hasCompletedVisibleAssistantTurn(snapshot: ZCodeSessionStateSnapshot): 
 export function deriveZCodeTaskStatusFromSessionSnapshot(
   snapshot: ZCodeSessionStateSnapshot,
 ): ZCodeTaskStatus {
+  const foregroundTurn = snapshot.projection.foregroundTurn;
+  if (foregroundTurn) {
+    switch (foregroundTurn.outcome) {
+      case "stopped":
+      case "interrupted":
+        return "interrupted";
+      case "completed":
+        return "completed";
+      case "failed":
+        return "error";
+      default:
+        return "running";
+    }
+  }
   if (snapshot.projection.lastError) {
     return "error";
   }

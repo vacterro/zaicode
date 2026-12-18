@@ -55,7 +55,6 @@ function isZaicodeClaimFile(name: string): boolean {
 }
 
 interface Watch {
-  parentJobId: string;
   timer: ReturnType<typeof setInterval>;
   scanning: boolean;
 }
@@ -80,12 +79,11 @@ export class ZaicodeDelegationSpool {
   async open(parentJobId: string, runId: string, gateway: ZaicodeDelegationGateway): Promise<string> {
     const dir = this.dirFor(parentJobId, runId);
     await mkdir(dir, { recursive: true });
-    this.close(parentJobId);
+    this.close(parentJobId, runId);
     // This folder belongs to this run alone, so a claim without an answer here is
     // a leftover from a crash, never something a live scan is still working on.
     await this.failClaimedWithoutAnswer(dir, { graceMs: 0 });
     const watch: Watch = {
-      parentJobId,
       scanning: false,
       timer: setInterval(() => {
         if (watch.scanning) return;
@@ -100,13 +98,13 @@ export class ZaicodeDelegationSpool {
     return dir;
   }
 
-  /** Stops answering for this parent — every run of it (its run ended). Children still report into the folder. */
-  close(parentJobId: string): void {
-    for (const [dir, watch] of this.watches) {
-      if (watch.parentJobId !== parentJobId) continue;
-      clearInterval(watch.timer);
-      this.watches.delete(dir);
-    }
+  /** Stops requests for one lease. Children can still report into its folder. */
+  close(parentJobId: string, runId: string): void {
+    const dir = this.dirFor(parentJobId, runId);
+    const watch = this.watches.get(dir);
+    if (!watch) return;
+    clearInterval(watch.timer);
+    this.watches.delete(dir);
   }
 
   /**

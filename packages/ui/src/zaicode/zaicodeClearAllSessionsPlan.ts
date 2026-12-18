@@ -213,7 +213,7 @@ export async function collectAuthoritativeClearAllSessionsPlan(
             running: meta.status === "running",
             waiting: Boolean(meta.pendingInteraction),
             failed: meta.status === "error",
-            interrupted: false,
+            interrupted: meta.status === "interrupted",
             manuallyStopped: false,
             crashCut: false,
             updatedAt: meta.updatedAt ?? Date.now(),

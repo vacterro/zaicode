@@ -6,6 +6,7 @@ import {
   type ZaicodeLimitSnapshot,
 } from "@zcode/shared";
 import { attachTaskListRowActivity } from "../src/v4/taskListRowActivity.js";
+import { mapSessionSummaryToTaskMeta } from "../src/v4/mapSessionSummaryToTaskMeta.js";
 import { zaicodeSessionStateOf, zaicodeWasCutOff } from "../src/zaicode/zaicodeSessionState.js";
 import {
   decideZaicodeProjectStart,
@@ -15,6 +16,8 @@ import {
   type ZaicodeSessionBrief,
 } from "../src/zaicode/zaicodeContinue.js";
 import { planZaicodeCrashResume } from "../src/zaicode/zaicodeCrashResume.js";
+import { canRecoverZaicodeSession } from "../src/zaicode/zaicodeContinueHost.js";
+import { publishZaicodeHomeServices } from "../src/zaicode/home/zaicodeHomeFeed.js";
 import { detectZaicodeWorkerSignals, stripZaicodeAnsi } from "../src/zaicode/zaicodeWorkerWatch.js";
 import { zaicodeNextUsefulReset, zaicodeResetRows } from "../src/zaicode/ZaicodeResetTimer.js";
 import { zaicodeDockForPoint, zaicodeEffectiveSplit } from "../src/zaicode/zaicodeWorkerLayout.js";
@@ -97,6 +100,52 @@ function brief(
 }
 
 // --- INTERRUPTED vs DONE (SRC-044) ------------------------------------------------
+
+test("automatic session recovery yields to a nonterminal queue job", async (t) => {
+  const target = { sessionId: "s", workspacePath: "C:/p/a", workspaceIdentity: "local:p" };
+  let status = "blocked";
+  publishZaicodeHomeServices({
+    zaicodeJobService: {
+      async list(filter: unknown) {
+        assert.deepEqual(filter, { workspaceKey: target.workspaceIdentity, limit: 1 });
+        return { jobs: [{ sessionId: target.sessionId, status }], diagnostics: [] };
+      },
+    },
+  } as unknown as Parameters<typeof publishZaicodeHomeServices>[0]);
+  t.after(() => publishZaicodeHomeServices(null));
+  assert.equal(await canRecoverZaicodeSession(target), false);
+  assert.equal(await canRecoverZaicodeSession({ ...target, sessionId: "other" }), true);
+  status = "completed";
+  assert.equal(await canRecoverZaicodeSession(target), true);
+});
+
+test("interrupted summaries and cold rows cannot become DONE", () => {
+  const workspacePath = "C:/p/a";
+  const prior = task({ taskId: "s", status: "completed", unreadAt: 5 });
+  const summary = {
+    sessionId: prior.taskId,
+    workspaceId: "workspace",
+    title: prior.title,
+    phase: "completedInterrupted",
+    sessionEnded: false,
+    hasBackgroundWork: false,
+    lastActivityAt: 10,
+    createdAt: 1,
+  } as const;
+  for (const outcome of ["stopped", "interrupted"] as const) {
+    const row = mapSessionSummaryToTaskMeta(
+      { ...summary, foregroundTurn: { turnId: "turn", outcome } },
+      { workspacePath, previous: prior },
+    );
+    assert.equal(row.status, "interrupted");
+    assert.equal(zaicodeSessionStateOf(row), "interrupted");
+    const facts = zaicodeSessionBriefOf(row, "k", { workspacePath });
+    assert.equal(facts.manuallyStopped, outcome === "stopped");
+    assert.equal(facts.crashCut, outcome === "interrupted");
+  }
+  const cold = task({ taskId: "s", status: "interrupted", unreadAt: 5 });
+  assert.equal(zaicodeSessionStateOf(cold), "interrupted");
+});
 
 test("a session the dead process left 'running' is INTERRUPTED, never DONE", () => {
   const crashed = task({ taskId: "c", status: "running", unreadAt: 5 });

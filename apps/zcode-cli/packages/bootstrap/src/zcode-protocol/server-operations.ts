@@ -1,6 +1,7 @@
 /* eslint-disable max-lines -- ZCode Protocol 的 session/workspace 方法共享同一个 server context 与 snapshot helpers，迁移期先集中维护。 */
 import { observeSessionDebug } from "./session-debug.js";
 import { createSessionOpenLaps } from "./session-open-laps.js";
+import { captureLegacyOperatorStop, projectStoredForegroundTurn, readSessionExecutionLiveness } from "./session-observation.js";
 import {
   TASK_LIST_SESSION_TYPES,
   isTaskListSessionType,
@@ -14,7 +15,6 @@ import {
 import { createModelExecutionContext } from "./model-execution.js";
 import type { SendInputOptions } from "../app/types.js";
 import {
-  createTurnStopError,
   repairPersistedRemoteSessionPaths,
   type TurnAttachment,
 } from "@zcode/core";
@@ -2388,6 +2388,7 @@ export async function goalSession(context: ZCodeProtocolAgentServerContext, rawP
 
   if (params.action === "pause") {
     const activeAbortController = record.activeAbortController;
+    const stop = captureLegacyOperatorStop(context, record);
     // T-478: action=pause is the operator's explicit gesture.
     const target = await record.app.updateTargetStatus("paused", "operator");
     if (target && activeAbortController) {
@@ -2397,8 +2398,8 @@ export async function goalSession(context: ZCodeProtocolAgentServerContext, rawP
         targetId: target.targetID,
         workspacePath: record.workspace.workspacePath,
       });
-      activeAbortController.abort(createTurnStopError("operator", "ZCode Protocol goal paused"));
     }
+    if (target) await stop("ZCode Protocol goal paused");
     const snapshotAfterGoal = await afterStateMutation(context, record, "goal_paused");
     return {
       // pause 是状态控制动作，UI 已通过目标面板和 runtime 收口体现结果；
@@ -2878,6 +2879,7 @@ async function runGoalContinuationInBackground(
 export async function stopSession(context: ZCodeProtocolAgentServerContext, rawParams: unknown) {
   const params = parseParams(zcodeSessionStopParamsSchema, rawParams);
   const record = requireSession(context, params.sessionId);
+  const stop = captureLegacyOperatorStop(context, record);
   const hadActivePrompt = Boolean(record.activeAbortController);
   let pausedTarget: ProtocolGoalTarget | null = null;
   context.logger?.info("ZCode Protocol session/stop received", {
@@ -2890,9 +2892,7 @@ export async function stopSession(context: ZCodeProtocolAgentServerContext, rawP
       sessionId: params.sessionId,
     });
   }
-  record.activeAbortController?.abort(
-    createTurnStopError("operator", "ZCode Protocol session stopped"),
-  );
+  await stop("ZCode Protocol session stopped");
   if (pausedTarget) {
     await afterStateMutationSettingsOnly(context, record, "session_stop_goal_paused");
   }
@@ -3771,6 +3771,7 @@ function toRuntimeModelSelection(
 interface SnapshotPhaseDurationsMs {
   contextUsageBreakdownEvents: number;
   eventSeq: number;
+  foregroundTurn: number;
   goalVerificationEvents: number;
   persistedMessages: number;
   persistedSession: number;
@@ -3810,6 +3811,7 @@ async function snapshotWithDiagnostics(
   const phaseDurationsMs: SnapshotPhaseDurationsMs = {
     contextUsageBreakdownEvents: 0,
     eventSeq: 0,
+    foregroundTurn: 0,
     goalVerificationEvents: 0,
     persistedMessages: 0,
     persistedSession: 0,
@@ -3837,6 +3839,7 @@ async function snapshotWithDiagnostics(
     persistedTodos,
     persistedGoalVerificationEvents,
     persistedContextUsageBreakdownEvents,
+    foregroundTurn,
   ] = await Promise.all([
     measureSnapshotPhase("eventSeq", () =>
       getProtocolEventSeq(context, record, record.deliveryKind),
@@ -3855,6 +3858,16 @@ async function snapshotWithDiagnostics(
     measureSnapshotPhase("contextUsageBreakdownEvents", () =>
       readSessionContextUsageBreakdownEvents(record),
     ),
+    measureSnapshotPhase("foregroundTurn", async () => {
+      const [turn] = await context.deps.sessionStore?.listForegroundTurns?.([
+        record.app.sessionId as SessionId,
+      ]) ?? [];
+      if (!turn) return undefined;
+      const owner = turn.outcome ? null : await readSessionExecutionLiveness(
+        context, record.app.sessionId, [],
+      );
+      return projectStoredForegroundTurn(turn, owner?.foregroundExecutionId);
+    }),
   ]);
   const store = context.deps.sessionStore;
   const hasLegacyRewindEvent = rewindEvents.some(
@@ -3908,6 +3921,7 @@ async function snapshotWithDiagnostics(
     todos: persistedTodos,
     workspace: record.workspace,
   });
+  if (foregroundTurn) builtSnapshot.projection.foregroundTurn = foregroundTurn;
   phaseDurationsMs.buildSnapshot = Date.now() - buildStartedAt;
   const totalDurationMs = Date.now() - snapshotStartedAt;
   if (totalDurationMs >= SLOW_SNAPSHOT_LOG_THRESHOLD_MS) {

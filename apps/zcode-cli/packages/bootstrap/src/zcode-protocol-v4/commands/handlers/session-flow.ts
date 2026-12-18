@@ -316,6 +316,9 @@ async function stop(
 ): Promise<CommandResult | undefined> {
   const record = requireRecord(host, envelope.sessionId);
   const payload = envelope.payload as CommandPayloadMap["stop"];
+  if (payload.onlyIfCurrent && !payload.expectedForegroundExecutionId) {
+    throw new V4CommandNoopError("guard.stopTargetChanged");
+  }
   // T-805 (SRC-612, supersedes T-776): Stop pauses the queue whoever authored
   // its head. The operator's own queued prompt waits behind the "Jätka" hold
   // instead of being sent the moment the response is cancelled.
@@ -348,16 +351,20 @@ async function stop(
     // continuation started at once. The operator's gesture still takes effect
     // on FUTURE automation -- hold the queue and pause the goal -- then report
     // the no-op so the renderer can refresh its expected execution id.
-    await holdQueueAndPauseGoal(host, record);
+    if (!payload.onlyIfCurrent) await holdQueueAndPauseGoal(host, record);
     throw new V4CommandNoopError("guard.stopTargetChanged");
   }
   if (runtimeStop?.kind === "stopped") {
     // 先打断 runtime-owned verifier/continuation，再等待 goal pause；否则 verifier 可能在
     // pause RPC 完成前通过并接入下一次 continuation。
     record.activeAbortController?.abort(createTurnStopError("operator", "v4 session stopped"));
-    await holdQueueAndPauseGoal(host, record);
+    await Promise.all([
+      host.recordAppliedForegroundStop?.(record.app.sessionId, runtimeStop.foregroundExecutionId),
+      holdQueueAndPauseGoal(host, record),
+    ]);
     return undefined;
   }
+  if (payload.onlyIfCurrent) throw new V4CommandNoopError("guard.stopTargetChanged");
   // 兼容 compact 与旧客户端：它们没有 runtime foreground execution token，仍由
   // bootstrap 外层 controller 提供取消窗口。
   const activePrompt = record.activeAbortController;

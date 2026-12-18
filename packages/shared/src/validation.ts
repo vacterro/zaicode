@@ -1025,7 +1025,7 @@ export const hostResponseMessageSchema = z.discriminatedUnion("type", [
   hostOffPeakSchedulerWakeRequestResponseSchema,
 ]);
 
-export const zcodeTaskPersistStatusSchema = z.enum(["running", "completed", "error"]);
+export const zcodeTaskPersistStatusSchema = z.enum(["running", "completed", "interrupted", "error"]);
 
 export const zcodePromptImageAttachmentSchema = z.object({
   kind: z.literal("image"),

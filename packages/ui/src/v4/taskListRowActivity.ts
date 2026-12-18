@@ -17,6 +17,7 @@ export interface TaskListRowActivity {
   phase: SessionSummary["phase"];
   lastActivityAt: number;
   hasBackgroundWork: boolean;
+  interruptionOutcome?: "stopped" | "interrupted";
   executionLiveness?: SessionSummary["executionLiveness"];
   /** Local arrival time of this specific owner observation, never a UI-generated heartbeat. */
   livenessReceivedAt?: number;

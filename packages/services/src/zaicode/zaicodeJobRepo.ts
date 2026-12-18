@@ -899,6 +899,16 @@ export class ZaicodeJobRepo {
     });
   }
 
+  cancelInterruptedRun(job: ZaicodeJob, now: number): boolean {
+    const result = this.getDatabase().prepare(`
+      UPDATE zaicode_jobs SET status = 'cancelled', error = NULL,
+        finished_at = @now, updated_at = @now
+      WHERE job_id = @jobId AND status = 'blocked' AND run_id = @runId
+        AND attempt = @attempt AND error = @error
+    `).run({ jobId: job.id, runId: job.runId ?? null, attempt: job.attempt, error: job.error ?? null, now });
+    return Number(result.changes) > 0;
+  }
+
   /**
    * T52: a stopped run goes back to the queue WITH its session, which the next run continues, and
    * with its reason, which the claim that starts it clears. attempt stays: it counts real runs.

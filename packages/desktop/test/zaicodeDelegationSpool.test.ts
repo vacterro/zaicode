@@ -53,7 +53,7 @@ async function harness() {
 /** Opens a run's folder for one pass, with the timer off and nothing left claimed. */
 async function openOnce(spool: ZaicodeDelegationSpool, runId: string, gateway: ZaicodeDelegationGateway): Promise<string> {
   const dir = await spool.open(PARENT, runId, gateway);
-  spool.close(PARENT);
+  spool.close(PARENT, runId);
   return dir;
 }
 

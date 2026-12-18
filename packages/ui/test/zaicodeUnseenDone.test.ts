@@ -11,6 +11,7 @@ const brief = (over: Partial<ZaicodeSessionBrief> & { sessionId: string }): Zaic
     running: false,
     waiting: false,
     failed: false,
+    observedCompletion: true,
     interrupted: false,
     manuallyStopped: false,
     crashCut: false,
@@ -35,9 +36,10 @@ test("SRC-131: only a session that was running and is now finished unseen gets s
       brief({ sessionId: "g", interrupted: true }),
       brief({ sessionId: "h", manuallyStopped: true }),
       brief({ sessionId: "i", crashCut: true }),
+      brief({ sessionId: "j", observedCompletion: false }), // loss of the live projection
     ],
     // "c" was idle in the previous sweep too, so its stillness is not a finish.
-    new Map([...running("a", "b", "d", "e", "f", "g", "h", "i"), ...idle("c")]),
+    new Map([...running("a", "b", "d", "e", "f", "g", "h", "i", "j"), ...idle("c")]),
     "z",
   );
   assert.deepEqual(

@@ -10,7 +10,7 @@ import {
   type ZaicodeContinueCommand,
   type ZaicodeSessionBrief,
 } from "./zaicodeContinue.js";
-import { zaicodeContinueHandleFor } from "./zaicodeContinueHost.js";
+import { canRecoverZaicodeSession, zaicodeContinueHandleFor } from "./zaicodeContinueHost.js";
 import { zaicodeAutoRetryAllowedFor } from "./zaicodeRetryPolicy.js";
 import { useZaicodeUiPrefs } from "./zaicodeUiPrefs.js";
 import { relaunchZaicodeWorkersAfterCrash } from "./zaicodeWorkerRecovery.js";
@@ -128,6 +128,7 @@ export async function runZaicodeCrashResumeSteps(steps: readonly ZaicodeCrashRes
   const failed: string[] = [];
   for (const [index, step] of steps.entries()) {
     if (index > 0) await new Promise((resolve) => window.setTimeout(resolve, STAGGER_MS));
+    if (!(await canRecoverZaicodeSession(step))) continue;
     const line = `${step.title} → ${describeZaicodeContinueCommand(step.command)}`;
     const handle = zaicodeContinueHandleFor({
       key: step.projectKey,

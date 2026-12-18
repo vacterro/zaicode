@@ -60,3 +60,43 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", ()
   assert.equal(shutdown.length, 2);
   assert.equal(shutdown[1]!.cause, "manager-dispose");
 });
+
+test("a replacement waits for a still-living worker whose transport stopped answering", { timeout: 60_000 }, async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "zcode-unresponsive-worker-"));
+  setDataBaseDir(dir);
+  const worker = join(dir, "worker.cjs");
+  writeFileSync(worker, "process.stdin.resume(); setInterval(() => {}, 1_000);");
+  const manager = new ZCodeAgentProcessManager({
+    commandResolver: () => ({ command: process.execPath, args: [worker] }),
+    requestTimeoutMs: 200,
+  });
+  const events: ZCodeAgentRuntimeLifecycleEvent[] = [];
+  let replacement: Promise<unknown> | undefined;
+  let aliveAtClose = false;
+  const subscription = manager.onRuntimeLifecycle((event) => {
+    events.push(event);
+    if (event.state !== "unavailable" || event.cause !== "request-timeout" || replacement) return;
+    try {
+      process.kill(event.runtimeIdentity.processId!, 0);
+      aliveAtClose = true;
+    } catch {
+      aliveAtClose = false;
+    }
+    replacement = manager.getClient({ workspacePath: dir }).catch((error: unknown) => error);
+  });
+  t.after(async () => {
+    subscription.dispose();
+    await manager.disposeAllAndWait();
+    setDataBaseDir(null);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  const client = await manager.getClient({ workspacePath: dir });
+  await until(() => events.some((event) => event.state === "available"), 10_000, "first worker");
+  const original = events.find((event) => event.state === "available")!.runtimeIdentity;
+  await assert.rejects(client.request("session/read", { sessionId: "fixture" }), /timed out/i);
+  await until(() => events.filter((event) => event.state === "available").length === 2, 20_000, "replacement worker");
+  await replacement;
+  assert.ok(aliveAtClose);
+  assert.throws(() => process.kill(original.processId!, 0), /ESRCH|EINVAL/);
+});

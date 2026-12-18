@@ -2,7 +2,24 @@
 
 ZaicodeJobService owns ordinary jobs. Audit and Director rows keep their existing dispatch fences and recovery owner (the Director's strategy ladder over finding fingerprints). The existing heartbeat and startup reaper inspect stopped runs when autorun is enabled and the workspace is on: leases interrupted by a restart, a graceful shutdown, worker crashes and transient provider failures. A blocked run is requeued by id, attempt and error. The same row survives until a new lease is claimed atomically. Cancellation wins over recovery. No second scheduler exists.
 
-A runtime that dies mid-run sends no terminal for the turns it carried. The executor watches the workspace's agent runtime for the life of each run: when it becomes unavailable because it closed (`worker_crashed`), stopped answering and was recycled (`worker_crashed`), or was reclaimed or restarted by the host (`worker_exited`), that is the run's outcome, written once, after a 5 s grace in which a terminal the run already produced still wins; a later terminal of the same run is ignored. The app's own shutdown is not a crash: the queue records it as `interrupted_by_shutdown`.
+The runtime records foreground admission and the terminal outcome against the turn and input IDs in the session store. An operator stop belongs to the cancellation the runtime recorded for that turn. A late queue cancellation matches the current foreground execution before changing it. An unfinished admission recovered from storage is interrupted. The sessions index carries these facts to both live and replayable consumers. Task SQLite rows use `interrupted` for both stops and unfinished executions and repair stale completion rows from the cold baseline. Readiness to accept an input is a separate event.
+
+```mermaid
+sequenceDiagram
+    participant Queue as Job service
+    participant Worker as Agent runtime
+    participant Session as Session store
+    participant Index as Task index
+    Queue->>Worker: Admit prompt with durable run ID as input ID
+    Worker->>Session: Record foreground turn and input
+    Worker->>Session: Commit outcome for the same turn
+    Worker->>Index: Publish session summary
+    Index->>Index: Store task status and emit readiness
+    Index->>Queue: Report terminal for its input ID
+    Queue->>Queue: Match run and attempt before writing the outcome
+```
+
+The executor watches the runtime generation carrying the run. A runtime close, watchdog recycle, or host reclaim can end the attempt after a 5-second grace for its own terminal. A replacement waits for the retired process tree to exit, including when its transport closed first. App shutdown releases the queue lease as `interrupted_by_shutdown`. A terminal or a runtime loss can settle the same attempt once. Dependent work consumes the queue or Director's persisted result. A recovered queue run that reports success must also pass its configured trusted gates before completion.
 
 ## Progress is verified, never assumed
 

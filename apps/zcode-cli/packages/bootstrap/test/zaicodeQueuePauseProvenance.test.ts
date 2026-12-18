@@ -157,7 +157,7 @@ function queuedItemEvent(sessionId: string): SessionEvent {
   } as unknown as SessionEvent;
 }
 
-function cancelledTurnEvent(sessionId: string): SessionEvent {
+function cancelledTurnEvent(sessionId: string, initiator?: "operator"): SessionEvent {
   return {
     id: "evt-turn-cancelled",
     sessionId,
@@ -166,6 +166,7 @@ function cancelledTurnEvent(sessionId: string): SessionEvent {
     sequenceNumber: 5,
     payload: {
       resultType: "cancelled",
+      ...(initiator ? { cancellation: { initiator, reason: "operator Stop" } } : {}),
       preserveQueueAutoDrainOnCancel: false,
       pauseReasonCode: "turn_cancelled",
       duration: 10,
@@ -284,7 +285,7 @@ test("T645: the operator's own Stop still pauses the goal it stopped", () => {
       pauseReasonCode: "operator_stopped",
     },
   } as SessionEvent);
-  projection.applyEvent(cancelledTurnEvent(SESSION));
+  projection.applyEvent(cancelledTurnEvent(SESSION, "operator"));
   assert.equal(projection.getSnapshot().goal?.status, "paused");
   // The queue side says "user"; the protocol goal schema (snapshot.ts) uses
   // "operator" for the same attribution. The projection maps between them.

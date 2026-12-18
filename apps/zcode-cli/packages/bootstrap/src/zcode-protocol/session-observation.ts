@@ -1,7 +1,9 @@
 import type { ZCodeSessionContextUsage } from "@zcode/shared";
-import type { SessionSummary } from "@zcode/shared/zcode-protocol-v4";
+import type { SessionId, StoredForegroundTurn } from "@zcode/contracts";
+import { createTurnStopError } from "@zcode/core";
+import type { ForegroundTurn, SessionSummary } from "@zcode/shared/zcode-protocol-v4";
 import type { SessionUsageSeed } from "../zcode-protocol-v4/product-projection.js";
-import type { ZCodeProtocolAgentServerContext } from "./server-types.js";
+import type { ZCodeProtocolAgentServerContext, ZCodeProtocolSessionRecord } from "./server-types.js";
 
 /** Existing-only observation: querying liveness never activates a cold runtime. */
 export async function readSessionExecutionLiveness(
@@ -19,6 +21,44 @@ export async function readSessionExecutionLiveness(
     return { ...proof, foregroundExecutionId: `preparing:${sessionId}` };
   }
   return proof;
+}
+
+export function projectStoredForegroundTurn(
+  turn: StoredForegroundTurn,
+  activeExecutionId?: string,
+): ForegroundTurn {
+  const outcome = turn.outcome ??
+    (activeExecutionId && turn.executionId === activeExecutionId ? undefined
+      : turn.operatorStopApplied ? "stopped" : "interrupted");
+  return {
+    turnId: turn.turnId,
+    ...(turn.inputId ? { inputId: turn.inputId } : {}),
+    ...(turn.executionId ? { executionId: turn.executionId } : {}),
+    ...(outcome ? { outcome } : {}),
+  };
+}
+
+export function captureLegacyOperatorStop(
+  context: ZCodeProtocolAgentServerContext,
+  record: ZCodeProtocolSessionRecord,
+): (reason: string) => Promise<void> {
+  const activeController = record.activeAbortController;
+  const runtime = record.app.runtime;
+  const executionId = runtime?.getActiveForegroundExecutionId?.();
+  return async (reason) => {
+    if (executionId) {
+      const stopped = runtime?.stopActiveForegroundExecution?.({
+        expectedForegroundExecutionId: executionId, operatorStop: true, reason,
+      });
+      if (stopped?.kind !== "stopped") return;
+      activeController?.abort(createTurnStopError("operator", reason));
+      await context.deps.sessionStore?.recordAppliedForegroundStop?.(
+        record.app.sessionId as SessionId, executionId,
+      );
+    } else if (activeController === record.activeAbortController) {
+      activeController?.abort(createTurnStopError("operator", reason));
+    }
+  };
 }
 
 export function normalizeStoredTitleSource(

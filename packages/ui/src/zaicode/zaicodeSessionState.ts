@@ -15,10 +15,8 @@ import { zaicodeSessionBackgroundActive, zaicodeSessionForegroundActive } from "
  * - running: the live phase says a turn (or background work) runs now;
  * - waiting: a question or permission waits for the operator;
  * - failed: the last turn ended on an error (limit, network, provider);
- * - interrupted: cut off mid-turn -- the live phase says completedInterrupted
- *   (Stop), or there is no live phase while tasks-index still says running
- *   (the agent process died: crash, kill, restart), or its goal is still open
- *   while nothing runs;
+ * - interrupted: the latest turn stopped or lost its execution, or its goal is
+ *   still open while nothing runs;
  * - done: finished and not looked at yet;
  * - idle: everything else.
  */
@@ -96,8 +94,8 @@ function lastTurnCutOff(task: ZCodeTaskMeta): boolean | null {
   // row's BG fact (fresh or stale); the AGENT's state must not inherit it.
   if (phase === "running" || phase === "prewarming") return false;
   if (phase === "completedInterrupted") return true;
-  // tasks-index is written when a turn starts and when it ends (a Stop ends as "completed");
-  // a process that died in between leaves "running" behind, whatever the reloaded projection says.
+  if (task.status === "interrupted") return true;
+  // A process that died before it reported an ending leaves "running" behind.
   if (task.status === "running") return true;
   return null;
 }

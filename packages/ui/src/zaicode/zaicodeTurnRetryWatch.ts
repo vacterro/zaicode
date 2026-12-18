@@ -9,7 +9,7 @@ import {
   useZaicodeSessionBriefs,
   type ZaicodeSessionBrief,
 } from "./zaicodeContinue.js";
-import { zaicodeContinueHandleFor } from "./zaicodeContinueHost.js";
+import { canRecoverZaicodeSession, zaicodeContinueHandleFor } from "./zaicodeContinueHost.js";
 import {
   bumpZaicodeAutoRetryAttempt,
   clearZaicodeAutoRetryStoppedForSession,
@@ -184,6 +184,7 @@ export function useZaicodeTurnRetryWatch(): void {
     const watches = new Map<string, Watch>();
     const inFlight = new Set<string>();
     const acceptedFailures = new Map<string, number>();
+    let disposed = false;
 
     const clearWatch = (sessionId: string) => {
       const watch = watches.get(sessionId);
@@ -200,13 +201,14 @@ export function useZaicodeTurnRetryWatch(): void {
      * in memory for a failure), then continue through the canonical send path.
      * `isStillEligible` is the per-kind liveness proof.
      */
-    const dispatchContinue = (
+    const dispatchContinue = async (
       brief: ZaicodeSessionBrief,
       kind: "failed" | "cutoff",
       isStillEligible: (live: ZaicodeSessionBrief) => boolean,
     ) => {
       watches.delete(brief.sessionId);
       useZaicodeRetryLedger.getState().clear(brief.sessionId);
+      if (!(await canRecoverZaicodeSession(brief)) || disposed) return;
       const prefs = useZaicodeUiPrefs.getState();
       // The gate is asked again at the moment of sending, not only when the timer was set.
       if (!zaicodeEffectiveAutoRetryFor(brief.projectKey, brief.sessionId).enabled || isZaicodeQuotaWall(brief.sessionId) || isZaicodeAutoRetryStoppedForSession(brief.sessionId)) return;
@@ -336,12 +338,12 @@ export function useZaicodeTurnRetryWatch(): void {
     };
 
     const fire = (brief: ZaicodeSessionBrief) =>
-      dispatchContinue(brief, "failed", (live) =>
+      void dispatchContinue(brief, "failed", (live) =>
         Boolean(live.failed && !live.running && !live.waiting && !live.manuallyStopped));
 
     // T-487: a cut-off execution the pane never saw. Same tail, its own liveness proof.
     const fireRecovery = (brief: ZaicodeSessionBrief) =>
-      dispatchContinue(brief, "cutoff", (live) =>
+      void dispatchContinue(brief, "cutoff", (live) =>
         isZaicodeCutOffForRecovery(live) && live.updatedAt === brief.updatedAt);
 
 
@@ -444,6 +446,7 @@ export function useZaicodeTurnRetryWatch(): void {
     const interval = window.setInterval(sweep, SWEEP_MS);
     sweep();
     return () => {
+      disposed = true;
       unsubscribe();
       unsubscribePrefs();
       unsubscribeSession();

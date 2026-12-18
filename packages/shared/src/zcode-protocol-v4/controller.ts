@@ -78,6 +78,7 @@ export const windowHostControllerTaskActivitySchema = z
     phase: sessionPhaseSchema,
     lastActivityAt: z.number().finite().nonnegative(),
     hasBackgroundWork: z.boolean(),
+    interruptionOutcome: z.enum(["stopped", "interrupted"]).optional(),
     pendingInteractions: pendingInteractionSummarySchema.optional(),
     // 侧栏工作流运行行；无 run 时缺席。
     workflowActivity: sessionWorkflowActivitySchema.optional(),

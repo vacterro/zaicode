@@ -78,6 +78,7 @@ function mutationParams(address: WindowHostTaskAddress) {
 function sessionOverlay(
   summary: import("@zcode/shared/zcode-protocol-v4").SessionSummary,
 ): WindowHostControllerSessionOverlay {
+  const outcome = summary.foregroundTurn?.outcome;
   const liveStatus: WindowHostControllerSessionOverlay["liveStatus"] =
     summary.pendingInteraction ||
     (summary.pendingInteractionSummary &&
@@ -89,7 +90,7 @@ function sessionOverlay(
         ? "running"
         : summary.phase === "error"
           ? "error"
-          : summary.phase === "completedSuccess" || summary.phase === "completedInterrupted"
+          : summary.phase === "completedSuccess"
             ? "completed"
             : "idle";
   return {
@@ -116,6 +117,7 @@ function sessionOverlay(
       phase: summary.phase,
       lastActivityAt: summary.lastActivityAt,
       hasBackgroundWork: summary.hasBackgroundWork,
+      ...(outcome === "stopped" || outcome === "interrupted" ? { interruptionOutcome: outcome } : {}),
       ...(summary.pendingInteractionSummary
         ? { pendingInteractions: summary.pendingInteractionSummary }
         : {}),

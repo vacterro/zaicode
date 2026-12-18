@@ -1276,22 +1276,24 @@ export function recordAgentStepTelemetryEvent(input: {
       return finalized;
     }
 
-    case "task_complete":
+    case "task_complete": {
+      const status = input.event.stopReason === "cancelled" ? "fail" : "success";
       settleAllPermissionWaits(prompt, state, now);
       closeReasoningStep(prompt, state, now, finalized);
       closeGenerationStep(
         prompt,
         state,
         now,
-        "success",
+        status,
         finalized,
         undefined,
         "task_complete",
         input.clientMode,
       );
-      closeToolSteps(prompt, state, now, "success", finalized);
+      closeToolSteps(prompt, state, now, status, finalized);
       agentStepTelemetryByTask.delete(input.taskId);
       return finalized;
+    }
 
     case "task_error":
       settleAllPermissionWaits(prompt, state, now);

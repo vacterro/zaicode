@@ -152,6 +152,20 @@ test("T826-W5: a refused key is named as one, not as a bad request", () => {
   assert.notEqual(refused("unknown").status, "WAITING_AUTHORIZATION");
 });
 
+test("the recovery view distinguishes an interrupted turn from a confirmed Stop", () => {
+  const interrupted = getZaicodeRecoveryStatus(brief({ interrupted: true, crashCut: true }));
+  assert.equal(interrupted.status, "INTERRUPTED");
+  assert.equal(interrupted.why?.id, "zaicode.connectionPresence.interrupted");
+  const legacy = getZaicodeRecoveryStatus(brief({
+    interrupted: true,
+    manuallyStopped: true,
+    interruptionUnconfirmed: true,
+  }));
+  assert.equal(legacy.status, "INTERRUPTED");
+  const stopped = getZaicodeRecoveryStatus(brief({ interrupted: true, manuallyStopped: true }));
+  assert.equal(stopped.status, "STOPPED_BY_USER");
+});
+
 test("T826-W6: the classifier's own sentences are shown in the operator's language", () => {
   const classifier = readFileSync(
     new URL(
