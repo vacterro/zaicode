@@ -127,6 +127,7 @@ import {
   ZAICODE_SLOT_GROUPS,
   slotGroupOf,
   useZaicodeSidebarPrefs,
+  zaicodeCtrlClickTarget,
   zaicodeFreshnessBucket,
   zaicodeProjectTitleFontFamily,
   type ZaicodeSlotGroup,
@@ -1080,6 +1081,7 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
   const projectFolderId = folderOfProject(zaicodeFolders, projectOrganizationId);
   const toggleProjectPin = () => zaicodeFolders.setPinned(projectOrganizationId, !projectPinned);
   const zaicodeSlotGroup = slotGroupOf(zaicodeSlotGroups, zaicodeSlotKey, zaicodeDefaultSlot);
+  const zaicodeNextCtrlClickSlot = zaicodeCtrlClickTarget(zaicodeSlotGroup, zaicodeCtrlClickSlot, zaicodeDefaultSlot);
   const zaicodeProjectOff = useZaicodeProjectDisabled(
     isZaicodeProductMode() ? zaicodeSlotKey : null,
   );
@@ -2033,10 +2035,10 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
                     return;
                   }
                   if (!isZaicodeProductMode() || !(event.ctrlKey || event.metaKey)) return;
-                  // ZAICODE：Ctrl+点击把项目发到下方槽位（默认 SIDE2），不展开/不新建会话。
+                  // ZAICODE：Ctrl+点击把项目发到下方槽位（默认 SIDE2）；已在目标槽位则拉回默认槽位，不展开/不新建会话。
                   event.preventDefault();
                   event.stopPropagation();
-                  setZaicodeSlotGroup(zaicodeSlotKey, zaicodeCtrlClickSlot);
+                  setZaicodeSlotGroup(zaicodeSlotKey, zaicodeNextCtrlClickSlot);
                 }}
                 onContextMenu={(event) => {
                   if (!isZaicodeProductMode()) return;
@@ -2272,7 +2274,7 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
                             <>
                               <DropdownMenuLabel
                                 className="text-ui-xs text-foreground-subtle"
-                                title={fmt("zaicode.projectRow.slotHint", { slot: zaicodeCtrlClickSlot })}
+                                title={fmt("zaicode.projectRow.slotHint", { slot: zaicodeNextCtrlClickSlot })}
                               >
                                 {fmt("zaicode.projectRow.slot", { slot: zaicodeSlotGroup })}
                               </DropdownMenuLabel>

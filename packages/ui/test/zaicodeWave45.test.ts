@@ -69,24 +69,24 @@ function windowOf(key: string, remaining: number, resetsAt: number | null): Zaic
   return { key, label: key, group: "", groupLabel: "", remainingPercent: remaining, resetsAt, durationMinutes: 300, gatedBy: null, assumedFull: false };
 }
 
-test("a run of resets: every window whose reset time passed is announced at once, and only once", () => {
+test("a passed reset time is not a reset: only a vendor-reported climb is announced, once", () => {
   const memory = new Map<string, ZaicodeRefillMemory>();
   const t0 = 1_000_000;
   const before = [windowOf("5h", 4, t0 + 60_000), windowOf("gemini", 10, t0 + 90_000)];
-  const view = (windows: ZaicodeLimitWindow[], now: number) =>
-    effectiveZaicodeWindows(windows, now).map((window) => ({ key: window.key, label: window.label, remainingPercent: window.remainingPercent }));
-  assert.equal(detectZaicodeWindowRefills("acc", view(before, t0), memory).length, 0, "first reading only records");
-  // Both reset times pass before any new reading: both are announced immediately (no re-read needed).
-  const refills = detectZaicodeWindowRefills("acc", view(before, t0 + 120_000), memory);
-  assert.deepEqual(refills.map((refill) => refill.key).sort(), ["5h", "gemini"]);
-  // The old input (measured windows only) saw nothing at that moment: the bug behind "not all, not at once".
-  const oldMemory = new Map<string, ZaicodeRefillMemory>();
-  const measured = (windows: ZaicodeLimitWindow[]) => windows.map((window) => ({ key: window.key, label: window.label, remainingPercent: window.remainingPercent }));
-  detectZaicodeWindowRefills("acc", measured(before), oldMemory);
-  assert.equal(detectZaicodeWindowRefills("acc", measured(before), oldMemory).length, 0);
-  // The real reading after the reset (100 %, new reset time) does not announce it a second time.
+  const measured = (windows: ZaicodeLimitWindow[]) =>
+    windows.map((window) => ({ key: window.key, label: window.label, remainingPercent: window.remainingPercent }));
+  assert.equal(detectZaicodeWindowRefills("acc", measured(before), memory).length, 0, "first reading only records");
+  // Both reset times pass with no vendor read. The effective view guesses 100%
+  // (assumedFull), but that clock guess must not count as a reset (operator 2026-12-19).
+  assert.ok(effectiveZaicodeWindows(before, t0 + 120_000).every((window) => window.assumedFull));
+  assert.equal(detectZaicodeWindowRefills("acc", measured(before), memory).length, 0);
+  // The vendor later reports the real climb: that is the reset, announced once.
   const read = [windowOf("5h", 100, t0 + 18_000_000), windowOf("gemini", 99, t0 + 18_000_000)];
-  assert.equal(detectZaicodeWindowRefills("acc", view(read, t0 + 180_000), memory).length, 0);
+  assert.deepEqual(
+    detectZaicodeWindowRefills("acc", measured(read), memory).map((refill) => refill.key).sort(),
+    ["5h", "gemini"],
+  );
+  assert.equal(detectZaicodeWindowRefills("acc", measured(read), memory).length, 0, "one announcement per reset");
 });
 
 test("glow: fades with age when asked, ends when its quota starts going down", () => {

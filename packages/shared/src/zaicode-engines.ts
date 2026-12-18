@@ -1342,15 +1342,7 @@ export function parseFreebuffSession(body: unknown): ZaicodeFreebuffParse {
  * windows of ITS OWN pool only (a spent Claude weekly never fakes a dead
  * Gemini 5h window).
  */
-export function effectiveZaicodeWindows(
-  windows: readonly ZaicodeLimitWindow[],
-  now: number = Date.now(),
-): ZaicodeLimitWindow[] {
-  const refreshed = windows.map((window) =>
-    window.resetsAt !== null && window.resetsAt <= now && window.remainingPercent !== null
-      ? { ...window, remainingPercent: 100, assumedFull: true, gatedBy: null }
-      : { ...window, gatedBy: null },
-  );
+function gateZaicodeWindows(refreshed: readonly ZaicodeLimitWindow[]): ZaicodeLimitWindow[] {
   return refreshed.map((window) => {
     const blocker = refreshed.find(
       (other) =>
@@ -1363,6 +1355,28 @@ export function effectiveZaicodeWindows(
     );
     return blocker ? { ...window, remainingPercent: 0, gatedBy: blocker.label } : window;
   }).sort((left, right) => Number(isZaicodeReserveWindow(left)) - Number(isZaicodeReserveWindow(right)));
+}
+
+export function effectiveZaicodeWindows(
+  windows: readonly ZaicodeLimitWindow[],
+  now: number = Date.now(),
+): ZaicodeLimitWindow[] {
+  const refreshed = windows.map((window) =>
+    window.resetsAt !== null && window.resetsAt <= now && window.remainingPercent !== null
+      ? { ...window, remainingPercent: 100, assumedFull: true, gatedBy: null }
+      : { ...window, gatedBy: null },
+  );
+  return gateZaicodeWindows(refreshed);
+}
+
+/**
+ * Operator 2026-12-19: the vendor-reported windows with pool gating only. A
+ * passed local reset time is NOT rewritten to 100 (assumedFull): the clock is
+ * a guess, not a vendor reset. Measured availability is read from this so a
+ * passed timestamp never fires a false "reset" / "quota is back" event.
+ */
+export function measuredZaicodeWindows(windows: readonly ZaicodeLimitWindow[]): ZaicodeLimitWindow[] {
+  return gateZaicodeWindows(windows.map((window) => ({ ...window, gatedBy: null })));
 }
 
 /**
@@ -1442,6 +1456,33 @@ export function zaicodeGroupAvailability(
   return zaicodeEngineAvailability(
     { ...snapshot, windows: snapshot.windows.filter((window) => window.group === group) },
     now,
+  );
+}
+
+/**
+ * Measured availability: vendor-reported numbers with pool gating, but no
+ * clock-assumed reset (see measuredZaicodeWindows). Alert watchers compare
+ * measured availability so a passed reset time never announces a recovery the
+ * vendor did not report.
+ */
+export function zaicodeMeasuredEngineAvailability(
+  snapshot: ZaicodeLimitSnapshot | undefined,
+): ZaicodeEngineAvailability {
+  if (!snapshot || snapshot.windows.length === 0) return "unknown";
+  return zaicodeEngineAvailability(
+    { ...snapshot, windows: measuredZaicodeWindows(snapshot.windows) },
+    Number.NEGATIVE_INFINITY,
+  );
+}
+
+/** Measured availability of one independent pool (no clock-assumed reset). */
+export function zaicodeMeasuredGroupAvailability(
+  snapshot: ZaicodeLimitSnapshot | undefined,
+  group: string,
+): ZaicodeEngineAvailability {
+  if (!snapshot) return "unknown";
+  return zaicodeMeasuredEngineAvailability(
+    { ...snapshot, windows: snapshot.windows.filter((window) => window.group === group) },
   );
 }
 

@@ -2,8 +2,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   effectiveZaicodeWindows,
+  measuredZaicodeWindows,
   zaicodeEngineAvailability,
   zaicodeGroupAvailability,
+  zaicodeMeasuredEngineAvailability,
+  zaicodeMeasuredGroupAvailability,
   type ZaicodeLimitWindow,
 } from "@zcode/shared";
 import {
@@ -202,7 +205,7 @@ test("TEST-18: a Gemini 5h refill under a spent Gemini weekly stays silent while
     win({ key: "five_hour@gemini", label: "Gemini 5h", group: "gemini", groupLabel: "Gemini", remainingPercent: 95, resetsAt: now + 5 * 3_600_000 }),
     win({ key: "weekly@gemini", label: "Gemini weekly", group: "gemini", groupLabel: "Gemini", remainingPercent: 0, durationMinutes: null, resetsAt: now + 3 * 24 * 3_600_000 }),
     win({ key: "five_hour@cgpt", label: "Claude & GPT 5h", group: "claude_gpt", groupLabel: "Claude & GPT", remainingPercent: 95, resetsAt: now + 5 * 3_600_000 }),
-    win({ key: "weekly@cgpt", label: "Claude & GPT weekly", group: "claude_gpt", groupLabel: "Claude & GPT", remainingPercent: 95, durationMinutes: null, resetsAt: now + 3 * 24 * 3_600_000 }),
+    win({ key: "weekly@cgpt", label: "Claude & GPT weekly", group: "claude_gpt", groupLabel: "Claude & GPT", remainingPercent: 95, durationMinutes: 10080, resetsAt: now + 3 * 24 * 3_600_000 }),
   ];
   const snapshot = { accountId: "a2", windows, plan: null, fetchedAt: now, checkedAt: now, error: null, source: "" };
   // The account reads available because its BEST pool (Claude/GPT) is usable...
@@ -247,6 +250,51 @@ test("TEST-20: two pools refilling in one sweep take the worst route", () => {
   const availability: Record<string, "available" | "blocked"> = { gemini: "blocked", claude_gpt: "available" };
   assert.equal(zaicodeRefillRouteAvailability(refills, (group) => availability[group] ?? "available"), "blocked");
   assert.equal(zaicodeRefillRouteAvailability([], () => "available"), null);
+});
+
+// --- operator 2026-12-19: clock assumptions and gating are not resets -------
+
+test("TEST-21: a passed reset time does not flip measured availability", () => {
+  const now = 1_800_000_000_000;
+  const windows = [
+    win({ key: "weekly", label: "weekly", group: "gemini", remainingPercent: 0, durationMinutes: null, resetsAt: now - 60_000 }),
+  ];
+  const snapshot = { accountId: "c1", windows, plan: null, fetchedAt: now - 600_000, checkedAt: now - 600_000, error: null, source: "" };
+  // The effective view guesses full from the clock...
+  assert.equal(zaicodeEngineAvailability(snapshot, now), "available");
+  // ...the measured view still reads the vendor's spent 0%, so no recovery fires.
+  assert.equal(zaicodeMeasuredEngineAvailability(snapshot), "blocked");
+  assert.equal(
+    zaicodeGroupAvailability(snapshot, "gemini", now),
+    "available",
+    "the old effective route is what fabricated the recovery",
+  );
+});
+
+test("TEST-22: gating and clock guesses cannot fabricate a refill or a usable pool", () => {
+  const now = 1_800_000_000_000;
+  const windows = [
+    win({ key: "five_hour@gemini", label: "Gemini 5h", group: "gemini", groupLabel: "Gemini", remainingPercent: 100, resetsAt: now + 5 * 3_600_000 }),
+    win({ key: "weekly@gemini", label: "Gemini weekly", group: "gemini", groupLabel: "Gemini", remainingPercent: 0, durationMinutes: 10080, resetsAt: now - 60_000 }),
+    win({ key: "five_hour@cgpt", label: "Claude & GPT 5h", group: "claude_gpt", groupLabel: "Claude & GPT", remainingPercent: 95, resetsAt: now + 5 * 3_600_000 }),
+    win({ key: "weekly@cgpt", label: "Claude & GPT weekly", group: "claude_gpt", groupLabel: "Claude & GPT", remainingPercent: 95, durationMinutes: 10080, resetsAt: now + 3 * 24 * 3_600_000 }),
+  ];
+  const snapshot = { accountId: "a2", windows, plan: null, fetchedAt: now - 60_000, checkedAt: now - 60_000, error: null, source: "" };
+  // Effective gating zeroed Gemini 5h while the weekly was spent; once the
+  // local weekly reset time passes, the clock guess makes the pool look usable.
+  const gated = measuredZaicodeWindows(windows);
+  const measuredFiveHour = gated.find((window) => window.key === "five_hour@gemini")!;
+  assert.equal(measuredFiveHour.remainingPercent, 0);
+  assert.equal(measuredFiveHour.gatedBy, "Gemini weekly");
+  // Measured availability stays blocked: the weekly's reset time passing is not
+  // a vendor reset, so the Gemini pool must not borrow a usable route.
+  assert.equal(zaicodeMeasuredGroupAvailability(snapshot, "gemini"), "blocked");
+  assert.equal(zaicodeGroupAvailability(snapshot, "gemini", now), "available");
+  // The raw vendor windows never climbed, so the refill detector fires nothing.
+  const memory = seen();
+  const raw = windows.map((window) => ({ key: window.key, label: window.label, remainingPercent: window.remainingPercent, group: window.group }));
+  assert.deepEqual(detectZaicodeWindowRefills("a2", raw, memory), []);
+  assert.deepEqual(detectZaicodeWindowRefills("a2", raw, memory), []);
 });
 
 // --- verdict vocabulary ------------------------------------------------------

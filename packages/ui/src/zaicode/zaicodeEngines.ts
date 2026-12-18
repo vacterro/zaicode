@@ -4,6 +4,7 @@ import {
   normalizeZaicodeEnginesConfig,
   zaicodeBottleneck,
   zaicodeEngineAvailability,
+  zaicodeMeasuredEngineAvailability,
   type ZaicodeEngineAccount,
   type ZaicodeEngineAvailability,
   type ZaicodeEnginesConfig,
@@ -177,12 +178,20 @@ export function readZaicodeEngine(
   account: ZaicodeEngineAccount,
   snapshot: ZaicodeLimitSnapshot | undefined,
   now: number = Date.now(),
+  options?: { measured?: boolean },
 ): ZaicodeEngineReading {
   if (account.status === "cli-missing" || account.status === "login-required") {
     return { availability: "unknown", remaining: null, tone: "offline", stale: false, bottleneckLabel: null };
   }
-  const availability = zaicodeEngineAvailability(snapshot, now);
-  const bottleneck = snapshot ? zaicodeBottleneck(snapshot.windows, now) : null;
+  // Alert watchers read the measured state: no clock-assumed "reset time passed
+  // so assume full" (operator 2026-12-19). Display callers keep the effective view.
+  const measured = options?.measured === true;
+  const availability = measured
+    ? zaicodeMeasuredEngineAvailability(snapshot)
+    : zaicodeEngineAvailability(snapshot, now);
+  const bottleneck = snapshot
+    ? zaicodeBottleneck(snapshot.windows, measured ? Number.NEGATIVE_INFINITY : now)
+    : null;
   const remaining = bottleneck?.remainingPercent ?? null;
   const tone: ZaicodeEngineTone =
     availability === "blocked"

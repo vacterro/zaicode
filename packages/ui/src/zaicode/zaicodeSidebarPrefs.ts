@@ -493,6 +493,20 @@ export function slotGroupOf(
   return groups[workspaceKey] ?? fallback;
 }
 
+/**
+ * Operator order 2026-12-19: Ctrl+click sends a project to `ctrlClickSlot`
+ * (default SIDE2), and a Ctrl+click on a project already there pulls it back
+ * out to the default slot. Falls back to MAIN0 when both slots are the same.
+ */
+export function zaicodeCtrlClickTarget(
+  current: ZaicodeSlotGroup,
+  ctrlClickSlot: ZaicodeSlotGroup,
+  defaultSlot: ZaicodeSlotGroup = ZAICODE_DEFAULT_SLOT_GROUP,
+): ZaicodeSlotGroup {
+  if (current !== ctrlClickSlot) return ctrlClickSlot;
+  return defaultSlot === ctrlClickSlot ? ZAICODE_DEFAULT_SLOT_GROUP : defaultSlot;
+}
+
 /** Live state of one project, derived from its task list (sessions-index activity). */
 export interface ZaicodeProjectLive {
   /** Sessions working right now. */

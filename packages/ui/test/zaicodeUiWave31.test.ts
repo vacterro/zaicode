@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { saipenBoardShares } from "../src/zaicode/zaicodeSaipenModel.js";
-import { ZAICODE_SLOT_GROUPS, slotGroupOf } from "../src/zaicode/zaicodeSidebarPrefs.js";
+import { ZAICODE_SLOT_GROUPS, slotGroupOf, zaicodeCtrlClickTarget } from "../src/zaicode/zaicodeSidebarPrefs.js";
 import { readinessBarColor, todoReadinessRatio } from "../src/zaicode/zaicodeTodoProgress.js";
 import { clampZaicodeReasoningLevel } from "../../desktop/src/host/zaicodeRunDispatch.js";
 
@@ -33,6 +33,14 @@ test("priority slots: AUDAPACK groups, unassigned projects sit in MAIN0", () => 
   assert.deepEqual([...ZAICODE_SLOT_GROUPS], ["MAIN0", "MAIN1", "SIDE0", "SIDE1", "SIDE2", "SIDE3"]);
   assert.equal(slotGroupOf({}, "c:/x"), "MAIN0");
   assert.equal(slotGroupOf({ "c:/x": "SIDE1" }, "c:/x"), "SIDE1");
+});
+
+test("Ctrl+click sends a project down, and pulls it back out when it is already there", () => {
+  assert.equal(zaicodeCtrlClickTarget("MAIN0", "SIDE2", "MAIN0"), "SIDE2");
+  assert.equal(zaicodeCtrlClickTarget("SIDE2", "SIDE2", "MAIN0"), "MAIN0");
+  assert.equal(zaicodeCtrlClickTarget("SIDE1", "SIDE2", "MAIN0"), "SIDE2");
+  assert.equal(zaicodeCtrlClickTarget("SIDE2", "SIDE2", "MAIN1"), "MAIN1");
+  assert.equal(zaicodeCtrlClickTarget("MAIN0", "MAIN0", "MAIN0"), "MAIN0");
 });
 
 test("battlezone readiness: empty todo is dark, finished is green", () => {

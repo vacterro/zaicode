@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import {
   effectiveZaicodeWindows,
   zaicodeBottleneck,
-  zaicodeGroupAvailability,
+  zaicodeMeasuredGroupAvailability,
   type ZaicodeEngineAvailability,
   type ZaicodeLimitSnapshot,
 } from "@zcode/shared";
@@ -50,24 +50,29 @@ export function useZaicodeLimitAlerts(): void {
     for (const account of visibleZaicodeAccounts(state)) {
       const snapshot = state.limits[account.id];
       if (!snapshot || snapshot.windows.length === 0) continue;
-      const reading = readZaicodeEngine(account, snapshot, now);
+      // Operator 2026-12-19: a passed reset time is a clock guess, not a reset.
+      // effectiveZaicodeWindows rewrites it to 100 (assumedFull) and zeroes a
+      // gated shorter window; alerting from those rewrites announced "reset" /
+      // "quota is back" although the vendor reported no change. Alerts read
+      // vendor-measured numbers only; the panel keeps its effective display.
+      const reading = readZaicodeEngine(account, snapshot, now, { measured: true });
       if (reading.remaining === null) continue;
       remainingByKey.set(`engine:${account.id}`, reading.remaining);
-      // SRC-035 fix: the effective windows, so a window whose reset time has passed is announced (and
-      // glows) at once, like the limits panel already shows it "refilled"; before, only windows re-read
-      // after their reset were announced, late or never, so a run of resets glowed only in part. The
-      // latch keeps the later measured reading of the same reset from announcing it twice.
-      const effective = effectiveZaicodeWindows(snapshot.windows, now).map((window) => ({
-        key: window.key,
-        label: window.label,
-        remainingPercent: window.remainingPercent,
-        group: window.group,
-      }));
-      for (const window of effective) {
+      // Glow lifetime follows the panel's effective numbers (a gated window
+      // reads 0, so its glow ends when its pool is blocked again).
+      for (const window of effectiveZaicodeWindows(snapshot.windows, now)) {
         if (window.remainingPercent !== null)
           remainingByKey.set(`window:${account.id}|${window.key}`, window.remainingPercent);
       }
-      const refills = detectZaicodeWindowRefills(account.id, effective, refillMemoryRef.current);
+      // Raw vendor readings: gating and assumedFull are inferences, not usage
+      // changes, so they can never count as a climb ("reset").
+      const measuredWindows = snapshot.windows.map((window) => ({
+        key: window.key,
+        label: window.label,
+        remainingPercent: window.assumedFull || window.gatedBy ? null : window.remainingPercent,
+        group: window.group,
+      }));
+      const refills = detectZaicodeWindowRefills(account.id, measuredWindows, refillMemoryRef.current);
       const low = reading.availability === "low";
       const previous = seenRef.current.get(account.id);
       seenRef.current.set(account.id, reading.availability);
@@ -82,9 +87,10 @@ export function useZaicodeLimitAlerts(): void {
         confirmed: !reading.stale,
         // T-486 (SRC-347): the route the climbed windows belong to. A refill in
         // a pool whose own weekly is still spent must not borrow another pool's
-        // availability to announce "Fresh quota".
+        // availability to announce "Fresh quota". Measured: a weekly whose
+        // reset time merely passed is not full (operator 2026-12-19).
         refilledRoute: zaicodeRefillRouteAvailability(refills, (group) =>
-          zaicodeGroupAvailability(snapshot, group, now),
+          zaicodeMeasuredGroupAvailability(snapshot, group),
         ),
       });
       if (decision.kind === "refill") {
