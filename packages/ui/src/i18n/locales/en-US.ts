@@ -13113,6 +13113,7 @@ const enUS: Record<string, string> = {
   "zaicode.saipenTasks.counts": "{active} active · {todo} todo · {blocked} blocked · {done} done",
   "zaicode.saipenTasks.goal": "Goal",
   "zaicode.saipenTasks.inbox": "Inbox: {count} handoff(s) waiting",
+  "zaicode.saipenTasks.layout": "Store layout: {layout}",
   "zaicode.saipenTasks.moreDone": "+{count} more done",
   "zaicode.saipenTasks.next": "Next: {next}",
   "zaicode.saipenTasks.noGoal": "No goal. Set one with saipen goal set.",

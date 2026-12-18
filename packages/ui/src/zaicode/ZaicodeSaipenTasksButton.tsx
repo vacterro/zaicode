@@ -126,6 +126,11 @@ export function ZaicodeSaipenTasksButton({
                   {text("zaicode.saipenTasks.next", "Next: {next}", { next: saipen.nextAction })}
                 </div>
               ) : null}
+              {v1.layout ? (
+                <div className="text-foreground-subtle" data-zaicode-saipen-layout="">
+                  {text("zaicode.saipenTasks.layout", "Store layout: {layout}", { layout: v1.layout })}
+                </div>
+              ) : null}
               {pending > 0 ? (
                 <div className="text-[var(--zaicode-highlight,var(--color-warning))]">
                   {text("zaicode.saipenTasks.inbox", "Inbox: {count} handoff(s) waiting", { count: pending })}

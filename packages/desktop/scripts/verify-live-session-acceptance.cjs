@@ -94,6 +94,8 @@ async function saipenPhase(ctx) {
     return text.length > 0 && text;
   }, 20_000);
   check("T18 the panel shows the goal, the task and the waiting letter", /Live acceptance fixture goal/.test(panel) && /first fixture task/.test(panel) && /Inbox: 1 handoff/.test(panel), panel.slice(0, 300));
+  const displayedLayout = await page.locator("[data-zaicode-saipen-layout]").textContent({ timeout: 1_000 }).catch(() => null);
+  check("T18 the panel shows the canonical store layout", displayedLayout?.includes("canonical") === true, displayedLayout);
   await page.keyboard.press("Escape");
 
   const resume = page.locator("[data-zaicode-saipen-continue]").first();

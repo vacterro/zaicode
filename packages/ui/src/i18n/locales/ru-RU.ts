@@ -12222,6 +12222,7 @@ const messages: Record<string,string> = {
   "zaicode.saipenTasks.counts": "{active} активных · {todo} к выполнению · {blocked} заблокировано · {done} готово",
   "zaicode.saipenTasks.goal": "Цель",
   "zaicode.saipenTasks.inbox": "Входящие: {count} передач(и) ждёт",
+  "zaicode.saipenTasks.layout": "Формат хранилища: {layout}",
   "zaicode.saipenTasks.moreDone": "+{count} ещё готово",
   "zaicode.saipenTasks.next": "Далее: {next}",
   "zaicode.saipenTasks.noGoal": "Нет цели. Задайте её через saipen goal set.",
