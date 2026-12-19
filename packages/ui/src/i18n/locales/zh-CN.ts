@@ -5505,6 +5505,11 @@ const zhCN: Record<string, string> = {
   "chat.error.zaicodeNoExecutionRoutes": "未配置执行路由。",
   "chat.error.sendFailed": "发送失败，请稍后重试。",
   "chat.error.modelSettings": "模型设置",
+  "zaicode.firstModel.label": "无需 API 密钥的免费模型",
+  "zaicode.firstModel.choose": "选择模型",
+  "zaicode.firstModel.notice": "发送后，所选服务将收到您的请求和上下文。适用使用限制。",
+  "zaicode.firstModel.empty": "当前没有可用的免费模型。",
+  "zaicode.firstModel.failed": "无法连接模型。请检查路由设置。",
   "chat.error.setModels": "配置",
 
   // Start Plan 单桶额度提醒

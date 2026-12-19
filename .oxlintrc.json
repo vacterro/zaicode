@@ -144,7 +144,8 @@
       "files": ["packages/ui/src/ChatErrorBanner.tsx"],
       "rules": {
         // T-802: a held goal after Stop, a Stop beside Send; re-measured at 418 counted lines.
-        "max-lines": ["error", { "max": 418, "skipBlankLines": true, "skipComments": true }]
+        // T-62: the first free-model choice renders in the banner; re-measured at 419 counted lines.
+        "max-lines": ["error", { "max": 419, "skipBlankLines": true, "skipComments": true }]
       }
     },
     {

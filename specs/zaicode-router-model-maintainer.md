@@ -87,3 +87,11 @@ external edit retains its order and additions; deleted pools stay deleted.
 Native packaged UI demonstrates visible `Check` and `Add models`, per-provider
 status and an hourly scan with the same rules. Typecheck, lint, architecture,
 repository tests, bundle and packaged boot precede delivery.
+
+## First message (T62)
+
+When ZAICODE has no configured model, show the provider and model names from
+the current anonymous free listings. Repeated scans must still offer them.
+Exclude paid and key-required routes. Keep manual settings and retry available.
+Only an explicit choice adds the selected model to the managed router provider.
+Keep the draft unsent until Send. Do not create pools or change existing defaults.

@@ -78,6 +78,10 @@ test("the daily scan discovers free models once without creating combos", { skip
   assert.ok(first.added.some(({ id }) => id === "kilo/brand/new-model:free"));
   const again = await scanZaicodeFreeModels(callZaicodeRouterInternal, fetchJson, first.memory, 2);
   assert.equal(again.added.length, 0);
+  assert.deepEqual(again.choices, first.choices);
+  assert.deepEqual(again.choices.map(({ id }) => id).sort(), [
+    "kilo/brand/new-model:free", "kilo/kilo-auto/free", "pol/openai-fast",
+  ]);
   assert.deepEqual((await readZaicodeRouterState(callZaicodeRouterInternal)).combos, []);
 });
 

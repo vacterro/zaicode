@@ -38,7 +38,7 @@ import {
 } from "@/lib/providerBusinessError.js";
 import { modelFailureMessageId } from "@/lib/modelFailureWords.js";
 import type { ZCodeUiError } from "@/lib/zcodeUiError.js";
-
+import { ZaicodeFreeModelChoice } from "./zaicode/ZaicodeFreeModelChoice.js";
 const HISTORICAL_MODEL_UNAVAILABLE_MESSAGES = [
   "历史任务使用的模型已不可用",
   "The model used by this historical task is no longer available",
@@ -266,7 +266,7 @@ export function ChatErrorBanner({
 
         {modelConfigMissing ? (
           <>
-            {isZaicodeProductMode() ? null : (
+            {isZaicodeProductMode() ? <ZaicodeFreeModelChoice /> : (
               <CodingPlanEntryButton
                 type="button"
                 variant="default"

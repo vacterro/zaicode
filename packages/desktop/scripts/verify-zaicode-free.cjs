@@ -1,22 +1,24 @@
-// FREE on a fresh machine: the zero-setup gate (T-134).
+// FREE on a fresh machine: the zero-setup gate (T-134, updated for T51/T62).
 //
 //   node packages/desktop/scripts/verify-zaicode-free.cjs [ZAICODE.exe] [--out DIR] [--prompt TEXT] [--router-package DIR]
 //
 // Starts the PACKAGED app the way a first install does -- a throw-away profile
 // whose home, APPDATA and LOCALAPPDATA are empty folders, so there is no 9router
-// of the operator's, no provider, no key and no login -- and passes only when,
-// with no click in any setting:
-//   1. ZAICODE starts its own router (isolated mode) and SAIFREN answers its
-//      first-token probe (the main process's zero-setup chain),
-//   2. the SAIRoute provider exists with SAIFREN as the default model,
-//   3. a task typed into New task gets an answer from the free pool.
+// of the operator's, no provider, no key and no login -- and passes only when:
+//   1. ZAICODE starts its own router (isolated mode) and creates no pool combos
+//      (T51 retired the pools and the first-token probe),
+//   2. the no-execution-routes banner offers the anonymous free model choice;
+//      the explicit pick adds only that model to SAIRoute and makes the draft ready,
+//   3. a task typed into the composer gets a real answer from the chosen model.
 // It never touches the operator's profile, router or running ZAICODE: every
 // path is inside the throw-away profile and only the process tree it started
 // is stopped. The free providers are real internet services, so a FAIL can be
 // the network or a provider's day; the report says which step stopped.
 const assert = require("node:assert/strict");
 const { execFileSync } = require("node:child_process");
+const { createHash } = require("node:crypto");
 const fs = require("node:fs");
+const http = require("node:http");
 const os = require("node:os");
 const path = require("node:path");
 const { _electron } = require("playwright-core");
@@ -49,6 +51,32 @@ function killTree(pid) {
 
 async function shot(page, name) {
   if (outDir && page) await page.screenshot({ path: path.join(outDir, name) }).catch(() => undefined);
+}
+
+function getJson(url, headers) {
+  return new Promise((resolve, reject) => {
+    const req = http.get(url, { headers }, (res) => {
+      let body = "";
+      res.setEncoding("utf8");
+      res.on("data", (chunk) => (body += chunk));
+      res.on("end", () => {
+        try { resolve({ status: res.statusCode, data: body ? JSON.parse(body) : null }); }
+        catch { resolve({ status: res.statusCode, data: null, body }); }
+      });
+    });
+    req.on("error", reject);
+    req.setTimeout(15_000, () => req.destroy(new Error("timeout")));
+  });
+}
+
+// 9router's own CLI token, same derivation as zaicodeRouterTransport (main only).
+async function routerCombos(host) {
+  const machine = fs.readFileSync(path.join(host.dataDir, "machine-id"), "utf8").trim();
+  const secret = fs.readFileSync(path.join(host.dataDir, "auth", "cli-secret"), "utf8").trim();
+  const token = createHash("sha256").update(machine + "9r-cli-auth" + secret).digest("hex").slice(0, 16);
+  const res = await getJson(`${host.url}/api/combos`, { "x-9r-cli-token": token });
+  assert.equal(res.status, 200, `combos answered ${res.status}`);
+  return Array.isArray(res.data?.combos) ? res.data.combos : [];
 }
 
 async function main() {
@@ -117,61 +145,53 @@ async function main() {
     steps.shell = Math.round((Date.now() - started) / 1000);
 
     // 1. The main process's zero-setup chain, as the renderer's own call sees it.
+    //    T51 retired the first-token probe and the pool combos; the router chain
+    //    itself answers ok and creates no combos.
     const bootstrap = await page.evaluate(async () => {
       const bridge = window.zcode;
       for (let attempt = 0; attempt < 90; attempt++) {
         const result = await bridge.bootstrapZaicodeRouter({ needKey: true }).catch((error) => ({ ok: false, steps: [{ id: "call", status: "failed", detail: String(error) }] }));
-        if (result?.firstToken?.ok) return result;
+        if (result?.ok) return result;
         await new Promise((resolve) => setTimeout(resolve, 2000));
         if (attempt === 89) return result;
       }
       return null;
     });
-    steps.router = { mode: bootstrap?.host?.mode, url: bootstrap?.host?.url, package: bootstrap?.host?.packageDir, firstToken: bootstrap?.firstToken };
+    steps.router = { mode: bootstrap?.host?.mode, url: bootstrap?.host?.url, package: bootstrap?.host?.packageDir };
     assert.equal(bootstrap?.host?.mode, "isolated", `a fresh machine gets ZAICODE's own router (got ${bootstrap?.host?.mode})`);
-    assert.ok(bootstrap?.firstToken?.ok, `SAIFREN answers its first-token probe: ${JSON.stringify(bootstrap?.firstToken ?? bootstrap?.steps)}`);
+    assert.equal(bootstrap?.ok, true, `router bootstrap ok: ${JSON.stringify(bootstrap?.steps)}`);
+    assert.equal(bootstrap?.firstToken ?? null, null, "T51 retired the first-token probe");
     steps.routerReady = Math.round((Date.now() - started) / 1000);
+    const host = await page.evaluate(() => window.zcode.getZaicodeRouterHost());
+    assert.deepEqual(await routerCombos(host), [], "a fresh machine creates no pool combos");
 
-    // 2. The app-side link: the SAIRoute provider with SAIFREN (useZaicodeRouterAutoSetup does it by itself and says
-    //    "SAIFREN is ready"). The default for new tasks is SAIFREN: stored here, or the release default when it resolves.
-    await page.waitForFunction(() => /SAIFREN (is )?ready/i.test(document.body.innerText), null, { timeout: 120_000 });
-    steps.defaultModel = await page.evaluate(() => localStorage.getItem("zaicode-default-model") ?? "(release default)");
+    // 2. First use: the no-execution-routes banner offers the anonymous free model
+    //    choice; an explicit pick adds only that model and makes the draft ready.
+    await page.waitForSelector('[data-testid="chat-error-banner"][data-error-code="model_config_missing"]', { timeout: 120_000 });
+    await page.waitForSelector('[data-testid="zaicode-free-model-choice"]', { timeout: 180_000 });
+    const options = await page.locator('[data-testid="zaicode-free-model-choice"] option').evaluateAll((nodes) =>
+      nodes.filter((node) => !node.disabled).map((node) => ({ value: node.value, label: node.textContent })));
+    steps.options = options.length;
+    steps.optionsSample = options.slice(0, 5).map((entry) => entry.value);
+    assert.ok(options.length > 0, "the free model choice offers anonymous models");
+    const chosen = options.find((entry) => entry.value === "kilo/kilo-auto/free")
+      ?? options.find((entry) => entry.value.startsWith("kilo/") && /:free$|\/free$/.test(entry.value))
+      ?? options.find((entry) => /-free\b/.test(entry.value))
+      ?? options[0];
+    steps.chosen = chosen.value;
+    await shot(page, "free-0-choice.png");
+    await page.selectOption('[data-testid="zaicode-free-model-choice"]', chosen.value);
+    await page.waitForSelector('[data-testid="chat-error-banner"][data-error-code="model_config_missing"]', { state: "detached", timeout: 90_000 });
     steps.appReady = Math.round((Date.now() - started) / 1000);
-    // A first start must not keep a stale "no SAIFREN pool" (red HEALTH) once the pool exists.
-    await page.locator('button:has-text("SAIHOME")').first().click({ timeout: 10_000 }).catch(() => undefined);
-    const stale = await page
-      .waitForFunction(() => !/no SAIFREN pool/i.test(document.body.innerText), null, { timeout: 30_000 })
-      .then(() => false)
-      .catch(() => true);
-    assert.equal(stale, false, "SAIHOME still says 'no SAIFREN pool' 30 s after SAIFREN was ready");
+    assert.deepEqual(await routerCombos(host), [], "the explicit choice creates no pool combos");
 
-    // 3. First use as a new person does it: New task, write, Enter (a project is added if the app asks for one).
+    // 3. First use as a new person does it: pick the throw-away project in the
+    //    composer's workspace menu, write, Enter (locale-independent test id).
     await shot(page, "free-1-ready.png");
-    const newTask = page.locator('button[title^="NEW TASK"]').first();
-    if (await newTask.count()) {
-      await newTask.click({ timeout: 10_000 }).catch(() => undefined);
-      await sleep(1500);
-    }
     const INPUT = '[data-testid="v4-composer-input"], [data-testid="chat-input"]';
-    if (!(await page.locator(INPUT).count())) {
-      const addProject = page.locator('button:has-text("Open folder"), button:has-text("Open project"), button:has-text("Add project"), button[aria-label*="folder" i]').first();
-      if (await addProject.count()) {
-        await addProject.click({ timeout: 10_000 }).catch(() => undefined);
-        await sleep(2500);
-      }
-      if (await newTask.count()) await newTask.click({ timeout: 10_000 }).catch(() => undefined);
-      await sleep(1500);
-    }
-    // A first task needs a folder to work in: pick one the way the composer offers it.
-    const selectProject = page.locator('button:has-text("Select project")').first();
-    if (await selectProject.count()) {
-      await selectProject.click({ timeout: 10_000 }).catch(() => undefined);
-      await sleep(800);
-      await shot(page, "free-1c-projects.png");
-      const open = page.locator('[role="menuitem"]:has-text("Open"), [role="menuitem"]:has-text("folder"), [role="option"]:has-text("folder"), button:has-text("Open folder")').first();
-      if (await open.count()) await open.click({ timeout: 10_000 }).catch(() => undefined);
-      await sleep(2500);
-    }
+    await page.locator('[data-testid="composer-workspace-trigger"]').click({ timeout: 15_000 });
+    await page.locator('[role="menuitem"]').first().click({ timeout: 15_000 });
+    await sleep(3000);
     await shot(page, "free-1b-composer.png");
     const input = page.locator(INPUT).first();
     await input.waitFor({ timeout: 60_000 });
@@ -189,10 +209,11 @@ async function main() {
       .then(() => true)
       .catch(() => false);
     await shot(page, "free-2-answer.png");
-    assert.ok(answered, "the free pool answered the first task in New task");
+    assert.ok(answered, "the chosen free model answered the first task in the composer");
     steps.answered = Math.round((Date.now() - started) / 1000);
+    assert.deepEqual(await routerCombos(host), [], "the first send creates no pool combos");
     assert.deepEqual(pageErrors, [], `uncaught renderer exceptions: ${pageErrors.join(" || ")}`);
-    console.log(`PASS free on a fresh profile: router ${steps.router.mode} ${steps.router.url} (${steps.router.package}), first token ${steps.router.firstToken?.detail ?? ""}, default ${steps.defaultModel}, answer after ${steps.answered - steps.sentAt} s (total ${steps.answered} s)`);
+    console.log(`PASS free on a fresh profile: router ${steps.router.mode} ${steps.router.url} (${steps.router.package}), chosen ${chosen.value}, answer after ${steps.answered - steps.sentAt} s (total ${steps.answered} s), combos []`);
     if (outDir) fs.writeFileSync(path.join(outDir, "free-receipt.json"), `${JSON.stringify({ ok: true, at: new Date().toISOString(), executable: executablePath, steps }, null, 2)}\n`);
   } catch (error) {
     await shot(page, "free-failed.png");

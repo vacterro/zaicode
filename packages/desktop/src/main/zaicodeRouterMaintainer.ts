@@ -67,6 +67,7 @@ export async function scanZaicodeFreeModels(
   now: number,
 ): Promise<{
   added: { id: string; provider: string }[];
+  choices: { id: string; provider: string }[];
   removed: string[];
   checked: number;
   providers: ZaicodeProviderModelCheck[];
@@ -77,6 +78,7 @@ export async function scanZaicodeFreeModels(
   const discovery = await discoverZaicodeRouterModels(call, fetchJson, state);
   const errors = [...discovery.errors];
   const found: { id: string; provider: string }[] = [];
+  const choices: typeof found = [];
   const missing = { ...memory.missing };
   const retired = new Set(memory.retired ?? []);
   const catalogued = new Set(memory.catalogued ?? []);
@@ -94,7 +96,11 @@ export async function scanZaicodeFreeModels(
   for (const listing of discovery.listings) {
     const listed = new Set(listing.supportedIds.map((id) => `${listing.prefix}/${id}`));
     const free = new Set(listing.free.map((id) => `${listing.prefix}/${id}`));
-    for (const id of free) found.push({ id, provider: listing.provider });
+    for (const id of free) {
+      const entry = { id, provider: listing.provider };
+      found.push(entry);
+      if (listing.anonymous && listing.complete && /^[\w./:~-]+$/.test(id)) choices.push(entry);
+    }
     // 成功的完整目录才能累计缺失；429、鉴权失败和静态回退不是模型死亡证据。
     const candidates = new Set([...catalogued, ...memory.added]);
     for (const model of [...candidates].filter((id) => id.startsWith(`${listing.prefix}/`))) {
@@ -145,6 +151,7 @@ export async function scanZaicodeFreeModels(
   for (const model of fresh) retired.delete(model);
   return {
     added: found.filter((entry) => fresh.has(entry.id) && !confirmedAbsent.has(entry.id)),
+    choices,
     removed: [...new Set(removed)],
     checked: discovery.providers.filter((provider) => provider.status === "reachable").length,
     providers: discovery.providers,

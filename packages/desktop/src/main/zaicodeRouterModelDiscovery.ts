@@ -24,6 +24,7 @@ export interface ZaicodeModelDiscovery {
     rows: Record<string, unknown>[];
     supportedIds: string[];
     free: string[];
+    anonymous: boolean;
     complete: boolean;
   }[];
   errors: string[];
@@ -241,6 +242,7 @@ export async function discoverZaicodeRouterModels(
                     // 名称过滤只影响推荐，仍列出的图像/音频模型不能被误判为死亡。
                     supportedIds: raw.map((row) => String(row.id)),
                     free,
+                    anonymous: Boolean(target.publicUrl && (target.connections.length || target.freePolicy === "opencode")),
                     complete: absenceConfirmed,
                   },
                 }

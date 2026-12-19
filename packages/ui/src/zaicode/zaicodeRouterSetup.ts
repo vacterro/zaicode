@@ -47,6 +47,7 @@ export interface ZaicodeRouterBootstrapResult {
 }
 
 export interface ZaicodeFreeScanResult {
+  choices?: { id: string; provider: string }[];
   added: { id: string; provider: string }[];
   removed: string[];
   checked: number;

@@ -345,6 +345,7 @@ async function runModelScan() {
   writeJson(SCAN_FILE, result.memory);
   return {
     added: result.added,
+    choices: result.choices,
     removed: result.removed,
     checked: result.checked,
     providers: result.providers,

@@ -5771,6 +5771,11 @@ const enUS: Record<string, string> = {
   "chat.error.zaicodeNoExecutionRoutes": "No execution routes configured.",
   "chat.error.sendFailed": "Failed to send. Try again later.",
   "chat.error.modelSettings": "Model settings",
+  "zaicode.firstModel.label": "Free model without an API key",
+  "zaicode.firstModel.choose": "Choose a model",
+  "zaicode.firstModel.notice": "When you send, the selected service receives your request and context. Usage limits apply.",
+  "zaicode.firstModel.empty": "No free models available right now.",
+  "zaicode.firstModel.failed": "Could not connect the model. Check the route settings.",
   "chat.error.setModels": "Set",
 
   // Start Plan per-bucket quota reminders

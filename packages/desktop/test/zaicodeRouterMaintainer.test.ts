@@ -112,8 +112,23 @@ test("native keyless oc/exo-free is discovered without a zen node or connection"
     100,
   );
   assert.ok(result.added.some((entry) => entry.id === "oc/exo-free"));
+  assert.deepEqual(result.choices, [{ id: "oc/exo-free", provider: "OpenCode Free" }]);
   assert.deepEqual(f.models(), ["manual/first"]);
   assert.ok(f.custom.some((model) => model.providerAlias === "oc" && model.id === "exo-free"));
+});
+
+test("first-model choices exclude key-connected and incomplete listings", async () => {
+  const f = fixture();
+  const first = await setup.scanZaicodeFreeModels(
+    f.call,
+    f.fetchJson,
+    { added: [], lastScanAt: null },
+    100,
+  );
+  assert.equal(first.choices.some(({ id }) => id.startsWith("acme/")), false);
+  f.fetchJson = async () => ({ data: [] });
+  const partial = await setup.scanZaicodeFreeModels(f.call, f.fetchJson, first.memory, 200);
+  assert.deepEqual(partial.choices, []);
 });
 
 test("Add models discovers configured providers outside starter list but never treats a paid free suffix as free", async () => {
