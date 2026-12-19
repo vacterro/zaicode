@@ -8,7 +8,7 @@
 
 # ZAICODE 👋
 
-**v0.0.3**
+**v0.0.4**
 
 **Many projects. Many AI agents. One window. No babysitting.**
 
@@ -22,14 +22,17 @@ task — no account needed.
 
 ## 🚀 Get started (2 minutes)
 
-1. Download **[ZAICODE-Setup.exe](https://gitlab.com/vacuum34/zaicode/-/raw/master/install/ZAICODE-Setup.exe)**
-   (Windows 10/11, 64-bit).
-2. Double-click it, press **INSTALL**, done.
-   First run builds the app on your machine (15–30 min). No admin rights.
-   Windows may warn about an unsigned download: **More info → Run anyway**.
+1. Download **[ZAICODE-Setup.exe](https://github.com/vacterro/zaicode/releases/tag/zaicode-v0.0.4)**
+   (Windows 10/11, 64-bit); the release page also carries its SHA-256 and the suite ZIP.
+2. Double-click it, choose an empty folder and press **INSTALL**, done.
+   The offline installer ships ZAICODE + SAIPEN + SAIMAIL with the 9router (SAIFREN),
+   Node.js, Python and Git in one go — nothing is built on your machine. No admin rights.
+   Windows may warn about an unsigned download: **More info → Run anyway**; verify the
+   SHA-256 against the release checksum.
 
-Open **New task**, type what you want in plain words — a free model answers
-right away. Sign in your subscriptions later, only if you want to.
+To update an existing suite, close ZAICODE, select its folder in Setup and press **UPDATE** —
+settings, projects and mail stay. Open **New task**, type what you want in plain words — a
+free model answers right away. Sign in your subscriptions later, only if you want to.
 
 Uninstall any time from *Installed apps*: remove ZAICODE alone, or the whole
 suite. Your projects, files, logins and memory always stay.
