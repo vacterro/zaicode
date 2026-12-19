@@ -37,6 +37,7 @@ export const DEFAULT_MANAGED_RELEASE_FEEDS = [
 ] as const;
 
 export const TRUSTED_RELEASE_KEYS: Readonly<Record<string, string>> = {
+  "key-2026-suite": "5aa3476321fb266b0bf69175bae0ed51d5e29deb8e76e9fd4f6ce5285ffb60e6",
   "key-2026-primary": "0f283e314902a7c968e209dbf4f35c932c625bc51dd9798f0ec8307869430d96",
   "key-2026-secondary": "91dead8fcd7d9ab918f801a1dc00cadd96660a3e5ccd965545b2011254ed71c3",
   "test-2026": "c8de7a61961bba990574c47b8b4238e928d269857c990fa0630ebce9e865edee",
