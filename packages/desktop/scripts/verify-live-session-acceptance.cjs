@@ -9,7 +9,7 @@
 //             stops after a revoke; a plain project shows and sends nothing of SAIPEN
 //   timeline  reading position while a reply streams and while older rows load
 //   goal      a goal cut by a crash of the app is taken up by `cc` with SAIPEN off
-//   restart   with Auto-retry on, a goal cut by an exit or by a crash goes on by itself
+//   restart   with Auto-retry on, a crash resumes once. An exit mid-stream waits for cc.
 //   director  the Director's model survives leaving its page, an app restart, and a
 //             stored reasoning level
 //   blocked   a blocked SAIPEN goal: seen, unblocked, blocked again, closed by the operator
@@ -367,7 +367,7 @@ async function main() {
   const ctx = { profile, project, model: null, app: null };
   let failure = null;
   try {
-    const model = await startModel((text, request) => plan.script?.(text, Object.assign(request, { project })), {
+    const model = await startModel((text, request) => plan.script?.(text, Object.assign(request, { project }), ctx), {
       verdict: plan.verdict,
       verdictDelayMs: plan.verdictDelayMs,
     });

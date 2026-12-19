@@ -479,13 +479,17 @@ async function openApp(profile, workspace) {
 }
 
 async function shutdown(handle) {
-  try {
-    await handle.app.close();
-  } catch {
-    // fall through to the PID kill
+  // Playwright drops the process handle on close, before Electron necessarily exits.
+  const child = handle.app.process();
+  await handle.app.close().catch(() => undefined);
+  const deadline = Date.now() + 15_000;
+  while (child.exitCode === null && child.signalCode === null && Date.now() < deadline) {
+    await sleep(100);
   }
+  if (child.exitCode !== null || child.signalCode !== null) return;
   killTree(handle.pid);
   await sleep(2_000);
+  throw new Error(`Graceful shutdown timed out for PID ${handle.pid}`);
 }
 
 // ── durable facts, read straight out of the profile ─────────────────────────

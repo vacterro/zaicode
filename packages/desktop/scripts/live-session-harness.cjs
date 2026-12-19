@@ -76,6 +76,7 @@ async function startModel(script = () => null, { verdict, verdictDelayMs = 0 } =
         send({ role: "assistant", content: "" });
         for (let i = 0; i < plan.stream && !request.closed; i += 1) {
           send({ content: `STREAM-${String(i).padStart(4, "0")} generated line of the long reply.\n\n` });
+          request.streamed = i + 1;
           await new Promise((resolve) => setTimeout(resolve, 60));
         }
         send({}, "stop");

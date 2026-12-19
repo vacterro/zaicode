@@ -104,9 +104,12 @@ async function restartPhase(ctx) {
   const [cut] = storedGoals(profile);
   await crash(ctx.app);
   from = model.agent().length;
+  // T61: recovery can start and finish a normal 24 s reply before open() returns.
+  // Keep the resumed turn streaming until the app disconnects, even on a slow launch.
+  ctx.holdGoal = true;
+  const startedAt = Date.now();
   ctx.app = await open(profile, project, { autoRetry: "on" });
   page = ctx.app.page;
-  const startedAt = Date.now();
   // What the recovery owners saw, every 5 s, for a failure to name its cause.
   const samples = [];
   const sampler = setInterval(() => {
@@ -116,9 +119,11 @@ async function restartPhase(ctx) {
       status: [...document.querySelectorAll("aside, nav")].map((e) => e.innerText).join(" | ").replace(/\s+/g, " ").slice(0, 240),
     })).then((sample) => samples.push({ at: Math.round((Date.now() - startedAt) / 1000), ...sample }), () => undefined);
   }, 5_000);
-  const again = await until("the goal goes on after a crash", () => goalRequests(model, from)[0], 120_000).catch(() => null)
+  const again = await until("the goal streams after a crash", () => {
+    const request = goalRequests(model, from)[0];
+    return request?.streamed > 1 && !request.closed && request;
+  }, 120_000).catch(() => null)
     .finally(() => clearInterval(sampler));
-  await page.waitForTimeout(6_000);
   const goals = storedGoals(profile);
   // The crash resume looks once per start and never after a window reload: name what this start was.
   const start = await page.evaluate(() => ({
@@ -126,10 +131,12 @@ async function restartPhase(ctx) {
     looked: sessionStorage.getItem("zaicode-crash-resume-done") === "1",
   })).catch((error) => ({ error: String(error) }));
   const seen = { afterSeconds: again && Math.round((again.at - startedAt) / 1000), requests: goalRequests(model, from).length, start, cut, goals, ...(again ? {} : { samples }) };
-  check("/goal goes on by itself after a crash, once", Boolean(again) && seen.requests === 1 && goals.length === 1 && goals[0].status === "active" && goals[0].id === cut.id, seen);
+  seen.streaming = Boolean(again && !again.closed);
+  check("/goal goes on by itself after a crash, once", seen.streaming && seen.requests === 1 && goals.length === 1 && goals[0].status === "active" && goals[0].id === cut.id, seen);
   if (!again) return;
 
   await shutdown(ctx.app);
+  ctx.holdGoal = false;
   from = model.agent().length;
   ctx.app = await open(profile, project, { autoRetry: "on" });
   page = ctx.app.page;
@@ -202,7 +209,8 @@ const goalPhases = {
   goal: { run: goalPhase, script: goalScript },
   restart: {
     run: restartPhase,
-    script: goalScript,
+    script: (text, request, ctx) => ctx.holdGoal && text.includes("ACC-GOAL") && !text.includes("QUALITY CHALLENGER")
+      ? { stream: Infinity } : goalScript(text),
     // The goal is unfinished after every turn, so it goes on to a next one.
     verdict: { passed: false, reason: "The fixture is not finished yet.", nextAction: "Finish the fixture." },
   },
